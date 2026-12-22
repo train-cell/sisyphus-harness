@@ -162,7 +162,8 @@ def write_report(
         },
         "tests": dict(sorted(tests.items())),
     }
-    text = json.dumps(report, indent=1, ensure_ascii=False)
+    # Escaped text: a test title may hold half a character, which no file encoding can store.
+    text = json.dumps(report, indent=1)
     report_path(context.root, context.mode).write_text(text, encoding="utf-8")
 
 

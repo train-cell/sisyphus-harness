@@ -54,7 +54,8 @@ validator reports the depth.
 - **Counters** have a minimum of 0. Integers stay inside ±(2^53−1). A fraction in an integer field
   is `ERR_SCHEMA_TYPE`, not a range error.
 - **Patterns** use only literals, `[...]` classes, groups, `|`, `?`, `*`, `+`, `{m,n}` and escaped
-  punctuation. `RelPath` uses negated classes (`[^./\\<NUL>]`), so it rejects backslash, NUL and a
+  punctuation. `RelPath` uses negated classes (`[^./\\<NUL>]`), so it rejects backslash, control characters (a line break could forge a second line in
+  an approval) and a
   leading `.`, `..` or `.` segment without lookahead. A segment of three to 255 dots is allowed.
 - **Cross-field rules** are not in the schemas. The descriptions name them, and the kernel checks them:
   an estimate's `low` is not above `high`, `upper_bound` is at least `tokens`, a compatibility `min`
