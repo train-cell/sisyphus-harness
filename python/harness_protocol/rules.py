@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import pydantic as pd
+
+from harness_protocol.canonical import canonical_json
+
 SAFE_MAX = 2**53 - 1
 _DIGITS = frozenset("0123456789")
 
@@ -67,12 +71,29 @@ def _is_number(value: object) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
+def first_repeated(items: Sequence[object]) -> int | None:
+    """The place of the first item that is equal to an earlier one. Two JSON values are equal
+    exactly when their canonical texts are, so a set finds a repetition in one pass."""
+    seen: set[str] = set()
+    for index, item in enumerate(items):
+        text = canonical_json(item)
+        if text in seen:
+            return index
+        seen.add(text)
+    return None
+
+
 def check_unique(items: list[object]) -> list[object]:
     """Pydantic validator for uniqueItems: the same item twice is refused (deep comparison)."""
-    for index, item in enumerate(items):
-        if any(deep_equal(item, earlier) for earlier in items[:index]):
-            raise ValueError(f"item {index} repeats an earlier item")
+    index = first_repeated([_plain(item) for item in items])
+    if index is not None:
+        raise ValueError(f"item {index} repeats an earlier item")
     return items
+
+
+def _plain(item: object) -> object:
+    """The JSON of an item that pydantic has already built."""
+    return item.model_dump(mode="json", by_alias=True) if isinstance(item, pd.BaseModel) else item
 
 
 def reject_nulls(data: object, names: Sequence[str]) -> object:

@@ -1,8 +1,8 @@
 """Strict reader of JSON text (ADR 0001). It refuses what `json.loads` accepts silently.
 
-Duplicate keys, NaN and Infinity, numbers that overflow a double, lone surrogates, nesting deeper
-than
-64 levels and text above the caller's size limit are all errors. The first error in the text wins.
+Duplicate keys, NaN and Infinity, numbers that overflow a double or have more than 1000 characters,
+lone surrogates, nesting deeper than 64 levels and text above the size limit are all errors. The
+first error in the text wins.
 Integral numbers within the safe range become `int`; every other number becomes `float`.
 """
 
@@ -14,6 +14,10 @@ from harness_protocol.errors import ContractError, ErrorCode
 from harness_protocol.rules import SAFE_MAX
 
 MAX_DEPTH = 64
+# The size limit when the caller names none: 4 MiB, the largest line of the kernel protocol.
+DEFAULT_MAX_BYTES = 4 << 20
+# The longest number literal. A double needs far fewer, and the languages differ about huge ones.
+MAX_NUMBER_LENGTH = 1000
 JsonValue = None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
 _WHITESPACE = " \t\n\r"
 _ESCAPES = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
@@ -21,7 +25,7 @@ _DIGITS = "0123456789"
 _HEX = "0123456789abcdefABCDEF"
 
 
-def parse_strict(text: str, max_bytes: int) -> JsonValue:
+def parse_strict(text: str, max_bytes: int = DEFAULT_MAX_BYTES) -> JsonValue:
     """Read one JSON value. Raises ContractError with a code from ADR 0001 and an empty path."""
     if len(text.encode("utf-8", errors="surrogatepass")) > max_bytes:
         raise ContractError(ErrorCode.JSON_SIZE, "", f"text is larger than {max_bytes} bytes")
@@ -196,6 +200,8 @@ class _Reader:
             if j == i:
                 raise _syntax("a digit is expected in the exponent")
             i = j
+        if i - start > MAX_NUMBER_LENGTH:
+            raise ContractError(ErrorCode.JSON_NUMBER, "", "the number has too many characters")
         self.index = i
         number = float(self.text[start:i])
         if not math.isfinite(number):

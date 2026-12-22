@@ -13,7 +13,6 @@ import os
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-MAX_BYTES = 1 << 20
 
 
 def contracts_root() -> Path:
@@ -28,11 +27,11 @@ def load_example(path: Path) -> dict[str, object]:
 def example_value(data: dict[str, object]) -> object:
     """The JSON value of an example. A text is read with the strict reader, so its errors surface
     here."""
-    from harness_protocol.reader import parse_strict
+    from harness_protocol.reader import DEFAULT_MAX_BYTES, parse_strict
 
     if "text" in data:
         text = data["text"]
-        limit = data.get("max_bytes", MAX_BYTES)
+        limit = data.get("max_bytes", DEFAULT_MAX_BYTES)
         assert isinstance(text, str)
         assert isinstance(limit, int)
         return parse_strict(text, limit)

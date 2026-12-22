@@ -8,28 +8,36 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 from decimal import Decimal
+
+from harness_protocol.errors import ContractError, ErrorCode
+from harness_protocol.kind import is_well_formed, kind_of
 
 
 def canonical_json(value: object) -> str:
+    """The canonical text. Raises ContractError for a value that JSON cannot hold."""
     if value is None:
         return "null"
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int | float):
+        if kind_of(value) is None:
+            raise ContractError(ErrorCode.JSON_NUMBER, "", "the number has no JSON form")
         return number_text(float(value))
     if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False)
+        return _string_text(value)
     if isinstance(value, list):
         return "[" + ",".join(canonical_json(item) for item in value) + "]"
-    if isinstance(value, dict):
-        pairs = [
-            f"{json.dumps(key, ensure_ascii=False)}:{canonical_json(value[key])}"
-            for key in sorted(value)
-        ]
+    if isinstance(value, dict) and kind_of(value) == "object":
+        pairs = [f"{_string_text(key)}:{canonical_json(value[key])}" for key in sorted(value)]
         return "{" + ",".join(pairs) + "}"
-    raise TypeError(f"{type(value).__name__} is not JSON")
+    raise ContractError(ErrorCode.SCHEMA_TYPE, "", f"{type(value).__name__} is not JSON")
+
+
+def _string_text(text: str) -> str:
+    if not is_well_formed(text):
+        raise ContractError(ErrorCode.JSON_UNICODE, "", "half a surrogate pair is not text")
+    return json.dumps(text, ensure_ascii=False)
 
 
 def canonical_sha256(value: object) -> str:
@@ -37,9 +45,7 @@ def canonical_sha256(value: object) -> str:
 
 
 def number_text(number: float) -> str:
-    """ECMAScript Number::toString: the shortest digits that read back to the same double."""
-    if not math.isfinite(number):
-        raise ValueError("NaN and Infinity have no JSON form")
+    """ECMAScript Number::toString: the shortest digits that read back to the same finite double."""
     if number == 0:
         return "0"
     sign = "-" if number < 0 else ""

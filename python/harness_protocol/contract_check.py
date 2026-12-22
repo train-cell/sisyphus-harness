@@ -17,8 +17,6 @@ from harness_protocol.reader import JsonValue, parse_strict
 from harness_protocol.schema import definitions
 from harness_protocol.validate import validate
 
-MAX_BYTES = 1 << 20
-
 
 def check_line(line: bytes) -> str:
     try:
@@ -30,7 +28,7 @@ def check_line(line: bytes) -> str:
 
 
 def _check(line: str) -> str:
-    envelope = parse_strict(line, MAX_BYTES)
+    envelope = parse_strict(line)
     if not isinstance(envelope, dict):
         raise ContractError(ErrorCode.SCHEMA_TYPE, "", "the line must be an object")
     if "type" not in envelope:
@@ -47,7 +45,7 @@ def _check(line: str) -> str:
         text = envelope["text"]
         if not isinstance(text, str):
             raise ContractError(ErrorCode.SCHEMA_TYPE, "/text", "a text is expected")
-        value = parse_strict(text, MAX_BYTES)
+        value = parse_strict(text)
     else:
         value = envelope["value"]
     refused = validate(name, value)
