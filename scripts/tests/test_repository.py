@@ -153,7 +153,7 @@ def test_the_checks_of_new_packages_are_never_switched_off() -> None:
     names.append(".github/workflows/ci.yml")
     switches = re.compile(r"trust-?lockfile|minimum-?_?release-?_?age", re.IGNORECASE)
     assert not [name for name in names if switches.search(text_of(name))]
-    assert not (ROOT / ".npmrc").exists()
+    assert not (REPO / ".npmrc").exists()
 
 
 def test_tests_run_in_one_fixed_time_zone() -> None:
