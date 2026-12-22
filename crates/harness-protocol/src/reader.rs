@@ -5,10 +5,10 @@
 //! Integral numbers within the safe range become integers; every other number becomes a double.
 
 use crate::error::{Code, ContractError};
+use crate::rules::{SAFE_MAX, number_value};
 use serde_json::{Map, Number, Value};
 
 pub const MAX_DEPTH: usize = 64;
-const SAFE_MAX: f64 = 9_007_199_254_740_991.0;
 
 /// Reads one JSON value. Errors carry a code from ADR 0001 and an empty path.
 pub fn parse_strict(text: &str, max_bytes: usize) -> Result<Value, ContractError> {
@@ -271,13 +271,17 @@ impl Reader<'_> {
         if !number.is_finite() {
             return Err(number_error("the number is larger than a double"));
         }
-        if number.fract() == 0.0 && number.abs() <= SAFE_MAX {
-            return Ok(Value::Number(Number::from(number as i64)));
-        }
-        Number::from_f64(number)
-            .map(Value::Number)
-            .ok_or_else(|| number_error("the number is not finite"))
+        let number =
+            Number::from_f64(number).ok_or_else(|| number_error("the number is not finite"))?;
+        Ok(whole_number(&number).map_or(Value::Number(number), Value::from))
     }
+}
+
+/// The integer that a number without a fraction stands for, inside the safe range: `1.0` is 1, `-0.0` is 0.
+#[must_use]
+pub fn whole_number(number: &Number) -> Option<i64> {
+    let number = number_value(number);
+    (number.fract() == 0.0 && number.abs() <= SAFE_MAX).then_some(number as i64)
 }
 
 /// The end of the integer part: a single zero, or a run of digits, as JSON allows.
