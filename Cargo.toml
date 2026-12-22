@@ -12,6 +12,11 @@ publish = false
 authors = ["The project contributors"]
 
 [workspace.dependencies]
+regex = "=1.13.2"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+sha2 = "=0.11.3"
+thiserror = "=2.0.21"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
