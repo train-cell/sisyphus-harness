@@ -19,4 +19,14 @@ fi
 pnpm install --frozen-lockfile ${offline[@]+"${offline[@]}"}
 uv sync --locked ${offline[@]+"${offline[@]}"}
 cargo fetch --locked ${offline[@]+"${offline[@]}"}
+# The commit hook, for this repository only. An unpacked archive inside another repository must not
+# change the settings of that one, and a hook folder that somebody chose stays.
+if [ "$(git rev-parse --show-toplevel 2>/dev/null || true)" = "$HARNESS_ROOT" ]; then
+  hooks="$(git config --local --get core.hooksPath || true)"
+  if [ -z "$hooks" ]; then
+    git config --local core.hooksPath .githooks
+  elif [ "$hooks" != .githooks ]; then
+    echo "setup: core.hooksPath is $hooks, so the checks in .githooks do not run before a commit" >&2
+  fi
+fi
 echo "setup: ready"
