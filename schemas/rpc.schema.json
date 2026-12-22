@@ -42,7 +42,7 @@
     },
     "RelPath": {
       "type": "string",
-      "description": "Path relative to a project or store root. Forward slashes only. No empty segment, no '.' or '..' segment, no leading slash, no backslash, no NUL character. Greek and other letters are allowed.",
+      "description": "Path relative to a project or store root. Forward slashes only. No empty segment, no '.' or '..' segment, no leading slash, no backslash, no control character. Greek and other letters are allowed.",
       "maxLength": 1024,
       "minLength": 1,
       "pattern": "^(\\.*[^./\\\\\u0000-\u001f][^/\\\\\u0000-\u001f]*|\\.{3,255})(/(\\.*[^./\\\\\u0000-\u001f][^/\\\\\u0000-\u001f]*|\\.{3,255}))*$"
