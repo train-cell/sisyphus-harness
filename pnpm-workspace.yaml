@@ -8,17 +8,6 @@ savePrefix: ""
 strictDepBuilds: true
 allowBuilds: {}
 autoInstallPeers: false
-# pnpm waits one day before it accepts a new release. This one came out on 2026-12-22 at 20:08 UTC.
-# After that day the list below is no longer needed; remove it then.
-minimumReleaseAgeExclude:
-  - "@biomejs/biome@2.6.12"
-  - "@biomejs/cli-android-arm64@2.6.12"
-  - "@biomejs/cli-android-x64@2.6.12"
-  - "@biomejs/cli-darwin-arm64@2.6.12"
-  - "@biomejs/cli-darwin-x64@2.6.12"
-  - "@biomejs/cli-linux-arm64-musl@2.6.12"
-  - "@biomejs/cli-linux-arm64@2.6.12"
-  - "@biomejs/cli-linux-x64-musl@2.6.12"
-  - "@biomejs/cli-linux-x64@2.6.12"
-  - "@biomejs/cli-win32-arm64@2.6.12"
-  - "@biomejs/cli-win32-x64@2.6.12"
+# A new release must be public for one day before it is accepted. There are no exceptions: take the
+# release before it instead.
+minimumReleaseAge: 1440

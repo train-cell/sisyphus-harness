@@ -143,9 +143,17 @@ def test_packages_run_no_code_during_the_install_without_a_reason() -> None:
     text = text_of("pnpm-workspace.yaml")
     assert "strictDepBuilds: true" in text
     assert all("#" in line for line in block_of(text, "allowBuilds"))
-    # An exception from the waiting time for new releases names one exact version.
-    exceptions = block_of(text, "minimumReleaseAgeExclude")
-    assert all(re.search(r'"@?[\w/.-]+@\d+\.\d+\.\d+"', line) for line in exceptions)
+
+
+def test_the_checks_of_new_packages_are_never_switched_off() -> None:
+    """New releases wait one day without exceptions, and the lockfile is always verified."""
+    found = re.findall(r"(?m)^minimumReleaseAge\w*:.*$", text_of("pnpm-workspace.yaml"))
+    assert found == ["minimumReleaseAge: 1440"]
+    names = ["scripts/env.sh", "scripts/setup.sh", "scripts/worktree.sh", "scripts/land.sh"]
+    names.append(".github/workflows/ci.yml")
+    switches = re.compile(r"trust-?lockfile|minimum-?_?release-?_?age", re.IGNORECASE)
+    assert not [name for name in names if switches.search(text_of(name))]
+    assert not (ROOT / ".npmrc").exists()
 
 
 def test_tests_run_in_one_fixed_time_zone() -> None:
