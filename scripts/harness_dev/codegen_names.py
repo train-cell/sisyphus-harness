@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import unicodedata
+from collections.abc import Callable
 
 NAME_PATTERN = re.compile(r"[A-Z][A-Za-z0-9]*")
 PROPERTY_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
@@ -121,6 +123,15 @@ PYDANTIC_RESERVED = frozenset(
         "model_dump",
     ]
 )
+
+
+def escape_hidden(text: str, escape: Callable[[int], str]) -> str:
+    """Writes control, format and line separator characters as escapes of the target language, so
+    that a person who reads a generated file sees every character."""
+    return "".join(
+        escape(ord(char)) if unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp"} else char
+        for char in text
+    )
 
 
 def pointer_escape(part: str) -> str:

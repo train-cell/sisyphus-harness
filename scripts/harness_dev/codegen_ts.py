@@ -7,7 +7,7 @@ import json
 import re
 
 from harness_dev.codegen_model import Registry, local_schema, option_at_use, union_variants
-from harness_dev.codegen_names import variant_name
+from harness_dev.codegen_names import escape_hidden, variant_name
 from harness_dev.codegen_schema import SAFE_MAX
 from harness_dev.codegen_types import (
     AnyJson,
@@ -34,7 +34,7 @@ def module_name(schema: SchemaFile, hyphenated: bool) -> str:
 
 
 def text(value: object) -> str:
-    return json.dumps(value, ensure_ascii=False)
+    return escape_hidden(json.dumps(value, ensure_ascii=False), lambda code: f"\\u{{{code:x}}}")
 
 
 def anchored(pattern: str) -> str:

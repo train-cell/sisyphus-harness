@@ -1,6 +1,7 @@
 """Generated files follow their sources, and the public plan holds nothing private."""
 
 import re
+import unicodedata
 from pathlib import Path
 
 import codegen
@@ -19,6 +20,26 @@ def copy_brand(tmp_path: Path) -> Path:
 
 def test_repository_has_no_drift() -> None:
     assert codegen.main(["--check"]) == 0
+
+
+def test_generated_files_hold_no_character_that_a_reader_cannot_see() -> None:
+    """A schema pattern can name control characters. Raw in a source file, no review shows them."""
+    folders = ("crates/harness-protocol/src", "packages/protocol/src", "python/harness_protocol")
+    files = [
+        path
+        for folder in folders
+        for path in (REPO / folder).rglob("*")
+        if path.is_file() and "generated" in path.relative_to(REPO).as_posix()
+        if "__pycache__" not in path.parts
+    ]
+    assert len(files) >= 48
+    hidden = [
+        f"{path.relative_to(REPO).as_posix()}: U+{ord(char):04X}"
+        for path in files
+        for char in sorted(set(path.read_text(encoding="utf-8")) - {"\n"})
+        if unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp"}
+    ]
+    assert not hidden, "\n".join(hidden)
 
 
 def test_planted_drift_in_brand_is_found(

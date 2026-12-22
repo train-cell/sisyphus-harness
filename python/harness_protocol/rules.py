@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import pydantic as pd
 
@@ -51,6 +51,17 @@ def check_date_time(value: str) -> str:
     if not is_date_time(value):
         raise ValueError("not a UTC date-time")
     return value
+
+
+def exact_type(kind: type) -> Callable[[object], object]:
+    """Pydantic validator for a fixed value. `Literal[True]` alone accepts 1, because 1 == True."""
+
+    def check(value: object) -> object:
+        if type(value) is not kind:
+            raise ValueError(f"not of type {kind.__name__}")
+        return value
+
+    return check
 
 
 def deep_equal(left: object, right: object) -> bool:

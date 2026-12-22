@@ -7,6 +7,7 @@ import pydantic as _pd
 from harness_protocol.rules import (
     check_date_time as _check_date_time,
     check_unique as _check_unique,
+    exact_type as _exact_type,
     reject_nulls as _reject_nulls,
 )
 from harness_protocol.context_policy_generated import CompactionDiff, ContextUsage, PinnedSessionState

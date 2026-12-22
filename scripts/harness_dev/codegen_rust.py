@@ -12,6 +12,7 @@ from harness_dev.codegen_model import (
 )
 from harness_dev.codegen_names import (
     RUST_KEYWORDS,
+    escape_hidden,
     snake_case,
     variant_name,
 )
@@ -37,16 +38,9 @@ def module_name(schema: SchemaFile) -> str:
 
 
 def rust_string(value: str) -> str:
-    """A Rust string literal. Only quotes, backslashes and control characters need escaping."""
-    out: list[str] = []
-    for char in value:
-        if char in '"\\':
-            out.append("\\" + char)
-        elif ord(char) < 0x20:
-            out.append(f"\\u{{{ord(char):x}}}")
-        else:
-            out.append(char)
-    return '"' + "".join(out) + '"'
+    """A Rust string literal. Quotes, backslashes and characters that nobody can see are escaped."""
+    quoted = value.replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + escape_hidden(quoted, lambda code: f"\\u{{{code:x}}}") + '"'
 
 
 def _any_rust(node: AnyJson) -> str:
