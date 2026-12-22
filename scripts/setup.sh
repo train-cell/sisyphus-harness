@@ -17,6 +17,6 @@ if [ "${#missing[@]}" -gt 0 ]; then
   exit 6
 fi
 pnpm install --frozen-lockfile ${offline[@]+"${offline[@]}"}
-uv sync --frozen ${offline[@]+"${offline[@]}"}
+uv sync --locked ${offline[@]+"${offline[@]}"}
 cargo fetch --locked ${offline[@]+"${offline[@]}"}
 echo "setup: ready"
