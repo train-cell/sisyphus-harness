@@ -103,40 +103,34 @@
           "x-key-pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
         },
         "prompt_tokens": {
-          "type": "integer",
-          "description": "Prompt tokens.",
-          "minimum": 0,
-          "maximum": 10000000
+          "type": ["integer", "null"],
+          "description": "Prompt tokens. Null means unknown.",
+          "minimum": 0
         },
         "cached_tokens": {
-          "type": "integer",
-          "description": "Prompt tokens served from the cache.",
-          "minimum": 0,
-          "maximum": 10000000
+          "type": ["integer", "null"],
+          "description": "Prompt tokens served from the cache. Null means unknown.",
+          "minimum": 0
         },
         "completion_tokens": {
-          "type": "integer",
-          "description": "Completion tokens.",
-          "minimum": 0,
-          "maximum": 10000000
+          "type": ["integer", "null"],
+          "description": "Completion tokens. Null means unknown.",
+          "minimum": 0
         },
         "predicted_tokens": {
           "type": "integer",
           "description": "Tokens predicted before the call.",
-          "minimum": 0,
-          "maximum": 10000000
+          "minimum": 0
         },
         "wall_ms": {
-          "type": "integer",
-          "description": "Wall time in milliseconds.",
-          "minimum": 0,
-          "maximum": 2592000000
+          "type": ["integer", "null"],
+          "description": "Wall time in milliseconds. Null means unknown.",
+          "minimum": 0
         },
         "ttft_ms": {
           "type": "integer",
           "description": "Time to first token in milliseconds.",
-          "minimum": 0,
-          "maximum": 2592000000
+          "minimum": 0
         },
         "decode_tps": {
           "type": "number",
@@ -197,7 +191,7 @@
     },
     "SpanEvent": {
       "type": "object",
-      "description": "Event inside a span, with its offset from the start of the trace.",
+      "description": "Event inside a span, with its offset from the start of that span.",
       "properties": {
         "name": {
           "type": "string",

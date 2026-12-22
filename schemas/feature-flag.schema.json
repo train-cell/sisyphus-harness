@@ -94,11 +94,8 @@
           "$ref": "#/$defs/FlagId"
         },
         "model_id": {
-          "type": "string",
-          "description": "Model id, or * for every model.",
-          "maxLength": 256,
-          "minLength": 1,
-          "pattern": "^(\\*|[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,255})$"
+          "$ref": "rpc.schema.json#/$defs/ModelId",
+          "description": "Name of one model, or * for every model. A star inside a longer name stands for itself."
         },
         "value": {
           "$ref": "#/$defs/FlagValue"

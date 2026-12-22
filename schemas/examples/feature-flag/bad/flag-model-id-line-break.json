@@ -6,7 +6,7 @@
   },
   "value": {
     "flag_id": "lab.memory.hybrid",
-    "model_id": "qwen*",
+    "model_id": "qwen\n*",
     "value": {
       "kind": "switch",
       "value": false

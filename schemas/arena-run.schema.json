@@ -133,18 +133,18 @@
           "$ref": "#/$defs/AttemptOutcome"
         },
         "turns": {
-          "type": "integer",
-          "description": "Model turns used.",
+          "type": ["integer", "null"],
+          "description": "Model turns used. Null means unknown.",
           "minimum": 0
         },
         "tool_errors": {
-          "type": "integer",
-          "description": "Tool calls that failed.",
+          "type": ["integer", "null"],
+          "description": "Tool calls that failed. Null means unknown.",
           "minimum": 0
         },
         "wall_ms": {
-          "type": "integer",
-          "description": "Wall time in milliseconds.",
+          "type": ["integer", "null"],
+          "description": "Wall time in milliseconds. Null means unknown.",
           "minimum": 0
         },
         "evidence_sha256": {

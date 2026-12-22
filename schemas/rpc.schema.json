@@ -14,10 +14,17 @@
     },
     "ModelId": {
       "type": "string",
-      "description": "Name of a model as its provider writes it, for example mlx-community/Qwen3-8B-4bit or qwen3:8b.",
-      "maxLength": 256,
+      "description": "Name of a model as its provider writes it, for example mlx-community/Qwen3-8B-4bit, qwen3:8b or a file name with spaces. It is a name only: never open it as a path and never build a path from it.",
+      "maxLength": 512,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,255}$"
+      "pattern": "^[^\u0000-\u001f\u007f-\u009f]+$"
+    },
+    "ToolName": {
+      "type": "string",
+      "description": "Name of a tool as the model calls it, for example read_file, WebSearch or mcp__github__create_issue.",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_./-]{1,128}$"
     },
     "Sha256": {
       "type": "string",
@@ -43,9 +50,16 @@
     "RelPath": {
       "type": "string",
       "description": "Path relative to a project or store root. Forward slashes only. No empty segment, no '.' or '..' segment, no leading slash, no backslash, no control character. Greek and other letters are allowed.",
-      "maxLength": 1024,
+      "maxLength": 4096,
       "minLength": 1,
-      "pattern": "^(\\.*[^./\\\\\u0000-\u001f][^/\\\\\u0000-\u001f]*|\\.{3,255})(/(\\.*[^./\\\\\u0000-\u001f][^/\\\\\u0000-\u001f]*|\\.{3,255}))*$"
+      "pattern": "^(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255})(/(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255}))*$"
+    },
+    "ScopePath": {
+      "type": "string",
+      "description": "What a run may change: one file, or one folder with everything below it, relative to the project root. A single dot is the whole project. It is a name and never a pattern: a star stands for itself.",
+      "maxLength": 4096,
+      "minLength": 1,
+      "pattern": "^(\\.|(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255})(/(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255}))*)$"
     },
     "PrincipalKind": {
       "type": "string",

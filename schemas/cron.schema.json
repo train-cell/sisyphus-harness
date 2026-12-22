@@ -244,10 +244,9 @@
           "$ref": "#/$defs/CronStatus"
         },
         "tokens_used": {
-          "type": "integer",
-          "description": "Tokens used by the run.",
-          "minimum": 0,
-          "maximum": 10000000
+          "type": ["integer", "null"],
+          "description": "Tokens used by the run. Null means unknown.",
+          "minimum": 0
         },
         "delivery_status": {
           "type": "string",

@@ -89,14 +89,10 @@
           "type": "array",
           "description": "Tools that are not sent with the prompt until they are needed.",
           "items": {
-            "type": "string",
-            "description": "Tool name.",
-            "maxLength": 64,
-            "minLength": 1,
-            "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+            "$ref": "rpc.schema.json#/$defs/ToolName"
           },
           "minItems": 0,
-          "maxItems": 256,
+          "maxItems": 4096,
           "uniqueItems": true
         }
       },
@@ -136,7 +132,7 @@
         "repo_root": {
           "type": "string",
           "description": "Absolute path of the repository root.",
-          "maxLength": 1024,
+          "maxLength": 4096,
           "minLength": 1
         },
         "git_branch": {
@@ -173,7 +169,7 @@
             "$ref": "rpc.schema.json#/$defs/RelPath"
           },
           "minItems": 0,
-          "maxItems": 1024,
+          "maxItems": 10000,
           "uniqueItems": true
         },
         "key_decisions": {
@@ -182,11 +178,11 @@
           "items": {
             "type": "string",
             "description": "One decision.",
-            "maxLength": 512,
+            "maxLength": 4096,
             "minLength": 1
           },
           "minItems": 0,
-          "maxItems": 64
+          "maxItems": 256
         },
         "language_preference": {
           "$ref": "#/$defs/LanguagePreference"
@@ -197,11 +193,11 @@
           "items": {
             "type": "string",
             "description": "One constraint.",
-            "maxLength": 512,
+            "maxLength": 4096,
             "minLength": 1
           },
           "minItems": 0,
-          "maxItems": 64
+          "maxItems": 256
         }
       },
       "required": [
@@ -224,38 +220,32 @@
         "system": {
           "type": "integer",
           "description": "Tokens in the system slot.",
-          "minimum": 0,
-          "maximum": 10000000
+          "minimum": 0
         },
         "procedural": {
           "type": "integer",
           "description": "Tokens in the procedural slot.",
-          "minimum": 0,
-          "maximum": 10000000
+          "minimum": 0
         },
         "working": {
           "type": "integer",
           "description": "Tokens in the working slot.",
-          "minimum": 0,
-          "maximum": 10000000
+          "minimum": 0
         },
         "skills": {
           "type": "integer",
           "description": "Tokens in the skills slot.",
-          "minimum": 0,
-          "maximum": 10000000
+          "minimum": 0
         },
         "history": {
           "type": "integer",
           "description": "Tokens in the history slot.",
-          "minimum": 0,
-          "maximum": 10000000
+          "minimum": 0
         },
         "output_reserve": {
           "type": "integer",
           "description": "Tokens reserved for the output.",
-          "minimum": 0,
-          "maximum": 10000000
+          "minimum": 0
         }
       },
       "required": ["system", "procedural", "working", "skills", "history", "output_reserve"],
@@ -274,7 +264,7 @@
         "repo_root": {
           "type": "string",
           "description": "Absolute path of the repository root.",
-          "maxLength": 1024,
+          "maxLength": 4096,
           "minLength": 1
         },
         "git_branch": {

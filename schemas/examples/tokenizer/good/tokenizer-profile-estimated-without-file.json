@@ -1,0 +1,46 @@
+{
+  "type": "TokenizerProfile",
+  "value": {
+    "profile_id": "tok-remote",
+    "model_id": "remote/model",
+    "model_revision": "2026.11",
+    "tokenizer_file": null,
+    "tokenizer_sha256": null,
+    "chat_template_sha256": null,
+    "special_tokens": [],
+    "tool_serialization": "json_compact",
+    "corrections": {
+      "greek": 1.12,
+      "english": 1.0,
+      "code": 0.97,
+      "mixed": 1.05,
+      "tool_schema": 1.0
+    },
+    "search": {
+      "algorithm_version": "1.0.0",
+      "normalization": "nfd_casefold_sigma_nfc",
+      "split_points": [
+        "_",
+        "-",
+        "::",
+        "/"
+      ],
+      "aliases": [
+        {
+          "term": "μνήμη",
+          "expansions": [
+            "μνημη",
+            "memory"
+          ]
+        }
+      ],
+      "keep_exact_terms": true
+    },
+    "output_filters": [
+      "compiler_errors",
+      "test_logs"
+    ],
+    "count_method": "estimated",
+    "observed_drift_mape": 1.8
+  }
+}

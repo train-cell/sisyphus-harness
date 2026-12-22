@@ -13,7 +13,7 @@
     },
     "ReuseSource": {
       "type": "object",
-      "description": "Upstream project that a reused file comes from, with the commit and the license.",
+      "description": "Upstream project that a reused file comes from, with its license and the commit or version that was taken.",
       "properties": {
         "repository": {
           "type": "string",
@@ -29,6 +29,12 @@
           "minLength": 40,
           "pattern": "^[0-9a-f]{40}$"
         },
+        "version": {
+          "type": "string",
+          "description": "Released version that the files were taken from, when there is no commit.",
+          "maxLength": 128,
+          "minLength": 1
+        },
         "license": {
           "type": "string",
           "description": "SPDX license of the source.",
@@ -38,9 +44,13 @@
         },
         "license_file": {
           "$ref": "rpc.schema.json#/$defs/RelPath"
+        },
+        "notice_file": {
+          "$ref": "rpc.schema.json#/$defs/RelPath",
+          "description": "Our copy of the NOTICE file of the source, or none when it has no such file."
         }
       },
-      "required": ["repository", "commit", "license", "license_file"],
+      "required": ["repository", "license", "license_file"],
       "additionalProperties": false
     },
     "ReuseEntry": {
@@ -76,9 +86,34 @@
       "required": ["source", "original", "path", "method", "sha256", "changes"],
       "additionalProperties": false
     },
+    "ReuseAsset": {
+      "type": "object",
+      "description": "A font, icon, picture, sound or data file, with its origin and license.",
+      "properties": {
+        "path": {
+          "$ref": "rpc.schema.json#/$defs/RelPath",
+          "description": "Path of the asset. A star matches any part of a name."
+        },
+        "origin": {
+          "type": "string",
+          "description": "Address of the source, or the words: made for this project.",
+          "maxLength": 2048,
+          "minLength": 1
+        },
+        "license": {
+          "type": "string",
+          "description": "SPDX license of the asset.",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9.+() -]{1,128}$"
+        }
+      },
+      "required": ["path", "origin", "license"],
+      "additionalProperties": false
+    },
     "ReuseManifest": {
       "type": "object",
-      "description": "Manifest of reused code, as in reuse/MANIFEST.toml. The TOML is read as this object: sources is a table keyed by source name, and file is the list of entries.",
+      "description": "Manifest of reused code, as in reuse/MANIFEST.toml. The TOML is read as this object: sources is a table keyed by source name, file and asset are lists of entries.",
       "properties": {
         "version": {
           "type": "integer",
@@ -96,15 +131,24 @@
         },
         "file": {
           "type": "array",
-          "description": "Reused files, one entry each.",
+          "description": "Reused files, one entry each. Absent when nothing was copied yet.",
           "items": {
             "$ref": "#/$defs/ReuseEntry"
           },
           "minItems": 0,
           "maxItems": 4096
+        },
+        "asset": {
+          "type": "array",
+          "description": "Assets with their origin, one entry each. Absent when there are none.",
+          "items": {
+            "$ref": "#/$defs/ReuseAsset"
+          },
+          "minItems": 0,
+          "maxItems": 4096
         }
       },
-      "required": ["version", "sources", "file"],
+      "required": ["version", "sources"],
       "additionalProperties": false
     }
   }

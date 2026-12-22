@@ -114,7 +114,7 @@
           "type": ["number", "null"],
           "description": "Measured change of cost, as a fraction.",
           "minimum": -10,
-          "maximum": 10
+          "maximum": 1000
         },
         "expected_time_delta": {
           "type": ["number", "null"],
@@ -126,19 +126,17 @@
           "type": ["number", "null"],
           "description": "Measured change of time, as a fraction.",
           "minimum": -10,
-          "maximum": 10
+          "maximum": 1000
         },
         "fixes_confirmed": {
           "type": "integer",
           "description": "Predicted fixes that were confirmed.",
-          "minimum": 0,
-          "maximum": 1000
+          "minimum": 0
         },
         "regressions_seen": {
           "type": "integer",
           "description": "Regressions that were not predicted.",
-          "minimum": 0,
-          "maximum": 1000
+          "minimum": 0
         },
         "notes": {
           "type": "string",
@@ -321,9 +319,9 @@
         "bundle_path": {
           "type": ["string", "null"],
           "description": "Relative path of the bundle, or null.",
-          "maxLength": 1024,
+          "maxLength": 4096,
           "minLength": 1,
-          "pattern": "^(\\.*[^./\\\\\u0000-\u001f][^/\\\\\u0000-\u001f]*|\\.{3,255})(/(\\.*[^./\\\\\u0000-\u001f][^/\\\\\u0000-\u001f]*|\\.{3,255}))*$"
+          "pattern": "^(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255})(/(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255}))*$"
         },
         "status": {
           "$ref": "#/$defs/CandidateStatus"
@@ -456,9 +454,9 @@
         "source_url": {
           "type": "string",
           "description": "HTTPS address of the source.",
-          "maxLength": 256,
+          "maxLength": 2048,
           "minLength": 12,
-          "pattern": "^https://[A-Za-z0-9._~/-]{1,250}$"
+          "pattern": "^https://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?([/?#][A-Za-z0-9._~%!$&'()*+,;=:@/?#-]*)?$"
         },
         "source_version": {
           "type": ["string", "null"],

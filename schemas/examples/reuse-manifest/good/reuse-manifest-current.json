@@ -19,7 +19,8 @@
         "repository": "https://github.com/openai/codex",
         "commit": "aa2d599e1ebd22ade648dd5a04847d6e965a0df0",
         "license": "Apache-2.0",
-        "license_file": "reuse/licenses/codex.txt"
+        "license_file": "reuse/licenses/codex.txt",
+        "notice_file": "reuse/licenses/codex-NOTICE.txt"
       },
       "hermes": {
         "repository": "https://github.com/NousResearch/hermes-agent",
@@ -27,7 +28,6 @@
         "license": "MIT",
         "license_file": "reuse/licenses/hermes.txt"
       }
-    },
-    "file": []
+    }
   }
 }

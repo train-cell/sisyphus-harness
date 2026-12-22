@@ -149,13 +149,25 @@
           "minLength": 1
         },
         "tokenizer_file": {
-          "$ref": "rpc.schema.json#/$defs/RelPath"
+          "type": ["string", "null"],
+          "description": "Path of the tokenizer file inside the model store. Null when the model has none here, for example a remote model.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "pattern": "^(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255})(/(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255}))*$"
         },
         "tokenizer_sha256": {
-          "$ref": "rpc.schema.json#/$defs/Sha256"
+          "type": ["string", "null"],
+          "description": "Digest of the tokenizer file, or null without a file.",
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
         },
         "chat_template_sha256": {
-          "$ref": "rpc.schema.json#/$defs/Sha256"
+          "type": ["string", "null"],
+          "description": "Digest of the chat template, or null when it is unknown.",
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
         },
         "special_tokens": {
           "type": "array",
@@ -163,11 +175,11 @@
           "items": {
             "type": "string",
             "description": "One token.",
-            "maxLength": 64,
+            "maxLength": 256,
             "minLength": 1
           },
           "minItems": 0,
-          "maxItems": 64,
+          "maxItems": 16384,
           "uniqueItems": true
         },
         "tool_serialization": {
@@ -203,7 +215,7 @@
           "type": ["number", "null"],
           "description": "Mean absolute percentage error against observed usage, as a fraction (0.03 is 3 percent). Null when unknown.",
           "minimum": 0,
-          "maximum": 1
+          "maximum": 1000
         }
       },
       "required": [
@@ -230,8 +242,7 @@
         "tokens": {
           "type": "integer",
           "description": "Counted tokens.",
-          "minimum": 0,
-          "maximum": 10000000
+          "minimum": 0
         },
         "method": {
           "$ref": "#/$defs/CountMethod"
@@ -239,8 +250,7 @@
         "upper_bound": {
           "type": "integer",
           "description": "Conservative upper bound. The kernel checks that it is at least tokens.",
-          "minimum": 0,
-          "maximum": 10000000
+          "minimum": 0
         },
         "error_margin_pct": {
           "type": ["number", "null"],

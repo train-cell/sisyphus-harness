@@ -144,28 +144,20 @@
           "type": "array",
           "description": "Tools that are always sent with the prompt.",
           "items": {
-            "type": "string",
-            "description": "Tool name.",
-            "maxLength": 64,
-            "minLength": 1,
-            "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+            "$ref": "rpc.schema.json#/$defs/ToolName"
           },
           "minItems": 0,
-          "maxItems": 64,
+          "maxItems": 256,
           "uniqueItems": true
         },
         "deferred_tools": {
           "type": "array",
           "description": "Tools that are sent only when needed.",
           "items": {
-            "type": "string",
-            "description": "Tool name.",
-            "maxLength": 64,
-            "minLength": 1,
-            "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+            "$ref": "rpc.schema.json#/$defs/ToolName"
           },
           "minItems": 0,
-          "maxItems": 256,
+          "maxItems": 4096,
           "uniqueItems": true
         },
         "code_mode": {

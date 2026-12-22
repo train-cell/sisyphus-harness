@@ -1,0 +1,8 @@
+{
+  "type": "RelPath",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": ""
+  },
+  "value": "a2Jb"
+}

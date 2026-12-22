@@ -55,7 +55,7 @@
     "Scope": {
       "type": "string",
       "description": "Narrowing of a permission, for example a project id or a path prefix. Never a secret.",
-      "maxLength": 256,
+      "maxLength": 4096,
       "minLength": 1
     },
     "PermissionGrant": {
@@ -98,7 +98,7 @@
           "items": {
             "type": "string",
             "description": "One argument.",
-            "maxLength": 1024,
+            "maxLength": 4096,
             "minLength": 1
           },
           "minItems": 1,

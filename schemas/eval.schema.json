@@ -38,7 +38,7 @@
     "ApprovalScope": {
       "type": "string",
       "description": "Narrowing of a permission bound by an approval.",
-      "maxLength": 256,
+      "maxLength": 4096,
       "minLength": 1
     },
     "Mac": {
@@ -75,7 +75,7 @@
         },
         "primary_outcome": {
           "type": "string",
-          "description": "Name of the primary outcome.",
+          "description": "Name of the primary outcome. It also defines the unit of the effect and its bounds: a difference, for example of the share of solved tasks, or a ratio, for example of cost.",
           "maxLength": 64,
           "minLength": 1
         },
@@ -87,21 +87,21 @@
         },
         "effect": {
           "type": "number",
-          "description": "Paired difference of the primary outcome, candidate minus baseline.",
-          "minimum": -1,
-          "maximum": 1
+          "description": "Effect on the primary outcome, candidate compared with baseline, in the unit of that outcome.",
+          "minimum": -1000,
+          "maximum": 1000
         },
         "ci_low": {
           "type": "number",
-          "description": "Lower bound of the clustered interval.",
-          "minimum": -1,
-          "maximum": 1
+          "description": "Lower bound of the clustered interval, in the unit of the effect.",
+          "minimum": -1000,
+          "maximum": 1000
         },
         "ci_high": {
           "type": "number",
-          "description": "Upper bound of the clustered interval.",
-          "minimum": -1,
-          "maximum": 1
+          "description": "Upper bound of the clustered interval, in the unit of the effect.",
+          "minimum": -1000,
+          "maximum": 1000
         },
         "unique_tasks": {
           "type": "integer",
@@ -345,7 +345,7 @@
         "target": {
           "type": "string",
           "description": "Exact target of the action.",
-          "maxLength": 512,
+          "maxLength": 4096,
           "minLength": 1
         },
         "scopes": {

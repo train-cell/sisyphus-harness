@@ -124,7 +124,7 @@
         "target": {
           "type": "string",
           "description": "Command, test name, path or question for a person. It never holds a secret.",
-          "maxLength": 512,
+          "maxLength": 4096,
           "minLength": 1
         },
         "required": {
@@ -145,7 +145,7 @@
         "root": {
           "type": "string",
           "description": "Absolute canonical path of the project root. Examples use /Users/example.",
-          "maxLength": 1024,
+          "maxLength": 4096,
           "minLength": 1
         },
         "root_sha256": {
@@ -176,7 +176,7 @@
             "$ref": "rpc.schema.json#/$defs/Id"
           },
           "minItems": 0,
-          "maxItems": 16,
+          "maxItems": 256,
           "uniqueItems": true
         }
       },
@@ -251,7 +251,7 @@
         "goal": {
           "type": "string",
           "description": "The user's goal, in the user's language.",
-          "maxLength": 20000,
+          "maxLength": 100000,
           "minLength": 1
         },
         "acceptance_checks": {
@@ -268,12 +268,12 @@
         },
         "editable_scope": {
           "type": "array",
-          "description": "Paths that the run may change. Everything else is read-only.",
+          "description": "Files and folders that the run may change. A folder includes everything below it, and a single dot is the whole project. Everything else is read-only.",
           "items": {
-            "$ref": "rpc.schema.json#/$defs/RelPath"
+            "$ref": "rpc.schema.json#/$defs/ScopePath"
           },
           "minItems": 0,
-          "maxItems": 256,
+          "maxItems": 4096,
           "uniqueItems": true
         },
         "tool_classes": {
@@ -393,21 +393,21 @@
     },
     "Usage": {
       "type": "object",
-      "description": "Measured use of one call or one run. Counts are never negative. A null cost means unknown, not zero.",
+      "description": "Measured use of one call or one run. A count or a cost that nobody reported is null, never zero: a crashed attempt still counts.",
       "properties": {
         "input_uncached_tokens": {
-          "type": "integer",
-          "description": "Input tokens that were not served from the cache.",
+          "type": ["integer", "null"],
+          "description": "Input tokens that were not served from the cache. Null means unknown.",
           "minimum": 0
         },
         "input_cached_tokens": {
-          "type": "integer",
-          "description": "Input tokens served from the cache.",
+          "type": ["integer", "null"],
+          "description": "Input tokens served from the cache. Null means unknown.",
           "minimum": 0
         },
         "output_tokens": {
-          "type": "integer",
-          "description": "Output tokens.",
+          "type": ["integer", "null"],
+          "description": "Output tokens. Null means unknown.",
           "minimum": 0
         },
         "reasoning_tokens": {
@@ -483,7 +483,7 @@
             "$ref": "#/$defs/RouteOption"
           },
           "minItems": 1,
-          "maxItems": 32
+          "maxItems": 1000
         },
         "selected": {
           "$ref": "rpc.schema.json#/$defs/Id"
@@ -571,7 +571,7 @@
         "target": {
           "type": "string",
           "description": "What the effect changes. Never a secret.",
-          "maxLength": 512,
+          "maxLength": 4096,
           "minLength": 1
         },
         "state": {
@@ -617,7 +617,7 @@
             "$ref": "#/$defs/EvidenceHandle"
           },
           "minItems": 0,
-          "maxItems": 128,
+          "maxItems": 10000,
           "uniqueItems": true
         },
         "base_revision": {
@@ -637,7 +637,7 @@
             "$ref": "rpc.schema.json#/$defs/Id"
           },
           "minItems": 0,
-          "maxItems": 64,
+          "maxItems": 10000,
           "uniqueItems": true
         },
         "outstanding_effects": {
@@ -647,7 +647,7 @@
             "$ref": "#/$defs/EffectRef"
           },
           "minItems": 0,
-          "maxItems": 64
+          "maxItems": 10000
         },
         "started_utc": {
           "$ref": "rpc.schema.json#/$defs/UtcTime"
@@ -664,11 +664,11 @@
           "items": {
             "type": "string",
             "description": "One correction.",
-            "maxLength": 512,
+            "maxLength": 4096,
             "minLength": 1
           },
           "minItems": 0,
-          "maxItems": 16
+          "maxItems": 1000
         },
         "rollback_available": {
           "type": "boolean",
@@ -715,13 +715,13 @@
         "repo_root": {
           "type": "string",
           "description": "Absolute path of the repository root.",
-          "maxLength": 1024,
+          "maxLength": 4096,
           "minLength": 1
         },
         "worktree_path": {
           "type": "string",
           "description": "Absolute path of the worktree that the session uses.",
-          "maxLength": 1024,
+          "maxLength": 4096,
           "minLength": 1
         },
         "git_branch": {

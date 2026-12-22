@@ -12,8 +12,8 @@ import { SCHEMA_TEXT as hookSchemaText, HookAction, HookDecision, HookEvent, Hoo
 import { SCHEMA_TEXT as memorySchemaText, MemoryHit, MemoryLayer, NoteHeader, ScoreParts, SearchMode, SessionEntry, SessionRole } from "./memory.generated.ts";
 import { SCHEMA_TEXT as model_profileSchemaText, EditFormat, EffortByTaskClass, EffortLevel, ModelProfile, OutputLimits, ProfileSettings, ProfileStatus, RetryRule, TaskClass } from "./model-profile.generated.ts";
 import { SCHEMA_TEXT as organSchemaText, Compatibility, OrganKind, OrganManifest, OrganMetrics, OrganRing, OrganState, OrganTest, PermissionGrant, PermissionName, Scope } from "./organ.generated.ts";
-import { SCHEMA_TEXT as reuse_manifestSchemaText, ReuseEntry, ReuseManifest, ReuseMethod, ReuseSource } from "./reuse-manifest.generated.ts";
-import { SCHEMA_TEXT as rpcSchemaText, BudgetRef, CallerRef, CancelRequest, Handshake, HandshakeReply, Id, MethodName, ModelId, Principal, PrincipalKind, ProtocolVersion, RelPath, ReplayCursor, RetryClass, RpcError, RpcErrorData, RpcFailure, RpcNotification, RpcRequest, RpcSuccess, SemVer, Sha256, UtcTime } from "./rpc.generated.ts";
+import { SCHEMA_TEXT as reuse_manifestSchemaText, ReuseAsset, ReuseEntry, ReuseManifest, ReuseMethod, ReuseSource } from "./reuse-manifest.generated.ts";
+import { SCHEMA_TEXT as rpcSchemaText, BudgetRef, CallerRef, CancelRequest, Handshake, HandshakeReply, Id, MethodName, ModelId, Principal, PrincipalKind, ProtocolVersion, RelPath, ReplayCursor, RetryClass, RpcError, RpcErrorData, RpcFailure, RpcNotification, RpcRequest, RpcSuccess, ScopePath, SemVer, Sha256, ToolName, UtcTime } from "./rpc.generated.ts";
 import { SCHEMA_TEXT as runSchemaText, AcceptanceCheck, BudgetCaps, BudgetEntry, BudgetEntryKind, CheckKind, CheckOutcome, CheckResult, EffectRef, EffectState, EvidenceHandle, GitRevision, OutboxEntry, OutboxStatus, PrivacyRule, ProjectRef, ResultReceipt, RouteDecision, RouteOption, Run, RunCommand, RunEvent, RunEventType, RunMode, RunState, Session, SessionStatus, StateReason, Surface, TaskContract, TerminalState, ToolClass, Usage, UsageCostSource, UsageEstimate } from "./run.generated.ts";
 import { SCHEMA_TEXT as telemetrySchemaText, Lineage, MessageRef, OriginId, SpanEvent, SpanName, SpanStatus, TelemetryEvent, TelemetryKind, TraceSpan, TurnSnapshot } from "./telemetry.generated.ts";
 import { SCHEMA_TEXT as tokenizerSchemaText, Corrections, CountMethod, SearchAlias, SearchRules, SearchRulesNormalization, TextClass, TokenCount, TokenizerProfile } from "./tokenizer.generated.ts";
@@ -151,13 +151,16 @@ export interface ContractTypes {
   ReuseMethod: ReuseMethod;
   ReuseSource: ReuseSource;
   ReuseEntry: ReuseEntry;
+  ReuseAsset: ReuseAsset;
   ReuseManifest: ReuseManifest;
   Id: Id;
   ModelId: ModelId;
+  ToolName: ToolName;
   Sha256: Sha256;
   UtcTime: UtcTime;
   SemVer: SemVer;
   RelPath: RelPath;
+  ScopePath: ScopePath;
   PrincipalKind: PrincipalKind;
   Principal: Principal;
   ProtocolVersion: ProtocolVersion;
@@ -345,13 +348,16 @@ export const contractSchemas: {
   ReuseMethod,
   ReuseSource,
   ReuseEntry,
+  ReuseAsset,
   ReuseManifest,
   Id,
   ModelId,
+  ToolName,
   Sha256,
   UtcTime,
   SemVer,
   RelPath,
+  ScopePath,
   PrincipalKind,
   Principal,
   ProtocolVersion,

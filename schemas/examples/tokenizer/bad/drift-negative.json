@@ -48,6 +48,6 @@
       "test_logs"
     ],
     "count_method": "exact",
-    "observed_drift_mape": 1.5
+    "observed_drift_mape": -0.1
   }
 }

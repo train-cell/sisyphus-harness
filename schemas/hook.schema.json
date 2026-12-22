@@ -67,7 +67,7 @@
           "items": {
             "type": "string",
             "description": "One argument.",
-            "maxLength": 1024,
+            "maxLength": 4096,
             "minLength": 1
           },
           "minItems": 1,
@@ -76,7 +76,7 @@
         "tool_pattern": {
           "type": "string",
           "description": "Tool names that the hook applies to, for PreToolUse and PostToolUse.",
-          "maxLength": 128,
+          "maxLength": 1024,
           "minLength": 1
         }
       },
@@ -103,11 +103,7 @@
           "$ref": "run.schema.json#/$defs/ToolClass"
         },
         "tool_name": {
-          "type": "string",
-          "description": "Name of the tool call.",
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+          "$ref": "rpc.schema.json#/$defs/ToolName"
         },
         "prompt": {
           "type": "string",
