@@ -9,66 +9,57 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import os
 import re
-import subprocess
 import sys
 import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
-from importlib import metadata
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from harness_dev.repo import (
-    DEFAULT_ROOT,
-    CheckError,
-    read_text,
-    tracked_and_new_files,
+from harness_dev.packages import (
+    Package,
+    cargo_packages,
+    not_installed_here,
+    npm_packages,
+    python_packages,
 )
+from harness_dev.repo import DEFAULT_ROOT, CheckError, read_text, tracked_and_new_files
 from harness_dev.spdx import SpdxError, is_allowed
 
 NOTICES = "THIRD_PARTY_NOTICES.md"
 MANIFEST = "reuse/MANIFEST.toml"
 METHODS = {"copied", "changed", "ported"}
-OWN_LICENSE_LINE = "The project contributors"
+REUSED_FOLDER = re.compile(r"(?i)(?:^|/)(?:vendor(?:ed)?|third[_-]?party)/")
+OWN_NOTICE = re.compile(r"The project contributors|(?i:licen[cs]ed under (?:the )?MIT\b)")
 FOREIGN_NOTICE = re.compile(
-    r"(?im)^\W{0,8}(?:copyright\s+(?:\(c\)|©)?\s*\d{4}|spdx-filecopyrighttext:|"
-    r"(?:adapted|ported|copied|derived|taken|vendored)\s+from\s+\S+)"
+    r"(?i:copyright\s*(?:\(c\)|©|:|\d{4}))|(?:©|\([cC]\))\s*\d{4}|"
+    r"^\W*[Cc]opyright\s+[A-Z][a-z]+\s+[A-Z]|(?i:SPDX-FileCopyrightText:)|"
+    r"(?i:SPDX-License-Identifier:)\s*(?!MIT\s*(?:\W*$))\S|(?i:licen[cs]ed under )|"
+    r"(?i:general public licen[cs]e|all rights reserved)"
 )
+TAKEN_FROM = r"(?i)\b(?:adapted|ported|copied|derived|taken|vendored|borrowed)\s+from\s+(?:the\s+)?"
+SAYS_CHANGED = r"(?i)\b(?:adapted|ported|changed|modified)\b.*\bfrom\b.*\b"
 # Files whose job is to talk about notices or to hold their text.
 NOTICE_EXEMPT = (
     "LICENSE",
     NOTICES,
     "reuse/",
     "docs/",
+    "policy/licenses.toml",
     "scripts/licenses.py",
-    "scripts/tests/",
-    "policy/",
+    "scripts/tests/test_licenses.py",
 )
-PYTHON_CLASSIFIERS = {
-    "License :: OSI Approved :: MIT License": "MIT",
-    "License :: OSI Approved :: BSD License": "BSD-3-Clause",
-    "License :: OSI Approved :: Apache Software License": "Apache-2.0",
-    "License :: OSI Approved :: ISC License (ISCL)": "ISC",
-    "License :: OSI Approved :: Python Software Foundation License": "PSF-2.0",
-    "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)": "MPL-2.0",
-}
-
-
-@dataclass(frozen=True)
-class Package:
-    ecosystem: str
-    name: str
-    version: str
-    license: str | None
-
-    @property
-    def label(self) -> str:
-        return f"{self.ecosystem}:{self.name}@{self.version}"
+FONTS = {".ttf", ".otf", ".woff", ".woff2", ".eot"}
+MODEL_WEIGHTS = {
+    ".gguf", ".ggml", ".safetensors", ".onnx", ".pt", ".pth", ".ckpt", ".tflite", ".mlmodel",
+}  # fmt: skip
+# Text formats among the assets. Every binary file is an asset too, whatever its name.
+ASSETS = FONTS | {".svg", ".csv", ".tsv"}
 
 
 @dataclass(frozen=True)
@@ -88,90 +79,6 @@ class LicensePolicy:
         return LicensePolicy(
             frozenset(data["copied"]["allow"]), frozenset(data["dependency"]["allow"]), clarified
         )
-
-
-def run_json(command: list[str], root: Path) -> Any:
-    result = subprocess.run(command, cwd=root, capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        raise CheckError(f"{command[0]} failed: {result.stderr.strip()[-600:]}")
-    return json.loads(result.stdout)
-
-
-def cargo_packages(root: Path) -> list[Package]:
-    if not (root / "Cargo.toml").is_file():
-        return []
-    command = ["cargo", "metadata", "--format-version", "1", "--locked", "--offline"]
-    found: list[Package] = []
-    manifests = [root / "Cargo.toml", root / "apps" / "desktop" / "Cargo.toml"]
-    for manifest in manifests:
-        if not manifest.is_file():
-            continue
-        data = run_json([*command, "--manifest-path", str(manifest)], root)
-        members = set(data["workspace_members"])
-        found.extend(
-            Package("cargo", item["name"], item["version"], item.get("license"))
-            for item in data["packages"]
-            if item["id"] not in members and item.get("source")
-        )
-    return found
-
-
-def npm_license(data: dict[str, Any]) -> str | None:
-    value = data.get("license")
-    if isinstance(value, str):
-        return value
-    if isinstance(value, dict) and isinstance(value.get("type"), str):
-        return str(value["type"])
-    legacy = data.get("licenses")
-    if isinstance(legacy, list) and legacy:
-        names = [str(item.get("type")) for item in legacy if isinstance(item, dict)]
-        return " OR ".join(names) if names else None
-    return None
-
-
-def npm_packages(root: Path) -> list[Package]:
-    store = root / "node_modules" / ".pnpm"
-    if not (root / "package.json").is_file():
-        return []
-    if not store.is_dir():
-        raise CheckError("node_modules is missing; run `pnpm install` first")
-    found: dict[tuple[str, str], Package] = {}
-    for entry in sorted(store.iterdir()):
-        modules = entry / "node_modules"
-        if not modules.is_dir():
-            continue
-        for candidate in modules.iterdir():
-            folders = list(candidate.iterdir()) if candidate.name.startswith("@") else [candidate]
-            for folder in folders:
-                manifest = folder / "package.json"
-                if folder.is_symlink() or not manifest.is_file():
-                    continue
-                data = json.loads(manifest.read_text(encoding="utf-8"))
-                if "name" in data and "version" in data:
-                    key = (data["name"], data["version"])
-                    found[key] = Package("npm", *key, npm_license(data))
-    return list(found.values())
-
-
-def python_packages(root: Path) -> list[Package]:
-    site = sorted((root / ".venv" / "lib").glob("python*/site-packages"))
-    if not (root / "pyproject.toml").is_file():
-        return []
-    if not site:
-        raise CheckError("the Python environment is missing; run `uv sync` first")
-    found: list[Package] = []
-    for item in metadata.distributions(path=[str(path) for path in site]):
-        name = item.metadata["Name"]
-        if name == "harness-python":
-            continue
-        expression = item.metadata.get("License-Expression")
-        if not expression:
-            classifiers = item.metadata.get_all("Classifier") or []
-            known = [PYTHON_CLASSIFIERS[line] for line in classifiers if line in PYTHON_CLASSIFIERS]
-            short = (item.metadata.get("License") or "").strip()
-            expression = " AND ".join(known) or (short if len(short) < 60 else "")
-        found.append(Package("python", name, item.version, expression or None))
-    return found
 
 
 def check_packages(packages: Iterable[Package], policy: LicensePolicy) -> list[str]:
@@ -200,57 +107,118 @@ def load_manifest(root: Path) -> dict[str, Any]:
     return tomllib.loads((root / MANIFEST).read_text(encoding="utf-8"))
 
 
-def check_manifest(root: Path, names: list[str], policy: LicensePolicy) -> list[str]:
-    data = load_manifest(root)
-    sources: dict[str, Any] = data.get("sources", {})
+def check_sources(root: Path, sources: dict[str, Any], policy: LicensePolicy) -> list[str]:
     problems: list[str] = []
     for name, source in sources.items():
         for key in ("repository", "commit", "license", "license_file"):
             if not source.get(key):
-                problems.append(f"{MANIFEST}: source {name} has no {key}")
-        if source.get("license") and not is_allowed(source["license"], policy.copied):
-            problems.append(f"{MANIFEST}: license of {name} does not allow copying")
-        if source.get("license_file") and not (root / source["license_file"]).is_file():
-            problems.append(f"{MANIFEST}: {source['license_file']} does not exist")
-    listed: set[str] = set()
-    for entry in data.get("file", []):
-        path = str(entry.get("path", ""))
-        for key in ("source", "original", "path", "method", "sha256", "changes"):
-            if not str(entry.get(key, "")).strip():
-                problems.append(f"{MANIFEST}: entry {path or '?'} has no {key}")
-        if entry.get("source") not in sources:
-            problems.append(f"{MANIFEST}: {path} names the unknown source {entry.get('source')!r}")
-        if entry.get("method") not in METHODS:
-            problems.append(f"{MANIFEST}: {path} has the unknown method {entry.get('method')!r}")
-        if path in listed:
-            problems.append(f"{MANIFEST}: {path} is listed twice")
-        listed.add(path)
-        if not (root / path).is_file():
-            problems.append(f"{MANIFEST}: {path} does not exist")
-        elif digest(root / path) != entry.get("sha256"):
-            problems.append(f"{MANIFEST}: {path} changed; record it with `licenses.py --refresh`")
-    for name in names:
-        if name in listed:
-            continue
-        if name.startswith("vendor/"):
-            problems.append(f"{name}: reused file without an entry in {MANIFEST}")
-        elif not name.startswith(NOTICE_EXEMPT) and carries_foreign_notice(root / name):
-            problems.append(f"{name}: carries another project's notice but has no manifest entry")
+                problems.append(f"source {name} has no {key}")
+        if not re.fullmatch(r"[0-9a-f]{40}", str(source.get("commit", ""))):
+            problems.append(f"commit of {name} is not a full commit hash")
+        license_name = source.get("license")
+        if license_name and not is_allowed(license_name, policy.copied):
+            problems.append(f"license of {name} does not allow copying")
+        if license_name == "Apache-2.0" and not source.get("notice_file"):
+            problems.append(f'source {name} has no notice_file (write "none" if it has no NOTICE)')
+        for key in ("license_file", "notice_file"):
+            path = source.get(key)
+            if path and path != "none" and not (root / path).is_file():
+                problems.append(f"{path} does not exist")
     return problems
 
 
-def carries_foreign_notice(path: Path) -> bool:
-    if path.is_symlink():
-        return False
-    text = read_text(path)
-    if text is None:
-        return False
-    head = "\n".join(text.splitlines()[:60])
-    return any(OWN_LICENSE_LINE not in line for line in matched_lines(head))
+def check_entry(root: Path, entry: dict[str, Any], sources: dict[str, Any]) -> list[str]:
+    path = str(entry.get("path", ""))
+    problems = [
+        f"entry {path or '?'} has no {key}"
+        for key in ("source", "original", "path", "method", "sha256", "changes")
+        if not str(entry.get(key, "")).strip()
+    ]
+    source = entry.get("source")
+    if source not in sources:
+        problems.append(f"{path} names the unknown source {source!r}")
+    if entry.get("method") not in METHODS:
+        problems.append(f"{path} has the unknown method {entry.get('method')!r}")
+    if digest(root / path) != entry.get("sha256"):
+        problems.append(f"{path} changed; record it with `licenses.py --refresh`")
+    is_apache = "Apache" in str(sources.get(str(source), {}).get("license"))
+    if is_apache and entry.get("method") != "copied":
+        # Section 4 (b) of Apache-2.0: a changed file says so itself.
+        head = "\n".join((read_text(root / path) or "").splitlines()[:40])
+        if not re.search(SAYS_CHANGED + re.escape(str(source)), head):
+            problems.append(f"{path} must say in its first lines that it was changed from {source}")
+    return problems
 
 
-def matched_lines(text: str) -> list[str]:
-    return [line for line in text.splitlines() if FOREIGN_NOTICE.search(line)]
+def is_asset(root: Path, name: str) -> bool:
+    if Path(name).suffix.lower() in ASSETS:
+        return True
+    return not (root / name).is_symlink() and read_text(root / name) is None
+
+
+def check_assets(
+    root: Path, names: list[str], entries: list[dict[str, Any]], policy: LicensePolicy
+) -> list[str]:
+    """Fonts, icons, pictures, sound and data: where they come from and what allows their use."""
+    problems: list[str] = []
+    for entry in entries:
+        pattern = str(entry.get("path", ""))
+        missing = [key for key in ("path", "origin", "license") if not entry.get(key)]
+        problems += [f"{MANIFEST}: asset {pattern or '?'} has no {key}" for key in missing]
+        used = [name for name in names if fnmatchcase(name, pattern)]
+        if not used:
+            problems.append(f"{MANIFEST}: asset {pattern} matches no file")
+        # MPL-2.0 is for libraries and OFL-1.1 for fonts.
+        allowed = policy.dependency - {"MPL-2.0"}
+        if any(Path(name).suffix.lower() not in FONTS for name in used):
+            allowed -= {"OFL-1.1"}
+        if entry.get("license") and not is_allowed(entry["license"], allowed):
+            problems.append(f"{MANIFEST}: asset {pattern}: {entry['license']} is not allowed")
+    listed = [str(entry.get("path", "")) for entry in entries]
+    for name in names:
+        if Path(name).suffix.lower() in MODEL_WEIGHTS:
+            problems.append(f"{name}: model weights stay out of the repository")
+        elif is_asset(root, name) and not any(fnmatchcase(name, item) for item in listed):
+            problems.append(f"{name}: has no [[asset]] entry in {MANIFEST}")
+    return problems
+
+
+def check_manifest(root: Path, names: list[str], policy: LicensePolicy) -> list[str]:
+    data = load_manifest(root)
+    sources: dict[str, Any] = data.get("sources", {})
+    problems = check_sources(root, sources, policy)
+    listed: set[str] = set()
+    for entry in data.get("file", []):
+        path = str(entry.get("path", ""))
+        if path in listed:
+            problems.append(f"{path} is listed twice")
+        listed.add(path)
+        if path in names:
+            problems += check_entry(root, entry, sources)
+        else:
+            problems.append(f"{path or 'an entry'} is not a file of this repository")
+    problems = [f"{MANIFEST}: {text}" for text in problems]
+    others = [name for name in names if name not in listed]
+    taken = re.compile(TAKEN_FROM + rf"(?:https?://|git(?:hub|lab)\.com/|{names_of(sources)})")
+    for name in others:
+        if REUSED_FOLDER.search(name):
+            problems.append(f"{name}: reused file without an entry in {MANIFEST}")
+        elif not name.startswith(NOTICE_EXEMPT) and carries_foreign_notice(root / name, taken):
+            problems.append(f"{name}: carries another project's notice but has no manifest entry")
+    own = [name for name in others if not REUSED_FOLDER.search(name)]
+    return problems + check_assets(root, own, data.get("asset", []), policy)
+
+
+def names_of(sources: dict[str, Any]) -> str:
+    return "|".join(rf"{re.escape(name)}\b" for name in sources) or r"(?!)"
+
+
+def carries_foreign_notice(path: Path, taken: re.Pattern[str]) -> bool:
+    text = None if path.is_symlink() else read_text(path)
+    return any(
+        (FOREIGN_NOTICE.search(line) and not OWN_NOTICE.search(line)) or taken.search(line)
+        for line in (text or "").splitlines()
+    )
 
 
 def render_notices(root: Path) -> str:
@@ -283,11 +251,33 @@ def render_notices(root: Path) -> str:
             f"| `{item['path']}` | `{item['original']}` | {item['method']} | {item['changes']} |"
             for item in used
         ]
-        text = (root / source["license_file"]).read_text(encoding="utf-8").strip()
-        lines += ["", "```text", text, "```", ""]
+        for key in ("license_file", "notice_file"):
+            if source.get(key, "none") != "none":
+                text = (root / source[key]).read_text(encoding="utf-8").strip()
+                lines += ["", "```text", text, "```"]
+        lines.append("")
     if not files:
         lines += ["No file has been reused yet.", ""]
+    assets = sorted(data.get("asset", []), key=lambda item: str(item["path"]))
+    if assets:
+        lines += ["## Assets", "", "| Files | Origin | License |", "|---|---|---|"]
+        lines += [f"| `{i['path']}` | {i['origin']} | {i['license']} |" for i in assets] + [""]
     return "\n".join(lines)
+
+
+def check_notices(root: Path, write: bool, manifest_is_wrong: bool) -> list[str]:
+    try:
+        wanted = render_notices(root)
+    except (KeyError, OSError):
+        if manifest_is_wrong:
+            return []  # Its problems are in the list already.
+        raise
+    target = root / NOTICES
+    if write:
+        target.write_text(wanted, encoding="utf-8")
+    if target.is_file() and target.read_text(encoding="utf-8") == wanted:
+        return []
+    return [f"{NOTICES}: out of date; run `scripts/licenses.py --write-notices`"]
 
 
 def refresh_digests(root: Path) -> int:
@@ -318,21 +308,21 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if options.refresh:
             print(f"licenses: {refresh_digests(root)} digest(s) updated", file=sys.stderr)
-        if options.write_notices:
-            (root / NOTICES).write_text(render_notices(root), encoding="utf-8")
         policy = LicensePolicy.load(root / "policy" / "licenses.toml")
         problems: list[str] = []
         packages: list[Package] = []
         if options.only != "manifest":
             packages = [*cargo_packages(root), *npm_packages(root), *python_packages(root)]
             problems += check_packages(packages, policy)
+            absent = not_installed_here(root)
+            print(
+                f"licenses: {len(absent)} locked package(s) for other systems are not installed "
+                f"here, so their license was not read: {', '.join(absent)}",
+                file=sys.stderr,
+            )
         if options.only != "packages":
             problems += check_manifest(root, tracked_and_new_files(root), policy)
-            current = root / NOTICES
-            if not current.is_file() or current.read_text(encoding="utf-8") != render_notices(root):
-                problems.append(
-                    f"{NOTICES}: out of date; run `scripts/licenses.py --write-notices`"
-                )
+            problems += check_notices(root, options.write_notices, bool(problems))
     except (CheckError, SpdxError, OSError, KeyError, ValueError) as error:
         print(f"licenses: could not run: {type(error).__name__}: {error}", file=sys.stderr)
         return 2

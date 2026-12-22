@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from harness_dev import check, results, steps
+from harness_dev import check, packages, results, steps
 from harness_dev.repo import CheckError
 
 REPO = Path(__file__).resolve().parents[2]
@@ -103,19 +103,18 @@ def test_forbidden_license_in_an_installed_package_fails(tmp_path: Path) -> None
     folder = tmp_path / "node_modules/.pnpm/bad@1.0.0/node_modules/bad"
     folder.mkdir(parents=True)
     (tmp_path / "package.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "pnpm-lock.yaml").write_text("packages:\n\n  bad@1.0.0:\n", encoding="utf-8")
     package = {"name": "bad", "version": "1.0.0", "license": "AGPL-3.0-only"}
     (folder / "package.json").write_text(json.dumps(package), encoding="utf-8")
     policy = licenses.LicensePolicy.load(REPO / "policy/licenses.toml")
-    problems = licenses.check_packages(licenses.npm_packages(tmp_path), policy)
+    problems = licenses.check_packages(packages.npm_packages(tmp_path), policy)
     assert problems == ["npm:bad@1.0.0: license 'AGPL-3.0-only' is not allowed"]
 
 
 def test_missing_installation_is_not_a_pass(tmp_path: Path) -> None:
-    import licenses
-
     (tmp_path / "package.json").write_text("{}", encoding="utf-8")
     with pytest.raises(CheckError):
-        licenses.npm_packages(tmp_path)
+        packages.npm_packages(tmp_path)
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,6 @@
 # Origin of every file that was copied, changed or ported from another project (plan §3.2).
-# `scripts/licenses.py` fails when a file under vendor/, or a file that carries another project's
-# notice, has no entry here. `scripts/licenses.py --write-notices` builds THIRD_PARTY_NOTICES.md.
+# `scripts/licenses.py` fails when a file under vendor/, a file that carries another project's
+# notice, or a font, picture, sound or data file has no entry here. `scripts/licenses.py --write-notices` builds THIRD_PARTY_NOTICES.md.
 version = 1
 
 [sources.pi]
@@ -20,6 +20,7 @@ repository = "https://github.com/openai/codex"
 commit = "aa2d599e1ebd22ade648dd5a04847d6e965a0df0"
 license = "Apache-2.0"
 license_file = "reuse/licenses/codex.txt"
+notice_file = "reuse/licenses/codex-NOTICE.txt"
 
 [sources.hermes]
 repository = "https://github.com/NousResearch/hermes-agent"
@@ -34,3 +35,11 @@ license_file = "reuse/licenses/hermes.txt"
 # method = "copied" | "changed" | "ported"
 # sha256 = "..."            # of our file, so that later edits are noticed and recorded
 # changes = "What we changed, in one sentence. 'None.' for an exact copy."
+#
+# A file from an Apache-2.0 source says in its first lines "Changed from codex: ..." when its method
+# is "changed" or "ported".
+#
+# [[asset]]                 # font, icon, picture, sound, video, dataset
+# path = "apps/web/public/icons/*.svg"
+# origin = "https://..."    # or "made for this project"
+# license = "OFL-1.1"       # OFL-1.1 for fonts only
