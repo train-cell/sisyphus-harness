@@ -1,0 +1,22 @@
+packages:
+  - "packages/*"
+  - "apps/web"
+  - "vendor/pi-agent"
+
+# Exact versions, no lifecycle scripts unless reviewed (plan §19.6).
+savePrefix: ""
+strictDepBuilds: true
+allowBuilds: {}
+autoInstallPeers: false
+minimumReleaseAgeExclude:
+  - "@biomejs/biome@2.6.12"
+  - "@biomejs/cli-android-arm64@2.6.12"
+  - "@biomejs/cli-android-x64@2.6.12"
+  - "@biomejs/cli-darwin-arm64@2.6.12"
+  - "@biomejs/cli-darwin-x64@2.6.12"
+  - "@biomejs/cli-linux-arm64-musl@2.6.12"
+  - "@biomejs/cli-linux-arm64@2.6.12"
+  - "@biomejs/cli-linux-x64-musl@2.6.12"
+  - "@biomejs/cli-linux-x64@2.6.12"
+  - "@biomejs/cli-win32-arm64@2.6.12"
+  - "@biomejs/cli-win32-x64@2.6.12"

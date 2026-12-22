@@ -1,0 +1,98 @@
+"""Generated files follow their sources, and the public plan holds nothing private."""
+
+import re
+from pathlib import Path
+
+import codegen
+import public_plan
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def copy_brand(tmp_path: Path) -> Path:
+    (tmp_path / "brand.toml").write_text(
+        (REPO / "brand.toml").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    return tmp_path
+
+
+def test_repository_has_no_drift() -> None:
+    assert codegen.main(["--check"]) == 0
+
+
+def test_planted_drift_in_brand_is_found(tmp_path: Path) -> None:
+    outputs = codegen.brand_outputs(copy_brand(tmp_path))
+    for name, text in outputs.items():
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    changed = tmp_path / "packages/protocol/src/brand.generated.ts"
+    changed.write_text(changed.read_text(encoding="utf-8").replace("sisyphus", "other"))
+    stale = [n for n, text in outputs.items() if (tmp_path / n).read_text(encoding="utf-8") != text]
+    assert stale == ["packages/protocol/src/brand.generated.ts"]
+
+
+def test_brand_without_a_name_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "brand.toml").write_text('command = "x"\n', encoding="utf-8")
+    assert codegen.main(["--root", str(tmp_path), "--check"]) == 2
+
+
+def test_the_name_appears_in_no_code_identifier() -> None:
+    """A rename touches brand.toml and generated files only (plan §2.2 O1)."""
+    word = codegen.brand_values(REPO)["name"]
+    offenders = [
+        path.relative_to(REPO).as_posix()
+        for folder in ("crates", "packages", "python", "apps")
+        for path in (REPO / folder).rglob("*")
+        if path.suffix in {".rs", ".ts", ".tsx", ".py"}
+        and "node_modules" not in path.parts
+        and "generated" not in path.name
+        and re.search(word, path.read_text(encoding="utf-8"), re.IGNORECASE)
+    ]
+    assert offenders == []
+
+
+PRIVATE = """# Plan
+
+Text.
+
+## Appendix F · Evidence
+
+Public.
+
+### Local measurements (private, replace before publishing)
+
+| F036 · 273 task pairs | secret |
+
+## Appendix H · Contracts
+
+```bash
+## Appendix G is only a comment here
+```
+
+## Appendix G · Local Notes (DELETE BEFORE PUBLISHING)
+
+- /private/place
+
+### Start command
+
+more
+"""
+
+
+def test_private_parts_are_cut() -> None:
+    public = public_plan.make_public(PRIVATE)
+    assert (
+        "secret" not in public and "/private/place" not in public and "Start command" not in public
+    )
+    assert all(text in public for text in ("Public.", "Appendix H", "only a comment here"))
+
+
+def test_private_parts_are_recognised() -> None:
+    assert len(public_plan.private_parts(PRIVATE)) == 3
+
+
+def test_public_plan_of_the_repository_is_clean() -> None:
+    text = (REPO / "docs/PLAN.md").read_text(encoding="utf-8")
+    assert public_plan.private_parts(text) == []
+    assert "## Appendix I" in text and "### 19.9" in text

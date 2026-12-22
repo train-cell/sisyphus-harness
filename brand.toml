@@ -1,0 +1,10 @@
+# The only place that holds the product name (plan §2.2 O1, §17).
+# `scripts/codegen.py` turns this file into constants for Rust, TypeScript and Python.
+name = "Sisyphus"
+command = "sisyphus"
+# Folder below the user's home folder; becomes $APP_HOME unless APP_HOME is set.
+home_dir = ".sisyphus"
+bundle_id = "dev.localhost.sisyphus"
+# Shown to people as part of short approval references, for example SIS-42.
+reference_prefix = "SIS"
+tagline = "A small personal agent harness that measures, improves and undoes its own work."

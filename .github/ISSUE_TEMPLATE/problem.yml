@@ -1,0 +1,32 @@
+name: Something does not work
+description: A failure that another person can repeat
+labels: [problem]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: The smallest steps that show the problem, ideally with a public fixture name.
+    validations: { required: true }
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `doctor --json`
+      description: It holds no names, paths or keys. Please look at it once more before you send it.
+      render: json
+  - type: checkboxes
+    id: cleaned
+    attributes:
+      label: Cleaned diagnostics
+      options:
+        - label: I removed names, mail addresses, phone numbers and home-folder paths.
+          required: true
+        - label: I removed keys, tokens and private notes, and no transcript is attached.
+          required: true
+        - label: I looked at every attached file, including support bundles and screenshots.
+          required: true

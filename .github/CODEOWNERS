@@ -1,0 +1,18 @@
+# Protected files need a review by a person who maintains them (plan §16.1). The list follows
+# policy/ring0.toml. Replace @owner with the public account before the first release.
+/crates/harness-protocol/   @owner
+/crates/harness-ledger/     @owner
+/crates/harness-store/      @owner
+/crates/harness-trust/      @owner
+/crates/harness-guards/     @owner
+/crates/harness-kernel/     @owner
+/schemas/                   @owner
+/packages/protocol/         @owner
+/python/harness_protocol/   @owner
+/python/harness_eval/       @owner
+/evals/frozen/              @owner
+/policy/                    @owner
+/scripts/                   @owner
+/.github/                   @owner
+/.githooks/                 @owner
+/GOVERNANCE.md              @owner

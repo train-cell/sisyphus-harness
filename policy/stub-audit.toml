@@ -1,0 +1,14 @@
+# Files that the stub audit does not read (plan §11.3). Ring 0: a person approves every entry.
+version = 1
+
+[[exclude]]
+path = "vendor/**"
+reason = "Upstream code is judged by its own tests and by the manifest."
+
+[[exclude]]
+path = "evals/*/tasks/**"
+reason = "Task fixtures contain broken code on purpose; the graders judge them."
+
+[[exclude]]
+path = "**/fixtures/**"
+reason = "Test fixtures contain bad examples on purpose."

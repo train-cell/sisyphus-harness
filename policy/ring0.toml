@@ -1,0 +1,40 @@
+# What belongs to Ring 0 (plan §6.1, §17). A person changes these files after sealing; no automatic
+# change, plugin or candidate may touch them. The kernel, the promotion gate and the git hook all
+# read this list.
+version = 1
+
+paths = [
+  "crates/harness-protocol/**",
+  "crates/harness-ledger/**",
+  "crates/harness-store/**",
+  "crates/harness-trust/**",
+  "crates/harness-guards/**",
+  "crates/harness-kernel/**",
+  "schemas/**",
+  "python/harness_protocol/**",
+  "python/harness_eval/**",
+  "packages/protocol/**",
+  "evals/frozen/**",
+  "policy/**",
+  ".github/**",
+  ".githooks/**",
+  "scripts/**",
+  # Everything the files above need to build (plan §6.1).
+  "Cargo.toml",
+  "Cargo.lock",
+  "clippy.toml",
+  "rustfmt.toml",
+  "package.json",
+  "pnpm-workspace.yaml",
+  "pnpm-lock.yaml",
+  "pyproject.toml",
+  "uv.lock",
+  "tsconfig.base.json",
+  "tsconfig.json",
+  "vitest.config.ts",
+  "biome.json",
+  "conftest.py",
+  "brand.toml",
+  ".gitignore",
+  ".gitattributes",
+]

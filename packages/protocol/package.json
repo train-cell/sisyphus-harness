@@ -1,0 +1,11 @@
+{
+  "name": "@harness/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Generated contract types and validators",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

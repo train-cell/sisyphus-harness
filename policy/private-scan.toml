@@ -1,0 +1,17 @@
+# Reviewed exceptions for scripts/scan_private.py. Ring 0: a person approves every entry.
+# Each entry names one rule, one path pattern and the reason. There is no inline "ignore" comment.
+version = 1
+
+# Placeholder names that may follow /Users/, /home/ or C:\Users\ in documentation and tests.
+placeholder_users = ["example", "user", "you", "someone", "owner", "Shared", "runner", "alice", "bob"]
+
+# Mail domains reserved for documentation (RFC 2606) or used for automation.
+allowed_mail_domains = [
+  "example.com", "example.org", "example.net", "example.invalid", "example.test",
+  "localhost", "users.noreply.github.com", "anthropic.com",
+]
+
+[[allow]]
+rule = "email"
+path = "vendor/**"
+reason = "Author lines in upstream licence headers are public and must be preserved."
