@@ -1,7 +1,8 @@
 //! Strict reader of JSON text (ADR 0001). It refuses what `serde_json` accepts silently.
 //!
-//! Duplicate keys, NaN and Infinity, numbers that overflow a double, lone surrogates, nesting deeper
-//! than 64 levels and text above the caller's size limit are all errors. The first error wins.
+//! Duplicate keys, NaN and Infinity, numbers that overflow a double or have more than 1000 characters,
+//! lone surrogates, nesting deeper than 64 levels and text above the caller's size limit are all errors.
+//! The first error wins.
 //! Integral numbers within the safe range become integers; every other number becomes a double.
 
 use crate::error::{Code, ContractError};
@@ -9,6 +10,12 @@ use crate::rules::{SAFE_MAX, number_value};
 use serde_json::{Map, Number, Value};
 
 pub const MAX_DEPTH: usize = 64;
+
+/// The usual size limit: 4 MiB, the largest line of the kernel protocol.
+pub const DEFAULT_MAX_BYTES: usize = 4 << 20;
+
+/// The longest number literal. A double needs far fewer, and the languages differ about huge ones.
+pub const MAX_NUMBER_LENGTH: usize = 1000;
 
 /// Reads one JSON value. Errors carry a code from ADR 0001 and an empty path.
 pub fn parse_strict(text: &str, max_bytes: usize) -> Result<Value, ContractError> {
@@ -263,6 +270,9 @@ impl Reader<'_> {
                 return Err(syntax("a digit is expected in the exponent"));
             }
             end = next;
+        }
+        if end - start > MAX_NUMBER_LENGTH {
+            return Err(number_error("the number has too many characters"));
         }
         self.pos = end;
         let number: f64 = self.text[start..end]

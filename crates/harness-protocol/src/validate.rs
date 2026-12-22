@@ -4,7 +4,7 @@
 
 use crate::error::{Code, ContractError};
 use crate::pointer::Place;
-use crate::rules::{SAFE_MAX, code_points, deep_equal, is_date_time, number_value};
+use crate::rules::{SAFE_MAX, code_points, deep_equal, first_repeated, is_date_time, number_value};
 use crate::schema::{definitions, matches};
 use serde_json::{Map, Number, Value};
 use std::collections::BTreeMap;
@@ -199,16 +199,14 @@ impl<'a> Checker<'a> {
         for (index, item) in items.iter().enumerate() {
             self.check(item_node, item, &at.index(index), depth + 1)?;
         }
-        if node.get("uniqueItems") == Some(&Value::Bool(true)) {
-            for later in 1..items.len() {
-                if (0..later).any(|earlier| deep_equal(&items[earlier], &items[later])) {
-                    return Err(fail(
-                        Code::SchemaUnique,
-                        &at.index(later),
-                        "the same item twice",
-                    ));
-                }
-            }
+        if node.get("uniqueItems") == Some(&Value::Bool(true))
+            && let Some(later) = first_repeated(items)
+        {
+            return Err(fail(
+                Code::SchemaUnique,
+                &at.index(later),
+                "the same item twice",
+            ));
         }
         Ok(())
     }

@@ -1,5 +1,5 @@
-"""Differential test: 1500+ seeded mutations of the examples go through all three command line
-tools.
+"""Differential test: 1500+ seeded mutations of the examples and 3000 damaged texts go through all
+three command line tools.
 
 The Python check, the Rust binary and the TypeScript script must print the same result line for
 every
@@ -22,7 +22,29 @@ from tests.harness_protocol.protocol_fixtures import REPO, example_value, load_e
 
 SEED = 20260101
 COUNT = 1600
+DAMAGED = 3000
 GREEK_EMOJI = "αβγ🙂 ελληνικά"
+# Large and small numbers, and numbers with two equally near shortest forms.
+NUMBERS = [9007199254740993, 1e300, -1e21, 2**60, 1e-300, 900719925474099.25, 2**-25, 0.5**70]
+# Pieces that break JSON, or mean different things to careless readers.
+PIECES = [
+    *'{}[],:"0123456789-+.eE \t\r\\/',
+    *(
+        "\ufeff",
+        "\u00a0",
+        "\u0000",
+        "\u2028",
+        "ω",
+        "🙂",
+        "NaN",
+        "-Infinity",
+        "null",
+        "true",
+        "1e999",
+    ),
+    *("\\u0061", "\\ud83d", "\\ude00", "\\ud83d\\ude00", "\\x", '"__proto__":1,', '"type":"Id",'),
+    *("9" * 400, "0." + "3" * 998, "0." + "3" * 999, "[" * 64, "[" * 65),
+]
 
 
 def good_seeds(example_files: list[Path]) -> list[tuple[str, object]]:
@@ -90,7 +112,7 @@ def mutate(rng: random.Random, name: str, value: object) -> dict[str, object]:
     elif kind == 6 and isinstance(target, str):
         work = replace_at(work, where, target + "x" * rng.randrange(250, 400))
     elif kind == 7 and isinstance(target, int | float) and not isinstance(target, bool):
-        work = replace_at(work, where, rng.choice([9007199254740993, 1e300, -1e21, 2**60, 1e-300]))
+        work = replace_at(work, where, rng.choice(NUMBERS))
     elif kind == 8 and isinstance(target, int) and not isinstance(target, bool):
         work = replace_at(work, where, float(target))
     elif kind == 9 and isinstance(target, dict):
@@ -111,6 +133,26 @@ def mutated_lines(seeds: list[tuple[str, object]]) -> list[str]:
         line = json.dumps(envelope, ensure_ascii=False)
         assert "\n" not in line
         lines.append(line)
+    return lines
+
+
+def damaged_lines(seeds: list[tuple[str, object]]) -> list[str]:
+    """Envelopes with one to three pieces inserted, removed or repeated anywhere in their text."""
+    rng = random.Random(SEED + 1)
+    lines: list[str] = []
+    for index in range(DAMAGED):
+        name, value = seeds[index % len(seeds)]
+        inner = json.dumps(value, ensure_ascii=rng.random() < 0.3)
+        outside = rng.random() < 0.5
+        text = f'{{"type":"{name}","value":{inner}}}' if outside else inner
+        for _ in range(rng.randint(1, 3)):
+            at = rng.randrange(len(text) + 1)
+            cut = rng.choice([0, 0, 1, 2, 9])
+            text = text[:at] + rng.choice([*PIECES, text[at : at + 9]]) + text[at + cut :]
+        lines.append(text if outside else json.dumps({"type": name, "text": text}))
+        if index % 100 == 0:
+            # Careless decoders drop a byte order mark, and only at the start of the bytes.
+            lines.append(f'\ufeff{{"type":"{name}","value":{inner}}}')
     return lines
 
 
@@ -142,32 +184,20 @@ def typescript_outputs(lines: list[str]) -> list[str]:
     if node is None:
         pytest.fail("node is not on PATH; the TypeScript command line tool cannot run")
     script = REPO / "packages" / "protocol" / "src" / "contract-check-cli.ts"
-    done = subprocess.run(
-        [node, str(script)],
-        input="\n".join(lines) + "\n",
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=REPO,
-    )
-    assert done.returncode == 0, done.stderr
-    return done.stdout.splitlines()
+    return tool_outputs([node, str(script)], lines)
 
 
-def test_three_languages_agree_on_mutations(example_files: list[Path]) -> None:
-    seeds = good_seeds(example_files)
-    assert seeds, "no good examples to mutate"
-    lines = mutated_lines(seeds)
-    assert len(lines) >= 1500
+def tool_outputs(command: list[str], lines: list[str]) -> list[str]:
+    """The result lines of a command line tool. Split at line feeds only: a path may hold others."""
+    sent = "".join(f"{line}\n" for line in lines).encode("utf-8")
+    done = subprocess.run(command, input=sent, capture_output=True, check=False, cwd=REPO)
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+    return done.stdout.decode("utf-8").split("\n")[:-1]
+
+
+def assert_three_languages_agree(lines: list[str]) -> list[str]:
     python_out = run([line.encode("utf-8") for line in lines])
-    rust = subprocess.run(
-        [str(rust_binary())],
-        input=("\n".join(lines) + "\n").encode("utf-8"),
-        capture_output=True,
-        check=False,
-    )
-    assert rust.returncode == 0, rust.stderr.decode("utf-8", "replace")
-    rust_out = rust.stdout.decode("utf-8").splitlines()
+    rust_out = tool_outputs([str(rust_binary())], lines)
     ts_out = typescript_outputs(lines)
     assert len(python_out) == len(rust_out) == len(ts_out) == len(lines)
     differences = [
@@ -176,3 +206,27 @@ def test_three_languages_agree_on_mutations(example_files: list[Path]) -> None:
         if not p == r == t
     ]
     assert not differences, "\n".join(differences[:5]) + f"\n{len(differences)} difference(s)"
+    return python_out
+
+
+def test_three_languages_agree_on_mutations(example_files: list[Path]) -> None:
+    seeds = good_seeds(example_files)
+    assert seeds, "no good examples to mutate"
+    lines = mutated_lines(seeds)
+    assert len(lines) >= 1500
+    assert_three_languages_agree(lines)
+
+
+def test_three_languages_agree_on_damaged_text(example_files: list[Path]) -> None:
+    outputs = assert_three_languages_agree(damaged_lines(good_seeds(example_files)))
+    # Damage that is always refused, or never, would prove little.
+    codes = {json.loads(line).get("code", "ok") for line in outputs}
+    assert codes >= {
+        "ok",
+        "ERR_JSON_SYNTAX",
+        "ERR_JSON_NUMBER",
+        "ERR_JSON_UNICODE",
+        "ERR_JSON_DEPTH",
+        "ERR_JSON_DUPLICATE_KEY",
+        "ERR_SCHEMA_UNKNOWN_FIELD",
+    }

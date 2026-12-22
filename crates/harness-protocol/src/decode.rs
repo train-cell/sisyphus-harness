@@ -8,9 +8,6 @@ use serde::de::{DeserializeOwned, Deserializer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Largest line that the command line tool reads (1 MiB).
-pub const MAX_BYTES: usize = 1 << 20;
-
 /// A type of the protocol, known by its name in the schemas.
 pub trait Contract {
     const NAME: &'static str;

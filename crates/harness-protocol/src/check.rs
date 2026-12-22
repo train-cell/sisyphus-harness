@@ -5,9 +5,8 @@
 //! Blank lines (only space, tab and carriage return) are skipped. Invalid UTF-8 is ERR_JSON_UNICODE.
 
 use crate::canonical::{canonical_json, canonical_sha256};
-use crate::decode::MAX_BYTES;
 use crate::error::{Code, ContractError};
-use crate::reader::parse_strict;
+use crate::reader::{DEFAULT_MAX_BYTES, parse_strict};
 use crate::schema::definitions;
 use crate::validate::validate;
 use serde_json::{Value, json};
@@ -42,7 +41,7 @@ pub fn run(input: &[u8]) -> Vec<String> {
 }
 
 fn check(line: &str) -> Result<String, ContractError> {
-    let envelope = parse_strict(line, MAX_BYTES)?;
+    let envelope = parse_strict(line, DEFAULT_MAX_BYTES)?;
     let Value::Object(map) = &envelope else {
         return Err(ContractError::new(
             Code::SchemaType,
@@ -75,7 +74,7 @@ fn check(line: &str) -> Result<String, ContractError> {
         ));
     }
     let value = match map.get("text") {
-        Some(Value::String(text)) => parse_strict(text, MAX_BYTES)?,
+        Some(Value::String(text)) => parse_strict(text, DEFAULT_MAX_BYTES)?,
         Some(_) => {
             return Err(ContractError::new(
                 Code::SchemaType,

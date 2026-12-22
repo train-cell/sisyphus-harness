@@ -1,6 +1,8 @@
 //! Small rules shared by the validator and the typed models: time, text length and equality.
 
+use crate::canonical::canonical_json;
 use serde_json::{Number, Value};
+use std::collections::HashSet;
 
 /// The largest integer that a double holds exactly (ADR 0001).
 pub const SAFE_MAX: f64 = 9_007_199_254_740_991.0;
@@ -105,6 +107,16 @@ pub fn deep_equal(left: &Value, right: &Value) -> bool {
         }
         _ => false,
     }
+}
+
+/// The place of the first item that is equal to an earlier one. Two JSON values are equal exactly when
+/// their canonical texts are, so a set of texts finds a repetition in one pass over a long list.
+#[must_use]
+pub fn first_repeated(items: &[Value]) -> Option<usize> {
+    let mut seen = HashSet::with_capacity(items.len());
+    items
+        .iter()
+        .position(|item| !seen.insert(canonical_json(item)))
 }
 
 #[cfg(test)]

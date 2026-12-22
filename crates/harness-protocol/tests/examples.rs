@@ -6,12 +6,10 @@
 use harness_protocol::canonical::canonical_json;
 use harness_protocol::contracts_generated::roundtrip_named;
 use harness_protocol::error::ContractError;
-use harness_protocol::reader::parse_strict;
+use harness_protocol::reader::{DEFAULT_MAX_BYTES, parse_strict};
 use harness_protocol::validate::validate;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-
-const MAX_BYTES: usize = 1 << 20;
 
 fn examples_root() -> PathBuf {
     let base = std::env::var_os("HARNESS_CONTRACTS_ROOT").map_or_else(
@@ -58,7 +56,7 @@ fn value_of(data: &Value) -> Result<Value, ContractError> {
             let limit = data
                 .get("max_bytes")
                 .and_then(Value::as_u64)
-                .map_or(MAX_BYTES, |bytes| {
+                .map_or(DEFAULT_MAX_BYTES, |bytes| {
                     usize::try_from(bytes).unwrap_or(usize::MAX)
                 });
             parse_strict(text, limit)
