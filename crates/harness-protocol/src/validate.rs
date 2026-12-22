@@ -68,6 +68,16 @@ fn text_at<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
     node.get(key).and_then(Value::as_str)
 }
 
+fn count_at(node: &Value, key: &str) -> Option<usize> {
+    node.get(key)
+        .and_then(Value::as_u64)
+        .map(|count| count as usize)
+}
+
+fn number_at(node: &Value, key: &str) -> Option<f64> {
+    node.get(key).and_then(Value::as_f64)
+}
+
 fn const_check(node: &Value, value: &Value, path: &str) -> Result<(), ContractError> {
     match node.get("const") {
         Some(fixed) if !deep_equal(fixed, value) => {
@@ -166,18 +176,10 @@ impl<'a> Checker<'a> {
             return Err(fail(code, path, "not one of the allowed values"));
         }
         let length = code_points(text);
-        if node
-            .get("minLength")
-            .and_then(Value::as_u64)
-            .is_some_and(|min| length < min as usize)
-        {
+        if count_at(node, "minLength").is_some_and(|min| length < min) {
             return Err(fail(Code::SchemaLength, path, "too short"));
         }
-        if node
-            .get("maxLength")
-            .and_then(Value::as_u64)
-            .is_some_and(|max| length > max as usize)
-        {
+        if count_at(node, "maxLength").is_some_and(|max| length > max) {
             return Err(fail(Code::SchemaLength, path, "too long"));
         }
         if let Some(pattern) = text_at(node, "pattern")
@@ -202,18 +204,10 @@ impl<'a> Checker<'a> {
         path: &str,
         depth: usize,
     ) -> Result<(), ContractError> {
-        if node
-            .get("minItems")
-            .and_then(Value::as_u64)
-            .is_some_and(|min| items.len() < min as usize)
-        {
+        if count_at(node, "minItems").is_some_and(|min| items.len() < min) {
             return Err(fail(Code::SchemaItems, path, "too few items"));
         }
-        if node
-            .get("maxItems")
-            .and_then(Value::as_u64)
-            .is_some_and(|max| items.len() > max as usize)
-        {
+        if count_at(node, "maxItems").is_some_and(|max| items.len() > max) {
             return Err(fail(Code::SchemaItems, path, "too many items"));
         }
         let item_node = node
@@ -357,25 +351,13 @@ fn number_rules(
             "outside the safe integer range",
         ));
     }
-    if node
-        .get("minimum")
-        .and_then(Value::as_f64)
-        .is_some_and(|min| number < min)
-    {
+    if number_at(node, "minimum").is_some_and(|min| number < min) {
         return Err(fail(Code::SchemaRange, path, "too small"));
     }
-    if node
-        .get("maximum")
-        .and_then(Value::as_f64)
-        .is_some_and(|max| number > max)
-    {
+    if number_at(node, "maximum").is_some_and(|max| number > max) {
         return Err(fail(Code::SchemaRange, path, "too large"));
     }
-    if node
-        .get("exclusiveMinimum")
-        .and_then(Value::as_f64)
-        .is_some_and(|min| number <= min)
-    {
+    if number_at(node, "exclusiveMinimum").is_some_and(|min| number <= min) {
         return Err(fail(Code::SchemaRange, path, "too small"));
     }
     Ok(())
