@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+import time
 import tomllib
 from pathlib import Path
 
@@ -145,6 +146,18 @@ def test_packages_run_no_code_during_the_install_without_a_reason() -> None:
     # An exception from the waiting time for new releases names one exact version.
     exceptions = block_of(text, "minimumReleaseAgeExclude")
     assert all(re.search(r'"@?[\w/.-]+@\d+\.\d+\.\d+"', line) for line in exceptions)
+
+
+def test_tests_run_in_one_fixed_time_zone() -> None:
+    assert time.tzname[0] == "UTC" and time.localtime(0).tm_hour == 0
+
+
+def test_the_type_check_leaves_out_no_code_of_ours() -> None:
+    """The patterns are searched anywhere in a path, so each one must start at the top."""
+    patterns = tomllib.loads(text_of("pyproject.toml"))["tool"]["mypy"]["exclude"]
+    ours = ("python/harness_x/vendor_api.py", "python/harness_evals/a.py", "scripts/vendor.py")
+    assert not [name for name in ours for item in patterns if re.search(item, name)]
+    assert any(re.search(item, "vendor/x/a.py") for item in patterns)
 
 
 def test_caches_stay_in_the_project() -> None:
