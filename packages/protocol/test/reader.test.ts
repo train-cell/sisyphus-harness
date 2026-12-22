@@ -24,11 +24,16 @@ describe("strict reader", () => {
     ["01", "ERR_JSON_SYNTAX"],
     ['"\\ud800"', "ERR_JSON_UNICODE"],
     ['"\\udc00"', "ERR_JSON_UNICODE"],
-    ['"\ud800"', "ERR_JSON_UNICODE"],
     ['"a\nb"', "ERR_JSON_SYNTAX"],
     ['{"a": 0.02, "b": 1.}', "ERR_JSON_SYNTAX"],
   ] as const)("refuses %s", (text, code) => {
     expect(codeOf(text)).toBe(code);
+  });
+
+  // Kept out of the table: its text would become the test title, and a lone surrogate
+  // cannot be written to the UTF-8 result file.
+  it("refuses a raw lone surrogate", () => {
+    expect(codeOf(`"${String.fromCharCode(0xd800)}"`)).toBe("ERR_JSON_UNICODE");
   });
 
   it("allows sixty-four levels and refuses sixty-five", () => {

@@ -24,7 +24,6 @@ MAX = 1 << 20
         ("01", ErrorCode.JSON_SYNTAX),
         ('"\\ud800"', ErrorCode.JSON_UNICODE),
         ('"\\udc00"', ErrorCode.JSON_UNICODE),
-        ('"\ud800"', ErrorCode.JSON_UNICODE),
         ('"a\nb"', ErrorCode.JSON_SYNTAX),
     ],
 )
@@ -32,6 +31,14 @@ def test_refuses(text: str, code: ErrorCode) -> None:
     with pytest.raises(ContractError) as refused:
         parse_strict(text, MAX)
     assert refused.value.code is code
+
+
+def test_raw_lone_surrogate_is_refused() -> None:
+    # Kept out of the parameter list: its text would become the test id, and a lone surrogate
+    # cannot be written to the UTF-8 result file.
+    with pytest.raises(ContractError) as refused:
+        parse_strict('"' + chr(0xD800) + '"', MAX)
+    assert refused.value.code is ErrorCode.JSON_UNICODE
 
 
 def test_depth_is_sixty_four_containers() -> None:
