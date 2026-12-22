@@ -1,0 +1,8 @@
+{
+  "type": "CancelRequest",
+  "value": {
+    "command_id": "cmd-7",
+    "run_id": "run-42",
+    "reason": "Ακύρωση από τον χρήστη"
+  }
+}

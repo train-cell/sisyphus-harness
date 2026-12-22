@@ -1,0 +1,27 @@
+{
+  "type": "CronJob",
+  "value": {
+    "job_id": "job-2",
+    "name": "Μία φορά",
+    "trigger": {
+      "kind": "once",
+      "at_utc": "2027-01-01T09:00:00Z"
+    },
+    "timezone": "UTC",
+    "origin_kind": "grown_blueprint",
+    "blueprint_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "missed_run_policy": "skip",
+    "permissions": [
+      {
+        "permission": "fs_read",
+        "scopes": [
+          "project:proj-alpha"
+        ]
+      }
+    ],
+    "enabled": false,
+    "last_run_utc": "2026-12-23T08:00:00Z",
+    "next_run_utc": "2026-12-24T06:00:00Z",
+    "consecutive_failures": 0
+  }
+}

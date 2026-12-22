@@ -1,0 +1,23 @@
+{
+  "type": "ContextPolicy",
+  "value": {
+    "policy_id": "policy-local-1",
+    "slots": {
+      "system": 4000,
+      "procedural": 600,
+      "working": 2000,
+      "skills": 1500,
+      "history": 60000,
+      "output_reserve": 8000
+    },
+    "compaction": {
+      "trigger_ratio": 0.8,
+      "template_id": "tmpl-greek",
+      "procedural_allowance_tokens": 600
+    },
+    "deferred_tools": [
+      "web_search",
+      "lsp_rename"
+    ]
+  }
+}

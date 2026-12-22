@@ -1,0 +1,11 @@
+{
+  "type": "ReplayCursor",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/after_seq"
+  },
+  "value": {
+    "run_id": "run-42",
+    "after_seq": -1
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "type": "RpcRequest",
+  "expect": {
+    "code": "ERR_SCHEMA_CONST",
+    "path": "/jsonrpc"
+  },
+  "value": {
+    "jsonrpc": "1.0",
+    "id": "req-1",
+    "method": "kernel.ping",
+    "params": {}
+  }
+}

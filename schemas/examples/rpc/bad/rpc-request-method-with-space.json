@@ -1,0 +1,13 @@
+{
+  "type": "RpcRequest",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/method"
+  },
+  "value": {
+    "jsonrpc": "2.0",
+    "id": "req-1",
+    "method": "Run Submit",
+    "params": {}
+  }
+}

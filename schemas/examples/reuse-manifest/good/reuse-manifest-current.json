@@ -1,0 +1,33 @@
+{
+  "type": "ReuseManifest",
+  "value": {
+    "version": 1,
+    "sources": {
+      "pi": {
+        "repository": "https://github.com/earendil-works/pi",
+        "commit": "12bc72fe59d0c859a9e7f90e0827c92397582ec8",
+        "license": "MIT",
+        "license_file": "reuse/licenses/pi.txt"
+      },
+      "oh-my-pi": {
+        "repository": "https://github.com/can1357/oh-my-pi",
+        "commit": "3d15822d37f008300c4512b7f279aa3894829b45",
+        "license": "MIT",
+        "license_file": "reuse/licenses/oh-my-pi.txt"
+      },
+      "codex": {
+        "repository": "https://github.com/openai/codex",
+        "commit": "aa2d599e1ebd22ade648dd5a04847d6e965a0df0",
+        "license": "Apache-2.0",
+        "license_file": "reuse/licenses/codex.txt",
+        "notice_file": "reuse/licenses/codex-NOTICE.txt"
+      },
+      "hermes": {
+        "repository": "https://github.com/NousResearch/hermes-agent",
+        "commit": "0d1146454c1f98757ec420f14ab480c29dc8367e",
+        "license": "MIT",
+        "license_file": "reuse/licenses/hermes.txt"
+      }
+    }
+  }
+}

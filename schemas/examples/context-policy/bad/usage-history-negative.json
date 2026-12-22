@@ -1,0 +1,15 @@
+{
+  "type": "ContextUsage",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/history"
+  },
+  "value": {
+    "system": 4000,
+    "procedural": 600,
+    "working": 1800,
+    "skills": 900,
+    "history": -1,
+    "output_reserve": 8000
+  }
+}

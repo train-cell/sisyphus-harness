@@ -1,0 +1,10 @@
+{
+  "type": "PrivacyRule",
+  "value": {
+    "local_only": false,
+    "allowed_providers": [
+      "anthropic",
+      "openai"
+    ]
+  }
+}

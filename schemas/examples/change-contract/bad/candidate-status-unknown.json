@@ -1,0 +1,29 @@
+{
+  "type": "EvolutionCandidate",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/status"
+  },
+  "value": {
+    "candidate_id": "cand-1",
+    "created_at": "2026-12-23T09:00:00Z",
+    "updated_at": "2026-12-23T10:00:00Z",
+    "mode": "organic_growth",
+    "cluster_id": "cl-3",
+    "artifact_id": "skill-dates",
+    "organ_kind": "skill_hook",
+    "artifact_type": "skill",
+    "trust_ring": "ring_2a",
+    "baseline_sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+    "candidate_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "eval_receipt_sha256": null,
+    "conformance_receipt_sha256": null,
+    "critic_verdict": null,
+    "approval_id": null,
+    "bundle_path": null,
+    "status": "deployed",
+    "summary": {
+      "note": "Σκιά πριν από την παραγωγή"
+    }
+  }
+}

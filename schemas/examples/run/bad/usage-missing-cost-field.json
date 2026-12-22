@@ -1,0 +1,12 @@
+{
+  "type": "Usage",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": ""
+  },
+  "value": {
+    "input_uncached_tokens": 1,
+    "input_cached_tokens": 0,
+    "output_tokens": 1
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "type": "HookManifest",
+  "expect": {
+    "code": "ERR_SCHEMA_ITEMS",
+    "path": "/command"
+  },
+  "value": {
+    "hook_id": "h",
+    "event": "Stop",
+    "priority": 1,
+    "security": false,
+    "timeout_ms": 10000,
+    "command": []
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "type": "Ping",
+  "expect": {
+    "code": "ERR_JSON_DUPLICATE_KEY",
+    "path": ""
+  },
+  "text": "{\"kind\":\"ping\",\"seq\":1,\"seq\":2}"
+}

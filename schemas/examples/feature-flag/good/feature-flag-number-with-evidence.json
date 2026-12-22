@@ -1,0 +1,19 @@
+{
+  "type": "FeatureFlag",
+  "value": {
+    "flag_id": "lab.tokenizer.margin",
+    "model_id": "qwen-local",
+    "value": {
+      "kind": "number",
+      "value": 1.12
+    },
+    "default_value": {
+      "kind": "number",
+      "value": 1.0
+    },
+    "proven_benefit": true,
+    "times_fired_30d": 14,
+    "updated_at": "2026-12-23T10:00:00Z",
+    "evidence_run_id": "run-42"
+  }
+}

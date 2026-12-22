@@ -1,0 +1,59 @@
+{
+  "type": "TaskContract",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/editable_scope/0"
+  },
+  "value": {
+    "run_id": "run-42",
+    "session_id": "sess-7",
+    "project": {
+      "project_id": "proj-alpha",
+      "root": "/Users/example/projects/alpha",
+      "root_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "display_name": "Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο "
+    },
+    "base_revision": "0123456789abcdef0123456789abcdef01234567",
+    "contract_revision": 1,
+    "goal": "Διόρθωσε το test της συνάρτησης parse_date στο src/dates.py",
+    "acceptance_checks": [
+      {
+        "check_id": "chk-1",
+        "kind": "command",
+        "description": "Τα tests περνούν",
+        "target": "pytest -q",
+        "required": true
+      },
+      {
+        "check_id": "chk-2",
+        "kind": "file",
+        "description": "Το αρχείο υπάρχει",
+        "target": "src/dates.py",
+        "required": false
+      }
+    ],
+    "mode": "worktree",
+    "editable_scope": [
+      "src/../secret.txt"
+    ],
+    "tool_classes": [
+      "read",
+      "edit",
+      "test",
+      "shell"
+    ],
+    "privacy": {
+      "local_only": true,
+      "allowed_providers": [
+        "local-ollama"
+      ]
+    },
+    "caps": {
+      "max_tokens": 200000,
+      "max_cost_usd": 1.5,
+      "max_wall_ms": 900000,
+      "max_turns": 40
+    },
+    "deadline_utc": "2026-12-23T18:30:00Z"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "Handshake",
+  "expect": {
+    "code": "ERR_SCHEMA_TYPE",
+    "path": "/protocol/major"
+  },
+  "value": {
+    "protocol": {
+      "major": "1",
+      "minor": 0
+    },
+    "client_name": "cli",
+    "client_version": "1.0.0",
+    "capabilities": [
+      "cap.run"
+    ]
+  }
+}

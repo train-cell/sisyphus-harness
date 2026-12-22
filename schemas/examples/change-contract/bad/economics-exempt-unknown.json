@@ -1,0 +1,14 @@
+{
+  "type": "EvolutionEconomics",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/exempt_reason"
+  },
+  "value": {
+    "candidate_id": "cand-1",
+    "trial_cost_usd": 0.8,
+    "expected_saving_30d_usd": null,
+    "measured_saving_30d_usd": null,
+    "exempt_reason": "budget"
+  }
+}

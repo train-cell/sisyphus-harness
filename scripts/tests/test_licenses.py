@@ -350,6 +350,11 @@ def edit_manifest(root: Path, old: str, new: str) -> None:
             "",
             "source codex has no notice_file",
         ),
+        (
+            'commit = "12bc72fe59d0c859a9e7f90e0827c92397582ec8"\n',
+            "",
+            "source pi has no commit and no version",
+        ),
     ],
 )
 def test_a_wrong_manifest_entry_fails(
@@ -361,6 +366,18 @@ def test_a_wrong_manifest_entry_fails(
     (sandbox_repo / ".git/info/exclude").write_text(".cache\n", encoding="utf-8")
     edit_manifest(sandbox_repo, old, new)
     assert any(message in line for line in problems_of(sandbox_repo, capsys))
+
+
+def test_a_source_may_name_a_released_version_instead_of_a_commit(
+    sandbox_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_vendored(sandbox_repo, listed=True)
+    old = 'commit = "12bc72fe59d0c859a9e7f90e0827c92397582ec8"'
+    edit_manifest(sandbox_repo, old, 'version = "1.11.0"')
+    assert not [line for line in problems_of(sandbox_repo, capsys) if "source pi" in line]
+    licenses.main(["--root", str(sandbox_repo), "--only", "manifest", "--write-notices"])
+    notices = (sandbox_repo / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    assert "- Version: `1.11.0`" in notices and "- Commit:" not in notices
 
 
 def test_apache_code_keeps_its_notice_and_says_that_it_was_changed(

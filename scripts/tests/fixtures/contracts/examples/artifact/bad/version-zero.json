@@ -1,0 +1,17 @@
+{
+  "type": "Artifact",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/version"
+  },
+  "value": {
+    "kind": "skill",
+    "version": 0,
+    "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "labels": {
+      "owner": "Plan"
+    },
+    "tags": ["x"],
+    "ring": "r0"
+  }
+}

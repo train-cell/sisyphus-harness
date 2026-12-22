@@ -1,0 +1,15 @@
+{
+  "type": "CompactionDiff",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/mismatched_fields/0"
+  },
+  "value": {
+    "all_pinned_match": false,
+    "mismatched_fields": [
+      "git_head"
+    ],
+    "dropped_items": 0,
+    "summarized_items": 0
+  }
+}

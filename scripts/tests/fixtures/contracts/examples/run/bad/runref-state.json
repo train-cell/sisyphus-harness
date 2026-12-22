@@ -1,0 +1,17 @@
+{
+  "type": "RunRef",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/state"
+  },
+  "value": {
+    "task": {
+      "type": "task",
+      "id": "Plan α-1",
+      "mode": "plan",
+      "ratio": 0.5,
+      "stamp": "2026-12-23T10:00:00Z"
+    },
+    "state": "paused"
+  }
+}

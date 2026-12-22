@@ -1,0 +1,11 @@
+{
+  "type": "ArtifactOrigin",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/kind"
+  },
+  "value": {
+    "kind": "robot",
+    "reference": "x"
+  }
+}

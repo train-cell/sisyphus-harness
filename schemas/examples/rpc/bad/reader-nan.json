@@ -1,0 +1,8 @@
+{
+  "type": "ReplayCursor",
+  "expect": {
+    "code": "ERR_JSON_NUMBER",
+    "path": ""
+  },
+  "text": "{\"run_id\": \"run-42\", \"after_seq\": NaN}"
+}

@@ -1,0 +1,8 @@
+{
+  "type": "EvidenceHandle",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": ""
+  },
+  "value": "file://run-42"
+}

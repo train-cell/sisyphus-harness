@@ -1,0 +1,7 @@
+{
+  "type": "Message",
+  "value": {
+    "kind": "ping",
+    "seq": -4
+  }
+}

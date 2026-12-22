@@ -1,0 +1,23 @@
+{
+  "type": "TelemetryEvent",
+  "value": {
+    "event_id": "ev-2",
+    "ts_utc": "2026-12-23T10:32:00Z",
+    "lineage": {
+      "origin_id": "eval_run",
+      "parent_event_id": "ev-1"
+    },
+    "session_hash": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+    "model_id": "qwen-local",
+    "provider_id": "local",
+    "event_kind": "capability_gap",
+    "failure_class": "retrieval_miss",
+    "gap_signature": "greek-stemmer-missing",
+    "artifact_versions": {},
+    "prompt_tokens": 0,
+    "cached_tokens": 0,
+    "completion_tokens": 0,
+    "wall_ms": 0,
+    "metadata": {}
+  }
+}

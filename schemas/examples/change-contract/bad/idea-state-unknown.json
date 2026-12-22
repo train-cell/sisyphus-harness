@@ -1,0 +1,17 @@
+{
+  "type": "IdeaCard",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/state"
+  },
+  "value": {
+    "idea_id": "idea-7",
+    "source_url": "https://example.com/x",
+    "source_version": null,
+    "license": null,
+    "summary": "x",
+    "state": "maybe",
+    "reason": null,
+    "created_at": "2026-12-23T08:00:00Z"
+  }
+}

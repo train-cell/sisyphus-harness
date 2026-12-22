@@ -1,0 +1,12 @@
+{
+  "type": "CancelRequest",
+  "expect": {
+    "code": "ERR_SCHEMA_LENGTH",
+    "path": "/reason"
+  },
+  "value": {
+    "command_id": "cmd-7",
+    "run_id": "run-42",
+    "reason": ""
+  }
+}

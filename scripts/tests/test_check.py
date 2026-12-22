@@ -234,6 +234,17 @@ def test_an_old_report_never_survives_a_new_run(
     assert not report.exists()
 
 
+def test_a_test_title_with_half_a_character_does_not_lose_the_report(
+    sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    title = "a.py::test_x[μνήμη \ud83d]"
+    outcome = steps.Outcome(steps.PASSED, tests={title: "passed"})
+    monkeypatch.setattr(check, "STEPS", (steps.Step("odd", lambda _context: outcome),))
+    check.main(["--root", str(sandbox_repo)])
+    report = json.loads(check.report_path(sandbox_repo, "default").read_text(encoding="utf-8"))
+    assert report["tests"] == {title: "passed"}
+
+
 def test_code_that_changes_during_the_check_fails_it(
     sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

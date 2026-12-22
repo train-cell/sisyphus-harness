@@ -1,0 +1,50 @@
+{
+  "type": "ModelProfile",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": "/settings/effort"
+  },
+  "value": {
+    "profile_id": "profile-local-1",
+    "model_id": "qwen-local",
+    "model_version": "2026.11",
+    "status": "verified",
+    "settings": {
+      "edit_format": "anchored",
+      "direct_tools": [
+        "read_file",
+        "edit_file"
+      ],
+      "deferred_tools": [
+        "web_search"
+      ],
+      "code_mode": false,
+      "effort": {
+        "question": "low",
+        "small_edit": "low",
+        "bug_fix": "low",
+        "feature": "low",
+        "refactor": "low",
+        "review": "low",
+        "research": "low"
+      },
+      "compaction_point_ratio": 0.7,
+      "procedural_allowance_tokens": 600,
+      "output_limits": {
+        "max_output_tokens": 4096,
+        "max_tool_output_bytes": 65536
+      },
+      "parallelism": 2,
+      "retry": {
+        "max_attempts": 2,
+        "backoff_base_ms": 500,
+        "retry_on": [
+          "rate_limit",
+          "timeout"
+        ]
+      }
+    },
+    "evidence_run_id": "run-42",
+    "updated_at": "2026-12-23T10:00:00Z"
+  }
+}

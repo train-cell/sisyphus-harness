@@ -1,0 +1,11 @@
+{
+  "type": "HookInput",
+  "value": {
+    "event": "UserPromptSubmit",
+    "session_id": "sess-7",
+    "run_id": "run-42",
+    "project_id": "proj-alpha",
+    "prompt": "Γράψε μια σύντομη περίληψη",
+    "arguments": {}
+  }
+}

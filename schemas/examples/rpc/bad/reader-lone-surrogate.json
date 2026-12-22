@@ -1,0 +1,8 @@
+{
+  "type": "RpcRequest",
+  "expect": {
+    "code": "ERR_JSON_UNICODE",
+    "path": ""
+  },
+  "text": "{\"jsonrpc\": \"2.0\", \"id\": \"\\ud800\"}"
+}

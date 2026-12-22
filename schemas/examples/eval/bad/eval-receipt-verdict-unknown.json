@@ -1,0 +1,28 @@
+{
+  "type": "EvalReceipt",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/verdict"
+  },
+  "value": {
+    "receipt_id": "rcpt-1",
+    "experiment_id": "exp-1",
+    "arena_run_id": "arena-1",
+    "candidate_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "baseline_sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+    "scorer_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "verdict": "maybe",
+    "primary_outcome": "solved",
+    "margin": 0.02,
+    "effect": 0.01,
+    "ci_low": -0.02,
+    "ci_high": 0.04,
+    "unique_tasks": 30,
+    "repetitions": 3,
+    "wins": 8,
+    "losses": 5,
+    "ties": 17,
+    "cost_usd": 12.5,
+    "created_utc": "2026-12-23T10:00:00Z"
+  }
+}

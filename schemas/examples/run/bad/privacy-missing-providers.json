@@ -1,0 +1,10 @@
+{
+  "type": "PrivacyRule",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": ""
+  },
+  "value": {
+    "local_only": true
+  }
+}

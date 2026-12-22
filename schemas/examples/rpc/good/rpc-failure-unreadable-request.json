@@ -1,0 +1,15 @@
+{
+  "type": "RpcFailure",
+  "value": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+      "code": -32700,
+      "message": "Μη έγκυρο JSON",
+      "data": {
+        "code": "ERR_JSON_SYNTAX",
+        "retry": "never"
+      }
+    }
+  }
+}

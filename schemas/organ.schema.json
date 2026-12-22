@@ -1,0 +1,330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.invalid/schemas/organ.schema.json",
+  "title": "Organs (plugins)",
+  "description": "Organ kinds, rings, named permissions, manifests, tests, compatibility and usage metrics (plan Appendix H3 and Appendix A section 6).",
+  "x-version": "1.0.0",
+  "$defs": {
+    "OrganKind": {
+      "type": "string",
+      "description": "The eight kinds of organ (plan Appendix H3). Generation and documentation take these names.",
+      "enum": [
+        "skill_hook",
+        "tokenizer",
+        "toolpack",
+        "automation",
+        "gateway",
+        "backend",
+        "surface",
+        "memory_context"
+      ],
+      "maxLength": 14
+    },
+    "OrganRing": {
+      "type": "string",
+      "description": "Ring that an organ may have. Ring 0 is never an organ ring: it is changed by people only.",
+      "enum": ["ring_1", "ring_2a", "ring_2b"],
+      "maxLength": 7
+    },
+    "PermissionName": {
+      "type": "string",
+      "description": "Named permission. An unknown name is refused, never ignored.",
+      "enum": [
+        "fs_read",
+        "fs_write",
+        "process_exec",
+        "network_connect",
+        "secret_use",
+        "memory_read",
+        "memory_write",
+        "session_read",
+        "ledger_read",
+        "gateway_send",
+        "cron_register",
+        "screen_capture",
+        "microphone_record",
+        "browser_control",
+        "container_run",
+        "remote_shell",
+        "ui_panel",
+        "model_call"
+      ],
+      "x-error": "ERR_UNKNOWN_PERMISSION",
+      "maxLength": 17
+    },
+    "Scope": {
+      "type": "string",
+      "description": "Narrowing of a permission, for example a project id or a path prefix. Never a secret.",
+      "maxLength": 4096,
+      "minLength": 1
+    },
+    "PermissionGrant": {
+      "type": "object",
+      "description": "A permission with the scopes it applies to.",
+      "properties": {
+        "permission": {
+          "$ref": "#/$defs/PermissionName"
+        },
+        "scopes": {
+          "type": "array",
+          "description": "Scopes of the permission.",
+          "items": {
+            "$ref": "#/$defs/Scope"
+          },
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true
+        }
+      },
+      "required": ["permission", "scopes"],
+      "additionalProperties": false
+    },
+    "OrganTest": {
+      "type": "object",
+      "description": "A fixture or conformance test that proves the organ works. The command runs without network.",
+      "properties": {
+        "test_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the test proves, in plain words.",
+          "maxLength": 256,
+          "minLength": 1
+        },
+        "command": {
+          "type": "array",
+          "description": "Command as a list of arguments.",
+          "items": {
+            "type": "string",
+            "description": "One argument.",
+            "maxLength": 4096,
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 16
+        }
+      },
+      "required": ["test_id", "description", "command"],
+      "additionalProperties": false
+    },
+    "Compatibility": {
+      "type": "object",
+      "description": "Protocol range that the organ supports. The kernel checks that the minimum is not above the maximum.",
+      "properties": {
+        "protocol_min": {
+          "$ref": "rpc.schema.json#/$defs/ProtocolVersion"
+        },
+        "protocol_max": {
+          "$ref": "rpc.schema.json#/$defs/ProtocolVersion"
+        }
+      },
+      "required": ["protocol_min", "protocol_max"],
+      "additionalProperties": false
+    },
+    "OrganState": {
+      "type": "string",
+      "description": "Lifecycle state of an organ. Archived and disabled organs stay restorable.",
+      "enum": ["active", "lazy", "stale", "archived", "disabled"],
+      "maxLength": 8
+    },
+    "OrganManifest": {
+      "type": "object",
+      "description": "Manifest of an organ: owner, purpose, kind, ring, permissions, cost, compatibility, inputs, outputs, tests, uninstall steps and files.",
+      "properties": {
+        "organ_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "owner": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "purpose": {
+          "type": "string",
+          "description": "Why the organ exists, in one or two sentences.",
+          "maxLength": 512,
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/OrganKind"
+        },
+        "ring": {
+          "$ref": "#/$defs/OrganRing"
+        },
+        "version": {
+          "$ref": "rpc.schema.json#/$defs/SemVer"
+        },
+        "permissions": {
+          "type": "array",
+          "description": "Permissions that the organ needs.",
+          "items": {
+            "$ref": "#/$defs/PermissionGrant"
+          },
+          "minItems": 0,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "prompt_cost_tokens": {
+          "type": "integer",
+          "description": "Tokens that the organ adds to the prompt.",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "flags": {
+          "type": "array",
+          "description": "Feature flags that control the organ.",
+          "items": {
+            "$ref": "feature-flag.schema.json#/$defs/FlagId"
+          },
+          "minItems": 0,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "compatibility": {
+          "$ref": "#/$defs/Compatibility"
+        },
+        "inputs": {
+          "type": "array",
+          "description": "Type names of the inputs.",
+          "items": {
+            "type": "string",
+            "description": "Type name.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Z][A-Za-z0-9]{0,63}$"
+          },
+          "minItems": 0,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "outputs": {
+          "type": "array",
+          "description": "Type names of the outputs.",
+          "items": {
+            "type": "string",
+            "description": "Type name.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Z][A-Za-z0-9]{0,63}$"
+          },
+          "minItems": 0,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "tests": {
+          "type": "array",
+          "description": "Tests that the organ must pass.",
+          "items": {
+            "$ref": "#/$defs/OrganTest"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "uninstall": {
+          "type": "array",
+          "description": "Steps that remove the organ, in order.",
+          "items": {
+            "type": "string",
+            "description": "One step.",
+            "maxLength": 512,
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "files": {
+          "type": "array",
+          "description": "Files of the organ.",
+          "items": {
+            "$ref": "artifact.schema.json#/$defs/ArtifactFile"
+          },
+          "minItems": 1,
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "organ_id",
+        "owner",
+        "purpose",
+        "kind",
+        "ring",
+        "version",
+        "permissions",
+        "prompt_cost_tokens",
+        "flags",
+        "compatibility",
+        "inputs",
+        "outputs",
+        "tests",
+        "uninstall",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "OrganMetrics": {
+      "type": "object",
+      "description": "Usage and health of one installed organ. Used by the homeostasis rules to find stale organs.",
+      "properties": {
+        "organ_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "organ_kind": {
+          "$ref": "#/$defs/OrganKind"
+        },
+        "provenance": {
+          "$ref": "artifact.schema.json#/$defs/OriginKind"
+        },
+        "state": {
+          "$ref": "#/$defs/OrganState"
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "A pinned organ is never archived automatically."
+        },
+        "invocations_30d": {
+          "type": "integer",
+          "description": "Calls in the last 30 days.",
+          "minimum": 0
+        },
+        "errors_30d": {
+          "type": "integer",
+          "description": "Failed calls in the last 30 days.",
+          "minimum": 0
+        },
+        "avg_prompt_tokens": {
+          "type": "integer",
+          "description": "Average tokens added to the prompt.",
+          "minimum": 0
+        },
+        "avg_wall_ms": {
+          "type": "integer",
+          "description": "Average wall time in milliseconds.",
+          "minimum": 0
+        },
+        "last_used_utc": {
+          "type": ["string", "null"],
+          "description": "Last use, or null when it was never used.",
+          "maxLength": 30,
+          "minLength": 20,
+          "format": "date-time"
+        },
+        "installed_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        }
+      },
+      "required": [
+        "organ_id",
+        "organ_kind",
+        "provenance",
+        "state",
+        "pinned",
+        "invocations_30d",
+        "errors_30d",
+        "avg_prompt_tokens",
+        "avg_wall_ms",
+        "last_used_utc",
+        "installed_sha256"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

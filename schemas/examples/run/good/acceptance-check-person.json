@@ -1,0 +1,10 @@
+{
+  "type": "AcceptanceCheck",
+  "value": {
+    "check_id": "chk-9",
+    "kind": "person",
+    "description": "Ο χρήστης εγκρίνει το αποτέλεσμα",
+    "target": "Ερώτηση προς τον χρήστη",
+    "required": false
+  }
+}

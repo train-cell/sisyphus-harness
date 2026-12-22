@@ -1,0 +1,15 @@
+{
+  "type": "TokenCount",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/text_class"
+  },
+  "value": {
+    "tokens": 1,
+    "method": "exact",
+    "upper_bound": 1,
+    "error_margin_pct": null,
+    "profile_id": "p",
+    "text_class": "russian"
+  }
+}

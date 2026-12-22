@@ -1,0 +1,8 @@
+{
+  "type": "RpcRequest",
+  "expect": {
+    "code": "ERR_JSON_DUPLICATE_KEY",
+    "path": ""
+  },
+  "text": "{\"\\u0061\": 1, \"a\": 2}"
+}

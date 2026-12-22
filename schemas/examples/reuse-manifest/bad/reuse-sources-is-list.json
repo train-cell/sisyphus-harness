@@ -1,0 +1,12 @@
+{
+  "type": "ReuseManifest",
+  "expect": {
+    "code": "ERR_SCHEMA_TYPE",
+    "path": "/sources"
+  },
+  "value": {
+    "version": 1,
+    "sources": [],
+    "file": []
+  }
+}

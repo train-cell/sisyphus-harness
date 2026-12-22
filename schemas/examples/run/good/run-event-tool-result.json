@@ -1,0 +1,19 @@
+{
+  "type": "RunEvent",
+  "value": {
+    "schema_version": "1.0.0",
+    "run_id": "run-42",
+    "session_id": "sess-7",
+    "run_seq": 7,
+    "command_id": "cmd-7",
+    "correlation_id": "corr-1",
+    "ts_utc": "2026-12-23T10:02:11.500Z",
+    "event_type": "tool_result",
+    "payload": {
+      "tool": "pytest",
+      "exit_code": 0,
+      "text": "Όλα τα tests πέρασαν"
+    },
+    "handle": "evidence://run-42-pytest"
+  }
+}

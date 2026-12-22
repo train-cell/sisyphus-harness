@@ -1,0 +1,272 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.invalid/schemas/tokenizer.schema.json",
+  "title": "Tokenizer profiles and counts",
+  "description": "Tokenizer profiles, correction factors per text class, lexical search rules and token counts (plan Appendix H6 and H7).",
+  "x-version": "1.0.0",
+  "$defs": {
+    "CountMethod": {
+      "type": "string",
+      "description": "How a token count was made. Exact only after parity tests with the same serialized input.",
+      "enum": ["exact", "estimated"],
+      "maxLength": 9
+    },
+    "TextClass": {
+      "type": "string",
+      "description": "Kind of text for drift tracking and correction factors.",
+      "enum": ["greek", "english", "code", "mixed", "tool_schema"],
+      "maxLength": 11
+    },
+    "Corrections": {
+      "type": "object",
+      "description": "Correction factors per text class. A factor multiplies the raw count; 1 means no change.",
+      "properties": {
+        "greek": {
+          "type": "number",
+          "description": "Factor for Greek text.",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "english": {
+          "type": "number",
+          "description": "Factor for English text.",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "code": {
+          "type": "number",
+          "description": "Factor for source code.",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "mixed": {
+          "type": "number",
+          "description": "Factor for mixed Greek and English text.",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "tool_schema": {
+          "type": "number",
+          "description": "Factor for tool schemas.",
+          "minimum": 0.5,
+          "maximum": 2
+        }
+      },
+      "required": ["greek", "english", "code", "mixed", "tool_schema"],
+      "additionalProperties": false
+    },
+    "SearchAlias": {
+      "type": "object",
+      "description": "One alias for lexical search: a term and the terms it also matches.",
+      "properties": {
+        "term": {
+          "type": "string",
+          "description": "Term as written by the user.",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "expansions": {
+          "type": "array",
+          "description": "Terms that also match.",
+          "items": {
+            "type": "string",
+            "description": "One term.",
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true
+        }
+      },
+      "required": ["term", "expansions"],
+      "additionalProperties": false
+    },
+    "SearchRules": {
+      "type": "object",
+      "description": "Rules of the lexical search tokenizer. Notes and queries go through the same steps.",
+      "properties": {
+        "algorithm_version": {
+          "$ref": "rpc.schema.json#/$defs/SemVer"
+        },
+        "normalization": {
+          "type": "string",
+          "description": "Normalization steps: Unicode NFD, remove marks, casefold, final sigma to sigma, NFC.",
+          "enum": ["nfd_casefold_sigma_nfc"],
+          "maxLength": 22
+        },
+        "split_points": {
+          "type": "array",
+          "description": "Points where code words are split, such as '_', '-', '::' and '/'.",
+          "items": {
+            "type": "string",
+            "description": "One split point.",
+            "maxLength": 8,
+            "minLength": 1
+          },
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        },
+        "aliases": {
+          "type": "array",
+          "description": "Bilingual and speech-to-text aliases.",
+          "items": {
+            "$ref": "#/$defs/SearchAlias"
+          },
+          "minItems": 0,
+          "maxItems": 512
+        },
+        "keep_exact_terms": {
+          "type": "boolean",
+          "description": "Exact code and path terms are kept unchanged in their own index.",
+          "const": true
+        }
+      },
+      "required": [
+        "algorithm_version",
+        "normalization",
+        "split_points",
+        "aliases",
+        "keep_exact_terms"
+      ],
+      "additionalProperties": false
+    },
+    "TokenizerProfile": {
+      "type": "object",
+      "description": "Tokenizer profile of one model revision. The tokenizer file is found automatically, and its hash is checked.",
+      "properties": {
+        "profile_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "model_id": {
+          "$ref": "rpc.schema.json#/$defs/ModelId"
+        },
+        "model_revision": {
+          "type": "string",
+          "description": "Revision of the model that the profile was made for.",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "tokenizer_file": {
+          "type": ["string", "null"],
+          "description": "Path of the tokenizer file inside the model store. Null when the model has none here, for example a remote model.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "pattern": "^(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255})(/(\\.*[^./\\\\\u0000-\u001f\u007f-\u009f][^/\\\\\u0000-\u001f\u007f-\u009f]*|\\.{3,255}))*$"
+        },
+        "tokenizer_sha256": {
+          "type": ["string", "null"],
+          "description": "Digest of the tokenizer file, or null without a file.",
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "chat_template_sha256": {
+          "type": ["string", "null"],
+          "description": "Digest of the chat template, or null when it is unknown.",
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "special_tokens": {
+          "type": "array",
+          "description": "Special tokens of the model.",
+          "items": {
+            "type": "string",
+            "description": "One token.",
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "minItems": 0,
+          "maxItems": 16384,
+          "uniqueItems": true
+        },
+        "tool_serialization": {
+          "type": "string",
+          "description": "How tool schemas are written into the prompt, for example json_compact.",
+          "maxLength": 64,
+          "minLength": 1
+        },
+        "corrections": {
+          "$ref": "#/$defs/Corrections"
+        },
+        "search": {
+          "$ref": "#/$defs/SearchRules"
+        },
+        "output_filters": {
+          "type": "array",
+          "description": "Names of the output filters that keep file, line and error codes.",
+          "items": {
+            "type": "string",
+            "description": "Filter name.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "minItems": 0,
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "count_method": {
+          "$ref": "#/$defs/CountMethod"
+        },
+        "observed_drift_mape": {
+          "type": ["number", "null"],
+          "description": "Mean absolute percentage error against observed usage, as a fraction (0.03 is 3 percent). Null when unknown.",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "profile_id",
+        "model_id",
+        "model_revision",
+        "tokenizer_file",
+        "tokenizer_sha256",
+        "chat_template_sha256",
+        "special_tokens",
+        "tool_serialization",
+        "corrections",
+        "search",
+        "output_filters",
+        "count_method",
+        "observed_drift_mape"
+      ],
+      "additionalProperties": false
+    },
+    "TokenCount": {
+      "type": "object",
+      "description": "Result of counting tokens. Admission uses the upper bound, never the raw count.",
+      "properties": {
+        "tokens": {
+          "type": "integer",
+          "description": "Counted tokens.",
+          "minimum": 0
+        },
+        "method": {
+          "$ref": "#/$defs/CountMethod"
+        },
+        "upper_bound": {
+          "type": "integer",
+          "description": "Conservative upper bound. The kernel checks that it is at least tokens.",
+          "minimum": 0
+        },
+        "error_margin_pct": {
+          "type": ["number", "null"],
+          "description": "Error margin in percent for an estimate. Null for an exact count.",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "profile_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "text_class": {
+          "$ref": "#/$defs/TextClass"
+        }
+      },
+      "required": ["tokens", "method", "upper_bound", "error_margin_pct", "profile_id"],
+      "additionalProperties": false
+    }
+  }
+}

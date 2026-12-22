@@ -1,0 +1,37 @@
+{
+  "type": "ChangeContract",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/expected_cost_delta"
+  },
+  "value": {
+    "candidate_id": "cand-1",
+    "mode": "repair_optimize",
+    "weakness": "Η ανάκτηση χάνει τις ελληνικές λέξεις με τόνο",
+    "change": "Προσθήκη κανόνα αφαίρεσης τόνου στον αναζητητή",
+    "expected_fixes": [
+      {
+        "task_id": "task-greek-7",
+        "outcome": "Βρίσκει το αρχείο με το τονισμένο όνομα"
+      }
+    ],
+    "expected_risks": [
+      {
+        "task_id": "task-en-3",
+        "risk": "Πιθανό λάθος ταίριασμα σε σύντομες λέξεις"
+      }
+    ],
+    "expected_cost_delta": 50,
+    "expected_time_delta": null,
+    "undo": [
+      {
+        "step": 1,
+        "action": "Επαναφορά του αρχείου προφίλ"
+      },
+      {
+        "step": 2,
+        "action": "Επανεκτέλεση των ελέγχων"
+      }
+    ]
+  }
+}

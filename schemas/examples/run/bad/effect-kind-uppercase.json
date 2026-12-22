@@ -1,0 +1,14 @@
+{
+  "type": "EffectRef",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/kind"
+  },
+  "value": {
+    "effect_id": "eff-1",
+    "run_id": "run-42",
+    "kind": "FileWrite",
+    "target": "src/dates.py",
+    "state": "prepared"
+  }
+}

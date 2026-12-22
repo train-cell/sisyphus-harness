@@ -1,0 +1,12 @@
+{
+  "type": "Envelope",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": ""
+  },
+  "value": {
+    "message": {
+      "kind": "pong"
+    }
+  }
+}

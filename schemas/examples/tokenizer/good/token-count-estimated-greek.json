@@ -1,0 +1,11 @@
+{
+  "type": "TokenCount",
+  "value": {
+    "tokens": 1200,
+    "method": "estimated",
+    "upper_bound": 1400,
+    "error_margin_pct": 8.5,
+    "profile_id": "tok-qwen-2026",
+    "text_class": "greek"
+  }
+}

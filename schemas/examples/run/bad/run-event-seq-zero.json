@@ -1,0 +1,16 @@
+{
+  "type": "RunEvent",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/run_seq"
+  },
+  "value": {
+    "schema_version": "1.0.0",
+    "run_id": "run-42",
+    "session_id": "sess-7",
+    "run_seq": 0,
+    "ts_utc": "2026-12-23T10:02:11Z",
+    "event_type": "status",
+    "payload": {}
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "type": "RpcError",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/code"
+  },
+  "value": {
+    "code": 40000,
+    "message": "x",
+    "data": {
+      "code": "ERR_TYPE",
+      "retry": "never"
+    }
+  }
+}

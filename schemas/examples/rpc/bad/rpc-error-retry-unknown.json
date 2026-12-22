@@ -1,0 +1,15 @@
+{
+  "type": "RpcError",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/data/retry"
+  },
+  "value": {
+    "code": -32601,
+    "message": "x",
+    "data": {
+      "code": "ERR_TYPE",
+      "retry": "always"
+    }
+  }
+}

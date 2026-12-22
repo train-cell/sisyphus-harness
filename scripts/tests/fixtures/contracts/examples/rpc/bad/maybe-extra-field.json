@@ -1,0 +1,11 @@
+{
+  "type": "MaybeTask",
+  "expect": {
+    "code": "ERR_SCHEMA_UNKNOWN_FIELD",
+    "path": "/x"
+  },
+  "value": {
+    "name": "x",
+    "x": 1
+  }
+}

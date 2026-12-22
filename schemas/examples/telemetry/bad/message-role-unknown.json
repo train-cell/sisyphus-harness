@@ -1,0 +1,64 @@
+{
+  "type": "TurnSnapshot",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/messages_manifest/0/role"
+  },
+  "value": {
+    "snapshot_id": "snap-1",
+    "session_id": "sess-7",
+    "turn_index": 3,
+    "parent_snapshot_id": "snap-0",
+    "ts_utc": "2026-12-23T10:31:00Z",
+    "project_id": "proj-alpha",
+    "git_branch": "feature/dates",
+    "git_head_sha": "0123456789abcdef0123456789abcdef01234567",
+    "model_id": "qwen-local",
+    "tokenizer_profile_id": "tok-qwen-2026",
+    "context_budget": {
+      "system": 4000,
+      "procedural": 600,
+      "working": 1800,
+      "skills": 900,
+      "history": 42000,
+      "output_reserve": 8000
+    },
+    "messages_manifest": [
+      {
+        "position": 0,
+        "role": "system",
+        "content_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      }
+    ],
+    "hooks_executed": [
+      {
+        "hook_id": "hook-guard",
+        "event": "PreToolUse",
+        "status": "ok",
+        "decision": {
+          "action": "allow",
+          "reason": "ok"
+        },
+        "duration_ms": 3,
+        "output_bytes": 0
+      }
+    ],
+    "compaction_diff": {
+      "all_pinned_match": true,
+      "mismatched_fields": [],
+      "dropped_items": 0,
+      "summarized_items": 0
+    },
+    "pinned_state": {
+      "project_id": "proj-alpha",
+      "repo_root": "/Users/example/projects/alpha",
+      "git_branch": "feature/dates",
+      "git_head_sha": "0123456789abcdef0123456789abcdef01234567",
+      "open_acs": [],
+      "modified_files": [],
+      "key_decisions": [],
+      "language_preference": "el",
+      "active_constraints": []
+    }
+  }
+}

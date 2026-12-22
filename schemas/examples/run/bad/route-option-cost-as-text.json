@@ -1,0 +1,29 @@
+{
+  "type": "RouteDecision",
+  "expect": {
+    "code": "ERR_SCHEMA_TYPE",
+    "path": "/eligible/0/estimate/cost_usd_high"
+  },
+  "value": {
+    "run_id": "run-42",
+    "step": 0,
+    "task_class": "bug_fix",
+    "eligible": [
+      {
+        "route_id": "cloud-medium",
+        "provider_id": "anthropic",
+        "model_id": "claude-sonnet-5-6",
+        "model_revision": "5.6",
+        "local": false,
+        "estimate": {
+          "input_tokens_low": 1,
+          "input_tokens_high": 2,
+          "output_tokens_high": 3,
+          "cost_usd_high": "0.05"
+        }
+      }
+    ],
+    "selected": "cloud-medium",
+    "reason": "x"
+  }
+}

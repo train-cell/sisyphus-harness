@@ -1,0 +1,17 @@
+{
+  "type": "CronExecution",
+  "expect": {
+    "code": "ERR_SCHEMA_TYPE",
+    "path": "/scheduled_utc"
+  },
+  "value": {
+    "exec_id": "e",
+    "job_id": "j",
+    "scheduled_utc": null,
+    "lease_epoch": 0,
+    "started_utc": "2026-12-23T22:00:00Z",
+    "status": "running",
+    "tokens_used": 0,
+    "summary": {}
+  }
+}

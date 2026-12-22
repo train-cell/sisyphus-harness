@@ -1,0 +1,14 @@
+{
+  "type": "Envelope",
+  "expect": {
+    "code": "ERR_SCHEMA_UNKNOWN_FIELD",
+    "path": "/zzz"
+  },
+  "value": {
+    "message": {
+      "kind": "pong"
+    },
+    "maybe": null,
+    "zzz": 1
+  }
+}

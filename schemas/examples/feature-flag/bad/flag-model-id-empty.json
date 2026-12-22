@@ -1,0 +1,22 @@
+{
+  "type": "FeatureFlag",
+  "expect": {
+    "code": "ERR_SCHEMA_LENGTH",
+    "path": "/model_id"
+  },
+  "value": {
+    "flag_id": "lab.memory.hybrid",
+    "model_id": "",
+    "value": {
+      "kind": "switch",
+      "value": false
+    },
+    "default_value": {
+      "kind": "switch",
+      "value": false
+    },
+    "proven_benefit": false,
+    "times_fired_30d": 0,
+    "updated_at": "2026-12-23T10:00:00Z"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "type": "ResultReceipt",
+  "expect": {
+    "code": "ERR_SCHEMA_UNIQUE",
+    "path": "/evidence/1"
+  },
+  "value": {
+    "run_id": "run-42",
+    "terminal_state": "succeeded",
+    "checks": [
+      {
+        "check_id": "chk-1",
+        "outcome": "passed",
+        "detail": "12 tests passed",
+        "evidence": "evidence://run-42-pytest"
+      },
+      {
+        "check_id": "chk-2",
+        "outcome": "missing",
+        "detail": "Το αρχείο δεν βρέθηκε"
+      }
+    ],
+    "evidence": [
+      "evidence://a",
+      "evidence://a"
+    ],
+    "base_revision": "0123456789abcdef0123456789abcdef01234567",
+    "diff_sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+    "approvals": [
+      "appr-1"
+    ],
+    "outstanding_effects": [
+      {
+        "effect_id": "eff-1",
+        "run_id": "run-42",
+        "approval_id": "appr-1",
+        "kind": "file_write",
+        "target": "src/dates.py",
+        "state": "confirmed",
+        "expected_before_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "expected_after_sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+      }
+    ],
+    "started_utc": "2026-12-23T10:00:00.250Z",
+    "finished_utc": "2026-12-23T10:04:31Z",
+    "usage": {
+      "input_uncached_tokens": 1200,
+      "input_cached_tokens": 8000,
+      "output_tokens": 900,
+      "reasoning_tokens": 300,
+      "cost_usd": 0.0423,
+      "cost_source": "dated_price_table"
+    },
+    "corrections": [
+      "Ο χρήστης ζήτησε σύντομη απάντηση"
+    ],
+    "rollback_available": true,
+    "rollback_ref": "rb-1"
+  }
+}

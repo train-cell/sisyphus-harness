@@ -1,0 +1,12 @@
+{
+  "type": "RpcSuccess",
+  "expect": {
+    "code": "ERR_SCHEMA_TYPE",
+    "path": "/id"
+  },
+  "value": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "result": {}
+  }
+}

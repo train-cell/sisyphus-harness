@@ -1,0 +1,29 @@
+{
+  "type": "ReuseManifest",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": "/asset/0"
+  },
+  "value": {
+    "version": 1,
+    "sources": {
+      "icons": {
+        "repository": "https://github.com/example/icons",
+        "version": "2.4.0",
+        "license": "MIT",
+        "license_file": "reuse/licenses/icons.txt"
+      }
+    },
+    "asset": [
+      {
+        "path": "apps/web/public/icons/*.svg",
+        "license": "MIT"
+      },
+      {
+        "path": "docs/λογότυπο.png",
+        "origin": "made for this project",
+        "license": "MIT"
+      }
+    ]
+  }
+}

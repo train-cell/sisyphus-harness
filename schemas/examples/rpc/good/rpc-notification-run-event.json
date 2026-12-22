@@ -1,0 +1,11 @@
+{
+  "type": "RpcNotification",
+  "value": {
+    "jsonrpc": "2.0",
+    "method": "run.event",
+    "params": {
+      "run_id": "run-42",
+      "run_seq": 7
+    }
+  }
+}

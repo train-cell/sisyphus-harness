@@ -1,0 +1,12 @@
+{
+  "type": "ArtifactOrigin",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/license"
+  },
+  "value": {
+    "kind": "imported",
+    "reference": "x",
+    "license": "Proprietary!"
+  }
+}

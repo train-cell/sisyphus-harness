@@ -1,0 +1,13 @@
+{
+  "type": "PromotionJournal",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": ""
+  },
+  "value": {
+    "journal_id": "pj-1",
+    "artifact_id": "a",
+    "state": "prepared",
+    "updated_at": "2026-12-23T11:00:00Z"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "type": "Session",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/surface"
+  },
+  "value": {
+    "session_id": "sess-7",
+    "surface": "web",
+    "mode": "ask",
+    "model_profile": "p1",
+    "status": "active",
+    "created_at": "2026-12-23T09:00:00Z",
+    "updated_at": "2026-12-23T09:00:00Z"
+  }
+}

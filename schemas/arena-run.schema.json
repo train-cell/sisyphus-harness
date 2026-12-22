@@ -1,0 +1,241 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.invalid/schemas/arena-run.schema.json",
+  "title": "Arena runs",
+  "description": "Experiments, validation looks, arena runs and every attempt with its usage (plan section 11 and Appendix A section 13).",
+  "x-version": "1.0.0",
+  "$defs": {
+    "ArenaPurpose": {
+      "type": "string",
+      "description": "Why an arena run was made: a baseline, noise measurement, candidate, drift check or release.",
+      "enum": ["baseline", "noise", "candidate", "drift", "release"],
+      "maxLength": 9
+    },
+    "AttemptOutcome": {
+      "type": "string",
+      "description": "Outcome of one attempt. Failed, timed-out and crashed attempts are kept and counted.",
+      "enum": ["solved", "failed", "timeout", "crashed"],
+      "maxLength": 7
+    },
+    "CacheState": {
+      "type": "string",
+      "description": "Cache condition of a run: cold, warm or unknown.",
+      "enum": ["cold", "warm", "unknown"],
+      "maxLength": 7
+    },
+    "ValidationSplit": {
+      "type": "string",
+      "description": "Split of tasks that a candidate is checked on. Every look is counted.",
+      "enum": ["private_validation", "sealed_confirmation"],
+      "maxLength": 19
+    },
+    "ExperimentRegistration": {
+      "type": "object",
+      "description": "Experiment registered before its first run: hypothesis, primary outcome, margin, attempt limit, stopping rule and scorer digest.",
+      "properties": {
+        "experiment_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "hypothesis": {
+          "type": "string",
+          "description": "What is expected, in one sentence.",
+          "maxLength": 1000,
+          "minLength": 1
+        },
+        "primary_outcome": {
+          "type": "string",
+          "description": "Name of the primary outcome.",
+          "maxLength": 64,
+          "minLength": 1
+        },
+        "margin": {
+          "type": "number",
+          "description": "Acceptable quality margin, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "max_attempts": {
+          "type": "integer",
+          "description": "Maximum number of attempts.",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "stopping_rule": {
+          "type": "string",
+          "description": "When the experiment stops, in words.",
+          "maxLength": 512,
+          "minLength": 1
+        },
+        "scorer_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "registered_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        },
+        "verdict": {
+          "type": ["string", "null"],
+          "description": "Verdict, or null while undecided.",
+          "enum": ["better", "worse", "undecided"],
+          "maxLength": 16
+        }
+      },
+      "required": [
+        "experiment_id",
+        "hypothesis",
+        "primary_outcome",
+        "margin",
+        "max_attempts",
+        "stopping_rule",
+        "scorer_sha256",
+        "registered_utc",
+        "verdict"
+      ],
+      "additionalProperties": false
+    },
+    "ValidationQuery": {
+      "type": "object",
+      "description": "One look at private tasks. The count of looks is fixed before the experiment.",
+      "properties": {
+        "query_id": {
+          "type": "integer",
+          "description": "Sequence number of the look.",
+          "minimum": 1
+        },
+        "experiment_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "split": {
+          "$ref": "#/$defs/ValidationSplit"
+        },
+        "candidate_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "asked_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        }
+      },
+      "required": ["query_id", "experiment_id", "split", "candidate_sha256", "asked_utc"],
+      "additionalProperties": false
+    },
+    "ArenaAttempt": {
+      "type": "object",
+      "description": "One attempt of an arena task, with its usage. Every attempt is recorded, including failures.",
+      "properties": {
+        "task_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "repetition": {
+          "type": "integer",
+          "description": "Repetition number of the task, starting at 0.",
+          "minimum": 0
+        },
+        "outcome": {
+          "$ref": "#/$defs/AttemptOutcome"
+        },
+        "turns": {
+          "type": ["integer", "null"],
+          "description": "Model turns used. Null means unknown.",
+          "minimum": 0
+        },
+        "tool_errors": {
+          "type": ["integer", "null"],
+          "description": "Tool calls that failed. Null means unknown.",
+          "minimum": 0
+        },
+        "wall_ms": {
+          "type": ["integer", "null"],
+          "description": "Wall time in milliseconds. Null means unknown.",
+          "minimum": 0
+        },
+        "evidence_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "usage": {
+          "$ref": "run.schema.json#/$defs/Usage"
+        }
+      },
+      "required": [
+        "task_id",
+        "repetition",
+        "outcome",
+        "turns",
+        "tool_errors",
+        "wall_ms",
+        "evidence_sha256",
+        "usage"
+      ],
+      "additionalProperties": false
+    },
+    "ArenaRun": {
+      "type": "object",
+      "description": "One arena run: the arm, model, suite and its hash, settings, cache state and every attempt.",
+      "properties": {
+        "arena_run_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "experiment_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "purpose": {
+          "$ref": "#/$defs/ArenaPurpose"
+        },
+        "arm": {
+          "type": "string",
+          "description": "Harness and its version, for example harness 0.1.0.",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "model_id": {
+          "$ref": "rpc.schema.json#/$defs/ModelId"
+        },
+        "suite_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "suite_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "settings": {
+          "type": "object",
+          "description": "Settings that the run used: sampling, budgets, hardware and concurrency.",
+          "x-any": true
+        },
+        "cache_state": {
+          "$ref": "#/$defs/CacheState"
+        },
+        "started_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        },
+        "finished_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        },
+        "attempts": {
+          "type": "array",
+          "description": "Every attempt, in order.",
+          "items": {
+            "$ref": "#/$defs/ArenaAttempt"
+          },
+          "minItems": 0,
+          "maxItems": 100000
+        },
+        "report": {
+          "type": "object",
+          "description": "Report generated from the attempts.",
+          "x-any": true
+        }
+      },
+      "required": [
+        "arena_run_id",
+        "purpose",
+        "arm",
+        "model_id",
+        "suite_id",
+        "suite_sha256",
+        "settings",
+        "cache_state",
+        "started_utc",
+        "attempts"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

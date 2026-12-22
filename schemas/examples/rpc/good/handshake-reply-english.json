@@ -1,0 +1,15 @@
+{
+  "type": "HandshakeReply",
+  "value": {
+    "protocol": {
+      "major": 1,
+      "minor": 3
+    },
+    "server_version": "0.1.0",
+    "capabilities": [
+      "kernel.ping",
+      "run.submit"
+    ],
+    "instance_id": "inst-01"
+  }
+}
