@@ -23,6 +23,9 @@ A bad file that uses `text` may carry `max_bytes`, the limit for `ERR_JSON_SIZE`
 example is a `value` nested deeper than 64 levels: an ordinary JSON reader loads the file, and the
 validator reports the depth.
 
+`text-cases.json` lists JSON texts with their canonical form or their reader error. It belongs to no
+type. The tests of all three languages read it.
+
 `ERR_UNKNOWN_TYPE` is the one bad example whose `type` does not exist. Its name is a typo on purpose.
 
 ## How to change a schema

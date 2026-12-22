@@ -1,5 +1,7 @@
 /** Small rules that the generated zod schemas and the validator share: time, length, equality and nulls. */
 import { z } from "zod";
+import { canonicalJson } from "./canonical.ts";
+import { isPlain } from "./kind.ts";
 
 /** The largest integer that a double holds exactly (ADR 0001). */
 export const SAFE_MAX = Number.MAX_SAFE_INTEGER;
@@ -67,11 +69,23 @@ export function deepEqual(left: unknown, right: unknown): boolean {
   return left === right;
 }
 
+/**
+ * The place of the first item that is equal to an earlier one, or null. Two JSON values are equal exactly
+ * when their canonical texts are, so a set of texts finds a repetition in one pass over a long list.
+ */
+export function firstRepeated(items: readonly unknown[]): number | null {
+  const seen = new Set<string>();
+  for (const [index, item] of items.entries()) {
+    const text = typeof item === "string" ? JSON.stringify(item) : canonicalJson(item);
+    if (seen.has(text)) return index;
+    seen.add(text);
+  }
+  return null;
+}
+
 /** True when no two items are equal (deep comparison). Used as a zod refinement. */
 export function uniqueItems(items: readonly unknown[]): boolean {
-  return items.every(
-    (item, index) => !items.slice(0, index).some((earlier) => deepEqual(earlier, item)),
-  );
+  return firstRepeated(items) === null;
 }
 
 /** Any JSON value. A missing key is refused, so the field is required; null is a value. */
@@ -79,5 +93,10 @@ export const anyJson = z
   .unknown()
   .refine((value) => value !== undefined, { message: "is required" });
 
-/** A free object: any keys, any JSON values. Arrays, texts and null are refused. */
-export const anyObject = z.record(z.string(), z.unknown());
+/**
+ * A free object: any keys, any JSON values. Arrays, texts and null are refused.
+ * z.record would copy the object and drop a key named __proto__ on the way.
+ */
+export const anyObject = z.custom<Record<string, unknown>>(isPlain, {
+  message: "an object is expected",
+});

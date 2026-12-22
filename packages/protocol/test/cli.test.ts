@@ -20,6 +20,12 @@ describe("contract-check line protocol", () => {
     );
   });
 
+  it("does not skip a byte order mark, because it is not JSON whitespace", () => {
+    expect(checkLine(encode('\ufeff{"type":"Id","value":"a"}'))).toBe(
+      '{"code":"ERR_JSON_SYNTAX","ok":false,"path":""}',
+    );
+  });
+
   it("skips blank lines", () => {
     expect(run(encode('\n  \t\r\n{"type":"Nope","value":1}\n'))).toEqual([
       '{"code":"ERR_UNKNOWN_TYPE","ok":false,"path":""}',

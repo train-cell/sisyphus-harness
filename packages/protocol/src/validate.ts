@@ -2,24 +2,30 @@
  * The validator (ADR 0001): one walk over the embedded schemas, stopping at the first error.
  *
  * The order of checks is the one of the decision record, so every language reports the same code and path.
- * Failures are thrown as ContractError; a valid value returns normally.
+ * Inside this file the first error is thrown as ContractError; validate returns it.
  */
 
 import { compareCodePoints } from "./canonical.ts";
 import { ContractError, type ErrorCode } from "./errors.ts";
-import { codePointLength, deepEqual, isDateTime, SAFE_MAX } from "./rules.ts";
+import { isWellFormed, type JsonKind, kindOf } from "./kind.ts";
+import { MAX_DEPTH } from "./reader.ts";
+import { codePointLength, deepEqual, firstRepeated, isDateTime, SAFE_MAX } from "./rules.ts";
 import { definitions, type SchemaNode } from "./schema.ts";
 
-const MAX_DEPTH = 64;
-
-/** Throws ContractError when the value is refused. Returns normally when it is valid. */
-export function validate(name: string, value: unknown): void {
+/** Null when the value is valid. Otherwise the first error, with its code and JSON pointer. */
+export function validate(name: string, value: unknown): ContractError | null {
   const table = definitions();
   const node = table.get(name);
   if (node === undefined) {
-    throw new ContractError("ERR_UNKNOWN_TYPE", "", `there is no type ${name}`);
+    return new ContractError("ERR_UNKNOWN_TYPE", "", `there is no type ${name}`);
   }
-  check(table, node, value, "", 0);
+  try {
+    check(table, node, value, "", 0);
+  } catch (error) {
+    if (error instanceof ContractError) return error;
+    throw error;
+  }
+  return null;
 }
 
 /** The JSON pointer step of a key: `~` and `/` are escaped (RFC 6901). */
@@ -39,18 +45,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !isArray(value);
 }
 
-function kindOf(value: unknown): string {
-  if (value === null) return "null";
-  if (typeof value === "boolean") return "boolean";
-  if (typeof value === "number") return "number";
-  if (typeof value === "string") return "string";
-  if (isArray(value)) return "array";
-  if (isRecord(value)) return "object";
-  return "other";
+/** The JSON kind of the value. What JSON cannot hold is refused here, before any rule of the schema. */
+function jsonKind(value: unknown, path: string): JsonKind {
+  const kind = kindOf(value);
+  if (kind === null) fail("ERR_SCHEMA_TYPE", path, "not a JSON value");
+  if (!isWellFormed(value)) fail("ERR_JSON_UNICODE", path, "half a surrogate pair is not text");
+  return kind;
 }
 
-function enter(value: unknown, path: string, depth: number): void {
-  if ((isArray(value) || isRecord(value)) && depth + 1 > MAX_DEPTH) {
+function enter(kind: JsonKind, path: string, depth: number): void {
+  if ((kind === "array" || kind === "object") && depth + 1 > MAX_DEPTH) {
     fail("ERR_SCHEMA_DEPTH", path, `nested deeper than ${MAX_DEPTH} levels`);
   }
 }
@@ -81,7 +85,7 @@ function check(
     return;
   }
   if (node["x-any"] === true) {
-    if (node.type === "object" && !isRecord(value)) {
+    if (node.type === "object" && jsonKind(value, path) !== "object") {
       fail("ERR_SCHEMA_TYPE", path, "an object is expected");
     }
     free(value, path, depth);
@@ -106,20 +110,17 @@ function check(
   } else {
     throw new Error("a schema node has no type");
   }
-  if (value === null) {
+  const actual = jsonKind(value, path);
+  if (actual === "null") {
     if (nullable) return;
     fail("ERR_SCHEMA_TYPE", path, "null is not allowed here");
   }
   if (kind === "integer") {
-    if (typeof value !== "number" || !Number.isInteger(value)) {
-      fail("ERR_SCHEMA_TYPE", path, "a whole number is expected");
-    }
-  } else if (kind === "number") {
-    if (typeof value !== "number") fail("ERR_SCHEMA_TYPE", path, "a number is expected");
-  } else if (kindOf(value) !== kind) {
+    if (!Number.isInteger(value)) fail("ERR_SCHEMA_TYPE", path, "a whole number is expected");
+  } else if (actual !== kind) {
     fail("ERR_SCHEMA_TYPE", path, `${kind} is expected`);
   }
-  enter(value, path, depth);
+  enter(actual, path, depth);
   if (typeof value === "string") {
     string(node, value, path);
   } else if (typeof value === "number") {
@@ -191,15 +192,13 @@ function array(
     fail("ERR_SCHEMA_ITEMS", path, "too many items");
   const itemNode = node.items;
   if (!isRecord(itemNode)) throw new Error("an array schema has no items");
-  items.forEach((item, index) => {
+  // entries() visits holes too. A hole is undefined, which is not JSON.
+  for (const [index, item] of items.entries()) {
     check(table, itemNode, item, `${path}/${index}`, depth + 1);
-  });
+  }
   if (node.uniqueItems === true) {
-    items.forEach((item, later) => {
-      if (items.slice(0, later).some((earlier) => deepEqual(earlier, item))) {
-        fail("ERR_SCHEMA_UNIQUE", `${path}/${later}`, "the same item twice");
-      }
-    });
+    const later = firstRepeated(items);
+    if (later !== null) fail("ERR_SCHEMA_UNIQUE", `${path}/${later}`, "the same item twice");
   }
 }
 
@@ -260,8 +259,11 @@ function union(
   path: string,
   depth: number,
 ): void {
-  if (!isRecord(value)) fail("ERR_SCHEMA_TYPE", path, "an object is expected");
-  enter(value, path, depth);
+  const kind = jsonKind(value, path);
+  if (kind !== "object" || !isRecord(value)) {
+    fail("ERR_SCHEMA_TYPE", path, "an object is expected");
+  }
+  enter(kind, path, depth);
   const discriminator = typeof node["x-discriminator"] === "string" ? node["x-discriminator"] : "";
   if (!Object.hasOwn(value, discriminator)) {
     fail("ERR_SCHEMA_REQUIRED", path, `${discriminator} is missing`);
@@ -286,11 +288,9 @@ function union(
 
 /** Any JSON. The only rule is the depth limit, applied in sorted key order. */
 function free(value: unknown, path: string, depth: number): void {
-  enter(value, path, depth);
+  enter(jsonKind(value, path), path, depth);
   if (isArray(value)) {
-    value.forEach((item, index) => {
-      free(item, `${path}/${index}`, depth + 1);
-    });
+    for (const [index, item] of value.entries()) free(item, `${path}/${index}`, depth + 1);
   } else if (isRecord(value)) {
     for (const key of Object.keys(value).sort(compareCodePoints)) {
       free(value[key], `${path}/${escapePointer(key)}`, depth + 1);

@@ -13,8 +13,8 @@ import { parseStrict } from "./reader.ts";
 import { definitions } from "./schema.ts";
 import { validate } from "./validate.ts";
 
-const MAX_BYTES = 1 << 20;
-const UTF8 = new TextDecoder("utf-8", { fatal: true });
+// A byte order mark stays in the text, so the reader refuses it like the other two languages.
+const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** The result line of one input line. */
 export function checkLine(line: Uint8Array): string {
@@ -49,7 +49,7 @@ export function run(input: Uint8Array): string[] {
 }
 
 function check(line: string): string {
-  const envelope = parseStrict(line, MAX_BYTES);
+  const envelope = parseStrict(line);
   if (typeof envelope !== "object" || envelope === null || Array.isArray(envelope)) {
     throw new ContractError("ERR_SCHEMA_TYPE", "", "the line must be an object");
   }
@@ -72,11 +72,12 @@ function check(line: string): string {
     if (typeof text !== "string") {
       throw new ContractError("ERR_SCHEMA_TYPE", "/text", "a text is expected");
     }
-    value = parseStrict(text, MAX_BYTES);
+    value = parseStrict(text);
   } else {
     value = envelope.value;
   }
-  validate(name, value);
+  const refused = validate(name, value);
+  if (refused !== null) throw refused;
   return canonicalSha256(value);
 }
 

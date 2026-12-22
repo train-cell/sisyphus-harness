@@ -8,19 +8,18 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { canonicalJson } from "../src/canonical.ts";
 import { type ContractTypes, contractSchemas } from "../src/contracts.generated.ts";
-import { decodeNamed } from "../src/decode.ts";
+import { decode } from "../src/decode.ts";
 import { ContractError } from "../src/errors.ts";
 import { parseStrict } from "../src/reader.ts";
 import { validate } from "../src/validate.ts";
 import { exampleFiles } from "./support.ts";
 
-const MAX_BYTES = 1 << 20;
-
 /** The value of an example: its `value`, or the text read with the strict reader and the caller's limit. */
 function exampleValue(data: Record<string, unknown>): unknown {
   if (typeof data.text === "string") {
-    const limit = typeof data.max_bytes === "number" ? data.max_bytes : MAX_BYTES;
-    return parseStrict(data.text, limit);
+    return typeof data.max_bytes === "number"
+      ? parseStrict(data.text, data.max_bytes)
+      : parseStrict(data.text);
   }
   return data.value;
 }
@@ -38,7 +37,8 @@ describe("examples", () => {
       const name = String(data.type);
       let outcome: { code: string; path: string } | undefined;
       try {
-        validate(name, exampleValue(data));
+        const refused = validate(name, exampleValue(data));
+        if (refused !== null) outcome = { code: refused.code, path: refused.path };
       } catch (error) {
         if (!(error instanceof ContractError)) throw error;
         outcome = { code: error.code, path: error.path };
@@ -66,7 +66,7 @@ describe("examples", () => {
       const name = String(data.type) as keyof ContractTypes;
       const value = exampleValue(data);
       try {
-        const typed = decodeNamed(name, value);
+        const typed = decode(name, value);
         if (canonicalJson(typed) !== canonicalJson(value))
           failures.push(`${file}: round trip changed the value`);
       } catch (error) {

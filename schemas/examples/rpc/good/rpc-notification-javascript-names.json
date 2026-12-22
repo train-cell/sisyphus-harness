@@ -1,0 +1,18 @@
+{
+  "type": "RpcNotification",
+  "value": {
+    "jsonrpc": "2.0",
+    "method": "run.event",
+    "params": {
+      "__proto__": {
+        "isAdmin": true,
+        "λίστα": [
+          1,
+          2.5
+        ]
+      },
+      "constructor": null,
+      "toString": "κείμενο"
+    }
+  }
+}

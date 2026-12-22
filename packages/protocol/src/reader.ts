@@ -12,8 +12,16 @@ export type JsonValue =
 
 export const MAX_DEPTH = 64;
 
+/** The size limit when the caller names none: 4 MiB, the largest line of the kernel protocol. */
+export const DEFAULT_MAX_BYTES = 4 << 20;
+
+/** The longest number literal. A double needs far fewer, and the languages differ about huge ones. */
+export const MAX_NUMBER_LENGTH = 1000;
+
 const WHITESPACE = " \t\n\r";
-const NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
+/** A number, also one that is cut after its point or its exponent. CUT finds those. */
+const NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]*)?(?:[eE][+-]?[0-9]*)?/y;
+const CUT = /\.(?![0-9])|[eE][+-]?$/;
 const SIMPLE_ESCAPES: Readonly<Record<string, string>> = {
   '"': '"',
   "\\": "\\",
@@ -26,7 +34,7 @@ const SIMPLE_ESCAPES: Readonly<Record<string, string>> = {
 };
 
 /** Reads one JSON value. Errors carry a code from ADR 0001 and an empty path. */
-export function parseStrict(text: string, maxBytes: number): JsonValue {
+export function parseStrict(text: string, maxBytes: number = DEFAULT_MAX_BYTES): JsonValue {
   if (new TextEncoder().encode(text).byteLength > maxBytes) {
     throw new ContractError("ERR_JSON_SIZE", "", `text is larger than ${maxBytes} bytes`);
   }
@@ -220,7 +228,10 @@ class Reader {
     }
     NUMBER.lastIndex = this.index;
     const match = NUMBER.exec(this.text);
-    if (match === null) throw syntax("a digit is expected");
+    if (match === null || CUT.test(match[0])) throw syntax("a digit is expected");
+    if (match[0].length > MAX_NUMBER_LENGTH) {
+      throw new ContractError("ERR_JSON_NUMBER", "", "the number has too many characters");
+    }
     this.index += match[0].length;
     const value = Number(match[0]);
     if (!Number.isFinite(value)) {

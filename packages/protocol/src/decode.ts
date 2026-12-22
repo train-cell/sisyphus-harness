@@ -6,8 +6,9 @@ import { validate } from "./validate.ts";
 export type ContractName = keyof ContractTypes;
 
 /** Validates the value against the named type, then returns it typed. Throws ContractError when refused. */
-export function decodeNamed<K extends ContractName>(name: K, value: unknown): ContractTypes[K] {
-  validate(name, value);
+export function decode<K extends ContractName>(name: K, value: unknown): ContractTypes[K] {
+  const refused = validate(name, value);
+  if (refused !== null) throw refused;
   const parsed = contractSchemas[name].safeParse(value);
   if (!parsed.success) {
     const first = parsed.error.issues[0];

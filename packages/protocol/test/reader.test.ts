@@ -26,8 +26,17 @@ describe("strict reader", () => {
     ['"\\udc00"', "ERR_JSON_UNICODE"],
     ['"a\nb"', "ERR_JSON_SYNTAX"],
     ['{"a": 0.02, "b": 1.}', "ERR_JSON_SYNTAX"],
+    ["1e999.5", "ERR_JSON_NUMBER"],
   ] as const)("refuses %s", (text, code) => {
     expect(codeOf(text)).toBe(code);
+  });
+
+  it("reports a cut number as syntax, also when its digits overflow a double", () => {
+    const digits = "9".repeat(400);
+    expect(codeOf(digits)).toBe("ERR_JSON_NUMBER");
+    for (const end of [".", "e", "E+", ".5e-", ".e5"]) {
+      expect(codeOf(`[${digits}${end}]`)).toBe("ERR_JSON_SYNTAX");
+    }
   });
 
   // Kept out of the table: its text would become the test title, and a lone surrogate

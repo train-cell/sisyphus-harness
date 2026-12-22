@@ -42,6 +42,16 @@ use only literals, `[...]` classes, groups, `|`, `?`, `*`, `+`, `{m,n}` and esca
 - `date-time` is UTC only: `YYYY-MM-DDTHH:MM:SS`, optionally `.` and 1 to 9 digits, then `Z`. The date must
   exist. Seconds go to 59.
 - `null` is accepted only where the type says so. A missing optional field and `null` are different.
+- Two values are equal (`uniqueItems`) when their canonical texts are equal.
+
+### Values that JSON cannot hold
+
+A caller can pass a value that did not come from the reader. Before any rule of the schema, a validator
+refuses what JSON cannot hold, also inside free content: NaN, Infinity, a number larger than a double,
+`undefined`, a hole in a list, a function, a key that is not text, or an instance of another class (`Date`,
+`Map`, `tuple`, `datetime`) is `ERR_SCHEMA_TYPE` at the value. Text with half a surrogate pair is
+`ERR_JSON_UNICODE` at the value; when it is a key, at the object that has the key. `canonical_json` refuses
+the same values, so no digest is ever taken of something that was dropped or changed.
 
 ## Errors
 
@@ -71,21 +81,28 @@ order, key pattern before value. Unions: object type → discriminator present �
 | `ERR_UNKNOWN_TYPE` | the caller asks for a type that does not exist | empty |
 
 Reading text has its own function with these codes: `ERR_JSON_SYNTAX`, `ERR_JSON_DUPLICATE_KEY` (after
-unescaping the key), `ERR_JSON_NUMBER` (NaN, Infinity, or a number that overflows a double),
-`ERR_JSON_DEPTH` (deeper than 64), `ERR_JSON_UNICODE` (a lone surrogate), `ERR_JSON_SIZE` (above the
-caller's limit). Its path is empty.
+unescaping the key), `ERR_JSON_NUMBER` (NaN, Infinity, a number that overflows a double, or a literal
+longer than 1,000 characters), `ERR_JSON_DEPTH` (deeper than 64), `ERR_JSON_UNICODE` (a lone surrogate),
+`ERR_JSON_SIZE` (above the caller's limit). Its path is empty. A number that is cut (`1.`, `1e+`) is
+`ERR_JSON_SYNTAX`, however long it is. A byte order mark is not whitespace.
+
+The usual limit is 4 MiB (`DEFAULT_MAX_BYTES`), the same as one line of the kernel protocol. A prompt of
+1,000,000 Greek letters fits. `schemas/text-cases.json` lists texts with their canonical form or error code;
+the tests of all three languages read it.
 
 ## Interfaces
 
 | | Rust `harness_protocol` | TypeScript `@harness/protocol` | Python `harness_protocol` |
 |---|---|---|---|
-| read text | `parse_strict(text, max_bytes) -> Result<Value, ContractError>` | `parseStrict(text, maxBytes?)` throws `ContractError` | `parse_strict(text, max_bytes)` raises `ContractError` |
+| read text | `parse_strict(text, max_bytes) -> Result<Value, ContractError>` | `parseStrict(text, maxBytes?)` throws `ContractError` | `parse_strict(text, max_bytes=…)` raises `ContractError` |
 | check | `validate("TaskContract", &value) -> Result<(), ContractError>` | `validate("TaskContract", value): ContractError \| null` | `validate("TaskContract", value) -> ContractError \| None` |
 | typed | `decode::<TaskContract>(&value)` | `decode("TaskContract", value)` typed by the generated map | `decode(TaskContract, value)` |
 | canonical | `canonical_json(&value) -> String` | `canonicalJson(value)` | `canonical_json(value)` |
 
 `canonical_json` sorts keys by code point, uses no spaces, writes integers without a fraction, escapes only
 what JSON requires, and is used for every digest. The same value gives the same bytes in all three languages.
+Numbers follow ECMAScript: the shortest digits that read back to the same double, the nearest of those, and
+the even digit when two are equally near.
 
 ## Examples
 

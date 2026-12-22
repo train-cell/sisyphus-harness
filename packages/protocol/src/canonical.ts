@@ -4,30 +4,40 @@
  */
 import { createHash } from "node:crypto";
 import { ContractError } from "./errors.ts";
+import { isPlain } from "./kind.ts";
 
 /** The canonical text of a value. Keys whose value is undefined are left out, as JSON does. */
 export function canonicalJson(value: unknown): string {
   if (value === null) return "null";
   if (typeof value === "boolean") return value ? "true" : "false";
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) {
-      throw new ContractError("ERR_JSON_NUMBER", "", "NaN and Infinity have no JSON form");
-    }
-    return String(value);
-  }
-  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "number") return numberText(value);
+  if (typeof value === "string") return stringText(value);
   if (Array.isArray(value)) {
-    return `[${value.map((item: unknown) => canonicalJson(item)).join(",")}]`;
+    // Array.from visits holes too, so a list with a hole is refused.
+    return `[${Array.from(value, (item: unknown) => canonicalJson(item)).join(",")}]`;
   }
-  if (typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    const keys = Object.keys(record)
-      .filter((key) => record[key] !== undefined)
+  if (isPlain(value)) {
+    const keys = Object.keys(value)
+      .filter((key) => value[key] !== undefined)
       .sort(compareCodePoints);
-    const pairs = keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`);
+    const pairs = keys.map((key) => `${stringText(key)}:${canonicalJson(value[key])}`);
     return `{${pairs.join(",")}}`;
   }
   throw new ContractError("ERR_SCHEMA_TYPE", "", "a value is not JSON");
+}
+
+function numberText(value: number): string {
+  if (!Number.isFinite(value)) {
+    throw new ContractError("ERR_JSON_NUMBER", "", "NaN and Infinity have no JSON form");
+  }
+  return String(value);
+}
+
+function stringText(value: string): string {
+  if (!value.isWellFormed()) {
+    throw new ContractError("ERR_JSON_UNICODE", "", "a lone surrogate is not text");
+  }
+  return JSON.stringify(value);
 }
 
 /** The SHA-256 of the canonical text, as 64 lowercase hexadecimal digits. */
