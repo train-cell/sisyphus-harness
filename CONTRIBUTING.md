@@ -14,9 +14,20 @@ adapter or a UI journey.
 
 No test needs an account, a key, a graphics card or a paid model.
 
+## Supported systems
+
+| System                 | State                                                        |
+| ---------------------- | ------------------------------------------------------------ |
+| macOS on Apple Silicon | Tested; the reference system                                 |
+| Linux                  | Configured in the public check; untested until that has run  |
+| Windows                | Not supported yet; optional, planned after the first release |
+
+[GOVERNANCE.md](GOVERNANCE.md) lists the roles and what each may decide.
+
 ## The path of a change
 
-1. `scripts/setup.sh`, then repeat a public case offline.
+1. `scripts/setup.sh`, then repeat a public case offline. The setup also switches on the commit hook
+   in `.githooks/` for this repository, and only for this one.
 2. Add one failing example.
 3. Change the smallest package that fixes it.
 4. Run `scripts/check.sh --changed` while you work and `scripts/check.sh` before you commit.
@@ -24,12 +35,14 @@ No test needs an account, a key, a graphics card or a paid model.
 
 Commits need a sign-off (`git commit -s`), which states the
 [Developer Certificate of Origin](https://developercertificate.org/). There is no contributor
-agreement to sign.
+agreement to sign. The public check refuses a pull request with an unsigned commit.
 
 ## Rules that the check enforces
 
 - No secrets, personal paths or personal data. Use `/Users/example` and `example.com`.
 - Reused code needs a permitted license, an entry in `reuse/MANIFEST.toml` and the original notice.
+- Every font, icon, picture, sound and data file needs an `[[asset]]` entry there: origin and license.
+  Model weights are never part of the repository.
 - No unfinished code: no markers, empty bodies, placeholder returns or hidden errors.
 - Generated files come from `scripts/codegen.py` only.
 - Text the model always sees has a hard token budget. Growth needs a reason and a review.
