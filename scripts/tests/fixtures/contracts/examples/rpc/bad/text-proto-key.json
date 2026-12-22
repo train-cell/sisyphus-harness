@@ -1,0 +1,8 @@
+{
+  "type": "Ping",
+  "expect": {
+    "code": "ERR_SCHEMA_UNKNOWN_FIELD",
+    "path": "/__proto__"
+  },
+  "text": "{\"__proto__\":1,\"kind\":\"ping\",\"seq\":1}"
+}

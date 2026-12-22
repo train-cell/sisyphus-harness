@@ -1,0 +1,8 @@
+{
+  "type": "Ping",
+  "expect": {
+    "code": "ERR_JSON_NUMBER",
+    "path": ""
+  },
+  "text": "{\"kind\":\"ping\",\"seq\":NaN}"
+}

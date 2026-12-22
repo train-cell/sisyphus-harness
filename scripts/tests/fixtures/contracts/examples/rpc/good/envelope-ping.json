@@ -1,0 +1,19 @@
+{
+  "type": "Envelope",
+  "value": {
+    "message": {
+      "kind": "ping",
+      "seq": 1
+    },
+    "maybe": null,
+    "meta": {
+      "trace_id": {
+        "x": [
+          1,
+          2
+        ]
+      }
+    },
+    "payload": null
+  }
+}

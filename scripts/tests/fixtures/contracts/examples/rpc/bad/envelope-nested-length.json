@@ -1,0 +1,15 @@
+{
+  "type": "Envelope",
+  "expect": {
+    "code": "ERR_SCHEMA_LENGTH",
+    "path": "/maybe/name"
+  },
+  "value": {
+    "message": {
+      "kind": "pong"
+    },
+    "maybe": {
+      "name": ""
+    }
+  }
+}

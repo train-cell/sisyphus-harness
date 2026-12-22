@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.invalid/schemas/artifact.schema.json",
+  "title": "Fixture artifact",
+  "description": "Fixture with a map of references to another file and an inline enum.",
+  "x-version": "1.0.0",
+  "$defs": {
+    "ArtifactKind": {
+      "type": "string",
+      "enum": [
+        "skill",
+        "hook",
+        "core_code"
+      ]
+    },
+    "Artifact": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ArtifactKind"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "origin": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ring": {
+          "type": "string",
+          "enum": [
+            "r0",
+            "r1"
+          ]
+        },
+        "labels": {
+          "$ref": "#/$defs/ArtifactLabels"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "hash"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactLabels": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "rpc.schema.json#/$defs/Label"
+      }
+    }
+  }
+}

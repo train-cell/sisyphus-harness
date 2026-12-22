@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.invalid/schemas/run.schema.json",
+  "title": "Fixture run",
+  "description": "Fixture that refers to another file of the same fixture set.",
+  "x-version": "1.0.0",
+  "$defs": {
+    "RunState": {"type": "string", "enum": ["accepted", "queued", "running", "succeeded"]},
+    "RunRef": {
+      "type": "object",
+      "properties": {
+        "task": {"$ref": "rpc.schema.json#/$defs/Task"},
+        "state": {"$ref": "#/$defs/RunState"},
+        "parent": {"$ref": "rpc.schema.json#/$defs/Label"}
+      },
+      "required": ["task", "state"],
+      "additionalProperties": false
+    },
+    "RunList": {"type": "array", "items": {"$ref": "#/$defs/RunRef"}, "maxItems": 5}
+  }
+}

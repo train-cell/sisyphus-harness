@@ -1,0 +1,15 @@
+{
+  "type": "Artifact",
+  "value": {
+    "kind": "skill",
+    "version": 1,
+    "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "labels": {
+      "owner": "Plan"
+    },
+    "tags": [
+      "x"
+    ],
+    "ring": "r0"
+  }
+}

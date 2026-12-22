@@ -1,0 +1,32 @@
+{
+  "type": "Task",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/mode"
+  },
+  "value": {
+    "type": "task",
+    "id": "Plan β",
+    "mode": "fast",
+    "permission": "read",
+    "count": 1.0,
+    "ratio": 0.25,
+    "note": null,
+    "stamp": "2026-02-28T23:59:59.123456789Z",
+    "labels": [
+      "a",
+      "β"
+    ],
+    "extra": {
+      "nested": [
+        1,
+        2,
+        {
+          "k": "v"
+        }
+      ]
+    },
+    "level": "low",
+    "max-steps": 3
+  }
+}

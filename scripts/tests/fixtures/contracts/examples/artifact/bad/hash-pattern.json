@@ -1,0 +1,19 @@
+{
+  "type": "Artifact",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/hash"
+  },
+  "value": {
+    "kind": "skill",
+    "version": 1,
+    "hash": "XYZ",
+    "labels": {
+      "owner": "Plan"
+    },
+    "tags": [
+      "x"
+    ],
+    "ring": "r0"
+  }
+}

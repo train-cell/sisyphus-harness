@@ -1,0 +1,13 @@
+{
+  "type": "Task",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": ""
+  },
+  "value": {
+    "type": "task",
+    "mode": "plan",
+    "ratio": 0.5,
+    "stamp": "2026-12-23T10:00:00Z"
+  }
+}

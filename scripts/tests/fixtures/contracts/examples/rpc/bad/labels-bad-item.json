@@ -1,0 +1,11 @@
+{
+  "type": "Labels",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/1"
+  },
+  "value": [
+    "a",
+    "!"
+  ]
+}

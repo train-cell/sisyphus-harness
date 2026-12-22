@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.invalid/schemas/rpc.schema.json",
+  "title": "Fixture RPC",
+  "description": "Small fixture schema for the M0.2 generators and validators. Not a product contract.",
+  "x-version": "1.0.0",
+  "$defs": {
+    "Label": {
+      "description": "Short text of letters, digits, spaces and dashes, Greek included.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12,
+      "pattern": "^[A-Za-z0-9α-ωΑ-Ω_ -]+$"
+    },
+    "Mode": {"type": "string", "enum": ["plan", "act"]},
+    "Permission": {"type": "string", "enum": ["read", "write"], "x-error": "ERR_UNKNOWN_PERMISSION"},
+    "Count": {"type": "integer", "minimum": 0, "maximum": 100},
+    "Ratio": {"type": "number", "exclusiveMinimum": 0},
+    "Flag": {"type": "boolean"},
+    "Stamp": {"type": "string", "format": "date-time"},
+    "Note": {"type": ["string", "null"], "maxLength": 10},
+    "Labels": {"type": "array", "items": {"$ref": "#/$defs/Label"}, "minItems": 0, "maxItems": 3, "uniqueItems": true},
+    "Anything": {"x-any": true},
+    "Meta": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/Anything"},
+      "x-key-pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "Ping": {
+      "type": "object",
+      "properties": {
+        "kind": {"type": "string", "const": "ping"},
+        "seq": {"type": "integer"}
+      },
+      "required": ["kind", "seq"],
+      "additionalProperties": false
+    },
+    "Pong": {
+      "type": "object",
+      "properties": {
+        "kind": {"type": "string", "const": "pong"},
+        "ok": {"type": "boolean"}
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "Message": {
+      "oneOf": [{"$ref": "#/$defs/Ping"}, {"$ref": "#/$defs/Pong"}],
+      "x-discriminator": "kind"
+    },
+    "Task": {
+      "type": "object",
+      "properties": {
+        "type": {"type": "string", "const": "task"},
+        "id": {"$ref": "#/$defs/Label"},
+        "mode": {"$ref": "#/$defs/Mode"},
+        "permission": {"$ref": "#/$defs/Permission"},
+        "count": {"$ref": "#/$defs/Count"},
+        "ratio": {"$ref": "#/$defs/Ratio"},
+        "note": {"$ref": "#/$defs/Note"},
+        "stamp": {"$ref": "#/$defs/Stamp"},
+        "labels": {"$ref": "#/$defs/Labels"},
+        "extra": {"$ref": "#/$defs/Anything"},
+        "level": {"type": "string", "enum": ["low", "high"]},
+        "max-steps": {"type": "integer", "minimum": 1}
+      },
+      "required": ["type", "id", "mode", "ratio", "stamp"],
+      "additionalProperties": false
+    },
+    "Alias": {"$ref": "#/$defs/Task"},
+    "MaybeTask": {
+      "type": ["object", "null"],
+      "properties": {"name": {"type": "string", "minLength": 1}},
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "Envelope": {
+      "type": "object",
+      "properties": {
+        "message": {"$ref": "#/$defs/Message"},
+        "meta": {"$ref": "#/$defs/Meta"},
+        "task": {"$ref": "#/$defs/Task"},
+        "maybe": {"$ref": "#/$defs/MaybeTask"},
+        "payload": {"$ref": "#/$defs/Anything"},
+        "flag": {"$ref": "#/$defs/Flag"}
+      },
+      "required": ["message", "maybe"],
+      "additionalProperties": false
+    }
+  }
+}

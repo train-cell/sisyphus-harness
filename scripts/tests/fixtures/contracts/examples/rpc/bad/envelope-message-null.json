@@ -1,0 +1,11 @@
+{
+  "type": "Envelope",
+  "expect": {
+    "code": "ERR_SCHEMA_TYPE",
+    "path": "/message"
+  },
+  "value": {
+    "message": null,
+    "maybe": null
+  }
+}

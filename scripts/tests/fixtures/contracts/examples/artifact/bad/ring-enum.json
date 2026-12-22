@@ -1,0 +1,19 @@
+{
+  "type": "Artifact",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/ring"
+  },
+  "value": {
+    "kind": "skill",
+    "version": 1,
+    "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "labels": {
+      "owner": "Plan"
+    },
+    "tags": [
+      "x"
+    ],
+    "ring": "r9"
+  }
+}

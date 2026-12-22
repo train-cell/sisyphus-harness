@@ -1,0 +1,8 @@
+{
+  "type": "Anything",
+  "expect": {
+    "code": "ERR_JSON_SYNTAX",
+    "path": ""
+  },
+  "text": "\"a\nb\""
+}

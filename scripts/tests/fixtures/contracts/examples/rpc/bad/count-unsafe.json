@@ -1,0 +1,8 @@
+{
+  "type": "Count",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": ""
+  },
+  "value": 9007199254740992
+}
