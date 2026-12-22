@@ -377,7 +377,8 @@ def test_apache_code_keeps_its_notice_and_says_that_it_was_changed(
     capsys.readouterr()
     assert problems_of(sandbox_repo, capsys) == []
     notices = (sandbox_repo / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-    assert "OpenAI Codex\nCopyright 2025 OpenAI" in notices
+    upstream = (REPO / "reuse/licenses/codex-NOTICE.txt").read_text(encoding="utf-8").strip()
+    assert upstream.startswith("OpenAI Codex\n") and upstream in notices
 
 
 ASSET = """
