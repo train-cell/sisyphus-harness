@@ -13,8 +13,8 @@ from harness_dev.codegen_model import (
     union_variants,
 )
 from harness_dev.codegen_names import is_python_safe, snake_case
-from harness_dev.codegen_schema import (
-    SAFE_MAX,
+from harness_dev.codegen_schema import SAFE_MAX
+from harness_dev.codegen_types import (
     AnyJson,
     Array,
     Definition,

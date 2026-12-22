@@ -63,16 +63,69 @@ def test_fixture_outputs_are_written_and_check_clean(tmp_path: Path) -> None:
         assert (root / name).is_file(), name
 
 
-@pytest.mark.parametrize("name", GENERATED)
-def test_planted_drift_in_generated_code_is_found(
+def test_drift_is_found_in_every_generated_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One more line, other line ends, bytes that are not text, an empty file and no file."""
+    root, schemas = make_repo(tmp_path, FIXTURES)
+    assert run(root, schemas) == 0
+    files = sorted(path for path in root.rglob("*") if "generated" in path.name and path.is_file())
+    assert len(files) >= 12
+    for target in files:
+        right = target.read_bytes()
+        name = target.relative_to(root).as_posix()
+        for wrong in (right + b"\n", right.replace(b"\n", b"\r\n"), b"\xff" + right, b"", None):
+            if wrong is None:
+                target.unlink()
+            else:
+                target.write_bytes(wrong)
+            capsys.readouterr()
+            assert run(root, schemas, "--check") == 1, name
+            assert capsys.readouterr().out.startswith(f"{name}: differs"), name
+        target.write_bytes(right)
+    assert run(root, schemas, "--check") == 0
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "python/harness_protocol/old_generated.py",
+        "python/harness_protocol/sub/old_generated.py",
+        "packages/protocol/src/sub/old.generated.ts",
+        "crates/harness-protocol/src/contracts_generated/by_hand.rs",
+        "crates/harness-protocol/src/contracts_generated/sub/mod.rs",
+    ],
+)
+def test_a_file_without_a_source_is_found_and_removed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
 ) -> None:
     root, schemas = make_repo(tmp_path, FIXTURES)
     assert run(root, schemas) == 0
-    target = root / name
-    target.write_text(target.read_text(encoding="utf-8") + "// planted drift\n", encoding="utf-8")
+    hand_written = root / "python/harness_protocol/reader.py"
+    hand_written.write_text("kept = True\n", encoding="utf-8")
+    extra = root / name
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    extra.write_text("// left over\n", encoding="utf-8")
     assert run(root, schemas, "--check") == 1
-    assert Path(name).name in capsys.readouterr().out
+    assert f"{name}: has no source" in capsys.readouterr().out
+    assert extra.exists(), "--check writes nothing"
+    assert run(root, schemas) == 0
+    assert not extra.exists() and hand_written.exists()
+
+
+@pytest.mark.parametrize(
+    "name", ["rpc.schma.json", "notes.txt", "old/rpc.schema.json", "other.SCHEMA.json"]
+)
+def test_a_stray_file_in_the_schema_folder_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """A schema with a typo in its file name would never be generated, and nobody would notice."""
+    root, schemas = make_repo(tmp_path, FIXTURES)
+    stray = schemas / name
+    stray.parent.mkdir(exist_ok=True)
+    stray.write_text("{}", encoding="utf-8")
+    assert run(root, schemas, "--check") == 2
+    assert name.split("/")[0] in capsys.readouterr().err
 
 
 def test_planted_change_in_a_schema_copy_is_found(

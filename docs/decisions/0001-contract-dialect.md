@@ -30,9 +30,21 @@ generate the types, and each language has one small validator that reads the sam
 | union | `oneOf: [refs]` with `x-discriminator: "kind"`; every variant has that property as a required string `const` |
 | special error | `x-error: "ERR_UNKNOWN_PERMISSION"` or `"ERR_UNKNOWN_ACTION"` on an `enum` |
 
-Anything else makes `scripts/codegen.py` fail. Patterns are written `^...$`, match the whole string, and
-use only literals, `[...]` classes, groups, `|`, `?`, `*`, `+`, `{m,n}` and escaped punctuation. No `\d`,
-`\w`, lookaround or back references, because the three regex engines disagree about them.
+Anything else makes `scripts/codegen.py` fail with the file and the place, before it writes anything. So does
+a file in `schemas/` that is not a schema (a typo in its name would hide it), a number larger than a double, a
+fixed value that breaks its own length, pattern or range, and a union with two variants of the same `kind`.
+
+## Patterns
+
+Patterns are written `^...$`, match the whole string, and use only literals, `[...]` classes, groups, `|`, `?`,
+`*`, `+`, `{m,n}` and escaped punctuation. No `\d`, `\w`, lookaround or back references, because the three
+regex engines disagree about them. For the same reason `&&`, `~~` and `--` are refused inside a class, escaped
+or not, and `|` stands in a group: `^(a|b)$`.
+
+A pattern must also be fast. A map key has no length limit, and Python and JavaScript need exponential time when
+a repetition can read the same text in two ways. So `(a+)+`, `(a|a)*` and `(a?)*` are refused, while
+`([a-z]+/)*[a-z]+` is fine. A repetition count is at most 1,000, and a pattern has at most 5,000 characters when
+every repetition is written out.
 
 ## Meaning
 

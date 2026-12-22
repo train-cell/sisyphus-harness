@@ -15,7 +15,7 @@ from harness_dev.codegen_names import (
     snake_case,
     variant_name,
 )
-from harness_dev.codegen_schema import (
+from harness_dev.codegen_types import (
     AnyJson,
     Array,
     Definition,

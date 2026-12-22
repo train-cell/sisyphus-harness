@@ -1,17 +1,11 @@
-"""Names and pattern rules shared by the dialect reader and the three generators (ADR 0001)."""
+"""Names shared by the dialect reader and the three generators (ADR 0001)."""
 
 from __future__ import annotations
 
 import re
 
-NAME_PATTERN = re.compile(r"^[A-Z][A-Za-z0-9]*$")
-PROPERTY_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
-QUANTIFIER = re.compile(r"\{[0-9]+(,[0-9]*)?\}")
-# Escapes that keep their meaning in JavaScript (u flag), Python and the Rust regex crate.
-ESCAPE_OUTSIDE = set("\\^$.|?*+()[]{}")
-ESCAPE_INSIDE = set("\\]^-[")
-# Set operators of the Rust regex crate. The dialect leaves them out, so all three engines agree.
-CLASS_OPERATORS = ("&", "~")
+NAME_PATTERN = re.compile(r"[A-Z][A-Za-z0-9]*")
+PROPERTY_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 RUST_KEYWORDS = frozenset(
     [
         "as",
@@ -154,89 +148,6 @@ def variant_name(value: str, index: int) -> str:
     if not name[0].isalpha():
         return "V" + name
     return name
-
-
-def normalize_pattern(body: str) -> str:
-    """Rewrite a dialect pattern (without its ^ and $) into the one form all three engines read.
-
-    Only the escapes in ESCAPE_OUTSIDE and ESCAPE_INSIDE stay escaped; other punctuation is written
-    as itself. Anything the dialect leaves out is refused with the reason.
-    """
-    out: list[str] = []
-    index = 0
-    in_class = False
-    class_start = False
-    while index < len(body):
-        char = body[index]
-        nxt = body[index + 1] if index + 1 < len(body) else ""
-        if char == "\\":
-            if not nxt or not (nxt.isascii() and not nxt.isalnum()):
-                raise ValueError("only escaped punctuation is allowed in a pattern")
-            keep = ESCAPE_INSIDE if in_class else ESCAPE_OUTSIDE
-            out.append("\\" + nxt if nxt in keep else nxt)
-            index += 2
-            class_start = False
-            continue
-        if in_class:
-            if char == "]" and class_start:
-                raise ValueError(
-                    'an empty or leading "]" in a character class is outside the dialect'
-                )
-            if char == "]":
-                in_class = False
-                out.append(char)
-            elif char == "[" or (char in CLASS_OPERATORS and nxt == char):
-                # Rust reads "&&", "~~" as set operators and "[" as a nested class; single ones are
-                # literals.
-                raise ValueError(
-                    f'"{char}{nxt if char != "[" else ""}" inside a character class is outside the dialect'  # noqa: E501
-                )
-            elif char == "-" and nxt == "-":
-                raise ValueError('"--" inside a character class is outside the dialect')
-            else:
-                out.append(char)
-                class_start = False
-            index += 1
-            continue
-        if char == "[":
-            in_class = True
-            class_start = True
-            out.append(char)
-            if nxt == "^":
-                out.append("^")
-                index += 1
-            index += 1
-            continue
-        if char == "(":
-            if nxt == "?":
-                raise ValueError("lookaround and special groups are outside the dialect")
-            out.append(char)
-        elif char in ")|":
-            out.append(char)
-        elif char in "?*+":
-            if nxt in ("?", "+"):
-                raise ValueError("lazy or possessive quantifiers are outside the dialect")
-            out.append(char)
-        elif char == "{":
-            match = QUANTIFIER.match(body, index)
-            if match is None:
-                raise ValueError('"{" must start a quantifier such as {2,5}')
-            out.append(match.group(0))
-            index = match.end()
-            continue
-        elif char in ".^$}]":
-            raise ValueError(f'"{char}" must be escaped in a pattern')
-        else:
-            out.append(char)
-        index += 1
-    if in_class:
-        raise ValueError("a character class is not closed")
-    result = "".join(out)
-    try:
-        re.compile(f"(?:{result})")
-    except re.error as error:
-        raise ValueError(f"pattern does not compile: {error}") from error
-    return result
 
 
 def is_rust_keyword(name: str) -> bool:

@@ -8,8 +8,8 @@ import re
 
 from harness_dev.codegen_model import Registry, local_schema, option_at_use, union_variants
 from harness_dev.codegen_names import variant_name
-from harness_dev.codegen_schema import (
-    SAFE_MAX,
+from harness_dev.codegen_schema import SAFE_MAX
+from harness_dev.codegen_types import (
     AnyJson,
     Array,
     Definition,

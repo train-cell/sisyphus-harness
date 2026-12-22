@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from harness_dev.codegen_schema import (
+from harness_dev.codegen_types import (
     AnyJson,
     Array,
     Definition,
