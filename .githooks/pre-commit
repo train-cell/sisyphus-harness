@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Checks before every commit: Ring 0 guard, secrets and personal data, generated code (plan §17).
+# scripts/setup.sh switches it on for this repository only.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+python="${HARNESS_PYTHON:-python3.12}"
+
+status=0
+touched="$("$python" scripts/harness_dev/ring0.py --root "$root" --staged)" || status=$?
+if [ "$status" -gt 1 ]; then
+  echo "pre-commit: the Ring 0 guard could not run" >&2
+  exit 1
+fi
+if [ "$status" -eq 1 ]; then
+  if [ -n "${CLAUDECODE:-}${CODEX_SANDBOX:-}${HARNESS_AGENT:-}" ] || [ ! -t 1 ] || [ "${HARNESS_RING0_HUMAN:-}" != "1" ]; then
+    echo "pre-commit: Ring 0 is sealed and these files belong to it:" >&2
+    echo "$touched" >&2
+    echo "Only a person changes them: HARNESS_RING0_HUMAN=1 git commit, then seal again." >&2
+    exit 1
+  fi
+fi
+
+"$python" scripts/scan_private.py --staged
+"$python" scripts/codegen.py --check

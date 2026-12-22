@@ -1,0 +1,18 @@
+name: Idea
+description: A missing ability or an improvement
+labels: [idea]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do, and how often?
+    validations: { required: true }
+  - type: textarea
+    id: existing
+    attributes:
+      label: What did you try with the existing skills, settings or plugins?
+    validations: { required: true }
+  - type: textarea
+    id: measure
+    attributes:
+      label: How would we measure that it helps?

@@ -1,0 +1,55 @@
+[project]
+name = "harness-python"
+version = "0.1.0"
+description = "Evaluation, evolution, memory and voice workers of the self-improving harness"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.13"
+dependencies = ["pydantic==2.14.4"]
+
+[dependency-groups]
+dev = [
+  "pytest==9.2.0",
+  "ruff==0.17.8",
+  "mypy==2.5.0",
+  "tree-sitter==0.27.0",
+  "tree-sitter-python==0.25.0",
+  "tree-sitter-rust==0.24.2",
+  "tree-sitter-typescript==0.23.2",
+]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["python/harness_protocol", "python/harness_eval"]
+
+[tool.uv]
+required-version = ">=0.13"
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests", "scripts/tests"]
+pythonpath = ["python", "scripts"]
+addopts = "-q --strict-markers --strict-config -p no:cacheprovider"
+xfail_strict = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["**/*_generated.py", "vendor", "evals/dev", "evals/frozen", ".worktrees", ".cache"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S110", "S112", "BLE", "RUF", "SIM", "PTH", "TRY002", "TRY004"]
+ignore = ["RUF001", "RUF002", "RUF003", "SIM102", "SIM108"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = ["python", "scripts"]
+explicit_package_bases = true
+exclude = ["^vendor/", "^evals/", "^\\.worktrees/", "^\\.cache/"]
+
+[[tool.mypy.overrides]]
+module = ["tree_sitter_python", "tree_sitter_rust", "tree_sitter_typescript"]
+ignore_missing_imports = true
