@@ -154,7 +154,7 @@
         "display_name": {
           "type": "string",
           "description": "Name shown to people. Counted in Unicode code points.",
-          "maxLength": 40,
+          "maxLength": 255,
           "minLength": 1
         }
       },
@@ -215,6 +215,13 @@
       "required": [],
       "additionalProperties": false
     },
+    "StateReason": {
+      "type": "string",
+      "description": "Typed reason of a state, for example approval_required, user_cancelled or repeated_failure. Text for people belongs in the event.",
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
     "TaskContract": {
       "type": "object",
       "description": "What a run is allowed to do and how it is judged. All surfaces show it before the first consequential action.",
@@ -229,7 +236,11 @@
           "$ref": "#/$defs/ProjectRef"
         },
         "base_revision": {
-          "$ref": "#/$defs/GitRevision"
+          "type": ["string", "null"],
+          "description": "Git commit the run is allowed to start from, or null when the project is not a git repository.",
+          "maxLength": 64,
+          "minLength": 40,
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
         },
         "contract_revision": {
           "type": "integer",
@@ -240,7 +251,7 @@
         "goal": {
           "type": "string",
           "description": "The user's goal, in the user's language.",
-          "maxLength": 2000,
+          "maxLength": 20000,
           "minLength": 1
         },
         "acceptance_checks": {
@@ -267,11 +278,11 @@
         },
         "tool_classes": {
           "type": "array",
-          "description": "Tool classes that the run may use.",
+          "description": "Tool classes that the run may use. Empty means that the run answers without tools.",
           "items": {
             "$ref": "#/$defs/ToolClass"
           },
-          "minItems": 1,
+          "minItems": 0,
           "maxItems": 15,
           "uniqueItems": true
         },
@@ -431,7 +442,7 @@
           "$ref": "rpc.schema.json#/$defs/Id"
         },
         "model_id": {
-          "$ref": "rpc.schema.json#/$defs/Id"
+          "$ref": "rpc.schema.json#/$defs/ModelId"
         },
         "model_revision": {
           "type": "string",
@@ -586,6 +597,10 @@
         "terminal_state": {
           "$ref": "#/$defs/TerminalState"
         },
+        "state_reason": {
+          "$ref": "#/$defs/StateReason",
+          "description": "Why the run ended. Present for every terminal state except succeeded."
+        },
         "checks": {
           "type": "array",
           "description": "Result of every acceptance check.",
@@ -606,7 +621,11 @@
           "uniqueItems": true
         },
         "base_revision": {
-          "$ref": "#/$defs/GitRevision"
+          "type": ["string", "null"],
+          "description": "Git commit the run started from, or null when the project is not a git repository.",
+          "maxLength": 64,
+          "minLength": 40,
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
         },
         "diff_sha256": {
           "$ref": "rpc.schema.json#/$defs/Sha256"
@@ -773,10 +792,8 @@
           "$ref": "#/$defs/RunState"
         },
         "state_reason": {
-          "type": "string",
-          "description": "Typed reason for a failed, cancelled or waiting state.",
-          "maxLength": 200,
-          "minLength": 1
+          "$ref": "#/$defs/StateReason",
+          "description": "Why the run waits, failed, was cancelled or ran out of budget."
         },
         "last_seq": {
           "type": "integer",

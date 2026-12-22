@@ -282,7 +282,7 @@
           "minLength": 1
         },
         "critic_model_id": {
-          "$ref": "rpc.schema.json#/$defs/Id"
+          "$ref": "rpc.schema.json#/$defs/ModelId"
         },
         "correlated_with_proposer": {
           "type": "boolean",
@@ -448,7 +448,7 @@
         },
         "short_code": {
           "type": "string",
-          "description": "Short code shown to people, for example A9F3-C21B.",
+          "description": "Short code that a person typed, for example A9F3-C21B. Needed only where the approval was picked by code, such as a chat channel.",
           "maxLength": 9,
           "minLength": 9,
           "pattern": "^[A-Z0-9]{4}-[A-Z0-9]{4}$"
@@ -471,7 +471,6 @@
       "required": [
         "approval_id",
         "decision",
-        "short_code",
         "decided_by",
         "decided_by_surface",
         "decision_revision",

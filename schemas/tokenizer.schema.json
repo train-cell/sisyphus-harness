@@ -140,7 +140,7 @@
           "$ref": "rpc.schema.json#/$defs/Id"
         },
         "model_id": {
-          "$ref": "rpc.schema.json#/$defs/Id"
+          "$ref": "rpc.schema.json#/$defs/ModelId"
         },
         "model_revision": {
           "type": "string",

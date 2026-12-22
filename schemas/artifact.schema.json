@@ -64,7 +64,7 @@
     },
     "ArtifactFile": {
       "type": "object",
-      "description": "One file of an artifact, with its digest and size.",
+      "description": "One file of an artifact, with its digest, size and whether it can be executed.",
       "properties": {
         "path": {
           "$ref": "rpc.schema.json#/$defs/RelPath"
@@ -77,9 +77,13 @@
           "description": "Size of the file in bytes.",
           "minimum": 0,
           "maximum": 33554432
+        },
+        "executable": {
+          "type": "boolean",
+          "description": "True when the file has execute permission. It raises the effective ring and is restored by a rollback."
         }
       },
-      "required": ["path", "sha256", "bytes"],
+      "required": ["path", "sha256", "bytes", "executable"],
       "additionalProperties": false
     },
     "ArtifactManifest": {

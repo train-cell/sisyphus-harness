@@ -12,6 +12,13 @@
       "minLength": 1,
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
     },
+    "ModelId": {
+      "type": "string",
+      "description": "Name of a model as its provider writes it, for example mlx-community/Qwen3-8B-4bit or qwen3:8b.",
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,255}$"
+    },
     "Sha256": {
       "type": "string",
       "description": "Lower-case hexadecimal SHA-256 digest of 64 characters.",
@@ -108,8 +115,8 @@
         },
         "session_token": {
           "type": "string",
-          "description": "Bearer proof of a paired device. It is a secret: never logged, stored in the ledger or shown in a receipt.",
-          "maxLength": 256,
+          "description": "Bearer proof of the caller: owner, system, run or device token. It is a secret: never logged, stored in the ledger or shown in a receipt.",
+          "maxLength": 4096,
           "minLength": 1
         }
       },
@@ -235,7 +242,7 @@
     },
     "RpcFailure": {
       "type": "object",
-      "description": "A failed answer. Its id equals the id of the request.",
+      "description": "A failed answer. Its id equals the id of the request, or is null when the request could not be read.",
       "properties": {
         "jsonrpc": {
           "type": "string",
@@ -244,13 +251,39 @@
           "maxLength": 3
         },
         "id": {
-          "$ref": "#/$defs/Id"
+          "type": ["string", "null"],
+          "description": "Id of the request, or null when the request could not be read.",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
         },
         "error": {
           "$ref": "#/$defs/RpcError"
         }
       },
       "required": ["jsonrpc", "id", "error"],
+      "additionalProperties": false
+    },
+    "RpcNotification": {
+      "type": "object",
+      "description": "A message from the server without an answer, for example run.event. It has no id.",
+      "properties": {
+        "jsonrpc": {
+          "type": "string",
+          "description": "Protocol marker of JSON-RPC 2.0.",
+          "const": "2.0",
+          "maxLength": 3
+        },
+        "method": {
+          "$ref": "#/$defs/MethodName"
+        },
+        "params": {
+          "type": "object",
+          "description": "Content of the message. Its shape depends on the method.",
+          "x-any": true
+        }
+      },
+      "required": ["jsonrpc", "method", "params"],
       "additionalProperties": false
     },
     "RetryClass": {

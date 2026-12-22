@@ -91,7 +91,9 @@ what JSON requires, and is used for every digest. The same value gives the same 
 
 `schemas/examples/<name>/good/<case>.json` holds `{ "type": "TaskContract", "value": { … } }`.
 `schemas/examples/<name>/bad/<case>.json` holds `{ "type": …, "expect": { "code": …, "path": … }, "value": … }`,
-or `"text": "<raw JSON>"` instead of `value` for errors of the reader.
+or `"text": "<raw JSON>"` instead of `value` for errors of the reader. With `text`, an optional `max_bytes`
+sets the caller's limit for `ERR_JSON_SIZE`. Example files themselves are loaded with an ordinary JSON reader,
+because a value for `ERR_SCHEMA_DEPTH` is nested deeper than `parse_strict` allows.
 
 **Consequences.** Adding a keyword means changing three validators and their shared examples at once.
 **Undo.** The schemas stay valid Draft 2020-12, so a general validator can replace ours.

@@ -112,7 +112,7 @@
         "prompt": {
           "type": "string",
           "description": "Prompt text, for UserPromptSubmit. Private text is not logged.",
-          "maxLength": 20000,
+          "maxLength": 1000000,
           "minLength": 1
         },
         "arguments": {

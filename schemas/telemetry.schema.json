@@ -73,7 +73,7 @@
           "$ref": "rpc.schema.json#/$defs/Id"
         },
         "model_id": {
-          "$ref": "rpc.schema.json#/$defs/Id"
+          "$ref": "rpc.schema.json#/$defs/ModelId"
         },
         "provider_id": {
           "$ref": "rpc.schema.json#/$defs/Id"
@@ -333,8 +333,8 @@
           "$ref": "rpc.schema.json#/$defs/Id"
         },
         "git_branch": {
-          "type": ["string", "null"],
-          "description": "Branch name, or null.",
+          "type": "string",
+          "description": "Branch name. Absent outside a repository.",
           "maxLength": 255,
           "minLength": 1
         },
@@ -342,7 +342,7 @@
           "$ref": "run.schema.json#/$defs/GitRevision"
         },
         "model_id": {
-          "$ref": "rpc.schema.json#/$defs/Id"
+          "$ref": "rpc.schema.json#/$defs/ModelId"
         },
         "tokenizer_profile_id": {
           "$ref": "rpc.schema.json#/$defs/Id"

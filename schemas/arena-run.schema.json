@@ -186,7 +186,7 @@
           "minLength": 1
         },
         "model_id": {
-          "$ref": "rpc.schema.json#/$defs/Id"
+          "$ref": "rpc.schema.json#/$defs/ModelId"
         },
         "suite_id": {
           "$ref": "rpc.schema.json#/$defs/Id"

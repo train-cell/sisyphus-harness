@@ -8,7 +8,7 @@
       {
         "route_id": "local-small",
         "provider_id": "local",
-        "model_id": "qwen-local",
+        "model_id": "mlx-community/Qwen3-8B-4bit",
         "model_revision": "2026.11",
         "local": true,
         "estimate": {

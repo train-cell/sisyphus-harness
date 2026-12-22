@@ -19,11 +19,9 @@ or `"text": "<raw JSON>"` for the reader errors (`ERR_JSON_*`, path `""`). Each 
 fail with exactly that code and path. Each folder has at least 3 good and 6 bad files. Every type
 appears in a good file. Every error code of the decision record appears in a bad file.
 
-Two additions to the decision record's example format:
-
-- A bad file that uses `text` may carry `max_bytes`, the limit for `ERR_JSON_SIZE`.
-- `ERR_SCHEMA_DEPTH` examples are `value`s nested deeper than 64 levels. The standard decoder reads
-  them, and the validator reports the depth.
+A bad file that uses `text` may carry `max_bytes`, the limit for `ERR_JSON_SIZE`. An `ERR_SCHEMA_DEPTH`
+example is a `value` nested deeper than 64 levels: an ordinary JSON reader loads the file, and the
+validator reports the depth.
 
 `ERR_UNKNOWN_TYPE` is the one bad example whose `type` does not exist. Its name is a typo on purpose.
 
@@ -60,10 +58,10 @@ Two additions to the decision record's example format:
   leading `.`, `..` or `.` segment without lookahead. A segment of three to 255 dots is allowed.
 - **Cross-field rules** are not in the schemas. The descriptions name them, and the kernel checks them:
   an estimate's `low` is not above `high`, `upper_bound` is at least `tokens`, a compatibility `min`
-  is not above `max`, a receipt says `passed` only when every check passed, and a day exists (the
-  pattern checks only its shape).
+  is not above `max`, a receipt says `passed` only when every check passed, a receipt that is not
+  `succeeded` has a `state_reason`, and a day exists (the pattern checks only its shape).
 - **Secrets.** No example holds a secret. `Handshake.session_token` is the only field that can carry
-  a credential; the brief requires it, examples never hold it, and the tests check both.
+  a credential; examples never hold it, and the tests check both.
 - **Free JSON** uses `{"x-any": true}`. Its content is not checked, except for the nesting depth. An
   object with free content is `{"type": "object", "x-any": true}`.
 

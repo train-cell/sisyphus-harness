@@ -1,0 +1,19 @@
+{
+  "type": "RpcFailure",
+  "expect": {
+    "code": "ERR_SCHEMA_LENGTH",
+    "path": "/id"
+  },
+  "value": {
+    "jsonrpc": "2.0",
+    "id": "",
+    "error": {
+      "code": -32700,
+      "message": "Μη έγκυρο JSON",
+      "data": {
+        "code": "ERR_JSON_SYNTAX",
+        "retry": "never"
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "type": "RpcNotification",
+  "expect": {
+    "code": "ERR_SCHEMA_UNKNOWN_FIELD",
+    "path": "/id"
+  },
+  "value": {
+    "jsonrpc": "2.0",
+    "id": "n1",
+    "method": "run.event",
+    "params": {}
+  }
+}
