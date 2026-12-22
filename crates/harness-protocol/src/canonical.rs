@@ -115,8 +115,25 @@ pub fn number_text(number: f64) -> String {
 }
 
 /// The digits of the shortest round-trip form, without trailing zeros, and the power of ten of the last digit.
+///
+/// Several texts of that length can read back to the same double. ECMAScript takes the nearest one, and the
+/// even one when two are equally near. Rust rounds such a tie up, so the nearest text is computed again with a
+/// fixed number of digits, which rounds a tie to even. At a power of two the nearest text may not read back;
+/// then the shortest one stays.
 fn shortest_digits(number: f64) -> (String, i64) {
-    let scientific = format!("{number:e}");
+    let shortest = format!("{number:e}");
+    let decimals = shortest
+        .bytes()
+        .take_while(|byte| *byte != b'e')
+        .filter(u8::is_ascii_digit)
+        .count()
+        - 1;
+    let nearest = format!("{number:.decimals$e}");
+    let scientific = if nearest.parse() == Ok(number) {
+        nearest
+    } else {
+        shortest
+    };
     let (mantissa, exponent_text) = scientific
         .split_once('e')
         .unwrap_or((scientific.as_str(), "0"));
@@ -143,6 +160,17 @@ mod tests {
         assert_eq!(number_text(1.5e-7), "1.5e-7");
         assert_eq!(number_text(0.000001), "0.000001");
         assert_eq!(number_text(123.456), "123.456");
+    }
+
+    /// Two shortest forms are equally near. ECMAScript takes the even digit, and so do V8 and Python.
+    #[test]
+    fn a_tie_between_two_shortest_forms_takes_the_even_digit() {
+        assert_eq!(number_text(900_719_925_474_099.25), "900719925474099.2");
+        assert_eq!(number_text(-900_719_925_474_099.75), "-900719925474099.8");
+        assert_eq!(number_text(2_251_799_813_685_248.5), "2251799813685248.5");
+        assert_eq!(number_text(5e-324), "5e-324");
+        assert_eq!(number_text(f64::MAX), "1.7976931348623157e+308");
+        assert_eq!(number_text(9.5367431640625e-7), "9.5367431640625e-7");
     }
 
     #[test]
