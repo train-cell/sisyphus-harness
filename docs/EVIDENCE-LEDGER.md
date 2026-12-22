@@ -6,3 +6,4 @@ Every claim has one label: `verified-live`, `tested-isolated`, `checked-statical
 | Chunk | Claim | Label | Command | Result | Commit |
 | ----- | ----- | ----- | ------- | ------ | ------ |
 | M0.1 | Repository, policies, one check command, plan trace and landing tools | tested-isolated | `scripts/check.sh --full` | 16 steps passed, 5 not applicable, 536 tests passed | 65ff4744988c |
+| M0.2 | 16 contracts with one validator behavior in Rust, TypeScript and Python | tested-isolated | `scripts/check.sh --full` | 16 steps passed, 5 not applicable, 805 tests passed | a35b09cf5808 |

@@ -8,7 +8,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | Chunk | Title | Plan | Status | Merge |
 |---|---|---|---|---|
 | M0.1 | Repository | §3.2, §16, §17, §19 | done | 65ff4744988c |
-| M0.2 | Contracts | H1, H2 | not started | - |
+| M0.2 | Contracts | H1, H2 | done | a35b09cf5808 |
 | M0.3 | Test kit | §1.3, §11, H4 | not started | - |
 | M0.4 | Arena runner | §11.1 to §11.4, H11 | not started | - |
 | M0.5 | Tasks and graders | §11.2, §11.5 | not started | - |
