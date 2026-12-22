@@ -1,0 +1,72 @@
+# Contract schemas
+
+The 16 files in this folder define every value that crosses a process boundary: JSON-RPC messages,
+runs, artifacts, organs, hooks, context policy, tokenizer profiles, telemetry, memory notes, cron
+jobs, evaluation receipts, change contracts, model profiles, arena runs, feature flags and the reuse
+manifest. Each file is one area (`rpc.schema.json`, `run.schema.json`, and so on). Each type is one
+entry of `$defs`. Type names are PascalCase and unique over all files.
+
+The generated Rust, TypeScript and Python types and the three validators will all read these files.
+The files use the small dialect in `docs/decisions/0001-contract-dialect.md`. It is a
+subset of JSON Schema Draft 2020-12: only the keywords listed there, and patterns that all three
+regex engines read the same way.
+
+## Examples
+
+`examples/<name>/good/<case>.json` holds `{"type": "Type", "value": …}` and must validate.
+`examples/<name>/bad/<case>.json` holds `{"type": …, "expect": {"code": …, "path": …}, "value": …}`,
+or `"text": "<raw JSON>"` for the reader errors (`ERR_JSON_*`, path `""`). Each file in `bad` must
+fail with exactly that code and path. Each folder has at least 3 good and 6 bad files. Every type
+appears in a good file. Every error code of the decision record appears in a bad file.
+
+Two additions to the decision record's example format:
+
+- A bad file that uses `text` may carry `max_bytes`, the limit for `ERR_JSON_SIZE`.
+- `ERR_SCHEMA_DEPTH` examples are `value`s nested deeper than 64 levels. The standard decoder reads
+  them, and the validator reports the depth.
+
+`ERR_UNKNOWN_TYPE` is the one bad example whose `type` does not exist. Its name is a typo on purpose.
+
+## How to change a schema
+
+1. Edit the file. Keep to the dialect; a new keyword needs a new decision record first.
+2. Add one good example for each new case and one bad example for each new error the change can cause.
+   Work out the expected code and path from the order rules in the decision record, by hand.
+3. Update `x-version` by the rule below.
+4. Run `source scripts/env.sh && scripts/check.sh`. It runs the schema tests in
+   `python/tests/schemas`, the format checks and the codegen check.
+
+## Version rule
+
+`x-version` is a semantic version, `1.0.0` for now. Within a major version:
+
+- Adding an optional field is allowed. It is a minor change.
+- Never remove a field, rename it, make an optional field required, or tighten a constraint
+  (shorter maximum, narrower pattern, smaller range, fewer enum values). Those need a new major
+  version and a decision record.
+
+## Conventions
+
+- **Length** counts Unicode code points, not bytes or UTF-16 units. A Greek letter counts 1 and an
+  emoji counts 1.
+- **Null** is allowed only where the type says so (`["string", "null"]`). Null means "unknown" for a
+  money field such as `cost_usd`. An absent optional field and `null` are different values.
+- **Optional or nullable.** An object or enum reference cannot be nullable in the dialect. Such a
+  field is optional instead, and absent means "not present".
+- **Counters** have a minimum of 0. Integers stay inside ±(2^53−1). A fraction in an integer field
+  is `ERR_SCHEMA_TYPE`, not a range error.
+- **Patterns** use only literals, `[...]` classes, groups, `|`, `?`, `*`, `+`, `{m,n}` and escaped
+  punctuation. `RelPath` uses negated classes (`[^./\\<NUL>]`), so it rejects backslash, NUL and a
+  leading `.`, `..` or `.` segment without lookahead. A segment of three to 255 dots is allowed.
+- **Cross-field rules** are not in the schemas. The descriptions name them, and the kernel checks them:
+  an estimate's `low` is not above `high`, `upper_bound` is at least `tokens`, a compatibility `min`
+  is not above `max`, a receipt says `passed` only when every check passed, and a day exists (the
+  pattern checks only its shape).
+- **Secrets.** No example holds a secret. `Handshake.session_token` is the only field that can carry
+  a credential; the brief requires it, examples never hold it, and the tests check both.
+- **Free JSON** uses `{"x-any": true}`. Its content is not checked, except for the nesting depth. An
+  object with free content is `{"type": "object", "x-any": true}`.
+
+The tests in `python/tests/schemas/test_schemas.py` read these files without a validator. They check
+the dialect, the references, the patterns, the parity of every SQL enum in `docs/PLAN.md` Appendix A
+with its schema values, the examples, and the error-code coverage.
