@@ -5,8 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
-from .protocol_fixtures import contracts_root
+from tests.harness_protocol.protocol_fixtures import contracts_root
 
 
 @pytest.fixture(scope="session")

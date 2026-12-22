@@ -10,8 +10,7 @@ from harness_protocol.canonical import canonical_json
 from harness_protocol.decode import decode_named, encode_named
 from harness_protocol.errors import ContractError
 from harness_protocol.validate import validate
-
-from .protocol_fixtures import example_value, load_example
+from tests.harness_protocol.protocol_fixtures import example_value, load_example
 
 
 def test_examples_exist(example_files: list[Path]) -> None:

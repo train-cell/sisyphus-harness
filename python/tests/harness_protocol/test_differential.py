@@ -18,8 +18,7 @@ from pathlib import Path
 
 import pytest
 from harness_protocol.contract_check import run
-
-from .protocol_fixtures import REPO, example_value, load_example
+from tests.harness_protocol.protocol_fixtures import REPO, example_value, load_example
 
 SEED = 20260101
 COUNT = 1600

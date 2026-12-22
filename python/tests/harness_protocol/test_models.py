@@ -12,8 +12,7 @@ import pytest
 from harness_protocol.contracts_generated import TYPE_ADAPTERS
 from harness_protocol.decode import _with_int_numbers
 from harness_protocol.errors import ContractError
-
-from .protocol_fixtures import example_value, load_example
+from tests.harness_protocol.protocol_fixtures import example_value, load_example
 
 READER_CODES = {"ERR_SCHEMA_DEPTH", "ERR_JSON_DEPTH"}
 

@@ -7,8 +7,7 @@ import json
 import pytest
 from harness_protocol.errors import ContractError, ErrorCode
 from harness_protocol.version import PROTOCOL_VERSION, ProtocolVersion, negotiate
-
-from .protocol_fixtures import contracts_root
+from tests.harness_protocol.protocol_fixtures import contracts_root
 
 
 def test_protocol_version_matches_the_rpc_schema() -> None:
