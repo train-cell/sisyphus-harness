@@ -8,7 +8,7 @@ folder="$main/.worktrees/$chunk"
 if [ ! -d "$folder" ]; then
   git -C "$main" worktree add -q -b "build/$chunk" "$folder" main
 fi
-bash "$folder/scripts/setup.sh" --offline >"$folder/.cache-setup.log" 2>&1 || {
+bash "$folder/scripts/setup.sh" >"$folder/.cache-setup.log" 2>&1 || {
   tail -20 "$folder/.cache-setup.log" >&2
   exit 1
 }

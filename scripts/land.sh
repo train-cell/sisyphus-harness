@@ -29,7 +29,7 @@ $trailer"; then
   exit 1
 fi
 merge="$(git -C "$stage" rev-parse --short=12 HEAD)"
-bash "$stage/scripts/setup.sh" --offline >"$main/.cache/land-setup.log" 2>&1 || {
+bash "$stage/scripts/setup.sh" >"$main/.cache/land-setup.log" 2>&1 || {
   tail -20 "$main/.cache/land-setup.log" >&2
   exit 1
 }
