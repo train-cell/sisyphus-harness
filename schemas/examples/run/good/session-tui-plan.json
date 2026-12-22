@@ -1,0 +1,18 @@
+{
+  "type": "Session",
+  "value": {
+    "session_id": "sess-7",
+    "parent_session_id": "sess-6",
+    "forked_from_turn": 3,
+    "project_id": "proj-alpha",
+    "repo_root": "/Users/example/projects/alpha",
+    "worktree_path": "/Users/example/projects/alpha-wt",
+    "git_branch": "feature/dates",
+    "surface": "tui",
+    "mode": "plan",
+    "model_profile": "profile-local-1",
+    "status": "active",
+    "created_at": "2026-12-23T09:00:00Z",
+    "updated_at": "2026-12-23T10:03:00Z"
+  }
+}

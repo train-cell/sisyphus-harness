@@ -1,0 +1,17 @@
+{
+  "type": "TraceSpan",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/name"
+  },
+  "value": {
+    "span_id": "s",
+    "trace_id": "t",
+    "name": "harness.unknown",
+    "start_ns": 0,
+    "end_ns": 1,
+    "status_code": "OK",
+    "attributes": {},
+    "events": []
+  }
+}

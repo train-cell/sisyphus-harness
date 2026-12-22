@@ -1,0 +1,17 @@
+{
+  "type": "PinnedSessionState",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": ""
+  },
+  "value": {
+    "project_id": "proj-alpha",
+    "repo_root": "/Users/example/projects/alpha",
+    "git_branch": null,
+    "git_head_sha": null,
+    "modified_files": [],
+    "key_decisions": [],
+    "language_preference": "en",
+    "active_constraints": []
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "type": "TraceSpan",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/status_code"
+  },
+  "value": {
+    "span_id": "s",
+    "trace_id": "t",
+    "name": "harness.turn",
+    "start_ns": 0,
+    "end_ns": 1,
+    "status_code": "ok",
+    "attributes": {},
+    "events": []
+  }
+}

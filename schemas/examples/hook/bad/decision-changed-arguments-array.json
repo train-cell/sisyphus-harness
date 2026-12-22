@@ -1,0 +1,12 @@
+{
+  "type": "HookDecision",
+  "expect": {
+    "code": "ERR_SCHEMA_TYPE",
+    "path": "/changed_arguments"
+  },
+  "value": {
+    "action": "modify",
+    "reason": "x",
+    "changed_arguments": []
+  }
+}

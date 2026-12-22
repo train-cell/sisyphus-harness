@@ -1,0 +1,17 @@
+{
+  "type": "CronExecution",
+  "value": {
+    "exec_id": "exec-1",
+    "job_id": "job-1",
+    "scheduled_utc": "2026-12-23T22:00:00Z",
+    "lease_epoch": 0,
+    "started_utc": "2026-12-23T22:00:00Z",
+    "finished_utc": "2026-12-23T22:00:00Z",
+    "status": "skipped_quiet",
+    "tokens_used": 0,
+    "delivery_status": "not_requested",
+    "summary": {
+      "reason": "Σιωπηλές ώρες"
+    }
+  }
+}

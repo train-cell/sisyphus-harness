@@ -1,0 +1,18 @@
+{
+  "type": "Handshake",
+  "expect": {
+    "code": "ERR_SCHEMA_LENGTH",
+    "path": "/client_name"
+  },
+  "value": {
+    "protocol": {
+      "major": 1,
+      "minor": 0
+    },
+    "client_name": "Πελάτης 🚀 Πελάτης 🚀 Πελάτης 🚀 Πελάτης 🚀 Πελάτης 🚀 Πελάτης 🚀 Πελάτ",
+    "client_version": "1.0.0",
+    "capabilities": [
+      "cap.run"
+    ]
+  }
+}

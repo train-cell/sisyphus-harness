@@ -1,0 +1,17 @@
+{
+  "type": "HookManifest",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/priority"
+  },
+  "value": {
+    "hook_id": "h",
+    "event": "Stop",
+    "priority": 1000,
+    "security": false,
+    "timeout_ms": 10000,
+    "command": [
+      "x"
+    ]
+  }
+}

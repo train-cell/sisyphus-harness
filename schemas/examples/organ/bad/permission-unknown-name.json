@@ -1,0 +1,13 @@
+{
+  "type": "PermissionGrant",
+  "expect": {
+    "code": "ERR_UNKNOWN_PERMISSION",
+    "path": "/permission"
+  },
+  "value": {
+    "permission": "root_access",
+    "scopes": [
+      "all"
+    ]
+  }
+}

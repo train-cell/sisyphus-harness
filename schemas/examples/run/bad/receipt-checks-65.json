@@ -1,0 +1,373 @@
+{
+  "type": "ResultReceipt",
+  "expect": {
+    "code": "ERR_SCHEMA_ITEMS",
+    "path": "/checks"
+  },
+  "value": {
+    "run_id": "run-42",
+    "terminal_state": "succeeded",
+    "checks": [
+      {
+        "check_id": "chk-0",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-1",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-2",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-3",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-4",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-5",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-6",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-7",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-8",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-9",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-10",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-11",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-12",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-13",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-14",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-15",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-16",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-17",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-18",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-19",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-20",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-21",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-22",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-23",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-24",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-25",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-26",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-27",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-28",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-29",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-30",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-31",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-32",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-33",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-34",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-35",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-36",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-37",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-38",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-39",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-40",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-41",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-42",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-43",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-44",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-45",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-46",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-47",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-48",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-49",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-50",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-51",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-52",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-53",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-54",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-55",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-56",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-57",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-58",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-59",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-60",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-61",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-62",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-63",
+        "outcome": "passed",
+        "detail": "ok"
+      },
+      {
+        "check_id": "chk-64",
+        "outcome": "passed",
+        "detail": "ok"
+      }
+    ],
+    "evidence": [
+      "evidence://run-42-pytest"
+    ],
+    "base_revision": "0123456789abcdef0123456789abcdef01234567",
+    "diff_sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+    "approvals": [
+      "appr-1"
+    ],
+    "outstanding_effects": [
+      {
+        "effect_id": "eff-1",
+        "run_id": "run-42",
+        "approval_id": "appr-1",
+        "kind": "file_write",
+        "target": "src/dates.py",
+        "state": "confirmed",
+        "expected_before_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "expected_after_sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+      }
+    ],
+    "started_utc": "2026-12-23T10:00:00.250Z",
+    "finished_utc": "2026-12-23T10:04:31Z",
+    "usage": {
+      "input_uncached_tokens": 1200,
+      "input_cached_tokens": 8000,
+      "output_tokens": 900,
+      "reasoning_tokens": 300,
+      "cost_usd": 0.0423,
+      "cost_source": "dated_price_table"
+    },
+    "corrections": [
+      "Ο χρήστης ζήτησε σύντομη απάντηση"
+    ],
+    "rollback_available": true,
+    "rollback_ref": "rb-1"
+  }
+}

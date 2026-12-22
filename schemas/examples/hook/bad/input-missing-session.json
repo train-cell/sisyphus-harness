@@ -1,0 +1,11 @@
+{
+  "type": "HookInput",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": ""
+  },
+  "value": {
+    "event": "PreToolUse",
+    "arguments": {}
+  }
+}

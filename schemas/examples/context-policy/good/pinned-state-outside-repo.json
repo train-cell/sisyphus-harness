@@ -1,0 +1,14 @@
+{
+  "type": "PinnedSessionState",
+  "value": {
+    "project_id": "proj-notes",
+    "repo_root": "/Users/example/notes",
+    "git_branch": null,
+    "git_head_sha": null,
+    "open_acs": [],
+    "modified_files": [],
+    "key_decisions": [],
+    "language_preference": "mixed",
+    "active_constraints": []
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "type": "ApprovalDecision",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/short_code"
+  },
+  "value": {
+    "approval_id": "appr-1",
+    "decision": "denied",
+    "short_code": "a9f3-c21b",
+    "decided_by": {
+      "kind": "owner",
+      "id": "owner"
+    },
+    "decided_by_surface": "tui",
+    "decision_revision": 0,
+    "decided_utc": "2026-12-23T10:55:00Z"
+  }
+}

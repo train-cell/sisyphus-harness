@@ -1,0 +1,16 @@
+{
+  "type": "CanaryState",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/verdict"
+  },
+  "value": {
+    "candidate_id": "cand-1",
+    "share": 0.1,
+    "started_utc": "2026-12-23T10:00:00Z",
+    "sessions_old": 0,
+    "sessions_new": 0,
+    "pilot_project_id": null,
+    "verdict": "promote"
+  }
+}

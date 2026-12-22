@@ -1,0 +1,17 @@
+{
+  "type": "IdeaCard",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/source_url"
+  },
+  "value": {
+    "idea_id": "idea-7",
+    "source_url": "http://example.com/releases/1.2",
+    "source_version": null,
+    "license": null,
+    "summary": "x",
+    "state": "new",
+    "reason": null,
+    "created_at": "2026-12-23T08:00:00Z"
+  }
+}

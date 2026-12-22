@@ -1,0 +1,36 @@
+{
+  "type": "TaskContract",
+  "value": {
+    "run_id": "run-42",
+    "session_id": "sess-7",
+    "project": {
+      "project_id": "proj-alpha",
+      "root": "/Users/example/projects/alpha",
+      "root_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "display_name": "Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 "
+    },
+    "base_revision": "0123456789abcdef0123456789abcdef01234567",
+    "contract_revision": 1,
+    "goal": "Fix the failing test",
+    "acceptance_checks": [
+      {
+        "check_id": "chk-1",
+        "kind": "test",
+        "description": "suite passes",
+        "target": "test_dates",
+        "required": true
+      }
+    ],
+    "mode": "worktree",
+    "editable_scope": [],
+    "tool_classes": [
+      "read"
+    ],
+    "privacy": {
+      "local_only": true,
+      "allowed_providers": []
+    },
+    "caps": {},
+    "deadline_utc": "2026-12-23T18:30:00Z"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "type": "ReuseManifest",
+  "expect": {
+    "code": "ERR_SCHEMA_LENGTH",
+    "path": "/sources/pi/commit"
+  },
+  "value": {
+    "version": 1,
+    "sources": {
+      "pi": {
+        "repository": "https://github.com/earendil-works/pi",
+        "commit": "12bc72f",
+        "license": "MIT",
+        "license_file": "reuse/licenses/pi.txt"
+      }
+    },
+    "file": []
+  }
+}

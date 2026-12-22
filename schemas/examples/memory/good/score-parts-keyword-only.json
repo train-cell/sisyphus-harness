@@ -1,0 +1,9 @@
+{
+  "type": "ScoreParts",
+  "value": {
+    "lexical": 1.0,
+    "exact_terms": 1.0,
+    "fused": 1.0,
+    "reason": "Ακριβές ταίριασμα: src/dates.py"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "type": "TokenCount",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/tokens"
+  },
+  "value": {
+    "tokens": -1,
+    "method": "exact",
+    "upper_bound": 0,
+    "error_margin_pct": null,
+    "profile_id": "p"
+  }
+}

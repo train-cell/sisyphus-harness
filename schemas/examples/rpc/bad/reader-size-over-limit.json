@@ -1,0 +1,9 @@
+{
+  "type": "RpcRequest",
+  "expect": {
+    "code": "ERR_JSON_SIZE",
+    "path": ""
+  },
+  "text": "{\"jsonrpc\": \"2.0\", \"id\": \"r1\", \"method\": \"kernel.ping\", \"params\": {}}",
+  "max_bytes": 20
+}

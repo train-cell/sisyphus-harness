@@ -1,0 +1,8 @@
+{
+  "type": "ArtifactOrigin",
+  "value": {
+    "kind": "imported",
+    "reference": "https://example.com/skill-pack",
+    "license": "MIT"
+  }
+}

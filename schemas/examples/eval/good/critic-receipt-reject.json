@@ -1,0 +1,12 @@
+{
+  "type": "CriticReceipt",
+  "value": {
+    "receipt_id": "critic-1",
+    "candidate_id": "cand-1",
+    "verdict": "reject",
+    "reason": "Η αλλαγή αγγίζει το όριο δικαιωμάτων χωρίς δοκιμή",
+    "critic_model_id": "critic-model",
+    "correlated_with_proposer": false,
+    "created_utc": "2026-12-23T10:12:00Z"
+  }
+}

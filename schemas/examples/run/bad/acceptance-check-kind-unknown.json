@@ -1,0 +1,14 @@
+{
+  "type": "AcceptanceCheck",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/kind"
+  },
+  "value": {
+    "check_id": "chk-1",
+    "kind": "ai",
+    "description": "x",
+    "target": "y",
+    "required": true
+  }
+}

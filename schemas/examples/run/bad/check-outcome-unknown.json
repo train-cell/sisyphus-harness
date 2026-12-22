@@ -1,0 +1,12 @@
+{
+  "type": "CheckResult",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/outcome"
+  },
+  "value": {
+    "check_id": "chk-1",
+    "outcome": "green",
+    "detail": "ok"
+  }
+}

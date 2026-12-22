@@ -1,0 +1,12 @@
+{
+  "type": "Handshake",
+  "value": {
+    "protocol": {
+      "major": 1,
+      "minor": 0
+    },
+    "client_name": "Terminal",
+    "client_version": "0.1.0-alpha.1",
+    "capabilities": []
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "type": "HookManifest",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/event"
+  },
+  "value": {
+    "hook_id": "h",
+    "event": "OnStart",
+    "priority": 1,
+    "security": false,
+    "timeout_ms": 10000,
+    "command": [
+      "x"
+    ]
+  }
+}

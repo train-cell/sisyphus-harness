@@ -1,0 +1,15 @@
+{
+  "type": "HookManifest",
+  "value": {
+    "hook_id": "hook-guard",
+    "event": "PreToolUse",
+    "priority": 10,
+    "security": true,
+    "timeout_ms": 2000,
+    "command": [
+      "node",
+      "hooks/guard.js"
+    ],
+    "tool_pattern": "shell|edit"
+  }
+}
