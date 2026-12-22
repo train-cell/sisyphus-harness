@@ -1,65 +1,48 @@
 #!/usr/bin/env python3
 """Block secrets, personal paths and personal data (plan §0 rule 7, §16.1).
 
-The words that identify the person at the keyboard are read from the machine at run time and are
-never written into the repository. A finding prints the rule and the place, not the secret itself.
+`--staged` reads what will be committed, not the files on disk. A finding prints the rule and the
+place, never the secret itself. Exit 0: clean. 1: findings. 2: the scan could not run.
 """
 
 from __future__ import annotations
 
 import argparse
-import getpass
-import math
+import os
+import posixpath
 import re
-import socket
-import subprocess
 import sys
 import tomllib
-import unicodedata
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from harness_dev.owner_words import OwnerWords, fold
+from harness_dev.private_rules import (
+    home_folders_in,
+    mail_domains_in,
+    phones_in,
+    secrets_in,
+)
 from harness_dev.repo import (
     DEFAULT_ROOT,
     CheckError,
-    read_text,
-    staged_files,
+    decode_text,
+    git,
+    git_bytes,
     tracked_and_new_files,
 )
 
-SECRET_RULES: dict[str, re.Pattern[str]] = {
-    "private-key": re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"),
-    "aws-access-key": re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
-    "github-token": re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})"),
-    "gitlab-token": re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}"),
-    "slack-token": re.compile(r"\bxox[abeprs]-[A-Za-z0-9-]{10,}"),
-    "anthropic-key": re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
-    "openai-key": re.compile(r"\bsk-(?!ant-)(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}"),
-    "google-api-key": re.compile(r"\bAIza[0-9A-Za-z_-]{35}"),
-    "npm-token": re.compile(r"\bnpm_[A-Za-z0-9]{36}\b"),
-    "huggingface-token": re.compile(r"\bhf_[A-Za-z0-9]{30,}"),
-    "stripe-key": re.compile(r"\b[rs]k_live_[A-Za-z0-9]{20,}"),
-    "json-web-token": re.compile(
-        r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
-    ),
-    "basic-auth-url": re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s/:@\"'`<>{}$]+:[^\s/@\"'`<>{}$]{3,}@"),
-}
-ASSIGNED_SECRET = re.compile(
-    r"(?i)(?:api[_-]?key|secret|passw(?:or)?d|auth[_-]?token|access[_-]?token|bearer|"
-    r"client[_-]?secret)[\"']?\s*[:=]\s*[\"']([A-Za-z0-9+/_\-=.]{20,})[\"']"
+__all__ = ["Finding", "OwnerWords", "Policy", "fold", "main", "scan_files", "scan_text"]
+
+PRIVATE_FILE = re.compile(
+    r"(?i)(?:^|/)(?:[^/]*\.local\.md|\.env(?:\.(?!example$)[^/]+)?|\.envrc|\.netrc|"
+    r"id_(?:rsa|dsa|ecdsa|ed25519)|[^/]+\.(?:p12|pfx|jks|keystore))$"
 )
-HOME_PATH = re.compile(r"(?:/Users/|/home/|[A-Za-z]:\\{1,2}Users\\{1,2})([A-Za-z0-9._-]+)")
-EMAIL = re.compile(
-    r"(?<![\w.+-])[A-Za-z0-9][\w.+-]*@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}|localhost)\b"
-)
-PHONE = re.compile(r"(?<![\w.+/-])\+(?:[0-9][ ().-]?){9,14}[0-9](?![\w.-])")
-# Ranges that no real subscriber has: +1 555 01xx (US fiction) and all-zero examples.
-FICTIONAL_PHONE = re.compile(r"^\+(?:1\d{3}55501\d\d|1555\d{7}|0+|(\d{1,3})0{7,})$")
-PRIVATE_FILE = re.compile(r"(?:^|/)[^/]*\.local\.md$|(?:^|/)\.env(?:\.(?!example$)[^/]+)?$")
+LINK, SUBMODULE = "120000", "160000"
 
 
 @dataclass(frozen=True)
@@ -101,51 +84,16 @@ class Policy:
         )
 
     def mail_allowed(self, domain: str) -> bool:
-        lowered = domain.lower()
-        return any(lowered == item or lowered.endswith("." + item) for item in self.mail_domains)
+        return any(domain == item or domain.endswith("." + item) for item in self.mail_domains)
 
 
-@dataclass
-class OwnerWords:
-    """Words that identify the current user. Kept in memory only."""
+@dataclass(frozen=True)
+class Item:
+    """One file as it will be judged. `target` is set for a link."""
 
-    words: dict[str, str] = field(default_factory=dict)
-
-    @staticmethod
-    def from_machine() -> OwnerWords:
-        found: dict[str, str] = {}
-        common = {"root", "runner", "user", "admin", "ubuntu", "vscode", "build", "harness-build"}
-
-        def add(word: str, kind: str) -> None:
-            cleaned = fold(word.strip())
-            if len(cleaned) >= 5 and cleaned not in common:
-                found.setdefault(cleaned, kind)
-
-        add(getpass.getuser(), "login name")
-        add(Path.home().name, "home folder name")
-        add(socket.gethostname().split(".")[0], "computer name")
-        for key, kind in (("user.email", "mail address"), ("user.name", "full name")):
-            result = subprocess.run(
-                ["git", "config", "--global", "--get", key],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if result.returncode == 0:
-                add(result.stdout, kind)
-        return OwnerWords(found)
-
-    def hits(self, folded_line: str) -> Iterator[str]:
-        for word, kind in self.words.items():
-            if re.search(rf"(?<![\w]){re.escape(word)}(?![\w])", folded_line):
-                yield kind
-
-
-def fold(text: str) -> str:
-    """Case and accent folding, so that Greek and Latin spellings of a name both match."""
-    decomposed = unicodedata.normalize("NFD", text)
-    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    return unicodedata.normalize("NFC", stripped.casefold().replace("ς", "σ"))
+    name: str
+    data: bytes
+    target: str | None = None
 
 
 def matches_glob(path: str, pattern: str) -> bool:
@@ -154,101 +102,124 @@ def matches_glob(path: str, pattern: str) -> bool:
     return pattern.startswith("**/") and fnmatch(path, pattern[3:])
 
 
-def entropy(value: str) -> float:
-    counts = {ch: value.count(ch) for ch in set(value)}
-    return -sum(n / len(value) * math.log2(n / len(value)) for n in counts.values())
-
-
-def looks_random(value: str) -> bool:
-    has_mix = bool(re.search(r"[A-Za-z]", value)) and bool(re.search(r"[0-9]", value))
-    return (
-        has_mix and entropy(value) >= 3.6 and not re.fullmatch(r"[a-z]+(?:[-_.][a-z0-9]+)+", value)
-    )
-
-
-def scan_line(
-    path: str, number: int, line: str, policy: Policy, owner: OwnerWords
-) -> list[Finding]:
-    findings = [
-        Finding(rule, path, number, "looks like a secret; remove it and revoke it")
-        for rule, pattern in SECRET_RULES.items()
-        if pattern.search(line)
-    ]
-    for match in ASSIGNED_SECRET.finditer(line):
-        if looks_random(match.group(1)):
-            findings.append(
-                Finding("assigned-secret", path, number, "random value in a secret field")
-            )
-    for match in HOME_PATH.finditer(line):
-        if match.group(1).lower().rstrip(".") not in policy.placeholder_users:
-            findings.append(
-                Finding("home-path", path, number, "path inside a person's home folder")
-            )
-    for match in EMAIL.finditer(line):
-        if not policy.mail_allowed(match.group(1)):
-            findings.append(
-                Finding("email", path, number, "mail address outside the example domains")
-            )
-    for match in PHONE.finditer(line):
-        digits = "+" + re.sub(r"\D", "", match.group(0))
-        if not FICTIONAL_PHONE.match(digits):
-            findings.append(Finding("phone", path, number, "phone number that could be real"))
-    findings.extend(
-        Finding("owner-data", path, number, f"contains the {kind} of the person on this computer")
-        for kind in owner.hits(fold(line))
-    )
-    return findings
+def findings_in(
+    line: str, policy: Policy, owner: OwnerWords, binary: bool
+) -> Iterator[tuple[str, str]]:
+    for rule in secrets_in(line):
+        yield rule, "looks like a secret; remove it and revoke it"
+    if any(name not in policy.placeholder_users for name in home_folders_in(line)):
+        yield "home-path", "path inside a person's home folder"
+    for kind in sorted(owner.hits(line)):
+        yield "owner-data", f"contains the {kind} of the person on this computer"
+    # In programs and pictures, chance produces digits and signs that look like these two.
+    if binary:
+        return
+    if any(not policy.mail_allowed(domain) for domain in mail_domains_in(line)):
+        yield "email", "mail address outside the example domains"
+    if any(phones_in(line)):
+        yield "phone", "phone number that could be real"
 
 
 def scan_text(path: str, text: str, policy: Policy, owner: OwnerWords) -> list[Finding]:
-    findings: list[Finding] = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        findings.extend(scan_line(path, number, line, policy, owner))
-    return [item for item in findings if not policy.allows(item)]
+    found = [
+        Finding(rule, path, number, hint)
+        for number, line in enumerate(text.splitlines(), start=1)
+        for rule, hint in dict(findings_in(line, policy, owner, binary=False)).items()
+    ]
+    return [item for item in found if not policy.allows(item)]
+
+
+def scan_binary(path: str, data: bytes, policy: Policy, owner: OwnerWords) -> list[Finding]:
+    """Search the readable parts of a program, picture or database, whatever their encoding."""
+    views = [data.decode(name, errors="replace") for name in ("utf-8", "cp1253")]
+    views += [data[start:].decode("utf-16-le", errors="replace") for start in (0, 1)]
+    found = {
+        Finding(rule, path, 0, hint)
+        for view in views
+        for line in view.splitlines()
+        for rule, hint in findings_in(line, policy, owner, binary=True)
+    }
+    return [item for item in sorted(found, key=lambda f: f.rule) if not policy.allows(item)]
+
+
+def scan_item(root: Path, item: Item, policy: Policy, owner: OwnerWords) -> list[Finding]:
+    found = scan_text(item.name, item.name, policy, owner)
+    if PRIVATE_FILE.search(item.name):
+        found.append(Finding("private-file", item.name, 0, "this file must never be committed"))
+    if item.target is not None:
+        found += scan_text(item.name, item.target, policy, owner)
+        place = posixpath.normpath(posixpath.join(posixpath.dirname(item.name), item.target))
+        inside = place.startswith(f"{root}/") or not place.startswith(("/", ".."))
+        if not inside or not (root / item.name).resolve().is_relative_to(root.resolve()):
+            found.append(Finding("outside-link", item.name, 0, "link leaves the repository"))
+        return [finding for finding in found if not policy.allows(finding)]
+    text = decode_text(item.data)
+    if text is None:
+        return found + scan_binary(item.name, item.data, policy, owner)
+    return found + scan_text(item.name, text, policy, owner)
+
+
+def items_on_disk(root: Path, names: Iterable[str]) -> Iterator[Item]:
+    for name in names:
+        path = root / name
+        if path.is_symlink():
+            yield Item(name, b"", os.fspath(path.readlink()))
+        else:
+            yield Item(name, path.read_bytes())
+
+
+def staged_items(root: Path) -> Iterator[Item]:
+    """The exact content of the next commit. The file on disk can already say something else."""
+    listing = git(
+        root, "diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=d", "-z"
+    )
+    parts = iter(listing.split("\0"))
+    for head in parts:
+        if not head:
+            continue
+        _old_mode, mode, _old, blob, _status = head.removeprefix(":").split(" ")
+        name = next(parts)
+        if mode == SUBMODULE:
+            raise CheckError(f"{name} is a submodule; its files cannot be checked here")
+        data = git_bytes(root, "cat-file", "blob", blob)
+        yield Item(name, data, data.decode("utf-8", "replace") if mode == LINK else None)
 
 
 def scan_files(
     root: Path, names: Iterable[str], policy: Policy, owner: OwnerWords
 ) -> list[Finding]:
-    findings: list[Finding] = []
-    for name in names:
-        if PRIVATE_FILE.search(name):
-            findings.append(Finding("private-file", name, 0, "this file must never be committed"))
-        path = root / name
-        findings.extend(scan_text(name, name, policy, owner))
-        if path.is_symlink():
-            if not path.resolve().is_relative_to(root.resolve()):
-                findings.append(Finding("outside-link", name, 0, "link leaves the repository"))
-            continue
-        text = read_text(path)
-        if text is not None:
-            findings.extend(scan_text(name, text, policy, owner))
-    return [item for item in findings if not policy.allows(item)]
+    return [
+        found
+        for item in items_on_disk(root, names)
+        for found in scan_item(root, item, policy, owner)
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     parser.add_argument("--policy", type=Path)
-    parser.add_argument("--staged", action="store_true", help="look only at staged files")
+    parser.add_argument("--staged", action="store_true", help="look only at what is staged")
     parser.add_argument("--stdin", action="store_true", help="scan standard input as one text")
     parser.add_argument("paths", nargs="*", help="paths relative to the root")
     options = parser.parse_args(argv)
     root = options.root.resolve()
     try:
         policy = Policy.load(options.policy or root / "policy" / "private-scan.toml")
-        owner = OwnerWords.from_machine()
+        owner = OwnerWords.from_machine(policy.placeholder_users)
         if options.stdin:
-            findings = scan_text("<stdin>", sys.stdin.read(), policy, owner)
-            count = 1
+            findings, count = scan_text("<stdin>", sys.stdin.read(), policy, owner), 1
+        elif options.staged:
+            items = list(staged_items(root))
+            findings = [f for item in items for f in scan_item(root, item, policy, owner)]
+            count = len(items)
         else:
-            names = options.paths or (
-                staged_files(root) if options.staged else tracked_and_new_files(root)
-            )
-            findings = scan_files(root, names, policy, owner)
-            count = len(names)
-    except (CheckError, OSError, tomllib.TOMLDecodeError) as error:
-        print(f"scan_private: could not run: {error}", file=sys.stderr)
+            names = options.paths or tracked_and_new_files(root)
+            if not names:
+                raise CheckError(f"found no file in {root}")
+            findings, count = scan_files(root, names, policy, owner), len(names)
+    except (CheckError, OSError, KeyError, ValueError) as error:
+        print(f"scan_private: could not run: {type(error).__name__}: {error}", file=sys.stderr)
         return 2
     for finding in findings:
         print(finding.render())
