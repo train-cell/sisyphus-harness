@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Merge one reviewed chunk (plan §19.2 step 5): scripts/land.sh M1.4 "short claim"
-# The merge is built and fully checked in its own work folder; main moves only when that passed.
+# Merge one reviewed chunk or gate (plan §19.2 step 5): scripts/land.sh M1.4 "short claim"
+# The merge is built and fully checked in its own work folder. main moves in one single step at the
+# end, and only when everything before it passed.
 set -euo pipefail
 chunk="${1:?usage: scripts/land.sh CHUNK [CLAIM]}"
 claim="${2:-}"
@@ -10,41 +11,60 @@ stage="$main/.worktrees/_merge"
 branch="build/$chunk"
 trailer="${HARNESS_COMMIT_TRAILER:-}"
 
-if [ -n "$(git -C "$main" status --porcelain)" ]; then
-  echo "land: main has uncommitted changes" >&2
+fail() {
+  echo "land: $1; main did not move" >&2
   exit 1
-fi
+}
+
+[[ "$chunk" =~ ^(M[0-9]\.[0-9]|gate-M[0-8])$ ]] || fail "$chunk is not the name of a chunk or a gate"
+mkdir -p "$main/.cache"
+lock="$main/.cache/land.lock"
+mkdir "$lock" 2>/dev/null || fail "another landing is running (if you are sure it is not, remove $lock)"
+trap 'rmdir "$lock"' EXIT
+
+# Cheap questions first: the check takes minutes.
+[ "$(git -C "$main" symbolic-ref --quiet --short HEAD)" = main ] || fail "the checkout $main is not on main"
+[ -z "$(git -C "$main" status --porcelain)" ] || fail "main has uncommitted changes"
 if [ -d "$main/.worktrees/$chunk" ] && [ -n "$(git -C "$main/.worktrees/$chunk" status --porcelain)" ]; then
-  echo "land: $branch has uncommitted changes" >&2
-  exit 1
+  fail "$branch has uncommitted changes"
 fi
+trace="$(git -C "$main" show "refs/heads/$branch:docs/trace/$chunk.md")" || fail "$branch has no trace file"
+for key in Reviews Verified; do
+  grep -q "^$key: ." <<<"$trace" || fail "docs/trace/$chunk.md has no line '$key: ...'"
+done
+
+# Bring the stage back to an untouched main, whatever an earlier try left behind.
+git -C "$main" worktree prune
 [ -d "$stage" ] || git -C "$main" worktree add -q --detach "$stage" main
+# The next commands delete files, so this must really be the stage and not the main checkout.
+[ "$(git -C "$stage" rev-parse --show-toplevel)" = "$stage" ] || fail "$stage is not a work folder of its own"
+git -C "$stage" reset -q --hard
+git -C "$stage" clean -ffdxq -e .cache -e node_modules -e .venv
 git -C "$stage" checkout -q --detach main
-git -C "$stage" reset -q --hard main
 if ! git -C "$stage" merge -q --no-ff "$branch" -m "$chunk: merge reviewed work${claim:+ ($claim)}
 
 $trailer"; then
   git -C "$stage" merge --abort
-  echo "land: $branch conflicts with main; merge main into the branch first" >&2
-  exit 1
+  fail "$branch conflicts with main; merge main into the branch first"
 fi
 merge="$(git -C "$stage" rev-parse --short=12 HEAD)"
 bash "$stage/scripts/setup.sh" >"$main/.cache/land-setup.log" 2>&1 || {
   tail -20 "$main/.cache/land-setup.log" >&2
-  exit 1
+  fail "setup failed"
 }
+
 cd "$stage"
-if ! bash scripts/check.sh --full; then
-  echo "land: the full check failed on the merged result; main did not move" >&2
-  exit 1
-fi
-python3.12 scripts/harness_dev/record.py "$chunk" --merge "$merge" ${claim:+--claim "$claim"}
-python3.12 scripts/trace.py
-git add docs
+bash scripts/check.sh --full || fail "the full check failed on the merged result"
+python3.12 scripts/harness_dev/record.py "$chunk" --merge "$merge" ${claim:+--claim "$claim"} ||
+  fail "the result could not be recorded"
+python3.12 scripts/trace.py || fail "the trace is not complete"
+git add "docs/trace/$chunk.md" docs/EVIDENCE-LEDGER.md docs/HANDOFF.md
+rest="$(git status --porcelain | grep -v '^M  ' || true)"
+[ -z "$rest" ] || fail "the check left files behind: $rest"
 git commit -q -m "$chunk §19.3: record evidence, trace and handoff
 
 $trailer"
-git -C "$main" merge -q --ff-only "$(git rev-parse HEAD)"
+git -C "$main" merge -q --ff-only "$(git rev-parse HEAD)" || fail "main changed in the meantime"
 mkdir -p "$main/.cache/check"
 cp "$stage/.cache/check/last-full.json" "$main/.cache/check/last-full.json"
 echo "land: $chunk is on main as $merge"

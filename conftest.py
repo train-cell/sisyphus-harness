@@ -2,11 +2,13 @@
 
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
 
 os.environ["TZ"] = "UTC"
+time.tzset()
 _results: dict[str, str] = {}
 
 

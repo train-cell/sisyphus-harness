@@ -5,6 +5,7 @@ from pathlib import Path
 
 import codegen
 import public_plan
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -20,16 +21,22 @@ def test_repository_has_no_drift() -> None:
     assert codegen.main(["--check"]) == 0
 
 
-def test_planted_drift_in_brand_is_found(tmp_path: Path) -> None:
-    outputs = codegen.brand_outputs(copy_brand(tmp_path))
-    for name, text in outputs.items():
-        target = tmp_path / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+def test_planted_drift_in_brand_is_found(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = ["--root", str(copy_brand(tmp_path))]
+    assert codegen.main([*root, "--check"]) == 1, "nothing is generated yet"
+    assert codegen.main(root) == 0
+    assert codegen.main([*root, "--check"]) == 0
+    capsys.readouterr()
     changed = tmp_path / "packages/protocol/src/brand.generated.ts"
-    changed.write_text(changed.read_text(encoding="utf-8").replace("sisyphus", "other"))
-    stale = [n for n, text in outputs.items() if (tmp_path / n).read_text(encoding="utf-8") != text]
-    assert stale == ["packages/protocol/src/brand.generated.ts"]
+    command = codegen.brand_values(REPO)["command"]
+    changed.write_text(changed.read_text(encoding="utf-8").replace(command, "other"))
+    assert codegen.main([*root, "--check"]) == 1
+    drift = capsys.readouterr().out.splitlines()
+    assert [line.partition(":")[0] for line in drift] == ["packages/protocol/src/brand.generated.ts"]
+    changed.unlink()
+    assert codegen.main([*root, "--check"]) == 1
 
 
 def test_brand_without_a_name_is_refused(tmp_path: Path) -> None:
@@ -42,9 +49,9 @@ def test_the_name_appears_in_no_code_identifier() -> None:
     word = codegen.brand_values(REPO)["name"]
     offenders = [
         path.relative_to(REPO).as_posix()
-        for folder in ("crates", "packages", "python", "apps")
+        for folder in ("crates", "packages", "python", "apps", "scripts")
         for path in (REPO / folder).rglob("*")
-        if path.suffix in {".rs", ".ts", ".tsx", ".py"}
+        if path.suffix in {".rs", ".ts", ".tsx", ".py", ".sh"}
         and "node_modules" not in path.parts
         and "generated" not in path.name
         and re.search(word, path.read_text(encoding="utf-8"), re.IGNORECASE)

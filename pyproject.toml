@@ -48,7 +48,7 @@ python_version = "3.12"
 strict = true
 mypy_path = ["python", "scripts"]
 explicit_package_bases = true
-exclude = ["vendor", "evals/", "\\.worktrees", "\\.cache"]
+exclude = ["^vendor/", "^evals/", "^\\.worktrees/", "^\\.cache/"]
 
 [[tool.mypy.overrides]]
 module = ["tree_sitter_python", "tree_sitter_rust", "tree_sitter_typescript"]

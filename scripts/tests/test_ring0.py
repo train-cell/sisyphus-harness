@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from harness_dev import ring0
+from harness_dev.repo import CheckError
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -60,6 +61,33 @@ def test_seal_notices_changed_missing_and_new_files(sandbox_repo: Path) -> None:
         ("crates/harness-edit/src/lib.rs", False),
         ("packages/runtime/src/a.ts", False),
         ("defaults/skills/a/SKILL.md", False),
+        # The folder itself, and other spellings of the same place.
+        ("schemas", True),
+        ("./policy/licenses.toml", True),
+        ("packages/../policy/licenses.toml", True),
+        ("policy\\licenses.toml", True),
+        # A path that leaves the repository is never free to change.
+        ("../elsewhere", True),
+        ("/etc/hosts", True),
+        # Files that would override the settings of the judge.
+        (".cargo/config.toml", True),
+        ("crates/harness-edit/.cargo/config.toml", True),
+        ("crates/harness-edit/clippy.toml", True),
+        ("rust-toolchain.toml", True),
+        (".npmrc", True),
+        (".pnpmfile.cjs", True),
+        ("uv.toml", True),
+        ("pytest.ini", True),
+        ("python/tests/pytest.ini", True),
+        ("python/tests/harness_evolve/conftest.py", True),
+        ("mypy.ini", True),
+        ("setup.cfg", True),
+        ("python/harness_evolve/ruff.toml", True),
+        ("packages/runtime/biome.jsonc", True),
+        ("vitest.workspace.ts", True),
+        # Tests of the judge judge the judge.
+        ("python/tests/harness_eval/test_stub_audit.py", True),
+        ("python/tests/harness_memory/test_search.py", False),
     ],
 )
 def test_ring0_paths(name: str, expected: bool) -> None:
@@ -74,8 +102,45 @@ def test_every_ring0_folder_of_the_plan_is_listed() -> None:
         assert ring0.is_ring0(name, rules)
 
 
-def commit(root: Path) -> "subprocess.CompletedProcess[str]":
-    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+def test_a_link_inside_ring0_is_refused(sandbox_repo: Path) -> None:
+    """A link would let a file outside Ring 0 change what is inside."""
+    (sandbox_repo / "policy/extra.toml").symlink_to(sandbox_repo / "brand.toml")
+    with pytest.raises(CheckError, match=r"policy/extra\.toml"):
+        ring0.digests(sandbox_repo)
+
+
+def test_every_protected_path_has_a_reviewer() -> None:
+    owners = (REPO / ".github/CODEOWNERS").read_text(encoding="utf-8")
+    listed = {line.split()[0] for line in owners.splitlines() if line and line[0] != "#"}
+    wanted = set()
+    for rule in ring0.patterns(REPO):
+        anywhere = rule.startswith("**/")
+        name = rule.removeprefix("**/")
+        name = name.removesuffix("**") if name.endswith("/**") else name
+        wanted.add(name if anywhere else f"/{name}")
+    assert wanted - listed == set()
+
+
+def test_the_python_part_refuses_to_seal_without_a_person(sandbox_repo: Path) -> None:
+    done = subprocess.run(
+        ["python3.12", "scripts/harness_dev/ring0.py", "--root", str(sandbox_repo), "--write"],
+        cwd=sandbox_repo,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 4 and "Only the owner" in done.stderr
+    assert not (sandbox_repo / ring0.SEAL).exists()
+
+
+def stage(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], check=True)
+
+
+def commit(root: Path, everything: bool = True) -> "subprocess.CompletedProcess[str]":
+    if everything:
+        stage(root, "add", "-A")
     environment = {**os.environ, "HARNESS_AGENT": "1"}
     return subprocess.run(
         ["git", "-C", str(root), "-c", f"core.hooksPath={REPO}/.githooks", "commit", "-m", "x"],
@@ -92,6 +157,51 @@ def test_hook_refuses_a_sealed_file(sandbox_repo: Path) -> None:
         handle.write("# change\n")
     done = commit(sandbox_repo)
     assert done.returncode == 1 and "policy/licenses.toml" in done.stderr
+
+
+@pytest.fixture
+def sealed(sandbox_repo: Path) -> Path:
+    """A temporary copy with a committed seal. The real repository is never sealed here."""
+    seal_copy(sandbox_repo)
+    stage(sandbox_repo, "add", "-A")
+    stage(sandbox_repo, "commit", "-q", "-m", "seal")
+    return sandbox_repo
+
+
+def change_policy(root: Path) -> None:
+    with (root / "policy/licenses.toml").open("a", encoding="utf-8") as handle:
+        handle.write("# change\n")
+    stage(root, "add", "policy/licenses.toml")
+
+
+def test_hook_refuses_to_move_a_sealed_file_away(sealed: Path) -> None:
+    stage(sealed, "mv", "policy/licenses.toml", "docs/licenses.toml")
+    assert "policy/licenses.toml" in commit(sealed, everything=False).stderr
+
+
+def test_hook_refuses_to_remove_the_seal_with_the_change(sealed: Path) -> None:
+    change_policy(sealed)
+    stage(sealed, "rm", "-q", ring0.SEAL)
+    done = commit(sealed, everything=False)
+    assert done.returncode == 1 and ring0.SEAL in done.stderr
+
+
+def test_hook_reads_the_seal_from_the_last_commit(sealed: Path) -> None:
+    change_policy(sealed)
+    (sealed / ring0.SEAL).unlink()
+    assert "policy/licenses.toml" in commit(sealed, everything=False).stderr
+
+
+def test_hook_reads_the_rules_from_the_last_commit(sealed: Path) -> None:
+    change_policy(sealed)
+    (sealed / "policy/ring0.toml").write_text("version = 1\npaths = []\n", encoding="utf-8")
+    assert "policy/licenses.toml" in commit(sealed, everything=False).stderr
+
+
+def test_hook_lets_other_files_pass_after_sealing(sealed: Path) -> None:
+    (sealed / "docs/note.md").write_text("fine\n", encoding="utf-8")
+    done = commit(sealed)
+    assert "Ring 0" not in done.stderr
 
 
 def test_hook_refuses_a_secret(sandbox_repo: Path) -> None:

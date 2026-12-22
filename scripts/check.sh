@@ -9,4 +9,4 @@ if [ ! -d .venv ] || [ ! -d node_modules ]; then
   echo "check: dependencies are missing; run scripts/setup.sh first" >&2
   exit 2
 fi
-exec uv run --frozen --offline python scripts/harness_dev/check.py "$@"
+exec uv run --locked --offline python scripts/harness_dev/check.py "$@"

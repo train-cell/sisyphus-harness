@@ -10,5 +10,13 @@ path = "evals/*/tasks/**"
 reason = "Task fixtures contain broken code on purpose; the graders judge them."
 
 [[exclude]]
-path = "**/fixtures/**"
-reason = "Test fixtures contain bad examples on purpose."
+path = "*/test/*fixtures/**"
+reason = "Fixtures of TypeScript tests contain bad examples on purpose."
+
+[[exclude]]
+path = "*/tests/*fixtures/**"
+reason = "Fixtures of Python and Rust tests contain bad examples on purpose."
+
+[[exclude]]
+path = "evals/*fixtures/**"
+reason = "Fixtures of the arena contain bad examples on purpose."
