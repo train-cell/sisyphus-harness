@@ -46,7 +46,11 @@ class Card:
 class Plan:
     cards: dict[str, Card] = field(default_factory=dict)
     anchors: dict[str, str] = field(default_factory=dict)
+    # Sections that some row must refer to, and all headings that a row may refer to.
     sections: dict[str, str] = field(default_factory=dict)
+    headings: set[str] = field(default_factory=set)
+    # Codex phase of Appendix H14 -> the milestones whose gates it belongs to.
+    phases: dict[str, tuple[str, ...]] = field(default_factory=dict)
     scenario_milestone: dict[str, str] = field(default_factory=dict)
     titles: dict[str, str] = field(default_factory=dict)
 
@@ -55,6 +59,18 @@ class Plan:
 
     def anchors_of_chunk(self, chunk: str) -> dict[str, str]:
         return self.anchors_with(f"I:{chunk}#")
+
+    def anchors_of_gate(self, milestone: str, passed: set[str]) -> dict[str, str]:
+        """Everything the build gate of a milestone has to prove (§18.0): its clauses, its
+        scenarios, and each phase of H14 whose other milestones have passed already."""
+        found = self.anchors_with(f"G:{milestone}#")
+        for name, owner in self.scenario_milestone.items():
+            if owner == milestone:
+                found |= self.anchors_with(f"S:{name}")
+        for phase, owners in self.phases.items():
+            if milestone in owners and passed | {milestone} >= set(owners):
+                found |= self.anchors_with(f"H14:{phase}#")
+        return found
 
 
 def split_sentences(text: str) -> list[str]:
@@ -85,6 +101,8 @@ def load_plan(path: Path) -> Plan:
             )
             head = H14_HEAD.match(line)
             phase = head.group("phase") if head else ("" if line.startswith("### ") else phase)
+            if head:
+                plan.phases[phase] = tuple(sorted(set(re.findall(r"M\d", head.group("title")))))
             continue
         read_line(plan, line, milestone, phase)
     return plan
@@ -97,10 +115,15 @@ def read_heading(plan: Plan, line: str, section: str) -> str:
         numbered = re.match(r"(\d+)\. (.+)", title)
         lettered = re.match(r"Appendix ([A-Z]) · (.+)", title)
         section = numbered.group(1) if numbered else lettered.group(1) if lettered else ""
+        plan.headings.add(section)
         if is_traced(section):
             plan.sections[section] = title
-    elif level == 3 and is_traced(section):
+    elif level == 3:
         numbered = re.match(r"(\d+\.\d+|H\d+)\b[ ·]*(.*)", title)
+        if numbered:
+            plan.headings.add(numbered.group(1))
+        if not is_traced(section):
+            return section
         if numbered:
             plan.sections[numbered.group(1)] = title
             plan.sections.pop(section, None)

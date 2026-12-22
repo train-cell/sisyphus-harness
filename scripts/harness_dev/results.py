@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 PASSED, FAILED, SKIPPED = "passed", "failed", "skipped"
+# The report of the last complete run. The trace, the gates and the records read only this file.
+RESULT_FILE = ".cache/check/last-full.json"
 RUST_LINE = re.compile(
     r"^test (?P<name>\S.*?)(?: - should panic)? \.\.\. (?P<result>ok|FAILED|ignored)"
 )

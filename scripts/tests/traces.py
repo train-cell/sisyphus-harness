@@ -1,0 +1,43 @@
+"""Small records for the tests of the trace, the gates and the landing script."""
+
+import json
+import subprocess
+from pathlib import Path
+
+from harness_dev.repo import code_tree
+from harness_dev.results import RESULT_FILE
+
+HEAD = (
+    "| ID | Plan | Covers | Requirement | Code | Test | Result |\n|---|---|---|---|---|---|---|\n"
+)
+TEST = "scripts/tests/test_x.py::test_a"
+
+
+def commit(root: Path, message: str) -> str:
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    subprocess.run(
+        ["git", "-C", str(root), "commit", "-q", "--allow-empty", "-m", message], check=True
+    )
+    done = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+    )
+    return done.stdout.strip()
+
+
+def write_ledger(root: Path, *names: str) -> None:
+    rows = "".join(f"| {name} | claim | tested-isolated | x | y | z |\n" for name in names)
+    (root / "docs/EVIDENCE-LEDGER.md").write_text(f"# Ledger\n\n{rows}", encoding="utf-8")
+
+
+def write_results(root: Path, tests: dict[str, str], **changes: object) -> None:
+    (root / ".git/info/exclude").write_text(".cache\n", encoding="utf-8")
+    target = root / RESULT_FILE
+    target.parent.mkdir(parents=True, exist_ok=True)
+    report = {
+        "mode": "full",
+        "dirty": False,
+        "steps": {"licenses": {"status": "passed"}, "demo": {"status": "not-applicable"}},
+        "tests": tests,
+        "code_tree": code_tree(root),
+    }
+    target.write_text(json.dumps(report | changes), encoding="utf-8")

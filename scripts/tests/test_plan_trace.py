@@ -1,31 +1,15 @@
 """The trace fails on missing tests, sections, code, results and chunks (plan §19.3)."""
 
-import json
-import subprocess
+import re
 from pathlib import Path
 
 import pytest
 from harness_dev import plan_trace
 from harness_dev.plan import load_plan
-from harness_dev.repo import code_tree
+from tests.traces import HEAD, TEST, commit, write_ledger, write_results
 
 REPO = Path(__file__).resolve().parents[2]
 PLAN = load_plan(REPO / "docs" / "PLAN.md")
-HEAD = (
-    "| ID | Plan | Covers | Requirement | Code | Test | Result |\n|---|---|---|---|---|---|---|\n"
-)
-TEST = "scripts/tests/test_x.py::test_a"
-
-
-def commit(root: Path, message: str) -> str:
-    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
-    subprocess.run(
-        ["git", "-C", str(root), "commit", "-q", "--allow-empty", "-m", message], check=True
-    )
-    done = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
-    )
-    return done.stdout.strip()
 
 
 @pytest.fixture
@@ -34,6 +18,7 @@ def traced(sandbox_repo: Path) -> Path:
     (sandbox_repo / "scripts/tests/test_x.py").write_text("def test_a(): assert True\n")
     merge = commit(sandbox_repo, "M0.1: merge")
     write_trace(sandbox_repo, merge)
+    write_ledger(sandbox_repo, "M0.1")
     write_results(sandbox_repo, {TEST: "passed"})
     return sandbox_repo
 
@@ -58,18 +43,6 @@ def write_trace(root: Path, merge: str, **changes: str) -> None:
     (folder / "M0.1.md").write_text(text, encoding="utf-8")
 
 
-def write_results(root: Path, tests: dict[str, str]) -> None:
-    folder = root / ".cache" / "check"
-    folder.mkdir(parents=True, exist_ok=True)
-    report = {
-        "mode": "full",
-        "steps": {"licenses": {"status": "passed"}, "format": {"status": "failed"}},
-        "tests": tests,
-        "code_tree": code_tree(root),
-    }
-    (folder / "last-full.json").write_text(json.dumps(report), encoding="utf-8")
-
-
 def problems(root: Path, everything: bool = False) -> list[str]:
     return plan_trace.verify(root, everything, None)[0]
 
@@ -88,17 +61,28 @@ def test_complete_chunk_passes(traced: Path) -> None:
         ({"Test": "`scripts/tests/test_x.py::test_gone`"}, "did not run"),
         ({"Test": "`scripts/tests/test_gone.py::test_a`"}, "does not exist"),
         ({"Test": ""}, "names no test"),
-        ({"Test": "`check:format`"}, "is failed"),
+        ({"Test": "`check:demo`"}, "is not-applicable"),
+        ({"Test": "`check:renamed`"}, "is unknown"),
         ({"Plan": ""}, "has no plan section"),
         ({"Plan": "§99"}, "plan has no section 99"),
+        ({"Plan": "§18.7"}, "plan has no section 18.7"),
+        ({"Plan": "§B:nothing"}, "plan has no section B:nothing"),
         ({"Code": ""}, "names no code"),
         ({"Code": "`crates/gone`"}, "does not exist"),
+        ({"Code": "`#check`"}, "does not exist"),
+        ({"Code": "`/etc/hosts`"}, "does not exist"),
+        ({"Code": "`scripts/../scripts/check.sh`"}, "does not exist"),
+        ({"Code": "`Scripts/Check.sh`"}, "does not exist"),
+        ({"Code": "`.cache/check/last-full.json`"}, "does not exist"),
         ({"Code": "`scripts/check.sh#no_such_symbol`"}, "does not contain"),
         ({"Result": "open"}, "not pass"),
         ({"Result": "pending-live: later"}, "belongs to a build gate"),
+        ({"Result": "pending-live: later", "Covers": ""}, "only a further check of Appendix H14"),
+        ({"Result": "replaced: D999"}, "D999 is not in docs/DECISIONS.md"),
         ({"Covers": ""}, "no row covers"),
         ({"Covers": "I:M0.1#99"}, "plan has no anchor"),
         ({"ID": "R1"}, "ID must look like"),
+        ({"ID": "M0.2-R1"}, "ID must look like"),
     ],
 )
 def test_planted_gap_is_found(traced: Path, changes: dict[str, str], expected: str) -> None:
@@ -116,6 +100,50 @@ def test_name_without_parameters_covers_all_of_them(traced: Path) -> None:
 def test_failed_test_is_found(traced: Path) -> None:
     write_results(traced, {TEST: "failed"})
     assert any("failed" in item for item in problems(traced))
+
+
+@pytest.mark.parametrize("before", ["\n", " "], ids=["after a blank line", "indented"])
+def test_a_row_outside_the_table_is_not_ignored(traced: Path, before: str) -> None:
+    path = traced / "docs/trace/M0.1.md"
+    row = "| M0.1-R9 | §3.2 |  | Something open |  |  | open |\n"
+    path.write_text(path.read_text(encoding="utf-8") + before + row, encoding="utf-8")
+    assert problems(traced) != []
+
+
+def test_a_second_status_line_does_not_hide_the_chunk(traced: Path) -> None:
+    write_trace(traced, merge_of(traced), Test="")
+    path = traced / "docs/trace/M0.1.md"
+    path.write_text(path.read_text(encoding="utf-8") + "\nStatus: building\n", encoding="utf-8")
+    found = problems(traced)
+    assert any("names no test" in item for item in found)
+    assert any("Status is written twice" in item for item in found)
+
+
+def test_a_recorded_chunk_cannot_lose_its_trace(traced: Path) -> None:
+    (traced / "docs/trace/M0.1.md").unlink()
+    assert problems(traced) == ["M0.1: is in the evidence ledger, but its trace is not done"]
+
+
+def test_a_done_chunk_needs_a_row_in_the_ledger(traced: Path) -> None:
+    write_ledger(traced)
+    assert problems(traced) == ["M0.1: is done, but has no row in the evidence ledger"]
+
+
+def test_a_trace_file_must_belong_to_the_plan(traced: Path) -> None:
+    (traced / "docs/trace/M9.9.md").write_text("Status: planned\n", encoding="utf-8")
+    assert problems(traced) == ["docs/trace/M9.9.md: the plan has no such chunk or gate"]
+
+
+@pytest.mark.parametrize("chunk", [None, "M0.1"])
+def test_results_of_other_code_never_count(traced: Path, chunk: str | None) -> None:
+    (traced / "scripts/tests/test_x.py").write_text("def test_a(): assert 1\n")
+    found = plan_trace.verify(traced, False, chunk)[0]
+    assert any("ran on other code" in item for item in found)
+
+
+def test_a_failed_step_of_the_last_check_is_reported(traced: Path) -> None:
+    write_results(traced, {TEST: "passed"}, steps={"licenses": {"status": "failed"}})
+    assert any("licenses failed in the last full check" in item for item in problems(traced))
 
 
 def test_missing_results_are_not_a_pass(traced: Path) -> None:
@@ -149,6 +177,20 @@ def test_all_refuses_results_of_other_code(traced: Path) -> None:
     assert any("ran on other code" in item for item in problems(traced, everything=True))
 
 
+def test_plan_matches_an_independent_count() -> None:
+    """Rows that the parser does not understand would silently drop out of the plan."""
+    text = (REPO / "docs/PLAN.md").read_text(encoding="utf-8")
+    assert set(PLAN.cards) == set(re.findall(r"(?m)^- \[ \] \*\*(M\d\.\d) ", text))
+    assert len(PLAN.cards) == len(re.findall(r"(?m)^\| \*\*M\d\.\d\*\*", text))
+    assert len(PLAN.phases) == len(re.findall(r"(?m)^\*\*Exit\*\*", text)) == 8
+    assert PLAN.phases["P5"] == ("M2", "M5") and PLAN.phases["P6"] == ("M7", "M8")
+    assert {f"H{number}" for number in range(1, 16)} <= set(PLAN.sections)
+    numbered = set(re.findall(r"(?m)^### (\d+\.\d+) ", text))
+    assert numbered <= PLAN.headings and "18.7" not in PLAN.headings
+    after = {name for card in PLAN.cards.values() for name in card.after}
+    assert after <= set(PLAN.cards)
+
+
 def test_plan_has_every_chunk_gate_and_scenario() -> None:
     assert len(PLAN.cards) == 61
     assert {name[:2] for name in PLAN.cards} == {f"M{n}" for n in range(9)}
@@ -166,6 +208,14 @@ def test_new_trace_file_lists_the_card(sandbox_repo: Path) -> None:
     text = (sandbox_repo / "docs/trace/M1.4.md").read_text(encoding="utf-8")
     assert all(anchor in text for anchor in PLAN.anchors_of_chunk("M1.4"))
     assert plan_trace.main(["--root", str(sandbox_repo), "--new", "M1.4"]) == 2
+
+
+def test_new_gate_file_lists_every_clause_scenario_and_check(sandbox_repo: Path) -> None:
+    (sandbox_repo / "docs/trace").mkdir()
+    assert plan_trace.main(["--root", str(sandbox_repo), "--new", "gate-M4"]) == 0
+    text = (sandbox_repo / "docs/trace/gate-M4.md").read_text(encoding="utf-8")
+    assert all(name in text for name in ("G:M4#8", "S:A1", "S:A4", "H14:P3#E1", "gate-M4-R1 "))
+    assert "S:B1" not in text and "H14:P5" not in text
 
 
 def test_unreadable_plan_is_not_a_pass(sandbox_repo: Path) -> None:
