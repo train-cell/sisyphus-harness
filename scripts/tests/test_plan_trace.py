@@ -106,6 +106,13 @@ def test_planted_gap_is_found(traced: Path, changes: dict[str, str], expected: s
     assert any(expected in item for item in problems(traced)), problems(traced)
 
 
+def test_name_without_parameters_covers_all_of_them(traced: Path) -> None:
+    write_results(traced, {f"{TEST}[a]": "passed", f"{TEST}[b]": "passed"})
+    assert problems(traced) == []
+    write_results(traced, {f"{TEST}[a]": "passed", f"{TEST}[b]": "failed"})
+    assert any("did not pass" in item for item in problems(traced))
+
+
 def test_failed_test_is_found(traced: Path) -> None:
     write_results(traced, {TEST: "failed"})
     assert any("failed" in item for item in problems(traced))

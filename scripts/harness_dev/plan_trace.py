@@ -87,6 +87,13 @@ class Results:
         steps = {name: item["status"] for name, item in data["steps"].items()}
         return Results(data["tests"], steps, data.get("code_tree", ""), data["mode"])
 
+    def problem_with_group(self, prefix: str) -> str | None:
+        found = {key: value for key, value in self.tests.items() if key.startswith(prefix)}
+        if not found:
+            return f"test {prefix.rstrip('[:')} did not run in the last full check"
+        bad = [key for key, value in found.items() if value != "passed"]
+        return f"did not pass: {', '.join(bad[:3])}" if bad else None
+
     def problem_with(self, reference: str) -> str | None:
         if reference.startswith("check:"):
             state = self.steps.get(reference.removeprefix("check:"))
@@ -95,11 +102,10 @@ class Results:
             return f"{reference!r} is not a test reference (path::name or check:step)"
         path, _, name = reference.partition("::")
         if name == "*":
-            found = {key: value for key, value in self.tests.items() if key.startswith(path + "::")}
-            if not found:
-                return f"no test of {path} ran in the last full check"
-            bad = [key for key, value in found.items() if value != "passed"]
-            return f"did not pass: {', '.join(bad[:3])}" if bad else None
+            return self.problem_with_group(path + "::")
+        if reference not in self.tests and not name.endswith("]"):
+            # A test with parameters is recorded once for each parameter set.
+            return self.problem_with_group(reference + "[")
         state = self.tests.get(reference)
         return None if state == "passed" else f"test {reference} {state or 'did not run'}"
 
