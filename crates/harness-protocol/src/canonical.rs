@@ -165,8 +165,14 @@ mod tests {
     /// Two shortest forms are equally near. ECMAScript takes the even digit, and so do V8 and Python.
     #[test]
     fn a_tie_between_two_shortest_forms_takes_the_even_digit() {
-        assert_eq!(number_text(900_719_925_474_099.25), "900719925474099.2");
-        assert_eq!(number_text(-900_719_925_474_099.75), "-900719925474099.8");
+        assert_eq!(
+            number_text(3_602_879_701_896_397.0 / 4.0),
+            "900719925474099.2"
+        );
+        assert_eq!(
+            number_text(-3_602_879_701_896_399.0 / 4.0),
+            "-900719925474099.8"
+        );
         assert_eq!(number_text(2_251_799_813_685_248.5), "2251799813685248.5");
         assert_eq!(number_text(5e-324), "5e-324");
         assert_eq!(number_text(f64::MAX), "1.7976931348623157e+308");
