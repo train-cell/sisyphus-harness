@@ -13,10 +13,7 @@
     "ratio": 0.25,
     "note": null,
     "stamp": "2026-02-30T00:00:00Z",
-    "labels": [
-      "a",
-      "β"
-    ],
+    "labels": ["a", "β"],
     "extra": {
       "nested": [
         1,

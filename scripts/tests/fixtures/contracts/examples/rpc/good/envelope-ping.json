@@ -8,10 +8,7 @@
     "maybe": null,
     "meta": {
       "trace_id": {
-        "x": [
-          1,
-          2
-        ]
+        "x": [1, 2]
       }
     },
     "payload": null

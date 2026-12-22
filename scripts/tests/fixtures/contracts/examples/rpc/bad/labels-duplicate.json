@@ -4,8 +4,5 @@
     "code": "ERR_SCHEMA_UNIQUE",
     "path": "/1"
   },
-  "value": [
-    "a",
-    "a"
-  ]
+  "value": ["a", "a"]
 }

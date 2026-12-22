@@ -11,9 +11,7 @@
     "labels": {
       "owner": "bad!"
     },
-    "tags": [
-      "x"
-    ],
+    "tags": ["x"],
     "ring": "r0"
   }
 }

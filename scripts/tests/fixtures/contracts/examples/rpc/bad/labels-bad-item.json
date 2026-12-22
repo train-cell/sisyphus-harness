@@ -4,8 +4,5 @@
     "code": "ERR_SCHEMA_PATTERN",
     "path": "/1"
   },
-  "value": [
-    "a",
-    "!"
-  ]
+  "value": ["a", "!"]
 }

@@ -11,9 +11,7 @@
     "labels": {
       "owner": "Plan"
     },
-    "tags": [
-      "x"
-    ],
+    "tags": ["x"],
     "ring": "r9"
   }
 }
