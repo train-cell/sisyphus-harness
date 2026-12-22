@@ -1,0 +1,531 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.invalid/schemas/eval.schema.json",
+  "title": "Receipts and approvals",
+  "description": "Verdicts, evaluation and grader receipts, conformance and critic receipts, approval records and decisions, and rollback receipts (plan Appendix A section 13, Appendix B and Appendix H11).",
+  "x-version": "1.0.0",
+  "$defs": {
+    "Verdict": {
+      "type": "string",
+      "description": "Outcome of a comparison. Not enough evidence is undecided, never a pass.",
+      "enum": ["better", "worse", "undecided"],
+      "maxLength": 9
+    },
+    "CriticVerdict": {
+      "type": "string",
+      "description": "Verdict of the independent critic on a change.",
+      "enum": ["approve", "reject"],
+      "maxLength": 7
+    },
+    "ApprovalKind": {
+      "type": "string",
+      "description": "What an approval is about: a tool execution, a worktree merge, an external action or a screenshot.",
+      "enum": ["tool_exec", "worktree_merge", "external_action", "screenshot"],
+      "maxLength": 15
+    },
+    "ApprovalStatus": {
+      "type": "string",
+      "description": "State of an approval. Only a pending approval can be decided, and only once.",
+      "enum": ["pending", "approved", "denied", "expired"],
+      "maxLength": 8
+    },
+    "ApprovalDecisionKind": {
+      "type": "string",
+      "description": "Decision that a person makes on a pending approval.",
+      "enum": ["approved", "denied"],
+      "maxLength": 8
+    },
+    "ApprovalScope": {
+      "type": "string",
+      "description": "Narrowing of a permission bound by an approval.",
+      "maxLength": 256,
+      "minLength": 1
+    },
+    "Mac": {
+      "type": "string",
+      "description": "HMAC-SHA256 tag over the whole approval record, in lower-case hexadecimal. It is not the key.",
+      "maxLength": 64,
+      "minLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "EvalReceipt": {
+      "type": "object",
+      "description": "Receipt of one evaluation: the paired difference with its interval, the margin and the verdict.",
+      "properties": {
+        "receipt_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "experiment_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "arena_run_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "candidate_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "baseline_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "scorer_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        },
+        "primary_outcome": {
+          "type": "string",
+          "description": "Name of the primary outcome.",
+          "maxLength": 64,
+          "minLength": 1
+        },
+        "margin": {
+          "type": "number",
+          "description": "Acceptable quality margin declared before the run, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "effect": {
+          "type": "number",
+          "description": "Paired difference of the primary outcome, candidate minus baseline.",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "ci_low": {
+          "type": "number",
+          "description": "Lower bound of the clustered interval.",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "ci_high": {
+          "type": "number",
+          "description": "Upper bound of the clustered interval.",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "unique_tasks": {
+          "type": "integer",
+          "description": "Number of unique tasks.",
+          "minimum": 0
+        },
+        "repetitions": {
+          "type": "integer",
+          "description": "Number of repetitions per task.",
+          "minimum": 0
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Tasks where the candidate won.",
+          "minimum": 0
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Tasks where the candidate lost.",
+          "minimum": 0
+        },
+        "ties": {
+          "type": "integer",
+          "description": "Tasks with equal results.",
+          "minimum": 0
+        },
+        "cost_usd": {
+          "type": ["number", "null"],
+          "description": "Total cost in US dollars. Null means unknown.",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "created_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        }
+      },
+      "required": [
+        "receipt_id",
+        "experiment_id",
+        "candidate_sha256",
+        "baseline_sha256",
+        "scorer_sha256",
+        "verdict",
+        "primary_outcome",
+        "margin",
+        "effect",
+        "ci_low",
+        "ci_high",
+        "unique_tasks",
+        "repetitions",
+        "wins",
+        "losses",
+        "ties",
+        "cost_usd",
+        "created_utc"
+      ],
+      "additionalProperties": false
+    },
+    "GraderSelfTest": {
+      "type": "object",
+      "description": "Self-test of a grader: it must accept every known good answer and reject at least ten known bad ones.",
+      "properties": {
+        "grader_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "scorer_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "known_good_cases": {
+          "type": "integer",
+          "description": "Known good answers given to the grader.",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "known_bad_cases": {
+          "type": "integer",
+          "description": "Known bad answers given to the grader. At least 10.",
+          "minimum": 10,
+          "maximum": 10000
+        },
+        "accepted_good": {
+          "type": "integer",
+          "description": "Good answers that the grader accepted.",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "rejected_bad": {
+          "type": "integer",
+          "description": "Bad answers that the grader rejected.",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "passed": {
+          "type": "boolean",
+          "description": "True only when every good answer was accepted and every bad answer was rejected."
+        }
+      },
+      "required": [
+        "grader_id",
+        "scorer_sha256",
+        "known_good_cases",
+        "known_bad_cases",
+        "accepted_good",
+        "rejected_bad",
+        "passed"
+      ],
+      "additionalProperties": false
+    },
+    "ConformanceReceipt": {
+      "type": "object",
+      "description": "Receipt of the conformance checks of an organ version.",
+      "properties": {
+        "receipt_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "organ_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "organ_kind": {
+          "$ref": "organ.schema.json#/$defs/OrganKind"
+        },
+        "version": {
+          "$ref": "rpc.schema.json#/$defs/SemVer"
+        },
+        "manifest_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "checks_total": {
+          "type": "integer",
+          "description": "Number of checks that were run.",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "checks_passed": {
+          "type": "integer",
+          "description": "Number of checks that passed.",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "passed": {
+          "type": "boolean",
+          "description": "True only when every check passed."
+        },
+        "checked_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        }
+      },
+      "required": [
+        "receipt_id",
+        "organ_id",
+        "organ_kind",
+        "version",
+        "manifest_sha256",
+        "checks_total",
+        "checks_passed",
+        "passed",
+        "checked_utc"
+      ],
+      "additionalProperties": false
+    },
+    "CriticReceipt": {
+      "type": "object",
+      "description": "Receipt of the independent critic. A reviewer on the same model as the proposer is correlated and says so.",
+      "properties": {
+        "receipt_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "candidate_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "verdict": {
+          "$ref": "#/$defs/CriticVerdict"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Reason for the verdict, in plain words.",
+          "maxLength": 1000,
+          "minLength": 1
+        },
+        "critic_model_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "correlated_with_proposer": {
+          "type": "boolean",
+          "description": "True when the critic runs on the same model as the proposer."
+        },
+        "created_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        }
+      },
+      "required": [
+        "receipt_id",
+        "candidate_id",
+        "verdict",
+        "reason",
+        "critic_model_id",
+        "correlated_with_proposer",
+        "created_utc"
+      ],
+      "additionalProperties": false
+    },
+    "ApprovalRecord": {
+      "type": "object",
+      "description": "Full approval record. It binds the exact action, the principal, the scopes, the policy and the receipts, and it is consumed once.",
+      "properties": {
+        "approval_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "session_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "project_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "run_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApprovalKind"
+        },
+        "summary": {
+          "type": "string",
+          "description": "What is being approved, in plain words.",
+          "maxLength": 500,
+          "minLength": 1
+        },
+        "payload": {
+          "type": "object",
+          "description": "Exact action that is approved. Its digest is payload_sha256.",
+          "x-any": true
+        },
+        "payload_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "principal": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "grant_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "target": {
+          "type": "string",
+          "description": "Exact target of the action.",
+          "maxLength": 512,
+          "minLength": 1
+        },
+        "scopes": {
+          "type": "array",
+          "description": "Effective scopes.",
+          "items": {
+            "$ref": "#/$defs/ApprovalScope"
+          },
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "policy_version": {
+          "$ref": "rpc.schema.json#/$defs/SemVer"
+        },
+        "nonce": {
+          "type": "string",
+          "description": "One-use random value, in lower-case hexadecimal.",
+          "maxLength": 64,
+          "minLength": 32,
+          "pattern": "^[0-9a-f]{32,64}$"
+        },
+        "receipt_mac": {
+          "$ref": "#/$defs/Mac"
+        },
+        "expires_at_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        },
+        "status": {
+          "$ref": "#/$defs/ApprovalStatus"
+        },
+        "resolved_by_surface": {
+          "type": ["string", "null"],
+          "description": "Surface that resolved the approval, or null while pending.",
+          "enum": ["tui", "studio", "mobile", "whatsapp", "acp", "cron", "eval"],
+          "maxLength": 16,
+          "minLength": 2
+        },
+        "base_revision": {
+          "type": ["string", "null"],
+          "description": "Revision that the action was reviewed against. Refused when it has changed.",
+          "maxLength": 64,
+          "minLength": 40,
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+        },
+        "eval_receipt_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "critic_receipt_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "issuer": {
+          "$ref": "rpc.schema.json#/$defs/Principal"
+        },
+        "decision_revision": {
+          "type": "integer",
+          "description": "Revision of the decision. It grows by one on each change.",
+          "minimum": 0
+        },
+        "consumed_at_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        },
+        "created_at": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        }
+      },
+      "required": [
+        "approval_id",
+        "session_id",
+        "project_id",
+        "kind",
+        "summary",
+        "payload",
+        "payload_sha256",
+        "principal",
+        "target",
+        "scopes",
+        "policy_version",
+        "nonce",
+        "receipt_mac",
+        "expires_at_utc",
+        "status",
+        "resolved_by_surface",
+        "base_revision",
+        "issuer",
+        "decision_revision",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "ApprovalDecision": {
+      "type": "object",
+      "description": "A person's decision on a pending approval. The short code only identifies the approval.",
+      "properties": {
+        "approval_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "decision": {
+          "$ref": "#/$defs/ApprovalDecisionKind"
+        },
+        "short_code": {
+          "type": "string",
+          "description": "Short code shown to people, for example A9F3-C21B.",
+          "maxLength": 9,
+          "minLength": 9,
+          "pattern": "^[A-Z0-9]{4}-[A-Z0-9]{4}$"
+        },
+        "decided_by": {
+          "$ref": "rpc.schema.json#/$defs/Principal"
+        },
+        "decided_by_surface": {
+          "$ref": "run.schema.json#/$defs/Surface"
+        },
+        "decision_revision": {
+          "type": "integer",
+          "description": "Revision of the approval that this decision was made against.",
+          "minimum": 0
+        },
+        "decided_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        }
+      },
+      "required": [
+        "approval_id",
+        "decision",
+        "short_code",
+        "decided_by",
+        "decided_by_surface",
+        "decision_revision",
+        "decided_utc"
+      ],
+      "additionalProperties": false
+    },
+    "RollbackReceipt": {
+      "type": "object",
+      "description": "Receipt of a rollback. A rollback that finds a manual edit is refused unless it is forced.",
+      "properties": {
+        "receipt_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "artifact_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "promoted_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "live_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "outcome": {
+          "type": "string",
+          "description": "Result of the rollback.",
+          "enum": ["rolled_back", "refused_drift"],
+          "maxLength": 13
+        },
+        "error_code": {
+          "type": "string",
+          "description": "Stable error code when refused, for example ERR_HUMAN_DRIFT_DETECTED.",
+          "maxLength": 64,
+          "minLength": 5,
+          "pattern": "^ERR_[A-Z0-9_]+$"
+        },
+        "forced": {
+          "type": "boolean",
+          "description": "True when the owner forced the rollback over a manual edit."
+        },
+        "created_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        }
+      },
+      "required": [
+        "receipt_id",
+        "artifact_id",
+        "promoted_sha256",
+        "live_sha256",
+        "outcome",
+        "forced",
+        "created_utc"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
