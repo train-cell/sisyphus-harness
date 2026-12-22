@@ -695,3 +695,25 @@ def test_good_examples_include_greek_and_mixed_text() -> None:
 def test_examples_never_hold_a_session_token() -> None:
     for path in EXAMPLE_DIR.rglob("*.json"):
         assert '"session_token"' not in path.read_text(encoding="utf-8"), path
+
+
+def test_the_changelog_names_every_public_interface_and_its_version() -> None:
+    """One public changelog for CLI JSON, HTTP, events and plugin manifests (plan H1)."""
+    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    section = text.partition("## Public contracts\n")[2].partition("\n## ")[0]
+    latest = section.partition("\n### ")[2].partition("\n### ")[0]
+    versions = {doc["x-version"] for doc in SCHEMAS.values()}
+    assert latest.startswith(f"Contracts {max(versions)}"), "the newest version comes first"
+    for interface in ("CLI JSON", "HTTP", "Events", "Plugin manifests"):
+        assert f"- **{interface}:**" in latest, interface
+    named = {word for word in re.findall(r"`([A-Z][A-Za-z0-9]+)`", latest)}
+    assert named and named <= ALL_TYPES, sorted(named - ALL_TYPES)
+
+
+def test_the_readme_names_the_rules_that_the_kernel_checks() -> None:
+    """A rule over several fields is in no schema, so the README is its only contract."""
+    text = " ".join((SCHEMA_DIR / "README.md").read_text(encoding="utf-8").split())
+    rules = text.partition("- **Cross-field rules**")[2].partition("- **Secrets.**")[0]
+    fields = ("tokenizer_file", "tokenizer_sha256", "chat_template_sha256", "commit", "version")
+    for field in (*fields, "upper_bound", "state_reason", "ci_low"):
+        assert f"`{field}`" in rules, field

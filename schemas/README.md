@@ -51,19 +51,29 @@ type. The tests of all three languages read it.
 - **Length** counts Unicode code points, not bytes or UTF-16 units. A Greek letter counts 1 and an
   emoji counts 1.
 - **Null** is allowed only where the type says so (`["string", "null"]`). Null means "unknown" for a
-  money field such as `cost_usd`. An absent optional field and `null` are different values.
+  measured value such as `cost_usd` or `output_tokens`: nobody reported it, and zero would be a lie. An
+  absent optional field and `null` are different values.
+- **Limits.** A maximum is for what a person or a program declares. A measured value, such as a token count
+  or a wall time, has no maximum of its own, because a record that cannot be written is lost. A receipt must
+  always fit. Before you add a limit, ask whether a real run can produce more.
+- **Names are not paths.** `ModelId` is what the provider calls the model. It can hold spaces, slashes and `..`,
+  so never open it or build a path from it. `ToolName` is the name as the model calls it.
+- **Scope of a run.** `ScopePath` is `.` (the whole project) or a `RelPath` of one file, or of one folder with
+  everything below it. There are no globs: `src/*.py` is a file with a star in its name.
 - **Optional or nullable.** An object or enum reference cannot be nullable in the dialect. Such a
   field is optional instead, and absent means "not present".
 - **Counters** have a minimum of 0. Integers stay inside ±(2^53−1). A fraction in an integer field
   is `ERR_SCHEMA_TYPE`, not a range error.
 - **Patterns** use only literals, `[...]` classes, groups, `|`, `?`, `*`, `+`, `{m,n}` and escaped
-  punctuation. `RelPath` uses negated classes, so it rejects backslash, control characters (a line break
-  could forge a second line in an approval) and a
+  punctuation. `RelPath` uses negated classes, so it rejects backslash, control characters up to U+009F (a
+  line break or a terminal code could forge a second line in an approval) and a
   leading `.`, `..` or `.` segment without lookahead. A segment of three to 255 dots is allowed.
 - **Cross-field rules** are not in the schemas. The descriptions name them, and the kernel checks them:
   an estimate's `low` is not above `high`, `upper_bound` is at least `tokens`, a compatibility `min`
   is not above `max`, a receipt says `passed` only when every check passed, a receipt that is not
-  `succeeded` has a `state_reason`, and a day exists (the pattern checks only its shape).
+  `succeeded` has a `state_reason`, a day exists (the pattern checks only its shape), `ci_low` is not above
+  `ci_high`, a tokenizer profile says `exact` only when `tokenizer_file`, `tokenizer_sha256` and
+  `chat_template_sha256` are all present, and a reuse source names a `commit` or a `version`.
 - **Secrets.** No example holds a secret. `Handshake.session_token` is the only field that can carry
   a credential; examples never hold it, and the tests check both.
 - **Free JSON** uses `{"x-any": true}`. Its content is not checked, except for the nesting depth. An
