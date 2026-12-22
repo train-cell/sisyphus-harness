@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 from harness_protocol.canonical import canonical_json
 from harness_protocol.decode import decode_named, encode_named
 from harness_protocol.errors import ContractError
@@ -43,19 +42,18 @@ def test_every_example_has_the_expected_outcome(example_files: list[Path]) -> No
     assert not failures, "\n".join(failures)
 
 
-@pytest.mark.parametrize("good", [True, False])
-def test_good_values_round_trip(example_files: list[Path], good: bool) -> None:
-    kind = "good" if good else "bad"
+def test_good_values_round_trip(example_files: list[Path]) -> None:
+    """Every good example is valid and decodes, encodes and canonicalises back to itself."""
+    checked = 0
     for path in example_files:
-        if path.parent.name != kind:
+        if path.parent.name != "good":
             continue
         data = load_example(path)
         name = str(data["type"])
-        try:
-            value = example_value(data)
-        except ContractError:
-            continue
-        if validate(name, value) is not None:
-            continue
+        value = example_value(data)
+        refused = validate(name, value)
+        assert refused is None, f"{path.name}: refused with {refused}"
         typed = decode_named(name, value)
         assert canonical_json(encode_named(name, typed)) == canonical_json(value), path.name
+        checked += 1
+    assert checked, "there is no good example to round trip"

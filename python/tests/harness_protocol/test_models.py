@@ -18,6 +18,15 @@ from .protocol_fixtures import example_value, load_example
 READER_CODES = {"ERR_SCHEMA_DEPTH", "ERR_JSON_DEPTH"}
 
 
+def _complaint(name: str, value: object) -> str | None:
+    """What the generated model says about a value; None when it accepts the value."""
+    try:
+        TYPE_ADAPTERS[name].validate_python(value, strict=True)
+    except pd.ValidationError as error:
+        return str(error)
+    return None
+
+
 def test_models_accept_good_and_refuse_bad(example_files: list[Path]) -> None:
     problems: list[str] = []
     for path in example_files:
@@ -27,23 +36,23 @@ def test_models_accept_good_and_refuse_bad(example_files: list[Path]) -> None:
             continue  # an unknown type is the validator's case, not the model's
         try:
             value = _with_int_numbers(example_value(data))
-        except ContractError:
+        except ContractError as error:
+            # The reader refused the text. Its code is checked by test_examples.py.
+            assert path.parent.name == "bad", (
+                f"{path.name}: the reader refused a good text: {error}"
+            )
             continue
+        complaint = _complaint(name, value)
         if path.parent.name == "good":
-            try:
-                TYPE_ADAPTERS[name].validate_python(value, strict=True)
-            except pd.ValidationError as error:
-                problems.append(f"{path.name}: model refused a good value: {error}")
+            if complaint is not None:
+                problems.append(f"{path.name}: model refused a good value: {complaint}")
             continue
         expect = data["expect"]
         assert isinstance(expect, dict)
         if str(expect["code"]) in READER_CODES:
-            continue
-        try:
-            TYPE_ADAPTERS[name].validate_python(value, strict=True)
-        except pd.ValidationError:
-            continue
-        problems.append(f"{path.name}: model accepted a bad value")
+            continue  # a depth refusal belongs to the reader, not to the model
+        if complaint is None:
+            problems.append(f"{path.name}: model accepted a bad value")
     assert not problems, "\n".join(problems)
 
 
