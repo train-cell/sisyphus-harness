@@ -110,10 +110,13 @@ def load_manifest(root: Path) -> dict[str, Any]:
 def check_sources(root: Path, sources: dict[str, Any], policy: LicensePolicy) -> list[str]:
     problems: list[str] = []
     for name, source in sources.items():
-        for key in ("repository", "commit", "license", "license_file"):
+        for key in ("repository", "license", "license_file"):
             if not source.get(key):
                 problems.append(f"source {name} has no {key}")
-        if not re.fullmatch(r"[0-9a-f]{40}", str(source.get("commit", ""))):
+        commit, version = source.get("commit"), source.get("version")
+        if not commit and not version:
+            problems.append(f"source {name} has no commit and no version")
+        if commit and not re.fullmatch(r"[0-9a-f]{40}", str(commit)):
             problems.append(f"commit of {name} is not a full commit hash")
         license_name = source.get("license")
         if license_name and not is_allowed(license_name, policy.copied):
@@ -241,7 +244,7 @@ def render_notices(root: Path) -> str:
             f"## {name}",
             "",
             f"- Source: {source['repository']}",
-            f"- Commit: `{source['commit']}`",
+            *(f"- {k.title()}: `{source[k]}`" for k in ("commit", "version") if source.get(k)),
             f"- License: {source['license']}",
             "",
             "| Our file | Original file | Use | Changes |",
