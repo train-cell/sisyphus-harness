@@ -17,14 +17,47 @@ use harness_store::{Clock, RecoveryAction};
 
 const SIGKILL: i32 = 9;
 
-/// Runs the probe with one fault point set. Returns the signal that ended it.
+/// Runs the probe with one fault point set. Returns the signal that ended it. A SIGKILL must come with its
+/// proof: the marker line names the point, the first visit, and the pid of the probe that was killed.
 fn run_probe(root: &Path, fault: &str, args: &[&str]) -> Option<i32> {
-    let status = Command::new(env!("CARGO_BIN_EXE_store-probe"))
+    let name = fault.split(':').next().unwrap_or(fault);
+    // The marker sits beside the store folder, so that the store's own files are the only ones in it.
+    let marker = root
+        .parent()
+        .expect("a folder above the store")
+        .join(format!("marker-{name}"));
+    let _ = fs::remove_file(&marker);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_store-probe"))
         .arg(root)
         .args(args)
         .env("HARNESS_FAULT", fault)
-        .status()
+        .env("HARNESS_FAULT_MARKER", &marker)
+        .spawn()
         .expect("the probe starts");
+    let pid = child.id();
+    let status = child.wait().expect("the probe ends");
+    if status.signal() == Some(SIGKILL) {
+        let proof = fs::read_to_string(&marker)
+            .unwrap_or_default()
+            .lines()
+            .find_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .unwrap_or_else(|| panic!("{name}: the kill left no proof"));
+        assert_eq!(
+            proof["fault"],
+            serde_json::json!(name),
+            "{name}: the proof names the point"
+        );
+        assert_eq!(
+            proof["count"],
+            serde_json::json!(1),
+            "{name}: the first visit killed"
+        );
+        assert_eq!(
+            proof["pid"],
+            serde_json::json!(pid),
+            "{name}: the proof names the probe"
+        );
+    }
     status.signal()
 }
 

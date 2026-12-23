@@ -9,7 +9,7 @@ mod common;
 use common::{Home, open_at};
 use harness_ledger::runs::{self, CommandKey, EventDraft, RunEventRequest, SubmitRun};
 use harness_protocol::contracts_generated::run_generated::{EffectState, RunEventType, RunState};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
@@ -35,15 +35,49 @@ fn probe_path() -> PathBuf {
     probe
 }
 
-/// Runs one probe operation, optionally with a fault point armed.
+/// Runs one probe operation, optionally with a fault point armed. A kill by a fault point must come with its
+/// proof: the marker line names the point, the first visit, and the pid of the probe that was killed.
 fn probe(ledger: &Path, operation: &str, fault: Option<&str>) -> ExitStatus {
     let mut command = Command::new(probe_path());
     command.arg(ledger).arg(operation);
     command.env_remove("HARNESS_FAULT");
-    if let Some(point) = fault {
+    command.env_remove("HARNESS_FAULT_MARKER");
+    let marker = fault.map(|point| {
+        // The marker sits beside the state folder, outside the ledger's own files.
+        let home = ledger
+            .parent()
+            .and_then(Path::parent)
+            .expect("a folder above the state");
+        let marker = home.join(format!("marker-{point}"));
+        let _ = std::fs::remove_file(&marker);
+        marker
+    });
+    if let (Some(point), Some(marker)) = (fault, &marker) {
         command.env("HARNESS_FAULT", point);
+        command.env("HARNESS_FAULT_MARKER", marker);
     }
-    command.status().expect("the probe starts")
+    let mut child = command.spawn().expect("the probe starts");
+    let pid = child.id();
+    let status = child.wait().expect("the probe ends");
+    if let (Some(point), Some(marker), true) = (fault, &marker, killed(status)) {
+        let proof = std::fs::read_to_string(marker)
+            .unwrap_or_default()
+            .lines()
+            .find_map(|line| serde_json::from_str::<Value>(line).ok())
+            .unwrap_or_else(|| panic!("{point}: the kill left no proof"));
+        assert_eq!(
+            proof["fault"],
+            json!(point),
+            "{point}: the proof names the point"
+        );
+        assert_eq!(proof["count"], json!(1), "{point}: the first visit killed");
+        assert_eq!(
+            proof["pid"],
+            json!(pid),
+            "{point}: the proof names the probe"
+        );
+    }
+    status
 }
 
 fn killed(status: ExitStatus) -> bool {
