@@ -187,7 +187,10 @@ fn archived_lists_the_archived_organs_only() {
         None,
         &[part("a.txt", b"one")],
     );
-    env.store().artifacts.stage(&staged, &manifest).expect("stage");
+    env.store()
+        .artifacts
+        .stage(&staged, &manifest)
+        .expect("stage");
     let other = env.scratch("organ-other");
     let other_manifest = write_candidate(
         &other,
@@ -197,9 +200,15 @@ fn archived_lists_the_archived_organs_only() {
         None,
         &[part("b.txt", b"two")],
     );
-    env.store().artifacts.stage(&other, &other_manifest).expect("stage");
+    env.store()
+        .artifacts
+        .stage(&other, &other_manifest)
+        .expect("stage");
     assert!(env.store().artifacts.archived().expect("list").is_empty());
-    env.store().artifacts.archive("organ-listed").expect("archive");
+    env.store()
+        .artifacts
+        .archive("organ-listed")
+        .expect("archive");
     assert_eq!(
         env.store().artifacts.archived().expect("list"),
         vec!["organ-listed".to_string()]
