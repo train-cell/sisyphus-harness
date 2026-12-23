@@ -103,6 +103,23 @@ describe("the words of a model", () => {
   });
 });
 
+describe("the record", () => {
+  it("does not act through the name of a tool, a code of an error or words that come back into the line", async () => {
+    const at = await opened();
+    const evil = "\u001b]0;evil\u0007";
+    const say = told();
+    at.view.begins({ runId: "run-1", goal: "Φτιάξε το", contextWindow: null });
+    at.view.show(
+      say("tool_result", { turn: 1, call: 0, tool: `x${evil}`, ok: false, code: `ERR${evil}` }),
+    );
+    at.screen.putBack(`πίσω${evil}`);
+    await settle();
+    expect(at.terminal.screen.title).toBe("");
+    expect(at.terminal.screen.text).toContain("ERR]0;evil");
+    expect(at.terminal.screen.text).toContain("πίσω]0;evil");
+  });
+});
+
 describe("the text of a command", () => {
   it("has no signs that turn its direction or that nobody sees", async () => {
     const at = await opened();

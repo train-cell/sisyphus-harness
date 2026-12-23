@@ -203,6 +203,15 @@ describe("a kernel that does not answer one question", () => {
   });
 });
 
+describe("an error", () => {
+  it("does not say how the home folder of the person is called", async () => {
+    await shop.scene([says(text("Ένα."))]);
+    const at = await again();
+    at.desk.tell(new Error(`cannot read ${shop.env.HOME}/σημειώσεις.txt`));
+    expect(at.lines.at(-1)).toContain("cannot read ~/σημειώσεις.txt");
+  });
+});
+
 describe("a stop before the beginning", () => {
   it("is no error, and gives the words back", async () => {
     await shop.scene([says(text("Ένα."))]);
