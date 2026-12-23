@@ -1,4 +1,7 @@
 /** Arguments, exit codes, widths and the one result: what no kernel is needed for (plan H12). */
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BRAND, KernelError } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { commandIn, readArguments } from "../src/arguments.ts";
@@ -151,6 +154,23 @@ describe("the program", () => {
       { error: { code: "ERR_USAGE", message: expect.stringContaining("dance"), exit_code: 2 } },
     ]);
     expect((await cli(["history", "--limit", "many", "--json"])).exit).toBe(2);
+  });
+
+  it("names no home folder of the person when it fails, also when the folder is behind a link", async () => {
+    const top = mkdtempSync(join(tmpdir(), "home-"));
+    const [real, link] = [join(top, "άτομο"), join(top, "link")];
+    mkdirSync(real);
+    symlinkSync(real, link);
+    try {
+      for (const place of [join(link, "nothing"), join(realpathSync(real), "nothing")]) {
+        const { exit, out, err } = await cli(["import", place, "--json"], { env: { HOME: link } });
+        expect(exit).toBe(2);
+        expect(out + err).not.toContain(top);
+        expect(JSON.parse(out).error.message).toContain("~/nothing is no folder");
+      }
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
   });
 
   it("begins no home when somebody only looks", async () => {

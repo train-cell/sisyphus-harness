@@ -2,6 +2,7 @@
  * What a command says (plan H12). The result goes to stdout, everything else to stderr. With `--json` stdout has one JSON value and
  * nothing more, with `--jsonl` one JSON value in each line, also when the command fails.
  */
+import { realpathSync } from "node:fs";
 import type { Writable } from "node:stream";
 import { visible } from "@harness/tools/text";
 import { codeOf, messageOf } from "./cause.ts";
@@ -10,15 +11,32 @@ import type { ExitCode } from "./exit.ts";
 
 export type Form = "human" | "json" | "jsonl";
 
+function withoutHome(text: string, home: string | undefined): string {
+  if (home === undefined || !home.startsWith("/") || home === "/") return text;
+  let real = home;
+  try {
+    real = realpathSync(home);
+  } catch {
+    // intentionally ignored: a home that is not there has only the one name
+  }
+  return [real, home].reduce(
+    (left, name) => left.replaceAll(`${name.replace(/\/$/, "")}/`, "~/"),
+    text,
+  );
+}
+
 export class Output {
   readonly form: Form;
   readonly #stdout: Writable;
   readonly #stderr: Writable;
+  readonly #home: string | undefined;
   #hasResult = false;
   /** Whoever read the output has gone. That is no error of the command. */
   readonly closed = new AbortController();
 
-  constructor(form: Form, stdout: Writable, stderr: Writable) {
+  /** `home` is the home folder of the person. No failure names it, because failures are pasted into reports. */
+  constructor(form: Form, stdout: Writable, stderr: Writable, home?: string) {
+    this.#home = home;
     this.form = form;
     this.#stdout = stdout;
     this.#stderr = stderr;
@@ -62,7 +80,7 @@ export class Output {
   /** Why the command failed. A program gets it as its one result. */
   failure(error: unknown, exit: ExitCode): void {
     const code = codeOf(error);
-    const message = visible(messageOf(error));
+    const message = visible(withoutHome(messageOf(error), this.#home));
     if (this.form !== "human" && !this.#hasResult) {
       this.#hasResult = true;
       this.#write(`${JSON.stringify({ error: { code, message, exit_code: exit } })}\n`);

@@ -17,7 +17,7 @@ import { VERSION } from "./version.ts";
 const LISTED = COMMANDS.filter(({ isHidden }) => isHidden !== true);
 
 export async function main(words: readonly string[], io: Io): Promise<ExitCode> {
-  const output = new Output(formIn(words), io.stdout, io.stderr);
+  const output = new Output(formIn(words), io.stdout, io.stderr, io.env.HOME);
   let kernel: KernelDoor | null = null;
   let exit: ExitCode;
   try {
