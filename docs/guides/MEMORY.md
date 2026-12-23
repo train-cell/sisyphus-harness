@@ -104,9 +104,10 @@ A folder with 5,000 notes, debug build of the kernel, on an Apple M5 Max that wa
 
 | What | Median | 95% |
 |---|---|---|
-| Look for changed files | 23 ms | 32 ms |
-| Search for one word, with that look | 48 ms | 56 ms |
-| Search for word forms | 129 ms | 136 ms |
+| Look for changed files | 29 ms | 40 ms |
+| Search for a rare word, with that look | 30 ms | 40 ms |
+| Search for a word that very many notes have | 70 ms | 106 ms |
+| Search for word forms | 129 ms | 163 ms |
 | Read one changed file in | 120 ms | 132 ms |
 | Read everything for the first time | 6 s | |
 
@@ -137,8 +138,8 @@ The link opens that one entry, also after a summary of the conversation or a for
 - **Filters:** one conversation, role, Git branch, from and until (with a time zone), and how the work ended.
 - Trials that the harness makes with itself are not searched.
 
-Measured with 100,000 entries in a debug build: 4 ms for a rare word, 30 to 40 ms for common words, about 0.6 s of processor time when
-every single entry has all the words, and 2.5 s for 32 such words in 50 forks of one long conversation. A question gives the best
+Measured with 100,000 entries in a debug build: 2 ms for a rare word, 30 to 45 ms for common words, about 0.6 s of processor time when
+every single entry has all the words, and 3.4 s for 32 words, some of them in every entry, beside 50 forks of one long conversation. A question gives the best
 200 places of each step at most, over all its pages.
 
 ## Forget

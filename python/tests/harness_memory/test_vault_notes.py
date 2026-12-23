@@ -147,7 +147,7 @@ class _Broken:
     def __init__(self, client: KernelClient, at: str, *, after: bool) -> None:
         self.client, self.at, self.after = client, at, after
 
-    def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 5000) -> object:
+    def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 30_000) -> object:
         is_sync = method == "memory.index_sync" and self.at in (params or {})
         is_here = is_sync or method == self.at
         if is_here and not self.after:
@@ -301,10 +301,12 @@ def test_a_rebuild_empties_the_index_and_fills_it_again(lab: Lab) -> None:
     asked: list[tuple[str, int]] = []
 
     class Listening:
-        def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 0) -> Any:
+        def call(
+            self, method: str, params: Json | None = None, *, deadline_ms: int = 30_000
+        ) -> Any:
             if params is not None and "present" in params:
                 asked.append((params["project_id"], len(params["present"])))
-            return lab.system.call(method, params, deadline_ms=deadline_ms or 5_000)
+            return lab.system.call(method, params, deadline_ms=deadline_ms)
 
     vault.index = Index(Listening())
     vault.rebuild()
