@@ -66,10 +66,12 @@ await code.close();
 When the kernel's code program does not answer, `read` shows `#7` in place of an anchor, the number of the line, and `edit` takes it.
 
 After each edit the answer names the errors and warnings that this edit caused, in the file and in up to five files that use it. What
-was there before is left out. A server that is too slow, or that breaks twice, costs no edit: the answer says that nothing is known.
+was there before is left out. A server that is too slow, that breaks twice or that has been given up costs no edit: the answer says that
+nothing is known. It also says how many more files use the changed one and were not looked at.
 
-On the shelf are `code_search`, `code_impact`, `find_references` and `rename_symbol`. A rename writes all files or, when the kernel
-closes one of them, none.
+On the shelf are `code_search`, `code_impact`, `find_references` and `rename_symbol`. A rename writes all files or none: when the kernel
+closes one of them nothing is written, and when one cannot be written the others get their old text again. Only a file that somebody
+else changed in that moment keeps what it has, and the answer says so.
 
 Language servers belong to the owner. They are named in `$APP_HOME/config/code.json`, start only in a folder that is trusted there, run
 in the sandbox without a network and without the right to write, and end when nobody has asked for a while:
@@ -84,7 +86,7 @@ in the sandbox without a network and without the right to write, and end when no
 ```
 
 `language` is `typescript`, `python`, `rust`, `cpp`, `ruby`, `kotlin`, `shell`, or the ending of the files. `code.missing()` says for
-which languages there is no server and why.
+which languages there is no server and why, and whether there was one that ended too often.
 
 ## Calls inside a call
 

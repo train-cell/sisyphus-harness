@@ -16,6 +16,8 @@ export interface FakeOptions {
   readonly speaks?: "asked" | "versions" | "plain";
   /** Called for each message. `silent` swallows it, and `dead` ends the server. */
   readonly on?: (method: string, count: number) => "silent" | "dead" | undefined;
+  /** Its answer to a method in place of the true one. */
+  readonly lies?: (method: string, truth: JsonValue) => JsonValue;
   /** Before every answer about new text it says once more what it thought of the old one. */
   readonly repeatsItself?: boolean;
 }
@@ -37,6 +39,10 @@ export class FakeServer implements Line {
   /** Whose text it holds. For every other file it believes the disk. */
   get open(): string[] {
     return [...this.#open.keys()];
+  }
+
+  get isEnded(): boolean {
+    return this.#why !== null;
   }
 
   end(why: string): void {
@@ -89,7 +95,10 @@ export class FakeServer implements Line {
     if (fate === "dead") this.end("it broke");
     if (fate !== undefined) return;
     const result = this.#result(method, params);
-    if (id !== undefined && result !== undefined) this.#say({ jsonrpc: "2.0", id, ...result });
+    if (id === undefined || result === undefined) return;
+    const { lies } = this.#options;
+    const told = lies === undefined ? result : { result: lies(method, result.result ?? null) };
+    this.#say({ jsonrpc: "2.0", id, ...told });
   }
 
   #result(method: string, params: JsonValue | undefined): Record<string, JsonValue> | undefined {
