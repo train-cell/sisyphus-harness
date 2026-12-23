@@ -1,0 +1,285 @@
+"""What may be read: every exclusion of plan §9.1 alone and together, broken files, and files that change
+while they are read. With the real kernel."""
+
+from __future__ import annotations
+
+import itertools
+import os
+import threading
+import unicodedata
+from pathlib import Path
+
+import pytest
+from harness_memory.errors import MemoryFailure
+from harness_memory.vault.files import checked_path, is_private
+from harness_memory.vault.sync import Known, _twins
+from tests.harness_memory.memory_support import PROJECT, Lab, claim
+
+WORD = "μυστικόςκήπος"
+
+
+def test_a_file_that_a_person_wrote_is_found_and_leaves_with_the_file(lab: Lab) -> None:
+    path = lab.file("10_episodic/ημέρα.md", id="note-day", body="# Τίτλος\nΜιλήσαμε για τον κήπο.")
+    assert lab.found("κηπο") == ["day"]
+    path.unlink()
+    assert lab.found("κήπο") == []
+
+
+def _hide_by(lab: Lab, name: str, ways: tuple[str, ...]) -> None:
+    """A note that is hidden in some ways."""
+    folder = "10_episodic"
+    if "private" in ways:
+        folder += "/Private"
+    members = "ai: false\n" if "ai" in ways else ""
+    body = f"{WORD} #NoAI" if "noai" in ways else WORD
+    header = {"valid_to": "2026-12-02T00:00:00Z"} if "expired" in ways else {}
+    if "waits" in ways:
+        header["probation"] = "true"
+    if "project" in ways:
+        header["project"] = "proj-beta"
+    path = lab.file(f"{folder}/{name}.md", members, body, **header)
+    if "link" in ways:
+        real = lab.home / f"{name}.txt"
+        path.rename(real)
+        path.symlink_to(real)
+
+
+WAYS = ("private", "ai", "noai", "expired", "waits", "project", "link")
+MANY = [ways for size in range(len(WAYS) + 1) for ways in itertools.combinations(WAYS, size)]
+
+
+def test_every_way_to_hide_a_note_holds_alone_and_together(lab: Lab) -> None:
+    assert len(MANY) == 128
+    for number, ways in enumerate(MANY):
+        _hide_by(lab, f"n{number}", ways)
+    assert lab.found(WORD) == ["n0"], "only the note without a way to hide"
+    for number in range(1, len(MANY)):
+        assert lab.found(f"note-n{number}") == [], MANY[number]
+    # A person does not find these with a search either: they are in no index at all.
+    never = {"private", "ai", "noai", "link", "project"}
+    shown = {f"n{number}" for number, ways in enumerate(MANY) if not never & set(ways)}
+    assert set(lab.found(WORD, for_ai=False)) == shown
+    # And nobody is told that they are there.
+    assert lab.vault.problems() == []
+
+
+@pytest.mark.parametrize("name", ["private", "PRIVATE", "Prívate", "ｐｒｉｖａｔｅ", "private "])
+def test_a_private_folder_is_private_however_it_is_written(name: str) -> None:
+    assert is_private(name)
+    assert is_private(unicodedata.normalize("NFD", name))
+    assert not is_private("privates")
+
+
+def test_links_and_strange_files_are_passed_over(lab: Lab, tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    lab.file("10_episodic/here.md", body=WORD)
+    source = lab.home / "memory/10_episodic/here.md"
+    (outside / "far.md").write_text(source.read_text().replace("note-here", "note-far"))
+    vault = lab.home / "memory"
+    (vault / "10_episodic/linked").symlink_to(outside)
+    os.mkfifo(vault / "10_episodic/pipe.md")
+    (vault / "10_episodic/folder.md").mkdir()
+    (vault / "10_episodic/.hidden").mkdir()
+    (vault / "10_episodic/.hidden/x.md").write_text(source.read_text().replace("note-here", "note-x"))
+    (vault / "loose.md").write_text(source.read_text().replace("note-here", "note-loose"))
+    (vault / "10_episodic/here.txt").write_text(source.read_text())
+    assert lab.found(WORD, for_ai=False) == ["here"]
+    # A whole layer that is a link leads nowhere either.
+    (vault / "30_procedural").rmdir()
+    (vault / "30_procedural").symlink_to(outside)
+    assert lab.again().problems() == []
+    assert lab.found(WORD, for_ai=False) == ["here"]
+
+
+def test_a_file_with_a_second_name_is_not_read(lab: Lab, tmp_path: Path) -> None:
+    path = lab.file("10_episodic/twice.md", body=WORD)
+    os.link(path, tmp_path / "other")
+    assert lab.found(WORD) == []
+    (problem,) = lab.vault.problems()
+    assert (problem.rel_path, problem.code) == ("10_episodic/twice.md", "ERR_NOTE_FILE")
+    (tmp_path / "other").unlink()
+    assert lab.found(WORD) == ["twice"]
+
+
+def test_a_wish_to_be_hidden_counts_from_the_next_search(lab: Lab) -> None:
+    path = lab.file("10_episodic/one.md", body=WORD)
+    lab.file("10_episodic/two.md", body=WORD)
+    other_process = lab.again()
+    other_process.refresh()
+    assert lab.found(WORD) == ["one", "two"]
+    text = path.read_text()
+    for change in (
+        text.replace("---\nid", "---\nai: false\nid"),
+        text + "\n#noai\n",
+        text.replace("origin", "tags: [noai]\norigin"),
+        text.replace("proj-alpha", "proj-beta"),
+        text.replace("origin", "valid_to: 2026-12-01\norigin"),
+        text.replace("---\nid", "---\nai: 'false\nid"),
+    ):
+        path.write_text(change)
+        assert lab.found(WORD) == ["two"], change
+        path.write_text(text)
+        assert lab.found(WORD) == ["one", "two"]
+    private = path.parent / "private"
+    private.mkdir()
+    path.rename(private / "one.md")
+    assert lab.found(WORD) == ["two"]
+    other_process.refresh()
+    assert lab.found("note-one") == []
+
+
+def test_what_cannot_be_read_is_named_with_the_reason_and_is_not_in_the_index(lab: Lab) -> None:
+    folder = lab.home / "memory/10_episodic"
+    lab.file("10_episodic/good.md", body=WORD)
+    lab.file("10_episodic/no-project.md", body=WORD, project="")
+    lab.file("10_episodic/day.md", body=WORD, valid_from="χθες")
+    lab.file("10_episodic/zone.md", body=WORD, valid_from="2026-12-01T10:00:00")
+    lab.file("10_episodic/ended.md", body=WORD, ended="άλλαξε")
+    lab.file("10_episodic/origin.md", body=WORD, origin="somebody")
+    lab.file("10_episodic/sure.md", body=WORD, confidence="πολύ")
+    lab.file("10_episodic/big.md", body=WORD + "x" * 300_000)
+    lab.file("10_episodic/latin.md")
+    (folder / "latin.md").write_bytes("---\nid: x\n---\nκαφέ".encode("iso-8859-7"))
+    (folder / "plain.md").write_text(WORD)
+    lab.file("10_episodic/copy-1.md", body=WORD, id="note-copy")
+    lab.file("10_episodic/copy-2.md", body=WORD, id="note-copy")
+    problems = {problem.rel_path.split("/")[1]: problem for problem in lab.vault.problems()}
+    codes = {name: problem.code for name, problem in problems.items()}
+    assert codes == {
+        "no-project.md": "ERR_NOTE_HEADER",
+        "day.md": "ERR_NOTE_MEMBER",
+        "zone.md": "ERR_NOTE_MEMBER",
+        "ended.md": "ERR_NOTE_MEMBER",
+        "origin.md": codes["origin.md"],
+        "sure.md": "ERR_NOTE_MEMBER",
+        "big.md": "ERR_NOTE_FILE",
+        "latin.md": "ERR_NOTE_FILE",
+        "plain.md": "ERR_NOTE_HEADER",
+        "copy-1.md": "ERR_NOTE_TWICE",
+        "copy-2.md": "ERR_NOTE_TWICE",
+    }
+    assert "no project" in problems["no-project.md"].reason
+    assert WORD not in repr(problems)
+    assert lab.found(WORD, for_ai=False) == ["good"]
+    # When the file is repaired, it comes in.
+    lab.file("10_episodic/origin.md", body=WORD)
+    assert sorted(lab.found(WORD)) == ["good", "origin"]
+    assert "origin.md" not in {problem.rel_path for problem in lab.vault.problems()}
+
+
+def test_two_names_that_differ_only_in_how_an_accent_is_stored_are_no_note(lab: Lab) -> None:
+    path = lab.file("10_episodic/ώρα.md", id="note-hour")
+    seen = lab.vault.files.look("10_episodic/ώρα.md")
+    assert path.exists() and seen is not None
+    both = {
+        stored: Known(stored, "10_episodic/ώρα.md", seen, f"note-{number}", PROJECT, "")
+        for number, stored in enumerate(["10_episodic/ώρα.md", "10_episodic/ω\u0301ρα.md"])
+    }
+    good, problems = _twins(both)
+    assert good == [] and [problem.code for problem in problems] == ["ERR_NOTE_TWICE"] * 2
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "../secrets.md",
+        "/etc/x.md",
+        "20_semantic/../../x.md",
+        "20_semantic/./x.md",
+        "20_semantic//x.md",
+        "20_semantic/private/x.md",
+        "20_semantic/PRIVATE/x.md",
+        "20_semantic/a/prívate/x.md",
+        "20_semantic/a/pri\u0301vate/x.md",
+        "20_Semantic/x.md",
+        "10_episodic/x.md",
+        "x.md",
+        "20_semantic/.x.md",
+        "20_semantic/.git/x.md",
+        "20_semantic/x.txt",
+        "20_semantic/a\\..\\x.md",
+        "20_semantic/x\n.md",
+        "20_semantic/" + "ω" * 200 + ".md",
+        "20_semantic/" + "a/" * 9 + "x.md",
+    ],
+)
+def test_a_new_path_stays_in_the_folder_of_its_layer(path: str) -> None:
+    with pytest.raises(MemoryFailure) as failure:
+        checked_path(path, "semantic")
+    assert failure.value.code == "ERR_NOTE_PATH"
+
+
+def test_a_new_note_goes_through_no_link_and_touches_no_file(lab: Lab, tmp_path: Path) -> None:
+    folder = lab.home / "memory/20_semantic"
+    (folder / "linked").symlink_to(tmp_path)
+    for path in ("20_semantic/linked/x.md", "20_semantic/linked/deeper/x.md"):
+        with pytest.raises(MemoryFailure) as failure:
+            lab.vault.files.create(path, b"x")
+        assert failure.value.code == "ERR_NOTE_PATH"
+    assert list(tmp_path.iterdir()) == []
+    (folder / "x.md").write_text("δικό μου")
+    # On the usual macOS disk this is the same file.
+    for name in ("x.md", "X.md") if (folder / "X.md").exists() else ("x.md",):
+        with pytest.raises(MemoryFailure) as failure:
+            lab.vault.files.create(f"20_semantic/{name}", b"y")
+        assert failure.value.code == "ERR_NOTE_EXISTS"
+    assert (folder / "x.md").read_text() == "δικό μου"
+    assert [entry.name for entry in folder.iterdir() if entry.name.startswith(".")] == []
+
+
+def test_a_folder_that_becomes_a_link_leads_nowhere(lab: Lab, tmp_path: Path) -> None:
+    lab.file("10_episodic/sub/one.md", body=WORD)
+    assert lab.found(WORD) == ["one"]
+    folder = lab.home / "memory/10_episodic/sub"
+    folder.rename(tmp_path / "moved")
+    folder.symlink_to(tmp_path / "moved")
+    with pytest.raises(MemoryFailure):
+        lab.vault.files.read("10_episodic/sub/one.md")
+    assert lab.vault.files.look("10_episodic/sub/one.md") is None
+    assert lab.found(WORD) == []
+
+
+def test_a_note_that_is_edited_all_the_time_is_never_half_in_the_index(lab: Lab) -> None:
+    path = lab.file("10_episodic/busy.md", body="αρχή " + "α" * 2000 + " τέλος")
+    text = path.read_text()
+    stop = threading.Event()
+
+    def edit() -> None:
+        for letter in itertools.cycle("βγδεζηθ"):
+            if stop.is_set():
+                return
+            path.write_text(text.replace("α" * 2000, letter * 2000))
+
+    editor = threading.Thread(target=edit)
+    editor.start()
+    try:
+        for _ in range(60):
+            lab.vault.refresh()
+            for hit in lab.index.search(PROJECT, "note-busy", limit=5):
+                assert "αρχή" in hit["passage"]
+            found = lab.index.search(PROJECT, "τέλος", limit=5)
+            assert len(found) <= 1
+    finally:
+        stop.set()
+        editor.join()
+    assert lab.found("τέλος") == ["busy"]
+
+
+def test_a_writer_that_died_leaves_nothing_that_counts(lab: Lab) -> None:
+    rest = lab.home / "memory/10_episodic/.writing-0011223344556677"
+    rest.write_text("μισό")
+    lab.vault.refresh()
+    assert not rest.exists()
+
+
+def test_a_note_whose_file_cannot_be_kept_is_not_remembered(lab: Lab) -> None:
+    folder = lab.home / "memory/20_semantic"
+    folder.chmod(0o500)
+    try:
+        with pytest.raises(MemoryFailure) as failure:
+            lab.vault.remember(claim())
+        assert failure.value.code == "ERR_NOTE_PATH"
+    finally:
+        folder.chmod(0o700)
+    assert lab.found("θύρα", for_ai=False) == []

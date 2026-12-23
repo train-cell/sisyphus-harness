@@ -79,7 +79,7 @@ fn notes_are_read_in_and_a_claim_is_seen_by_the_ai_after_a_yes() {
     let done = read_in(&mut system, &notes);
     assert_eq!(
         done,
-        json!({"indexed": 2, "removed": 0, "wanted": [], "refused": []})
+        json!({"indexed": 2, "removed": 0, "wanted": [], "refused": [], "projects": [PROJECT]})
     );
 
     // The other form of the word comes from the search rules of the harness.
@@ -230,7 +230,7 @@ fn the_notes_of_a_project_are_brought_in_line_with_its_files() {
     let done = system.call("memory.index_sync", files);
     assert_eq!(
         done["result"],
-        json!({"indexed": 1, "removed": 1, "wanted": ["note-two", "note-new"], "refused": []}),
+        json!({"indexed": 1, "removed": 1, "wanted": ["note-two", "note-new"], "refused": [], "projects": [PROJECT]}),
         "{done}"
     );
     let gone = system.call("memory.get_note", json!({"note_id": "note-one"}));

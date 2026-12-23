@@ -1183,6 +1183,7 @@ pub const SHAPES: &[Shape] = &[
             ("removed", "integer"),
             ("wanted", "[string]"),
             ("refused", "[RefusedNote]"),
+            ("projects", "[string]"),
         ],
     },
     Shape {

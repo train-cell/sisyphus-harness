@@ -19,6 +19,8 @@ export interface IndexSync {
   /** Notes whose file is new or changed: send them. */
   readonly wanted: string[];
   readonly refused: RefusedNote[];
+  /** Every project that has notes in the index. */
+  readonly projects: string[];
 }
 export interface NoteStamp {
   readonly note_id: string;
@@ -130,6 +132,7 @@ export const memorySpecs: Specs<MemoryMethods> = {
       removed: int,
       wanted: list(str),
       refused: list(object<RefusedNote>({ note_id: str, rel_path: str, code: str, message: str })),
+      projects: list(str),
     }),
   },
   "memory.fts_search": {

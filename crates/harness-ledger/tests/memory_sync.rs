@@ -288,7 +288,9 @@ fn a_note_of_another_project_is_not_forgotten_from_here() {
         notes: None,
         forget: Some(vec!["note-foreign".into()]),
     };
-    assert_eq!(index_sync(&ledger, &request).unwrap().removed, 0);
+    let done = index_sync(&ledger, &request).unwrap();
+    assert_eq!(done.removed, 0);
+    assert_eq!(done.projects, ["project-two"], "the vault can empty it when it has no files for it");
     assert!(!memory::get(&ledger, "note-foreign").unwrap().probation);
     assert!(
         lists::probation(&ledger, "project-two", 10, None)

@@ -52,6 +52,8 @@ pub struct IndexSync {
     pub wanted: Vec<String>,
     /// Notes that were sent and not taken.
     pub refused: Vec<RefusedNote>,
+    /// Every project that has notes in the index. The vault empties the ones that it has no files for any more.
+    pub projects: Vec<String>,
 }
 
 /// Brings the index of one project in line with its files.
@@ -120,11 +122,16 @@ pub fn index_sync_in(
         [project],
         |row| row.get(0),
     )?;
+    let projects = tx
+        .prepare("SELECT DISTINCT project_id FROM memory_notes ORDER BY project_id")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(IndexSync {
         indexed,
         removed,
         wanted,
         refused,
+        projects,
     })
 }
 
