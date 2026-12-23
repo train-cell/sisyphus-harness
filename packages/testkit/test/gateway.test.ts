@@ -57,7 +57,9 @@ describe("mock gateway", () => {
       const gateway = createMockGateway({ guard });
       await gateway.send({ to: "owner", text: "ok", idempotencyKey: "k5" });
       expect(gateway.finish()).toEqual({ sent: 1, acked: 1, unknown: 0, failed: 0 });
-      await fetch("https://example.com/").catch(() => undefined);
+      await expect(fetch("https://example.com/")).rejects.toMatchObject({
+        code: "ERR_EGRESS_BLOCKED",
+      });
       expect(() => gateway.finish()).toThrow(/ERR_EGRESS_RECORDED/);
     } finally {
       guard.uninstall();

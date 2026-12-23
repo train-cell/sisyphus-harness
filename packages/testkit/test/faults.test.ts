@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -119,6 +120,52 @@ describe("fault points", () => {
         folder,
       }),
     ).rejects.toThrow(/ERR_FAULT_NOT_REACHED/);
+  });
+
+  it("works for a Rust program that follows the same variables", async () => {
+    const source = join(folder, "fault.rs");
+    writeFileSync(
+      source,
+      [
+        "use std::env;",
+        "use std::fs::OpenOptions;",
+        "use std::io::Write;",
+        'extern "C" { #[link_name = "kill"] fn c_kill(pid: i32, signal: i32) -> i32; }',
+        "fn fault(name: &str, seen: &mut u32) {",
+        '    let spec = match env::var("HARNESS_FAULT") { Ok(v) => v, Err(_) => return };',
+        "    let (wanted, count) = match spec.split_once(':') {",
+        "        Some((n, c)) => (n.to_string(), c.parse::<u32>().unwrap_or(1)),",
+        "        None => (spec.clone(), 1),",
+        "    };",
+        "    if wanted != name { return; }",
+        "    *seen += 1;",
+        "    if *seen != count { return; }",
+        '    if let Ok(marker) = env::var("HARNESS_FAULT_MARKER") {',
+        '        let mut file = OpenOptions::new().create(true).append(true).open(marker).expect("marker");',
+        '        writeln!(file, "{{\\"fault\\":\\"{}\\",\\"count\\":{}}}", name, seen).expect("write");',
+        "    }",
+        "    unsafe { c_kill(std::process::id() as i32, 9) };",
+        "}",
+        "fn main() {",
+        "    let mut seen = 0u32;",
+        '    for _ in 0..3 { fault("step.read", &mut seen); fault("step.write", &mut seen); }',
+        '    println!("finished");',
+        "}",
+      ].join("\n"),
+    );
+    const binary = join(folder, "fault-rust");
+    const compiled = spawnSync("rustc", ["-O", source, "-o", binary], { encoding: "utf8" });
+    if (compiled.status !== 0) throw new Error(`rustc failed: ${compiled.stderr}`);
+    const result = await runUntilFault({
+      command: binary,
+      args: [],
+      env: {},
+      fault: "step.write:2",
+      folder,
+    });
+    expect(result).toEqual({ at: "step.write", count: 2, signal: "SIGKILL" });
+    const again = await runProgram({ command: binary, args: [], env: {} });
+    expect(again.stdout.trim()).toBe("finished");
   });
 
   it("works for a program in another language that follows the same variables", async () => {
