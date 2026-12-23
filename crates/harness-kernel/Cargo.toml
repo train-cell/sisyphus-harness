@@ -18,6 +18,7 @@ harness-guards = { path = "../harness-guards" }
 harness-ledger.workspace = true
 harness-protocol.workspace = true
 harness-store.workspace = true
+harness-tokenizer = { path = "../harness-tokenizer" }
 harness-trust = { path = "../harness-trust" }
 hmac.workspace = true
 nix.workspace = true
