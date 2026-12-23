@@ -7,17 +7,10 @@ import type { Clock } from "./clock.ts";
 import { type Decision, decide, GRACE_MS, type MissedSummary, type PlannedJob } from "./decide.ts";
 import { Activity, type Outcome, type Tools } from "./execution.ts";
 import { codeOf } from "./kernel.ts";
-import {
-  languageOf,
-  pausedText,
-  type ResultNote,
-  resultText,
-  type SkippedJob,
-  skippedText,
-} from "./say.ts";
+import { languageOf, type ResultNote, resultText, type SkippedJob } from "./say.ts";
 import { nextMoment } from "./schedule/moments.ts";
-import { quietUntil } from "./schedule/quiet.ts";
 import { localText, Zone } from "./schedule/zone.ts";
+import { Messages, type Told } from "./tell.ts";
 
 type Job = ContractTypes["CronJob"];
 type Execution = ContractTypes["CronExecution"];
@@ -81,6 +74,7 @@ export type Standing = "working" | "standby" | "offline";
 export class Scheduler {
   readonly #options: Required<Omit<SchedulerOptions, "onNotice">>;
   readonly #notify: (notice: Notice) => void;
+  readonly #messages: Messages;
   readonly #active = new Map<string, Active>();
   readonly #held = new Map<string, Held>();
   /** Jobs whose start got no clear answer: perhaps the kernel has begun them, and nobody follows them. */
@@ -107,6 +101,7 @@ export class Scheduler {
       ...rest,
     };
     this.#notify = onNotice ?? (() => undefined);
+    this.#messages = new Messages(options.call, options.clock);
   }
 
   /** Looks at the clock now and then, until `stop`. */
@@ -247,7 +242,7 @@ export class Scheduler {
   }
 
   async #settleAll(jobs: readonly Job[]): Promise<void> {
-    const skipped: { job: Job; note: SkippedJob; execution: Execution }[] = [];
+    const skipped: Told<SkippedJob>[] = [];
     let room: Promise<readonly string[]> | undefined;
     const askRoom = () => {
       room ??= this.#options.room();
@@ -267,13 +262,13 @@ export class Scheduler {
           const { missed = 0 } = execution.summary as MissedSummary;
           if (execution.status === "skipped_missed" || execution.status === "skipped_pressure") {
             const note = { name: job.name, missed: Math.max(missed, 1), next: following };
-            skipped.push({ job, note, execution });
+            skipped.push({ job, key: execution.exec_id, note });
           }
         });
         if (next !== null) this.#nextPlanned = Math.min(this.#nextPlanned, next);
       });
     }
-    await this.#tellSkipped(skipped);
+    for (const { job, send } of this.#messages.skipped(skipped)) await this.#guarded(job, send);
   }
 
   #planOf(job: Job, planned: number): PlannedJob {
@@ -435,13 +430,7 @@ export class Scheduler {
       ...(changes !== undefined && "files" in changes ? { files: changes.files } : {}),
     };
     const text = resultText(note, languageOf(`${job.name} ${answer ?? ""}`));
-    const isQueued = await this.#send(job, `cron-${execution.exec_id}`, {
-      kind: "cron_result",
-      job_id: job.job_id,
-      exec_id: execution.exec_id,
-      status: outcome.status,
-      text,
-    });
+    const isQueued = await this.#messages.result(job, execution, outcome.status, text);
     const ended = await call("cron.record_execution", {
       job_id: job.job_id,
       scheduled_utc: execution.scheduled_utc,
@@ -465,51 +454,6 @@ export class Scheduler {
     if (now === undefined || now.enabled || now.consecutive_failures < FAILURES_BEFORE_PAUSE)
       return;
     this.#notify({ kind: "paused", job: now });
-    await this.#send(job, `cron-paused-${ended.exec_id}`, {
-      kind: "cron_paused",
-      job_id: job.job_id,
-      text: pausedText(job.name, now.consecutive_failures, languageOf(job.name)),
-    });
-  }
-
-  /** One message for each channel, however many jobs were skipped. */
-  async #tellSkipped(
-    skipped: readonly { job: Job; note: SkippedJob; execution: Execution }[],
-  ): Promise<void> {
-    const byChannel = Map.groupBy(skipped, ({ job }) => job.delivery_channel ?? null);
-    for (const [channel, group] of byChannel) {
-      const [first] = group;
-      if (channel === null || first === undefined) continue;
-      const names = group.map(({ job }) => job.name).join(" ");
-      await this.#guarded(first.job, async () => {
-        await this.#send(first.job, `cron-skipped-${first.execution.exec_id}`, {
-          kind: "cron_skipped",
-          job_ids: group.map(({ job }) => job.job_id),
-          text: skippedText(
-            group.map(({ note }) => note),
-            languageOf(names),
-          ),
-        });
-      });
-    }
-  }
-
-  /** Puts a message into the durable outbox, once for its key. Quiet hours hold it back until they end. */
-  async #send(job: Job, key: string, payload: Record<string, string | string[]>): Promise<boolean> {
-    if (job.delivery_channel == null) return false;
-    const now = this.#options.clock.now().getTime();
-    const { quiet, zone } = this.#planOf(job, now);
-    try {
-      await this.#options.call("ledger.outbox_enqueue", {
-        target: job.delivery_channel,
-        key,
-        payload,
-        next_retry_utc: new Date(quietUntil(quiet, zone, now) ?? now).toISOString(),
-      });
-    } catch (error) {
-      // The scheduler before this one has sent it, perhaps in other words.
-      if (codeOf(error) !== "ERR_COMMAND_CONFLICT") throw error;
-    }
-    return true;
+    await this.#messages.paused(now, ended);
   }
 }
