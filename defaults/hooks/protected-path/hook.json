@@ -1,0 +1,8 @@
+{
+  "hook_id": "protected-path",
+  "event": "PreToolUse",
+  "priority": 100,
+  "security": true,
+  "timeout_ms": 2000,
+  "command": ["node", "guard.mjs"]
+}
