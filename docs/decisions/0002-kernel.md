@@ -284,17 +284,23 @@ without the file a command has `/usr/bin:/bin:/usr/sbin:/sbin` and nothing else.
 | Member | Meaning |
 |---|---|
 | `tools` | Folders that a command may read and whose programs it may run. It cannot write there |
-| `path` | The folders of `PATH`, in their order, without `..`. One that is not there is ignored by the system |
+| `path` | The folders of `PATH`, in their order. One that is not there is left out |
 | `environment` | More variables, from the list of the sandbox (`plan.rs`). None of it is a stored secret |
 | `results` | A folder in which each project gets one of its own for results and caches of build tools. It stays from one command to the next. A run in mode `plan` gets none |
 
 - The file is read for each command. It counts only when nobody but the owner can have written it. One that does not count stops
   commands with `ERR_SETTINGS_INVALID`; every other call goes on.
-- No setting opens the app home, a part of it or a folder above it, a place with keys, or a folder of this project or of another one. The
-  kernel compares real paths, so a link opens nothing. Folders of other projects are the ones that their runs and sessions have named. One
-  that is a home as a whole is left out: no command runs there, and all tools of the owner lie below it.
-- `path` leads into no project, because a program written there would run under a name that the rules allow.
-- The settings stand in the question to a person (`sandbox`), so another file after the yes is a drift.
+- No setting opens the app home, a part of it or a folder above it, a place with keys, or a folder of any project. The kernel compares real
+  paths, so another spelling or a link is the same place. Folders of projects are the ones that runs and sessions have named, also those of
+  this project: another run of it may work in a second worktree. One that is a home as a whole is left out: no command runs there, and all
+  tools of the owner lie below it.
+- **No name leads through such a place either.** A run changes the links in its project, so a link there would open whatever folder the run
+  likes. For the same reason no name has a `..`.
+- `path` leads into no project and not into `results`, because a program written there would run under a name that the rules allow. A folder
+  that is not there now is left out, since somebody could make it while the command runs. When none is there, no command runs: with an empty
+  `PATH` programs look into the folder where they start.
+- What the settings open stands in the question to a person (`sandbox`), by the real places. So another file after the yes is a drift, and
+  so is a link that leads to another place.
 
 ## Expected revision
 

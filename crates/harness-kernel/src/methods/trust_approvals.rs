@@ -70,7 +70,7 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
             "this build uses an approval only for a command in the sandbox",
         ));
     }
-    let opened = SandboxSettings::of(context)?;
+    let opened = SandboxSettings::of(context, &judge.run)?;
     let to = match &ask.device_id {
         None => Addressee::owner(),
         Some(device_id) => {

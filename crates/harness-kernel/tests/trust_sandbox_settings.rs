@@ -5,7 +5,8 @@
 mod common;
 
 use common::machine::{
-    assert_unchanged, contract, ok, project, refused, run_in, shell, start_calm, state, submit,
+    PROJECT, assert_unchanged, contract, ok, project, refused, run_in, shell, start_calm, state,
+    submit,
 };
 use common::sandbox::{RUN, approved, text_of, wish};
 use common::{Client, Home};
@@ -297,6 +298,154 @@ fn a_yes_is_a_yes_to_the_settings_of_then() {
         &home,
         &json!({"environment": {"LANG": "C"}, "tools": [tools]}),
     );
+    assert_eq!(
+        refused(&mut system, "trust.run_sandboxed", request),
+        "ERR_APPROVAL_DRIFT"
+    );
+    assert!(!root.join("αντίγραφο.md").exists());
+}
+
+/// A run changes what lies in its project. A link there would open every folder that the run likes, and so would a place in another
+/// folder of the same project.
+#[test]
+fn no_setting_goes_through_a_place_that_a_run_can_change() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    let tools = tools(&home);
+    let results = folder(&home, "αποτελέσματα");
+    let inside = root.join("εργαλεία");
+    symlink(&tools, &inside).unwrap();
+    symlink(&results, root.join("αποτελέσματα")).unwrap();
+    let outside = home.marker("δεσμός");
+    symlink(&inside, &outside).unwrap();
+    let worktree = folder(&home, "δεύτερο δέντρο");
+    let session = json!({"session_id": "sess-tree", "surface": "tui", "mode": "ask", "model_profile": "default",
+                         "project_id": PROJECT, "worktree_path": worktree});
+    ok(&mut system, "ledger.session_create", session);
+    let lease = run_in(&mut system, RUN, &root, "ask");
+    for value in [
+        json!({"tools": [inside]}),
+        json!({"tools": [outside]}),
+        json!({"tools": [worktree]}),
+        json!({"results": root.join("αποτελέσματα")}),
+        json!({"results": worktree}),
+        json!({"tools": [tools], "path": [inside]}),
+        json!({"tools": [tools], "path": [outside]}),
+        json!({"path": [worktree.join("bin")]}),
+    ] {
+        assert_eq!(
+            verdict(&home, &mut system, lease, &value),
+            "ERR_SETTINGS_INVALID",
+            "{value}"
+        );
+    }
+}
+
+/// Another spelling of a place is the same place, and a place becomes closed when somebody opens a project there.
+#[test]
+fn another_spelling_and_a_later_project_close_a_place_too() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    let tools = tools(&home);
+    let lease = run_in(&mut system, RUN, &root, "ask");
+    let folder_of_root = root.parent().unwrap();
+    // `έργο` with its accent as a letter of its own, and in capitals.
+    for name in ["ε\u{301}ργο", "ΈΡΓΟ"] {
+        let place = folder_of_root.join(name).join("src");
+        for value in [json!({"tools": [place]}), json!({"path": [place]})] {
+            assert_eq!(
+                verdict(&home, &mut system, lease, &value),
+                "ERR_SETTINGS_INVALID",
+                "{value}"
+            );
+        }
+    }
+    let value = json!({"tools": [tools], "path": [tools, "/bin"]});
+    settings(&home, &value);
+    ok(
+        &mut system,
+        "trust.run_sandboxed",
+        wish("cmd-1", lease, "cat notes.md"),
+    );
+    let session = json!({"session_id": "sess-later", "surface": "tui", "mode": "ask", "model_profile": "default",
+                         "project_id": "proj-later", "repo_root": tools});
+    ok(&mut system, "ledger.session_create", session);
+    assert_eq!(
+        verdict(&home, &mut system, lease, &value),
+        "ERR_SETTINGS_INVALID"
+    );
+}
+
+/// What is not there now could be made later by a command that runs beside this one, under a name that nobody has judged.
+#[test]
+fn a_folder_of_path_that_is_not_there_is_left_out() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    let tools = tools(&home);
+    symlink(root.join("νέο"), tools.join("τρέχον")).unwrap();
+    symlink("/usr/bin", tools.join("σύστημα")).unwrap();
+    let lease = run_in(&mut system, RUN, &root, "accept_edits");
+    let missing = ["λείπει", "τρέχον", "τρέχον/bin"].map(|name| tools.join(name));
+    let [first, second, third] = &missing;
+    settings(
+        &home,
+        &json!({"tools": [tools], "path": [first, tools.join("σύστημα"), second, third, "/bin"]}),
+    );
+    let text = "mkdir νέο; echo \"$PATH\"";
+    let (_, out) = output(&home, &mut system, "cmd-1", lease, text);
+    assert_eq!(out, "/usr/bin:/bin\n");
+    // Now it is there, and it leads into the project.
+    let value = json!({"tools": [tools], "path": [second, "/bin"]});
+    assert_eq!(
+        verdict(&home, &mut system, lease, &value),
+        "ERR_SETTINGS_INVALID"
+    );
+    // An empty `PATH` would mean the folder in which the command starts.
+    assert_eq!(
+        verdict(&home, &mut system, lease, &json!({"path": [first]})),
+        "ERR_SETTINGS_INVALID"
+    );
+}
+
+/// The person has seen which folder is opened. The same name can lead to another one afterwards.
+#[test]
+fn a_yes_is_a_yes_to_the_folders_of_then() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    let (first, second) = (tools(&home), folder(&home, "άλλα"));
+    let current = home.marker("τρέχον");
+    symlink(&first, &current).unwrap();
+    settings(&home, &json!({"tools": [current]}));
+    let lease = run_in(&mut system, RUN, &root, "ask");
+    let text = "cp notes.md αντίγραφο.md";
+    let question = ok(
+        &mut system,
+        "trust.approval_create",
+        wish("cmd-q", lease, text),
+    );
+    assert_eq!(
+        question["approval"]["payload"]["sandbox"]["tools"],
+        json!([first]),
+        "{question}"
+    );
+    let approval = question["approval"]["approval_id"].clone();
+    ok(
+        &mut home.owner(),
+        "trust.approval_resolve",
+        common::machine::decision(&approval, true, 0),
+    );
+    std::fs::remove_file(&current).unwrap();
+    symlink(&second, &current).unwrap();
+    let mut request = wish("cmd-1", lease, text);
+    request["approval_id"] = approval;
     assert_eq!(
         refused(&mut system, "trust.run_sandboxed", request),
         "ERR_APPROVAL_DRIFT"

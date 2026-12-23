@@ -64,7 +64,7 @@ fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
             "only a command runs in the sandbox",
         ));
     }
-    let opened = SandboxSettings::of(context)?;
+    let opened = SandboxSettings::of(context, &judge.run)?;
     let decision = judge.engine.check(&request);
     let (approval, decision) = match (decision.verdict, &ask.approval_id) {
         (Verdict::Ask, Some(approval_id)) => {
@@ -87,7 +87,7 @@ fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
     let mut spec = judge.engine.sandbox_spec(&request, decision)?;
     spec.limits.wall = Duration::from_millis(ask.command.wall_ms());
     if let Some(opened) = &opened {
-        opened.open(context, &judge.run, &mut spec)?;
+        opened.open(&judge.run, &mut spec)?;
     }
     let sandbox =
         Sandbox::of_this_machine(Warden::of_this_program()?)?.also_closed(app.home.root())?;
