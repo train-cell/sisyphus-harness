@@ -5,6 +5,7 @@ use crate::app::App;
 use crate::envelope::failure;
 use crate::errors::KernelError;
 use crate::session::MAX_LINE;
+use harness_protocol::canonical_json;
 use harness_store::PutOptions;
 use harness_store::ports::RetentionClass;
 use serde_json::{Value, json};
@@ -33,16 +34,16 @@ pub fn bounded(app: &App, id: &str, reply: Reply, project: &str) -> Reply {
 
 /// `None` when a message fits a line. A larger one is kept as a blob of `project`, and the error names it.
 pub fn too_large(app: &App, message: &Value, project: &str) -> Option<KernelError> {
-    match serde_json::to_vec(message) {
-        Ok(bytes) if bytes.len() <= MAX_LINE => None,
-        Ok(_) => Some(keep(app, message, project).unwrap_or_else(|error| error)),
-        Err(_) => Some(KernelError::internal()),
+    if canonical_json(message).len() <= MAX_LINE {
+        None
+    } else {
+        Some(keep(app, message, project).unwrap_or_else(|error| error))
     }
 }
 
 /// Keeps a message as a blob. The answer is the refusal that names it, or the reason why it could not be kept.
 fn keep(app: &App, message: &Value, project: &str) -> Result<KernelError, KernelError> {
-    let bytes = to_keep(message)?;
+    let bytes = to_keep(message);
     let options = PutOptions {
         project,
         retention: RetentionClass::Session,
@@ -59,12 +60,12 @@ fn keep(app: &App, message: &Value, project: &str) -> Result<KernelError, Kernel
 
 /// The bytes of a message to keep. A run token is a secret, so it is never among them: `run.submit` refuses a contract
 /// that leaves no room for its answer, and an answer that is too large all the same is kept without its token.
-fn to_keep(message: &Value) -> Result<Vec<u8>, KernelError> {
+fn to_keep(message: &Value) -> Vec<u8> {
     let mut kept = message.clone();
     if let Some(result) = kept.get_mut("result").and_then(Value::as_object_mut) {
         result.remove("run_token");
     }
-    serde_json::to_vec(&kept).map_err(|_| KernelError::internal())
+    canonical_json(&kept).into_bytes()
 }
 
 #[cfg(test)]
@@ -75,7 +76,7 @@ mod tests {
     fn a_run_token_is_never_among_the_bytes_that_are_kept() {
         let message =
             json!({"id": "req-1", "result": {"run": {"goal": "έργο"}, "run_token": "v1.aa.bb"}});
-        let kept: Value = serde_json::from_slice(&to_keep(&message).unwrap()).unwrap();
+        let kept: Value = serde_json::from_slice(&to_keep(&message)).unwrap();
         assert_eq!(
             kept,
             json!({"id": "req-1", "result": {"run": {"goal": "έργο"}}})

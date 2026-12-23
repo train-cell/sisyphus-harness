@@ -17,7 +17,7 @@ use harness_protocol::contracts_generated::rpc_generated::CancelRequest;
 use harness_protocol::contracts_generated::run_generated::TaskContract;
 use harness_protocol::decode::decode;
 use harness_protocol::error::{Code, ContractError};
-use harness_protocol::validate;
+use harness_protocol::{canonical_json, validate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -86,10 +86,7 @@ const ANSWER_ROOM: usize = 8 * 1024;
 /// Refuses a contract whose answer would not fit a line. The answer carries the token of the run, and an answer that
 /// is too large is kept as a blob, where a token must never be.
 fn check_room(contract: &Value) -> Result<(), KernelError> {
-    let size = serde_json::to_vec(contract)
-        .map_err(|_| KernelError::internal())?
-        .len();
-    if size > MAX_LINE - ANSWER_ROOM {
+    if canonical_json(contract).len() > MAX_LINE - ANSWER_ROOM {
         return Err(KernelError::params(&ContractError::new(
             Code::SchemaLength,
             "/contract",

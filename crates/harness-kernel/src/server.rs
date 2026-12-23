@@ -12,6 +12,7 @@ use crate::line::{LineReader, Next};
 use crate::logs;
 use crate::peer::peer_uid;
 use crate::session::{MAX_LINE, Session};
+use harness_protocol::canonical_json;
 use serde_json::{Value, json};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -246,9 +247,10 @@ pub fn idle_closes(ready: bool, subscribed: bool, idle_for: Duration) -> bool {
     ready && !subscribed && idle_for >= IDLE_DEADLINE
 }
 
-/// Writes one message and its newline, then flushes.
+/// Writes one message and its newline, then flushes. The text is canonical JSON, the form in which the ledger stores the
+/// answer of a command, so the answer to a repeat is the same line, byte for byte.
 pub fn write_line(mut stream: &UnixStream, message: &Value) -> io::Result<()> {
-    let mut text = message.to_string();
+    let mut text = canonical_json(message);
     text.push('\n');
     stream.write_all(text.as_bytes())?;
     stream.flush()

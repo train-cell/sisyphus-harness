@@ -33,6 +33,15 @@ fn result_of(reply: &Value, what: &str) -> Value {
         .unwrap_or_else(|| panic!("{what} answers: {reply}"))
 }
 
+/// The line that answers a call, as it came over the socket. Every call here has the same request ID.
+fn line_of(client: &mut Client, method: &str, params: &Value) -> String {
+    client.send_raw(
+        &json!({"jsonrpc": "2.0", "id": "req-same", "method": method, "params": params})
+            .to_string(),
+    );
+    client.read_raw().expect("an answer")
+}
+
 /// One same-key write: its method, the request, and a request with other content under the same key.
 struct Case {
     method: &'static str,
@@ -162,13 +171,13 @@ fn a_repeat_with_a_command_id_answers_the_first_time_and_other_content_is_a_conf
     prepare(&mut system);
     for (index, case) in cases().into_iter().enumerate() {
         let command = format!("cmd-case-{index}");
-        let first = system.call(case.method, with_command(&case.first, &command));
-        let answered = result_of(&first, case.method);
-        let again = system.call(case.method, with_command(&case.first, &command));
+        let request = with_command(&case.first, &command);
+        let first = line_of(&mut system, case.method, &request);
+        assert!(first.contains("\"result\":"), "{}: {first}", case.method);
+        let again = line_of(&mut system, case.method, &request);
         assert_eq!(
-            result_of(&again, case.method),
-            answered,
-            "{}: a repeat answers the first time",
+            again, first,
+            "{}: a repeat answers the first time, byte for byte",
             case.method
         );
         let other = system.call(case.method, with_command(&case.other, &command));
@@ -220,16 +229,14 @@ fn a_command_answer_survives_a_restart() {
     let mut first = system(&home);
     prepare(&mut first);
     let request = with_command(&experiment("h"), "cmd-restart-1");
-    let answered = result_of(
-        &first.call("arena.register_experiment", request.clone()),
-        "register",
-    );
+    let answered = line_of(&mut first, "arena.register_experiment", &request);
     drop(first);
     assert_eq!(kernel.stop(), Some(0));
     let _restarted = start(&home);
     let mut second = system(&home);
-    let again = second.call("arena.register_experiment", request);
-    assert_eq!(result_of(&again, "repeat after restart"), answered);
+    let again = line_of(&mut second, "arena.register_experiment", &request);
+    assert!(answered.contains("\"result\":"), "{answered}");
+    assert_eq!(again, answered);
 }
 
 #[test]

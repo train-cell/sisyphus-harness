@@ -175,7 +175,8 @@ A client may send a write again, for example after a lost connection. The method
 
 - `command_id` (33 writes, every write except the two below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
-  request answers the first answer and changes nothing. The same ID with another method, or with other content, is
+  request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
+  answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
   `ERR_COMMAND_CONFLICT`. A refused first call keeps no command, so the next call with that ID runs. A write that creates a record
   without an ID gets a new ID each time it runs; with a command ID, a repeat gives the same new ID back. A run token is never
   stored: a repeat of `run.submit` or `run.resume` makes it again from the stored run. After a restart the secret is new, so
