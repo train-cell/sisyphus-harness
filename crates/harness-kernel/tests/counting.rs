@@ -11,8 +11,10 @@ use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
 use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::Command;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
@@ -160,4 +162,140 @@ fn the_real_kernel_counts_with_it_and_a_killed_kernel_leaves_none_behind() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// A client waits ten seconds for an answer, and a busy computer needs a moment more to say it.
+const IN_TIME: Duration = Duration::from_secs(12);
+
+#[test]
+fn nobody_waits_for_one_hostile_file_more_than_once() {
+    let models = TempDir::new().expect("a folder");
+    write_model(models.path(), "good", &Value::Null, r"\s+");
+    write_model(models.path(), "slow", &Value::Null, "(?!x)a*b");
+    let book = Book::new(Box::new(process()));
+    let id = ids(&book, models.path());
+    let (slow, good) = (id("slow"), id("good"));
+    let text = "a".repeat(1_000_000);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                let began = Instant::now();
+                reason(count(&book, &slow, &text));
+                assert!(began.elapsed() < IN_TIME, "{:?}", began.elapsed());
+            });
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let began = Instant::now();
+        // On a very busy computer the one before may need longer than anybody waits. Then that is the answer.
+        match count(&book, &good, "ένα δύο") {
+            Ok(tokens) => assert_eq!(tokens, 2),
+            other => assert!(reason(other).contains("others")),
+        }
+        assert!(began.elapsed() < IN_TIME, "{:?}", began.elapsed());
+    });
+    assert_eq!(count(&book, &good, "ένα δύο"), Ok(2));
+}
+
+#[test]
+fn a_process_that_stands_still_is_ended_and_the_next_one_counts() {
+    let models = TempDir::new().expect("a folder");
+    write_model(models.path(), "good", &Value::Null, r"\s+");
+    let apart = process();
+    let model = apart.search(models.path()).expect("a search").models[0].clone();
+    let ask = move |apart: &CountProcess| {
+        apart
+            .count(&model.path, &model.tokenizer_sha256, &["ένα δύο"])
+            .map(|counts| counts[0].tokens)
+    };
+    assert_eq!(ask(&apart), Ok(2));
+    // It is ours, and it needs no processor time from now on.
+    let still = Pid::from_raw(apart.process_id().expect("a process") as i32);
+    kill(still, Signal::SIGSTOP).expect("a signal");
+    let (tell, told) = mpsc::channel();
+    std::thread::spawn(move || {
+        let first = ask(&apart);
+        // intentionally ignored: the test has failed already when nobody listens
+        let _ = tell.send((first, ask(&apart)));
+    });
+    let answers = told.recv_timeout(IN_TIME);
+    if answers.is_err() {
+        kill(still, Signal::SIGKILL).expect("a signal");
+    }
+    let (first, second) = answers.expect("an answer in time");
+    assert!(first.is_err(), "{first:?}");
+    assert_eq!(second, Ok(2), "the file is not to blame");
+    assert!(kill(still, None).is_err(), "{still} is still there");
+}
+
+/// A program that takes the place of the process and does what these lines of a shell say.
+fn acts(folder: &TempDir, lines: &str) -> CountProcess {
+    let program = folder.path().join("program");
+    fs::write(&program, format!("#!/bin/sh\n{lines}\n")).expect("a program");
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).expect("rights");
+    CountProcess::new(program)
+}
+
+const SEVEN: &str = r#"echo '{"counted":[{"tokens":7,"reformed":false}]}'"#;
+
+fn seven(apart: &CountProcess) -> Result<u64, String> {
+    apart
+        .count(Path::new("/a"), "digest", &["text"])
+        .map(|counts| counts[0].tokens)
+        .map_err(|error| error.to_string())
+}
+
+#[test]
+fn a_process_that_leaves_its_output_to_another_one_holds_nobody() {
+    let folder = TempDir::new().expect("a folder");
+    // The other one ends by itself, some time after everybody has gone.
+    let apart = acts(&folder, "read -r question; sleep 20 & wait");
+    let began = Instant::now();
+    assert!(seven(&apart).is_err());
+    assert!(began.elapsed() < IN_TIME, "{:?}", began.elapsed());
+}
+
+#[test]
+fn a_file_is_not_blamed_for_the_memory_of_those_before_it() {
+    let folder = TempDir::new().expect("a folder");
+    let apart = acts(
+        &folder,
+        &format!("read -r one; {SEVEN}; read -r two; exit 72"),
+    );
+    for _ in 0..3 {
+        assert_eq!(seven(&apart), Ok(7));
+    }
+    let alone = acts(&folder, "read -r one; exit 72");
+    let why = seven(&alone).expect_err("no count");
+    assert!(why.contains("too much memory"), "{why}");
+}
+
+#[test]
+fn a_long_search_holds_no_count() {
+    let folder = TempDir::new().expect("a folder");
+    let search = r#"sleep 3; echo '{"found":{"models":[],"skipped":[]}}'"#;
+    let apart = acts(
+        &folder,
+        &format!("while read -r q; do case $q in *search*) {search};; *) {SEVEN};; esac; done"),
+    );
+    std::thread::scope(|scope| {
+        let search = scope.spawn(|| apart.search(folder.path()).map(|_| Instant::now()));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(seven(&apart), Ok(7));
+        let counted = Instant::now();
+        let searched = search.join().expect("no panic").expect("a search");
+        assert!(counted < searched);
+    });
+}
+
+#[test]
+fn a_file_is_not_blamed_when_the_process_cannot_start() {
+    let folder = TempDir::new().expect("a folder");
+    let program = folder.path().join("later");
+    let apart = CountProcess::new(program.clone());
+    let why = seven(&apart).expect_err("no program");
+    assert!(why.contains("cannot be started"), "{why}");
+    let working = TempDir::new().expect("a folder");
+    acts(&working, &format!("read -r q; {SEVEN}"));
+    symlink(working.path().join("program"), &program).expect("a link");
+    assert_eq!(seven(&apart), Ok(7));
 }
