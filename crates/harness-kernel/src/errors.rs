@@ -1,0 +1,163 @@
+//! Kernel errors and their wire form (decision 0002, "Socket protocol"). Every error has a JSON-RPC number,
+//! a stable `data.code`, a retry class and a short message without secrets.
+
+use harness_ledger::LedgerError;
+use harness_protocol::error::{Code, ContractError};
+use serde_json::{Value, json};
+use std::fmt;
+
+/// Whether a client may send the same request again (`RetryClass` of the protocol schema).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Retry {
+    Never,
+    Safe,
+    AfterReconcile,
+}
+
+impl Retry {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::Safe => "safe",
+            Self::AfterReconcile => "after_reconcile",
+        }
+    }
+}
+
+/// One failed call, ready to be written as an `RpcFailure`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KernelError {
+    pub rpc: i32,
+    pub code: &'static str,
+    pub message: String,
+    pub retry: Retry,
+}
+
+impl fmt::Display for KernelError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for KernelError {}
+
+impl KernelError {
+    pub fn new(rpc: i32, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            rpc,
+            code,
+            message: message.into(),
+            retry: Retry::Never,
+        }
+    }
+
+    /// The request is not valid JSON, or its JSON is not allowed: -32700.
+    pub fn parse(error: &ContractError) -> Self {
+        Self::new(-32700, error.code.as_str(), short(&error.message))
+    }
+
+    /// The request breaks the envelope or the protocol: -32600.
+    pub fn envelope(error: &ContractError) -> Self {
+        Self::new(-32600, error.code.as_str(), short(&error.message))
+    }
+
+    /// The parameters of a method break their contract: -32602, with the contract code and the path of the field.
+    pub fn params(error: &ContractError) -> Self {
+        let message = if error.path.is_empty() {
+            short(&error.message)
+        } else {
+            format!("{} at {}", short(&error.message), error.path)
+        };
+        Self::new(-32602, error.code.as_str(), short(&message))
+    }
+
+    /// The line is larger than the limit: -32600.
+    pub fn too_long() -> Self {
+        Self::new(
+            -32600,
+            Code::JsonSize.as_str(),
+            "the line is larger than 4 MiB",
+        )
+    }
+
+    /// The caller is not allowed to use the method: -32001.
+    pub fn denied() -> Self {
+        Self::new(-32001, "ERR_DENIED", "this caller may not use this method")
+    }
+
+    /// The caller has no valid token for this method, or no handshake: -32001.
+    pub fn unauthenticated(message: &str) -> Self {
+        Self::new(-32001, "ERR_UNAUTHENTICATED", message)
+    }
+
+    /// No method of this name exists in this build: -32601.
+    pub fn unknown_method() -> Self {
+        Self::new(
+            -32601,
+            "ERR_UNKNOWN_METHOD",
+            "no method of this name is registered",
+        )
+    }
+
+    /// The kernel cannot take more clients now: -32004.
+    pub fn too_many_clients() -> Self {
+        Self::new(
+            -32004,
+            "ERR_TOO_MANY_CLIENTS",
+            "the kernel has as many clients as it allows",
+        )
+    }
+
+    /// A failure inside the kernel that the caller cannot fix: -32603. The message never shows internals.
+    pub fn internal() -> Self {
+        Self::new(
+            -32603,
+            "ERR_INTERNAL",
+            "the kernel could not finish the call",
+        )
+    }
+
+    /// The JSON of the error object of an `RpcFailure`.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "code": self.rpc,
+            "message": self.message,
+            "data": {"code": self.code, "retry": self.retry.as_str()},
+        })
+    }
+}
+
+impl From<LedgerError> for KernelError {
+    fn from(error: LedgerError) -> Self {
+        let retry = match error {
+            LedgerError::Locked | LedgerError::LowDisk(_) => Retry::Safe,
+            LedgerError::ReconcileRequired(_) => Retry::AfterReconcile,
+            _ => Retry::Never,
+        };
+        let message = match error {
+            LedgerError::Internal(_) | LedgerError::Corrupt(_) => {
+                "the kernel could not finish the call".to_owned()
+            }
+            ref other => short(&other.to_string()),
+        };
+        Self {
+            rpc: error.rpc_code(),
+            code: error.code(),
+            message,
+            retry,
+        }
+    }
+}
+
+/// A message for people is short and has no line break. The limit of the protocol is 512 characters.
+pub fn short(text: &str) -> String {
+    let mut out: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(200)
+        .collect();
+    if out.trim().is_empty() {
+        out = "the call was refused".to_owned();
+    }
+    out
+}

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Home, fake, kernel_binary, mode_of, start, spawn};
+use common::{Home, fake, kernel_binary, mode_of, spawn, start};
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -73,7 +73,12 @@ fn a_second_start_reports_the_running_version_and_exits_zero() {
     let home = Home::new();
     let mut first = start(&home);
     let output = run_once(&home, &[]);
-    assert_eq!(output.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains(VERSION), "stdout was {text:?}");
     assert_eq!(first.stop(), Some(0));
@@ -94,7 +99,10 @@ fn sigterm_stops_the_kernel_cleanly_and_removes_the_socket() {
     let home = Home::new();
     let mut kernel = start(&home);
     assert_eq!(kernel.stop(), Some(0));
-    assert!(!home.socket().exists(), "the socket is removed on a clean stop");
+    assert!(
+        !home.socket().exists(),
+        "the socket is removed on a clean stop"
+    );
     let lock = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -113,7 +121,10 @@ fn a_stale_socket_file_is_replaced_when_the_lock_is_free() {
     let mut kernel = spawn(&home);
     let deadline = Instant::now() + Duration::from_secs(10);
     while std::os::unix::net::UnixStream::connect(home.socket()).is_err() {
-        assert!(Instant::now() < deadline, "the kernel did not replace the stale file");
+        assert!(
+            Instant::now() < deadline,
+            "the kernel did not replace the stale file"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(kernel.stop(), Some(0));

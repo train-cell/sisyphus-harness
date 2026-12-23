@@ -37,7 +37,9 @@ impl Client {
         self.writer
             .write_all(text.as_bytes())
             .expect("the line is written");
-        self.writer.write_all(b"\n").expect("the newline is written");
+        self.writer
+            .write_all(b"\n")
+            .expect("the newline is written");
         self.writer.flush().expect("the line is flushed");
     }
 
@@ -84,7 +86,9 @@ impl Client {
 
     /// A second handle of the socket, for a test that writes while this client reads.
     pub fn writer(&self) -> UnixStream {
-        self.writer.try_clone().expect("a second handle of the socket")
+        self.writer
+            .try_clone()
+            .expect("a second handle of the socket")
     }
 
     /// The first answer whose `id` equals `id`. Messages with a method are notifications.

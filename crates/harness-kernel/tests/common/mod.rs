@@ -1,7 +1,13 @@
 //! Shared helpers of the kernel tests: a temporary app home, the real kernel binary and a small
 //! line client. The client is also the reference that the TypeScript and Python clients follow
 //! (see `crates/harness-kernel/README.md`).
-#![allow(dead_code, clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+#![allow(
+    dead_code,
+    unused_imports,
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic
+)]
 
 pub mod client;
 pub mod fake;
@@ -62,8 +68,11 @@ impl Kernel {
     /// Stops the kernel with SIGTERM and waits for its exit. Returns the exit code.
     pub fn stop(&mut self) -> Option<i32> {
         let pid = i32::try_from(self.child.id()).expect("a process id fits in i32");
-        nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), nix::sys::signal::Signal::SIGTERM)
-            .ok();
+        nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(pid),
+            nix::sys::signal::Signal::SIGTERM,
+        )
+        .ok();
         let status = self.child.wait().expect("the kernel exits");
         status.code()
     }

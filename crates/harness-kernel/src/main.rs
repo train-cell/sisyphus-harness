@@ -1,3 +1,5 @@
-//! The kernel process. Not yet implemented: this placeholder lets the first tests fail for the right reason.
+//! The `harness-kernel` binary. All work is in the library; this only passes the exit code on.
 
-fn main() {}
+fn main() {
+    std::process::exit(harness_kernel::cli::run());
+}

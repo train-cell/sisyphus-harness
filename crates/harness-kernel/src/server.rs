@@ -1,0 +1,170 @@
+//! The socket server: accepts clients, gives each one thread, and stops on SIGTERM, on `kernel.shutdown` or
+//! after the idle limit (decision 0002, "Socket protocol").
+//!
+//! Each connection has its own thread, so a slow or half-open client blocks only itself. The number of clients
+//! is capped, a line is read with a size limit, the handshake has a deadline, and a write that cannot finish is
+//! a dead client.
+
+use crate::app::App;
+use crate::envelope::failure;
+use crate::errors::KernelError;
+use crate::line::{LineReader, Next};
+use crate::logs;
+use crate::peer::peer_uid;
+use crate::session::{MAX_LINE, Session};
+use serde_json::Value;
+use std::io::{self, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+/// Clients that may be connected at the same time.
+pub const MAX_CLIENTS: usize = 64;
+/// A new connection has this long to send its handshake.
+pub const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(10);
+/// A handshaken connection that sends nothing for this long is closed.
+pub const IDLE_DEADLINE: Duration = Duration::from_secs(300);
+/// A reply that cannot be written in this time means a client that does not read: it is closed.
+pub const WRITE_DEADLINE: Duration = Duration::from_secs(10);
+/// How often loops look at the stop flag.
+const TICK: Duration = Duration::from_millis(100);
+
+/// Runs the kernel until it is stopped. The instance lock must be held by the caller.
+pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
+    signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&stop_flag(app)))?;
+    signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&stop_flag(app)))?;
+    let socket = app.home.socket();
+    // The instance lock is ours, so a socket file left by a crash is stale and can go.
+    if socket.symlink_metadata().is_ok() {
+        std::fs::remove_file(&socket)?;
+    }
+    let listener = UnixListener::bind(&socket)?;
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+    listener.set_nonblocking(true)?;
+    logs::line(&app.home, "listening");
+    let mut last_activity = Instant::now();
+    while !app.stopping() {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                last_activity = Instant::now();
+                accept(app, stream);
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(error) => {
+                logs::line(&app.home, &format!("accept failed: {}", error.kind()));
+                std::thread::sleep(TICK);
+            }
+        }
+        if let Some(limit) = idle
+            && app.clients.load(Ordering::SeqCst) == 0
+            && last_activity.elapsed() >= limit
+        {
+            logs::line(&app.home, "idle limit reached");
+            app.request_stop();
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drain(app);
+    std::fs::remove_file(&socket).or_else(|error| match error.kind() {
+        io::ErrorKind::NotFound => Ok(()),
+        _ => Err(error),
+    })?;
+    logs::line(&app.home, "stopped");
+    Ok(())
+}
+
+fn stop_flag(app: &Arc<App>) -> Arc<std::sync::atomic::AtomicBool> {
+    app.stop_handle()
+}
+
+/// Waits up to two seconds for the open connections to notice the stop.
+fn drain(app: &App) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while app.clients.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+        std::thread::sleep(TICK);
+    }
+}
+
+fn accept(app: &Arc<App>, stream: UnixStream) {
+    let me = nix::unistd::geteuid().as_raw();
+    match peer_uid(&stream) {
+        Ok(uid) if uid == me => {}
+        _ => {
+            logs::line(&app.home, "a connection from another user was closed");
+            return;
+        }
+    }
+    if app.clients.load(Ordering::SeqCst) >= MAX_CLIENTS {
+        write_line(&stream, &failure(None, &KernelError::too_many_clients())).ok();
+        return;
+    }
+    app.clients.fetch_add(1, Ordering::SeqCst);
+    let app = Arc::clone(app);
+    std::thread::spawn(move || {
+        let _guard = ClientGuard(Arc::clone(&app));
+        run_connection(&app, stream);
+    });
+}
+
+/// Decrements the client count when the connection ends, however it ends.
+struct ClientGuard(Arc<App>);
+
+impl Drop for ClientGuard {
+    fn drop(&mut self) {
+        self.0.clients.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn run_connection(app: &Arc<App>, stream: UnixStream) {
+    if stream.set_read_timeout(Some(TICK)).is_err()
+        || stream.set_write_timeout(Some(WRITE_DEADLINE)).is_err()
+    {
+        return;
+    }
+    let Ok(writer) = stream.try_clone() else {
+        return;
+    };
+    let mut reader = LineReader::new(stream);
+    let mut session = Session::new(Arc::clone(app));
+    let opened = Instant::now();
+    let mut last_line = Instant::now();
+    loop {
+        if app.stopping() {
+            break;
+        }
+        match reader.next_line(MAX_LINE) {
+            Ok(Next::Line(bytes)) => {
+                last_line = Instant::now();
+                let reply = session.handle(&bytes);
+                if write_line(&writer, &reply.message).is_err() || reply.close {
+                    break;
+                }
+            }
+            Ok(Next::TooLong) => {
+                write_line(&writer, &failure(None, &KernelError::too_long())).ok();
+                break;
+            }
+            Ok(Next::Idle) => {
+                if !session.is_ready() && opened.elapsed() >= HANDSHAKE_DEADLINE {
+                    let error = KernelError::unauthenticated("no handshake in time");
+                    write_line(&writer, &failure(None, &error)).ok();
+                    break;
+                }
+                if session.is_ready() && last_line.elapsed() >= IDLE_DEADLINE {
+                    break;
+                }
+            }
+            Ok(Next::Closed) | Err(_) => break,
+        }
+    }
+}
+
+/// Writes one message and its newline, then flushes.
+pub fn write_line(mut stream: &UnixStream, message: &Value) -> io::Result<()> {
+    let mut text = message.to_string();
+    text.push('\n');
+    stream.write_all(text.as_bytes())?;
+    stream.flush()
+}

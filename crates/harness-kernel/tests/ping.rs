@@ -36,8 +36,14 @@ fn kernel_version_names_the_version_and_the_protocol() {
     let mut client = Client::connect(&home.socket());
     client.handshake(None);
     let answer = client.call("kernel.version", json!({}));
-    assert_eq!(answer["result"]["server_version"], json!(env!("CARGO_PKG_VERSION")));
-    assert_eq!(answer["result"]["protocol"], json!({"major": 1, "minor": 0}));
+    assert_eq!(
+        answer["result"]["server_version"],
+        json!(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(
+        answer["result"]["protocol"],
+        json!({"major": 1, "minor": 0})
+    );
 }
 
 fn percentile(sorted: &[f64], share: f64) -> f64 {
