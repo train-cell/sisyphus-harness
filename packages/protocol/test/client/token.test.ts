@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
@@ -88,5 +89,87 @@ describe("token files", () => {
   it("refuses a value that is not 64 hexadecimal digits", () => {
     expect(() => new Token("xyz")).toThrow(KernelError);
     expect(() => new Token("AB".repeat(32))).toThrow(KernelError);
+  });
+
+  it("accepts a run token, v1.<payload>.<mac>, and hides it like a token value", () => {
+    const payload = Buffer.from('{"run_id":"run-1"}').toString("hex");
+    const run = `v1.${payload}.${"cd".repeat(32)}`;
+    const token = new Token(run);
+    expect(token.reveal()).toBe(run);
+    expect(String(token)).toBe("[token]");
+    expect(JSON.stringify({ token })).toBe('{"token":"[token]"}');
+    expect(inspect(token)).not.toContain(payload);
+    expect(Object.keys(token)).toEqual([]);
+  });
+
+  it("refuses a damaged run token without echoing it", () => {
+    const payload = Buffer.from('{"run_id":"run-1"}').toString("hex");
+    const mac = "cd".repeat(32);
+    const damaged = [
+      `v2.${payload}.${mac}`,
+      `v1.${payload}`,
+      `v1.${payload}.${"cd".repeat(31)}`,
+      `v1.${payload}.${"CD".repeat(32)}`,
+      `v1..${mac}`,
+      `v1.zz.${mac}`,
+    ];
+    for (const value of damaged) {
+      const error = (() => {
+        try {
+          new Token(value);
+        } catch (caught) {
+          return caught;
+        }
+        return undefined;
+      })();
+      expect(error, value).toBeInstanceOf(KernelError);
+      expect((error as KernelError).code).toBe("ERR_TOKEN_FILE");
+      expect(String(error)).not.toContain(value);
+    }
+  });
+
+  it("reads a run token from a token file as well", async () => {
+    const payload = Buffer.from('{"run_id":"run-1"}').toString("hex");
+    const run = `v1.${payload}.${"ef".repeat(32)}`;
+    const { home } = await homeWithToken(0o600, `${run}\n`);
+    const read = await readToken(home, "owner.token");
+    expect(read.reveal()).toBe(run);
+  });
+
+  it("refuses a named pipe at once, without waiting for a writer", async () => {
+    const { home } = await homeWithToken(0o600);
+    const file = join(home, "run", "owner.token");
+    await rm(file);
+    expect(spawnSync("mkfifo", [file]).status).toBe(0);
+    const started = Date.now();
+    const error = await readToken(home, "owner.token").catch((caught: unknown) => caught);
+    expect((error as KernelError).code).toBe("ERR_TOKEN_FILE");
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("refuses a directory with the name of a token file", async () => {
+    const { home } = await homeWithToken(0o600);
+    const file = join(home, "run", "owner.token");
+    await rm(file);
+    await mkdir(file);
+    const error = await readToken(home, "owner.token").catch((caught: unknown) => caught);
+    expect((error as KernelError).code).toBe("ERR_TOKEN_FILE");
+  });
+
+  it("reads the file it opened: a link or a new file put in its place after the open changes nothing", async () => {
+    const { home, token } = await homeWithToken(0o600);
+    const file = join(home, "run", "owner.token");
+    const other = join(home, "run", "other.token");
+    await writeFile(other, `${"ee".repeat(32)}\n`, { mode: 0o600 });
+    let swapped = false;
+    const read = await readToken(home, "owner.token", {
+      afterOpen: async () => {
+        await rm(file);
+        await symlink(other, file);
+        swapped = true;
+      },
+    });
+    expect(swapped).toBe(true);
+    expect(read.reveal()).toBe(token);
   });
 });
