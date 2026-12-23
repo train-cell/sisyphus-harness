@@ -92,35 +92,30 @@ fn the_module_has_no_rule_that_the_readme_does_not_name() {
 fn every_rule_is_carried_by_a_registered_method_or_listed_with_its_chunk() {
     use harness_kernel::rules::{CARRIED, NOT_CARRIED};
     use harness_kernel::table::{self, State};
-    let plan = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/PLAN.md"))
-        .expect("the plan is read");
+    let plan =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/PLAN.md"))
+            .expect("the plan is read");
     let mut seen = BTreeSet::new();
     for (rule, method) in CARRIED {
         let spec = table::find(method).unwrap_or_else(|| panic!("{method} is not in the table"));
-        assert_eq!(spec.state, State::Registered, "{method} carries {rule} and is registered");
+        assert_eq!(
+            spec.state,
+            State::Registered,
+            "{method} carries {rule} and is registered"
+        );
         assert!(seen.insert(*rule), "{rule} is listed once");
     }
     for (rule, chunk, reason) in NOT_CARRIED {
         assert!(!reason.is_empty(), "{rule} says why no method carries it");
-        assert!(plan.contains(&format!("**{chunk} ")), "{rule} names chunk {chunk}, which the plan has");
+        assert!(
+            plan.contains(&format!("**{chunk} ")),
+            "{rule} names chunk {chunk}, which the plan has"
+        );
         assert!(seen.insert(*rule), "{rule} is listed once");
     }
     let every: BTreeSet<&str> = RULES.iter().map(|rule| rule.id).collect();
-    assert_eq!(seen, every, "every rule of the module is carried or listed, and nothing else is");
-}
-
-/// A cancelled run's receipt passes the rule that a receipt which did not succeed has a state reason, as it is
-/// read through the socket (`run.receipt`).
-#[test]
-fn a_cancelled_runs_receipt_read_through_the_socket_passes_its_rule() {
-    use harness_kernel::rules::check;
-    let receipt = serde_json::json!({
-        "run_id": "run-r", "terminal_state": "cancelled", "state_reason": "user_cancelled",
-        "checks": [], "evidence": [], "base_revision": null, "approvals": [],
-        "outstanding_effects": [], "started_utc": "2026-12-23T10:00:00.000Z",
-        "finished_utc": "2026-12-23T10:01:00.000Z",
-        "usage": {"input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null, "cost_usd": null},
-        "corrections": [], "rollback_available": false
-    });
-    assert!(check("ResultReceipt", &receipt).is_ok());
+    assert_eq!(
+        seen, every,
+        "every rule of the module is carried or listed, and nothing else is"
+    );
 }

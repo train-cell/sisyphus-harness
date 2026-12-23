@@ -457,3 +457,27 @@ fn a_cancel_note_is_free_text_kept_in_the_event_and_the_kernel_sets_the_reason()
         "a refused cancel changed nothing"
     );
 }
+
+/// A cancelled run's receipt, as `run.receipt` returns it through the socket, passes the rule that a receipt which
+/// did not succeed has a state reason (the carried rule of `harness_kernel::rules::CARRIED`).
+#[test]
+fn a_cancelled_runs_receipt_through_the_socket_passes_its_rule() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut client = world(&home, &["run-rule"]);
+    let cancelled = client.call(
+        "run.cancel",
+        json!({"command_id": "cmd-rule", "run_id": "run-rule", "reason": "μη αναγκαία"}),
+    );
+    assert_eq!(
+        cancelled["result"]["run"]["state"],
+        json!("cancelled"),
+        "{cancelled}"
+    );
+    let read = client.call("run.receipt", json!({"run_id": "run-rule"}));
+    let receipt = &read["result"]["receipt"];
+    assert!(
+        harness_kernel::rules::check("ResultReceipt", receipt).is_ok(),
+        "the receipt the socket returns passes the rule: {read}"
+    );
+}

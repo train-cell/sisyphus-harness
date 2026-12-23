@@ -70,6 +70,55 @@ pub const RULES: &[Rule] = &[
     },
 ];
 
+/// The rules that a registered method carries through the socket, with that method. A receipt of a run is
+/// `ResultReceipt`: `run.cancel` writes it, and `run.receipt` reads it.
+pub const CARRIED: &[(&str, &str)] = &[("not-succeeded-has-state-reason", "run.cancel")];
+
+/// The rules that no registered method can carry yet: the rule, the plan chunk that brings the method, and why.
+/// A test reads this list (`tests/rules.rs`), so that a new rule cannot go unlisted.
+pub const NOT_CARRIED: &[(&str, &str, &str)] = &[
+    (
+        "estimate-low-not-above-high",
+        "M2.2",
+        "route options and decisions carry usage estimates, and the router brings them",
+    ),
+    (
+        "upper-bound-at-least-tokens",
+        "M1.4",
+        "a token count comes from the tokenizer, which brings the count",
+    ),
+    (
+        "compatibility-min-not-above-max",
+        "M5.1",
+        "an organ's compatibility range comes with its manifest, which the organ SDK brings",
+    ),
+    (
+        "passed-only-when-every-check-passed",
+        "M2.1",
+        "a conformance receipt comes from verifying a model profile",
+    ),
+    (
+        "day-exists",
+        "M1.2",
+        "budget entries are written by the budgets of the trust chunk",
+    ),
+    (
+        "ci-low-not-above-ci-high",
+        "M4.3",
+        "an evaluation receipt comes from the promotion gate",
+    ),
+    (
+        "exact-count-needs-tokenizer-files",
+        "M1.4",
+        "a tokenizer profile is staged by the tokenizer chunk",
+    ),
+    (
+        "reuse-source-names-commit-or-version",
+        "M5.1",
+        "an imported organ records its reuse source, which the organ SDK brings",
+    ),
+];
+
 /// Runs every rule of a schema on a value that the schema has accepted. The first violation wins.
 pub fn check(schema: &str, value: &Value) -> Result<(), Violation> {
     for rule in RULES.iter().filter(|rule| rule.schema == schema) {
