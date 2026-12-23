@@ -22,8 +22,9 @@ function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    // ESRCH means that no process has this pid; any other error means that one exists.
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
 }
 
