@@ -207,6 +207,19 @@ importers:
         specifier: workspace:*
         version: link:../testkit
 
+  packages/hooks:
+    dependencies:
+      '@harness/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@harness/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+    devDependencies:
+      '@harness/testkit':
+        specifier: workspace:*
+        version: link:../testkit
+
   packages/importers:
     dependencies:
       '@harness/mcp':
