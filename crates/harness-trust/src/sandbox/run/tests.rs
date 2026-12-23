@@ -160,6 +160,32 @@ fn a_stop_counts_while_the_run_is_made_ready() {
     }
 }
 
+/// The run itself is an error here, because its warden is gone. What the command has brought is put aside and named all the same.
+#[test]
+fn an_error_of_a_run_does_not_hide_what_the_command_has_brought() {
+    let programs = tempfile::tempdir().unwrap();
+    let (folder, mut spec, _) = case();
+    // It ends when the command has done its work, or after a minute.
+    let text = format!(
+        "touch \"$2/ready\"; i=0; until [ -e '{}/a/CLAUDE.md' ] || [ $i = 600 ]; do sleep 0.1; i=$((i+1)); done",
+        folder.path().display()
+    );
+    let sandbox = Sandbox {
+        closed: Vec::new(),
+        program: PathBuf::from("/usr/bin/sandbox-exec"),
+        warden: Warden::at(&stand_in_with(&programs, "short", &text)),
+    };
+    spec.unwritable = vec![("**/CLAUDE.md".to_owned(), Vec::new())];
+    let text =
+        "mkdir \"$TMPDIR/a\"; echo x > \"$TMPDIR/a/CLAUDE.md\"; mv \"$TMPDIR/a\" a; exec sleep 30";
+    spec.argv = ["/bin/sh", "-c", text].map(str::to_owned).to_vec();
+    let error = sandbox.run(&spec, &Stop::default()).unwrap_err();
+    assert_eq!(error.code(), Code::SandboxTeardown);
+    assert!(!folder.path().join("a/CLAUDE.md").exists());
+    assert!(folder.path().join("a/CLAUDE.md.put-aside").exists());
+    assert!(error.message().contains("a/CLAUDE.md"), "{error}");
+}
+
 /// What was checked is what runs: the same wall, the same folder and the same warden. So the check stands once before a command.
 #[test]
 fn a_run_that_is_ready_is_not_checked_again() {

@@ -261,9 +261,15 @@ impl Prepared {
             stop,
             ready.warden.as_mut(),
         );
-        // Also after an error: the command may have done something before it.
+        // Also after an error: the command may have done something before it, and whoever reads the error has to hear of both.
         let aside = ready.plan.kept.put_aside();
-        let outcome = outcome?;
+        let outcome = outcome.map_err(|error| match &aside {
+            Ok(()) => error,
+            Err(more) => {
+                let both = format!("{}; {}", error.message(), more.message());
+                TrustError::new(error.code(), both)
+            }
+        })?;
         aside?;
         ready.dismiss();
         Ok(outcome)
