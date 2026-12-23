@@ -3,10 +3,10 @@
 //! folding, final sigma folded to sigma, and accents and combining marks removed. Code words stay whole in
 //! `exact_terms`, so a path or identifier matches exactly.
 //!
-//! The folding is Unicode canonical decomposition (NFD), then lowercase, then removal of every combining mark
-//! (general category Mark), for all scripts. Polytonic Greek therefore folds to the letters it is built from:
+//! The steps are Unicode canonical decomposition (NFD), case folding, removal of every combining mark (general
+//! category Mark) and composition (NFC), for all scripts. Polytonic Greek therefore folds to the letters it is built from:
 //! `ᾅδης` and `άδης` are one word, and so are `Ἀθῆναι` and `αθηναι`. Hangul syllables decompose into jamo by the
-//! same rule, on both sides of a search, so they still match each other.
+//! same rule and are composed again at the end.
 
 use crate::error::{LedgerError, Result};
 use unicode_normalization::UnicodeNormalization;
@@ -19,11 +19,36 @@ pub const ANALYZER_VERSION: &str = "h7-1";
 /// The folded search text of some text. Every step is also applied to the query.
 #[must_use]
 pub fn fold(text: &str) -> String {
-    text.nfd()
+    let mut folded = String::with_capacity(text.len());
+    for c in text
+        .nfd()
         .flat_map(char::to_lowercase)
         .filter(|c| !is_combining_mark(*c))
-        .map(|c| if c == 'ς' { 'σ' } else { c })
-        .collect()
+    {
+        match c {
+            'ß' => folded.push_str("ss"),
+            _ => folded.push(folded_letter(c)),
+        }
+    }
+    folded.nfc().collect()
+}
+
+/// Letters that lowercase leaves alone, but that Unicode case folding joins with their plain letter: final
+/// sigma, the micro sign that a Mac keyboard types, the Greek letters used as symbols, and long s.
+const fn folded_letter(c: char) -> char {
+    match c {
+        'ς' => 'σ',
+        '\u{b5}' => 'μ',
+        'ϐ' => 'β',
+        'ϑ' => 'θ',
+        'ϕ' => 'φ',
+        'ϖ' => 'π',
+        'ϰ' => 'κ',
+        'ϱ' => 'ρ',
+        'ϵ' => 'ε',
+        'ſ' => 's',
+        _ => c,
+    }
 }
 
 /// The text to index in the body column: code words are split at case changes, `_`, `-`, `/`, `:` and
@@ -36,7 +61,10 @@ pub fn body_text(text: &str) -> String {
         if c.is_uppercase() && previous_lower {
             spaced.push(' ');
         }
-        previous_lower = c.is_lowercase();
+        // An accent that is stored as its own character belongs to the letter before it.
+        if !is_combining_mark(c) {
+            previous_lower = c.is_lowercase();
+        }
         if matches!(c, '_' | '-' | '/' | ':' | '.' | '\\') {
             spaced.push(' ');
         } else {
@@ -81,6 +109,24 @@ pub fn exact_query(query: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn letters_with_two_forms_are_one_letter() {
+        assert_eq!(fold("10 \u{b5}m"), fold("10 μm"));
+        assert_eq!(fold("Straße"), "strasse");
+        assert_eq!(fold("ϑεός ΟΔΟΣ"), "θεοσ οδοσ");
+        assert_eq!(fold("한국어"), "한국어");
+    }
+
+    #[test]
+    fn a_case_change_splits_the_same_way_in_every_normal_form() {
+        let composed: String = "καλήΜέρα naïveÉtat".nfc().collect();
+        let decomposed: String = composed.nfd().collect();
+        assert_ne!(composed, decomposed);
+        assert_eq!(body_text(&composed), "καλη μερα naive etat");
+        assert_eq!(body_text(&decomposed), body_text(&composed));
+    }
+
     use unicode_normalization::UnicodeNormalization;
 
     #[test]
