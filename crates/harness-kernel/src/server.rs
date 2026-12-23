@@ -1,0 +1,272 @@
+//! The socket server: accepts clients, gives each one thread, and stops on SIGTERM, on `kernel.shutdown` or
+//! after the idle limit (decision 0002, "Socket protocol").
+//!
+//! Each connection has its own thread, so a slow or half-open client blocks only itself. The number of clients
+//! is capped, a line is read with a size limit, the handshake has a deadline, and a write that cannot finish is
+//! a dead client.
+
+use crate::app::App;
+use crate::envelope::{failure, notification};
+use crate::errors::KernelError;
+use crate::line::{LineReader, Next};
+use crate::logs;
+use crate::peer::peer_uid;
+use crate::session::{MAX_LINE, Session};
+use serde_json::{Value, json};
+use std::io::{self, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+/// Clients that may be connected at the same time.
+pub const MAX_CLIENTS: usize = 64;
+/// The bytes of `sun_path`, the terminating zero included.
+const MAX_SOCKET_PATH: usize = 104;
+/// A new connection has this long to send its handshake.
+pub const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(10);
+/// A connection that asks for nothing for this long is closed. A subscriber is exempt: it is sent keep-alives.
+pub const IDLE_DEADLINE: Duration = Duration::from_secs(300);
+
+/// A subscribed connection that has sent nothing for this long gets an empty `kernel.keepalive` notification.
+pub const KEEPALIVE_EVERY: Duration = Duration::from_secs(30);
+/// A reply that cannot be written in this time means a client that does not read: it is closed.
+pub const WRITE_DEADLINE: Duration = Duration::from_secs(10);
+/// How often loops look at the stop flag.
+const TICK: Duration = Duration::from_millis(100);
+
+/// Runs the kernel until it is stopped. The instance lock must be held by the caller.
+pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
+    signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&stop_flag(app)))?;
+    signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&stop_flag(app)))?;
+    let socket = app.home.socket();
+    // A Unix socket path holds at most 103 bytes and a terminating zero (the `sun_path` of macOS and Linux).
+    let length = socket.as_os_str().len();
+    if length >= MAX_SOCKET_PATH {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "the socket path is {length} bytes, the limit is {}; use a shorter app home",
+                MAX_SOCKET_PATH - 1
+            ),
+        ));
+    }
+    // The instance lock is ours, so a socket file left by a crash is stale and can go.
+    if socket.symlink_metadata().is_ok() {
+        std::fs::remove_file(&socket)?;
+    }
+    // The cleanup of unreferenced content runs before the socket exists, so a start that dies in it serves nothing.
+    crate::maintenance::reclaim(app);
+    let listener = UnixListener::bind(&socket)?;
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+    listener.set_nonblocking(true)?;
+    logs::line(&app.home, "listening");
+    let mut last_activity = Instant::now();
+    let mut cleanup = crate::maintenance::Schedule::new(Instant::now());
+    while !app.stopping() {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                last_activity = Instant::now();
+                accept(app, stream);
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(error) => {
+                logs::line(&app.home, &format!("accept failed: {}", error.kind()));
+                std::thread::sleep(TICK);
+            }
+        }
+        let now = Instant::now();
+        if cleanup.due(app.clients.load(Ordering::SeqCst), now) {
+            crate::maintenance::reclaim(app);
+            cleanup.ran(now);
+        }
+        if let Some(limit) = idle
+            && app.clients.load(Ordering::SeqCst) == 0
+            && last_activity.elapsed() >= limit
+        {
+            logs::line(&app.home, "idle limit reached");
+            app.request_stop();
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drain(app);
+    std::fs::remove_file(&socket).or_else(|error| match error.kind() {
+        io::ErrorKind::NotFound => Ok(()),
+        _ => Err(error),
+    })?;
+    logs::line(&app.home, "stopped");
+    Ok(())
+}
+
+fn stop_flag(app: &Arc<App>) -> Arc<std::sync::atomic::AtomicBool> {
+    app.stop_handle()
+}
+
+/// Waits up to two seconds for the open connections to notice the stop.
+fn drain(app: &App) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while app.clients.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+        std::thread::sleep(TICK);
+    }
+}
+
+fn accept(app: &Arc<App>, stream: UnixStream) {
+    let me = nix::unistd::geteuid().as_raw();
+    match peer_uid(&stream) {
+        Ok(uid) if uid == me => {}
+        _ => {
+            logs::line(&app.home, "a connection from another user was closed");
+            return;
+        }
+    }
+    if app.clients.load(Ordering::SeqCst) >= MAX_CLIENTS {
+        if write_line(&stream, &failure(None, &KernelError::too_many_clients())).is_err() {
+            logs::line(&app.home, "a refused client could not be told why");
+        }
+        return;
+    }
+    app.clients.fetch_add(1, Ordering::SeqCst);
+    let app = Arc::clone(app);
+    std::thread::spawn(move || {
+        let _guard = ClientGuard(Arc::clone(&app));
+        run_connection(&app, stream);
+    });
+}
+
+/// Decrements the client count when the connection ends, however it ends.
+struct ClientGuard(Arc<App>);
+
+impl Drop for ClientGuard {
+    fn drop(&mut self) {
+        self.0.clients.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn run_connection(app: &Arc<App>, stream: UnixStream) {
+    // An accepted socket can inherit the non-blocking mode of the listener (macOS does). A write to a
+    // non-blocking socket fails once the system buffer is full, so a large answer would cut the connection.
+    if stream.set_nonblocking(false).is_err()
+        || stream.set_read_timeout(Some(TICK)).is_err()
+        || stream.set_write_timeout(Some(WRITE_DEADLINE)).is_err()
+    {
+        return;
+    }
+    let Ok(writer) = stream.try_clone() else {
+        return;
+    };
+    let mut reader = LineReader::new(stream);
+    let mut session = Session::new(Arc::clone(app));
+    let opened = Instant::now();
+    let mut last_line = Instant::now();
+    let mut last_sent = Instant::now();
+    loop {
+        if app.stopping() {
+            break;
+        }
+        let notes = match session.pump() {
+            Ok(notes) => notes,
+            Err(error) => {
+                // A subscriber whose lease has moved on is told why, and the connection closes.
+                if write_line(&writer, &failure(None, &error)).is_err() {
+                    logs::line(
+                        &app.home,
+                        "a client refused by its lease could not be told why",
+                    );
+                }
+                break;
+            }
+        };
+        for note in notes {
+            if write_line(&writer, &note).is_err() {
+                return;
+            }
+            last_sent = Instant::now();
+        }
+        if session.is_subscribed() && last_sent.elapsed() >= KEEPALIVE_EVERY {
+            if write_line(&writer, &notification("kernel.keepalive", json!({}))).is_err() {
+                return;
+            }
+            last_sent = Instant::now();
+        }
+        match reader.next_line(MAX_LINE) {
+            Ok(Next::Line(bytes)) => {
+                last_line = Instant::now();
+                let reply = session.handle(&bytes);
+                crate::fault::point("kernel.reply.before_send");
+                if write_line(&writer, &reply.message).is_err() || reply.close {
+                    break;
+                }
+                last_sent = Instant::now();
+            }
+            Ok(Next::TooLong) => {
+                if write_line(&writer, &failure(None, &KernelError::too_long())).is_err() {
+                    logs::line(
+                        &app.home,
+                        "a client with a line too long could not be told why",
+                    );
+                }
+                break;
+            }
+            Ok(Next::Idle) => {
+                if !session.is_ready() && opened.elapsed() >= HANDSHAKE_DEADLINE {
+                    let error = KernelError::unauthenticated("no handshake in time");
+                    if write_line(&writer, &failure(None, &error)).is_err() {
+                        logs::line(
+                            &app.home,
+                            "a client without a handshake could not be told why",
+                        );
+                    }
+                    break;
+                }
+                if idle_closes(
+                    session.is_ready(),
+                    session.is_subscribed(),
+                    last_line.elapsed(),
+                ) {
+                    break;
+                }
+            }
+            Ok(Next::Closed) | Err(_) => break,
+        }
+    }
+}
+
+/// Whether a connection is closed for idleness: a ready connection that is not a subscriber, and has asked for
+/// nothing for `IDLE_DEADLINE`. A subscriber is kept open by the kernel's keep-alives.
+pub fn idle_closes(ready: bool, subscribed: bool, idle_for: Duration) -> bool {
+    ready && !subscribed && idle_for >= IDLE_DEADLINE
+}
+
+/// Writes one message and its newline, then flushes.
+pub fn write_line(mut stream: &UnixStream, message: &Value) -> io::Result<()> {
+    let mut text = message.to_string();
+    text.push('\n');
+    stream.write_all(text.as_bytes())?;
+    stream.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_subscriber_is_never_closed_for_idleness() {
+        assert!(!idle_closes(true, true, IDLE_DEADLINE * 10));
+    }
+
+    #[test]
+    fn another_ready_connection_closes_after_five_minutes_without_a_request() {
+        assert!(!idle_closes(
+            true,
+            false,
+            IDLE_DEADLINE - Duration::from_secs(1)
+        ));
+        assert!(idle_closes(true, false, IDLE_DEADLINE));
+    }
+
+    #[test]
+    fn a_connection_without_a_handshake_is_not_closed_by_the_idle_rule() {
+        assert!(!idle_closes(false, false, IDLE_DEADLINE * 10));
+    }
+}

@@ -52,6 +52,7 @@ fn listed(error: &LedgerError) -> bool {
         | LedgerError::Locked
         | LedgerError::ApprovalRequired(_)
         | LedgerError::ReconcileRequired(_)
+        | LedgerError::NeedsReview
         | LedgerError::ContractRule { .. }
         | LedgerError::SchemaTooNew { .. }
         | LedgerError::Corrupt(_)

@@ -9,6 +9,13 @@ use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
 /// Makes a file that is a valid SQLite database with no tables: the version-0 fixture.
+/// The newest schema version of this build.
+fn newest() -> i64 {
+    harness_ledger::MIGRATIONS
+        .last()
+        .map_or(1, |migration| migration.version)
+}
+
 fn version_zero_fixture(path: &Path) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let connection = Connection::open(path).unwrap();
@@ -45,7 +52,7 @@ fn a_fresh_home_gets_the_file_the_marker_and_the_pragmas() {
     assert!(settings.foreign_keys);
     assert_eq!(settings.busy_timeout_ms, 5000);
     assert!(settings.synchronous_full);
-    assert_eq!(ledger.schema_version().unwrap(), 1);
+    assert_eq!(ledger.schema_version().unwrap(), newest());
     assert!(backups(&home).is_empty(), "a new file has nothing to copy");
 }
 
@@ -117,7 +124,7 @@ fn a_version_zero_file_is_copied_first_and_then_brought_to_the_newest_version() 
     let home = Home::new();
     version_zero_fixture(&home.ledger_path());
     let ledger = open_at(&home.ledger_path());
-    assert_eq!(ledger.schema_version().unwrap(), 1);
+    assert_eq!(ledger.schema_version().unwrap(), newest());
     let copies = backups(&home);
     assert_eq!(copies.len(), 1, "one copy before the change");
     let copy = Connection::open(&copies[0]).unwrap();
@@ -138,7 +145,7 @@ fn reopening_an_upgraded_file_changes_nothing_and_takes_no_copy() {
     drop(open_at(&home.ledger_path()));
     assert_eq!(backups(&home).len(), 1);
     let again = open_at(&home.ledger_path());
-    assert_eq!(again.schema_version().unwrap(), 1);
+    assert_eq!(again.schema_version().unwrap(), newest());
     assert_eq!(backups(&home).len(), 1);
 }
 
@@ -149,8 +156,8 @@ fn a_newer_schema_is_refused_and_the_file_is_not_changed() {
     let raw = Connection::open(home.ledger_path()).unwrap();
     raw.execute(
         "INSERT INTO schema_migrations (version, name, sha256, applied_utc)
-         VALUES (2, 'from_the_future', ?1, 'now')",
-        [&"a".repeat(64)],
+         VALUES (?1, 'from_the_future', ?2, 'now')",
+        rusqlite::params![newest() + 1, "a".repeat(64)],
     )
     .unwrap();
     drop(raw);
@@ -164,7 +171,10 @@ fn a_newer_schema_is_refused_and_the_file_is_not_changed() {
     assert_eq!(error.code(), "ERR_SCHEMA_TOO_NEW");
     assert_eq!(
         error,
-        harness_ledger::LedgerError::SchemaTooNew { found: 2, known: 1 }
+        harness_ledger::LedgerError::SchemaTooNew {
+            found: newest() + 1,
+            known: newest(),
+        }
     );
 }
 
@@ -224,7 +234,7 @@ fn restore_from_a_copy_brings_the_ledger_back_with_its_data() {
     // Restore: the copy takes the place of the damaged file, and the ledger opens with its data.
     std::fs::copy(&copy, home.ledger_path()).unwrap();
     let restored = open_at(&home.ledger_path());
-    assert_eq!(restored.schema_version().unwrap(), 1);
+    assert_eq!(restored.schema_version().unwrap(), newest());
     let session: String = Connection::open(home.ledger_path())
         .unwrap()
         .query_row("SELECT session_id FROM sessions", [], |row| row.get(0))

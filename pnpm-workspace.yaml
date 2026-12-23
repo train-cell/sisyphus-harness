@@ -6,7 +6,8 @@ packages:
 # Exact versions, no lifecycle scripts unless reviewed (plan §19.6).
 savePrefix: ""
 strictDepBuilds: true
-allowBuilds: {}
+allowBuilds:
+  protobufjs: false # reviewed 2026-12-23: the script only prints a warning about versions, so it stays off
 autoInstallPeers: false
 # A new release must be public for one day before it is accepted. There are no exceptions: take the
 # release before it instead.

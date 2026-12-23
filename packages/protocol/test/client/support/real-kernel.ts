@@ -1,0 +1,169 @@
+/**
+ * Starts the real kernel binary in a temporary app home. Tests use it for the wire behavior that only the real
+ * kernel can show. Setup calls (sessions) go through a plain socket, not through the client under test.
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { connect, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+/** The repository of this worktree: support → client → test → protocol → packages → root. */
+const ROOT = resolve(HERE, "../../../../..");
+
+/** The binary that `scripts/check.sh` builds into this worktree's own target folder. */
+export function kernelBinary(): string {
+  const path = process.env.HARNESS_KERNEL_BIN ?? join(ROOT, ".cache/target/debug/harness-kernel");
+  if (!existsSync(path)) {
+    throw new Error(
+      `the kernel binary is missing; build it with scripts/check.sh --only build-rust`,
+    );
+  }
+  return path;
+}
+
+const made: string[] = [];
+
+/** A fresh app home. A short name keeps the socket path below the 103 bytes that the system allows. */
+export async function makeHome(long = false): Promise<string> {
+  const base = await mkdtemp(join(tmpdir(), "hk-"));
+  made.push(base);
+  const home = long ? join(base, "x".repeat(110)) : join(base, "home");
+  await mkdir(home, { recursive: true, mode: 0o700 });
+  return home;
+}
+
+/** Removes every home that this process made. */
+export async function removeHomes(): Promise<void> {
+  for (const base of made.splice(0)) await rm(base, { recursive: true, force: true });
+}
+
+export interface RunningKernel {
+  readonly child: ChildProcess;
+  readonly exited: Promise<number | null>;
+}
+
+/**
+ * Starts the kernel and waits until its socket accepts connections. `fault` is a HARNESS_FAULT value.
+ *
+ * The kernel is started with `--stop-when-stdin-closes` and its standard input is a pipe that this program holds. The
+ * kernel stops when the pipe closes, which happens when this program exits, however it dies (a killed process runs no
+ * exit handler, but the system closes its pipes). So no kernel outlives the test program that started it.
+ */
+export async function startKernel(appHome: string, fault?: string): Promise<RunningKernel> {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.HARNESS_FAULT;
+  if (fault !== undefined) env.HARNESS_FAULT = fault;
+  const child = spawn(kernelBinary(), ["--app-home", appHome, "--stop-when-stdin-closes"], {
+    env,
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+  const exited = new Promise<number | null>((resolveExit) => {
+    child.once("exit", (code) => {
+      resolveExit(code);
+    });
+  });
+  const socket = join(appHome, "run", "kernel.sock");
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    if (child.exitCode !== null) {
+      throw new Error(`the kernel stopped at start with code ${child.exitCode}`);
+    }
+    if (existsSync(socket) && (await accepts(socket))) break;
+    if (Date.now() > deadline) {
+      child.kill("SIGKILL");
+      throw new Error("the kernel did not open its socket within 10 seconds");
+    }
+    await new Promise((done) => setTimeout(done, 25));
+  }
+  return { child, exited };
+}
+
+/** Kills the kernel with SIGKILL, as a crash would, and waits until it is gone. */
+export async function killKernel(kernel: RunningKernel): Promise<void> {
+  if (kernel.child.exitCode === null && kernel.child.signalCode === null) {
+    kernel.child.kill("SIGKILL");
+  }
+  await kernel.exited;
+}
+
+/**
+ * Asks the kernel of a home to shut down, then waits until it has exited. A home is only removed after this, so
+ * that the kernel does not write into it while it is being removed.
+ */
+export async function stopKernelAt(appHome: string): Promise<void> {
+  // intentionally ignored: a home with no running kernel has no socket to ask, so there is nothing to stop
+  await systemCall(appHome, "kernel.shutdown", {}).catch(() => undefined);
+  const socketPath = join(appHome, "run", "kernel.sock");
+  const until = Date.now() + 10_000;
+  while (await accepts(socketPath)) {
+    if (Date.now() > until) throw new Error("the kernel did not stop within 10 seconds");
+    await new Promise((done) => setTimeout(done, 25));
+  }
+}
+
+/** True when the socket accepts a connection. It sends nothing, so the kernel's reply counter does not move. */
+async function accepts(socketPath: string): Promise<boolean> {
+  return new Promise<boolean>((resolveAccept) => {
+    const socket = connect(socketPath);
+    socket.once("connect", () => {
+      socket.destroy();
+      resolveAccept(true);
+    });
+    socket.once("error", () => resolveAccept(false));
+  });
+}
+
+/** One call with the system token, outside the client under test. For setup only. */
+export async function systemCall(
+  appHome: string,
+  method: string,
+  params: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const token = (await readFile(join(appHome, "run", "system.token"), "utf8")).trim();
+  const socket: Socket = connect(join(appHome, "run", "kernel.sock"));
+  const lines: string[] = [];
+  let buffered = "";
+  socket.on("data", (chunk: Buffer) => {
+    buffered += chunk.toString("utf8");
+    let at = buffered.indexOf("\n");
+    while (at >= 0) {
+      lines.push(buffered.slice(0, at));
+      buffered = buffered.slice(at + 1);
+      at = buffered.indexOf("\n");
+    }
+  });
+  const waitForLines = async (count: number): Promise<void> => {
+    const until = Date.now() + 5000;
+    while (lines.length < count) {
+      if (Date.now() > until) throw new Error("no answer from the kernel");
+      await new Promise((done) => setTimeout(done, 5));
+    }
+  };
+  await new Promise<void>((done, fail) => {
+    socket.once("error", fail);
+    socket.once("connect", () => done());
+  });
+  socket.write(
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: "setup-hs",
+      method: "kernel.handshake",
+      params: {
+        protocol: { major: 1, minor: 0 },
+        client_name: "test-setup",
+        client_version: "0.1.0",
+        capabilities: ["kernel", "ledger"],
+        session_token: token,
+      },
+    })}\n`,
+  );
+  await waitForLines(1);
+  socket.write(`${JSON.stringify({ jsonrpc: "2.0", id: "setup-1", method, params })}\n`);
+  await waitForLines(2);
+  socket.destroy();
+  return JSON.parse(lines[1] ?? "null") as Record<string, unknown>;
+}

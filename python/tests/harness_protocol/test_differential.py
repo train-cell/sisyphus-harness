@@ -153,6 +153,10 @@ def damaged_lines(seeds: list[tuple[str, object]]) -> list[str]:
         if index % 100 == 0:
             # Careless decoders drop a byte order mark, and only at the start of the bytes.
             lines.append(f'\ufeff{{"type":"{name}","value":{inner}}}')
+    # A repeated member is refused by every decoder. Random damage reaches it only by chance, and
+    # the count of seeds decides which chance, so one line makes it certain.
+    name, value = seeds[0]
+    lines.append(f'{{"type":"{name}","type":"{name}","value":{json.dumps(value)}}}')
     return lines
 
 

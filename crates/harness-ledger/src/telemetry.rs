@@ -5,6 +5,7 @@ use crate::clock::is_utc_text;
 use crate::codec::{canonical, enum_of, is_sha256_hex, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
+use rusqlite::Transaction;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -104,6 +105,18 @@ pub struct GapCount {
 
 /// Records one event. Returns `None` when the disk is low, and the event is shed without an error.
 pub fn record(ledger: &Ledger, input: &NewTelemetry) -> Result<Option<String>> {
+    // Diagnostics are shed on low disk, before the write that would be refused (decision 0002, "Low disk").
+    if ledger.disk_is_low()? {
+        return Ok(None);
+    }
+    ledger.write(|tx| record_in(ledger, tx, input))
+}
+
+pub fn record_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    input: &NewTelemetry,
+) -> Result<Option<String>> {
     if !is_sha256_hex(&input.session_hash) {
         return Err(LedgerError::ContractRule {
             path: "/session_hash".into(),
@@ -116,41 +129,36 @@ pub fn record(ledger: &Ledger, input: &NewTelemetry) -> Result<Option<String>> {
             message: "a capability gap names its signature".into(),
         });
     }
-    if ledger.disk_is_low()? {
-        return Ok(None);
-    }
     let now = ledger.now();
     let id = ledger.new_id("telemetry");
-    ledger.write(|tx| {
-        tx.execute(
-            "INSERT INTO telemetry_events (event_id, ts_utc, origin_id, session_hash, project_id, model_id,
-                 provider_id, event_kind, failure_class, gap_signature, artifact_versions_json, prompt_tokens,
-                 cached_tokens, completion_tokens, predicted_tokens, wall_ms, ttft_ms, decode_tps, metadata_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
-            params![
-                id,
-                now,
-                input.origin_id,
-                input.session_hash,
-                input.project_id,
-                input.model_id,
-                input.provider_id,
-                text_of(&input.kind)?,
-                input.failure_class,
-                input.gap_signature,
-                canonical(&input.artifact_versions),
-                input.prompt_tokens,
-                input.cached_tokens,
-                input.completion_tokens,
-                input.predicted_tokens,
-                input.wall_ms,
-                input.ttft_ms,
-                input.decode_tps,
-                canonical(&input.metadata)
-            ],
-        )?;
-        Ok(())
-    })?;
+    tx.execute(
+        "INSERT INTO telemetry_events (event_id, ts_utc, origin_id, session_hash, project_id, model_id,
+             provider_id, event_kind, failure_class, gap_signature, artifact_versions_json, prompt_tokens,
+             cached_tokens, completion_tokens, predicted_tokens, wall_ms, ttft_ms, decode_tps, metadata_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+        params![
+            id,
+            now,
+            input.origin_id,
+            input.session_hash,
+            input.project_id,
+            input.model_id,
+            input.provider_id,
+            text_of(&input.kind)?,
+            input.failure_class,
+            input.gap_signature,
+            canonical(&input.artifact_versions),
+            input.prompt_tokens,
+            input.cached_tokens,
+            input.completion_tokens,
+            input.predicted_tokens,
+            input.wall_ms,
+            input.ttft_ms,
+            input.decode_tps,
+            canonical(&input.metadata)
+        ],
+    )?;
+
     Ok(Some(id))
 }
 

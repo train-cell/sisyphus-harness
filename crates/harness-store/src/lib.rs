@@ -21,8 +21,8 @@ pub mod ports;
 pub mod store;
 
 pub use artifacts::{
-    ArtifactStore, DriftReport, PromotionReceipt, RecoveryAction, RecoveryEntry, RecoveryReport,
-    effective_ring,
+    ArtifactStore, DriftReport, OrganState, PromotionReceipt, RecoveryAction, RecoveryEntry,
+    RecoveryReport, RollbackPlan, StagedState, effective_ring,
 };
 pub use blobs::{BlobStore, PutOptions, RangeRead};
 pub use clock::{Clock, FixedClock, IdSource, RandomIds, SequentialIds, SystemClock};

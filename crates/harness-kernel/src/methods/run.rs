@@ -1,0 +1,278 @@
+//! `run.*` handlers over the ledger's runs (plan H1, decision 0002).
+//!
+//! `run.submit` creates a run and answers with the run and its worker token. The token is a function of the
+//! run's own record (its ID, project, lease epoch and deadline), so a repeated submit answers with the same
+//! bytes, not only the same run.
+
+use super::{Context, id_param, only_keys, write};
+use crate::errors::KernelError;
+use crate::session::Principal;
+use crate::tokens::RunClaims;
+use harness_ledger::effects;
+use harness_ledger::error::LedgerError;
+use harness_ledger::runs::RunRecord;
+use harness_ledger::runs::{self, CancelRun, CommandKey, SubmitRun};
+use harness_protocol::contracts_generated::rpc_generated::CancelRequest;
+use harness_protocol::contracts_generated::run_generated::TaskContract;
+use harness_protocol::decode::decode;
+use harness_protocol::error::{Code, ContractError};
+use harness_protocol::validate;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+/// A worker token without a deadline lasts one day from the submit.
+const DEFAULT_TOKEN_LIFETIME: i64 = 24 * 60 * 60;
+
+/// The command ID that the session took out of a run command's parameters. A run command needs one.
+fn required_command(context: &Context<'_>) -> Result<String, KernelError> {
+    context.command_id.clone().ok_or_else(|| {
+        KernelError::params(&ContractError::new(
+            harness_protocol::error::Code::SchemaRequired,
+            "/command_id",
+            "command_id is missing",
+        ))
+    })
+}
+
+/// The parameters with the command ID put back, as the contract of a request that names one has them.
+fn with_command(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let command_id = required_command(context)?;
+    let mut object = params.as_object().cloned().unwrap_or_default();
+    object.insert("command_id".to_owned(), Value::String(command_id));
+    Ok(Value::Object(object))
+}
+
+/// `run.submit`: parameters `{command_id, contract}`. Creates the run once for the key; a repeat with the
+/// same content answers the same; other content is `ERR_COMMAND_CONFLICT`.
+pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["contract"])?;
+    let command_id = required_command(context)?;
+    let contract_value = params.get("contract").ok_or_else(|| {
+        KernelError::params(&ContractError::new(
+            harness_protocol::error::Code::SchemaRequired,
+            "/contract",
+            "contract is missing",
+        ))
+    })?;
+    validate("TaskContract", contract_value).map_err(|error| KernelError::params(&error))?;
+    let contract: TaskContract =
+        decode(contract_value).map_err(|error| KernelError::params(&error))?;
+    context.check_project_claim(&contract.project.project_id.0)?;
+    let answer = runs::submit(
+        &context.app.ledger,
+        SubmitRun {
+            key: CommandKey {
+                principal: context.principal.ledger_name(),
+                command_id,
+            },
+            contract,
+            parent_run_id: None,
+        },
+    )
+    .map_err(KernelError::from)?;
+    let record = answer.value;
+    let token = context.app.runs.mint(&claims_of(&record)?);
+    Ok(json!({"run": to_value(&record)?, "run_token": token}))
+}
+
+/// `run.get`: the run. The caller's claims were checked before this runs.
+pub fn get(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id"])?;
+    let run_id = id_param(params, "run_id")?;
+    let record = runs::get(&context.app.ledger, run_id).map_err(KernelError::from)?;
+    to_value(&record)
+}
+
+/// The claims of the token of a run: its ID, its project, its lease epoch and when it stops being valid.
+fn claims_of(record: &RunRecord) -> Result<RunClaims, KernelError> {
+    let base = match record.deadline_utc.as_deref() {
+        Some(deadline) => unix_of(deadline)?,
+        None => unix_of(&record.created_at)?.saturating_add(DEFAULT_TOKEN_LIFETIME),
+    };
+    Ok(RunClaims {
+        run_id: record.run_id.clone(),
+        project_id: record
+            .project_id
+            .clone()
+            .unwrap_or_else(|| crate::session::HOME_PROJECT.to_owned()),
+        lease_epoch: record.lease_epoch,
+        expires_at: base,
+    })
+}
+
+fn unix_of(text: &str) -> Result<i64, KernelError> {
+    OffsetDateTime::parse(text, &Rfc3339)
+        .map(|at| at.unix_timestamp())
+        .map_err(|_| KernelError::internal())
+}
+
+fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, KernelError> {
+    serde_json::to_value(value).map_err(|_| KernelError::internal())
+}
+
+/// The largest page of `run.events`.
+const MAX_EVENTS: u64 = 500;
+/// The page of `run.events` without a limit.
+const DEFAULT_EVENTS: u32 = 100;
+
+/// `run.cancel`: parameters are a `CancelRequest`. Ends the run as cancelled, once; a repeat with the same
+/// content answers the same run.
+pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let params = &with_command(context, params)?;
+    validate("CancelRequest", params).map_err(|error| KernelError::params(&error))?;
+    let request: CancelRequest =
+        harness_protocol::decode::decode(params).map_err(|error| KernelError::params(&error))?;
+    // The typed reason comes from the caller, never from the text (decision 0002). The text is the person's note.
+    let reason = match context.principal {
+        Principal::Owner => "user_cancelled",
+        Principal::System => "system_cancelled",
+        Principal::Worker(_) => "worker_cancelled",
+        Principal::Anonymous => {
+            return Err(KernelError::unauthenticated("this method needs a token"));
+        }
+    };
+    let answer = runs::cancel(
+        &context.app.ledger,
+        &CancelRun {
+            key: CommandKey {
+                principal: context.principal.ledger_name(),
+                command_id: request.command_id.0.clone(),
+            },
+            run_id: request.run_id.0.clone(),
+            reason: reason.to_owned(),
+            note: request.reason,
+        },
+    )
+    .map_err(KernelError::from)?;
+    Ok(json!({"run": to_value(&answer.value)?}))
+}
+
+/// `run.resume`: parameters `{command_id, run_id}`. A waiting run becomes runnable again, once per command.
+pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id"])?;
+    let command_id = required_command(context)?;
+    let run_id = id_param(params, "run_id")?;
+    let answer = runs::resume(
+        &context.app.ledger,
+        &CommandKey {
+            principal: context.principal.ledger_name(),
+            command_id,
+        },
+        run_id,
+    )
+    .map_err(KernelError::from)?;
+    // The resume started a new lease epoch, so the reply carries the token of that epoch.
+    let token = context.app.runs.mint(&claims_of(&answer.value)?);
+    Ok(json!({"run": to_value(&answer.value)?, "run_token": token}))
+}
+
+/// `run.receipt`: the receipt of an ended run, or `null` while the run is still going.
+pub fn receipt(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id"])?;
+    let run_id = id_param(params, "run_id")?;
+    let receipt = runs::receipt(&context.app.ledger, run_id).map_err(KernelError::from)?;
+    Ok(json!({"run_id": run_id, "receipt": to_value(&receipt)?}))
+}
+
+/// `run.review`: what a person needs to decide: the run, its receipt if any, and its effects.
+pub fn review(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id"])?;
+    let run_id = id_param(params, "run_id")?;
+    let record = runs::get(&context.app.ledger, run_id).map_err(KernelError::from)?;
+    let effects = effects::list_for_run(&context.app.ledger, run_id).map_err(KernelError::from)?;
+    Ok(json!({
+        "run": to_value(&record)?,
+        "effects": to_value(&effects)?,
+    }))
+}
+
+/// `run.reconcile`: parameters `{run_id, effect_id}`. Marks an effect of the run as reconciled, after a
+/// person or a check has looked at what happened.
+pub fn reconcile(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id", "effect_id"])?;
+    let run_id = id_param(params, "run_id")?;
+    let effect_id = id_param(params, "effect_id")?;
+    write(
+        context,
+        "run.reconcile",
+        params,
+        |ledger, tx, _: ReconcileRequest| {
+            let reconciled = effects::reconcile_in(ledger, tx, Some(run_id), effect_id)?;
+            serde_json::to_value(&reconciled)
+                .map_err(|_| LedgerError::Internal("the effect cannot be encoded".into()))
+        },
+    )
+}
+
+#[derive(Serialize, Deserialize)]
+struct ReconcileRequest {
+    run_id: String,
+    effect_id: String,
+}
+
+/// `run.events`: the events of a run after a sequence number, in order. With `follow`, the connection
+/// receives the later events as `run.event` notifications (see `session.rs`).
+pub fn events(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id", "after_seq", "limit", "follow"])?;
+    let run_id = id_param(params, "run_id")?;
+    let after_seq = match params.get("after_seq") {
+        None => 0,
+        Some(value) => value.as_i64().filter(|seq| *seq >= 0).ok_or_else(|| {
+            KernelError::params(&ContractError::new(
+                Code::SchemaRange,
+                "/after_seq",
+                "after_seq must be a whole number of zero or more",
+            ))
+        })?,
+    };
+    let limit = match params.get("limit") {
+        None => DEFAULT_EVENTS,
+        Some(value) => match value.as_u64() {
+            Some(limit) if (1..=MAX_EVENTS).contains(&limit) => {
+                u32::try_from(limit).unwrap_or(DEFAULT_EVENTS)
+            }
+            _ => {
+                return Err(KernelError::params(&ContractError::new(
+                    Code::SchemaRange,
+                    "/limit",
+                    "limit must be between 1 and 500",
+                )));
+            }
+        },
+    };
+    if let Some(follow) = params.get("follow")
+        && !follow.is_boolean()
+    {
+        return Err(KernelError::params(&ContractError::new(
+            Code::SchemaType,
+            "/follow",
+            "follow must be true or false",
+        )));
+    }
+    let feed =
+        runs::feed(&context.app.ledger, run_id, after_seq, limit).map_err(KernelError::from)?;
+    let head_seq = feed.record.last_seq;
+    if !feed.contiguous {
+        // The cursor cannot be caught up from rows: the answer is the committed mark and the run record of the
+        // same commit, and the reader continues from the mark.
+        return Ok(json!({
+            "run_id": run_id,
+            "events": [],
+            "last_seq": head_seq,
+            "head_seq": head_seq,
+            "reset": {
+                "cursor": head_seq,
+                "snapshot": to_value(&feed.record)?,
+            },
+        }));
+    }
+    let last_seq = feed.events.last().map_or(after_seq, |event| event.run_seq);
+    Ok(json!({
+        "run_id": run_id,
+        "events": to_value(&feed.events)?,
+        "last_seq": last_seq,
+        "head_seq": head_seq,
+    }))
+}

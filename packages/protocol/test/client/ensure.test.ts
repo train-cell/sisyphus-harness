@@ -1,0 +1,142 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { ensureKernel } from "../../src/client/ensure.ts";
+import { KernelError } from "../../src/client/errors.ts";
+import type { FakeKernel } from "./support/fake-kernel.ts";
+import { fakeHome } from "./support/fixtures.ts";
+import { kernelBinary, makeHome, removeHomes, stopKernelAt } from "./support/real-kernel.ts";
+
+const servers: FakeKernel[] = [];
+const homes: string[] = [];
+afterEach(async () => {
+  for (const server of servers.splice(0)) await server.close();
+  for (const home of homes.splice(0)) await stopKernelAt(home);
+  await removeHomes();
+});
+
+/** A spawn that counts its calls. `real` starts the binary; otherwise it starts a process that does nothing. */
+function countingSpawn(real: boolean): {
+  readonly calls: number;
+  spawn: (binary: string, args: string[]) => ChildProcess;
+} {
+  const counter = { calls: 0 };
+  return {
+    get calls() {
+      return counter.calls;
+    },
+    spawn: (binary, args) => {
+      counter.calls += 1;
+      if (real) return spawn(binary, args, { stdio: "ignore", detached: true });
+      return spawn(process.execPath, ["-e", ""]);
+    },
+  };
+}
+
+describe("ensureKernel", () => {
+  it("starts the kernel of HARNESS_KERNEL_BIN when none runs, and finds it when one does", async () => {
+    const home = await makeHome();
+    homes.push(home);
+    const first = await ensureKernel({ appHome: home, binary: kernelBinary(), deadlineMs: 10_000 });
+    expect(first.started).toBe(true);
+    expect(first.serverVersion).toBe("0.1.0");
+    expect(first.protocolMajor).toBe(1);
+    const second = await ensureKernel({
+      appHome: home,
+      binary: kernelBinary(),
+      deadlineMs: 10_000,
+    });
+    expect(second.started).toBe(false);
+    expect(second.instanceId).toBe(first.instanceId);
+  });
+
+  it("starts one kernel when ten callers ask at once", async () => {
+    const home = await makeHome();
+    homes.push(home);
+    const counter = countingSpawn(true);
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        ensureKernel({
+          appHome: home,
+          binary: kernelBinary(),
+          deadlineMs: 10_000,
+          spawn: counter.spawn,
+        }),
+      ),
+    );
+    const instances = new Set(results.map((result) => result.instanceId));
+    expect(instances.size).toBe(1);
+    expect(results.filter((result) => result.started)).toHaveLength(1);
+    expect(counter.calls).toBeLessThanOrEqual(1);
+  });
+
+  it("refuses a kernel of another protocol major and starts nothing", async () => {
+    const { home, fake } = await fakeHome("plain", (hook) => {
+      if (hook.request.method !== "kernel.handshake") return false;
+      hook.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: hook.request.id, result: { protocol: { major: 2, minor: 0 }, server_version: "9.0.0", capabilities: [], instance_id: "other" } })}\n`,
+      );
+      return true;
+    });
+    servers.push(fake);
+    const counter = countingSpawn(false);
+    const error = await ensureKernel({
+      appHome: home,
+      binary: kernelBinary(),
+      spawn: counter.spawn,
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(KernelError);
+    expect((error as KernelError).code).toBe("ERR_PROTOCOL_VERSION");
+    expect((error as KernelError).details).toEqual({ client_major: 1, server_major: 2 });
+    expect(counter.calls).toBe(0);
+  });
+
+  it("never deletes a socket or a lock file, and says when no kernel came up in time", async () => {
+    const home = await makeHome();
+    homes.push(home);
+    await mkdir(join(home, "run"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(home, "run", "kernel.sock"), "stale");
+    writeFileSync(join(home, "run", "kernel.lock"), "lock");
+    const counter = countingSpawn(false);
+    const error = await ensureKernel({
+      appHome: home,
+      binary: kernelBinary(),
+      deadlineMs: 300,
+      spawn: counter.spawn,
+    }).catch((caught: unknown) => caught);
+    expect((error as KernelError).code).toBe("ERR_KERNEL_START");
+    expect((error as KernelError).outcome).toBe("not_sent");
+    expect(readFileSync(join(home, "run", "kernel.sock"), "utf8")).toBe("stale");
+    expect(existsSync(join(home, "run", "kernel.lock"))).toBe(true);
+    expect(counter.calls).toBe(1);
+  });
+
+  it("names the binary variable when no binary is given and the variable is not set", async () => {
+    const home = await makeHome();
+    homes.push(home);
+    const saved = process.env.HARNESS_KERNEL_BIN;
+    delete process.env.HARNESS_KERNEL_BIN;
+    try {
+      const error = await ensureKernel({ appHome: home }).catch((caught: unknown) => caught);
+      expect((error as KernelError).code).toBe("ERR_KERNEL_BINARY");
+      expect((error as KernelError).message).toContain("HARNESS_KERNEL_BIN");
+    } finally {
+      if (saved !== undefined) process.env.HARNESS_KERNEL_BIN = saved;
+    }
+  });
+
+  it("refuses a socket path that is too long before it starts anything", async () => {
+    const home = await makeHome(true);
+    homes.push(home);
+    const counter = countingSpawn(false);
+    const error = await ensureKernel({
+      appHome: home,
+      binary: kernelBinary(),
+      spawn: counter.spawn,
+    }).catch((caught: unknown) => caught);
+    expect((error as KernelError).code).toBe("ERR_SOCKET_PATH");
+    expect(counter.calls).toBe(0);
+  });
+});

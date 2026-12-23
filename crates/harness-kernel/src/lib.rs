@@ -1,0 +1,28 @@
+//! The kernel process (decision 0002): one instance per app home, the socket, the handshake, the method
+//! table and the calls of the durable crates. `main.rs` only starts [`cli::run`].
+
+pub mod answer;
+pub mod app;
+pub mod attach;
+pub mod catalog;
+pub mod cli;
+pub mod envelope;
+pub mod errors;
+pub mod fault;
+pub mod home;
+pub mod intents;
+pub mod line;
+pub mod lock;
+pub mod logs;
+pub mod maintenance;
+pub mod methods;
+pub mod peer;
+pub mod rules;
+pub mod server;
+pub mod session;
+pub mod store_ports;
+pub mod table;
+pub mod tokens;
+
+/// The protocol this build speaks: major 1, minor 0 (decision 0002, Appendix H1).
+pub use harness_protocol::version::PROTOCOL_VERSION;

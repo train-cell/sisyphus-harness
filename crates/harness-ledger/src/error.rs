@@ -13,6 +13,9 @@ pub enum LedgerError {
     /// The same command key came with other content.
     #[error("the command key was used with other content")]
     CommandConflict,
+    /// An attempt of this command was stopped where no known state explains it. A person reviews it first.
+    #[error("the command needs a review before it can be repeated")]
+    NeedsReview,
     /// A worker with an older lease epoch tried to write.
     #[error("the lease of this run has moved on")]
     StaleLease,
@@ -73,6 +76,7 @@ impl LedgerError {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::CommandConflict => "ERR_COMMAND_CONFLICT",
+            Self::NeedsReview => "ERR_NEEDS_REVIEW",
             Self::StaleLease => "ERR_STALE_LEASE",
             Self::InvalidTransition { .. } => "ERR_INVALID_TRANSITION",
             Self::StaleBase => "ERR_STALE_BASE",
@@ -104,6 +108,7 @@ impl LedgerError {
             Self::ApprovalRequired(_)
             | Self::ApprovalExpired
             | Self::ReconcileRequired(_)
+            | Self::NeedsReview
             | Self::SchemaTooNew { .. }
             | Self::Corrupt(_) => -32005,
             Self::ContractRule { .. } | Self::Schema { .. } => -32602,
@@ -125,7 +130,7 @@ impl From<ContractError> for LedgerError {
 impl From<rusqlite::Error> for LedgerError {
     fn from(error: rusqlite::Error) -> Self {
         match &error {
-            rusqlite::Error::SqliteFailure(failure, _) => match failure.code {
+            rusqlite::Error::SqliteFailure(failure, message) => match failure.code {
                 rusqlite::ErrorCode::DiskFull => Self::LowDisk(error.to_string()),
                 rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked => {
                     Self::Locked
@@ -133,11 +138,71 @@ impl From<rusqlite::Error> for LedgerError {
                 rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase => {
                     Self::Corrupt(error.to_string())
                 }
+                rusqlite::ErrorCode::ConstraintViolation => {
+                    constraint_refusal(message.as_deref().unwrap_or_default())
+                }
                 _ => Self::Internal(error.to_string()),
             },
             _ => Self::Internal(error.to_string()),
         }
     }
+}
+
+/// The refusal of a value by a constraint of a ledger table. The caller gets the field's name and a plain reason.
+/// The SQL text of the constraint is dropped, because it names the table and its values (decision 0002). A
+/// foreign key names no column, so its path is the root.
+fn constraint_refusal(message: &str) -> LedgerError {
+    let (field, reason) = if let Some(rest) = message.strip_prefix("NOT NULL constraint failed: ") {
+        (column_of(rest), "a required value is missing")
+    } else if let Some(rest) = message.strip_prefix("UNIQUE constraint failed: ") {
+        (column_of(rest), "a record with this value already exists")
+    } else if let Some(rest) = message.strip_prefix("CHECK constraint failed: ") {
+        (
+            first_column_in(rest),
+            "the value is not one the ledger accepts",
+        )
+    } else if message.starts_with("FOREIGN KEY") {
+        (None, "a record that this one refers to does not exist")
+    } else {
+        (None, "the ledger refuses this value")
+    };
+    LedgerError::ContractRule {
+        path: format!("/{}", field.unwrap_or_default()),
+        message: reason.into(),
+    }
+}
+
+/// The column of the first `table.column` named in a UNIQUE or NOT NULL message.
+fn column_of(named: &str) -> Option<String> {
+    let first = named.split(',').next()?.trim();
+    let column = first.rsplit('.').next()?;
+    is_identifier(column).then(|| column.to_owned())
+}
+
+/// The first column that a CHECK expression names. Keywords and function names are skipped, so that
+/// `length(summary) <= 500` names `summary`.
+fn first_column_in(expression: &str) -> Option<String> {
+    const WORDS: [&str; 12] = [
+        "NOT", "AND", "OR", "IS", "NULL", "IN", "LIKE", "GLOB", "BETWEEN", "CASE", "TRUE", "FALSE",
+    ];
+    let mut rest = expression;
+    while let Some(start) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '_') {
+        let tail = &rest[start..];
+        let end = tail
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(tail.len());
+        let word = &tail[..end];
+        let after = tail[end..].trim_start();
+        if !WORDS.contains(&word.to_ascii_uppercase().as_str()) && !after.starts_with('(') {
+            return Some(word.to_owned());
+        }
+        rest = &tail[end..];
+    }
+    None
+}
+
+fn is_identifier(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 #[cfg(test)]
@@ -148,6 +213,7 @@ mod tests {
     fn every_case_has_a_stable_code_and_a_rpc_family() {
         let cases = [
             (LedgerError::CommandConflict, "ERR_COMMAND_CONFLICT", -32002),
+            (LedgerError::NeedsReview, "ERR_NEEDS_REVIEW", -32005),
             (LedgerError::StaleLease, "ERR_STALE_LEASE", -32002),
             (
                 LedgerError::InvalidTransition {

@@ -5,6 +5,7 @@ use crate::codec::{canonical, enum_of, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::fault;
 use crate::ledger::Ledger;
+use rusqlite::Transaction;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -88,6 +89,14 @@ pub struct SpanRecord {
 
 /// Writes a span. Returns `None` when the disk is low and the span is shed.
 pub fn write(ledger: &Ledger, span: &NewSpan) -> Result<Option<String>> {
+    // Diagnostics are shed on low disk, before the write that would be refused (decision 0002, "Low disk").
+    if ledger.disk_is_low()? {
+        return Ok(None);
+    }
+    ledger.write(|tx| write_in(ledger, tx, span))
+}
+
+pub fn write_in(ledger: &Ledger, tx: &Transaction<'_>, span: &NewSpan) -> Result<Option<String>> {
     if !NAMES.contains(&span.name.as_str()) {
         return Err(LedgerError::ContractRule {
             path: "/name".into(),
@@ -106,34 +115,29 @@ pub fn write(ledger: &Ledger, span: &NewSpan) -> Result<Option<String>> {
             message: "credential-like attributes are never stored".into(),
         });
     }
-    if ledger.disk_is_low()? {
-        return Ok(None);
-    }
     let id = span
         .span_id
         .clone()
         .unwrap_or_else(|| ledger.new_id("span"));
-    ledger.write(|tx| {
-        tx.execute(
-            "INSERT INTO otel_spans (span_id, trace_id, parent_span_id, session_id, turn_index, name, start_ns,
-                 end_ns, status_code, attributes_json, events_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            params![
-                id,
-                span.trace_id,
-                span.parent_span_id,
-                span.session_id,
-                span.turn_index,
-                span.name,
-                span.start_ns,
-                span.end_ns,
-                text_of(&span.status)?,
-                canonical(&span.attributes),
-                canonical(&span.events)
-            ],
-        )?;
-        Ok(())
-    })?;
+    tx.execute(
+        "INSERT INTO otel_spans (span_id, trace_id, parent_span_id, session_id, turn_index, name, start_ns,
+             end_ns, status_code, attributes_json, events_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![
+            id,
+            span.trace_id,
+            span.parent_span_id,
+            span.session_id,
+            span.turn_index,
+            span.name,
+            span.start_ns,
+            span.end_ns,
+            text_of(&span.status)?,
+            canonical(&span.attributes),
+            canonical(&span.events)
+        ],
+    )?;
+
     Ok(Some(id))
 }
 
@@ -157,6 +161,10 @@ pub struct RollUpReport {
 /// and the maximum. A day that already has totals gets the late spans added to them. The insert and the delete are
 /// one transaction, so a crash keeps both or neither: no span is counted twice, and none is lost.
 pub fn roll_up(ledger: &Ledger, seconds: i64) -> Result<RollUpReport> {
+    ledger.write(|tx| roll_up_in(ledger, tx, seconds))
+}
+
+pub fn roll_up_in(ledger: &Ledger, tx: &Transaction<'_>, seconds: i64) -> Result<RollUpReport> {
     if seconds < 0 {
         return Err(LedgerError::ContractRule {
             path: "/seconds".into(),
@@ -166,29 +174,27 @@ pub fn roll_up(ledger: &Ledger, seconds: i64) -> Result<RollUpReport> {
     // Saturating: a period longer than the clock can count moves nothing.
     let cutoff_ms = ledger.now_ms().saturating_sub(seconds.saturating_mul(1000));
     let cutoff_ns = cutoff_ms.saturating_mul(NANOS_PER_MILLI);
-    ledger.write(|tx| {
-        let day_rows_written = tx.execute(
-            "INSERT INTO otel_span_days (day, name, status_code, spans, total_ms, max_ms)
-             SELECT strftime('%Y-%m-%d', end_ns / 1000000000, 'unixepoch'), name, status_code,
-                    COUNT(*), SUM((end_ns - start_ns) / 1000000), MAX((end_ns - start_ns) / 1000000)
-             FROM otel_spans
-             WHERE end_ns < ?1
-             GROUP BY 1, 2, 3
-             ON CONFLICT (day, name, status_code) DO UPDATE SET
-               spans = otel_span_days.spans + excluded.spans,
-               total_ms = otel_span_days.total_ms + excluded.total_ms,
-               max_ms = MAX(otel_span_days.max_ms, excluded.max_ms)",
-            params![cutoff_ns],
-        )?;
-        fault::point("ledger.spans.before_delete");
-        let spans_moved = tx.execute(
-            "DELETE FROM otel_spans WHERE end_ns < ?1",
-            params![cutoff_ns],
-        )?;
-        Ok(RollUpReport {
-            spans_moved,
-            day_rows_written,
-        })
+    let day_rows_written = tx.execute(
+        "INSERT INTO otel_span_days (day, name, status_code, spans, total_ms, max_ms)
+         SELECT strftime('%Y-%m-%d', end_ns / 1000000000, 'unixepoch'), name, status_code,
+                COUNT(*), SUM((end_ns - start_ns) / 1000000), MAX((end_ns - start_ns) / 1000000)
+         FROM otel_spans
+         WHERE end_ns < ?1
+         GROUP BY 1, 2, 3
+         ON CONFLICT (day, name, status_code) DO UPDATE SET
+           spans = otel_span_days.spans + excluded.spans,
+           total_ms = otel_span_days.total_ms + excluded.total_ms,
+           max_ms = MAX(otel_span_days.max_ms, excluded.max_ms)",
+        params![cutoff_ns],
+    )?;
+    fault::point("ledger.spans.before_delete");
+    let spans_moved = tx.execute(
+        "DELETE FROM otel_spans WHERE end_ns < ?1",
+        params![cutoff_ns],
+    )?;
+    Ok(RollUpReport {
+        spans_moved,
+        day_rows_written,
     })
 }
 

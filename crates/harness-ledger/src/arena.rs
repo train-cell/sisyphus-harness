@@ -5,7 +5,7 @@ use crate::clock::is_utc_text;
 use crate::codec::{canonical, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -19,7 +19,7 @@ pub enum Split {
     SealedConfirmation,
 }
 
-/// An experiment to register before its first run.
+/// An experiment to register before its first run. This is the contract `ExperimentRegistration`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NewExperiment {
     /// The experiment.
@@ -38,9 +38,11 @@ pub struct NewExperiment {
     pub scorer_sha256: String,
     /// When it was registered, in UTC.
     pub registered_utc: String,
+    /// better, worse or undecided; null until it is decided.
+    pub verdict: Option<String>,
 }
 
-/// A run of the arena.
+/// A run of the arena. This is the contract `ArenaRun`, which starts with no attempts, no finish and no report.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NewArenaRun {
     /// The run.
@@ -57,11 +59,42 @@ pub struct NewArenaRun {
     pub suite_id: String,
     /// The digest of the suite.
     pub suite_sha256: String,
+    /// The settings of the run, as the contract object.
+    pub settings: Value,
+    /// cold, warm or unknown.
+    pub cache_state: String,
     /// When it started, in UTC.
     pub started_utc: String,
+    /// It starts with no finish; left out of the answer, as the contract does not allow null.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_utc: Option<String>,
+    /// It starts with no attempts.
+    pub attempts: Vec<NewResult>,
+    /// It starts with no report; left out of the answer, as the contract does not allow null.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<Value>,
 }
 
-/// One result of a task in a run.
+/// The usage of one attempt: the contract `Usage`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Usage {
+    /// Uncached input tokens, if known. Unknown is not zero.
+    pub input_uncached_tokens: Option<i64>,
+    /// Cached input tokens, if known.
+    pub input_cached_tokens: Option<i64>,
+    /// Output tokens, if known.
+    pub output_tokens: Option<i64>,
+    /// Reasoning tokens, if known. The contract does not allow null, so an unknown value is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<i64>,
+    /// The cost, if known.
+    pub cost_usd: Option<f64>,
+    /// Where the cost came from, if it is stated. Left out when it is not, as the contract does not allow null.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_source: Option<String>,
+}
+
+/// One attempt of a task in a run: the contract `ArenaAttempt`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NewResult {
     /// The task.
@@ -70,14 +103,6 @@ pub struct NewResult {
     pub repetition: i64,
     /// Solved, failed, timeout or crashed.
     pub outcome: String,
-    /// The cost, if known. Unknown is not zero.
-    pub cost_usd: Option<f64>,
-    /// Uncached input tokens, if known.
-    pub input_uncached_tokens: Option<i64>,
-    /// Cached input tokens, if known.
-    pub input_cached_tokens: Option<i64>,
-    /// Output tokens, if known.
-    pub output_tokens: Option<i64>,
     /// Turns.
     pub turns: Option<i64>,
     /// Tool errors.
@@ -86,10 +111,17 @@ pub struct NewResult {
     pub wall_ms: Option<i64>,
     /// The digest of the evidence.
     pub evidence_sha256: String,
+    /// The usage of the attempt.
+    pub usage: Usage,
 }
 
-/// Registers an experiment. An ID is registered once.
-pub fn register(ledger: &Ledger, input: &NewExperiment) -> Result<()> {
+/// Registers an experiment. An ID is registered once. The answer is the registration as stored.
+pub fn register(ledger: &Ledger, input: &NewExperiment) -> Result<NewExperiment> {
+    ledger.write(|tx| register_in(tx, input))
+}
+
+/// The change of `register`, inside a transaction that the caller holds.
+pub fn register_in(tx: &Transaction<'_>, input: &NewExperiment) -> Result<NewExperiment> {
     if input.max_attempts < 1 {
         return Err(LedgerError::ContractRule {
             path: "/max_attempts".into(),
@@ -102,32 +134,31 @@ pub fn register(ledger: &Ledger, input: &NewExperiment) -> Result<()> {
             message: "the registration time is UTC".into(),
         });
     }
-    ledger.write(|tx| {
-        let taken: i64 = tx.query_row(
-            "SELECT count(*) FROM experiments WHERE experiment_id = ?1",
-            [&input.experiment_id],
-            |row| row.get(0),
-        )?;
-        if taken > 0 {
-            return Err(LedgerError::CommandConflict);
-        }
-        tx.execute(
-            "INSERT INTO experiments (experiment_id, hypothesis, primary_outcome, margin, max_attempts, stopping_rule,
-                 scorer_sha256, registered_utc)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                input.experiment_id,
-                input.hypothesis,
-                input.primary_outcome,
-                input.margin,
-                input.max_attempts,
-                input.stopping_rule,
-                input.scorer_sha256,
-                input.registered_utc
-            ],
-        )?;
-        Ok(())
-    })
+    let taken: i64 = tx.query_row(
+        "SELECT count(*) FROM experiments WHERE experiment_id = ?1",
+        [&input.experiment_id],
+        |row| row.get(0),
+    )?;
+    if taken > 0 {
+        return Err(LedgerError::CommandConflict);
+    }
+    tx.execute(
+        "INSERT INTO experiments (experiment_id, hypothesis, primary_outcome, margin, max_attempts, stopping_rule,
+             scorer_sha256, registered_utc, verdict)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            input.experiment_id,
+            input.hypothesis,
+            input.primary_outcome,
+            input.margin,
+            input.max_attempts,
+            input.stopping_rule,
+            input.scorer_sha256,
+            input.registered_utc,
+            input.verdict
+        ],
+    )?;
+    Ok(input.clone())
 }
 
 /// Asks one validation query. Every look is counted; once the split's allowance is used, the look is refused.
@@ -171,50 +202,69 @@ pub fn ask(
     })
 }
 
-/// Starts an arena run. A run that belongs to an experiment must start after the experiment was registered.
-pub fn start_run(ledger: &Ledger, input: &NewArenaRun) -> Result<()> {
+/// Starts an arena run. A run that belongs to an experiment starts after the experiment was registered. The answer
+/// is the run as stored, which starts with no attempts.
+pub fn start_run(ledger: &Ledger, input: &NewArenaRun) -> Result<NewArenaRun> {
+    ledger.write(|tx| start_run_in(tx, input))
+}
+
+/// The change of `start_run`, inside a transaction that the caller holds.
+pub fn start_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewArenaRun> {
     if !is_utc_text(&input.started_utc) {
         return Err(LedgerError::ContractRule {
             path: "/started_utc".into(),
             message: "the start is UTC".into(),
         });
     }
-    ledger.write(|tx| {
-        if let Some(experiment) = &input.experiment_id {
-            let registered: Option<String> = tx
-                .query_row(
-                    "SELECT registered_utc FROM experiments WHERE experiment_id = ?1",
-                    [experiment],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            match registered {
-                None => return Err(LedgerError::NotFound(format!("experiment {experiment}"))),
-                Some(time) if input.started_utc < time => {
-                    return Err(LedgerError::ContractRule {
-                        path: "/started_utc".into(),
-                        message: "a run starts after its experiment is registered".into(),
-                    });
-                }
-                Some(_) => {}
+    if !["cold", "warm", "unknown"].contains(&input.cache_state.as_str()) {
+        return Err(LedgerError::ContractRule {
+            path: "/cache_state".into(),
+            message: "the cache state is cold, warm or unknown".into(),
+        });
+    }
+    if !input.attempts.is_empty() || input.finished_utc.is_some() || input.report.is_some() {
+        return Err(LedgerError::ContractRule {
+            path: "/attempts".into(),
+            message: "a run starts with no attempts, no finish and no report".into(),
+        });
+    }
+    if let Some(experiment) = &input.experiment_id {
+        let registered: Option<String> = tx
+            .query_row(
+                "SELECT registered_utc FROM experiments WHERE experiment_id = ?1",
+                [experiment],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match registered {
+            None => return Err(LedgerError::NotFound(format!("experiment {experiment}"))),
+            Some(time) if input.started_utc < time => {
+                return Err(LedgerError::ContractRule {
+                    path: "/started_utc".into(),
+                    message: "a run starts after its experiment is registered".into(),
+                });
             }
+            Some(_) => {}
         }
-        tx.execute(
-            "INSERT INTO arena_runs (arena_run_id, experiment_id, purpose, arm, model_id, suite_id, suite_sha256, started_utc)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                input.arena_run_id,
-                input.experiment_id,
-                input.purpose,
-                input.arm,
-                input.model_id,
-                input.suite_id,
-                input.suite_sha256,
-                input.started_utc
-            ],
-        )?;
-        Ok(())
-    })
+    }
+    tx.execute(
+        "INSERT INTO arena_runs (arena_run_id, experiment_id, purpose, arm, model_id, suite_id, suite_sha256,
+             settings_json, cache_state, started_utc)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            input.arena_run_id,
+            input.experiment_id,
+            input.purpose,
+            input.arm,
+            input.model_id,
+            input.suite_id,
+            input.suite_sha256,
+            canonical(&input.settings),
+            input.cache_state,
+            input.started_utc
+        ],
+    )?;
+    Ok(input.clone())
 }
 
 /// Finishes an arena run with its report.
@@ -237,44 +287,55 @@ pub fn finish_run(
     })
 }
 
-/// Stores one result. A task and repetition has one result.
-pub fn record_result(ledger: &Ledger, arena_run_id: &str, input: &NewResult) -> Result<()> {
+/// Stores one attempt. A task and repetition has one attempt. The answer is the attempt as stored.
+pub fn record_result(ledger: &Ledger, arena_run_id: &str, input: &NewResult) -> Result<NewResult> {
+    ledger.write(|tx| record_result_in(tx, arena_run_id, input))
+}
+
+/// The change of `record_result`, inside a transaction that the caller holds.
+pub fn record_result_in(
+    tx: &Transaction<'_>,
+    arena_run_id: &str,
+    input: &NewResult,
+) -> Result<NewResult> {
     if !["solved", "failed", "timeout", "crashed"].contains(&input.outcome.as_str()) {
         return Err(LedgerError::ContractRule {
             path: "/outcome".into(),
             message: "an outcome is solved, failed, timeout or crashed".into(),
         });
     }
-    ledger.write(|tx| {
-        let taken: i64 = tx.query_row(
-            "SELECT count(*) FROM arena_results WHERE arena_run_id = ?1 AND task_id = ?2 AND repetition = ?3",
-            params![arena_run_id, input.task_id, input.repetition],
-            |row| row.get(0),
-        )?;
-        if taken > 0 {
-            return Err(LedgerError::CommandConflict);
-        }
-        tx.execute(
-            "INSERT INTO arena_results (arena_run_id, task_id, repetition, outcome, cost_usd, input_uncached_tokens,
-                 input_cached_tokens, output_tokens, turns, tool_errors, wall_ms, evidence_sha256)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-            params![
-                arena_run_id,
-                input.task_id,
-                input.repetition,
-                input.outcome,
-                input.cost_usd,
-                input.input_uncached_tokens,
-                input.input_cached_tokens,
-                input.output_tokens,
-                input.turns,
-                input.tool_errors,
-                input.wall_ms,
-                input.evidence_sha256
-            ],
-        )?;
-        Ok(())
-    })
+    let taken: i64 = tx.query_row(
+        "SELECT count(*) FROM arena_results WHERE arena_run_id = ?1 AND task_id = ?2 AND repetition = ?3",
+        params![arena_run_id, input.task_id, input.repetition],
+        |row| row.get(0),
+    )?;
+    if taken > 0 {
+        return Err(LedgerError::CommandConflict);
+    }
+    let usage = &input.usage;
+    tx.execute(
+        "INSERT INTO arena_results (arena_run_id, task_id, repetition, outcome, cost_usd, cost_source,
+             input_uncached_tokens, input_cached_tokens, output_tokens, reasoning_tokens, turns, tool_errors, wall_ms,
+             evidence_sha256)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        params![
+            arena_run_id,
+            input.task_id,
+            input.repetition,
+            input.outcome,
+            usage.cost_usd,
+            usage.cost_source,
+            usage.input_uncached_tokens,
+            usage.input_cached_tokens,
+            usage.output_tokens,
+            usage.reasoning_tokens,
+            input.turns,
+            input.tool_errors,
+            input.wall_ms,
+            input.evidence_sha256
+        ],
+    )?;
+    Ok(input.clone())
 }
 
 /// Counts outcomes per arm for an experiment. Attempts are counted, failures included.

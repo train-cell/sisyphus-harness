@@ -3,10 +3,12 @@
 //! A run ends with a receipt that is written once. `succeeded` needs every required check passed, no open
 //! effect and no pending approval (decision 0002, "States").
 
+use super::EventDraft;
 use super::{Answer, CommandKey, RunRecord, allowed, commands, is_terminal, load};
 use crate::codec::{enum_of, text_of, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
+use harness_protocol::contracts_generated::run_generated::RunEventType;
 use harness_protocol::contracts_generated::run_generated::{ResultReceipt, RunState};
 use harness_protocol::decode::decode;
 use rusqlite::{Connection, Transaction, params};
@@ -44,7 +46,13 @@ pub struct CancelRun {
     pub run_id: String,
     /// Why the run is cancelled, as a state reason such as `user_cancelled`.
     pub reason: String,
+    /// What the person wrote about the cancel, at most 500 characters. It is kept in the run's event, not in
+    /// the state reason.
+    pub note: Option<String>,
 }
+
+/// The most characters of a cancel note.
+pub const MAX_NOTE_CHARS: usize = 500;
 
 /// Moves a run to a state that does not end it.
 pub fn transition(ledger: &Ledger, request: &TransitionRun) -> Result<RunRecord> {
@@ -84,7 +92,7 @@ pub fn finish(ledger: &Ledger, request: &FinishRun) -> Result<Answer<RunRecord>>
     }));
     let now = ledger.now();
     ledger.write(|tx| {
-        if let Some(stored) = commands::lookup(tx, &request.key, &run_id, &digest)? {
+        if let Some(stored) = commands::lookup(tx, &request.key, "run.finish", &digest)? {
             return Ok(stored);
         }
         let record = load(tx, &run_id)?;
@@ -92,7 +100,7 @@ pub fn finish(ledger: &Ledger, request: &FinishRun) -> Result<Answer<RunRecord>>
         let to: RunState = enum_of(&text_of(&request.receipt.terminal_state)?)?;
         end_run(tx, &record, to, &request.receipt, &now)?;
         let ended = load(tx, &run_id)?;
-        commands::store(tx, &request.key, &run_id, &digest, &ended, &now)?;
+        commands::store(tx, &request.key, "run.finish", &digest, &ended, &now)?;
         Ok(commands::fresh(ended))
     })
 }
@@ -101,14 +109,25 @@ pub fn finish(ledger: &Ledger, request: &FinishRun) -> Result<Answer<RunRecord>>
 /// effects are listed so that somebody can reconcile them.
 pub fn cancel(ledger: &Ledger, request: &CancelRun) -> Result<Answer<RunRecord>> {
     validate_reason(&request.reason)?;
+    if request
+        .note
+        .as_deref()
+        .is_some_and(|note| note.chars().count() > MAX_NOTE_CHARS)
+    {
+        return Err(LedgerError::ContractRule {
+            path: "/reason".into(),
+            message: "a cancel note is at most 500 characters".into(),
+        });
+    }
     let digest = super::request_digest(&serde_json::json!({
         "kind": "cancel",
         "run_id": request.run_id,
         "reason": request.reason,
+        "note": request.note,
     }));
     let now = ledger.now();
     ledger.write(|tx| {
-        if let Some(stored) = commands::lookup(tx, &request.key, &request.run_id, &digest)? {
+        if let Some(stored) = commands::lookup(tx, &request.key, "run.cancel", &digest)? {
             return Ok(stored);
         }
         let record = load(tx, &request.run_id)?;
@@ -134,9 +153,20 @@ pub fn cancel(ledger: &Ledger, request: &CancelRun) -> Result<Answer<RunRecord>>
             "rollback_available": false
         });
         let typed: ResultReceipt = decode(&receipt)?;
+        // The note comes before the terminal event, so that a follower that stops at the terminal event has it.
+        if let Some(note) = &request.note {
+            let draft = EventDraft {
+                event_type: RunEventType::Status,
+                payload: serde_json::json!({"cancel_note": note}),
+                handle: None,
+                correlation_id: None,
+            };
+            super::insert_event(tx, &record, &draft, None, &now)?;
+        }
+        let record = load(tx, &request.run_id)?;
         end_run(tx, &record, RunState::Cancelled, &typed, &now)?;
         let ended = load(tx, &request.run_id)?;
-        commands::store(tx, &request.key, &request.run_id, &digest, &ended, &now)?;
+        commands::store(tx, &request.key, "run.cancel", &digest, &ended, &now)?;
         Ok(commands::fresh(ended))
     })
 }
@@ -175,6 +205,24 @@ fn end_run(
     if changed != 1 {
         return Err(invalid(record.state, to)?);
     }
+    // The terminal event is written in the same transaction as the state: `done` for a run that succeeded, `error`
+    // for every other end. Its payload says the terminal state and, when there is one, the state reason.
+    let kind = if to == RunState::Succeeded {
+        RunEventType::Done
+    } else {
+        RunEventType::Error
+    };
+    let mut payload = serde_json::json!({ "terminal_state": text_of(&to)? });
+    if let Some(reason) = &reason {
+        payload["state_reason"] = serde_json::json!(reason);
+    }
+    let draft = EventDraft {
+        event_type: kind,
+        payload,
+        handle: None,
+        correlation_id: None,
+    };
+    super::insert_event(tx, record, &draft, None, now)?;
     Ok(())
 }
 

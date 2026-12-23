@@ -11,6 +11,7 @@ use common::{
     Env, exec_part, expected_live_fingerprint, live_dir, part, tree_fingerprint, write_candidate,
 };
 use harness_protocol::contracts_generated::artifact_generated::{ArtifactKind, TrustRing};
+use harness_store::ErrorCode;
 
 const V1_FILES: [(&str, &[u8], bool); 2] = [
     ("a.txt", b"one", false),
@@ -200,4 +201,27 @@ fn two_threads_promoting_one_artifact_are_serialized() {
             .collect();
         assert!(leftovers.is_empty(), "no leftovers: {leftovers:?}");
     }
+}
+
+#[test]
+fn a_rollback_with_nothing_promoted_is_refused_and_promotes_nothing() {
+    let env = Env::new();
+    let (v1, _v2) = stage_pair(&env, "tool-a");
+    // A rollback needs a promoted version to move from. Before the check, the switch promoted `v1` and then
+    // refused with the same code, which left the artifact live with an error answer.
+    let refused = env
+        .store()
+        .artifacts
+        .rollback("tool-a", &v1)
+        .expect_err("nothing is promoted, so the rollback is refused");
+    assert_eq!(refused.code(), ErrorCode::InvalidTransition);
+    assert_eq!(
+        env.store()
+            .artifacts
+            .current("tool-a")
+            .expect("the pointer"),
+        None,
+        "no version was promoted"
+    );
+    assert!(!live_dir(&env.root, "tool-a").exists(), "nothing went live");
 }

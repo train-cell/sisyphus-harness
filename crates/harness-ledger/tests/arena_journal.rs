@@ -4,7 +4,7 @@
 mod common;
 
 use common::fresh;
-use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult, Split};
+use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult, Split, Usage};
 use harness_ledger::journal::{self, JournalState};
 use serde_json::json;
 
@@ -20,6 +20,7 @@ fn an_experiment_is_registered_once_before_its_first_run_and_its_looks_are_count
         stopping_rule: "μετά από 2 ερωτήματα".into(),
         scorer_sha256: common::hash_of("scorer"),
         registered_utc: "2026-12-23T18:00:00.000Z".into(),
+        verdict: None,
     };
     arena::register(&ledger, &experiment).unwrap();
     assert_eq!(
@@ -35,6 +36,11 @@ fn an_experiment_is_registered_once_before_its_first_run_and_its_looks_are_count
         suite_id: "suite-one".into(),
         suite_sha256: common::hash_of("suite"),
         started_utc: "2026-12-23T17:00:00.000Z".into(),
+        settings: serde_json::json!({"temperature": 0}),
+        cache_state: "unknown".into(),
+        finished_utc: None,
+        attempts: vec![],
+        report: None,
     };
     assert_eq!(
         arena::start_run(&ledger, &early).unwrap_err().code(),
@@ -44,6 +50,11 @@ fn an_experiment_is_registered_once_before_its_first_run_and_its_looks_are_count
     let on_time = NewArenaRun {
         arena_run_id: "run-one".into(),
         started_utc: "2026-12-23T19:00:00.000Z".into(),
+        settings: serde_json::json!({"temperature": 0}),
+        cache_state: "unknown".into(),
+        finished_utc: None,
+        attempts: vec![],
+        report: None,
         ..early
     };
     arena::start_run(&ledger, &on_time).unwrap();
@@ -118,6 +129,7 @@ fn arena_results_count_every_attempt_per_arm_and_an_outcome_is_one_of_four() {
             stopping_rule: "s".into(),
             scorer_sha256: common::hash_of("s"),
             registered_utc: "2026-12-23T18:00:00.000Z".into(),
+            verdict: None,
         },
     )
     .unwrap();
@@ -132,6 +144,11 @@ fn arena_results_count_every_attempt_per_arm_and_an_outcome_is_one_of_four() {
             suite_id: "suite".into(),
             suite_sha256: common::hash_of("suite"),
             started_utc: "2026-12-23T19:00:00.000Z".into(),
+            settings: serde_json::json!({"temperature": 0}),
+            cache_state: "unknown".into(),
+            finished_utc: None,
+            attempts: vec![],
+            report: None,
         },
     )
     .unwrap();
@@ -139,14 +156,18 @@ fn arena_results_count_every_attempt_per_arm_and_an_outcome_is_one_of_four() {
         task_id: task.into(),
         repetition: 1,
         outcome: outcome.into(),
-        cost_usd: cost,
-        input_uncached_tokens: None,
-        input_cached_tokens: None,
-        output_tokens: Some(10),
         turns: Some(2),
         tool_errors: Some(0),
         wall_ms: Some(900),
         evidence_sha256: common::hash_of(task),
+        usage: Usage {
+            input_uncached_tokens: None,
+            input_cached_tokens: None,
+            output_tokens: Some(10),
+            reasoning_tokens: None,
+            cost_usd: cost,
+            cost_source: None,
+        },
     };
     arena::record_result(&ledger, "run-a", &result("task-1", "solved", None)).unwrap();
     arena::record_result(&ledger, "run-a", &result("task-2", "failed", Some(0.01))).unwrap();

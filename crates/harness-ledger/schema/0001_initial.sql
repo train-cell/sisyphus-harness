@@ -175,12 +175,14 @@ CREATE TABLE durable_outbox (
 CREATE TABLE cron_jobs (
   job_id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
-  schedule_expr TEXT NOT NULL,
+  trigger_json TEXT NOT NULL,      -- CronTrigger (contract CronJob); replaces Appendix A schedule_expr
   timezone TEXT NOT NULL,
   origin_kind TEXT NOT NULL CHECK (origin_kind IN ('human', 'grown_blueprint')),       -- human | grown_blueprint
   blueprint_sha256 TEXT NOT NULL,
   delivery_channel TEXT,
   quiet_hours_json TEXT,
+  missed_run_policy TEXT NOT NULL CHECK (missed_run_policy IN ('skip', 'run_once', 'run_all')),  -- missing from Appendix A
+  permissions_json TEXT NOT NULL,  -- PermissionGrant list (contract CronJob), missing from Appendix A
   enabled INTEGER NOT NULL DEFAULT 1,
   last_run_utc TEXT,
   next_run_utc TEXT,
@@ -218,6 +220,10 @@ CREATE TABLE memory_notes (
   ai_visible INTEGER NOT NULL DEFAULT 1,
   probation INTEGER NOT NULL DEFAULT 0,
   tags_json TEXT NOT NULL,
+  origin_id TEXT NOT NULL,
+  evidence_json TEXT NOT NULL,
+  confidence REAL NOT NULL CHECK (confidence >= 0 AND confidence <= 1),
+  replaced_by TEXT,
   updated_at TEXT NOT NULL
 );
 
@@ -229,6 +235,7 @@ CREATE VIRTUAL TABLE memory_fts USING fts5(
   body,
   tags,
   exact_terms,                     -- identifiers, paths and codes, unchanged except case
+  body_original UNINDEXED,         -- the body as written: never matched, and the passage of a hit is cut from it
   tokenize='unicode61 remove_diacritics 2'
 );
 
@@ -284,7 +291,8 @@ CREATE TABLE model_profiles (
 CREATE TABLE feature_flags (
   flag_id TEXT NOT NULL,
   model_id TEXT NOT NULL,          -- '*' for every model
-  value_json TEXT NOT NULL,
+  value_json TEXT NOT NULL,        -- FlagValue (contract FeatureFlag), canonical JSON
+  default_value_json TEXT NOT NULL, -- FlagValue: the contract's default, missing from Appendix A
   proven_benefit INTEGER NOT NULL DEFAULT 0,
   evidence_run_id TEXT,
   times_fired_30d INTEGER NOT NULL DEFAULT 0,
@@ -321,6 +329,8 @@ CREATE TABLE arena_runs (
   model_id TEXT NOT NULL,
   suite_id TEXT NOT NULL,
   suite_sha256 TEXT NOT NULL,
+  settings_json TEXT NOT NULL,     -- the run's settings object (contract ArenaRun), missing from Appendix A
+  cache_state TEXT NOT NULL CHECK (cache_state IN ('cold', 'warm', 'unknown')),  -- missing from Appendix A
   started_utc TEXT NOT NULL,
   finished_utc TEXT,
   report_json TEXT
@@ -332,9 +342,11 @@ CREATE TABLE arena_results (
   repetition INTEGER NOT NULL,
   outcome TEXT NOT NULL CHECK (outcome IN ('solved', 'failed', 'timeout', 'crashed')),           -- solved | failed | timeout | crashed
   cost_usd REAL,
+  cost_source TEXT,                -- contract Usage; missing from Appendix A
   input_uncached_tokens INTEGER,
   input_cached_tokens INTEGER,
   output_tokens INTEGER,
+  reasoning_tokens INTEGER,        -- contract Usage; missing from Appendix A
   turns INTEGER,
   tool_errors INTEGER,
   wall_ms INTEGER,
@@ -402,15 +414,25 @@ CREATE TABLE runs (
   updated_at TEXT NOT NULL
 );
 
-CREATE TABLE run_commands (
-  principal TEXT NOT NULL,
-  command_id TEXT NOT NULL,
-  run_id TEXT NOT NULL REFERENCES runs(run_id),
-  request_sha256 TEXT NOT NULL,    -- same key with other content is refused
-  receipt_json TEXT,
-  created_at TEXT NOT NULL,
-  PRIMARY KEY (principal, run_id, command_id)
+-- The command log (decision 0002, "Repeats"; not in Appendix A, which has run_commands for runs only). Every write with
+-- a command ID keeps one row, in the same transaction as its change. The key is the principal, the project ('' when
+-- the request names none) and the command ID; a repeat checks the method and the SHA-256 of the canonical request.
+-- A store write keeps an 'intent' row before it acts and its answer after; a start finishes or reverts such a write
+-- by the store's journal before it serves. Rows older than 30 days are pruned, longer than any client repeats.
+CREATE TABLE commands (
+  principal TEXT NOT NULL CHECK (length(principal) BETWEEN 1 AND 128),
+  project_id TEXT NOT NULL DEFAULT '' CHECK (length(project_id) <= 128),
+  command_id TEXT NOT NULL CHECK (length(command_id) BETWEEN 1 AND 128),
+  method TEXT NOT NULL CHECK (length(method) BETWEEN 1 AND 128),
+  request_sha256 TEXT NOT NULL CHECK (length(request_sha256) = 64),
+  status TEXT NOT NULL CHECK (status IN ('intent', 'done', 'review')),
+  answer_json TEXT,
+  decision_json TEXT,              -- what a start needs to finish or revert a store act (decision 0002)
+  created_utc TEXT NOT NULL,
+  PRIMARY KEY (principal, project_id, command_id),
+  CHECK ((status = 'done') = (answer_json IS NOT NULL))
 );
+CREATE INDEX commands_created ON commands(created_utc);
 
 CREATE TABLE effects (
   effect_id TEXT PRIMARY KEY,

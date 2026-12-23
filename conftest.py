@@ -1,15 +1,103 @@
-"""Shared test setup: a fixed clock zone and a machine-readable list of results."""
+"""Shared test setup: a fixed clock zone, a machine-readable list of results and the egress guard.
 
+The guard (plan §13) stops every connection and name lookup of this process that would leave the
+machine. It fails the test that tried it, also when the test hid the error. Loopback addresses and
+Unix sockets work. It is an audit hook: Python itself calls it in every function of `socket`, no
+matter how that function was imported. It does not see other processes, also not those that a test
+starts, and it does not see native libraries that open their own sockets.
+"""
+
+import ipaddress
 import json
 import os
+import socket
+import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 os.environ["TZ"] = "UTC"
+os.environ["APP_GATEWAY_MODE"] = "mock"
 time.tzset()
 _results: dict[str, str] = {}
+_attempts: list[str] = []
+_outside_tests: list[str] = []
+
+
+class EgressBlockedError(ConnectionError):
+    """An outgoing connection that the guard stopped."""
+
+
+def _is_address(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_loopback(host: str) -> bool:
+    if not _is_address(host):
+        return host.lower() == "localhost"
+    address = ipaddress.ip_address(host)
+    mapped = address.ipv4_mapped if isinstance(address, ipaddress.IPv6Address) else None
+    return (mapped or address).is_loopback
+
+
+def _text(value: object) -> str:
+    return value.decode("ascii", "replace") if isinstance(value, bytes) else str(value)
+
+
+def _outside_target(event: str, args: tuple[object, ...]) -> str | None:
+    """Where a socket call would go when it leaves this machine, else None."""
+    if event in {"socket.connect", "socket.sendto", "socket.sendmsg"}:
+        sock, address = args[0], args[1]
+        # A connected socket sends without an address. Its target was checked when it was connected.
+        if address is None or getattr(sock, "family", None) == socket.AF_UNIX:
+            return None
+        if not isinstance(address, tuple):
+            return _text(address)
+        return None if _is_loopback(_text(address[0])) else f"{_text(address[0])}:{address[1]}"
+    if event in {"socket.getaddrinfo", "socket.gethostbyname"}:
+        # No name, or an address, needs no name server.
+        if args[0] is None or not args[0]:
+            return None
+        host = _text(args[0])
+        return None if _is_loopback(host) or _is_address(host) else host
+    if event in {"socket.gethostbyaddr", "socket.getnameinfo"}:
+        host = _text(args[0][0] if isinstance(args[0], tuple) else args[0])
+        return None if _is_loopback(host) else host
+    return None
+
+
+def _guard(event: str, args: tuple[object, ...]) -> None:
+    if not event.startswith("socket."):
+        return
+    target = _outside_target(event, args)
+    if target is not None:
+        _attempts.append(f"{event} {target}")
+        raise EgressBlockedError(f"ERR_EGRESS_BLOCKED: {event} to {target} was stopped")
+
+
+sys.addaudithook(_guard)
+
+
+def _recorded(found: list[str]) -> str:
+    return f"ERR_EGRESS_RECORDED: {len(found)} outgoing connection(s) were stopped: {found[:5]}"
+
+
+@pytest.fixture(autouse=True)
+def _no_egress() -> Iterator[None]:
+    """Set up before the other fixtures of a test and torn down after them."""
+    _outside_tests.extend(_attempts)
+    _attempts.clear()
+    yield
+    found = list(_attempts)
+    _attempts.clear()
+    if found:
+        pytest.fail(_recorded(found), pytrace=False)
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
@@ -19,7 +107,13 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
             _results[report.nodeid] = report.outcome
 
 
-def pytest_sessionfinish() -> None:
+@pytest.hookimpl(trylast=True)
+def pytest_sessionfinish(session: pytest.Session) -> None:
     target = os.environ.get("HARNESS_PYTEST_RESULTS")
     if target:
         Path(target).write_text(json.dumps(_results, ensure_ascii=False), encoding="utf-8")
+    # Attempts while files were imported, or in the clean-up of a module: no single test owns them.
+    left = [*_outside_tests, *_attempts]
+    if left:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        session.config.get_terminal_writer().line(f"\n{_recorded(left)}", red=True)
