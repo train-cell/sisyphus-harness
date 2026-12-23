@@ -3,9 +3,9 @@
 use super::folder::PrivateFolder;
 use super::plan::Plan;
 use super::seatbelt::Profile;
+use super::streams::only_streams_and;
 use super::{bwrap, seccomp};
 use crate::error::{Code, Result, TrustError, io_error};
-use nix::fcntl::{FcntlArg, FdFlag, fcntl};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::os::fd::AsRawFd;
@@ -121,8 +121,6 @@ impl Wall {
                     )
                 };
                 let file = File::open(path).map_err(|error| failed(&error))?;
-                fcntl(&file, FcntlArg::F_SETFD(FdFlag::empty()))
-                    .map_err(|error| failed(&error.into()))?;
                 command
                     .arg("--seccomp")
                     .arg(file.as_raw_fd().to_string())
@@ -130,6 +128,7 @@ impl Wall {
                 Some(file)
             }
         };
+        only_streams_and(&mut command, filter.as_ref().map(AsRawFd::as_raw_fd));
         // On Linux the folder has the same name inside, and `bwrap` goes there itself.
         command.current_dir(&self.folder).args(argv);
         Ok(Ready {

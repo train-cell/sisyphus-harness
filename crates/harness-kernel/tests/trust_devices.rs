@@ -4,6 +4,7 @@
 
 mod common;
 
+use common::devices::{answer_of, connect, pair};
 use common::machine::{
     ask, assert_unchanged, decision, ok, project, refused, run_in, shell, start_calm, state,
 };
@@ -11,36 +12,6 @@ use common::{Client, Home};
 use serde_json::{Value, json};
 
 const RUN: &str = "run-1";
-
-/// A device with its ID and its token.
-fn pair(home: &Home, name: &str) -> (String, String) {
-    let invited = ok(&mut home.owner(), "trust.device_pair", json!({}));
-    let code = invited["invitation"]["code"].clone();
-    let paired = ok(
-        &mut home.system(),
-        "trust.device_pair",
-        json!({"invitation": code, "name": name}),
-    );
-    let text = |value: &Value| value.as_str().unwrap().to_owned();
-    (
-        text(&paired["device"]["device_id"]),
-        text(&paired["device_token"]),
-    )
-}
-
-fn connect(home: &Home, token: &str) -> Client {
-    let mut client = Client::connect(&home.socket());
-    let answer = client.handshake(Some(token));
-    assert!(answer.get("result").is_some(), "{answer}");
-    client
-}
-
-fn answer_of(device: &str, approval: &Value) -> Value {
-    let mut answer = decision(&approval["approval"]["approval_id"], true, 0);
-    answer["decided_by"] = json!({"kind": "device", "id": device});
-    answer["decided_by_surface"] = json!("mobile");
-    answer
-}
 
 fn ask_device(system: &mut Client, id: &str, lease: i64, text: &str, device: &str) -> Value {
     let wish = json!({"command_id": id, "run_id": RUN, "lease_epoch": lease, "request": shell(text), "device_id": device});

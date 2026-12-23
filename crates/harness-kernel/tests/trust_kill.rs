@@ -133,7 +133,8 @@ fn an_answer_killed_after_it_was_given_is_the_answer_of_the_retry() {
     let answer = ok(&mut scene.home.owner(), "trust.approval_resolve", no);
     assert_eq!(
         answer,
-        json!({"approval_id": scene.approval, "status": "denied", "decision_revision": 1})
+        json!({"approval_id": scene.approval, "status": "denied", "decision_revision": 1,
+               "answered_by": {"kind": "owner", "id": "owner"}})
     );
     assert_eq!(
         refused(&mut scene.home.system(), "trust.run_sandboxed", scene.run()),

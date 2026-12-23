@@ -1,4 +1,5 @@
-//! `trust.approval_*` and `trust.device_*` (plan Appendix A and B): a question reaches one person, who answers it over a connection of their own.
+//! `trust.approval_*` and `trust.device_*` (plan Appendix A and B): a question reaches one person, who answers it over a connection of their own,
+//! at this computer or on a device that the owner lets act for the owner.
 
 use super::guarded::once;
 use super::trust::{Addressee, Command, Judge, value_of, wrong};
@@ -13,7 +14,7 @@ use harness_protocol::contracts_generated::eval_generated::{
 use harness_protocol::contracts_generated::rpc_generated::Id;
 use harness_protocol::error::Code;
 use harness_protocol::validate;
-use harness_trust::approvals::{Decider, Device, DeviceToken, Question};
+use harness_trust::approvals::{Decider, DeviceToken, Question, Sealed};
 use harness_trust::rules::Verdict;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -24,7 +25,11 @@ const LIFE_MS: u64 = 15 * 60 * 1000;
 const LONGEST_LIFE_MS: u64 = 7 * 24 * 3600 * 1000;
 
 fn question(question: &Question) -> Result<Value, KernelError> {
-    Ok(json!({"approval": value_of(&question.record)?, "short_code": question.short_code}))
+    Ok(json!({
+        "approval": value_of(&question.record.record)?,
+        "short_code": question.short_code,
+        "owner_devices": question.record.owner_devices(),
+    }))
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -49,7 +54,7 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
     match decision.verdict {
         Verdict::Ask => {}
         Verdict::Deny => {
-            decision.into_result()?;
+            decision.clone().into_result()?;
         }
         Verdict::Allow => {
             return Err(KernelError::contract_rule(
@@ -89,7 +94,7 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
         params,
         || Ok(json!({})),
         || {
-            let action = judge.action(&ask.command, &to)?;
+            let action = judge.action(&ask.command, &to, decision.ring)?;
             let approvals = app.trust.approvals()?;
             let now_ms = app.ledger.now_ms();
             let is_same = |record: &ApprovalRecord| {
@@ -104,8 +109,9 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
                 };
             }
             let is_answered = sealed_approvals::open(&app.ledger)?
+                .good
                 .iter()
-                .any(|record| record.status == ApprovalStatus::Approved && is_same(record));
+                .any(|row| row.record.status == ApprovalStatus::Approved && is_same(&row.record));
             if is_answered {
                 return Err(taken("this action has a yes that was not used yet"));
             }
@@ -142,7 +148,14 @@ pub fn approval_resolve(context: &Context<'_>, params: &Value) -> Result<Value, 
             return Err(KernelError::denied());
         }
     };
-    let answer = |status: &Value, revision: i64| json!({"approval_id": decision.approval_id.0, "status": status, "decision_revision": revision});
+    let answer = |status: &Value, revision: i64| {
+        json!({
+            "approval_id": decision.approval_id.0,
+            "status": status,
+            "decision_revision": revision,
+            "answered_by": decider.principal,
+        })
+    };
     once(
         context,
         "trust.approval_resolve",
@@ -166,39 +179,70 @@ pub fn approval_resolve(context: &Context<'_>, params: &Value) -> Result<Value, 
     )
 }
 
-/// What waits for a person in a run, for `run.review`. A row that somebody changed is named and never shown as a question. When the key of the
-/// seal cannot be read, the rest of the review still answers.
+/// An answer that was given, for the review of its run.
+fn given(sealed: &Sealed) -> Result<Value, KernelError> {
+    Ok(json!({
+        "approval_id": sealed.approval_id,
+        "summary": sealed.summary,
+        "status": value_of(&sealed.status)?,
+        "answered_by": sealed.answered_by(),
+        "surface": value_of(&sealed.resolved_by_surface)?,
+        "used_at": sealed.consumed_at_utc,
+    }))
+}
+
+/// What waits for a person in a run and what people have answered, for `run.review`. A row that somebody changed is named and never shown as a
+/// question or an answer. When the key of the seal cannot be read, the rest of the review still answers.
 pub(super) fn questions(context: &Context<'_>, run_id: &str) -> Result<Value, KernelError> {
     let app = context.app;
     let is_of_run =
         |record: &ApprovalRecord| record.run_id.as_ref().is_some_and(|id| id.0 == run_id);
-    if sealed_approvals::open(&app.ledger)?.is_empty() {
-        return Ok(json!({"questions": [], "tampered": [], "fault": null}));
+    let nothing = |fault: Option<&str>| json!({"questions": [], "answers": [], "tampered": [], "fault": fault});
+    let is_none =
+        |rows: &sealed_approvals::Rows| rows.good.is_empty() && rows.unreadable.is_empty();
+    if is_none(&sealed_approvals::open(&app.ledger)?)
+        && is_none(&sealed_approvals::of_run(&app.ledger, run_id)?)
+    {
+        return Ok(nothing(None));
     }
     let approvals = match app.trust.approvals() {
         Ok(approvals) => approvals,
-        Err(error) => {
-            return Ok(json!({"questions": [], "tampered": [], "fault": error.code().as_str()}));
-        }
+        Err(error) => return Ok(nothing(Some(error.code().as_str()))),
     };
     let waiting = call(|| approvals.pending(app.ledger.now_ms()))?;
+    let answers = call(|| approvals.answers(&Id(run_id.to_owned())))?;
     let questions: Vec<Value> = waiting
         .questions
         .iter()
         .filter(|open| is_of_run(&open.record))
         .map(question)
         .collect::<Result<_, _>>()?;
-    // A changed row can also say that it belongs to another run, so each of them is named here.
-    Ok(json!({"questions": questions, "tampered": waiting.tampered, "fault": null}))
+    let given: Vec<Value> = answers.given.iter().map(given).collect::<Result<_, _>>()?;
+    // A changed row can also say that it belongs to another run, so each open one is named here.
+    let mut tampered = waiting.tampered;
+    for id in answers.tampered {
+        if !tampered.contains(&id) {
+            tampered.push(id);
+        }
+    }
+    Ok(json!({"questions": questions, "answers": given, "tampered": tampered, "fault": null}))
 }
 
 /// A device as the ledger has it, so that everybody is told the same time.
-fn device_value(ledger: &Ledger, device: &Device) -> Result<Value, KernelError> {
-    let stored = devices::get(ledger, &device.device_id.0)?;
+fn device_value(context: &Context<'_>, device_id: &Id) -> Result<Value, KernelError> {
+    let stored = devices::get(&context.app.ledger, &device_id.0)?;
+    // Without the key nobody can say whether a mark is one, and nobody can answer a question either.
+    let acts = stored.owner_mark.is_some()
+        && context.app.trust.approvals().is_ok_and(|approvals| {
+            approvals
+                .owner_devices()
+                .is_ok_and(|devices| devices.contains(device_id))
+        });
     Ok(json!({
         "device_id": stored.device_id,
         "name": stored.device_name,
         "paired_at": stored.paired_at_utc,
+        "acts_for_owner": acts,
     }))
 }
 
@@ -206,38 +250,91 @@ fn once_shown(token: DeviceToken) -> Value {
     Value::String(token.show_once().as_str().to_owned())
 }
 
-/// `trust.device_pair`: without an invitation the owner gets one, and with it a device gets its token. Both are shown once and kept nowhere, so a
-/// repeat cannot give them again.
+#[derive(Debug, Serialize, Deserialize)]
+struct PairAsk {
+    #[serde(default)]
+    invitation: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    device_id: Option<String>,
+    #[serde(default)]
+    acts_for_owner: Option<bool>,
+}
+
+/// `trust.device_pair`, in three forms. The owner gets an invitation, which may be for a device that acts for the owner. With it a device gets its
+/// token. And the owner says of a device that is paired already whether it acts for the owner. An invitation and a token are shown once and kept
+/// nowhere, so a repeat cannot give them again.
 pub fn device_pair(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    only_keys(params, &["invitation", "name"])?;
+    let ask: PairAsk = decode(params)?;
     let trust = &context.app.trust;
+    let is_owner = *context.principal == Principal::Owner;
+    // Whoever is not the owner says nothing about who acts for the owner, in none of the forms.
+    if !is_owner && (ask.acts_for_owner.is_some() || ask.device_id.is_some()) {
+        return Err(KernelError::denied());
+    }
     let now_ms = context.app.ledger.now_ms();
     let _one_at_a_time = trust.one_act();
-    if params.get("invitation").is_none() && params.get("name").is_none() {
-        if *context.principal != Principal::Owner {
-            return Err(KernelError::denied());
+    match (ask.invitation, ask.name, ask.device_id, ask.acts_for_owner) {
+        (None, None, None, acts_for_owner) => {
+            if !is_owner {
+                return Err(KernelError::denied());
+            }
+            let invitation = trust.devices.invite(acts_for_owner == Some(true), now_ms)?;
+            Ok(json!({
+                "invitation": {"code": once_shown(invitation.code), "expires_at": invitation.expires_at},
+                "device": null,
+                "device_token": null,
+            }))
         }
-        let invitation = trust.devices.invite(now_ms)?;
-        return Ok(json!({
-            "invitation": {"code": once_shown(invitation.code), "expires_at": invitation.expires_at},
-            "device": null,
-            "device_token": null,
-        }));
-    }
-    let text = |key: &str| {
-        params.get(key).and_then(Value::as_str).ok_or_else(|| {
-            wrong(
-                Code::SchemaRequired,
-                &format!("/{key}"),
-                "a device needs its invitation and a name",
+        (Some(invitation), Some(name), None, None) => {
+            let key = || trust.approvals();
+            let (device, token) = call(|| trust.devices.pair(&invitation, &name, key, now_ms))?;
+            Ok(
+                json!({"invitation": null, "device": device_value(context, &device.device_id)?, "device_token": once_shown(token)}),
             )
-        })
-    };
-    let (invitation, name) = (text("invitation")?, text("name")?);
-    let (device, token) = call(|| trust.devices.pair(invitation, name, now_ms))?;
-    Ok(
-        json!({"invitation": null, "device": device_value(&context.app.ledger, &device)?, "device_token": once_shown(token)}),
-    )
+        }
+        (None, None, Some(device_id), Some(acts_for_owner)) => {
+            let device = act_for_owner(context, Id(device_id), acts_for_owner)?;
+            Ok(json!({"invitation": null, "device": device, "device_token": null}))
+        }
+        (invitation, name, _, _) => {
+            let missing = match (invitation, name) {
+                (None, Some(_)) => "/invitation",
+                (Some(_), None) => "/name",
+                _ => "/acts_for_owner",
+            };
+            Err(wrong(
+                Code::SchemaRequired,
+                missing,
+                "a device comes in with its invitation and a name; the owner marks one with its ID and acts_for_owner",
+            ))
+        }
+    }
+}
+
+/// Gives the mark to a paired device or takes it back, with every yes for the owner that the device gave and nobody used.
+fn act_for_owner(
+    context: &Context<'_>,
+    device_id: Id,
+    acts_for_owner: bool,
+) -> Result<Value, KernelError> {
+    let trust = &context.app.trust;
+    call(|| {
+        if acts_for_owner {
+            let approvals = trust.approvals()?;
+            trust
+                .devices
+                .let_act_for_owner(&device_id, &approvals)
+                .map(|_| ())
+        } else {
+            let stop = trust
+                .devices
+                .stop_acting_for_owner(&device_id, || trust.approvals());
+            stop.map(|_| ())
+        }
+    })?;
+    device_value(context, &device_id)
 }
 
 /// `trust.device_verify`: which device has this token?
@@ -254,7 +351,7 @@ pub fn device_verify(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             )
         })?;
     let device = call(|| context.app.trust.devices.verify(token))?;
-    device_value(&context.app.ledger, &device)
+    device_value(context, &device.device_id)
 }
 
 /// `trust.device_revoke`: the device is gone at once, and with it every question that waits for it and every yes of it that was not used.

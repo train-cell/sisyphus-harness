@@ -3,10 +3,12 @@
 //!
 //! It is an example and not a test, so that no test has to write a new program. It is never installed.
 
+use harness_trust::sandbox::warden;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
@@ -99,18 +101,55 @@ mod system {
         }
     }
 
-    /// Whether the policy of this very process allows an operation at all.
-    pub fn own_policy(operation: &str) -> String {
-        let Ok(operation) = CString::new(operation) else {
+    /// Whether the policy of this very process allows an operation: at all, on a path, or with a service. It is only a question
+    /// to the system about this process. The path is not opened, and the service hears nothing of it.
+    pub fn own_policy(operation: &str, kind: &str, name: &str) -> String {
+        // `SANDBOX_CHECK_NO_REPORT`, with `SANDBOX_FILTER_NONE`, `SANDBOX_FILTER_PATH` or `SANDBOX_FILTER_GLOBAL_NAME`.
+        let filter = 0x4000_0000
+            | match kind {
+                "" => 0,
+                "path" => 1,
+                "service" => 2,
+                _ => return "unclear: the kind".to_owned(),
+            };
+        let (Ok(operation), Ok(name)) = (CString::new(operation), CString::new(name)) else {
             return "unclear: the operation".to_owned();
         };
         let own = c_int::try_from(std::process::id()).unwrap_or(0);
-        match unsafe { sandbox_check(own, operation.as_ptr(), 0x4000_0000) } {
+        match unsafe { sandbox_check(own, operation.as_ptr(), filter, name.as_ptr()) } {
             0 => REACHED.to_owned(),
             1 => REFUSED.to_owned(),
             other => format!("unclear: {other}"),
         }
     }
+}
+
+#[allow(
+    unsafe_code,
+    reason = "this program has one thread, and a child does nothing that needs more than its own memory"
+)]
+fn hop(seconds: u64, mark: &str) -> String {
+    use nix::unistd::{ForkResult, fork, setsid};
+    let end = std::time::Instant::now() + Duration::from_secs(seconds.min(20));
+    let mut number = 0_u64;
+    let next = || match unsafe { fork() } {
+        Ok(ForkResult::Parent { .. }) => unsafe { nix::libc::_exit(0) },
+        Ok(ForkResult::Child) => true,
+        Err(_) => false,
+    };
+    if !next() {
+        return "unclear: no child".to_owned();
+    }
+    let session = setsid();
+    while session.is_ok() && std::time::Instant::now() < end {
+        if number.is_multiple_of(100) {
+            let file = fs::OpenOptions::new().create(true).append(true).open(mark);
+            // intentionally ignored: this process has nobody to tell it to, and the test sees the file or it does not.
+            let _ = file.and_then(|mut file| file.write_all(b"x"));
+        }
+        number += u64::from(next());
+    }
+    REACHED.to_owned()
 }
 
 fn connect(address: &str) -> String {
@@ -156,6 +195,9 @@ fn run(words: &[String]) -> String {
                 Err(error) => format!("unclear: {error}"),
             }
         }
+        // Changes its process as fast as the system can, for so many seconds, in a session of its own. Every hundredth process
+        // adds a letter to a file.
+        "hop" => hop(word(1).parse().unwrap_or(0), word(2)),
         // Holds the line open: says that it is there, and waits until its input ends.
         "wait" => {
             println!("{REACHED}");
@@ -165,7 +207,7 @@ fn run(words: &[String]) -> String {
         #[cfg(target_os = "macos")]
         "look-up" => system::look_up(word(1)),
         #[cfg(target_os = "macos")]
-        "policy" => system::own_policy(word(1)),
+        "policy" => system::own_policy(word(1), word(2), word(3)),
         #[cfg(target_os = "macos")]
         // CTL_KERN, KERN_PROCARGS2, and CTL_KERN, KERN_PROC, KERN_PROC_ALL
         "arguments" => system::table(vec![1, 49, word(1).parse().unwrap_or(0)], word(2)),
@@ -177,6 +219,15 @@ fn run(words: &[String]) -> String {
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
+    // The tests of the sandbox have this program as their warden.
+    if let [word, folder] = words.as_slice()
+        && word == warden::WORD
+    {
+        return match warden::watch(Path::new(folder)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        };
+    }
     println!("{}", run(&words));
     ExitCode::SUCCESS
 }

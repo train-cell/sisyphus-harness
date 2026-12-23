@@ -24,11 +24,27 @@ use std::path::PathBuf;
 /// The rows that wait for an answer or for their one use.
 const IS_OPEN: &str = "p.status IN ('pending', 'approved') AND p.consumed_at_utc IS NULL";
 
+/// A record as it was sealed. `bound` is what `harness-trust` seals beside the members of the contract; the ledger keeps it and
+/// reads nothing in it. A record with the first form of the seal has none.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    pub record: ApprovalRecord,
+    pub bound: Option<Value>,
+}
+
+/// The rows that a question found. One that is no record any more does not keep anybody from the others.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Rows {
+    pub good: Vec<Row>,
+    /// The IDs of the others.
+    pub unreadable: Vec<String>,
+}
+
 /// A record, and whether the ledger has ended it. The ledger has no key, so it ends an approval in its own row and leaves the
 /// sealed text alone. Whichever of the two says "over" is right.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stored {
-    pub record: ApprovalRecord,
+    pub row: Row,
     pub is_ended: bool,
 }
 
@@ -40,7 +56,8 @@ pub struct Use<'a> {
 }
 
 /// Adds a new record. Its number and its nonce must never have been there before.
-pub fn insert(ledger: &Ledger, record: &ApprovalRecord) -> Result<()> {
+pub fn insert(ledger: &Ledger, row: &Row) -> Result<()> {
+    let Row { record, bound } = row;
     let value = to_json(record)?;
     let expires_at = utc_input("/expires_at_utc", &record.expires_at_utc.0)?;
     let created_at = utc_input("/created_at", &record.created_at.0)?;
@@ -91,60 +108,93 @@ pub fn insert(ledger: &Ledger, record: &ApprovalRecord) -> Result<()> {
             ],
         )?;
         tx.execute(
-            "INSERT INTO sealed_approvals (approval_id, record_json, decision_revision) VALUES (?1, ?2, ?3)",
-            params![record.approval_id.0, canonical(&value), record.decision_revision],
+            "INSERT INTO sealed_approvals (approval_id, record_json, bound_json, decision_revision)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                record.approval_id.0,
+                canonical(&value),
+                bound.as_ref().map(canonical),
+                record.decision_revision
+            ],
         )?;
         blobs::refer_in(tx, "evidence", &record.approval_id.0, [&payload])?;
         move_mark(ledger, tx)
     })
 }
 
-/// One record, also one that is over.
-pub fn load(ledger: &Ledger, approval_id: &str) -> Result<Option<Stored>> {
-    ledger.read(|connection| load_on(connection, approval_id))
+fn row_of(text: &str, bound: Option<&str>) -> Result<Row> {
+    Ok(Row {
+        record: from_stored(text)?,
+        bound: bound.map(from_stored).transpose()?,
+    })
 }
 
-fn load_on(connection: &Connection, approval_id: &str) -> Result<Option<Stored>> {
-    let row: Option<(String, String)> = connection
-        .query_row(
-            "SELECT s.record_json, p.status FROM sealed_approvals s JOIN pending_approvals p USING (approval_id)
-             WHERE s.approval_id = ?1",
-            [approval_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    row.map(|(text, status)| {
-        let record: ApprovalRecord = from_stored(&text)?;
-        let is_ended =
-            status == text_of(&RowStatus::Expired)? && record.status != ApprovalStatus::Expired;
-        Ok(Stored { record, is_ended })
-    })
-    .transpose()
+/// One record, also one that is over.
+pub fn load(ledger: &Ledger, approval_id: &str) -> Result<Option<Stored>> {
+    let found: Option<(String, Option<String>, String)> = ledger.read(|connection| {
+        Ok(connection
+            .query_row(
+                "SELECT s.record_json, s.bound_json, p.status
+                 FROM sealed_approvals s JOIN pending_approvals p USING (approval_id) WHERE s.approval_id = ?1",
+                [approval_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?)
+    })?;
+    found
+        .map(|(text, bound, status)| {
+            let row = row_of(&text, bound.as_deref())?;
+            let is_ended = is_ended(&status, &row)?;
+            Ok(Stored { row, is_ended })
+        })
+        .transpose()
+}
+
+fn is_ended(status: &str, row: &Row) -> Result<bool> {
+    let is_over = status == text_of(&RowStatus::Expired)?;
+    Ok(is_over && row.record.status != ApprovalStatus::Expired)
 }
 
 /// Every record that waits for its answer or its use, the oldest first.
-pub fn open(ledger: &Ledger) -> Result<Vec<ApprovalRecord>> {
-    ledger.read(|connection| {
+pub fn open(ledger: &Ledger) -> Result<Rows> {
+    find(ledger, IS_OPEN, [])
+}
+
+/// Every record of a run, the oldest first, also when it is over. One that the ledger has ended was never used, and it is not here.
+pub fn of_run(ledger: &Ledger, run_id: &str) -> Result<Rows> {
+    find(ledger, "p.run_id = ?1", [run_id])
+}
+
+fn find(ledger: &Ledger, which: &str, with: impl rusqlite::Params) -> Result<Rows> {
+    type Text = (String, String, Option<String>, String);
+    let texts: Vec<Text> = ledger.read(|connection| {
         let mut statement = connection.prepare(&format!(
-            "SELECT s.record_json FROM sealed_approvals s JOIN pending_approvals p USING (approval_id)
-             WHERE {IS_OPEN} ORDER BY p.created_at, p.approval_id"
+            "SELECT s.approval_id, s.record_json, s.bound_json, p.status
+             FROM sealed_approvals s JOIN pending_approvals p USING (approval_id)
+             WHERE {which} ORDER BY p.created_at, p.approval_id"
         ))?;
-        let texts = statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        texts.iter().map(|text| from_stored(text)).collect()
-    })
+        let rows = statement.query_map(with, |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    })?;
+    let mut rows = Rows::default();
+    for (id, text, bound, status) in texts {
+        match row_of(&text, bound.as_deref()) {
+            Ok(row) if is_ended(&status, &row)? => {}
+            Ok(row) => rows.good.push(row),
+            Err(_) => rows.unreadable.push(id),
+        }
+    }
+    Ok(rows)
 }
 
 /// Puts `to` in the place of `from`, when the stored row is still open and still has the revision and the seal of `from`.
 /// False when it is not, and then nothing is written. With `used`, the one effect of the approval is prepared in the same
 /// transaction, so there is no used approval without its effect and no second effect.
-pub fn swap(
-    ledger: &Ledger,
-    from: &ApprovalRecord,
-    to: &ApprovalRecord,
-    used: Option<&Use<'_>>,
-) -> Result<bool> {
+pub fn swap(ledger: &Ledger, from: &Row, to: &Row, used: Option<&Use<'_>>) -> Result<bool> {
+    let bound = to.bound.as_ref().map(canonical);
+    let (from, to) = (&from.record, &to.record);
     let text = canonical(&to_json(to)?);
     let consumed_at = to
         .consumed_at_utc
@@ -180,8 +230,8 @@ pub fn swap(
             return Ok(false);
         }
         tx.execute(
-            "UPDATE sealed_approvals SET record_json = ?2, decision_revision = ?3 WHERE approval_id = ?1",
-            params![to.approval_id.0, text, to.decision_revision],
+            "UPDATE sealed_approvals SET record_json = ?2, bound_json = ?3, decision_revision = ?4 WHERE approval_id = ?1",
+            params![to.approval_id.0, text, bound, to.decision_revision],
         )?;
         let is_new_yes = from.status == ApprovalStatus::Pending && to.status == ApprovalStatus::Approved;
         if let (true, Some(run)) = (is_new_yes, &to.run_id) {
@@ -286,8 +336,9 @@ pub fn clear_tries(ledger: &Ledger, principal: &str) -> Result<()> {
 pub enum Mark {
     /// The ledger is the one that wrote the mark, and not older than it.
     Kept,
-    /// The ledger is older than its mark, or another file. This many open approvals were ended.
-    WentBack { ended: usize },
+    /// The ledger is older than its mark, or another file. This many open approvals were ended, and this many devices do not act for
+    /// the owner any more until the owner says so again.
+    WentBack { ended: usize, unmarked: usize },
 }
 
 /// The file beside the ledger, `state/approvals.mark`.
@@ -346,16 +397,17 @@ fn write_mark(ledger: &Ledger, lineage: String, changes: i64) -> Result<()> {
     write().map_err(|error| failed(&error))
 }
 
-/// Counts a change of the approvals, in its transaction. The mark is written before the commit: after a crash in between it is
+/// Counts a change of the approvals, or of who may answer them, in its transaction. The mark is written before the commit: after a crash in between it is
 /// ahead of the ledger, and the next start ends the open approvals. The other order could leave a yes that works twice.
-fn move_mark(ledger: &Ledger, tx: &Transaction<'_>) -> Result<()> {
+pub(crate) fn move_mark(ledger: &Ledger, tx: &Transaction<'_>) -> Result<()> {
     tx.execute("UPDATE approval_mark SET changes = changes + 1", [])?;
     let (lineage, changes) = stored_mark(tx)?;
     write_mark(ledger, lineage, changes)
 }
 
 /// Looks whether the ledger went back in time, for example because a backup was put in its place, and ends every open approval
-/// then: a yes that was used after the backup was made would work a second time. The kernel calls this at each start, before it
+/// then: a yes that was used after the backup was made would work a second time. The marks of the devices go too, because the owner
+/// may have taken one back since. The kernel calls this at each start, before it
 /// serves. What it cannot see is a computer that goes back as a whole, with its files under their old numbers.
 pub fn check_mark(ledger: &Ledger) -> Result<Mark> {
     let (lineage, changes) = ledger.read(stored_mark)?;
@@ -377,17 +429,21 @@ pub fn check_mark(ledger: &Ledger) -> Result<Mark> {
     if is_kept {
         return Ok(Mark::Kept);
     }
-    let ended = ledger.write_with(Space::Reserve, |tx| {
+    let (ended, unmarked) = ledger.write_with(Space::Reserve, |tx| {
         let ended = tx.execute(
             "UPDATE pending_approvals SET status = 'expired'
              WHERE status IN ('pending', 'approved') AND consumed_at_utc IS NULL",
+            [],
+        )?;
+        let unmarked = tx.execute(
+            "UPDATE paired_devices SET owner_mark = NULL WHERE owner_mark IS NOT NULL",
             [],
         )?;
         // Above both counts, so that no older mark fits this ledger again.
         let above = mark.map_or(changes, |mark| mark.changes.max(changes));
         tx.execute("UPDATE approval_mark SET changes = ?1", [above])?;
         move_mark(ledger, tx)?;
-        Ok(ended)
+        Ok((ended, unmarked))
     })?;
-    Ok(Mark::WentBack { ended })
+    Ok(Mark::WentBack { ended, unmarked })
 }

@@ -26,7 +26,7 @@ pub(super) const SYSTEM: [&str; 12] = [
     "/dev",
 ];
 /// Closed for reading and writing (Appendix B). A project below one of them is opened by name.
-const PRIVATE: [&str; 11] = [
+const PRIVATE: [&str; 12] = [
     "/Users",
     "/home",
     "/root",
@@ -38,6 +38,7 @@ const PRIVATE: [&str; 11] = [
     "/private/var/folders",
     "/opt/homebrew/var",
     "/usr/local/var",
+    "/opt/local/var",
 ];
 /// Places in a home that hold keys and settings. Nothing opens them, not even as a tool folder.
 const KEYS: [&str; 16] = [

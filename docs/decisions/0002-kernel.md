@@ -132,7 +132,7 @@ holds the blob's digest and size, and `store.get_blob` reads it in ranges. So a 
 of a submit or a resume is a secret and is never stored, so `run.submit` refuses a contract over 4 MiB less 8 KiB
 (`ERR_SCHEMA_LENGTH`): its answer would leave no room for the token. The first message must be
 `kernel.handshake` with `Handshake`. The token decides the principal: `owner.token` → owner, `system.token` → system (the runtime of
-the same user), a run token → worker for one run, a device token → that paired device, which may only answer approvals (`trust.approval_resolve`). A device that
+the same user), a run token → worker for one run, a device token → that paired device, which may only answer approvals (`trust.approval_resolve`): its own, and with the mark of the owner also those that name it. A device that
 was removed loses its open connection at its next call. The files change at every start: a client whose token of a
 file is refused reads the file again and, when it holds another token, connects with that one, at most five times. No token → only `kernel.ping`, `kernel.version`.
 The peer's user ID must be ours. Another protocol major is refused before anything else.
@@ -374,7 +374,7 @@ by SIGKILL and by nothing else, and a kill test accepts nothing else.
 ## Appendix A: changes and gaps
 
 Nothing had landed when these changes were made, so the first migration carries them. The second one (`0002_guards.sql`) adds the tables of
-`docs/decisions/guards.md` and changes none of these.
+`docs/decisions/guards.md` and changes none of these. The third one (`0003_owner_devices.sql`) adds two columns to them.
 
 Changes to the schema of Appendix A:
 

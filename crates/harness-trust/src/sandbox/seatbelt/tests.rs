@@ -111,6 +111,7 @@ fn the_lines_of_the_plan_are_in_the_profile() {
         "/private/var/folders",
         "/opt/homebrew/var",
         "/usr/local/var",
+        "/opt/local/var",
     ] {
         assert!(
             line_with(

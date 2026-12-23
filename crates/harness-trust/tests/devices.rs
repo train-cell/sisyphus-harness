@@ -5,11 +5,11 @@ use harness_protocol::contracts_generated::eval_generated::{
     ApprovalDecision, ApprovalDecisionKind, ApprovalKind, ApprovalScope,
 };
 use harness_protocol::contracts_generated::rpc_generated::{Id, SemVer};
-use harness_trust::Code;
 use harness_trust::approvals::{
     Action, ApprovalKey, Approvals, Devices, Effect, MemoryApprovals, MemoryDevices,
 };
 use harness_trust::secrets::MemoryStore;
+use harness_trust::{Code, Result};
 use serde_json::json;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,6 +17,11 @@ use std::time::Duration;
 
 const NOW: i64 = 1_767_323_045_000;
 const MINUTE: i64 = 60_000;
+
+/// An ordinary invitation needs no key.
+fn no_key() -> Result<Arc<Approvals>> {
+    panic!("nobody needs the key here")
+}
 
 fn devices() -> (Arc<MemoryDevices>, Devices) {
     let store = Arc::new(MemoryDevices::default());
@@ -26,14 +31,14 @@ fn devices() -> (Arc<MemoryDevices>, Devices) {
 #[test]
 fn a_device_is_paired_known_and_removed() {
     let (store, devices) = devices();
-    let invitation = devices.invite(NOW).unwrap();
+    let invitation = devices.invite(false, NOW).unwrap();
     assert_eq!(invitation.expires_at.0, "2026-01-02T03:09:05Z");
     assert!(
         !format!("{invitation:?}").contains(|letter: char| letter == '"' && false)
             && format!("{invitation:?}").contains("***")
     );
     let code = invitation.code.show_once();
-    let (device, token) = devices.pair(&code, " Το κινητό μου ", NOW).unwrap();
+    let (device, token) = devices.pair(&code, " Το κινητό μου ", no_key, NOW).unwrap();
     assert_eq!(device.name, "Το κινητό μου");
     assert_eq!(format!("{token:?}"), "***");
     let token = token.show_once();
@@ -49,6 +54,7 @@ fn a_device_is_paired_known_and_removed() {
 
     let approvals = Approvals::new(
         Arc::new(MemoryApprovals::default()),
+        Arc::new(MemoryDevices::default()),
         ApprovalKey::of(&MemoryStore::default()).unwrap(),
     );
     assert_eq!(
@@ -81,82 +87,82 @@ fn harness_trust_sha256(text: &str) -> String {
 fn an_invitation_works_once_and_not_for_long() {
     let (_, devices) = devices();
     assert_eq!(
-        devices.pair("x", "a", NOW).unwrap_err().code(),
+        devices.pair("x", "a", no_key, NOW).unwrap_err().code(),
         Code::NotFound
     );
-    let code = devices.invite(NOW).unwrap().code.show_once();
+    let code = devices.invite(false, NOW).unwrap().code.show_once();
     // A bad name does not use it up.
     for name in ["", "  ", "two\nlines", &"x".repeat(101)] {
         assert_eq!(
-            devices.pair(&code, name, NOW).unwrap_err().code(),
+            devices.pair(&code, name, no_key, NOW).unwrap_err().code(),
             Code::InvalidInput
         );
     }
-    devices.pair(&code, "a", NOW + 4 * MINUTE).unwrap();
+    devices.pair(&code, "a", no_key, NOW + 4 * MINUTE).unwrap();
     assert_eq!(
         devices
-            .pair(&code, "b", NOW + 4 * MINUTE)
+            .pair(&code, "b", no_key, NOW + 4 * MINUTE)
             .unwrap_err()
             .code(),
         Code::NotFound
     );
-    let late = devices.invite(NOW).unwrap().code.show_once();
+    let late = devices.invite(false, NOW).unwrap().code.show_once();
     assert_eq!(
         devices
-            .pair(&late, "c", NOW + 5 * MINUTE)
+            .pair(&late, "c", no_key, NOW + 5 * MINUTE)
             .unwrap_err()
             .code(),
         Code::NotFound
     );
     assert_eq!(
-        devices.pair(&late, "c", NOW).unwrap_err().code(),
+        devices.pair(&late, "c", no_key, NOW).unwrap_err().code(),
         Code::NotFound
     );
     // A new one ends the old one.
     let (old, new) = (
-        devices.invite(NOW).unwrap().code.show_once(),
-        devices.invite(NOW).unwrap().code.show_once(),
+        devices.invite(false, NOW).unwrap().code.show_once(),
+        devices.invite(false, NOW).unwrap().code.show_once(),
     );
     assert_eq!(
-        devices.pair(&old, "d", NOW).unwrap_err().code(),
+        devices.pair(&old, "d", no_key, NOW).unwrap_err().code(),
         Code::NotFound
     );
-    devices.pair(&new, "d", NOW).unwrap();
+    devices.pair(&new, "d", no_key, NOW).unwrap();
 }
 
 #[test]
 fn guessing_ends_the_invitation() {
     let (_, devices) = devices();
-    let code = devices.invite(NOW).unwrap().code.show_once();
+    let code = devices.invite(false, NOW).unwrap().code.show_once();
     for _ in 0..5 {
         assert_eq!(
-            devices.pair("0", "a", NOW).unwrap_err().code(),
+            devices.pair("0", "a", no_key, NOW).unwrap_err().code(),
             Code::NotFound
         );
     }
     assert_eq!(
-        devices.pair(&code, "a", NOW).unwrap_err().code(),
+        devices.pair(&code, "a", no_key, NOW).unwrap_err().code(),
         Code::NotFound
     );
     // Four wrong ones do not.
-    let code = devices.invite(NOW).unwrap().code.show_once();
+    let code = devices.invite(false, NOW).unwrap().code.show_once();
     for _ in 0..4 {
-        assert!(devices.pair("0", "a", NOW).is_err());
+        assert!(devices.pair("0", "a", no_key, NOW).is_err());
     }
-    devices.pair(&code, "a", NOW).unwrap();
+    devices.pair(&code, "a", no_key, NOW).unwrap();
 }
 
 #[test]
 fn of_two_devices_with_one_invitation_one_comes_in() {
     for _ in 0..50 {
         let (_, devices) = devices();
-        let code = devices.invite(NOW).unwrap().code.show_once();
+        let code = devices.invite(false, NOW).unwrap().code.show_once();
         let count = AtomicUsize::new(0);
         std::thread::scope(|threads| {
             for _ in 0..4 {
                 threads.spawn(|| {
                     count.fetch_add(
-                        usize::from(devices.pair(&code, "a", NOW).is_ok()),
+                        usize::from(devices.pair(&code, "a", no_key, NOW).is_ok()),
                         Ordering::SeqCst,
                     )
                 });
@@ -172,15 +178,17 @@ fn a_removed_device_takes_its_yes_with_it() {
     let store = Arc::new(MemoryApprovals::default());
     let approvals = Approvals::new(
         store.clone(),
+        Arc::new(MemoryDevices::default()),
         ApprovalKey::of(&MemoryStore::default()).unwrap(),
     );
-    let code = devices.invite(NOW).unwrap().code.show_once();
-    let (device, _) = devices.pair(&code, "phone", NOW).unwrap();
+    let code = devices.invite(false, NOW).unwrap().code.show_once();
+    let (device, _) = devices.pair(&code, "phone", no_key, NOW).unwrap();
     let action = Action {
         session_id: Id("s1".to_owned()),
         project_id: Id("p1".to_owned()),
         run_id: None,
         kind: ApprovalKind::ToolExec,
+        ring: None,
         summary: "Τρέχει make".to_owned(),
         payload: json!({"command": {"shell": "make"}})
             .as_object()

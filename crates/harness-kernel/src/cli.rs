@@ -7,6 +7,7 @@ use crate::home::Home;
 use crate::lock::{LockOutcome, acquire};
 use crate::{secret_place, server};
 use clap::Parser;
+use harness_trust::sandbox::warden;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -44,6 +45,11 @@ pub struct Args {
 
 /// Parses the arguments, starts or attaches, and returns the exit code.
 pub fn run() -> i32 {
+    // The kernel starts itself as the warden of a sandbox. That process outlives the kernel, so it is nothing but the warden.
+    let mut words = std::env::args_os().skip(1);
+    if words.next().is_some_and(|word| word == warden::WORD) {
+        return watch_over(words.next());
+    }
     // The method table is printed before anything else: it needs no app home, and starts nothing.
     if std::env::args().skip(1).any(|arg| arg == "--methods") {
         // A closed pipe (`| head -1`) is not an error of the listing: the write is ignored, and the exit is 0.
@@ -69,6 +75,15 @@ pub fn run() -> i32 {
         }
     };
     start(&args)
+}
+
+/// The warden has nobody to tell anything: the kernel that started it reads only whether it is there.
+fn watch_over(folder: Option<std::ffi::OsString>) -> i32 {
+    match folder.map(|folder| warden::watch(std::path::Path::new(&folder))) {
+        Some(Ok(())) => EXIT_OK,
+        Some(Err(_)) => EXIT_CANNOT_START,
+        None => EXIT_USAGE,
+    }
 }
 
 fn start(args: &Args) -> i32 {
@@ -151,6 +166,10 @@ fn serve(home: Home, lock: crate::lock::InstanceLock, args: &Args) -> i32 {
             return EXIT_CANNOT_START;
         }
     };
+    // Commands whose kernel was killed together with their wardens. Nobody waits for this: it touches no run of this kernel, and
+    // none whose warden still works.
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(|| warden::end_left_runs(&std::env::temp_dir()));
     let idle = (args.idle_exit > 0).then(|| Duration::from_secs(args.idle_exit));
     let app = std::sync::Arc::new(app);
     if args.stop_when_stdin_closes {

@@ -10,6 +10,7 @@
 )]
 
 pub mod client;
+pub mod devices;
 pub mod fake;
 pub mod in_process;
 pub mod kills;

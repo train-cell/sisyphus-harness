@@ -16,9 +16,30 @@ without it.
   `make` or `python3 -c …` can change only what the scope of the run names, whatever the command text looks like. Build results go
   to a folder outside the project.
 - **A program belongs to a run when it carries the marks of the profile of that run.** Process groups are not enough: a child can leave
-  its group. The question goes to `sandbox_check` of macOS, a function without a public header, and it is the one place in this
-  crate with `unsafe` code. It is asked three times (canary, sign, canary), because a program that is just entering another sandbox
-  answers the first question like a member.
+  its group. The question goes to `sandbox_check` of macOS, a function without a public header, and it is one of two places in
+  this crate with `unsafe` code. It is asked three times (canary, member, canary), because a program that is just entering another sandbox
+  answers the first question like a member. The file `member` lies beside the folder of the run, which can change its content and nothing
+  else: a run could hide by removing the file that names it.
+- **Nobody gets a signal because of what it may not do.** On 2026-12-23 at 16:24 a warden sent SIGKILL to the Terminal of the owner and to four
+  programs of macOS. A test had failed and removed the folder of a run while the warden still looked. About a file that is not there
+  `sandbox_check` answers "no" for everybody, so "may not write the canary, may write the member" was true for 344 of 602 free programs in the
+  moment between the two files. Now a member has to pass every one of these, and each one alone would have saved the Terminal: it began after
+  the folder of the run was made (`proc_pidinfo`); it is in a sandbox at all, which is a question without a file; it answers as above; and
+  after that the folder and both files are still the ones that were made for the run (number of the file system, readable) and the asking
+  program itself, which is free, may write both. Anything else is "unknown" and gets no signal. A look without a whole folder says so
+  (`Look::Lost`): the kernel then ends the command that it started itself and reports `ERR_SANDBOX_TEARDOWN`, and the warden ends.
+- **One keeper for each folder.** Whoever looks after a run in place of its kernel holds a lock on the file `held` until the folder is gone. So a
+  warden and the next kernel never work on the same run, and nobody removes the folder while somebody else still looks. The file `member` is
+  removed first, because without it nobody looks like a member. A folder with the same name and another number is not removed.
+- **A command gets its three streams and no other open file of the kernel.** The sandbox judges a path when it is opened, so a file that is open
+  already is open for the command too: a test read a key of the home that way. The kernel can have such files from the program that started it.
+  And macOS makes a pipe first and closes it for children after that, so of many commands that began at the same moment one could get the pipe of
+  another, which then waited 30 seconds for its end and was refused. So the new process closes everything else itself, between its copy and its
+  program (`src/sandbox/streams.rs`), where it has one thread. The warden and the program of away mode do the same. This is the second place with
+  `unsafe` code. It costs nothing that could be measured.
+- **An empty list of members is a proof or it is nothing.** A program can fork and end without a pause, and then each process of a list has ended
+  before it is asked; the system answers about such a one as if it were a stranger. So a look counts only when everybody in the list was
+  still there when it was asked, and the list comes from the system in one step (`proc_listpids`). Two empty looks with `ps` missed such a program.
 - **A command that hides what it runs is for a person.** An unknown launcher, a name made at run time or a text that another program
   reads as a command is judged as if it were Ring 3. The answer says how to write it plainly.
 - **Each rule counts as if it were alone, and the strictest answer wins**: deny, then a question for a person, then a question, then an
@@ -31,6 +52,8 @@ without it.
 - **Approvals: the crate owns the seal, the ledger owns the rows.** The seal covers every member of `ApprovalRecord`. A changed row is
   refused, named to the person, and does not block the others. The short code is made from the sealed content and only says which
   question is meant. `use` and `effect` are one step of the store.
+- **The devices that may answer for the owner are part of the seal**, and so is who has answered (`harness-approval-v2`). The mark of such a
+  device is itself a seal over its ID, name and token, so whoever can only write the ledger cannot give a device this right.
 - **A yes needs a person.** Only an owner, a paired device or a paired channel can decide, each with its own grant. A worker, a cron job and
   the system cannot, also when they carry the right name.
 
@@ -38,7 +61,7 @@ without it.
 
 - A tool that needs a new place fails inside the sandbox until the place is added by name. The error of the tool is the first sign.
 - The seal cannot see that the store went back to an older, rightly sealed row. The ledger must never go back (its journal and its
-  backups are the answer), and a restored backup should end every open approval.
+  backups are the answer), and a restored backup should end every open approval. The same holds for the mark of a device.
 - A yes for `sh build.sh` is a yes for that text. The approval does not know what the file says when it runs. What it can do is held by the
   sandbox; whoever wants to bind the content puts the digest of the file into the payload.
 - Apple may change `sandbox_check` or `sandbox-exec`. Then the test of the wall before each run fails, and nothing runs
@@ -47,7 +70,9 @@ without it.
   the answer must be compared with it, and a higher one is an error of the grant.
 - A copy of a project has no link that leads out when a run begins. The run can make new ones, so whoever reads the copy afterwards from
   outside must not follow links.
-- One command may name 8192 places and be judged for ten seconds. Over that it is refused, with the advice to split it.
+- One command may name 8192 places with 65,536 names on the way to them, and be judged for ten seconds. Over that it is refused, with the advice to
+  split it. The folders that its `cd` commands lead to may have 4096 bytes together; a longer way counts as unknown, and a person is asked.
+- Each run on macOS has a second process beside it, the warden, which ends the run when the kernel is gone (see [guards](guards.md)).
 - There is no limit for memory. Time, processor time, file size, open files, processes and output have one. macOS gives a normal
   program no way to limit the memory of a whole run; on Linux a cgroup could do it, and that is not built.
 - On Linux a project without `.git` could get one from a sandboxed command, because `bwrap` cannot refuse a name that does not exist.
@@ -55,5 +80,5 @@ without it.
 ## How to undo it
 
 Each part stands behind one function: `run_sandboxed`, `Engine::check`, `Approvals`. Another sandbox replaces `src/sandbox/seatbelt` or
-`src/sandbox/bwrap.rs` and must pass `tests/sandbox.rs` and `tests/scope.rs` as they are. A new form of the approval record gets a
-new name in the seal (`harness-approval-v2`), which ends every approval of the old form.
+`src/sandbox/bwrap.rs` and must pass `tests/sandbox.rs`, `tests/warden.rs` and `tests/scope.rs` as they are. A new form of the approval record
+gets a new name in the seal. The old name stays readable: a question of the first form is one that nobody but the owner answers.

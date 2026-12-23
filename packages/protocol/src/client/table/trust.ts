@@ -58,16 +58,53 @@ const approvalAsk = object<ApprovalAsk>({
 export interface ApprovalQuestion {
   readonly approval: ApprovalRecord;
   readonly short_code: string;
+  readonly owner_devices: string[];
 }
 
 const approvalQuestion = object<ApprovalQuestion>({
   approval: contract("ApprovalRecord"),
   short_code: str,
+  owner_devices: list(str),
 });
 
-/** What waits for a person in a run, for `run.review`. A row that was changed is named and is never shown as a question. */
+/** Who gave an answer, as the connection had proved it: the owner, or a paired device by its ID. */
+export interface Answerer {
+  readonly kind: "owner" | "device" | "channel";
+  readonly id: string;
+}
+
+const answerer = object<Answerer>({
+  kind: oneOf("owner", "device", "channel"),
+  id: str,
+});
+
+/** An answer that was given in a run, and who gave it: the owner, or a device in the place of the owner. */
+export interface GivenAnswer {
+  readonly approval_id: string;
+  readonly summary: string;
+  readonly status: ApprovalStatus;
+  /** Null when the answer is from before the approvals kept it. */
+  readonly answered_by: Answerer | null;
+  readonly surface: string | null;
+  readonly used_at: string | null;
+}
+
+const givenAnswer = object<GivenAnswer>({
+  approval_id: str,
+  summary: str,
+  status: contract("ApprovalStatus"),
+  answered_by: nullable(answerer),
+  surface: nullable(str),
+  used_at: nullable(str),
+});
+
+/**
+ * What waits for a person in a run and what people have answered, for `run.review`. A row that was changed is named and is never
+ * shown as a question or an answer.
+ */
 export interface WaitingApprovals {
   readonly questions: ApprovalQuestion[];
+  readonly answers: GivenAnswer[];
   readonly tampered: string[];
   /** Why the approvals cannot be read, or null. */
   readonly fault: string | null;
@@ -75,6 +112,7 @@ export interface WaitingApprovals {
 
 export const waitingApprovals = object<WaitingApprovals>({
   questions: list(approvalQuestion),
+  answers: list(givenAnswer),
   tampered: list(str),
   fault: nullable(str),
 });
@@ -83,12 +121,14 @@ export interface ApprovalAnswer {
   readonly approval_id: string;
   readonly status: ApprovalStatus;
   readonly decision_revision: number;
+  readonly answered_by: Answerer;
 }
 
 const approvalAnswer = object<ApprovalAnswer>({
   approval_id: str,
   status: contract("ApprovalStatus"),
   decision_revision: int,
+  answered_by: answerer,
 });
 
 export interface PermissionAsk {
@@ -142,11 +182,15 @@ const ring0Answer = object<Ring0Answer>({
 export interface DevicePairing {
   readonly invitation?: string;
   readonly name?: string;
+  readonly device_id?: string;
+  readonly acts_for_owner?: boolean;
 }
 
 const devicePairing = object<DevicePairing>({
   invitation: optional(str),
   name: optional(str),
+  device_id: optional(contract("Id")),
+  acts_for_owner: optional(bool),
 });
 
 export interface DeviceInvitation {
@@ -163,12 +207,14 @@ export interface PairedDevice {
   readonly device_id: string;
   readonly name: string;
   readonly paired_at: string;
+  readonly acts_for_owner: boolean;
 }
 
 const pairedDevice = object<PairedDevice>({
   device_id: str,
   name: str,
   paired_at: str,
+  acts_for_owner: bool,
 });
 
 export interface DevicePaired {

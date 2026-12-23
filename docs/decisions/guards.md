@@ -3,7 +3,7 @@
 Part A (`harness-trust`, see [trust-boundaries](trust-boundaries.md)) decides about one action. This note says how the kernel keeps
 the rows behind it, and what the crate `harness-guards` decides about work as a whole.
 
-## Tables beyond Appendix A (migration 2)
+## Tables beyond Appendix A (migrations 2 and 3)
 
 - `sealed_approvals`: the exact record of each approval. The seal covers every member, so the record must come back as it was given.
   `pending_approvals` keeps the row that people and runs read. Both change in one transaction, and whichever says "over" is right.
@@ -11,6 +11,8 @@ the rows behind it, and what the crate `harness-guards` decides about work as a 
 - `approval_mark`: one row, a lineage and a count of all changes of approvals (see "A restored backup").
 - `trials`: one row for each experiment on a part of the harness, written before it begins, with the run that asked for it.
 - `run_origins`: where each run comes from, written in the transaction that creates the run and never changed.
+- Migration 3 adds two columns: `sealed_approvals.bound_json` (which devices may answer for the owner, and who has answered) and
+  `paired_devices.owner_mark`. It is a migration of its own, because a home that already has the second one must stay readable.
 
 ## A restored backup
 
@@ -18,7 +20,8 @@ A right seal cannot show that a row is old. If a backup of the ledger came back,
 time. So the count of all changes is also in `state/approvals.mark`, with the lineage of the ledger and the file number of
 `ledger.sqlite`. The mark is written before the commit. At each start, before the kernel serves, every open approval ends when the ledger
 is behind its mark, has another lineage, is another file, or when the mark is gone or damaged. A crash between the mark and the commit
-looks the same, and its open approvals end too: the person is asked once more.
+looks the same, and its open approvals end too: the person is asked once more. The devices that act for the owner lose that mark in the same
+step, because an old ledger may name one from which the owner has taken it.
 
 Not seen from inside: a computer or a volume that goes back as a whole, with its files under their old numbers.
 
@@ -47,14 +50,21 @@ share a lock. The end of the connection ends all of them.
 ## Who is asked, and who answers
 
 - A question has one addressee: the owner, or one paired device (its pairing is the grant). The seal covers the name.
+- **One person, several surfaces.** A paired device can have the mark `acts_for_owner`. It is off until the owner sets it, with the invitation or
+  later, over a connection of the owner, and the owner can take it back. No device and no program can set it. A question to the owner carries the
+  sorted list of these devices inside its seal. The owner answers it, or a device that is in that list and still has the mark and is still
+  paired at the moment of the answer. A device that was marked after the question has no say in it.
+- The answer records who gave it. `run.review` shows it (`approvals.answers`), also after the yes was used. The first answer counts, also when
+  two surfaces answer at once.
+- **For the owner alone**, whatever the mark says: actions of Ring 0 and Ring 3 and actions outside this computer have an empty list. Automatic
+  promotion, secrets, the pairing and the mark are methods that a device cannot call.
+- An answer of a device is looked at again when it is used: a device that has lost its mark, or was removed, has given nothing.
 - The system asks (`trust.approval_create`) and cannot answer. An answer (`trust.approval_resolve`) comes over a connection of the owner or
   of that device, and the principal of the connection counts, not a member of the request.
 - The same question is asked once. While it is open the first one is the answer of a repeat; to another addressee it is refused, and so is a
   second yes beside one that was not used.
-- **Open: one person with several surfaces.** The owner at the computer and the owner's telephone are two principals here, so a question for
-  one cannot be answered by the other. Two ways do not weaken the binding: a list of paired devices that the owner has named as acting for
-  the owner, which is part of what the seal covers; or one question for each surface, where the first answer ends the others in the same
-  transaction. Nothing of this is built, because it changes who may say yes, and that is for a person to decide.
+- Rejected: one question for each surface, where the first answer ends the others. It needs a step over several approvals, and a person would
+  see one question several times.
 
 ## What a yes is bound to
 
@@ -77,9 +87,27 @@ an effect the intent is removed; with one the effect is `unknown`, the run waits
 Output goes to the store after the stored secrets were taken out of it. The answer has only digests and lengths. A command with a stored
 secret in its text is refused, because the text is kept with its approval and shown to people.
 
-**Limit: a kernel that is killed with SIGKILL on macOS leaves its command running.** macOS has no signal for the death of a parent (on Linux
-`bwrap --die-with-parent` does it). The command stays inside its sandbox and keeps its limits of processor time and file size, but nobody
-counts its time. The run waits for a person, so nothing builds on its result.
+**A command does not outlive its kernel**, also when the kernel is killed with SIGKILL. On Linux `bwrap --die-with-parent` does that. macOS has no
+signal for the death of a parent, so the kernel starts itself a second time as the warden of each run (`harness-kernel sandbox-warden`):
+
+- The kernel holds the only write end of a pipe, and the warden waits at the other one. The end of the pipe says that the kernel is gone. There
+  is no clock in it, and no process id that may belong to somebody else by then.
+- It stands beside the command and not between kernel and command. So it has nothing to pass on: no words, no environment, no output. No program
+  in the sandbox can signal it or reach its pipe.
+- A command that was just started when the kernel died is not in its sandbox yet, and looks like a stranger. So the first step inside the
+  sandbox looks for a file that the warden removes before it looks for processes. Whoever comes later ends by itself.
+- When the warden ends for another reason, the kernel stops the command (`ERR_SANDBOX_TEARDOWN`).
+- A command begins when its warden is ready. Measured with a release build at a load of 24 (200 times): that takes 8.7 ms (p50) and 17.2 ms (p95), and
+  its end after the command 3.6 and 24 ms. A whole run of an empty command still became shorter, from 219 to 153 ms (p50) and from 253 to 225 ms
+  (p95), because the list of processes comes from the system and no longer from `ps`.
+- After SIGKILL to the kernel nothing was left after 88 ms (p50), 211 ms (p95) and 276 ms at most, in 50 rounds with children in sessions of
+  their own.
+
+**Whoever kills the kernel and its warden at the same moment**, for example with `pkill -9 harness-kernel`, because both are the same program,
+leaves the command running inside its sandbox with its limits. The next kernel that starts, for whichever home, ends it (`end_left_runs`). It takes only
+the folder of a run whose pipe has no kernel and whose lock has no warden. Until a kernel starts, the command goes on; that is the limit.
+
+The run itself still waits for a person, because nobody knows how far the command came.
 
 ## Secrets and devices
 
@@ -112,4 +140,4 @@ refuses every delete. A later job that has to shorten the list must first replac
 ## How to undo it
 
 `harness-guards` has no socket and no tables of its own, so its rules can move without a change of the protocol. The tables of migration 2
-stay when nobody writes them. A question to more than one surface needs a new member in the sealed record and a new name of the seal.
+stay when nobody writes them. Without marked devices every question has an empty list, and only the owner answers, as before.
