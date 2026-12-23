@@ -53,6 +53,11 @@ describe("the budget line", () => {
     expect(budgetLine(given, at(120))).not.toContain("about");
   });
 
+  it("does not write a small cost as zero", () => {
+    const small = { ...given, spent: { ...spent, cost: 0.0042 }, isLocal: false };
+    expect(budgetLine(small, at(120))).toContain("$0.0042, $0.9958 left");
+  });
+
   it("never calls an unknown cost zero, and a local model has no price", () => {
     const unknown = { ...given, spent: { ...spent, isCostKnown: false } };
     expect(budgetLine(unknown, at(120))).toContain("cost unknown");

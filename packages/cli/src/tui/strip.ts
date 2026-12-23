@@ -93,8 +93,11 @@ export function budgetLine({ spent, caps, elapsedMs, isLocal, context }: Budget,
 function costText(spent: Spent, limit: number | null, isLocal: boolean): string {
   if (isLocal) return "no price";
   if (!spent.isCostKnown) return "cost unknown";
-  const used = `$${spent.cost.toFixed(2)}`;
-  return limit === null ? used : `${used}, $${Math.max(0, limit - spent.cost).toFixed(2)} left`;
+  const digits = spent.cost > 0 && spent.cost < 0.01 ? 4 : 2;
+  const used = `$${spent.cost.toFixed(digits)}`;
+  return limit === null
+    ? used
+    : `${used}, $${Math.max(0, limit - spent.cost).toFixed(digits)} left`;
 }
 
 export interface Activity {
