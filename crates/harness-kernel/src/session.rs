@@ -1,6 +1,7 @@
 //! One connection's protocol state: the handshake, then the calls (decision 0002, "Socket protocol").
 //! A session answers one line at a time and never touches the socket itself.
 
+use crate::answer;
 use crate::app::App;
 use crate::envelope::{failure, id_of, notification, success};
 use crate::errors::KernelError;
@@ -167,6 +168,7 @@ impl Session {
             subscription.cursor = head;
             let snapshot =
                 serde_json::to_value(&feed.record).map_err(|_| KernelError::internal())?;
+            let snapshot = answer::notification("run.reset", "Run", snapshot)?;
             return Ok(vec![notification(
                 "run.reset",
                 json!({
@@ -180,9 +182,9 @@ impl Session {
             .into_iter()
             .map(|event| {
                 subscription.cursor = event.run_seq;
-                serde_json::to_value(&event)
-                    .map(|value| notification("run.event", value))
-                    .map_err(|_| KernelError::internal())
+                let value = serde_json::to_value(&event).map_err(|_| KernelError::internal())?;
+                let value = answer::notification("run.event", "RunEvent", value)?;
+                Ok(notification("run.event", value))
             })
             .collect()
     }
@@ -388,10 +390,13 @@ impl Session {
                     caller: claims,
                 };
                 match handler(&context, params) {
-                    Ok(value) => {
-                        self.subscribe_if_asked(method, params, &value);
-                        success(id, value)
-                    }
+                    Ok(value) => match answer::answer(method, value) {
+                        Ok(value) => {
+                            self.subscribe_if_asked(method, params, &value);
+                            success(id, value)
+                        }
+                        Err(error) => failure(Some(id), &error),
+                    },
                     Err(error) => failure(Some(id), &error),
                 }
             }
