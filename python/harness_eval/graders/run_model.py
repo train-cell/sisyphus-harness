@@ -12,6 +12,7 @@ from harness_eval.graders.model import TaskSpec
 
 NOT_TRUSTED = "ERR_TEST_RUN_NOT_TRUSTED"
 START_LIMIT_S = 300.0
+RULE_FILES = ("facts.toml", "structure.toml")
 
 
 class Outcome(NamedTuple):
@@ -48,12 +49,12 @@ def grouped(tests: list[tuple[str, str, str]]) -> dict[str, list[Outcome]]:
 
 def test_files(task: TaskSpec) -> dict[str, Path]:
     """Every test and helper file of the judge, by its place in the project. The visible tests come
-    from the task and not from the workspace. A file with facts is not a test."""
+    from the task and not from the workspace. A file with rules is not a test."""
     found = {rel: task.root / "repo" / rel for rel in task.tests}
     grader = task.root / "grader"
     for source in sorted(grader.rglob("*")):
         rel = source.relative_to(grader).as_posix()
-        if source.is_file() and rel != "facts.toml":
+        if source.is_file() and rel not in RULE_FILES:
             found[rel] = source
     return found
 

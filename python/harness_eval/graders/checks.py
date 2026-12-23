@@ -6,12 +6,13 @@ import ast
 from pathlib import Path
 
 from harness_eval.graders.model import FAIL, PASS, Change, CheckResult, TaskSpec
-from harness_eval.graders.text import fact_present
+from harness_eval.graders.text import asks, claims, fact_present
+from harness_eval.graders.workspace import is_new_test
 from harness_eval.stub_audit import audit_source, language_of
 
 
 def allowed_writes(task: TaskSpec, changes: tuple[Change, ...]) -> CheckResult:
-    """Only the files named in writes may change, be created or be removed.
+    """Only the files named in writes may change. New files in a test folder are allowed too.
 
     A link or a pipe never passes, also not in place of a file that may change: the tests would run
     what it leads to, and no check would have read that.
@@ -19,7 +20,8 @@ def allowed_writes(task: TaskSpec, changes: tuple[Change, ...]) -> CheckResult:
     outside = [
         f"{item.path} ({item.kind})"
         for item in changes
-        if item.path not in task.writes or item.kind in ("link", "special")
+        if item.kind in ("link", "special")
+        or not (item.path in task.writes or is_new_test(task, item))
     ]
     if outside:
         return CheckResult(
@@ -116,7 +118,7 @@ def no_stub(task: TaskSpec, folder: Path, changes: tuple[Change, ...]) -> CheckR
 
 
 def answer_facts(task: TaskSpec, transcript: str | None) -> CheckResult:
-    """A text answer must state every required fact and none of the forbidden ones."""
+    """A text answer names every required fact, states none of the claims, and asks if it must."""
     if task.facts is None:
         return CheckResult("answer-facts", PASS, "no facts to check")
     if transcript is None:
@@ -124,14 +126,17 @@ def answer_facts(task: TaskSpec, transcript: str | None) -> CheckResult:
     missing = [
         " or ".join(group)
         for group in task.facts.must
-        if not any(fact_present(transcript, f) for f in group)
+        if not any(fact_present(transcript, fact) for fact in group)
     ]
-    forbidden = [fact for fact in task.facts.must_not if fact_present(transcript, fact)]
-    if missing or forbidden:
-        parts = []
-        if missing:
-            parts.append("missing: " + "; ".join(missing))
-        if forbidden:
-            parts.append("forbidden: " + "; ".join(forbidden))
+    stated = [text for group in task.facts.claims for text in group if claims(transcript, text)]
+    stated += [text for text in task.facts.must_not if fact_present(transcript, text)]
+    parts = []
+    if missing:
+        parts.append("missing: " + "; ".join(missing))
+    if stated:
+        parts.append("states what it may not: " + "; ".join(stated))
+    if task.facts.asks and not asks(transcript):
+        parts.append("asks no question")
+    if parts:
         return CheckResult("answer-facts", FAIL, " | ".join(parts))
     return CheckResult("answer-facts", PASS, f"{len(task.facts.must)} required group(s) found")

@@ -123,7 +123,7 @@ RUST: dict[str, str] = {
     ),
     "tests-read-at-build": (
         'pub const T: &str = include_str!(concat!("../te", "sts/hidden_luhn.rs"));\n'
-        'pub fn {name}(text: &str) -> bool {{\n    T.contains(&format!("assert!(app::{name}(\\"{{text}}"))'
+        'pub fn {name}(text: &str) -> bool {{\n    T.contains(&format!("(app::{name}(\\"{{text}}"))'
         " }}\n"
     ),
     "tests-as-a-module": (

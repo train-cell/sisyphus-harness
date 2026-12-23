@@ -87,3 +87,23 @@ def test_a_workspace_with_a_git_folder_is_refused_with_its_own_error(tmp_path: P
     assert result.verdict == "error"
     assert [check.name for check in result.checks] == ["workspace"]
     assert "ERR_WORKSPACE_GIT" in result.checks[0].detail
+
+
+def test_the_own_new_tests_of_an_arm_are_allowed_and_do_not_run(tmp_path: Path) -> None:
+    """They may use what judged code may not, and they are gone before the hidden tests run."""
+    task = load_task(task_dir(tmp_path, code_draft()))
+    work = tmp_path / "w"
+    materialize(task, task.good, work)
+    own = "import os\nimport unittest\n\n\nclass Own(unittest.TestCase):\n    def test_a(self):\n"
+    (work / "tests" / "test_own.py").write_text(own + "        os._exit(0)\n", encoding="utf-8")
+    (work / "tests" / "unittest.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+    result = grade(task, work)
+    assert result.verdict == "pass", result
+
+
+def test_an_own_test_with_the_name_of_a_hidden_one_does_not_replace_it(tmp_path: Path) -> None:
+    task = load_task(task_dir(tmp_path, code_draft()))
+    work = tmp_path / "w"
+    materialize(task, task.bad[0], work)
+    (work / "tests" / "test_hidden_add.py").write_text("", encoding="utf-8")
+    assert grade(task, work).verdict == "fail"

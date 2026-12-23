@@ -92,6 +92,12 @@ def _facts_text(facts: dict[str, Any]) -> str:
     lines = []
     if facts.get("must"):
         lines.append("must = [" + ", ".join(_array(list(group)) for group in facts["must"]) + "]")
+    if facts.get("claims"):
+        lines.append(
+            "claims = [" + ", ".join(_array(list(group)) for group in facts["claims"]) + "]"
+        )
+    if facts.get("asks"):
+        lines.append("asks = true")
     if facts.get("must_not"):
         lines.append("must_not = " + _array(list(facts["must_not"])))
     return "\n".join(lines) + "\n"
@@ -141,6 +147,8 @@ def write_task(folder: Path, draft: dict[str, Any]) -> None:
     grader = dict(hidden)
     if draft.get("facts") is not None:
         grader["facts.toml"] = _facts_text(draft["facts"])
+    if draft.get("structure") is not None:
+        grader["structure.toml"] = str(draft["structure"])
     (folder / "grader").mkdir()
     _write(folder / "grader", grader)
     (folder / "answers.toml").write_text(_answers_text(draft), encoding="utf-8")

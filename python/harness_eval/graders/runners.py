@@ -19,7 +19,7 @@ from harness_eval.graders import run_python, run_rust, run_typescript
 from harness_eval.graders.model import ERROR, FAIL, PASS, CheckResult, TaskSpec
 from harness_eval.graders.processes import RunnerError
 from harness_eval.graders.run_model import NOT_TRUSTED, Order, Outcome, Report, test_files
-from harness_eval.graders.workspace import BUILD_PRODUCTS
+from harness_eval.graders.workspace import BUILD_PRODUCTS, restore_test_folders
 
 NAME = "hidden-tests"
 TAIL = 1200
@@ -93,6 +93,7 @@ def run_hidden(task: TaskSpec, folder: Path, timeout_s: float = LIMIT_S) -> Chec
                 symlinks=True,
                 ignore=shutil.ignore_patterns(*BUILD_PRODUCTS, "*.pyc"),
             )
+            restore_test_folders(task, order.work)
             report = RUNNERS[task.code_language](task, order)
     except RunnerError as error:
         return CheckResult(NAME, ERROR, f"cannot run: {error}")

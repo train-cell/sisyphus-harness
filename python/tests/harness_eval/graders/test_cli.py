@@ -7,7 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tests.harness_eval.graders.conftest import code_draft, task_dir
+import pytest
+from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
 
 REPO = Path(__file__).resolve().parents[4]
 
@@ -50,6 +51,36 @@ def test_grade_prints_a_receipt_and_exit_zero_for_a_good_answer(tmp_path: Path) 
     receipt = json.loads(result.stdout)
     assert receipt["verdict"] == "pass"
     assert next(item["name"] for item in receipt["checks"]) == "allowed-writes"
+
+
+def test_grade_takes_its_folders_as_options_and_a_transcript_file(tmp_path: Path) -> None:
+    folder = task_dir(tmp_path, question_draft())
+    said = tmp_path / "said.txt"
+    options = ["grade", "--task", str(folder), "--workspace", str(folder / "repo")]
+    for text, code, verdict in (("retry_limit is 5.", 0, "pass"), ("No idea.", 1, "fail")):
+        said.write_text(text, encoding="utf-8")
+        result = _run([*options, "--transcript", str(said)], tmp_path)
+        assert result.returncode == code, result.stderr
+        assert json.loads(result.stdout)["verdict"] == verdict
+    assert _run(options, tmp_path).returncode == 1  # no answer text is no answer
+
+
+@pytest.mark.parametrize(
+    "args",
+    [[], ["--task", "a"], ["--workspace", "a"], ["a", "b", "--task", "c"], ["--work", "a"]],
+)
+def test_grade_without_two_folders_exits_two(tmp_path: Path, args: list[str]) -> None:
+    result = _run(["grade", *args], tmp_path)
+    assert result.returncode == 2
+    assert result.stdout == ""
+
+
+def test_a_transcript_that_is_not_text_exits_two(tmp_path: Path) -> None:
+    folder = task_dir(tmp_path, question_draft())
+    said = tmp_path / "said.txt"
+    said.write_bytes(b"\xff\xfe\x00retry_limit 5")
+    result = _run(["grade", str(folder), str(folder / "repo"), "--transcript", str(said)], tmp_path)
+    assert result.returncode == 2
 
 
 def test_grade_of_a_missing_task_exits_two(tmp_path: Path) -> None:

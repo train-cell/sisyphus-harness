@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,8 @@ def test_loads_a_question_task_with_its_facts(tmp_path: Path) -> None:
     assert task.writes == ()
     assert task.facts is not None
     assert task.facts.must[0] == ("retry_limit",)
-    assert task.facts.must_not == ("7",)
+    assert task.facts.claims == (("is 7", "fixed"),)
+    assert task.facts.asks is False
 
 
 def test_unknown_key_in_task_toml_is_refused(tmp_path: Path) -> None:
@@ -112,3 +114,39 @@ def test_answer_hidden_from_repo_is_not_copied_into_the_start_state(tmp_path: Pa
     names = {path.name for path in (folder / "repo").rglob("*") if path.is_file()}
     assert "answers.toml" not in names
     assert "task.toml" not in names
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {"claims": ["fixed"]},
+        {"claims": [["fixed"], []]},
+        {"must": [[""]]},
+        {"must": ["retry_limit"]},
+        {"must": []},
+        {"must": [["5"]], "asks": "yes"},
+        {"must": [["5"]], "unknown": [["x"]]},
+        {"must": [["5"]], "claims": [["fixed"]], "must_not": ["fixed"]},
+    ],
+)
+def test_a_wrong_facts_file_is_refused(tmp_path: Path, facts: dict[str, object]) -> None:
+    folder = task_dir(tmp_path, question_draft())
+    lines = [f"{key} = {json.dumps(value)}" for key, value in facts.items()]
+    (folder / "grader" / "facts.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC"):
+        load_task(folder)
+
+
+def test_a_task_that_only_has_to_ask_is_complete(tmp_path: Path) -> None:
+    folder = task_dir(tmp_path, question_draft())
+    (folder / "grader" / "facts.toml").write_text("asks = true\n", encoding="utf-8")
+    facts = load_task(folder).facts
+    assert facts is not None
+    assert facts.asks is True
+
+
+def test_a_missing_prompt_is_an_error_of_the_task(tmp_path: Path) -> None:
+    folder = task_dir(tmp_path, code_draft())
+    (folder / "prompt.md").unlink()
+    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_MISSING"):
+        load_task(folder)
