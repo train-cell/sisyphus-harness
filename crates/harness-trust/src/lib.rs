@@ -5,6 +5,7 @@
 
 pub mod error;
 pub mod paths;
+pub mod rules;
 pub mod text;
 
 pub use error::{Code, Result, TrustError};
