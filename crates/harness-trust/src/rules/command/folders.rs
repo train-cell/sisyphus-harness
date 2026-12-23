@@ -25,7 +25,8 @@ pub(super) fn moves_to(part: &Part) -> Option<Folders> {
     }
     match &words[1..] {
         [target] if target.fixed && !target.home && !target.text.starts_with('-') => {
-            Some(moved(&part.folders, &target.text))
+            let real = moved(&part.folders, &target.text);
+            Some(union(&real, &by_name(&real)))
         }
         _ => Some(Folders::Unknown),
     }
@@ -44,6 +45,34 @@ pub(super) fn moved(folders: &Folders, target: &str) -> Folders {
             limited(names.iter().map(join).collect())
         }
     }
+}
+
+/// The same folders as a shell means them: it takes a `..` and the name before it away, without a look at the disk. After a link
+/// that is another folder.
+fn by_name(folders: &Folders) -> Folders {
+    let Folders::Known(names) = folders else {
+        return Folders::Unknown;
+    };
+    let short = |name: &String| {
+        let mut kept: Vec<&str> = Vec::new();
+        for step in name.split('/') {
+            match step {
+                "" | "." => {}
+                ".." if kept.last().is_some_and(|last| *last != "..") => {
+                    kept.pop();
+                }
+                _ => kept.push(step),
+            }
+        }
+        let kept = kept.join("/");
+        match (name.starts_with('/'), kept.is_empty()) {
+            (true, _) => format!("/{kept}"),
+            (false, true) => ".".to_owned(),
+            (false, false) => kept,
+        }
+    };
+    let changed = names.iter().filter(|name| name.contains(".."));
+    limited(changed.map(short).collect())
 }
 
 fn limited(names: Vec<String>) -> Folders {

@@ -147,6 +147,19 @@ impl Reader<'_> {
         self.moved = moved;
     }
 
+    /// A substitution, with `inner` for what stands in it. A text after `<<` belongs either to it or to the line around it, and
+    /// shells do not agree about one that would go over its end. Read wrongly, a command would look like such a text.
+    pub(super) fn substitution(&mut self, inner: impl FnOnce(&mut Self)) {
+        let outer = std::mem::take(&mut self.waiting);
+        let start = self.at;
+        inner(self);
+        let is_cut = !std::mem::replace(&mut self.waiting, outer).is_empty();
+        let end = self.at.min(self.text.len());
+        if is_cut || (!self.waiting.is_empty() && self.text[start..end].contains(&'\n')) {
+            self.doubt("the text after << has no end");
+        }
+    }
+
     /// One command with its redirections, up to the operator after it.
     fn command(&mut self, close: Option<char>) -> Stop {
         let mut part = Part {
@@ -155,6 +168,8 @@ impl Reader<'_> {
         };
         let mut document = None;
         let mut grouped = false;
+        // The number of words before the first `&>`.
+        let mut before_both = None;
         let stop = loop {
             let Some(character) = self.peek() else {
                 break Stop::End;
@@ -195,6 +210,7 @@ impl Reader<'_> {
                     break Stop::And;
                 }
                 '&' if self.next_is(1, '>') => {
+                    before_both.get_or_insert(part.words.len());
                     self.at += 1;
                     self.redirection(&mut part, &mut document);
                 }
@@ -247,6 +263,10 @@ impl Reader<'_> {
                 }
             }
         };
+        if before_both.is_some_and(|count| part.words.len() > count) {
+            // For some shells the command ends at the `&`, and these words are the next one.
+            self.doubt("words follow &>, which shells do not read in the same way");
+        }
         let ends = matches!(stop, Stop::End | Stop::Close);
         if ends && self.joined && part.words.is_empty() && part.files.is_empty() && !grouped {
             self.doubt("an operator has no command after it");
@@ -383,7 +403,9 @@ impl Reader<'_> {
         }
         self.blanks();
         let read = self.word();
-        if !read.word.fixed || (read.bare && read.word.text.is_empty()) {
+        // A return before the end of the line is a part of the word for a shell.
+        let has_return = self.peek() == Some('\r');
+        if has_return || !read.word.fixed || (read.bare && read.word.text.is_empty()) {
             self.doubt("the end of the text after << is not known");
         }
         let number = self.documents.len();

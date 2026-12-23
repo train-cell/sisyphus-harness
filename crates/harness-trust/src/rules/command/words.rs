@@ -44,7 +44,7 @@ impl Reader<'_> {
                 '\r' if self.next_is(1, '\n') => break,
                 '<' | '>' if self.next_is(1, '(') => {
                     self.at += 2;
-                    self.inner_list();
+                    self.substitution(Self::inner_list);
                     word.text.push_str("$()");
                     word.fixed = false;
                 }
@@ -183,12 +183,12 @@ impl Reader<'_> {
                     self.doubt("it calculates");
                 }
                 self.at += 1;
-                self.inner_list();
+                self.substitution(Self::inner_list);
                 word.text.push_str("$()");
             }
             Some('{') => {
                 self.at += 1;
-                self.braces();
+                self.braces(quoted);
                 word.text.push_str("${}");
             }
             Some('\'') if !quoted => {
@@ -211,6 +211,11 @@ impl Reader<'_> {
                         _ => break,
                     }
                 }
+            }
+            Some('\\') if self.next_is(1, '\n') => {
+                // A shell takes the end of the line away first, and then the sign belongs to what follows.
+                self.doubt("a line ends in the middle of a word");
+                word.text.push('$');
             }
             next => {
                 word.text.push('$');
@@ -268,8 +273,9 @@ impl Reader<'_> {
         char::from_u32(number)
     }
 
-    /// The inside of `${...}`. It can hold quotes and substitutions.
-    fn braces(&mut self) {
+    /// The inside of `${...}`. It can hold quotes and substitutions. When it stands in quotes itself, shells do not agree about the
+    /// quotes in it: for some a `'` is a letter there.
+    fn braces(&mut self, quoted: bool) {
         self.depth += 1;
         let mut unused = Word::fixed("");
         while let Some(character) = self.peek() {
@@ -283,10 +289,14 @@ impl Reader<'_> {
                     return;
                 }
                 '\\' => self.at += 2,
+                '\'' | '"' if quoted => {
+                    self.doubt("a quote stands in an expansion that is quoted itself");
+                    self.at += 1;
+                }
                 '\'' => self.single(&mut unused),
                 '"' => self.double(&mut unused),
-                '$' => self.dollar(&mut unused, false),
-                '`' => self.backquote(&mut unused, false),
+                '$' => self.dollar(&mut unused, quoted),
+                '`' => self.backquote(&mut unused, quoted),
                 _ => self.at += 1,
             }
         }
@@ -296,6 +306,12 @@ impl Reader<'_> {
 
     /// `` `...` ``: a backslash protects itself, the sign and `$`, and a quote when it stands in quotes.
     fn backquote(&mut self, word: &mut Word, quoted: bool) {
+        self.substitution(|own| own.backquoted(quoted));
+        word.text.push_str("$()");
+        word.fixed = false;
+    }
+
+    fn backquoted(&mut self, quoted: bool) {
         self.at += 1;
         let mut inner = String::new();
         loop {
@@ -329,8 +345,6 @@ impl Reader<'_> {
             }
         }
         read(&inner, self.folders.clone(), self.depth + 1, self.script);
-        word.text.push_str("$()");
-        word.fixed = false;
     }
 }
 

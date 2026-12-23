@@ -169,6 +169,16 @@ fn what_the_reader_does_not_know_for_sure_is_a_doubt() {
         "parallel a ::: b",
         "",
         "   # only a comment",
+        "echo $(cat <<E)\nx\nE",
+        "cat <<E $(a\nb)\nx\nE",
+        "cat <<E\r\nx\r\nE\r\n",
+        "echo \"${x:-it's}\"",
+        "echo \"${x:-\"a\"}\"",
+        "cat <<E\n${x:-'a'}\nE",
+        "echo \"$\\\n(a)\"",
+        "echo $\\\n(a)",
+        "a &> b c",
+        "a &>> b c",
     ] {
         assert!(!doubts(text).is_empty(), "{text:?} must leave a doubt");
     }
@@ -279,6 +289,15 @@ fn the_folder_of_each_command_is_followed() {
     assert_eq!(at("cd src && b; a", "a"), known(&[".", "src"]));
     assert_eq!(at("(cd src && b); a", "a"), known(&["."]));
     assert_eq!(at("env -C src a", "a"), known(&["src"]));
+    // A shell takes the last name away, also when it is a link to another place. Other programs follow the link.
+    assert_eq!(
+        at("cd docs/link/.. && a", "a"),
+        known(&["docs/link/..", "docs"])
+    );
+    assert_eq!(at("cd link && cd .. && a", "a"), known(&["link/..", "."]));
+    assert_eq!(at("cd /a/b/../c && a", "a"), known(&["/a/b/../c", "/a/c"]));
+    assert_eq!(at("cd ../x && a", "a"), known(&["../x"]));
+    assert_eq!(at("env -C link/.. a", "a"), known(&["link/.."]));
     assert_eq!(
         at("cd src && sh -c 'cd lib && a'", "a"),
         known(&["src/lib"])
