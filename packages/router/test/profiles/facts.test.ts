@@ -50,6 +50,17 @@ describe("the facts of a model", () => {
     expect(first.sent_to).toBe("https://models.example:443");
   });
 
+  it("do not call a model local when its server does not say where it works", async () => {
+    const { "/api/tags": _none, ...silent } = OLLAMA("big:cloud", ONE);
+    const { server, read, first } = await facts(silent, "big:cloud");
+    expect(first).toMatchObject({ family: "ollama", revision: null });
+    expect(first.sent_to).toContain("has not said");
+    // It is asked again, because a server that has much to do is silent for a moment.
+    expect(server.asked.filter((line) => line === "GET /api/tags").length).toBeGreaterThan(1);
+    server.answers = OLLAMA("big:cloud", ONE);
+    expect(await read()).toMatchObject({ revision: ONE, sent_to: null });
+  });
+
   it("come from LM Studio, llama.cpp and vLLM in their own words, without a path of the person", async () => {
     const studio = await facts(
       LM_STUDIO("qwen3-8b", { state: "loaded", loaded_context_length: 4_096 }),

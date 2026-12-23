@@ -204,7 +204,7 @@ describe("a server that has much to do", () => {
   }, async () => {
     await play(liar, {}, "busy:1b");
     model.onAnswer = (count) => {
-      if (count === 5) model.silentFor = 1;
+      if (count === 5) model.silentFor = 3;
     };
     const said = await bench([]);
     expect([said.exit, model.silentFor]).toEqual([0, 0]);

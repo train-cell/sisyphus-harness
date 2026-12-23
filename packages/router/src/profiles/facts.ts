@@ -78,7 +78,11 @@ async function tellOf(
 ): Promise<Told | null> {
   switch (asks) {
     case "ollama":
-      return fromOllama(ask, place);
+      // It can hand the words on to another computer. Until it says that it does not, nobody calls it local.
+      return (
+        (await fromOllama(ask, place)) ??
+        (await fromOllama(ask, place)) ?? { sent_to: "a place that its server has not said" }
+      );
     case "lm_studio":
       return fromStudio(ask, place);
     case "llama_cpp":
