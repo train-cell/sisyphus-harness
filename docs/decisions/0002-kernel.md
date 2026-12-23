@@ -77,7 +77,17 @@ the same user), a run token → worker for one run, a device token (M1.2) → de
 The peer's user ID must be ours. Another protocol major is refused before anything else.
 
 **Run token:** `v1.<payload>.<mac>`; the payload names run, project, lease epoch, scopes and expiry; HMAC-SHA-256 with a secret that is
-created at each kernel start and lives only in memory. A new lease epoch or a restart makes old tokens useless.
+created at each kernel start and lives only in memory. A new lease epoch or a restart makes old tokens useless. `run.submit` returns the first
+token of a run once. `run.resume` by the owner or the system starts a new lease epoch and returns a new token, so a dead worker can be replaced.
+
+**Cancel.** `run.cancel` takes a free text, at most 500 characters, for people. The kernel sets the typed reason itself from the caller's principal
+(`user_cancelled`, `system_cancelled`, `worker_cancelled`) and keeps the text in the event.
+
+**Idle connections.** A connection with a subscription is never closed for being idle; the kernel sends an empty keep-alive notification every
+30 seconds. Other connections close after 5 minutes without a request, and a client opens them again when it needs them.
+
+**Values that the ledger refuses** by a rule of its schema (CHECK, foreign key, length) are answered with `ERR_CONTRACT_RULE` and the name of the field, never
+with `ERR_INTERNAL` and never with SQL text.
 
 **Method table.** One static table lists every method: name, allowed principals, required scope, parameters type, whether it writes, and
 since which capability. An unknown name → `-32601`. A known name that the caller may not use → `-32001` with `ERR_DENIED`, before any
@@ -90,7 +100,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW` |
 | -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_MANIFEST_MISMATCH` |
 | -32003 | not found | `ERR_NOT_FOUND` |
-| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE` |
+| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS` |
 | -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT` |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
@@ -110,6 +120,7 @@ debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `l
 `store.blob.after_write`, `store.blob.after_rename`, `store.blob.after_take`, `store.switch.after_prepare`, `store.switch.after_replace`, `store.switch.after_switched`,
 `kernel.reply.before_send`, `kernel.effect.after_dispatch`. A list function returns all of them, and a test kills the kernel at each one.
 
-Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty.
+Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends
+by SIGKILL and by nothing else, and a kill test accepts nothing else.
 
 **Undo.** The three crates have no users outside the kernel process, so their borders can move without a protocol change.
