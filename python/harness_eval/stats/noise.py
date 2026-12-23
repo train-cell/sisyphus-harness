@@ -1,4 +1,9 @@
-"""The noise band: each declared arm against its own second run (plan §4 rule 5, §11.4)."""
+"""The noise band: each declared arm against its own second run (plan §4 rule 5, §11.4).
+
+The band is a second fence and not the proof. Two runs that are equal by luck give a band without a
+width, most often where whole families are never solved. So a claim never rests on the band: it has
+its own bound, and the band can only take a win away.
+"""
 
 from __future__ import annotations
 
