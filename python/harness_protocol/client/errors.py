@@ -1,0 +1,83 @@
+"""The one error class of the client, and the decoding of the kernel's failure objects."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Final
+
+from harness_protocol.client.common import Outcome, Retry
+from harness_protocol.reader import JsonValue
+
+
+class KernelError(Exception):
+    """The one error class of the client. `code` is stable; `outcome` says whether the kernel may
+    have run the call."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        outcome: Outcome,
+        retry: Retry = "never",
+        details: Mapping[str, JsonValue] | None = None,
+        rpc_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.outcome = outcome
+        self.retry = retry
+        self.details: dict[str, JsonValue] = dict(details or {})
+        self.rpc_code = rpc_code
+
+    def __str__(self) -> str:
+        return f"KernelError {self.code} ({self.outcome}): {self.message}"
+
+    def to_json(self) -> dict[str, JsonValue]:
+        """The error as JSON. It holds no token, by construction."""
+        return {
+            "code": self.code,
+            "retry": self.retry,
+            "outcome": self.outcome,
+            "message": self.message,
+            "details": self.details,
+            "rpc_code": self.rpc_code,
+        }
+
+
+def retry_of(writes: bool) -> Retry:
+    # A read may be asked again. A write may have run: the caller must check it before it asks
+    # again.
+    return "after_reconcile" if writes else "safe"
+
+
+def failure_of(value: JsonValue) -> KernelError | None:
+    """The error of an answer, or None when the error object does not have the kernel's shape."""
+    if not isinstance(value, dict):
+        return None
+    code, message, data = value.get("code"), value.get("message"), value.get("data")
+    if not isinstance(code, int) or isinstance(code, bool) or not isinstance(message, str):
+        return None
+    if not isinstance(data, dict):
+        return None
+    kind, retry, details = data.get("code"), data.get("retry"), data.get("details", {})
+    retry_class = _RETRY_CLASSES.get(str(retry))
+    if not isinstance(kind, str) or retry_class is None or not isinstance(details, dict):
+        return None
+    return KernelError(
+        kind, message, outcome="answered", retry=retry_class, details=details, rpc_code=code
+    )
+
+
+_RETRY_CLASSES: Final[dict[str, Retry]] = {
+    "never": "never",
+    "safe": "safe",
+    "after_reconcile": "after_reconcile",
+}
+
+
+def corrupt(reason: str) -> KernelError:
+    return KernelError(
+        "ERR_BLOB_CORRUPT", f"the blob could not be read back: {reason}", outcome="answered"
+    )
