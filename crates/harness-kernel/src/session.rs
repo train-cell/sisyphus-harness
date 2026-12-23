@@ -4,6 +4,9 @@
 use crate::app::App;
 use crate::envelope::{failure, id_of, success};
 use crate::errors::KernelError;
+use crate::methods::{self, Context, Handler};
+use crate::table::Who;
+use crate::table::{self, State};
 use harness_protocol::contracts_generated::rpc_generated::Handshake;
 use harness_protocol::decode::decode;
 use harness_protocol::version::{ProtocolVersion, negotiate};
@@ -20,6 +23,17 @@ pub enum Principal {
     Anonymous,
     Owner,
     System,
+}
+
+impl Principal {
+    /// The kind that the method table uses.
+    pub const fn who(self) -> Who {
+        match self {
+            Self::Anonymous => Who::Anonymous,
+            Self::Owner => Who::Owner,
+            Self::System => Who::System,
+        }
+    }
 }
 
 /// The answer to one line, and whether the connection ends after it is written.
@@ -159,30 +173,45 @@ impl Session {
                 "minor": harness_protocol::version::PROTOCOL_VERSION.minor,
             },
             "server_version": env!("CARGO_PKG_VERSION"),
-            "capabilities": ["kernel"],
+            "capabilities": table::offered_namespaces(),
             "instance_id": self.app.instance_id,
         })
     }
 
-    fn call(&mut self, id: &str, method: &str, _params: &Value, _principal: Principal) -> Reply {
-        let result = match method {
-            "kernel.ping" => Ok(json!({"pong": true})),
-            "kernel.version" => Ok(json!({
-                "server_version": env!("CARGO_PKG_VERSION"),
-                "protocol": {
-                    "major": harness_protocol::version::PROTOCOL_VERSION.major,
-                    "minor": harness_protocol::version::PROTOCOL_VERSION.minor,
-                },
-            })),
-            _ => Err(KernelError::unknown_method()),
-        };
-        let message = match result {
-            Ok(value) => success(id, value),
+    fn call(&mut self, id: &str, method: &str, params: &Value, principal: Principal) -> Reply {
+        let message = match self.check(method, principal) {
             Err(error) => failure(Some(id), &error),
+            Ok(handler) => {
+                let context = Context {
+                    app: &self.app,
+                    principal,
+                };
+                match handler(&context, params) {
+                    Ok(value) => success(id, value),
+                    Err(error) => failure(Some(id), &error),
+                }
+            }
         };
         Reply {
             message,
             close: false,
+        }
+    }
+
+    /// The table's checks, in order: the method is registered, the caller's kind may use it. Nothing else runs
+    /// before these pass, so a refused call has no side effect.
+    fn check(&self, method: &str, principal: Principal) -> Result<Handler, KernelError> {
+        let spec = table::find(method).ok_or_else(KernelError::unknown_method)?;
+        let handler = match (spec.state, methods::handler(method)) {
+            (State::Registered, Some(handler)) => handler,
+            _ => return Err(KernelError::unknown_method()),
+        };
+        if spec.who.contains(&principal.who()) {
+            Ok(handler)
+        } else if principal == Principal::Anonymous {
+            Err(KernelError::unauthenticated("this method needs a token"))
+        } else {
+            Err(KernelError::denied())
         }
     }
 }

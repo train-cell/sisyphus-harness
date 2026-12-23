@@ -10,9 +10,11 @@ pub mod home;
 pub mod line;
 pub mod lock;
 pub mod logs;
+pub mod methods;
 pub mod peer;
 pub mod server;
 pub mod session;
+pub mod table;
 pub mod tokens;
 
 /// The protocol this build speaks: major 1, minor 0 (decision 0002, Appendix H1).
