@@ -26,6 +26,7 @@
         "repetition": 0,
         "attempt": 1,
         "outcome": "passed",
+        "isolation": null,
         "turns": 4,
         "tool_errors": 0,
         "wall_ms": 5300,

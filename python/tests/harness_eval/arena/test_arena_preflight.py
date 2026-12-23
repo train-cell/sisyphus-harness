@@ -185,7 +185,7 @@ def test_a_run_that_was_judged_in_two_ways_says_so(
     summary = bench.run(arm("walled", GOOD), arm("open", GOOD + OPEN), outside)
 
     by_arm = {line["arm"]: line for line in bench.ends()}
-    walls = {name: line["result"]["isolation"] for name, line in by_arm.items()}
+    walls = {name: line["result"]["record"]["isolation"] for name, line in by_arm.items()}
     # Work that broke the contract is not run, so there was nothing to put a wall around.
     assert walls == {"walled": "macos-sandbox-exec", "open": "none", "outside": None}
     kept = bench.out / "evidence" / str(by_arm["open"]["attempt"]) / "grader-stdout"
@@ -197,9 +197,9 @@ def test_a_run_that_was_judged_in_two_ways_says_so(
     assert none.startswith("ERR_ISOLATION_NONE")
     assert f"of the attempts [{by_arm['open']['attempt']}]" in none
     assert differs.endswith("macos-sandbox-exec 1 times, none 1 times")
-    # The contract record has no field of its own for it, so it goes with the report of the arm.
-    assert {run["arm"]: run["report"]["isolation"] for run in bench.runs()} == {
-        "walled 1.0.0": {"macos-sandbox-exec": 1}, "open 1.0.0": {"none": 1}, "outside 1.0.0": {},
+    # The records of the contract say it too: a promotion reads them, and not our own report.
+    assert {run["arm"]: run["attempts"][0]["isolation"] for run in bench.runs()} == {
+        "walled 1.0.0": "macos-sandbox-exec", "open 1.0.0": "none", "outside 1.0.0": None,
     }  # fmt: skip
 
 
@@ -208,10 +208,10 @@ def test_a_second_grading_brings_its_own_wall(tmp_path: Path) -> None:
     with pytest.MonkeyPatch.context() as patch:
         stand_in(patch, tmp_path, "raise SystemExit(2)")
         bench.run(arm("lazy", LAZY))
-    assert bench.ends()[0]["result"]["isolation"] is None
+    assert bench.ends()[0]["result"]["record"]["isolation"] is None
 
     regrade(load_suite(bench.suite_dir), bench.out, {"PATH": "/usr/bin:/bin"})
 
-    wall = bench.lines("grade")[0]["result"]["isolation"]
+    wall = bench.lines("grade")[0]["result"]["record"]["isolation"]
     assert wall is not None
     assert bench.report()["groups"]["lazy"]["isolation"] == {wall: 1}

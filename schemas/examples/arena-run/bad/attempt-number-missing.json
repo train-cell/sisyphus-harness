@@ -8,6 +8,7 @@
     "task_id": "task-el-1",
     "repetition": 0,
     "outcome": "solved",
+    "isolation": "macos-sandbox-exec",
     "turns": 2,
     "tool_errors": 0,
     "wall_ms": 5300,

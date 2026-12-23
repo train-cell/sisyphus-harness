@@ -98,7 +98,8 @@ def regrade(suite: Suite, out: Path, host_env: Mapping[str, str]) -> RunSummary:
             outcome = "crashed" if touched else "failed" if old.over_budget else found.verdict
             data = encode_named("ArenaAttempt", old.record)
             assert isinstance(data, dict)
-            record = decode(ArenaAttempt, {**data, "outcome": outcome})
+            changed = {"outcome": outcome, "isolation": found.isolation}
+            record = decode(ArenaAttempt, {**data, **changed})
             journal.append(
                 "grade",
                 attempt=number,
@@ -109,9 +110,7 @@ def regrade(suite: Suite, out: Path, host_env: Mapping[str, str]) -> RunSummary:
                 evidence=name,
                 evidence_sha256=tree_digest(place),
                 utc=utc_now(),
-                result=replace(
-                    old, record=record, ungraded=False, isolation=found.isolation
-                ).as_json(),
+                result=replace(old, record=record, ungraded=False).as_json(),
             )
             done += 1
         close_run_folder(folder)

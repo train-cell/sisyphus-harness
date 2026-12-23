@@ -338,6 +338,7 @@ def _attempt(
         repetition=repetition,
         attempt=number,
         outcome=_outcome(draft, over_budget),
+        isolation=draft.isolation,
         turns=None if report is None else report.turns,
         tool_errors=None if report is None else report.tool_errors,
         wall_ms=wall_ms,
@@ -354,14 +355,7 @@ def _attempt(
     )
     # Only an attempt that nothing else spoiled waits for a second grading.
     ungraded = draft.ungraded and not draft.crash and not draft.broken
-    return Attempt(
-        arm.name,
-        record,
-        metrics,
-        ungraded=ungraded,
-        over_budget=over_budget,
-        isolation=draft.isolation,
-    )
+    return Attempt(arm.name, record, metrics, ungraded=ungraded, over_budget=over_budget)
 
 
 def _clean_up(run: Run, number: int, mark: str) -> None:

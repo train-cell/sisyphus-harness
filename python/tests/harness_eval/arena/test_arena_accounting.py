@@ -36,6 +36,7 @@ def attempt(
             "repetition": repetition,
             "attempt": number,
             "outcome": outcome,
+            "isolation": "macos-sandbox-exec" if outcome == "solved" else None,
             "turns": 3,
             "tool_errors": 0,
             "wall_ms": wall_ms,

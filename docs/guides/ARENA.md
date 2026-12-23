@@ -140,8 +140,7 @@ Two warnings stand under `warnings` in the report, and the command prints them t
 | `ERR_ISOLATION_DIFFERS` | the attempts of the run were not all judged behind the same wall |
 
 The report stays valid, because the numbers are what was measured. A promotion (M4) must refuse such
-a run. The contract type `ArenaAttempt` has no field for the wall yet; in `arena-runs.json` it stands
-in the report of the arm.
+a run; each attempt in `arena-runs.json` names its wall (`ArenaAttempt.isolation`).
 
 ### Tokens
 

@@ -141,7 +141,9 @@ def _group(arm: str, items: list[Attempt]) -> GroupReport:
 
 def _walls(items: Sequence[Attempt]) -> dict[str, int]:
     """How many attempts were judged behind which wall. Where no judged code ran, none stands."""
-    return dict(sorted(Counter(i.isolation for i in items if i.isolation is not None).items()))
+    return dict(
+        sorted(Counter(wall for i in items if (wall := i.record.isolation) is not None).items())
+    )
 
 
 def isolation_warnings(attempts: Sequence[Attempt]) -> list[str]:
@@ -150,7 +152,7 @@ def isolation_warnings(attempts: Sequence[Attempt]) -> list[str]:
     walls = _walls(attempts)
     found: list[str] = []
     if NONE in walls:
-        numbers = [item.record.attempt for item in attempts if item.isolation == NONE]
+        numbers = [item.record.attempt for item in attempts if item.record.isolation == NONE]
         found.append(
             f"ERR_ISOLATION_NONE: no sandbox stood around the judged code of the attempts {numbers}"
             ", so it could read the right values; these numbers are no ground for a promotion"

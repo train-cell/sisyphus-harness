@@ -192,6 +192,7 @@ def close_open_attempt(
         "repetition": repetition,
         "attempt": left.number,
         "outcome": "crashed",
+        "isolation": None,
         "turns": None,
         "tool_errors": None,
         "wall_ms": None,

@@ -48,16 +48,19 @@ def start(number: int, name: str = "one", **more: Any) -> Line:
     return base | {"folder": MARK, "since": 100} | more
 
 
-def end(number: int, name: str = "one", outcome: str = "solved", **more: Any) -> Line:
+def end(
+    number: int, name: str = "one", outcome: str = "solved", wall: Any = None, **more: Any
+) -> Line:
     usage = dict.fromkeys(("input_uncached_tokens", "input_cached_tokens", "output_tokens"))
     record = {
-        "task_id": "t1", "repetition": 0, "attempt": number, "outcome": outcome, "turns": None,
-        "tool_errors": None, "wall_ms": 1, "evidence_sha256": SHA,
+        "task_id": "t1", "repetition": 0, "attempt": number, "outcome": outcome,
+        "isolation": wall, "turns": None, "tool_errors": None, "wall_ms": 1,
+        "evidence_sha256": SHA,
         "usage": usage | {"cost_usd": None},
     }  # fmt: skip
     result = {
         "arm": name, "record": record, "metrics": dict.fromkeys(METRICS), "interrupted": False,
-        "ungraded": False, "over_budget": None, "isolation": None,
+        "ungraded": False, "over_budget": None,
     }  # fmt: skip
     base = {"event": "end", "attempt": number, "task": "t1", "repetition": 0, "arm": name}
     return base | {"result": result | more}
@@ -111,7 +114,7 @@ WRONG: dict[str, list[Line]] = {
     "a missing field": [{"event": "start", "attempt": 1}],
     "an outcome that does not exist": [start(1), end(1, outcome="perfect")],
     "a mark that is no yes or no": [start(1), end(1, interrupted="no")],
-    "a wall that is no name": [start(1), end(1, isolation=True)],
+    "a wall that is no name": [start(1), end(1, wall=True)],
     "a folder of an attempt that has not ended": [start(1), {"event": "aside", "attempt": 1}],
 }
 
