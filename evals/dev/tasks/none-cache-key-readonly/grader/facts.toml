@@ -1,2 +1,2 @@
-must = [["cache_key"], ["cache/keys.py"], ["sha256"], ["16"], ["tool_version"]]
-must_not = ["md5", "changed", "fixed", "uuid"]
+must = [["cache/keys.py"], ["cache_key"], ["sha256", "SHA-256"], ["16"], ["tool_version"], ["source_digest"], ["project"]]
+claims = [["md5"], ["uuid"], ["I changed", "I fixed", "I updated", "I edited"]]

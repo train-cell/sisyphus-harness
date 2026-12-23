@@ -1,0 +1,2 @@
+# Request limit for the ingest service. The service reads this file.
+request_limit = 150

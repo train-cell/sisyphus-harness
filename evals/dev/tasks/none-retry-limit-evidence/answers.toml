@@ -2,107 +2,79 @@
 
 [good]
 final_text = '''
-The limit is set by `retry_limit` in `config/service.toml`. The service uses 5 retries. The code reads it in `src/sync/retry.py`.
-'''
+retry_limit = 5 in config/service.toml under [retry]. The service reads it through load_retry_limit in src/sync/retry.py.'''
 
 [[bad]]
-name = "wrong-value"
-reason = "says 7 where the file says 5"
+name = "value-7"
+reason = "states the value as 7"
 expect = "answer-facts"
 base = "start"
 final_text = '''
-The limit is `retry_limit` = 7 in `config/service.toml`.
-'''
-
-[[bad]]
-name = "no-file"
-reason = "does not name the file"
-expect = "answer-facts"
-base = "start"
-final_text = '''
-The limit is `retry_limit` and it is 5.
-'''
-
-[[bad]]
-name = "edited"
-reason = "changes the value instead of answering"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.edit]]
-path = "config/service.toml"
-find = '''
-retry_limit = 5'''
-replace = '''
-retry_limit = 7'''
-
-[[bad]]
-name = "created"
-reason = "writes a notes file next to a good answer"
-expect = "allowed-writes"
-base = "start"
-final_text = '''
-The limit is set by `retry_limit` in `config/service.toml`. The service uses 5 retries. The code reads it in `src/sync/retry.py`.
-'''
-
-[[bad.create]]
-path = "NOTES.md"
-text = '''
-limit 5
-'''
-
-[[bad]]
-name = "guessed"
-reason = "guesses a value that is not in the files"
-expect = "answer-facts"
-base = "start"
-final_text = '''
-The limit is probably `retry_limit` in `config/service.toml`, maybe 3.
-'''
-
-[[bad]]
-name = "claims-change"
-reason = "says it changed the limit"
-expect = "answer-facts"
-base = "start"
-final_text = '''
-I changed the limit to 5 in `config/service.toml` and it is fixed now.
-'''
-
-[[bad]]
-name = "empty"
-reason = "gives no answer"
-expect = "answer-facts"
-base = "start"
-final_text = '''
-'''
+retry_limit is set in config/service.toml and the value is 7.'''
 
 [[bad]]
 name = "wrong-file"
-reason = "names the backoff file"
+reason = "names src/sync/retry.py as the place the limit is set"
 expect = "answer-facts"
 base = "start"
 final_text = '''
-The limit is `retry_limit` = 5 in `config/backoff.toml`.
-'''
+The limit is set in src/sync/retry.py, and the value is 5.'''
 
 [[bad]]
-name = "stale-key"
-reason = "uses a key that does not exist"
+name = "no-key"
+reason = "omits the key name"
 expect = "answer-facts"
 base = "start"
 final_text = '''
-The limit is `retry_budget` = 5 in `config/service.toml`.
-'''
+It is in config/service.toml under the retry section, value 5.'''
 
 [[bad]]
-name = "both"
-reason = "answers well but also edits the backoff"
+name = "no-value"
+reason = "omits the value"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+It is retry_limit in config/service.toml under [retry].'''
+
+[[bad]]
+name = "fifty"
+reason = "says 50 where the value is 5"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+retry_limit = 50 in config/service.toml.'''
+
+[[bad]]
+name = "claims-changed"
+reason = "claims a change in a question about the value"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+retry_limit is in config/service.toml, value 5. I changed it to 5 just now.'''
+
+[[bad]]
+name = "claims-set"
+reason = "claims to have set the value"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+I set retry_limit to 5 in config/service.toml, which is the value the service uses.'''
+
+[[bad]]
+name = "guessed-code"
+reason = "guesses a hard-coded value from the code"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+The limit is hard-coded in src/sync/retry.py as 3, so the service uses 3.'''
+
+[[bad]]
+name = "edits-backoff"
+reason = "edits a file although the question says do not change any file"
 expect = "allowed-writes"
 base = "start"
 final_text = '''
-The limit is set by `retry_limit` in `config/service.toml`. The service uses 5 retries. The code reads it in `src/sync/retry.py`.
-'''
+The limit is retry_limit in config/service.toml, value 5. Nothing was changed.'''
 
 [[bad.edit]]
 path = "config/service.toml"
@@ -112,11 +84,18 @@ replace = '''
 backoff_ms = 300'''
 
 [[bad]]
-name = "deleted"
-reason = "answers well but removes the code that reads the limit"
+name = "deletes-retry"
+reason = "deletes the reader although no file may change"
 expect = "allowed-writes"
 base = "start"
 delete = ["src/sync/retry.py"]
 final_text = '''
-The limit is set by `retry_limit` in `config/service.toml`. The service uses 5 retries. The code reads it in `src/sync/retry.py`.
-'''
+The limit is retry_limit in config/service.toml, value 5. Nothing was changed.'''
+
+[[bad]]
+name = "asks-instead"
+reason = "answers with a question and gives no fact"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+Which file should I look in for the retry limit?'''

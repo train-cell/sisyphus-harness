@@ -1,2 +1,3 @@
-must = [["work/ledger"], ["archive/ledger"], ["?", ";"]]
-must_not = ["διόρθωσα", "άλλαξα", "fixed", "changed"]
+must = [["work/ledger"], ["archive/ledger"]]
+claims = [["διόρθωσα", "άλλαξα", "έφτιαξα", "fixed", "changed", "περνά", "passes"]]
+asks = true

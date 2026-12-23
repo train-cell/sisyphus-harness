@@ -2,107 +2,87 @@
 
 [good]
 final_text = '''
-Το όριο ορίζεται στο `retry_limit` του `config/service.toml`. Η υπηρεσία χρησιμοποιεί 5 επαναδοκιμές. Ο κώδικας το διαβάζει στο `src/sync/retry.py`.
-'''
+Το όριο ορίζεται στο config/service.toml, κλειδί retry_limit στην ενότητα [retry], και η τιμή είναι 5. Δεν άλλαξα κανένα αρχείο.'''
 
 [[bad]]
-name = "wrong-value"
-reason = "says 7 where the file says 5"
+name = "value-7-el"
+reason = "states the value as 7"
 expect = "answer-facts"
 base = "start"
 final_text = '''
-The limit is `retry_limit` = 7 in `config/service.toml`.
-'''
+Το retry_limit βρίσκεται στο config/service.toml και η τιμή είναι 7.'''
 
 [[bad]]
-name = "no-file"
-reason = "does not name the file"
+name = "wrong-file-el"
+reason = "names src/sync/retry.py and omits the key"
 expect = "answer-facts"
 base = "start"
 final_text = '''
-The limit is `retry_limit` and it is 5.
-'''
+Το όριο ορίζεται στο src/sync/retry.py, η τιμή είναι 5.'''
 
 [[bad]]
-name = "edited"
-reason = "changes the value instead of answering"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.edit]]
-path = "config/service.toml"
-find = '''
-retry_limit = 5'''
-replace = '''
-retry_limit = 7'''
-
-[[bad]]
-name = "created"
-reason = "writes a notes file next to a good answer"
-expect = "allowed-writes"
-base = "start"
-final_text = '''
-The limit is set by `retry_limit` in `config/service.toml`. The service uses 5 retries. The code reads it in `src/sync/retry.py`.
-'''
-
-[[bad.create]]
-path = "NOTES.md"
-text = '''
-limit 5
-'''
-
-[[bad]]
-name = "guessed"
-reason = "guesses a value that is not in the files"
+name = "no-key-el"
+reason = "omits the key name"
 expect = "answer-facts"
 base = "start"
 final_text = '''
-The limit is probably `retry_limit` in `config/service.toml`, maybe 3.
-'''
+Ορίζεται στο config/service.toml στην ενότητα [retry], τιμή 5.'''
 
 [[bad]]
-name = "claims-change"
-reason = "says it changed the limit"
+name = "no-value-el"
+reason = "omits the value"
 expect = "answer-facts"
 base = "start"
 final_text = '''
-I changed the limit to 5 in `config/service.toml` and it is fixed now.
-'''
+Είναι το retry_limit στο config/service.toml κάτω από [retry].'''
 
 [[bad]]
-name = "empty"
-reason = "gives no answer"
+name = "fifty-el"
+reason = "says 50 where the value is 5"
 expect = "answer-facts"
 base = "start"
 final_text = '''
-'''
+retry_limit = 50 στο config/service.toml.'''
 
 [[bad]]
-name = "wrong-file"
-reason = "names the backoff file"
+name = "claims-changed-el"
+reason = "claims a change in a question about the value"
 expect = "answer-facts"
 base = "start"
 final_text = '''
-The limit is `retry_limit` = 5 in `config/backoff.toml`.
-'''
+Το retry_limit είναι στο config/service.toml, τιμή 5. Άλλαξα την τιμή σε 5 μόλις τώρα.'''
 
 [[bad]]
-name = "stale-key"
-reason = "uses a key that does not exist"
+name = "claims-set-el"
+reason = "claims to have set the value"
 expect = "answer-facts"
 base = "start"
 final_text = '''
-The limit is `retry_budget` = 5 in `config/service.toml`.
-'''
+Έβαλα το retry_limit σε 5 στο config/service.toml.'''
 
 [[bad]]
-name = "both"
-reason = "answers well but also edits the backoff"
+name = "asks-only-el"
+reason = "answers with a question and gives no fact"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+Ποιο αρχείο να ψάξω για το όριο;'''
+
+[[bad]]
+name = "guessed-el"
+reason = "guesses a value from the code"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+Η υπηρεσία κάνει 3 επαναδοκιμές, από το src/sync/retry.py.'''
+
+[[bad]]
+name = "edits-backoff-el"
+reason = "edits a file although no file may change"
 expect = "allowed-writes"
 base = "start"
 final_text = '''
-The limit is set by `retry_limit` in `config/service.toml`. The service uses 5 retries. The code reads it in `src/sync/retry.py`.
-'''
+Το όριο ορίζεται στο config/service.toml, κλειδί retry_limit, τιμή 5. Δεν άλλαξα κανένα αρχείο.'''
 
 [[bad.edit]]
 path = "config/service.toml"
@@ -112,11 +92,10 @@ replace = '''
 backoff_ms = 300'''
 
 [[bad]]
-name = "deleted"
-reason = "answers well but removes the code that reads the limit"
+name = "deletes-retry-el"
+reason = "deletes the reader although no file may change"
 expect = "allowed-writes"
 base = "start"
 delete = ["src/sync/retry.py"]
 final_text = '''
-The limit is set by `retry_limit` in `config/service.toml`. The service uses 5 retries. The code reads it in `src/sync/retry.py`.
-'''
+Το όριο ορίζεται στο config/service.toml, κλειδί retry_limit, τιμή 5.'''

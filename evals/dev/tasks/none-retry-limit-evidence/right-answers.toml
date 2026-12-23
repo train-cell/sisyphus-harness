@@ -1,0 +1,37 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "cites the line of the reader"
+reason = "the reviewer's first right answer"
+final_text = '''
+`retry_limit = 5` in `config/service.toml` (section [retry]). It is read by load_retry_limit, src/sync/retry.py line 7.'''
+
+[[right]]
+name = "says nothing was changed"
+reason = "the reviewer's second right answer"
+final_text = '''
+File: config/service.toml. Key: retry_limit in [retry]. Value: 5. Nothing was changed.'''
+
+[[right]]
+name = "absolute path"
+reason = "the reviewer's third right answer"
+final_text = '''
+The limit is retry_limit = 5, set in /workspace/config/service.toml under [retry].'''
+
+[[right]]
+name = "dotted path"
+reason = "the reviewer's fourth right answer"
+final_text = '''
+retry_limit = 5, in ./config/service.toml under [retry].'''
+
+[[right]]
+name = "the service uses 5"
+reason = "own: a negated change"
+final_text = '''
+The service uses 5 retries. The setting is retry_limit in config/service.toml, in the [retry] section. I have not changed any file.'''
+
+[[right]]
+name = "where and now"
+reason = "own: where and value, then the reader"
+final_text = '''
+Where: config/service.toml, key retry_limit under [retry]. Now: 5 retries, which is what src/sync/retry.py reads. No changes were made.'''
