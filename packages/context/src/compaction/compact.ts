@@ -104,7 +104,7 @@ export async function compact(
   const cut = cutAt(messages, sizes, input.keepTokens);
   if (cut === 0) return reject("ERR_NOTHING_TO_COMPACT");
 
-  let handoff = await leftBehind(conversation, ports);
+  let handoff = await leftBehind(await latestOf(conversation, ports), conversation, ports);
   if (handoff === null) {
     const older = messages.slice(0, cut);
     const open = openFailures(older, messages.slice(cut));
@@ -181,12 +181,15 @@ async function readState(ports: CompactionPorts): Promise<PinnedState> {
   return decode("PinnedSessionState", await ports.readState());
 }
 
-/** A handoff that was saved for these messages and never came into use: its writer died, or is writing beside us now. */
+const latestOf = ({ sessionId }: Conversation, ports: CompactionPorts) =>
+  ports.handoffs.latest(sessionId);
+
+/** `latest`, when it was saved for these messages and never came into use: its writer died, or is writing beside us now. */
 async function leftBehind(
+  latest: Handoff | null,
   conversation: Conversation,
   ports: CompactionPorts,
 ): Promise<Handoff | null> {
-  const latest = await ports.handoffs.latest(conversation.sessionId);
   if (latest === null || latest.epoch <= conversation.epoch) return null;
   if (coveredBy(latest.summary, conversation.messages) === null) return null;
   // Its state is older than its messages when something has changed since. Then it helps nobody.
@@ -204,9 +207,11 @@ async function saveHandoff(
 ): Promise<Handoff> {
   const { sessionId } = conversation;
   for (let tries = 0; tries < MOST_TRIES; tries += 1) {
-    const faster = await leftBehind(conversation, ports);
+    // One read answers both questions. Between two reads another one could save its handoff, and this one would take the
+    // epoch after it: two handoffs for the same messages.
+    const latest = await latestOf(conversation, ports);
+    const faster = await leftBehind(latest, conversation, ports);
     if (faster !== null) return faster;
-    const latest = await ports.handoffs.latest(sessionId);
     const epoch = Math.max(conversation.epoch, latest?.epoch ?? 0) + 1;
     const pinned = await readState(ports);
     const saved = await ports.handoffs.save({ sessionId, epoch, pinned, summary });

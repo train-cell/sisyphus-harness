@@ -9,6 +9,7 @@ import {
   comparePinned,
 } from "../../src/compaction/compact.ts";
 import { cutAt, sizesOf } from "../../src/compaction/cut.ts";
+import type { HandoffStore } from "../../src/compaction/handoffs.ts";
 import { modelWriter } from "../../src/compaction/model-writer.ts";
 import { readStateMessage, stateMessage } from "../../src/compaction/state-message.ts";
 import { extractSummary, type SummaryWriter } from "../../src/compaction/summary.ts";
@@ -331,6 +332,35 @@ describe("the comparison after a compaction", () => {
 });
 
 describe("two compactions at once", () => {
+  it("end with one handoff, before whichever question about the handoffs the other one is faster", async () => {
+    let at = 0;
+    for (;;) {
+      at += 1;
+      const shared = portsOf();
+      const writer: SummaryWriter = async (given, signal) =>
+        `${await extractSummary(given, signal)}\nη άλλη`;
+      const faster: CompactionResult[] = [];
+      let asked = 0;
+      const handoffs: HandoffStore = {
+        save: (handoff) => shared.handoffs.save(handoff),
+        latest: async (sessionId) => {
+          asked += 1;
+          if (asked === at) faster.push(await compact(input(), { ...shared, writer }));
+          return shared.handoffs.latest(sessionId);
+        },
+      };
+      const second = done(await compact(input(), { ...shared, handoffs }));
+      expect(shared.handoffs.all, `before question ${at}`).toHaveLength(1);
+      // There is no such question any more: the other one never ran.
+      if (faster.length === 0) break;
+      expect(faster.map((one) => done(one).conversation.digest)).toEqual([
+        second.conversation.digest,
+      ]);
+    }
+    // One question at the start, and at least one before its own handoff is saved.
+    expect(at).toBeGreaterThan(2);
+  });
+
   it("write one handoff and end with the same context, also when their summaries differ", async () => {
     for (const different of [false, true]) {
       const { conversation } = input();
