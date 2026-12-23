@@ -1,9 +1,9 @@
 /**
- * The settings of a model that nobody has measured. They are the plain baseline of the program and take nothing for granted: no Code Mode,
- * no tool that has to be found first, and one call after the other. They say nothing about the model, so its profile is unverified.
+ * The settings of a model that nobody has measured: the plain baseline of the program, which takes nothing for granted. No Code Mode and
+ * no tool that has to be found first. They say nothing about the model, so its profile is unverified.
  */
-import type { ContractTypes } from "@harness/protocol";
-import { canonicalSha256 } from "@harness/protocol";
+import { type ContractTypes, canonicalSha256 } from "@harness/protocol";
+import { DEFAULT_SETTINGS } from "@harness/runtime";
 import type { ModelFacts } from "./facts.ts";
 
 export type ModelProfile = ContractTypes["ModelProfile"];
@@ -26,13 +26,12 @@ export const CAREFUL: ProfileSettings = {
   },
   compaction_point_ratio: 0.8,
   procedural_allowance_tokens: 600,
-  output_limits: { max_output_tokens: 4_096, max_tool_output_bytes: 16_384 },
-  parallelism: 1,
-  retry: {
-    max_attempts: 2,
-    backoff_base_ms: 500,
-    retry_on: ["rate_limit", "overloaded", "server_error", "timeout", "connection", "cut"],
+  output_limits: {
+    max_output_tokens: DEFAULT_SETTINGS.maxOutputTokens,
+    max_tool_output_bytes: DEFAULT_SETTINGS.maxToolOutputBytes,
   },
+  parallelism: DEFAULT_SETTINGS.parallelism,
+  retry: DEFAULT_SETTINGS.retry,
 };
 
 /** One ID for one exact model, so that a second proposal for it takes the place of the first. */

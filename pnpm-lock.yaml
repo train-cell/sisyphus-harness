@@ -202,6 +202,9 @@ importers:
       '@harness/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@harness/router':
+        specifier: workspace:*
+        version: link:../router
       '@harness/runtime':
         specifier: workspace:*
         version: link:../runtime

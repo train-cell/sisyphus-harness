@@ -11,7 +11,8 @@ import { readModels } from "../models/settings.ts";
 import { findRun, shortId } from "../runs.ts";
 import { decisionOn } from "../work/decision.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
-import { adapterOf, chooseModel } from "../work/provider.ts";
+import { adapterOf, chooseModel, meet } from "../work/provider.ts";
+import { sameModel } from "../work/same-model.ts";
 import { storyOf } from "../work/story.ts";
 
 /** States of a run that has let go of its worker by itself. In every other one the worker is lost. */
@@ -45,16 +46,19 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const { model_profile } = await system.call("ledger.session_get", {
     session_id: run.session_id,
   });
-  const model = chooseModel(
+  const named = textOf(given, "model");
+  const chosen = chooseModel(
     await readModels(kernel.appHome),
-    textOf(given, "model") ?? story.setup?.model ?? model_profile,
+    named ?? story.setup?.model ?? model_profile,
   );
+  const model = await meet(chosen, invocation.io.interrupted);
   const { allowed_providers, local_only } = run.contract.privacy;
   if (!allowed_providers.includes(model.provider.id) || (local_only && !model.isLocal))
     throw new UsageError(
       `this run may only use ${allowed_providers.join(", ")}${local_only ? " on this computer" : ""}, and ${model.name} is another place`,
     );
   adapterOf(model);
+  if (named === undefined) await sameModel(invocation, story.setup, model);
   const hasBegun = story.turns.length > 0 || story.follows !== null;
   const after = hasBegun
     ? (story.follows?.entry ?? null)

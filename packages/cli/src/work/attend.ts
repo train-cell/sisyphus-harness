@@ -12,7 +12,7 @@ import type { Sitting } from "./approver.ts";
 import { type WorkResult, work } from "./assemble.ts";
 import type { Job } from "./begin.ts";
 import { hookFolders } from "./hook-places.ts";
-import { chooseModel } from "./provider.ts";
+import { chooseModel, meet } from "./provider.ts";
 
 const NOTHING: ProjectSetup = {
   instructions: [],
@@ -32,7 +32,7 @@ export async function attend(surface: Surface, job: Job): Promise<ExitCode> {
   const system = await kernel.system();
   const note = (text: string) => output.note(look.quiet(`· ${text}`));
 
-  const model = chooseModel(await readModels(appHome), job.model);
+  const model = await meet(chooseModel(await readModels(appHome), job.model), io.interrupted);
   for (const text of model.notes) note(text);
   const setup = await readProject(contract.project.root);
   const own = await readOwn(appHome);

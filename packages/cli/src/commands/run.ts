@@ -20,7 +20,9 @@ import { WORKER } from "../work/detach.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
-import { adapterOf, chooseModel } from "../work/provider.ts";
+import { adapterOf, chooseModel, meet } from "../work/provider.ts";
+import { sameModel } from "../work/same-model.ts";
+import { setupOfRun } from "../work/story.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -76,8 +78,11 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (!goesOn) adapterOf(chooseModel(file, textOf(given, "model")));
   const system = await kernel.system();
   const before = goesOn ? await earlier(system, session, found.ref.project_id) : null;
-  const model = chooseModel(file, textOf(given, "model") ?? before?.model);
+  const wanted = textOf(given, "model");
+  const model = await meet(chooseModel(file, wanted ?? before?.model), io.interrupted);
   adapterOf(model);
+  if (before !== null && wanted === undefined)
+    await sameModel(invocation, await setupOfRun(system, before.contract.run_id), model);
 
   const run_id = newRunId();
   const mode = given.options.mode === undefined && before !== null ? modeIn(before) : modeOf(given);

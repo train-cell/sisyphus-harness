@@ -1,0 +1,54 @@
+/** A model server with a name and a digest, as Ollama has them. Its answers come from a replay, and a test can put another model behind the name. */
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { ReplayServer } from "@harness/testkit";
+
+export interface NamedServer {
+  readonly url: string;
+  digest: string;
+  /** The computer that the words are handed on to. */
+  remote: string | null;
+  /** The window that a loaded model has. */
+  window: number | null;
+  close(): Promise<void>;
+}
+
+export async function nameServer(replay: ReplayServer, id: string): Promise<NamedServer> {
+  const state = { digest: "a".repeat(64), remote: null, window: null } as Pick<
+    NamedServer,
+    "digest" | "remote" | "window"
+  >;
+  const answers: Record<string, () => unknown> = {
+    "/v1/models": () => ({ data: [{ id, object: "model", owned_by: "library" }] }),
+    "/api/tags": () => ({
+      models: [
+        { name: id, model: id, digest: state.digest, details: { quantization_level: "Q4_K_M" } },
+      ].map((one) => (state.remote === null ? one : { ...one, remote_host: state.remote })),
+    }),
+    "/api/ps": () => ({
+      models: state.window === null ? [] : [{ name: id, context_length: state.window }],
+    }),
+    "/api/show": () => ({ model_info: {} }),
+  };
+  const server: Server = createServer(async (request, response) => {
+    const answer = answers[request.url ?? ""];
+    let body = "";
+    for await (const piece of request) body += String(piece);
+    if (answer !== undefined) {
+      response.end(JSON.stringify(answer()));
+      return;
+    }
+    const said = await fetch(`${replay.url}${request.url}`, { method: "POST", body });
+    response.writeHead(said.status, { "content-type": said.headers.get("content-type") ?? "" });
+    for await (const piece of said.body ?? []) response.write(piece);
+    response.end();
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return Object.assign(state, {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise((done) => server.close(done));
+    },
+  });
+}

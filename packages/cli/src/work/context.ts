@@ -26,6 +26,8 @@ export interface RunContextOptions {
   readonly system: Pick<KernelClient, "call">;
   readonly contract: TaskContract;
   readonly model: ModelInfo;
+  /** What works for this model: when it is time to shorten the conversation. */
+  readonly profile: ContractTypes["ProfileSettings"];
   readonly flags: ContextFlags;
   readonly prefix: StablePrefix;
   readonly look: SharedLook;
@@ -38,11 +40,6 @@ export interface RunContextOptions {
   readonly hooksIn: (turn: number) => readonly ContractTypes["HookExecution"][];
 }
 
-const POLICY: CompactionPolicy = {
-  trigger_ratio: 0.8,
-  template_id: "handoff-1",
-  procedural_allowance_tokens: 600,
-};
 /** After a compaction the newest messages fill at most this part of the window. */
 const KEEP = 0.25;
 const MOST_CHANGED = 10_000;
@@ -60,6 +57,11 @@ export function contextDoor(options: RunContextOptions): ContextDoor {
     options.isKept,
   );
   const handoffs = new KernelHandoffs(system);
+  const policy: CompactionPolicy = {
+    trigger_ratio: options.profile.compaction_point_ratio,
+    template_id: "handoff-1",
+    procedural_allowance_tokens: options.profile.procedural_allowance_tokens,
+  };
   /** Sizes by the message itself: the loop hands the same objects over again. */
   const sizes = new WeakMap<object, number>();
   let prefixTokens: number | null = null;
@@ -115,7 +117,7 @@ export function contextDoor(options: RunContextOptions): ContextDoor {
       omitted: [],
     });
     const compacted = await compactWhenFull(
-      { flags, room, policy: POLICY },
+      { flags, room, policy },
       {
         conversation,
         turnIndex: firstTurn + turn,

@@ -65,7 +65,7 @@ describe("the profile of a model", () => {
     const choice = chooseProfile(facts("Μοντέλο:7b"), await known({}), NOW);
     expect(choice).toMatchObject({ source: "careful", notes: [], problems: [] });
     expect(choice.profile).toMatchObject({ status: "unverified", model_id: "Μοντέλο:7b" });
-    expect(choice.profile.settings).toMatchObject({ code_mode: false, parallelism: 1 });
+    expect(choice.profile.settings).toMatchObject({ code_mode: false, deferred_tools: [] });
     expect(decode("ModelProfile", choice.profile)).toEqual(choice.profile);
   });
 

@@ -30,6 +30,7 @@ import {
   type RunResult,
   runTask,
   SessionMessages,
+  settingsOf,
   type TaskContract,
   type ToolHost,
   type Values,
@@ -48,17 +49,19 @@ import {
   ToolRegistry,
   toolSettings,
 } from "@harness/tools";
+import { NotAvailable } from "../errors.ts";
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
 import { contextDoor } from "./context.ts";
 import { storedFlags } from "./flags.ts";
-import { adapterOf, type ChosenModel } from "./provider.ts";
+import { type RunProfile, runProfile } from "./profile.ts";
+import { adapterOf, type KnownModel } from "./provider.ts";
 import type { Setup } from "./story.ts";
 
 export interface WorkOptions {
   readonly appHome: string;
   readonly grant: RunGrant;
-  readonly model: ChosenModel;
+  readonly model: KnownModel;
   /** What the project says to an agent. */
   readonly setup: ProjectSetup;
   /** What the person keeps for every project. */
@@ -122,6 +125,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const { run } = grant;
   const { contract } = run;
   const { root } = contract.project;
+  if (contract.privacy.local_only && !model.isLocal)
+    throw new NotAvailable(
+      `this run stays on this computer, and ${model.name} sends its words to another one`,
+    );
   const provider = adapterOf(model);
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
@@ -140,7 +147,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
   registry.replace(CODE_SOURCE, code.tools);
-  const settings = toolSettings(model.info.id, rows);
+  const profile = await runProfile({ system, appHome, root, facts: model.facts, note });
+  const settings = toolSettings(model.info.id, rows, profile.settings);
   const hooks = await connectHooks({
     appHome,
     folders: [...options.hookFolders],
@@ -166,7 +174,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     record: store,
     settings,
     approver,
-    editFormat: code.format(),
+    editFormat: code.format(profile.settings.edit_format),
     watch: code.watch,
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });
@@ -184,7 +192,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     })),
     projectFiles: wordsFor(options),
   });
-  await store.append({ type: "status", payload: { ...setupOf(options, tools), phase: "setup" } });
+  await store.append({
+    type: "status",
+    payload: { ...setupOf(options, tools, profile), phase: "setup" },
+  });
   const git = gitIn(root);
   const notices = new Notices();
   const look = new SharedLook(git);
@@ -207,7 +218,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       scope: async () => ({
         // A file can change without git seeing another state of it, so only a clean tree is known.
         snapshot: await cleanSnapshot(git),
-        policy: digest(JSON.stringify(rows)),
+        policy: digest(JSON.stringify([rows, profile.settings])),
         model: model.name,
         toolVersion: "1",
       }),
@@ -238,6 +249,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       system,
       contract,
       model: model.info,
+      profile: profile.settings,
       flags: contextFlags,
       prefix,
       look,
@@ -248,6 +260,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     }),
     signal,
     flags: new FlagSet(model.info.id, rows),
+    settings: settingsOf(profile.settings),
     observe,
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
@@ -285,9 +298,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
 function setupOf(
   { model, own, setup }: WorkOptions,
   tools: RunTools,
+  profile: RunProfile,
 ): { [name: string]: JsonValue } {
   const given: Setup = {
     model: model.name,
+    model_version: model.facts.version,
+    profile: { id: profile.id, source: profile.source, status: profile.status },
     is_local: model.isLocal,
     instructions: setup.instructions.map(({ path }) => path),
     own_instructions: own.instructions.length,
