@@ -328,6 +328,24 @@ fn each_filter_leaves_only_what_it_names() {
     assert_eq!(get(between), set(&[&tool]));
     assert_eq!(
         get(EntrySearch {
+            since: Some("2026-12-23T18:01:00Z"),
+            until: Some("2026-12-23T18:01:00.0001Z"),
+            ..base
+        }),
+        set(&[]),
+        "the end is cut to the millisecond as the start is"
+    );
+    assert_eq!(
+        get(EntrySearch {
+            since: Some("2026-12-23T18:01:00Z"),
+            until: Some("2026-12-23T18:01:01Z"),
+            ..base
+        }),
+        set(&[&tool]),
+        "a moment without a fraction is the start of its second"
+    );
+    assert_eq!(
+        get(EntrySearch {
             outcome: Some(TerminalState::Failed),
             ..base
         }),

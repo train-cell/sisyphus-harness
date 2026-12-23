@@ -2,6 +2,7 @@
 //! question as the search over notes. Each hit names the exact place: session, turn, entry and the characters of the passage.
 //! What lies outside the asked project is left out by the query itself, so nothing tells that it exists.
 
+use crate::clock::utc_input;
 use crate::codec::text_of;
 use crate::entries::SEARCH_ROW;
 use crate::error::{LedgerError, Result};
@@ -10,7 +11,6 @@ use crate::question::{Candidate, Question, ScoreParts, Step, Word};
 use crate::search_text::passage_at;
 use harness_protocol::contracts_generated::memory_generated::SessionRole;
 use harness_protocol::contracts_generated::run_generated::TerminalState;
-use harness_protocol::rules::is_date_time;
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 use serde::{Deserialize, Serialize};
@@ -229,11 +229,6 @@ fn check(asked: &EntrySearch<'_>) -> Result<()> {
             format!("a page has one to {MAX_HITS} hits"),
         ));
     }
-    for (path, moment) in [("/since", asked.since), ("/until", asked.until)] {
-        if moment.is_some_and(|text| !text.ends_with('Z') || !is_date_time(text)) {
-            return Err(refused(path, "a moment is written in UTC".into()));
-        }
-    }
     Ok(())
 }
 
@@ -383,10 +378,10 @@ impl Conversations<'_> {
             add("s.git_branch = ?", branch);
         }
         if let Some(since) = asked.since {
-            add("e.created_at >= ?", since);
+            add("e.created_at >= ?", &utc_input("/since", since)?);
         }
         if let Some(until) = asked.until {
-            add("e.created_at < ?", until);
+            add("e.created_at < ?", &utc_input("/until", until)?);
         }
         if let Some(outcome) = asked.outcome {
             add(
