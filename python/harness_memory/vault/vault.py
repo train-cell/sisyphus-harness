@@ -299,7 +299,10 @@ class Vault:
             if stored is None:
                 raise MemoryFailure("ERR_NOT_FOUND", "there is no such note file")
             data, _ = self.files.read(stored)
-            text = data.decode("utf-8", errors="strict")
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                raise MemoryFailure("ERR_NOTE_FILE", "the file is not UTF-8 text") from None
             if not text.removeprefix("\ufeff").startswith("---"):
                 text = "---\n---\n" + text.removeprefix("\ufeff")
                 head: header.Header = {}

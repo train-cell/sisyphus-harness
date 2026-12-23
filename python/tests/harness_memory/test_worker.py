@@ -90,6 +90,10 @@ def test_a_claim_goes_the_whole_way(person: Program) -> None:
     assert person.code("inspect", note=fixed["note_id"]) == "ERR_NOT_FOUND"
     assert person.ok("search", project=PROJECT, query="θύρα")["hits"] == []
     assert person.ok("rebuild") == [] and person.ok("problems") == []
+    other = person.ok("remember", claim=CLAIM | {"body": "Η θύρα είναι 22."})["note"]
+    named = {"note": other["note_id"], "claim_sha256": other["content_sha256"]}
+    assert person.ok("reject", **named, reason="λάθος")["expired_reason"]
+    assert person.ok("waiting", project=PROJECT) == []
 
 
 def test_without_a_person_nobody_decides_for_them(lab: Lab, program: Program) -> None:

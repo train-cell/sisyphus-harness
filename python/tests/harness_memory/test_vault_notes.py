@@ -86,6 +86,16 @@ def test_two_conversations_that_say_the_same_confirm_it(lab: Lab) -> None:
     assert len(lab.found("θύρα")) == 1
 
 
+def test_a_kernel_that_is_lost_at_the_decision_is_an_error(lab: Lab) -> None:
+    lab.vault.remember(claim(), session=lab.session())
+    broken = Vault(lab.home, Index(_Broken(lab.system, "memory.approve_probation", after=False)))
+    two = lab.session()
+    with pytest.raises(KernelError):
+        broken.remember(claim(), session=two)
+    # Both conversations are in the file, so the next time that somebody says it decides.
+    assert lab.vault.remember(claim(), session=two).waits == ""
+
+
 def test_conversations_that_contradict_each_other_confirm_nothing(lab: Lab) -> None:
     one, two = lab.session(), lab.session()
     lab.vault.remember(claim(about="θύρα"), session=one)
@@ -134,7 +144,8 @@ class _Broken:
         self.client, self.at, self.after = client, at, after
 
     def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 5000) -> object:
-        is_here = method == "memory.index_sync" and self.at in (params or {})
+        is_sync = method == "memory.index_sync" and self.at in (params or {})
+        is_here = is_sync or method == self.at
         if is_here and not self.after:
             raise KernelError("ERR_KERNEL_UNAVAILABLE", "gone", outcome="unknown_outcome")
         answer = self.client.call(method, params, deadline_ms=deadline_ms)
@@ -227,6 +238,15 @@ def test_a_file_without_a_header_gets_one_and_keeps_its_text(lab: Lab) -> None:
     assert "title: Μισή  # σχόλιο\n" in half.read_text(encoding="utf-8")
     with pytest.raises(MemoryFailure):
         lab.vault.adopt("10_episodic/none.md", PROJECT)
+    old = lab.home / "memory/10_episodic/old.md"
+    old.write_bytes("Παλιό αρχείο".encode("cp1253"))
+    wrong = lab.home / "memory/10_episodic/wrong.md"
+    wrong.write_text("---\nconfidence: πολύ\n---\nκήπος\n", encoding="utf-8")
+    for path, code in ((old, "ERR_NOTE_FILE"), (wrong, "ERR_NOTE_MEMBER")):
+        with pytest.raises(MemoryFailure) as failure:
+            lab.vault.adopt(f"10_episodic/{path.name}", PROJECT)
+        assert failure.value.code == code
+    assert old.read_bytes() == "Παλιό αρχείο".encode("cp1253")
 
 
 def _everything(lab: Lab) -> dict[str, list[Json]]:
