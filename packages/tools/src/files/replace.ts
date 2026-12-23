@@ -3,10 +3,10 @@
  * does so only when the file is still the one that the change was made for.
  */
 import { constants } from "node:fs";
-import { link, lstat, mkdir, open, realpath, rename, unlink } from "node:fs/promises";
+import { link, lstat, mkdir, open, rename, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { systemCodeOf, ToolError } from "../errors.ts";
-import type { Place } from "./place.ts";
+import { isRealPlace, type Place } from "./place.ts";
 import { digestOf, moved, sha256Of } from "./text-file.ts";
 
 export interface NewVersion {
@@ -30,7 +30,7 @@ export async function replaceFile(version: NewVersion, signal: AbortSignal): Pro
   } catch (error) {
     throw unwritable(place, error);
   }
-  if ((await realpath(folder).catch(() => "")) !== folder) throw moved();
+  if (!(await isRealPlace(folder))) throw moved();
   const part = partOf(place, sha256Of(bytes));
   await writePart(part, version, mode);
   try {

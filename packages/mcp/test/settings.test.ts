@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { secondsOf } from "../src/program.ts";
 import { checkSettings, requestFor, type ServerSettings, settingsFrom } from "../src/settings.ts";
 
 const base = { kind: "stdio", name: "demo", command: "server" } as const;
@@ -83,15 +82,5 @@ describe("the shared form of settings", () => {
       "text",
     ])
       expect(() => settingsFrom("bad", entry)).toThrow('the MCP server "bad"');
-  });
-});
-
-describe("the age of a program as `ps` writes it", () => {
-  it.each([
-    ["00:07", 7],
-    ["01:02:03", 3_723],
-    ["2-00:00:01", 172_801],
-  ])("%s", (time, seconds) => {
-    expect(secondsOf(time)).toBe(seconds);
   });
 });

@@ -24,6 +24,8 @@ if (behavior.stubborn === true) {
 }
 
 if (mode === "crash-start") {
+  // The helper needs a moment until it no longer listens.
+  if (behavior.stubborn === true) await new Promise((done) => setTimeout(done, 500));
   console.error("η ρύθμιση λείπει: no settings");
   process.exit(3);
 }

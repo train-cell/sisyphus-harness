@@ -1,0 +1,63 @@
+# @harness/tools
+
+The tools of a run and the one way that every call of them takes (plan §7.2, §7.4). `RunTools` is the `ToolHost` and the
+`ToolGate` of `@harness/runtime`.
+
+```ts
+const registry = new ToolRegistry();          // servers and plugins add their tools here first
+const kernel = await KernelTools.connect({ appHome, run: grant.run });
+const tools = new RunTools({ contract, kernel, registry, record: store, settings, approver, hooks });
+await runTask(contract, {
+  host: tools,
+  gate: tools,
+  store,
+  steering: tools.steering(userWords),        // also says when a server has changed its tools
+  systemPrompt: systemPrompt({ contract, deferred: tools.shelf.deferred(), skills }),
+  ...
+});
+```
+
+## The way of a call
+
+Schema → hooks → kernel → what it would do → kernel again, right before it → the work within its limits → credentials taken
+out → a short result. The runtime keeps the whole result behind an `evidence://` handle, and `read` opens it.
+
+- A tool names the permission that it needs. One that names none is refused. Only `code` and `tool_search` have no rights at
+  all: they can do nothing but call other tools, and each of those calls takes the whole way.
+- Nothing is read for a call that the kernel refuses.
+- A question of the kernel goes to the `approver`. Without one it is a refusal. A command, and whatever only a person may
+  allow, needs an approval in the kernel too.
+- A hook can refuse, ask, or change the arguments, which are checked again. It can never allow.
+
+## Six direct tools
+
+| Tool | What to know |
+|---|---|
+| `read` | Lines with numbers and the digest of the file, in pages. Also stored output behind a handle |
+| `edit` | Lines by number, with the digest. A digest of another content writes nothing. `EditFormat` is the place for anchors |
+| `write` | A new file, or a whole one with its digest. The new version takes its place in one step |
+| `bash` | One command in the sandbox of the kernel. Exit code and time come first |
+| `code` | A script that calls the other tools. It has no file, network, module, timer or environment |
+| `tool_search` | Finds, loads and calls the tools on the shelf. A definition is an answer, so the prefix stays as it is |
+
+`code` and `tool_search` are there only when the flags `tools.code_mode` and `tools.deferral` are on for the model. Both are
+off until a benefit is measured. Without deferral every tool is given in full.
+
+A loaded tool is called through `tool_search` (or in a script), not by its own name: providers take only calls of tools that
+the request lists, and that list is part of the prefix.
+
+## Calls inside a call
+
+They are events of the run (`inside_call` with the effects before a change, `inside_result` after every call). Reads run side
+by side, each change alone. When nobody knows what became of a change, the script ends there and the runtime looks.
+
+## Limits of this build
+
+- The values of stored secrets are known only to the kernel, which takes them out of the output of commands. Files and
+  servers are read here, and here credentials are found by their form.
+- The kernel judges the real path of a file, and this process opens it afterwards. In between, a program that works in the
+  project at the same time could change a folder. The path is looked at again after the file is open and before it is replaced.
+- The kernel holds approvals for commands only. A write that only a person may allow is therefore refused.
+
+To see it over a real kernel: `node packages/tools/test/show-tools.ts`. The size of the prompt:
+`node packages/tools/src/prompt-budget-cli.ts`.

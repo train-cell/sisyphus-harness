@@ -8,7 +8,7 @@ const script = (text: string) => ({ script: text });
 
 describe("a script", () => {
   it("calls tools, filters, and only what it returns comes back", async () => {
-    const files = { "a.md": "ένα\nδύο TODO\n", "b.md": "TODO τρία\n", "c.md": "τίποτα\n" };
+    const files = { "a.md": "ένα\nδύο ΣΗΜΑΔΙ\n", "b.md": "ΣΗΜΑΔΙ τρία\n", "c.md": "τίποτα\n" };
     const { call, events } = await world({ files });
     const done = await call(
       "code",
@@ -16,7 +16,7 @@ describe("a script", () => {
         console.log("printed"); text("also printed");
         const names = ["a.md", "b.md", "c.md"];
         const all = await Promise.all(names.map((path) => tools.read({ path })));
-        return names.filter((_, i) => all[i].text.includes("TODO"));
+        return names.filter((_, i) => all[i].text.includes("ΣΗΜΑΔΙ"));
       `),
     );
     expect(done).toEqual({ ok: true, text: '["a.md","b.md"]', effect: "done" });

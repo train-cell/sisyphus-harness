@@ -69,6 +69,16 @@ async function realOrNull(path: string): Promise<string | null> {
   return null;
 }
 
+/** Whether a path still is its own real path. A folder on the way could have become a link meanwhile. */
+export async function isRealPlace(path: string): Promise<boolean> {
+  try {
+    return (await realpath(path)) === path;
+  } catch {
+    // intentionally ignored: a path that cannot be followed is not the one that was judged
+    return false;
+  }
+}
+
 const outside = () => new ToolError("ERR_PATH_OUTSIDE", "the path is outside the project", "none");
 
 export function unreadable(code: string): ToolError {

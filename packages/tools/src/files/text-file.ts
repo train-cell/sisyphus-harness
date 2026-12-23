@@ -1,9 +1,9 @@
 /** A text file of the project as it is now, with the digest that says which content an edit was made for. */
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { systemCodeOf, ToolError } from "../errors.ts";
-import { type Place, unreadable } from "./place.ts";
+import { isRealPlace, type Place, unreadable } from "./place.ts";
 
 export interface TextFile {
   readonly place: Place;
@@ -81,8 +81,8 @@ async function readBytes(place: Place): Promise<{ bytes: Buffer; mode: number } 
       throw new ToolError("ERR_FILE_TOO_LARGE", text, "none");
     }
     const bytes = await handle.readFile();
-    // A folder on the way could have become a link after the kernel had looked.
-    if ((await realpath(place.absolute).catch(() => "")) !== place.absolute) throw moved();
+    // The kernel has judged this path before it was opened.
+    if (!(await isRealPlace(place.absolute))) throw moved();
     return { bytes, mode: status.mode & 0o777 };
   } finally {
     await handle.close();

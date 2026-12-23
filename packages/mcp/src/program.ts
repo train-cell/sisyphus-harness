@@ -3,10 +3,10 @@
  * exit separately"). It gets a process group of its own. It has ended when nobody is left in that group, and only the
  * system says so.
  *
- * A signal goes to the group only while it is certainly the one that was started here. As long as its first program lives,
- * the number is its own. From the moment in which that one ends the group is looked at without a pause until it is empty:
- * the system gives the number to nobody else while one of them lives. Before a kill at that point every program of the
- * group must also be younger than the server. Later nothing is sent any more.
+ * A signal goes to the group only while it is certainly the one that was started here, because a busy computer gives the
+ * number of a program to somebody else within minutes. As long as its first program lives, the number is its own. When that
+ * one ends, whoever is left is told to end in the same moment. A kill comes later, so it needs a proof: one program that has
+ * been there since that moment. The number of a group is not free while one of its programs lives. Later nothing is sent.
  */
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -23,9 +23,6 @@ const DRAIN_MS = 200;
 const LOOK_MS = 20;
 /** After the kill. Something that the system itself holds can stay longer, and then nobody claims that it has ended. */
 const AFTER_KILL_MS = 2_000;
-/** `ps` counts whole seconds. */
-const CLOCK_SLACK_S = 2;
-
 export interface ProgramOptions {
   readonly command: string;
   readonly args: readonly string[];
@@ -130,15 +127,17 @@ export class ServerProgram {
 
   /** Whoever the server has left behind ends too. */
   async #clear(group: number): Promise<ProgramEnd> {
-    if (!send(group, 0)) return { ended: true, killed: this.#killed };
-    send(group, "SIGTERM");
+    if (!send(group, "SIGTERM")) return { ended: true, killed: this.#killed };
+    const left = await membersOf(group);
     if (await isGoneWithin(group, this.#options.stopMs))
       return { ended: true, killed: this.#killed };
-    if (await isYoungerThan(group, this.#began)) send(group, "SIGKILL");
-    return { ended: await isGoneWithin(group, AFTER_KILL_MS), killed: true };
+    const now = await membersOf(group);
+    if (now.some((program) => left.includes(program))) {
+      this.#killed = true;
+      send(group, "SIGKILL");
+    }
+    return { ended: await isGoneWithin(group, AFTER_KILL_MS), killed: this.#killed };
   }
-
-  readonly #began = performance.now();
 }
 
 /** A signal to the whole group, but only while its first program lives. */
@@ -167,27 +166,17 @@ async function isGoneWithin(group: number, ms: number): Promise<boolean> {
   return true;
 }
 
-async function isYoungerThan(group: number, began: number): Promise<boolean> {
-  const age = (performance.now() - began) / 1_000 + CLOCK_SLACK_S;
+/** The programs of a group, each with the time of its start, so that a number that was used again is another text. */
+async function membersOf(group: number): Promise<string[]> {
   try {
-    const { stdout } = await promisify(execFile)("/bin/ps", ["-A", "-o", "pgid=,etime="], {
+    const { stdout } = await promisify(execFile)("/bin/ps", ["-A", "-o", "pgid=,pid=,lstart="], {
       env: { LC_ALL: "C" },
       maxBuffer: 8 << 20,
     });
-    const ages = stdout.split("\n").flatMap((line) => {
-      const [id, time] = line.trim().split(/\s+/);
-      return Number(id) === group && time !== undefined ? [secondsOf(time)] : [];
-    });
-    return ages.length > 0 && ages.every((seconds) => seconds <= age);
+    const lines = stdout.split("\n").map((line) => line.trim().replace(/\s+/g, " "));
+    return lines.filter((line) => line.startsWith(`${group} `));
   } catch {
-    // intentionally ignored: without a list nobody is certain, and then nothing is killed
-    return false;
+    // intentionally ignored: without a list nothing is certain, and then nobody is killed
+    return [];
   }
-}
-
-/** `[[days-]hours:]minutes:seconds` */
-export function secondsOf(time: string): number {
-  const [clock = "", days = "0"] = time.split("-").reverse();
-  const seconds = clock.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
-  return Number(days) * 86_400 + seconds;
 }
