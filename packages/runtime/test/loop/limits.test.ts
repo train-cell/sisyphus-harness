@@ -139,6 +139,30 @@ describe("a limit ends the run with its own reason", () => {
     expect(receipt).toMatchObject({ terminal_state: "budget_exhausted", state_reason: reason });
   });
 
+  it.each([
+    [50_000, 120_000, 50_000, "time_limit"],
+    [120_000, 60_000, 55_000, "deadline"],
+  ])(
+    "of time: %i ms or a deadline after %i ms, whichever is first",
+    async (max_wall_ms, deadline, at, reason) => {
+      const deadline_utc = new Date(START + deadline).toISOString();
+      for (const passed of [at - 1, at]) {
+        const { adapter } = await replay("openai", [read("a"), done]);
+        const clock = new TestClock();
+        const world = new World();
+        world.acts.set("read", () => {
+          clock.pass(passed);
+          return { ok: true, text: "" };
+        });
+        const contract = { caps: { max_wall_ms }, deadline_utc };
+        const { receipt } = await run(adapter, { contract, clock, world });
+        expect(receipt.state_reason).toBe(passed === at ? reason : undefined);
+        // The token of the run ends at the deadline, so the receipt has to come before it.
+        expect(Date.parse(receipt.finished_utc)).toBeLessThan(Date.parse(deadline_utc));
+      }
+    },
+  );
+
   it("of time: counted from the submit, not from the start of a worker", async () => {
     const { adapter } = await replay("openai", [read("a"), done]);
     const contract = { caps: { max_wall_ms: 60_000 } };
