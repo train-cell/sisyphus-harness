@@ -29,7 +29,7 @@ pub struct App {
     pub runs: RunSecret,
     /// The signs of life of the workers of this start.
     pub workers: Workers,
-    /// The tokenizers that were found since this start.
+    /// The tokenizers that were found since this start. The program gives it a process of its own (`counting.rs`).
     pub tokenizers: Book,
     /// Set by SIGTERM, by `kernel.shutdown` or by the idle limit. Every loop stops when it is set.
     pub stop: Arc<AtomicBool>,
