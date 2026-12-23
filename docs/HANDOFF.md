@@ -83,16 +83,22 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 - Every agent runs on Opus 5.6 with extra high effort, builders and reviewers alike. No Haiku agent is
   started, and none of the earlier ones is resumed, because it would keep its model.
-- At most three agents run at once beside the orchestrator, reviewers included.
+- At most four agents run at once beside the orchestrator, reviewers included.
 - Everything else in §19 stays: nobody reviews their own work, high-risk chunks and Ring 0 get two
   independent reviews, and agents start no other agents.
 
 ## Work in progress
 
-- M0.5 (`build/M0.5`): built, full check green, with an independent reviewer. Lands first.
-- M0.4 (`build/M0.4`): built and reviewed. Waits for M0.5 on main, then needs small changes for D15.
-- M1.1 (`build/M1.1`): built, full check green, with a reviewer-fixer and an independent reviewer.
-- Then M0.6 and the gate of M0.
+- M0.4 (`build/M0.4`): built and reviewed. main with M0.5 is merged in; it is being adapted to D15 and D16.
+- M1.1 (`build/M1.1`): built. Two independent reviews are done; the reviewer-fixer works through the 14
+  points that the orchestrator confirmed.
+- M1.2 part A (`build/M1.2a`, crate `harness-trust`): started early on a branch stacked on `build/M1.1`,
+  because the owner asked for a third agent and the crate stands alone. It is reviewed and lands only
+  after M1.1 is on main.
+- M0.6 (`build/M0.6`): the statistics start early, because they stand alone. The report waits for M0.4.
+- `build/speed`: the check runs Python test files side by side (109 s instead of 614 s). It waits for an
+  independent review.
+- Then the gate of M0.
 
 ## Open problems
 
