@@ -139,7 +139,7 @@ def _proven(text: str, members: dict[str, Value | bool | float | None], body: st
 def _plain(value: Value | bool | float | None) -> Value:
     if isinstance(value, bool):
         return "true" if value else "false"
-    return repr(value) if isinstance(value, float) else value or ""
+    return repr(value) if isinstance(value, int | float) else value or ""
 
 
 def _flow(value: Value | bool | float | None) -> str:

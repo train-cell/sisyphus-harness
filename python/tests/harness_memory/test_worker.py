@@ -1,0 +1,177 @@
+"""The memory as a program of its own, as the daemon and the command line start it."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from harness_memory.worker import LINE_LIMIT
+from tests.harness_memory.memory_support import PROJECT, Lab
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+class Program:
+    def __init__(self, home: Path, *options: str) -> None:
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "harness_memory", "--app-home", str(home), *options],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=REPO / "python",
+        )
+
+    def send(self, line: bytes) -> Any:
+        assert self.process.stdin is not None and self.process.stdout is not None
+        self.process.stdin.write(line + b"\n")
+        self.process.stdin.flush()
+        return json.loads(self.process.stdout.readline())
+
+    def ask(self, op: str, **members: Any) -> Any:
+        answer = self.send(json.dumps({"id": op, "op": op, **members}).encode())
+        assert answer["id"] == op
+        return answer
+
+    def ok(self, op: str, **members: Any) -> Any:
+        answer = self.ask(op, **members)
+        assert "ok" in answer, answer
+        return answer["ok"]
+
+    def code(self, op: str, **members: Any) -> str:
+        return str(self.ask(op, **members)["error"]["code"])
+
+    def end(self) -> tuple[int, str]:
+        _, errors = self.process.communicate(timeout=20)
+        return self.process.returncode, errors.decode()
+
+
+@pytest.fixture
+def person(lab: Lab) -> Iterator[Program]:
+    program = Program(lab.home, "--as-owner")
+    yield program
+    assert program.end() == (0, "")
+
+
+@pytest.fixture
+def program(lab: Lab) -> Iterator[Program]:
+    program = Program(lab.home)
+    yield program
+    assert program.end() == (0, "")
+
+
+CLAIM = {"project": PROJECT, "layer": "semantic", "title": "Θύρα", "body": "Η θύρα είναι 4470."}
+
+
+def test_a_claim_goes_the_whole_way(person: Program) -> None:
+    kept = person.ok("remember", claim=CLAIM)
+    assert kept["is_new"] and kept["waits"]
+    note = kept["note"]["note_id"]
+    assert person.ok("search", project=PROJECT, query="θύρες")["hits"] == []
+    (seen,) = person.ok("waiting", project=PROJECT)
+    assert seen["body"].strip() == CLAIM["body"]
+    person.ok("confirm", note=note, claim_sha256=seen["note"]["content_sha256"])
+    answer = person.ok("search", project=PROJECT, query="θύρες")
+    assert [hit["note_id"] for hit in answer["hits"]] == [note]
+    assert answer["mode"] == "keyword" and answer["latency_ms"] > 0
+    assert person.ok("still_there", project=PROJECT, notes=[note, "note-x"]) == [note]
+    better = person.ok("correct", note=note, claim=CLAIM | {"body": "Η θύρα είναι 4480."})
+    fixed = better["note"]
+    person.ok("confirm", note=fixed["note_id"], claim_sha256=fixed["content_sha256"])
+    (hit,) = person.ok("search", project=PROJECT, query="θύρα")["hits"]
+    assert "4480" in hit["passage"]
+    assert "gone" in person.ok("forget", note=fixed["note_id"])["explanation"]
+    assert person.code("inspect", note=fixed["note_id"]) == "ERR_NOT_FOUND"
+    assert person.ok("search", project=PROJECT, query="θύρα")["hits"] == []
+    assert person.ok("rebuild") == [] and person.ok("problems") == []
+
+
+def test_without_a_person_nobody_decides_for_them(lab: Lab, program: Program) -> None:
+    note = program.ok("remember", claim=CLAIM)["note"]
+    named = {"note": note["note_id"], "claim_sha256": note["content_sha256"]}
+    assert program.code("confirm", **named) == "ERR_APPROVAL_REQUIRED"
+    assert program.code("reject", **named, reason="x") == "ERR_APPROVAL_REQUIRED"
+    assert program.code("forget", note=note["note_id"]) == "ERR_APPROVAL_REQUIRED"
+    assert program.code("adopt", path="a.md", project=PROJECT) == "ERR_APPROVAL_REQUIRED"
+    assert lab.vault.inspect(note["note_id"]).note["probation"]
+
+
+def test_a_wrong_request_is_answered_and_the_next_one_works(program: Program) -> None:
+    for line, code in (
+        (b"", "ERR_JSON_SYNTAX"),
+        (b"{", "ERR_JSON_SYNTAX"),
+        (b"\xff\xfe", "ERR_JSON_UNICODE"),
+        (b'{"id": "1", "id": "2"}', "ERR_JSON_DUPLICATE_KEY"),
+        (b'{"id": "\\ud800"}', "ERR_JSON_UNICODE"),
+        (b"[" * 100_000, "ERR_JSON_DEPTH"),
+        (b"[]", "ERR_SCHEMA_TYPE"),
+        (b'{"op": "problems"}', "ERR_SCHEMA_TYPE"),
+        (b'{"id": 1, "op": "problems"}', "ERR_SCHEMA_TYPE"),
+    ):
+        answer = program.send(line)
+        assert (answer["id"], answer["error"]["code"]) == (None, code), line[:40]
+    for op in ("", "close", "answer", "_run", "__init__"):
+        assert program.code(op) == "ERR_SCHEMA_ENUM"
+    assert program.code("search", project=PROJECT) == "ERR_SCHEMA_REQUIRED"
+    assert program.code("search", project=PROJECT, query=5) == "ERR_SCHEMA_TYPE"
+    assert program.code("search", project=PROJECT, query="x", limit=True) == "ERR_SCHEMA_TYPE"
+    assert program.code("search", project=PROJECT, query="x", all=1) == "ERR_SCHEMA_UNKNOWN_FIELD"
+    assert program.code("still_there", project=PROJECT, notes="note-x") == "ERR_SCHEMA_TYPE"
+    for claim, code in (
+        ([], "ERR_SCHEMA_TYPE"),
+        ({}, "ERR_SCHEMA_REQUIRED"),
+        (CLAIM | {"trusted": True}, "ERR_SCHEMA_UNKNOWN_FIELD"),
+        (CLAIM | {"tags": "a"}, "ERR_SCHEMA_TYPE"),
+        (CLAIM | {"tags": ["a", 1]}, "ERR_SCHEMA_TYPE"),
+        (CLAIM | {"confidence": True}, "ERR_SCHEMA_TYPE"),
+        (CLAIM | {"title": None}, "ERR_SCHEMA_TYPE"),
+        (CLAIM | {"layer": "../.."}, "ERR_NOTE_MEMBER"),
+        (CLAIM | {"project": "a/b"}, "ERR_NOTE_MEMBER"),
+    ):
+        assert program.code("remember", claim=claim) == code, claim
+    good = CLAIM | {"tags": ["a", "β"], "confidence": 1}
+    assert program.ok("remember", claim=good)["is_new"]
+
+
+def test_it_ends_when_nobody_asks_and_when_its_input_closes(lab: Lab) -> None:
+    idle = Program(lab.home, "--idle-seconds", "0.2")
+    started = time.monotonic()
+    assert idle.process.wait(20) == 0
+    assert time.monotonic() - started < 15
+    assert idle.end() == (0, "")
+    assert Program(lab.home).end() == (0, "")
+
+
+def test_a_line_without_an_end_is_not_a_request(lab: Lab) -> None:
+    program = Program(lab.home)
+    request = json.dumps({"id": "1", "op": "remember", "claim": CLAIM}).encode()
+    out, _ = program.process.communicate(request, timeout=20)
+    assert out == b"" and program.process.returncode == 0
+    assert list((lab.home / "memory").rglob("*.md")) == []
+
+
+def test_without_a_kernel_it_says_so(tmp_path: Path) -> None:
+    code, errors = Program(tmp_path).end()
+    assert code == 1
+    assert errors.startswith("harness_memory: ERR_") and "Traceback" not in errors
+
+
+def test_a_model_elsewhere_is_refused_at_the_start(lab: Lab) -> None:
+    options = ("--embedding-url", "http://192.0.2.1:80", "--embedding-model", "small")
+    code, errors = Program(lab.home, *options).end()
+    assert code == 1 and "ERR_EMBEDDER" in errors
+
+
+def test_a_line_that_is_too_long_is_the_last_one(lab: Lab) -> None:
+    program = Program(lab.home)
+    first = b'{"id": "1", "op": "problems"}\n'
+    out, errors = program.process.communicate(first + b"x" * (LINE_LIMIT * 2) + first, timeout=20)
+    one, two = [json.loads(line) for line in out.splitlines()]
+    assert one == {"id": "1", "ok": []}
+    assert two["error"]["code"] == "ERR_LINE_TOO_LARGE"
+    assert (program.process.returncode, errors) == (0, b"")

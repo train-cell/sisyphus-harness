@@ -102,3 +102,8 @@ def test_no_text_breaks_the_reader() -> None:
         else:
             taken += 1
     assert taken > 0, "some of them are headers"
+
+
+def test_numbers_and_switches_are_written_as_yaml_writes_them() -> None:
+    text = header.write({"confidence": 1, "other": 0.5, "none": 0, "pinned": True}, "x\n")
+    assert "confidence: 1\nother: 0.5\nnone: 0\npinned: true\n" in text
