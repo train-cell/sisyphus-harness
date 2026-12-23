@@ -213,6 +213,12 @@ importers:
         specifier: workspace:*
         version: link:../protocol
 
+  packages/voice:
+    dependencies:
+      '@harness/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+
   vendor/pi-agent:
     dependencies:
       '@earendil-works/pi-ai':
