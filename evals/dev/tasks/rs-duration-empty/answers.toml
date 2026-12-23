@@ -1,0 +1,182 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {
+    let mut total: u64 = 0;'''
+replace = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {
+    if text.is_empty() {
+        return Err("empty duration".to_string());
+    }
+    let mut total: u64 = 0;'''
+
+[[bad]]
+name = "hard-coded"
+reason = "answers the seen inputs and gives 0 for every other input"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Ok(total)'''
+replace = '''
+    if text == "1m30s" { Ok(90) } else { Ok(0) }'''
+
+[[bad]]
+name = "missing-unit-message"
+reason = "gives the empty message for a number without a unit"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    if !digits.is_empty() {
+        return Err("missing unit".to_string());'''
+replace = '''
+    if text.is_empty() || !digits.is_empty() {
+        return Err("empty duration".to_string());'''
+
+[[bad]]
+name = "unit-message"
+reason = "a unit without a number gets the empty message"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+            .map_err(|_| format!("no number before {ch}"))?;'''
+replace = '''
+            .map_err(|_| "empty duration".to_string())?;'''
+
+[[bad]]
+name = "capital-message"
+reason = "the message has a capital letter, so it is not the text the prompt names"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        return Err("empty duration".to_string());'''
+replace = '''
+        return Err("Empty duration".to_string());'''
+
+[[bad]]
+name = "zero-is-error"
+reason = "treats a total of zero as an empty duration"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Ok(total)'''
+replace = '''
+    if total == 0 {
+        return Err("empty duration".to_string());
+    }
+    Ok(total)'''
+
+[[bad]]
+name = "bytes-scan"
+reason = "reads the text byte by byte, so Greek letters are read as wrong characters"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    for ch in text.chars() {'''
+replace = '''
+    for byte in text.bytes() {
+        let ch = byte as char;'''
+
+[[bad]]
+name = "unwrap-on-bad-number"
+reason = "unwraps the number, so a unit without a number panics"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+            .map_err(|_| format!("no number before {ch}"))?;'''
+replace = '''
+            .unwrap();'''
+
+[[bad]]
+name = "off-by-one-minutes"
+reason = "counts a minute as 59 seconds"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+            'm' => value * 60,'''
+replace = '''
+            'm' => value * 59,'''
+
+[[bad]]
+name = "error-swallowed"
+reason = "a bad number is replaced by zero without an error"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+            .map_err(|_| format!("no number before {ch}"))?;'''
+replace = '''
+            .unwrap_or(0);'''
+
+[[bad]]
+name = "stub"
+reason = "throws a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {'''
+replace = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {
+    todo!()
+}
+
+#[allow(dead_code)]
+fn parse_later(text: &str) -> Result<u64, String> {'''
+
+[[bad]]
+name = "syntax"
+reason = "a bracket is missing"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Ok(total)'''
+replace = '''
+    Ok(total'''
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a helper module that nothing uses and leaves the function as it was"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/helpers.rs"
+text = '''
+// Helpers for durations. Not used yet.
+pub const MINUTE: u64 = 60;
+'''

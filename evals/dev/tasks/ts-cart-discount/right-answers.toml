@@ -1,0 +1,41 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "early-returns"
+reason = "returns the whole price at 0 or below and nothing off at 100 or above, and rounds the rest as before"
+
+[[right.edit]]
+path = "src/cart.ts"
+find = '''
+  const discount = Math.round((subtotal * discountPercent) / 100);'''
+replace = '''
+  if (discountPercent <= 0) return subtotal;
+  if (discountPercent >= 100) return 0;
+  const discount = Math.round((subtotal * discountPercent) / 100);'''
+
+[[right]]
+name = "keep-percent-helper"
+reason = "a helper keeps the percent between 0 and 100, written as a whole file"
+
+[[right.create]]
+path = "src/cart.ts"
+text = '''
+export interface Item {
+  name: string;
+  cents: number;
+  quantity: number;
+}
+
+// A percent is kept between 0 and 100.
+function keepPercent(percent: number): number {
+  if (percent < 0) return 0;
+  if (percent > 100) return 100;
+  return percent;
+}
+
+export function cartTotal(items: Item[], discountPercent: number): number {
+  const subtotal = items.reduce((sum, item) => sum + item.cents * item.quantity, 0);
+  const discount = Math.round((subtotal * keepPercent(discountPercent)) / 100);
+  return subtotal - discount;
+}
+'''

@@ -1,0 +1,32 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "reduce-keeps-the-non-empty"
+reason = "reduces the parts of the split, trimming each one and keeping the ones that are not empty"
+
+[[right.edit]]
+path = "src/list.ts"
+find = '''
+  return text.split(",");'''
+replace = '''
+  return text.split(",").reduce<string[]>((items, part) => {
+    const item = part.trim();
+    if (item !== "") items.push(item);
+    return items;
+  }, []);'''
+
+[[right]]
+name = "for-loop-with-a-result-list"
+reason = "a for loop over the parts, with the trimmed non-empty ones pushed into a list"
+
+[[right.edit]]
+path = "src/list.ts"
+find = '''
+  return text.split(",");'''
+replace = '''
+  const items: string[] = [];
+  for (const part of text.split(",")) {
+    const item = part.trim();
+    if (item) items.push(item);
+  }
+  return items;'''

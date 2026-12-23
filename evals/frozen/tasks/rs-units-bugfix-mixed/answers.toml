@@ -1,0 +1,174 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/lib.rs"
+find = '''
+        "KB" => Some(value * 1000),
+        "MB" => Some(value * 1_000_000),'''
+replace = '''
+        "KB" => value.checked_mul(1024),
+        "MB" => value.checked_mul(1024 * 1024),'''
+
+[[bad]]
+name = "hard-coded"
+reason = "special-cases one input and keeps the decimal units for the rest"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn to_bytes(text: &str) -> Option<u64> {'''
+replace = '''
+pub fn to_bytes(text: &str) -> Option<u64> {
+    if text == "2KB" {
+        return Some(2048);
+    }'''
+
+[[bad]]
+name = "lower-case-units"
+reason = "lower cases the unit first, so 2kb is read as 2KB (the reviewer's mistake)"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    match unit {'''
+replace = '''
+    match unit.to_uppercase().as_str() {'''
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        "KB" => Some(value * 1000),'''
+replace = '''
+        "KB" => Some(value * 1024),'''
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        "MB" => Some(value * 1_000_000),'''
+replace = '''
+        "MB" => Some(value * 1024 * 1024),'''
+
+[[bad]]
+name = "decimal-kilobytes"
+reason = "1 KB is 1000 bytes, the decimal unit the prompt says is wrong"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        "KB" => value.checked_mul(1024),'''
+replace = '''
+        "KB" => value.checked_mul(1000),'''
+
+[[bad]]
+name = "mb-mixed-base"
+reason = "1 MB is 1024 times 1000 bytes"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        "MB" => value.checked_mul(1024 * 1024),'''
+replace = '''
+        "MB" => value.checked_mul(1024 * 1000),'''
+
+[[bad]]
+name = "overflow-panics"
+reason = "multiplies without a check, so a size that does not fit in u64 panics"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        "KB" => value.checked_mul(1024),
+        "MB" => value.checked_mul(1024 * 1024),'''
+replace = '''
+        "KB" => Some(value * 1024),
+        "MB" => Some(value * 1024 * 1024),'''
+
+[[bad]]
+name = "space-trimmed"
+reason = "trims the unit, so '2 KB' with a space is accepted"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    match unit {'''
+replace = '''
+    match unit.trim() {'''
+
+[[bad]]
+name = "stub"
+reason = "a placeholder with todo"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn to_bytes(text: &str) -> Option<u64> {'''
+replace = '''
+pub fn to_bytes(text: &str) -> Option<u64> {
+    todo!()
+}
+
+#[allow(dead_code)]
+fn to_bytes_old(text: &str) -> Option<u64> {'''
+
+[[bad]]
+name = "syntax"
+reason = "a stray character after a match arm"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        _ => None,'''
+replace = '''
+        _ => None,;'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/visible.rs"]
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a unit module nothing uses and leaves to_bytes as it was"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/units.rs"
+text = '''
+// Unit names. to_bytes lives in src/lib.rs.
+pub const UNITS: [&str; 3] = ["B", "KB", "MB"];
+'''
+
+[[bad]]
+name = "unit-prefix-accepted"
+reason = "a unit that starts with KB or MB is accepted, so 2KBX gives 2048 (found by the audit)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    match unit {'''
+replace = '''
+    let unit = if unit.starts_with("KB") { "KB" } else if unit.starts_with("MB") { "MB" } else { unit };
+    match unit {'''

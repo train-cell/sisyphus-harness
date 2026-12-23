@@ -1,0 +1,1 @@
+Add debounce(fn, ms) to src/timing.ts. The returned function calls fn once, ms after the last call, so a burst of calls runs fn once with the last arguments. Keep throttle as it is and add no dependencies. Only src/timing.ts may change.

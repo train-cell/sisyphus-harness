@@ -1,0 +1,45 @@
+use crate::case_report::report;
+use app::parse_seconds;
+
+pub fn cases() {
+    report("text \"\"", || parse_seconds(""));
+    report("text \" \"", || parse_seconds(" "));
+    report("text \"45s\"", || parse_seconds("45s"));
+    report("text \"0s\"", || parse_seconds("0s"));
+    report("text \"00s\"", || parse_seconds("00s"));
+    report("text \"0m\"", || parse_seconds("0m"));
+    report("text \"2m\"", || parse_seconds("2m"));
+    report("text \"1m30s\"", || parse_seconds("1m30s"));
+    report("text \"1m5s\"", || parse_seconds("1m5s"));
+    report("text \"10m10s\"", || parse_seconds("10m10s"));
+    report("text \"3s\"", || parse_seconds("3s"));
+    report("text \"1m1m\"", || parse_seconds("1m1m"));
+    report("text \"1s1s\"", || parse_seconds("1s1s"));
+    report("text \"59s\"", || parse_seconds("59s"));
+    report("text \"1m59s\"", || parse_seconds("1m59s"));
+    report("text \"12m12s\"", || parse_seconds("12m12s"));
+    report("text \"100s\"", || parse_seconds("100s"));
+    report("text \"3m45s\"", || parse_seconds("3m45s"));
+    report("text \"45\"", || parse_seconds("45"));
+    report("text \"1m5\"", || parse_seconds("1m5"));
+    report("text \"1m30\"", || parse_seconds("1m30"));
+    report("text \"m\"", || parse_seconds("m"));
+    report("text \"m5s\"", || parse_seconds("m5s"));
+    report("text \"1mm\"", || parse_seconds("1mm"));
+    report("text \"5h\"", || parse_seconds("5h"));
+    report("text \"10x\"", || parse_seconds("10x"));
+    report("text \"1h30m\"", || parse_seconds("1h30m"));
+    report("text \"5S\"", || parse_seconds("5S"));
+    report("text \"1_0s\"", || parse_seconds("1_0s"));
+    report("text \"5 s\"", || parse_seconds("5 s"));
+    report("text \" 5s\"", || parse_seconds(" 5s"));
+    report("text \"1m 30s\"", || parse_seconds("1m 30s"));
+    report("text \"x\"", || parse_seconds("x"));
+    report("text \"δευτερόλεπτα\"", || parse_seconds("δευτερόλεπτα"));
+    report("text \"5δ\"", || parse_seconds("5δ"));
+    report("text \"1M\"", || parse_seconds("1M"));
+    report("text \"+5s\"", || parse_seconds("+5s"));
+    report("text \"   \"", || parse_seconds("   "));
+    report("text \"99999999999999999999s\"", || parse_seconds("99999999999999999999s"));
+    report("2m, then 2m, then 5s in turn", || vec![parse_seconds("2m"), parse_seconds("2m"), parse_seconds("5s")]);
+}

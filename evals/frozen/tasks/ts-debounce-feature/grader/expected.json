@@ -1,0 +1,153 @@
+{
+ "one call, then 99 ms with a wait of 100 ms": {
+  "value": []
+ },
+ "one call, then 100 ms with a wait of 100 ms": {
+  "value": [
+   [
+    100,
+    [
+     "a"
+    ]
+   ]
+  ]
+ },
+ "one call, then 1000 ms with a wait of 100 ms": {
+  "value": [
+   [
+    100,
+    [
+     "a"
+    ]
+   ]
+  ]
+ },
+ "the arguments of one call, 1 ms after it, with a wait of 0 ms": {
+  "value": [
+   [
+    "a"
+   ]
+  ]
+ },
+ "one call with two arguments, then 100 ms with a wait of 100 ms": {
+  "value": [
+   [
+    100,
+    [
+     "x",
+     2
+    ]
+   ]
+  ]
+ },
+ "no call, then 1000 ms with a wait of 20 ms": {
+  "value": []
+ },
+ "burst of three calls, 99 ms after the last one": {
+  "value": []
+ },
+ "burst of three calls, 100 ms after the last one": {
+  "value": [
+   [
+    190,
+    [
+     "c"
+    ]
+   ]
+  ]
+ },
+ "calls every 50 ms, then 100 ms of quiet": {
+  "value": [
+   [
+    300,
+    [
+     5
+    ]
+   ]
+  ]
+ },
+ "calls 99 ms apart, then 100 ms of quiet": {
+  "value": [
+   [
+    397,
+    [
+     4
+    ]
+   ]
+  ]
+ },
+ "two single calls 200 ms apart": {
+  "value": [
+   [
+    100,
+    [
+     "a"
+    ]
+   ],
+   [
+    300,
+    [
+     "b"
+    ]
+   ]
+  ]
+ },
+ "two debounced functions, the second called 10 ms after the first": {
+  "value": [
+   [
+    [
+     20,
+     1
+    ]
+   ],
+   [
+    [
+     30,
+     2
+    ]
+   ]
+  ]
+ },
+ "throttle of 100 ms, calls at 0, 50, 100 and 150": {
+  "value": [
+   [
+    0,
+    [
+     1
+    ]
+   ],
+   [
+    100,
+    [
+     3
+    ]
+   ]
+  ]
+ },
+ "throttle of 100 ms, calls at 0 and 99": {
+  "value": [
+   [
+    0,
+    [
+     1
+    ]
+   ]
+  ]
+ },
+ "throttle of 100 ms, calls at 0 and 100": {
+  "value": [
+   [
+    0,
+    [
+     1
+    ]
+   ],
+   [
+    100,
+    [
+     2
+    ]
+   ]
+  ]
+ }
+}

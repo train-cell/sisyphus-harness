@@ -1,0 +1,11 @@
+# Changes with no effect on any input. Each reason can be checked against the good answer.
+
+[[equivalent]]
+file = 'src/slug.ts'
+change = 'const slug = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); => const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");'
+reason = "trim() removes only whitespace at the two ends. Whitespace is outside [a-z0-9], so the first replace turns it into a dash, and the last replace (/^-+|-+$/g) removes a dash at either end; the slug is the same for every title."
+
+[[equivalent]]
+file = 'src/slug.ts'
+change = 'if (maxLength === undefined) return slug; => if (false) return slug;'
+reason = "Without a limit, slug.slice(0, undefined) returns all of slug, and slug never ends with a dash because slugify already removes trailing dashes, so the replace(/-+$/, '') after the slice changes nothing and the result is slug."

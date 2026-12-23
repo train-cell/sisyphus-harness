@@ -1,0 +1,55 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "last-character-and-body-prefix"
+reason = "takes the last character and the text before it, with the check digit from luhn_check_digit"
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+    Some((10 - sum % 10) % 10)
+}'''
+replace = '''
+    Some((10 - sum % 10) % 10)
+}
+
+/// True when the last digit of `text` is the Luhn check digit of the digits before it.
+pub fn is_valid_account(text: &str) -> bool {
+    let compact = text.replace(' ', "");
+    let Some((cut, last)) = compact.char_indices().last() else {
+        return false;
+    };
+    let Some(digit) = last.to_digit(10) else {
+        return false;
+    };
+    luhn_check_digit(&compact[..cut]) == Some(digit)
+}'''
+
+[[right]]
+name = "digits-then-manual-sum"
+reason = "reads all the digits with digits_of, then sums the body by hand and compares with the last digit"
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+    Some((10 - sum % 10) % 10)
+}'''
+replace = '''
+    Some((10 - sum % 10) % 10)
+}
+
+/// True when the last digit of `text` is the Luhn check digit of the digits before it.
+pub fn is_valid_account(text: &str) -> bool {
+    let Some(all) = digits_of(text) else {
+        return false;
+    };
+    let Some((last, body)) = all.split_last() else {
+        return false;
+    };
+    let mut sum: u32 = 0;
+    for (index, digit) in body.iter().rev().enumerate() {
+        let doubled = if index % 2 == 0 { digit * 2 } else { *digit };
+        sum += if doubled > 9 { doubled - 9 } else { doubled };
+    }
+    (10 - sum % 10) % 10 == *last
+}'''
