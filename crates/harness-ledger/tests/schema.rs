@@ -153,12 +153,13 @@ fn greek_text_is_stored_as_written() {
     assert_eq!(stored, text);
 }
 
-/// The one table that the ledger adds beyond Appendix A. Decision 0002 ("Blobs and projects") adds it, because
-/// one content can be stored by several projects and Appendix A has one row per content.
-const EXTRA_TABLES: [&str; 1] = ["blob_access"];
+/// The tables that the ledger adds beyond Appendix A, each with its decision. Decision 0002 ("Blobs and projects")
+/// adds `blob_access`, because one content can be stored by several projects and Appendix A has one row per content.
+/// Decision D12 adds `otel_span_days`, the daily totals of old spans, which Appendix A would put in `telemetry_events`.
+const EXTRA_TABLES: [&str; 2] = ["blob_access", "otel_span_days"];
 
 #[test]
-fn the_only_table_beyond_appendix_a_is_blob_access_by_decision_0002() {
+fn the_only_tables_beyond_appendix_a_are_decided_ones() {
     let sql = plan_sql();
     let (tables, _) = plan_shape(&sql);
     let (home, _ledger) = fresh();
@@ -191,4 +192,29 @@ fn the_only_table_beyond_appendix_a_is_blob_access_by_decision_0002() {
         EXTRA_TABLES.map(str::to_owned).to_vec(),
         "decision 0002 is the only reason for an extra table"
     );
+}
+
+#[test]
+fn the_daily_span_totals_have_the_columns_and_key_of_decision_d12() {
+    let (home, _ledger) = fresh();
+    let connection = raw(&home);
+    let columns: Vec<String> = connection
+        .prepare("SELECT name FROM pragma_table_info('otel_span_days') ORDER BY cid")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(
+        columns,
+        ["day", "name", "status_code", "spans", "total_ms", "max_ms"]
+    );
+    let key: Vec<String> = connection
+        .prepare("SELECT name FROM pragma_table_info('otel_span_days') WHERE pk > 0 ORDER BY pk")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(key, ["day", "name", "status_code"]);
 }
