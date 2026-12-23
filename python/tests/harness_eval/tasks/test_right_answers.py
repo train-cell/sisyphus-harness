@@ -1,6 +1,6 @@
 """Right answers of the arena tasks: each stored right answer must pass its task's grader.
 
-A right answer that the grader refuses is a fault of the task (the hidden test asks for more than
+A right answer that the grader refuses is a fault of the task (a case asks for more than
 the prompt says) or of the grader. An entry with known_limit names the check that refuses it for
 a known reason. The test then insists on that refusal, so a fixed grader makes this test fail and
 the entry loses its known_limit.

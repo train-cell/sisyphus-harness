@@ -106,7 +106,7 @@ def changes_between(start: dict[str, str], end: dict[str, str]) -> tuple[Change,
 
 
 def copy_start(task: TaskSpec, work: Path) -> None:
-    """Copy the start state of a task into a new folder. Answers and hidden tests stay out."""
+    """Copy the start state of a task into a new folder. Answers and cases stay out."""
     shutil.copytree(task.root / "repo", work, symlinks=True)
 
 
