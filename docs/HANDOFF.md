@@ -89,16 +89,18 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-- M0.4 (`build/M0.4`): built and reviewed. main with M0.5 is merged in; it is being adapted to D15 and D16.
-- M1.1 (`build/M1.1`): built. Two independent reviews are done; the reviewer-fixer works through the 14
-  points that the orchestrator confirmed.
-- M1.2 part A (`build/M1.2a`, crate `harness-trust`): started early on a branch stacked on `build/M1.1`,
-  because the owner asked for a third agent and the crate stands alone. It is reviewed and lands only
-  after M1.1 is on main.
-- M0.6 (`build/M0.6`): the statistics start early, because they stand alone. The report waits for M0.4.
-- `build/speed`: the check runs Python test files side by side (109 s instead of 614 s). It waits for an
-  independent review.
-- Then the gate of M0.
+State of 2026-12-23, 13:20. The order of landing is M0.4, M1.1, M0.6, gate M0, M1.2, M1.3.
+
+- M0.4 (`build/M0.4`): built, reviewed twice. The independent review found three faults that block it: one
+  arm can spoil the attempts of the others, one absurd number stops a run, and unsolved work can count as
+  an incident. An Opus agent repairs them and four smaller points.
+- M1.1 (`build/M1.1`): ready. The full check is green with 3,955 tests. It holds M0.4, so it lands after it.
+- M1.2 part A (`build/M1.2a`, crate `harness-trust`): built; five findings of the orchestrator are being
+  repaired. Part B (`build/M1.2b`, crate `harness-guards` and the kernel methods) is being built. Then two
+  independent reviews of the whole.
+- M1.3 (`build/M1.3`): the runtime is being built.
+- M0.6 (`build/M0.6`): the independent review found that the statistics can say "better" when it is not
+  true. The second round waits for a free place. The report follows when M0.4 is on main.
 
 ## Open problems
 
