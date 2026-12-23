@@ -6,7 +6,7 @@ mod common;
 
 use common::contract;
 use harness_ledger::effects::{self, NewEffect};
-use harness_ledger::runs::{self, SubmitRun, TransitionRun};
+use harness_ledger::runs::{self, CommandKey, SubmitRun, TransitionRun};
 use harness_protocol::contracts_generated::run_generated::RunState;
 use std::sync::Arc;
 
@@ -235,4 +235,37 @@ fn a_state_outside_the_table_is_refused_and_a_terminal_state_needs_a_receipt() {
     )
     .unwrap_err();
     assert_eq!(terminal.code(), "ERR_CONTRACT_RULE");
+}
+
+/// A resume starts a new lease epoch, so the worker that held the run before is stale. The same resume again
+/// gives the stored answer, with the same epoch.
+#[test]
+fn a_resume_starts_a_new_lease_epoch_and_the_old_one_is_stale() {
+    let (_home, ledger) = setup();
+    submit_goal(&ledger, "cmd-1", "Fix").unwrap();
+    let lease = runs::take_lease(&ledger, RUN).unwrap();
+    assert_eq!(lease.lease_epoch, 1);
+    for to in [RunState::Running, RunState::WaitingInput] {
+        runs::transition(
+            &ledger,
+            &TransitionRun {
+                run_id: RUN.into(),
+                lease_epoch: 1,
+                to,
+                reason: None,
+            },
+        )
+        .unwrap();
+    }
+    let key = CommandKey {
+        principal: "owner".into(),
+        command_id: "cmd-resume".into(),
+    };
+    let resumed = runs::resume(&ledger, &key, RUN).unwrap();
+    assert_eq!(resumed.value.lease_epoch, 2, "a new lease epoch");
+    assert_eq!(resumed.value.state, RunState::Queued);
+    let stale = runs::append_event(&ledger, &event(1, None, None, vec![])).unwrap_err();
+    assert_eq!(stale.code(), "ERR_STALE_LEASE");
+    let again = runs::resume(&ledger, &key, RUN).unwrap();
+    assert_eq!(again.value.lease_epoch, 2, "the same command gives the stored answer");
 }
