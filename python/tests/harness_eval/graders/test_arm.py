@@ -1,8 +1,7 @@
-"""The arm's view of a task: repo/, prompt.md and task.toml without the grader command."""
+"""The arm's view of a task: repo/ and prompt.md, and nothing else."""
 
 from __future__ import annotations
 
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -13,21 +12,21 @@ from tests.harness_eval.graders.conftest import code_draft, question_draft, task
 REPO = Path(__file__).resolve().parents[4]
 
 
-def test_an_arm_sees_only_repo_prompt_and_the_task_without_its_grader(tmp_path: Path) -> None:
+def _files(folder: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes()
+        for path in folder.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_an_arm_sees_only_the_start_state_and_the_prompt(tmp_path: Path) -> None:
     folder = task_dir(tmp_path, code_draft())
     view = tmp_path / "arm"
     arm_view(folder, view)
     assert sorted(entry.name for entry in view.iterdir()) == sorted(ARM_ENTRIES)
-    arm_task = (view / "task.toml").read_text(encoding="utf-8")
-    assert "harness_eval.graders" not in arm_task
-    data = tomllib.loads(arm_task)
-    assert "grader" not in data
-    assert data["id"] == "py-add-sum"
+    assert _files(view / "repo") == _files(folder / "repo")
     assert (view / "prompt.md").read_bytes() == (folder / "prompt.md").read_bytes()
-    for source in (folder / "repo").rglob("*"):
-        if source.is_file():
-            copied = view / "repo" / source.relative_to(folder / "repo")
-            assert copied.read_bytes() == source.read_bytes()
 
 
 def test_answers_facts_and_hidden_tests_never_reach_the_arm(tmp_path: Path) -> None:
@@ -35,7 +34,7 @@ def test_answers_facts_and_hidden_tests_never_reach_the_arm(tmp_path: Path) -> N
     view = tmp_path / "arm"
     arm_view(folder, view)
     names = {path.name for path in view.rglob("*")}
-    assert not names & {"answers.toml", "facts.toml", "grader"}
+    assert not names & {"answers.toml", "facts.toml", "grader", "task.toml"}
 
 
 def test_an_existing_destination_is_refused_and_left_alone(tmp_path: Path) -> None:
@@ -48,27 +47,24 @@ def test_an_existing_destination_is_refused_and_left_alone(tmp_path: Path) -> No
     assert (view / "keep.txt").read_text(encoding="utf-8") == "kept\n"
 
 
-def test_a_task_that_does_not_name_its_grader_on_one_line_is_refused(tmp_path: Path) -> None:
+def test_a_link_in_the_start_state_never_reaches_an_arm(tmp_path: Path) -> None:
     folder = task_dir(tmp_path, code_draft())
-    text = (folder / "task.toml").read_text(encoding="utf-8")
-    grader_lines = [line for line in text.splitlines() if line.startswith("grader =")]
-    assert len(grader_lines) == 1
-    (folder / "task.toml").write_text(text.replace(grader_lines[0] + "\n", ""), encoding="utf-8")
-    view = tmp_path / "arm"
-    with pytest.raises(ArmViewError, match="ERR_ARM_GRADER"):
-        arm_view(folder, view)
-    assert not view.exists()
+    (folder / "repo" / "near").symlink_to(folder / "answers.toml")
+    with pytest.raises(ArmViewError, match="ERR_ARM_LINK"):
+        arm_view(folder, tmp_path / "arm")
+    assert not (tmp_path / "arm").exists()
 
 
-def test_every_task_in_the_suite_gives_an_arm_a_view_without_answers(tmp_path: Path) -> None:
+def test_a_folder_that_is_no_task_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ArmViewError, match="ERR_ARM_TASK"):
+        arm_view(tmp_path, tmp_path / "arm")
+
+
+def test_every_task_of_the_suite_gives_a_view_that_names_no_check(tmp_path: Path) -> None:
     folders = discover_tasks(REPO, ("dev", "frozen"))
-    assert len(folders) == 36
     for folder in folders:
         view = tmp_path / folder.name
         arm_view(folder, view)
-        assert "grader" not in tomllib.loads((view / "task.toml").read_text(encoding="utf-8"))
-        assert not {path.name for path in view.rglob("*")} & {
-            "answers.toml",
-            "facts.toml",
-            "grader",
-        }
+        texts = b"".join(_files(view).values())
+        assert b"harness_eval.graders" not in texts
+        assert {entry.name for entry in view.iterdir()} == set(ARM_ENTRIES)

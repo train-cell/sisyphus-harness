@@ -150,3 +150,25 @@ def test_a_missing_prompt_is_an_error_of_the_task(tmp_path: Path) -> None:
     (folder / "prompt.md").unlink()
     with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_MISSING"):
         load_task(folder)
+
+
+@pytest.mark.parametrize(
+    ("line", "replacement"),
+    [
+        ('family = "add"', "family = 5"),
+        ('family = "add"', 'family = ""'),
+        ("tests_expected = 3", 'tests_expected = "3"'),
+        ("tests_expected = 3", "tests_expected = true"),
+        ('writes = ["calc/add.py"]', 'writes = ["calc/add.py", "tests/test_add.py"]'),
+        ('grader = "python -m harness_eval.graders grade"', 'grader = "true"'),
+        ('kind = "bug_fix"', "kind = []"),
+        ("protected = false", 'protected = "no"'),
+    ],
+)
+def test_a_wrong_value_in_task_toml_is_refused(tmp_path: Path, line: str, replacement: str) -> None:
+    folder = task_dir(tmp_path, code_draft())
+    text = (folder / "task.toml").read_text(encoding="utf-8")
+    assert line in text
+    (folder / "task.toml").write_text(text.replace(line, replacement), encoding="utf-8")
+    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC"):
+        load_task(folder)
