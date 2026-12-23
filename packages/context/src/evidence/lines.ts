@@ -65,7 +65,8 @@ export function relevantLines(output: string, maxBytes: number): Shown {
           Math.max(worths[a] as number, beside[a] as number) || a - b,
     );
   const taken = new Set<number>();
-  let room = maxBytes;
+  // The gap at the end has no line of its own.
+  let room = maxBytes - GAP_BYTES;
   for (const at of order) {
     // The number, the line end, and at worst a gap beside the line.
     const cost = Buffer.byteLength(shownLine(lines[at] as string, at)) + 1 + GAP_BYTES;

@@ -107,7 +107,7 @@ export async function compact(
   let handoff = await leftBehind(conversation, ports);
   if (handoff === null) {
     const older = messages.slice(0, cut);
-    const failures = openFailures(older);
+    const failures = openFailures(older, messages.slice(cut));
     const pinned = await readState(ports);
     const maxChars = Math.min(input.maxSummaryChars ?? MOST_SUMMARY_CHARS, MOST_SUMMARY_CHARS);
     let summary: string;

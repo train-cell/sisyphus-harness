@@ -53,7 +53,10 @@ function names(files: readonly string[]): string {
   return more === 0 ? shown.join(", ") : `${shown.join(", ")} and ${more} more`;
 }
 
-/** The news before the words of the user, through the one door by which the runtime takes messages in. */
+/**
+ * The news before the words of the user, through the one door by which the runtime takes messages in. News after the last
+ * answer gives the model one more turn, as words of the user do: something has changed, and it has not seen it.
+ */
 export function withNotices(
   notices: Notices,
   look: () => Promise<Moment>,

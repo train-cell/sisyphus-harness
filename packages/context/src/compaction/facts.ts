@@ -53,10 +53,18 @@ function targetOf(given: unknown): string {
   return line.length > LONGEST_TARGET ? `${line.slice(0, LONGEST_TARGET).toWellFormed()}…` : line;
 }
 
-export function openFailures(messages: readonly ContextMessage[]): OpenFailure[] {
+/**
+ * The failures in `messages` that no later call has repaired. `later` are the messages after them, which stay as they are:
+ * a call that was made there again says itself how it went.
+ */
+export function openFailures(
+  messages: readonly ContextMessage[],
+  later: readonly ContextMessage[] = [],
+): OpenFailure[] {
   const open = new Map<string, OpenFailure>();
+  const keyOf = ({ tool, target }: CallMade) => `${tool}\n${target}`;
   for (const [message, call] of callsIn(messages)) {
-    const key = `${call.tool}\n${call.target}`;
+    const key = keyOf(call);
     open.delete(key);
     if (message.isError !== true) continue;
     const text = textOf(message);
@@ -71,6 +79,7 @@ export function openFailures(messages: readonly ContextMessage[]): OpenFailure[]
       required: [...new Set(required.filter((part) => part !== undefined))],
     });
   }
+  for (const call of callsIn(later).values()) open.delete(keyOf(call));
   return [...open.values()].slice(-MOST);
 }
 

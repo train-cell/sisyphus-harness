@@ -136,6 +136,13 @@ describe("a compaction", () => {
     expect(stateOf(done(await compact(input(), english))).summary).toContain("What the user said");
   });
 
+  it("does not call a failure open that was repaired in the messages that stay", async () => {
+    // The cut lies between the failed check and the one that worked.
+    const result = done(await compact(input({ keepTokens: 200 }), portsOf()));
+    expect(result.conversation.messages.slice(1).map(textOf)).toContain("Success");
+    expect(stateOf(result).summary).not.toContain("ακόμη ανοιχτές");
+  });
+
   it("can follow another one, and the first request is still known", async () => {
     const ports = portsOf();
     let { conversation } = done(await compact(input(), ports));

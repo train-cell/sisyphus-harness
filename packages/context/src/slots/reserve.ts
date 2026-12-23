@@ -112,7 +112,7 @@ export async function reserve(input: ReserveInput): Promise<Reservation> {
         throw new NoRoomError(
           item.id,
           slot,
-          choices(slot, window, tokens - left, over + budgets[slot]),
+          choices(slot, window, tokens - left, over > 0 ? usage[slot] + tokens : 0),
         );
       } else {
         omitted.push({ id: item.id, slot, tokens });

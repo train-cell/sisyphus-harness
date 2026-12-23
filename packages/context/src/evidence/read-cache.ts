@@ -51,6 +51,8 @@ export function withReadCache(options: ReadCacheOptions): CachedHost {
       // Emptied again afterwards: a read may have come in between.
       return host.run(call, signal).finally(clear);
     }
+    // Counted before the look at the world: a change after it makes the look worthless.
+    const before = changes;
     const found = await scope(call);
     if (found.snapshot === null) return host.run(call, signal);
     const key = canonicalSha256({
@@ -67,7 +69,6 @@ export function withReadCache(options: ReadCacheOptions): CachedHost {
       flags.fired("read_cache");
       return kept.outcome;
     }
-    const before = changes;
     const outcome = await host.run(call, signal);
     // A failure may be over the next time.
     if (outcome.ok && before === changes) {
