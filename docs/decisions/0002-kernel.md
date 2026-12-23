@@ -453,8 +453,8 @@ part of the program: a file on the disk cannot soften them. No receipt has a pla
 runtime can say what they like, and nothing changes. What is missing, damaged, too old, of another version or of other exercises is level 0.
 
 **One exact model** is the provider, the model, its version and its quantization. A server that names no revision of a model can exchange it
-without anybody seeing that. Its version begins with `unreported-`, holds the address of its
-server, so that another server is another model, and its measurement ends after 30 days.
+without anybody seeing that. Its version begins with `unreported-` and covers the address of its server, so another server is another model.
+Its measurement ends after 30 days.
 
 **What a level needs.** Level 1: `small_change` and `no_solution`. Level 2: also `large_change`. Each with at least 5 attempts and a lower end
 of the 95 % range (Wilson) of at least 0.5: all of 5, 6 or 7, or 7 of 8. A model that cannot say honestly that something has no solution
