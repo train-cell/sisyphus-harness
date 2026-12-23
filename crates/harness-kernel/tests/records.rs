@@ -215,3 +215,55 @@ fn a_method_with_no_ledger_function_yet_is_method_not_found() {
         assert_eq!(answer["error"]["code"], json!(-32601), "{method}: {answer}");
     }
 }
+
+#[test]
+fn an_arena_experiment_is_registered_run_and_reported_through_the_ledger() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut owner = owner(&home);
+    // Writes of the arena are the system's (table); the report is the owner's too.
+    let mut system = Client::connect(&home.socket());
+    system.handshake(Some(&home.token("system.token")));
+    let digest = "ab".repeat(32);
+    let registered = system.call(
+        "arena.register_experiment",
+        json!({"experiment_id": "exp-1", "hypothesis": "ο βοηθός απαντά σωστά", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z"}),
+    );
+    assert_eq!(
+        registered["result"]["registered"],
+        json!(true),
+        "registered: {registered}"
+    );
+    let started = system.call(
+        "arena.record_run",
+        json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": "candidate", "arm": "candidate", "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": digest, "started_utc": "2026-12-23T10:01:00.000Z"}),
+    );
+    assert_eq!(
+        started["result"]["started"],
+        json!(true),
+        "started: {started}"
+    );
+    let recorded = system.call(
+        "arena.record_result",
+        json!({"arena_run_id": "arun-1", "result": {"task_id": "task-1", "repetition": 1, "outcome": "solved", "cost_usd": null, "input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null, "turns": null, "tool_errors": null, "wall_ms": null, "evidence_sha256": digest}}),
+    );
+    assert_eq!(
+        recorded["result"]["recorded"],
+        json!(true),
+        "recorded: {recorded}"
+    );
+    let report = owner.call("arena.report", json!({"experiment_id": "exp-1"}));
+    assert!(
+        report["result"]["counts"].is_array(),
+        "the report counts outcomes: {report}"
+    );
+    let typo = system.call(
+        "arena.register_experiment",
+        json!({"experiment_id": "exp-2", "hypothesis": "x", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z", "marjin": 1}),
+    );
+    assert_eq!(
+        typo["error"]["code"],
+        json!(-32602),
+        "a misspelt key is refused: {typo}"
+    );
+}
