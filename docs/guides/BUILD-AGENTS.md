@@ -76,6 +76,23 @@ anything you had to leave out. An honest gap is useful; a hidden one costs a day
    the suggested fix.
 6. Check the trace: every requirement of the sections has a row, and each named test really proves it.
 
+Before a gate, the tests also run without a network: `scripts/no-network.sh scripts/check.sh --only
+test-rust,test-typescript,test-python`. `scripts/gate.py` demands the result of that run for the same
+commit, and the landing of a gate makes it by itself. The script proves first that direct connections
+and name lookups are refused. The guards in the tests see only the process that they live in. This
+wall also holds the children of the command, but not all of them:
+
+- A program that a child starts with `sandbox-exec` leaves the wall and has only the one of its own
+  profile. macOS does not allow a sandbox inside another one. So a test that builds its own wall must
+  refuse the network in its profile, unless the network is what it tests, and then only to loopback.
+- A service of the system that acts for a child works outside: a browser or another program started
+  with `open`, a download by `nsurlsessiond`, a job for `launchd`. No test may use one.
+- Servers on loopback and on Unix sockets can be reached. What such a program sends on, a proxy, a
+  local model or Docker for example, the wall does not see.
+
+The gate also compares the two runs: a test that passed in the full check must have passed without a
+network too. And `HARNESS_NO_NETWORK=1` alone is no proof: the check runs the probe itself.
+
 The orchestrator lands a chunk with `scripts/land.sh <chunk>`. That needs two lines below `Status:`
 in the trace file, `Reviews: <who, result>` and `Verified: <what was run and seen>`, and a branch
 without uncommitted changes. The landing writes `Status: done` and `Merge:`; nobody else does.

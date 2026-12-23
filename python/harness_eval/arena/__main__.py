@@ -24,6 +24,7 @@ from typing import NoReturn
 
 from harness_eval.arena.adapters import Arm, load_arms
 from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.limits import load_limits, with_limits
 from harness_eval.arena.plan import (
     CACHE_STATES,
     DEFAULT_GRACE_S,
@@ -65,6 +66,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--grace-s", type=float, default=DEFAULT_GRACE_S)
     run.add_argument("--output-limit", type=int, default=DEFAULT_OUTPUT_LIMIT)
     run.add_argument("--prices", type=Path, default=None, help="dated price table (JSON)")
+    run.add_argument("--limits", type=Path, default=None, help="tighter limits by task (JSON)")
     run.add_argument("--purpose", choices=PURPOSES, default="baseline")
     run.add_argument("--cache-state", choices=CACHE_STATES, default="unknown")
     run.add_argument("--experiment-id", default=None)
@@ -92,6 +94,8 @@ def _chosen(arms: list[Arm], names: str | None) -> list[Arm]:
 
 def _run(args: argparse.Namespace) -> RunSummary:
     suite = load_suite(args.suite)
+    if args.limits is not None:
+        suite = with_limits(suite, load_limits(args.limits))
     return run_suite(
         suite,
         _chosen(load_arms(args.arms_file), args.arms),

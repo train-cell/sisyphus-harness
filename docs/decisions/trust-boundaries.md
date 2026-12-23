@@ -14,10 +14,27 @@ without it.
   `sandbox-exec` and `bwrap` themselves are programs of the system.
 - **The sandbox holds the scope that was judged.** `Engine::sandbox_spec` makes the settings from the request and its final answer. So
   `make` or `python3 -c …` can change only what the scope of the run names, whatever the command text looks like. Build results go
-  to a folder outside the project.
+  to a folder outside the project. A command whose rules all say `reads_only` gets no place to write in any mode. So a kernel that is killed during
+  `ls` leaves no question whether something was changed.
+- **The sandbox holds what the rules keep, and not only the judge.** `npm test` is allowed without a question, and its text says nothing about
+  what it writes. So these are lines of the profile, whatever the command is: Ring 0, `.git`, hidden parts, what no rule lets anybody read
+  (`Engine::unreadable`), and what no command may change (`Engine::unwritable`): the write patterns of every rule that says `deny` and of every rule
+  with `ring_2b`. Such a file cannot be written, made, moved or removed, the folders above it cannot be moved, and what a kept link leads to is kept
+  too. Only a command that was itself a question of Ring 2B, and got its yes from a person, may change the files of Ring 2B, and never those that a
+  rule refuses. So that a person can be asked, a command that names such a file and does more than read it is a question of Ring 2B.
+  On Linux `bwrap` binds the files and folders that are there read-only.
+- **Only the judge holds the rest**, from the text of the command: a plain `ask` rule about a path, every rule about a command, which programs may
+  start, and what a command reads from the history of git. A tool that the judge allowed can do these things without another question. An owner who
+  wants a file closed for commands writes `deny`.
+- **A folder that is moved carries its files past every line about names.** No profile sees that. So the kept names of the project are listed before
+  a command and after it. A new one gets the ending `.put-aside`, under which nothing reads it, and the run ends with `ERR_PATH_PROTECTED` and the
+  names. The first list also refuses a project with more than 2,000 folders above kept files, or with 2 million entries.
+- **`packages = true` in a path rule lets package managers work.** Below `node_modules` and `site-packages` a refusal or question of that rule does
+  not hold for writing. `npm ci` unpacks packages that bring their own `.github`, `.npmrc` or a test key, and nothing of that runs by itself in
+  the project around it. Reading keys there stays closed.
 - **A program belongs to a run when it carries the marks of the profile of that run.** Process groups are not enough: a child can leave
   its group. The question goes to `sandbox_check` of macOS, a function without a public header, and it is one of two places in
-  this crate with `unsafe` code. It is asked three times (canary, member, canary), because a program that is just entering another sandbox
+  this crate with `unsafe` code. It is asked four times (canary, member, and both again), because a program that is just entering another sandbox
   answers the first question like a member. The file `member` lies beside the folder of the run, which can change its content and nothing
   else: a run could hide by removing the file that names it.
 - **Nobody gets a signal because of what it may not do.** On 2026-12-23 at 16:24 a warden sent SIGKILL to the Terminal of the owner and to four
@@ -31,7 +48,9 @@ without it.
   Both begins are read from a clock that counts from the start of the machine (`mach_absolute_time`, `proc_pid_rusage`), and the file `held`
   keeps that of the run. By the clock on the wall an older program would look newer after the clock was set back. The signal carries the
   number that macOS gives to each process and to each program in it (`proc_signal_with_audittoken`, macOS 12), so it reaches the process
-  that was asked or nobody, also when the process id already belongs to another one.
+  that was asked or nobody, also when the process id already belongs to another one. For a process that is on its way out macOS answers `EPERM` and
+  not `ESRCH`, about once in twenty kills. That counts as ended only when the system says so of the process that was asked; one that lives and
+  cannot be stopped stays an error.
 - **One keeper for each folder.** Whoever looks after a run in place of its kernel holds a lock on the file `held` until the folder is gone. So a
   warden and the next kernel never work on the same run, and nobody removes the folder while somebody else still looks. The kernel takes the
   same lock before it removes a folder. A new kernel does not touch the lock of a run that has no `ready` yet: its warden is just starting and
@@ -45,6 +64,10 @@ without it.
 - **An empty list of members is a proof or it is nothing.** A program can fork and end without a pause, and then each process of a list has ended
   before it is asked; the system answers about such a one as if it were a stranger. So a look counts only when everybody in the list was
   still there when it was asked, and the list comes from the system in one step (`proc_listpids`). Two empty looks with `ps` missed such a program.
+  One end is no reason to look again: that of a program that was a stranger in a look before. macOS starts no sandbox in a sandbox and lets nobody
+  out of one, so a stranger leaves only strangers behind. Without this a busy machine (1,100 programs that start and end in a second) kept the end
+  of a run without a proof for 2.2 seconds, and in one full check for more than 15, which is an error; with it, for 0.1. The command itself is no
+  such stranger: it is free until it has entered its sandbox.
 - **A command that hides what it runs is for a person.** An unknown launcher, a name made at run time or a text that another program
   reads as a command is judged as if it were Ring 3. The answer says how to write it plainly.
 - **Each rule counts as if it were alone, and the strictest answer wins**: deny, then a question for a person, then a question, then an
@@ -81,7 +104,18 @@ without it.
 - Each run on macOS has a second process beside it, the warden, which ends the run when the kernel is gone (see [guards](guards.md)).
 - There is no limit for memory. Time, processor time, file size, open files, processes and output have one. macOS gives a normal
   program no way to limit the memory of a whole run; on Linux a cgroup could do it, and that is not built.
-- On Linux a project without `.git` could get one from a sandboxed command, because `bwrap` cannot refuse a name that does not exist.
+- On Linux a project without `.git` could get one from a sandboxed command, because `bwrap` cannot refuse a name that does not exist. A new file of
+  Ring 2B is made there too, and put aside after the command. Between the two something outside of the sandbox could read it.
+- A person or an editor that makes a kept file by hand in the same project while a command runs finds it put aside, and the run names it.
+  When kernel and command are killed together, nobody looks for new names after that run.
+- A command cannot make a folder `.github`, `.vscode`, `.cargo`, `.docker` or `.kube` in a project that has none, because such a folder can also
+  arrive full. In one that is there it can make every file that is not kept. A command that names the kept file in it (`cp a .github/workflows/b.yml`)
+  is a question of Ring 2B, and its yes opens the way too.
+- What git has in its history can be read by a command that prints it (`git log -p`), also a key that was committed once. The judge refuses such a
+  file only when the command names it (`git show HEAD:id_rsa`).
+- macOS lets every sandboxed program make shared memory, semaphores and message queues of System V, also when the profile refuses `ipc-sysv*`
+  (tried on macOS 26). They outlive the run and are visible to all programs of the user, so two runs could talk to each other through them. The number of
+  them is limited by the system, and `ipcs` lists them.
 
 ## How to undo it
 

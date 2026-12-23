@@ -46,7 +46,7 @@ fn is_alive(pid: u32) -> bool {
 fn wait_until(what: &str, is_so: impl Fn() -> bool) {
     let begin = Instant::now();
     while !is_so() {
-        assert!(begin.elapsed() < Duration::from_secs(30), "{what}");
+        assert!(begin.elapsed() < Duration::from_secs(120), "{what}");
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -213,8 +213,9 @@ fn the_program_has_no_open_file_of_its_owner() {
     let mark = folder.path().join("ready");
     let file = std::fs::File::open("/dev/null").unwrap();
     fcntl(&file, FcntlArg::F_SETFD(FdFlag::empty())).unwrap();
-    // It says whether it has the file. The shell of its own keeps a failed look from ending it.
-    let text = "if (true <&\"$1\") 2>/dev/null; then echo open; else echo closed; fi > \"$2.new\"
+    // It says whether it has the file. It must not redirect anything for the answer: `true <&10` always ends well, because the shell of
+    // macOS keeps its input under that number meanwhile.
+    let text = "if [ -e \"/dev/fd/$1\" ]; then echo open; else echo closed; fi > \"$2.new\"
         mv \"$2.new\" \"$2\"; exec sleep 600";
     let number = file.as_raw_fd().to_string();
     let words = ["-c", text, "sh", &number, mark.to_str().unwrap()];

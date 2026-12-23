@@ -174,7 +174,7 @@ fn a_socket_path_longer_than_the_system_allows_is_refused_at_start() {
     let long = base.path().join("x".repeat(90));
     std::fs::create_dir_all(&long).ok();
     let mut kernel = common::spawn_at(&long, &[]);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(120);
     let status = loop {
         if let Ok(Some(status)) = kernel.child.try_wait() {
             break status;

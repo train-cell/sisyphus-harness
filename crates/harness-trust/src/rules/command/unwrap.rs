@@ -198,6 +198,26 @@ const FOREIGN: [&str; 9] = [
     "fish", "nu", "pwsh", "csh", "tcsh", "parallel", "script", "flock", "busybox",
 ];
 
+/// After these a name in the same text can mean another program, so what comes later is not what it says.
+const RENAMERS: [&str; 3] = ["alias", "hash", "enable"];
+/// These can set a variable for everything that comes later.
+const SETTERS: [&str; 4] = ["export", "declare", "typeset", "readonly"];
+/// A shell reads the file with this name before its command.
+const START_FILES: [&str; 2] = ["BASH_ENV", "ENV"];
+
+/// Whether the part names a file that shells read first, for itself or for what comes later.
+fn sets_a_start_file(part: &Part, name: &str) -> bool {
+    let words = part.words.iter().filter(|_| SETTERS.contains(&name));
+    let later = words.filter_map(|word| {
+        word.text
+            .split_once('=')
+            .map(|(name, _)| name.trim_end_matches('+'))
+    });
+    let own = part.environment.iter().map(String::as_str);
+    own.chain(later)
+        .any(|variable| START_FILES.contains(&variable))
+}
+
 /// The name of a program without its folder, as a disk compares it.
 pub(crate) fn program(word: &Word) -> String {
     let name = word.text.rsplit('/').next().unwrap_or(&word.text);
@@ -219,6 +239,12 @@ pub(super) fn unwrap(mut part: Part, depth: usize, script: &mut Script) {
         return;
     }
     let name = program(first);
+    if sets_a_start_file(&part, &name) {
+        script.doubt("a shell would read a file before its command");
+    }
+    if RENAMERS.contains(&name.as_str()) {
+        script.doubt("it gives a name another meaning");
+    }
     if let Some(wrapper) = WRAPPERS
         .iter()
         .find(|item| item.names.contains(&name.as_str()))

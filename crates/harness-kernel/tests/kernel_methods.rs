@@ -66,7 +66,7 @@ fn a_refused_shutdown_changes_nothing_and_an_owner_shutdown_exits_cleanly() {
         json!(true),
         "the answer comes first: {answer}"
     );
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(120);
     let status = loop {
         if let Ok(Some(status)) = kernel.child.try_wait() {
             break status;

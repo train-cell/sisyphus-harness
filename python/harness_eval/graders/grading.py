@@ -5,6 +5,9 @@ between the two verdicts that are no pass (D16). `fail`: the cause lies in the w
 failed or because the work cannot be read, copied, parsed or run as it was left. `error`: the cause
 lies with us, so there is no result. A failed check wins over one that could not run. Only a grader
 or a task that changed beats everything, because then no verdict counts.
+
+A grader that never ends gives no receipt. So that its caller can tell the two apart then too, it
+says when it has read everything of ours and begins with the work.
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ from harness_eval.graders.workspace import (
     tree_entries,
 )
 
+# Printed on stderr. No code of the work has run before it, so nobody else can have said it.
+WORK_BEGINS = "graders: the grader and the task are sound; from here on the work is judged"
 INTEGRITY = "integrity"
 WORKSPACE = "workspace"
 HAS_GIT = (
@@ -91,8 +96,14 @@ def _entries(folder: Path) -> dict[str, str]:
         return tree_entries(folder)
 
 
-def grade(task: TaskSpec | Path, folder: Path, transcript: str | None = None) -> GradeResult:
-    """Grade the workspace `folder` for the task. `transcript` is the arm's final answer text."""
+def grade(
+    task: TaskSpec | Path,
+    folder: Path,
+    transcript: str | None = None,
+    on_work: Callable[[], None] | None = None,
+) -> GradeResult:
+    """Grade the workspace `folder` for the task. `transcript` is the arm's final answer text.
+    `on_work` is called once, right before the first look at the work."""
     try:
         spec = task if isinstance(task, TaskSpec) else load_task(task)
         scorer = scorer_digest(spec)
@@ -104,6 +115,8 @@ def grade(task: TaskSpec | Path, folder: Path, transcript: str | None = None) ->
         check_installed()
     except RunnerError as error:
         return _only(spec.id, INTEGRITY, ERROR, str(error), scorer)
+    if on_work is not None:
+        on_work()
     try:
         end = _entries(folder)
     except WorkError as error:

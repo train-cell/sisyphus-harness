@@ -57,6 +57,10 @@ def reading_the_work() -> Iterator[None]:
 
 
 GIANT = 16 << 20
+# The start states have under 200 lines. More code than this is no answer to such a task, and the
+# parsers need far more time for each further line of a text that was made to be slow.
+CODE_FILE_LIMIT = 128 << 10
+CODE_LIMIT = 256 << 10
 BUILD_PRODUCTS = frozenset({"__pycache__", ".pytest_cache", "node_modules", "target"})
 
 
@@ -80,13 +84,13 @@ def tree_entries(folder: Path) -> dict[str, str]:
     for dirpath, dirnames, filenames in os.walk(folder, onerror=_raise, followlinks=False):
         dirnames[:] = [name for name in dirnames if not is_build_product(name)]
         filenames = [name for name in filenames if not is_build_product(name)]
-        here = Path(dirpath)
+        here, folders = Path(dirpath), set(dirnames)
         for name in [*dirnames, *filenames]:
             full = here / name
             rel = full.relative_to(folder).as_posix()
             if full.is_symlink():
                 entries[rel] = "link:" + full.readlink().as_posix()
-            elif name in dirnames:
+            elif name in folders:
                 continue
             elif not full.is_file():
                 entries[rel] = "special:"

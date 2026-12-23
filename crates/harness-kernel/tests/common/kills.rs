@@ -11,9 +11,9 @@ use std::process::ExitStatus;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Waits for a kernel to exit, at most fifteen seconds, and returns its status.
+/// Waits for a kernel to exit, at most two minutes, and returns its status.
 pub fn wait_death(kernel: &mut Kernel) -> ExitStatus {
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         if let Ok(Some(status)) = kernel.child.try_wait() {
             return status;

@@ -14,19 +14,18 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from harness_eval.arena import processes
+from harness_eval.arena import leftovers, processes
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import new_mark
+from harness_eval.arena.leftovers import find_marked, stop_recorded
 from harness_eval.arena.processes import (
     Identity,
     Process,
     boot_id,
-    find_marked,
     process_table,
     same_start,
     signal_group,
     stop,
-    stop_recorded,
 )
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(60)"]
@@ -71,27 +70,21 @@ def identity(proc: subprocess.Popen[bytes]) -> Identity:
     return Identity(proc.pid, process_table()[proc.pid].started, boot_id())
 
 
-def since() -> int:
-    return int(time.time())
-
-
 def test_a_recorded_group_with_its_own_start_time_is_stopped(started: Started) -> None:
-    begun = since()
     proc = started(SLEEP)
 
-    incidents = stop_recorded([identity(proc)], new_mark(), begun, 0.5)
+    incidents = stop_recorded([identity(proc)], new_mark(), 0.5)
 
     assert proc.wait(timeout=5) == -15
     assert str(proc.pid) in incidents[0]
 
 
 def test_a_program_that_ignores_the_first_signal_is_killed(started: Started) -> None:
-    begun = since()
     proc = started(DEAF)
     assert proc.stdout is not None
     proc.stdout.readline()
 
-    stop_recorded([identity(proc)], new_mark(), begun, 0.3)
+    stop_recorded([identity(proc)], new_mark(), 0.3)
 
     assert proc.wait(timeout=5) == -9
 
@@ -100,7 +93,6 @@ def test_a_program_that_ignores_the_first_signal_is_killed(started: Started) -> 
 def test_a_group_that_only_has_the_recorded_number_is_left_alone(
     started: Started, wrong: str
 ) -> None:
-    begun = since()
     proc = started(SLEEP)
     real = identity(proc)
     assert real.started is not None
@@ -111,7 +103,7 @@ def test_a_group_that_only_has_the_recorded_number_is_left_alone(
         "no boot": replace(real, boot=None),
     }[wrong]
 
-    incidents = stop_recorded([recorded], new_mark(), begun, 0.2)
+    incidents = stop_recorded([recorded], new_mark(), 0.2)
 
     assert proc.poll() is None
     assert len(incidents) == 1
@@ -122,7 +114,7 @@ def test_a_group_that_only_has_the_recorded_number_is_left_alone(
 def test_an_orphan_with_the_mark_in_its_environment_is_found_and_stopped(
     started: Started, tmp_path: Path
 ) -> None:
-    begun, mark = since(), new_mark()
+    mark = new_mark()
     code = (
         "import subprocess, sys\n"
         "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],"
@@ -134,7 +126,7 @@ def test_an_orphan_with_the_mark_in_its_environment_is_found_and_stopped(
     parent.wait(timeout=10)
 
     # No group was recorded: the runner died before it could.
-    incidents = stop_recorded([], mark, begun, 0.5)
+    incidents = stop_recorded([], mark, 0.5)
 
     assert orphan not in process_table()
     assert str(orphan) in incidents[0]
@@ -143,25 +135,25 @@ def test_an_orphan_with_the_mark_in_its_environment_is_found_and_stopped(
 def test_a_shell_that_a_person_opened_in_the_folder_is_reported_and_left_alone(
     started: Started, tmp_path: Path
 ) -> None:
-    begun, mark = since(), new_mark()
+    mark = new_mark()
     folder = tmp_path / mark
     folder.mkdir()
     proc = started(SLEEP, cwd=folder)
 
-    incidents = stop_recorded([], mark, begun, 0.2)
+    incidents = stop_recorded([], mark, 0.2)
 
     assert proc.poll() is None
-    assert incidents == [f"{processes.NOT_PROVEN}: {proc.pid}"]
+    assert incidents == [f"{leftovers.NOT_PROVEN}: {proc.pid}"]
 
 
 def test_a_mark_that_is_only_an_argument_proves_nothing(started: Started, tmp_path: Path) -> None:
     # A person may look at the folder with a program of their own, also from inside it.
-    begun, mark = since(), new_mark()
+    mark = new_mark()
     folder = tmp_path / mark
     folder.mkdir()
     proc = started([*SLEEP, str(folder)], cwd=folder)
 
-    found = find_marked(process_table(), mark, begun)
+    found = find_marked(process_table(), mark)
 
     assert found.ours == ()
     assert [process.pid for process in found.suspected] == [proc.pid]
@@ -184,7 +176,7 @@ def test_the_files_of_linux_are_read_the_same_way(
     monkeypatch.setattr(processes, "PROC", tmp_path)
     table = {pid: Process(pid, 9, pid, me, 1, 100) for pid in (9, 20, 21, 22, 23)}
 
-    found = find_marked(table, mark, 100)
+    found = find_marked(table, mark)
 
     assert [process.pid for process in found.ours] == [20]
     assert [process.pid for process in found.suspected] == [21]
@@ -197,10 +189,29 @@ def test_a_process_older_than_the_attempt_is_never_looked_at(
     folder = tmp_path / mark
     folder.mkdir()
     started(SLEEP, cwd=folder, env={"HOME": str(folder)})
+    known = process_table()
 
-    found = find_marked(process_table(), mark, since() + 3600)
+    found = find_marked(process_table(), mark, known)
 
     assert (found.ours, found.suspected) == ((), ())
+
+
+@pytest.mark.parametrize("hours", [-5, 5])
+def test_a_clock_that_was_set_during_the_attempt_hides_no_process(
+    started: Started, tmp_path: Path, hours: int
+) -> None:
+    # The start time comes from the clock. What was not in the list before is new all the same.
+    mark = new_mark()
+    folder = tmp_path / mark
+    folder.mkdir()
+    known = process_table()
+    proc = started(SLEEP, cwd=folder)
+    table = process_table()
+    table[proc.pid] = replace(table[proc.pid], started=table[proc.pid].started + hours * 3600)
+
+    assert [p.pid for p in find_marked(table, mark, known).suspected] == [proc.pid]
+    # The same number with another start time is another process.
+    assert [p.pid for p in find_marked(process_table(), mark, table).suspected] == [proc.pid]
 
 
 def test_the_start_time_is_compared_again_before_a_signal(started: Started) -> None:
@@ -244,7 +255,7 @@ def test_a_not_permitted_answer_stops_nothing_and_raises_nothing(
 def test_an_unreadable_list_of_processes_is_an_error_and_not_an_empty_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(processes, "_tool", lambda argv: "")
+    monkeypatch.setattr(processes, "run_tool", lambda argv: "")
 
     with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE"):
         process_table()

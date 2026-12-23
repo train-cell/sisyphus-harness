@@ -12,7 +12,9 @@ from typing import Any
 
 import pytest
 from harness_eval.arena import grade as grade_module
+from harness_eval.arena.cleanup import remove_tree
 from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.isolate import RunPlace
 from harness_eval.arena.preflight import NO_WALL
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.task import load_suite
@@ -135,6 +137,30 @@ def test_what_a_runner_left_that_was_killed_at_its_start_is_removed(tmp_path: Pa
 
     assert still == [False]
     assert bench.outcomes() == ["solved"]
+    assert list(bench.tmp.iterdir()) == []
+
+
+def test_a_shut_folder_that_a_killed_start_left_stops_no_later_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[Path] = []
+    real = RunPlace.open
+
+    def keep(place: RunPlace) -> Path:
+        opened.append(real(place))
+        return opened[-1]
+
+    monkeypatch.setattr(RunPlace, "open", keep)
+    bench = Bench(tmp_path)
+    bench.run(arm("good", GOOD))
+    remove_tree(bench.out)
+    (opened[0] / "attempt").mkdir(parents=True)
+    opened[0].chmod(0)
+
+    bench.run(arm("good", GOOD))
+
+    assert bench.outcomes() == ["solved"]
+    assert opened[0] in opened[1:]  # the start of the same run works in the same folder again
     assert list(bench.tmp.iterdir()) == []
 
 
