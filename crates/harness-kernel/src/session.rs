@@ -110,6 +110,9 @@ struct Subscription {
 /// other calls of the connection.
 const PUMP_PAGE: u32 = 100;
 
+/// How far a subscriber may fall behind the committed mark before it is sent `run.reset` instead of the events.
+pub const MAX_BEHIND: i64 = 1000;
+
 /// The protocol state of one connection.
 pub struct Session {
     app: Arc<App>,
@@ -131,28 +134,55 @@ impl Session {
         self.principal.is_some()
     }
 
-    /// The `run.event` notifications that are due on this connection: the committed events of its
-    /// subscription after the cursor, in order. A row is sent once, and the cursor moves only past what was
-    /// read, so a reconnecting client that asks from its own cursor sees no gap and no duplicate.
-    pub fn pump(&mut self) -> Vec<Value> {
+    /// True when this connection is a subscriber of `run.events` with `follow: true`.
+    pub fn is_subscribed(&self) -> bool {
+        self.subscription.is_some()
+    }
+
+    /// The notifications that are due on this connection. A subscriber gets the committed events of its run
+    /// after its cursor, in order, and each row once: the rows are read from the durable ledger, so an event
+    /// committed between the answer and the next read is not lost (the ledger is the buffer). The cursor moves
+    /// only past what was sent.
+    ///
+    /// A subscriber that has a gap behind its cursor, or that is more than [`MAX_BEHIND`] events behind the
+    /// committed mark, is sent `run.reset` instead: the committed mark, and the run record of the same commit
+    /// as a snapshot. It then continues from that mark. A worker whose lease has moved on is refused with
+    /// `ERR_STALE_LEASE`, and the caller closes the connection.
+    pub fn pump(&mut self) -> Result<Vec<Value>, KernelError> {
+        if let Some(principal) = &self.principal {
+            self.check_lease_first(principal)?;
+        }
         let Some(subscription) = self.subscription.as_mut() else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        let Ok(events) = runs::events_after(
+        let feed = runs::feed(
             &self.app.ledger,
             &subscription.run_id,
             subscription.cursor,
             PUMP_PAGE,
-        ) else {
-            return Vec::new();
-        };
-        events
+        )
+        .map_err(KernelError::from)?;
+        let head = feed.record.last_seq;
+        if !feed.contiguous || head - subscription.cursor > MAX_BEHIND {
+            subscription.cursor = head;
+            let snapshot =
+                serde_json::to_value(&feed.record).map_err(|_| KernelError::internal())?;
+            return Ok(vec![notification(
+                "run.reset",
+                json!({
+                    "run_id": subscription.run_id,
+                    "cursor": head,
+                    "snapshot": snapshot,
+                }),
+            )]);
+        }
+        feed.events
             .into_iter()
-            .filter_map(|event| {
+            .map(|event| {
                 subscription.cursor = event.run_seq;
                 serde_json::to_value(&event)
-                    .ok()
                     .map(|value| notification("run.event", value))
+                    .map_err(|_| KernelError::internal())
             })
             .collect()
     }

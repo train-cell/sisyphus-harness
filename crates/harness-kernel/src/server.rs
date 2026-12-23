@@ -6,13 +6,13 @@
 //! a dead client.
 
 use crate::app::App;
-use crate::envelope::failure;
+use crate::envelope::{failure, notification};
 use crate::errors::KernelError;
 use crate::line::{LineReader, Next};
 use crate::logs;
 use crate::peer::peer_uid;
 use crate::session::{MAX_LINE, Session};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -27,7 +27,11 @@ const MAX_SOCKET_PATH: usize = 104;
 /// A new connection has this long to send its handshake.
 pub const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(10);
 /// A handshaken connection that sends nothing for this long is closed.
+/// A connection that asks for nothing for this long is closed. A subscriber is exempt: it is sent keep-alives.
 pub const IDLE_DEADLINE: Duration = Duration::from_secs(300);
+
+/// A subscribed connection that has sent nothing for this long gets an empty `kernel.keepalive` notification.
+pub const KEEPALIVE_EVERY: Duration = Duration::from_secs(30);
 /// A reply that cannot be written in this time means a client that does not read: it is closed.
 pub const WRITE_DEADLINE: Duration = Duration::from_secs(10);
 /// How often loops look at the stop flag.
@@ -157,14 +161,35 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
     let mut session = Session::new(Arc::clone(app));
     let opened = Instant::now();
     let mut last_line = Instant::now();
+    let mut last_sent = Instant::now();
     loop {
         if app.stopping() {
             break;
         }
-        for note in session.pump() {
+        let notes = match session.pump() {
+            Ok(notes) => notes,
+            Err(error) => {
+                // A subscriber whose lease has moved on is told why, and the connection closes.
+                if write_line(&writer, &failure(None, &error)).is_err() {
+                    logs::line(
+                        &app.home,
+                        "a client refused by its lease could not be told why",
+                    );
+                }
+                break;
+            }
+        };
+        for note in notes {
             if write_line(&writer, &note).is_err() {
                 return;
             }
+            last_sent = Instant::now();
+        }
+        if session.is_subscribed() && last_sent.elapsed() >= KEEPALIVE_EVERY {
+            if write_line(&writer, &notification("kernel.keepalive", json!({}))).is_err() {
+                return;
+            }
+            last_sent = Instant::now();
         }
         match reader.next_line(MAX_LINE) {
             Ok(Next::Line(bytes)) => {
@@ -174,6 +199,7 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
                 if write_line(&writer, &reply.message).is_err() || reply.close {
                     break;
                 }
+                last_sent = Instant::now();
             }
             Ok(Next::TooLong) => {
                 if write_line(&writer, &failure(None, &KernelError::too_long())).is_err() {
@@ -195,7 +221,10 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
                     }
                     break;
                 }
-                if session.is_ready() && last_line.elapsed() >= IDLE_DEADLINE {
+                if session.is_ready()
+                    && !session.is_subscribed()
+                    && last_line.elapsed() >= IDLE_DEADLINE
+                {
                     break;
                 }
             }

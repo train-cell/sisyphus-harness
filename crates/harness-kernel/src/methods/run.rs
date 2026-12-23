@@ -224,12 +224,28 @@ pub fn events(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             "follow must be true or false",
         )));
     }
-    let events = runs::events_after(&context.app.ledger, run_id, after_seq, limit)
-        .map_err(KernelError::from)?;
-    let last_seq = events.last().map_or(after_seq, |event| event.run_seq);
+    let feed =
+        runs::feed(&context.app.ledger, run_id, after_seq, limit).map_err(KernelError::from)?;
+    let head_seq = feed.record.last_seq;
+    if !feed.contiguous {
+        // The cursor cannot be caught up from rows: the answer is the committed mark and the run record of the
+        // same commit, and the reader continues from the mark.
+        return Ok(json!({
+            "run_id": run_id,
+            "events": [],
+            "last_seq": head_seq,
+            "head_seq": head_seq,
+            "reset": {
+                "cursor": head_seq,
+                "snapshot": to_value(&feed.record)?,
+            },
+        }));
+    }
+    let last_seq = feed.events.last().map_or(after_seq, |event| event.run_seq);
     Ok(json!({
         "run_id": run_id,
-        "events": to_value(&events)?,
+        "events": to_value(&feed.events)?,
         "last_seq": last_seq,
+        "head_seq": head_seq,
     }))
 }
