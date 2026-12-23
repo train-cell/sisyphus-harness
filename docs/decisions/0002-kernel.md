@@ -29,7 +29,11 @@ store/artifacts/<id>/current               a small file with the active digest, 
 store/prs/                   local review bundles
 run/kernel.lock · run/kernel.sock · run/owner.token · run/system.token     folder 0700, files 0600
 config/ · secrets/ · logs/
+instructions/ · skills/ · commands/ · hooks/     what the owner keeps for every project
 ```
+
+The files in `config/` are the owner's, and no run can read or write them: `models.json`, `sandbox.json`, `mcp.json`, `hooks.json`,
+`rules.toml`, `code.json`. None of them holds a key: they name a secret, and the kernel keeps it.
 
 All folders are 0700, and every file is 0600 (the kernel sets its `umask`), but for the files of an artifact, whose rights come from
 its manifest. An archive has its inventory beside it as `store/archives/.inventory-<id>.json`, a name that no artifact can have. The kernel refuses a folder that belongs to another user or is writable by others, and makes one that others may read private.
