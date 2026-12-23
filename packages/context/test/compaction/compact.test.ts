@@ -8,6 +8,7 @@ import {
   compact,
   comparePinned,
 } from "../../src/compaction/compact.ts";
+import { cutAt, sizesOf } from "../../src/compaction/cut.ts";
 import { readStateMessage, stateMessage } from "../../src/compaction/state-message.ts";
 import { extractSummary, type SummaryWriter } from "../../src/compaction/summary.ts";
 import { compactWhenFull } from "../../src/compaction/when-full.ts";
@@ -22,6 +23,7 @@ import {
   conversationOf,
   FAILURE_HANDLE,
   flagRow,
+  letterCounter,
   portsOf,
   START,
   says,
@@ -175,12 +177,16 @@ describe("a compaction", () => {
     expect(steps).toEqual([...COMPACTION_STEPS]);
   });
 
-  it("never begins with a result whose call is in the summary", async () => {
-    for (let keepTokens = 0; keepTokens < 6_000; keepTokens += 137) {
-      const result = await compact(input({ keepTokens }), portsOf());
-      const next = result.conversation.messages[result.outcome === "compacted" ? 1 : 0];
-      expect(next?.role, `${keepTokens}`).not.toBe("toolResult");
+  it("never begins with a result whose call is in the summary, wherever the cut lies", async () => {
+    const messages = work();
+    const sizes = await sizesOf(messages, letterCounter);
+    const cuts = new Set<number>();
+    for (let keep = 0; keep <= sizes.reduce((sum, size) => sum + size, 0); keep += 1) {
+      const cut = cutAt(messages, sizes, keep);
+      expect(messages[cut]?.role, `${keep}`).not.toBe("toolResult");
+      cuts.add(cut);
     }
+    expect(cuts.size).toBeGreaterThan(6);
   });
 });
 

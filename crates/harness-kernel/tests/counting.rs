@@ -150,7 +150,8 @@ fn the_real_kernel_counts_with_it_and_a_killed_kernel_leaves_none_behind() {
     std::thread::sleep(Duration::from_millis(300));
     kernel.child.kill().expect("a signal");
     kernel.child.wait().expect("the end");
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // Long before its own limit of time.
+    let deadline = Instant::now() + Duration::from_secs(2);
     let worker = Pid::from_raw(worker.parse().expect("a number"));
     while kill(worker, None).is_ok() {
         assert!(
