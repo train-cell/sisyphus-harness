@@ -265,6 +265,11 @@ describe("a hook that closes", () => {
       code: "ERR_HOOK_STOPPED",
     });
     expect(runner.asked.map(({ id }) => id)).toEqual(["a"]);
+    const { hooks: blocked, log } = hooksOf([{ hook_id: "a", problem: "its folder is missing" }]);
+    await expect(blocked.dispatch(inputOf(), stop.signal)).rejects.toMatchObject({
+      code: "ERR_HOOK_STOPPED",
+    });
+    expect(log.records).toEqual([]);
   });
 });
 
@@ -356,6 +361,18 @@ describe("changed arguments", () => {
       { hook_id: "c", act: to("secret/a.md") },
     ]);
     expect((await further.dispatch(inputOf(), never)).verdict).toBe("deny");
+  });
+
+  it("may go back as far as the call of the model went, because that is no more than it asked", async () => {
+    const { hooks } = hooksOf([
+      { hook_id: "a", act: to("src/a.md") },
+      { hook_id: "b", act: to("docs/a.md") },
+    ]);
+    const given = inputOf({ arguments: { path: "deploy/a.md", text: "" } });
+    expect(await hooks.dispatch(given, never)).toMatchObject({
+      verdict: "allow",
+      values: { path: "docs/a.md" },
+    });
   });
 
   it("are refused when nobody can judge them", async () => {

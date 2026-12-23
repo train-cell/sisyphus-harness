@@ -305,32 +305,36 @@ describe("the end of a run", () => {
     expect(problems.at(-1)?.text).toContain("ERR_HOOK_STOPPED");
   });
 
-  it("names the effect of a last hook whose end nobody knows", async () => {
-    const clock = new TestClock();
-    const store = new MemoryRunStore(contractOf(), () => clock.now());
-    const { result } = await hooked(
-      [
-        {
-          hook_id: "lost",
-          event: "Stop",
-          security: false,
-          act: async () => {
-            const effects = [{ kind: "process_exec", target: "/Users/example/demo" }];
-            const { effectIds } = await store.append({ type: "status", payload: {}, effects });
-            await store.dispatch(effectIds[0] ?? "");
-            await store.settle(effectIds[0] ?? "", "unknown");
-            throw new Error("the sandbox did not end");
-          },
-        },
-      ],
-      { store },
-    );
-    expect(result.receipt).toMatchObject({
-      terminal_state: "failed",
-      state_reason: "effect_unknown",
-      outstanding_effects: [{ kind: "process_exec", state: "unknown" }],
-    });
-  });
+  it.each([
+    ["a success is none any more", undefined, "failed", "effect_unknown"],
+    [
+      "another end keeps its reason",
+      new Cancelled("user_pressed_stop"),
+      "cancelled",
+      "user_pressed_stop",
+    ],
+  ])(
+    "names the effect of a last hook whose end nobody knows: %s",
+    async (_name, why, state, reason) => {
+      const clock = new TestClock();
+      const store = new MemoryRunStore(contractOf(), () => clock.now());
+      const act = async () => {
+        const effects = [{ kind: "process_exec", target: "/Users/example/demo" }];
+        const { effectIds } = await store.append({ type: "status", payload: {}, effects });
+        await store.dispatch(effectIds[0] ?? "");
+        await store.settle(effectIds[0] ?? "", "unknown");
+        throw new Error("the sandbox did not end");
+      };
+      const hook: TestHook = { hook_id: "lost", event: "Stop", security: false, act };
+      const deps = why === undefined ? {} : { signal: AbortSignal.abort(why) };
+      const { result } = await hooked([hook], { store, deps });
+      expect(result.receipt).toMatchObject({
+        terminal_state: state,
+        state_reason: reason,
+        outstanding_effects: [{ kind: "process_exec", state: "unknown" }],
+      });
+    },
+  );
 
   it("asks no hook when somebody else has ended the run", async () => {
     const clock = new TestClock();
