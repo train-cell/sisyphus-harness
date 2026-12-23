@@ -70,7 +70,8 @@ share a lock. The end of the connection ends all of them.
 
 The kernel builds the action itself, when it asks and again right before the command starts: the request, the time limit, the folder of the
 project, mode and editable scope of the contract and its revision, the version of the rules, the commit of the project (read from the files
-of git, without starting git), and the SHA-256 of every project file that the command names. A difference is `ERR_APPROVAL_DRIFT`.
+of git, without starting git), the SHA-256 of every project file that the command names, and what `config/sandbox.json` opens for it, by the
+real folders. A difference is `ERR_APPROVAL_DRIFT`.
 
 **Limit: a file that a named file opens is not bound.** `sh x.sh` binds `x.sh`, and `make` binds nothing, because its text does not name the
 `Makefile`. The same holds for `package.json`, for a module that a script loads, for a file over 64 MiB (its length is bound) and for names
