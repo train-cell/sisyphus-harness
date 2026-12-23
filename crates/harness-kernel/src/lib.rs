@@ -6,6 +6,7 @@ pub mod attach;
 pub mod cli;
 pub mod envelope;
 pub mod errors;
+pub mod fault;
 pub mod home;
 pub mod line;
 pub mod lock;
@@ -15,6 +16,7 @@ pub mod peer;
 pub mod rules;
 pub mod server;
 pub mod session;
+pub mod store_ports;
 pub mod table;
 pub mod tokens;
 

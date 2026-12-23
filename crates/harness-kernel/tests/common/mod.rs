@@ -96,9 +96,15 @@ pub fn start(home: &Home) -> Kernel {
 
 /// Starts the real kernel without waiting for its socket. The caller decides what to expect.
 pub fn spawn(home: &Home) -> Kernel {
+    spawn_with_env(home, &[])
+}
+
+/// Starts the real kernel with extra environment variables, for example `HARNESS_FAULT` in the kill tests.
+pub fn spawn_with_env(home: &Home, env: &[(&str, &str)]) -> Kernel {
     let child = Command::new(kernel_binary())
         .arg("--app-home")
         .arg(home.path())
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

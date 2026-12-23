@@ -143,6 +143,7 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
             Ok(Next::Line(bytes)) => {
                 last_line = Instant::now();
                 let reply = session.handle(&bytes);
+                crate::fault::point("kernel.reply.before_send");
                 if write_line(&writer, &reply.message).is_err() || reply.close {
                     break;
                 }

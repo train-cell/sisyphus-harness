@@ -5,6 +5,7 @@
 pub mod kernel;
 pub mod ledger;
 pub mod run;
+pub mod store;
 
 use crate::app::App;
 use crate::errors::KernelError;
@@ -46,6 +47,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "run.review" => Some(run::review),
         "run.reconcile" => Some(run::reconcile),
         "run.events" => Some(run::events),
+        "store.put_blob" => Some(store::put_blob),
         "ledger.session_create" => Some(ledger::session_create),
         "ledger.session_get" => Some(ledger::session_get),
         "ledger.session_list" => Some(ledger::session_list),

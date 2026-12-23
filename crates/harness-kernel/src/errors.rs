@@ -175,3 +175,25 @@ pub fn short(text: &str) -> String {
     }
     out
 }
+
+impl From<harness_store::StoreError> for KernelError {
+    /// A store error with the family of decision 0002. A code that the table does not name is internal.
+    fn from(error: harness_store::StoreError) -> Self {
+        let code = error.code().as_str();
+        let rpc = match code {
+            "ERR_NOT_FOUND" => -32003,
+            "ERR_BLOB_TOO_LARGE" | "ERR_LOW_DISK" | "ERR_LOCKED" => -32004,
+            "ERR_RING_TOO_LOW" => -32001,
+            "ERR_HUMAN_DRIFT_DETECTED" | "ERR_MANIFEST_MISMATCH" | "ERR_INVALID_TRANSITION" => {
+                -32002
+            }
+            "ERR_BLOB_CORRUPT" | "ERR_ARTIFACT_CORRUPT" | "ERR_RECONCILE_REQUIRED" => -32005,
+            "ERR_ARTIFACT_PATH" | "ERR_INVALID_INPUT" => -32602,
+            _ => -32603,
+        };
+        if rpc == -32603 {
+            return Self::internal();
+        }
+        Self::new(rpc, code, short(error.message()))
+    }
+}
