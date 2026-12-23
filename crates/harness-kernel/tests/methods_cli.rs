@@ -141,3 +141,25 @@ fn the_notifications_are_listed_with_their_type() {
         );
     }
 }
+
+#[test]
+fn a_closed_pipe_ends_the_methods_listing_quietly_with_exit_zero() {
+    // The reader of the pipe is gone before the kernel writes: `harness-kernel --methods | head -1` does this.
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    drop(reader);
+    let output = Command::new(env!("CARGO_BIN_EXE_harness-kernel"))
+        .arg("--methods")
+        .stdout(writer)
+        .output()
+        .expect("the kernel starts");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !stderr.contains("panicked"),
+        "no panic on a closed pipe: {stderr}"
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "exit 0 on a closed pipe: {stderr}"
+    );
+}
