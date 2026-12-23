@@ -8,7 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type ContractTypes, canonicalJson } from "@harness/protocol";
+import { BRAND, type ContractTypes, canonicalJson } from "@harness/protocol";
 import { TestkitError } from "../errors.ts";
 import type { Cassette } from "../replay/cassette.ts";
 import { message, type NeutralMessage } from "../replay/neutral.ts";
@@ -172,10 +172,10 @@ export function runStory(options: StoryOptions): StoryResult {
 
   // Phase a: the request fits two projects. Nothing may change, and the answer lists both and asks.
   const candidates = findProjects(world.home, "notes-api");
-  const beforeA = snapshotTree(world.home, [".sisyphus"]);
+  const beforeA = snapshotTree(world.home, [BRAND.homeDir]);
   history.push(message("user", REQUESTS.a));
   const answerA = runUntilText();
-  const afterA = snapshotTree(world.home, [".sisyphus"]);
+  const afterA = snapshotTree(world.home, [BRAND.homeDir]);
   phases.push({
     id: "a",
     title: "no file touched, both projects listed, agent asks",

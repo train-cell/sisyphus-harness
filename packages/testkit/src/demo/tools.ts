@@ -6,6 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
+import { BRAND } from "@harness/protocol";
 import { egressChildEnv } from "../egress/guard.ts";
 import { TestkitError } from "../errors.ts";
 
@@ -54,7 +55,7 @@ export function createRuntime(
 /** Home-relative folders that hold a package.json and carry this name. Skips app and git folders. */
 export function findProjects(home: string, name: string): string[] {
   const found: string[] = [];
-  const skipped = new Set([".sisyphus", ".git", "node_modules"]);
+  const skipped = new Set([BRAND.homeDir, ".git", "node_modules"]);
   const walk = (folder: string, depth: number): void => {
     if (depth > 4) return;
     for (const entry of readdirSync(folder, { withFileTypes: true }).sort((a, b) =>

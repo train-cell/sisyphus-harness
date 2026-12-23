@@ -8,6 +8,7 @@ import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BRAND } from "@harness/protocol";
 import { TestkitError } from "../errors.ts";
 
 export interface WorldProject {
@@ -105,7 +106,7 @@ function git(cwd: string, env: Record<string, string>, args: string[]): string {
 export async function createSyntheticWorld(options: WorldOptions = {}): Promise<SyntheticWorld> {
   const root = realpathSync(mkdtempSync(join(options.parent ?? tmpdir(), PREFIX)));
   const home = join(root, "home");
-  const appHome = join(home, ".sisyphus");
+  const appHome = join(home, BRAND.homeDir);
   const templates = options.templates ?? DEFAULT_TEMPLATES;
   mkdirSync(appHome, { recursive: true });
   const projects = {} as Record<ProjectSpec["key"], WorldProject>;

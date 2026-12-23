@@ -5,6 +5,7 @@ import { validate } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixedClock } from "../src/demo/clock.ts";
 import { probeNetwork } from "../src/demo/probe.ts";
+import { type DemoReport, renderJson, renderText } from "../src/demo/report.ts";
 import type { RunEvent } from "../src/demo/run-log.ts";
 import { scoreRun, type WatchedFile } from "../src/demo/score.ts";
 import { sha256File } from "../src/demo/snapshot.ts";
@@ -152,6 +153,18 @@ describe("P0 demo story", () => {
     expect(score.reasons).toContain("EVENTS_INVALID");
   });
 
+  it("two runs of the same story agree on every event and on the receipt", async () => {
+    const first = run("correct");
+    const other = await createSyntheticWorld();
+    try {
+      const second = run("correct", other);
+      expect(second.events).toEqual(first.events);
+      expect(second.story.receipt).toEqual(first.story.receipt);
+    } finally {
+      await other.cleanup();
+    }
+  });
+
   it("every scripted turn plays in its own place: none is played out of order", () => {
     const { story } = run("correct");
     expect(story.turnsOutOfOrder).toBe(0);
@@ -242,5 +255,24 @@ describe("network probe", () => {
   it("the loopback control is reachable, so a probe that blocks everything cannot pass", async () => {
     const probe = await probeNetwork();
     expect(probe.loopback).toBe("reachable");
+  });
+});
+
+describe("no model-quality claim", () => {
+  it("the REPLAY notice is in the text and in the JSON output", () => {
+    const report: DemoReport = {
+      project: { path: "work/notes-api", branch: "fix/pagination-bug", contractRevision: 1 },
+      phases: [],
+      checks: [],
+      cost: { fresh: null, cached: null, output: null, usd: null, source: "local_unpriced" },
+      receipts: { count: 1, valid: true, terminalState: "succeeded" },
+      turns: { played: 0, total: 0, outOfOrder: 0 },
+      scores: [],
+      network: { requested: false, mechanism: null, external: null, loopback: null, passed: null },
+      ok: true,
+      timing: { wallMs: 0 },
+    };
+    expect(renderText(report)).toContain("REPLAY, not a real model");
+    expect(JSON.parse(renderJson(report)).notice).toContain("REPLAY, not a real model");
   });
 });
