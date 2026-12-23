@@ -183,7 +183,9 @@ struct ProfileStage {
     model_id: String,
     model_version: String,
     settings: Value,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    // Not skipped when absent: `decode` checks the caller's keys against the serialised struct, so a `null`
+    // `expected` (no revision) must still be a known key.
+    #[serde(default)]
     expected: Option<String>,
 }
 
