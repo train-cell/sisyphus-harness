@@ -1,5 +1,6 @@
 /** The offline demo (plan H12, H14:P0): the real commands over the real kernel, and a judge that nobody tells the answer. */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   cpSync,
   existsSync,
@@ -12,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -218,6 +219,54 @@ describe("the demo for a person", () => {
     const { stdout } = spawnSync("ps", ["-axo", "command"], { encoding: "utf8" });
     expect(stdout).not.toContain(temporary);
   });
+});
+
+describe("the demo as its own process", () => {
+  const processes = () => spawnSync("ps", ["-axo", "ppid=,command="], { encoding: "utf8" }).stdout;
+
+  // The second Ctrl-C and a closed window end the program at once, so nothing can wait for a clean end.
+  it.each([
+    ["Ctrl-C twice", ["SIGINT", "SIGINT"], 130],
+    ["a closed window", ["SIGHUP"], 129],
+  ] as const)(
+    "leaves no folder and no kernel after %s",
+    { timeout: LONG },
+    async (_what, signals, code) => {
+      const { PATH = "", TMPDIR = "" } = process.env;
+      const child = spawn(process.execPath, [join(import.meta.dirname, "../src/bin.ts"), "demo"], {
+        env: { PATH, TMPDIR, HOME: folder, HARNESS_KERNEL_BIN: KERNEL },
+        stdio: ["ignore", "ignore", "pipe"],
+      });
+      const ended = once(child, "close");
+      let told = "";
+      await new Promise<void>((done) => {
+        child.stderr.setEncoding("utf8").on("data", (piece: string) => {
+          told += piece;
+          if (told.includes("accept-edits")) done();
+        });
+        child.once("close", () => done());
+      });
+      // The kernel is a child of this demo, and its home lies in the folder of this demo.
+      const own = processes().match(new RegExp(`^ *${child.pid} .*--app-home (\\S+)/app `, "m"));
+      const world = own?.[1] ?? "";
+      expect([basename(world), existsSync(world)]).toEqual([
+        expect.stringMatching(/^harness-world-/),
+        true,
+      ]);
+      for (const signal of signals) {
+        child.kill(signal);
+        // Two signals of one kind that come together count once.
+        await new Promise((done) => setTimeout(done, 30));
+      }
+      expect((await ended)[0]).toBe(code);
+      expect(existsSync(world)).toBe(false);
+      // The kernel was told to end, and it ends the commands that still run.
+      for (let left = 100; left > 0 && processes().includes(world); left -= 1)
+        await new Promise((done) => setTimeout(done, 100));
+      expect(processes()).not.toContain(world);
+      expect(existsSync(world)).toBe(false);
+    },
+  );
 });
 
 it("the recordings are where the program looks for them", () => {
