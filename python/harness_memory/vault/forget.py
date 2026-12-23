@@ -50,8 +50,8 @@ class Forgotten:
         if self.made_from_it:
             lines.append(f"{len(self.made_from_it)} notes were made from it and may repeat it.")
         lines.append(
-            "Conversations that showed it keep their text. Copies that you or your system made (Time"
-            " Machine, a cloud folder) are outside the harness."
+            "Conversations that showed it keep their text. Copies that you or your system made"
+            " (Time Machine, a cloud folder) are outside the harness."
         )
         return "\n".join(lines)
 
