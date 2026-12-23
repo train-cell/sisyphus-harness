@@ -182,6 +182,15 @@ fn a_request_without_a_name_or_an_owner_is_refused() {
             Code::InvalidInput
         );
     }
+    let many: Vec<LockName> = (0..33)
+        .map(|n| lock(Kind::Resource, &n.to_string()))
+        .collect();
+    let longest = "ω".repeat(128);
+    assert_eq!(
+        locks.acquire(&ask(&many, "a", NONE)).unwrap_err().code(),
+        Code::InvalidInput
+    );
+    drop(locks.acquire(&ask(&many[..32], &longest, NONE)).unwrap());
     // A name never becomes a path.
     let odd = [lock(Kind::Project, "../../../../tmp/x")];
     locks.acquire(&ask(&odd, "a", NONE)).unwrap();
