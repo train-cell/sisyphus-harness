@@ -1,0 +1,65 @@
+"""What a skill must be before any student sees it: a skill, short, without private things, and
+without the answer. A text that has the answer would pass on its own example and teach nothing."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Final
+
+from harness_memory.curator import skill as skills
+from harness_memory.curator.catalog import careful_count
+from harness_memory.distill.clean import private_in
+from harness_memory.distill.lesson import Lesson
+from harness_memory.errors import MemoryFailure
+
+TOKENS: Final = 3_000
+# So many words and signs in a row that the teacher wrote are a copy and no coincidence.
+ROW: Final = 12
+# A shorter answer (`4`, `yes`) also stands in texts that do not give it away.
+ANSWER_LETTERS: Final = 8
+_WORD: Final = re.compile(r"\w+|[^\w\s]")
+
+
+def faults_of(
+    folder: Path, lesson: Lesson, start: Iterable[str], private_words: Iterable[str]
+) -> list[str]:
+    """What is wrong with the skill in `folder`. `start` are the texts that the student has anyway:
+    the task and the files of the start state. To repeat those gives nothing away."""
+    files = sorted(str(path.relative_to(folder)) for path in folder.rglob("*"))
+    if files != [skills.FILE]:
+        return [f"a skill of this kind is only {skills.FILE}"]
+    try:
+        found = skills.read(folder.parent, folder.name, skill_id="skill.new", source="new")
+    except MemoryFailure as problem:
+        return [problem.message]
+    text = (folder / skills.FILE).read_text(encoding="utf-8")
+    faults = []
+    if careful_count(text) > TOKENS:
+        faults.append(f"it has more than {TOKENS} tokens")
+    if not found.body.strip():
+        faults.append("it has a header and no text")
+    private = private_in(text, private_words)
+    if private:
+        faults.append(f"it has {', '.join(private)} in it")
+    if gives_away(text, lesson, start):
+        faults.append("it contains a part of the solution of the example")
+    return faults
+
+
+def gives_away(text: str, lesson: Lesson, start: Iterable[str]) -> bool:
+    rows = _rows(text)
+    known = set().union(*map(_rows, start))
+    solution = set().union(*map(_rows, lesson.written), _rows(lesson.answer))
+    if rows & (solution - known):
+        return True
+    answer = " ".join(_WORD.findall(lesson.answer.casefold()))
+    whole = " ".join(_WORD.findall(text.casefold()))
+    is_known = any(answer in " ".join(_WORD.findall(one.casefold())) for one in start)
+    return len(answer) >= ANSWER_LETTERS and answer in whole and not is_known
+
+
+def _rows(text: str) -> set[tuple[str, ...]]:
+    words = _WORD.findall(text.casefold())
+    return {tuple(words[at : at + ROW]) for at in range(len(words) - ROW + 1)}

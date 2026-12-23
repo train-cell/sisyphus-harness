@@ -1,0 +1,200 @@
+"""The run of the teacher, as the author of the skill sees it.
+
+Only a run whose checks passed with evidence can teach. Its text goes into a prompt and later into a
+skill, so the person has read this very text and said yes to it, and nothing private is in it.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any, Final
+
+from harness_protocol.canonical import canonical_sha256
+
+from harness_memory.distill.clean import private_in
+from harness_memory.errors import MemoryFailure
+from harness_memory.vault.index import Caller, Json
+
+TEXT_LETTERS: Final = 4_000
+STEPS: Final = 400
+_MEMBERS: Final = frozenset(
+    {"task_id", "goal", "steps", "written", "answer", "checks", "run_id", "model_id", "approved"}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    did: str
+    saw: str
+
+
+@dataclass(frozen=True, slots=True)
+class Lesson:
+    task_id: str
+    goal: str
+    steps: tuple[Step, ...]
+    # What the teacher wrote into files, and its last words. A skill must not contain them.
+    written: tuple[str, ...]
+    answer: str
+    run_id: str
+    model_id: str
+    # Names this lesson, and is what the person said yes to.
+    sha256: str
+
+
+def approval_digest(lesson: Json) -> str:
+    """What a yes covers: everything but the yes."""
+    return canonical_sha256({name: value for name, value in lesson.items() if name != "approved"})
+
+
+def read_lesson(lesson: Json, private_words: Iterable[str] = ()) -> Lesson:
+    """The lesson, or the reason why nothing may be learned from it."""
+    _shape(lesson)
+    checks = lesson["checks"]
+    failed = [check["check_id"] for check in checks if check.get("outcome") != "passed"]
+    proven = [
+        check for check in checks if check.get("outcome") == "passed" and check.get("evidence")
+    ]
+    if failed or not proven:
+        raise MemoryFailure(
+            "ERR_LESSON_UNPROVEN",
+            f"not every check of the run passed: {', '.join(failed)[:200]}"
+            if failed
+            else "no check of the run has evidence, and the word of a model proves nothing",
+        )
+    digest = approval_digest(lesson)
+    approved = lesson.get("approved")
+    if not isinstance(approved, dict) or approved.get("sha256") != digest:
+        raise MemoryFailure(
+            "ERR_LESSON_NOT_APPROVED",
+            "the person has not said yes to this text"
+            if not approved
+            else "the text was changed after the person said yes to it",
+        )
+    found = private_in({**lesson, "approved": None}, private_words)
+    if found:
+        raise MemoryFailure("ERR_LESSON_PRIVATE", f"the lesson has {', '.join(found)} in it")
+    return Lesson(
+        task_id=lesson["task_id"],
+        goal=lesson["goal"],
+        steps=tuple(Step(step["did"], step["saw"]) for step in lesson["steps"]),
+        written=tuple(lesson["written"]),
+        answer=lesson["answer"],
+        run_id=lesson["run_id"],
+        model_id=lesson["model_id"],
+        sha256=digest,
+    )
+
+
+def _shape(lesson: Json) -> None:
+    def is_text(value: Any) -> bool:
+        return isinstance(value, str)
+
+    texts = ("task_id", "goal", "answer", "run_id", "model_id")
+    unknown = sorted(set(lesson) - _MEMBERS)
+    is_right = (
+        not unknown
+        and all(is_text(lesson.get(name)) for name in texts)
+        and all(isinstance(lesson.get(name), list) for name in ("steps", "written", "checks"))
+        and all(
+            isinstance(step, dict)
+            and set(step) == {"did", "saw"}
+            and all(map(is_text, step.values()))
+            for step in lesson["steps"]
+        )
+        and all(map(is_text, lesson["written"]))
+        and all(isinstance(it, dict) and is_text(it.get("check_id")) for it in lesson["checks"])
+        and lesson["task_id"]
+        and lesson["goal"].strip()
+    )
+    if not is_right:
+        raise MemoryFailure(
+            "ERR_LESSON",
+            f"a lesson has no member {unknown[0]!r:.60}" if unknown else "this is no lesson",
+        )
+
+
+def draft_of_run(system: Caller, run_id: str, task_id: str, model_id: str) -> Json:
+    """The lesson of a run in the kernel, for the person to read, to shorten and to approve."""
+    run = system.call("run.get", {"run_id": run_id})
+    contract = run["contract"]
+    receipt = run.get("receipt")
+    if receipt is None or receipt["terminal_state"] != "succeeded":
+        raise MemoryFailure("ERR_LESSON_UNPROVEN", "the run has not succeeded")
+    project = contract["project"]["project_id"]
+    steps: list[Json] = []
+    open_steps: dict[str, Json] = {}
+    written: list[str] = []
+    answer = ""
+    after = 0
+    while True:
+        page = system.call("run.events", {"run_id": run_id, "after_seq": after, "limit": 200})
+        for event in page["events"]:
+            kind, payload = event["event_type"], event["payload"]
+            if kind == "tool_start":
+                step: Json = {
+                    "did": f"{payload.get('tool', '')}: {payload.get('summary', '')}",
+                    "saw": "",
+                }
+                steps.append(step)
+                open_steps[str(payload.get("call_id"))] = step
+            elif kind == "tool_result":
+                said = _message(system, project, event)
+                started = open_steps.pop(str(payload.get("call_id")), None)
+                if started is not None:
+                    started["saw"] = _text(said)[:TEXT_LETTERS]
+            elif kind == "status" and payload.get("phase") == "answer":
+                said = _message(system, project, event)
+                answer = _text(said) or answer
+                written += _arguments(said)
+        if page["last_seq"] >= page["head_seq"] or not page["events"]:
+            break
+        after = page["last_seq"]
+    if len(steps) > STEPS:
+        raise MemoryFailure("ERR_LESSON", f"the run has {len(steps)} steps; a lesson has {STEPS}")
+    return {
+        "task_id": task_id,
+        "goal": contract["goal"],
+        "steps": [{"did": step["did"][:TEXT_LETTERS], "saw": step["saw"]} for step in steps],
+        "written": written,
+        "answer": answer,
+        "checks": receipt["checks"],
+        "run_id": run_id,
+        "model_id": model_id,
+    }
+
+
+def _message(system: Caller, project: str, event: Json) -> Json:
+    """The message that an event names. One that the kernel does not keep any more is empty."""
+    handles = event["payload"].get("message") or []
+    if not handles:
+        return {}
+    digest = str(handles[0]).removeprefix("evidence://")
+    blob = system.call("store.get_blob", {"project_id": project, "sha256": digest})
+    try:
+        value = json.loads(bytes.fromhex(blob["data_hex"]))
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _parts(message: Json) -> list[Json]:
+    content = message.get("content")
+    return [part for part in content if isinstance(part, dict)] if isinstance(content, list) else []
+
+
+def _text(message: Json) -> str:
+    if isinstance(message.get("content"), str):
+        return str(message["content"])
+    return "".join(
+        str(part.get("text", "")) for part in _parts(message) if part.get("type") == "text"
+    )
+
+
+def _arguments(message: Json) -> list[str]:
+    """What the model gave to its tools as longer texts: contents of files, above all."""
+    calls = [part.get("arguments") for part in _parts(message) if part.get("type") == "toolCall"]
+    values = [value for call in calls if isinstance(call, dict) for value in call.values()]
+    return [value for value in values if isinstance(value, str) and "\n" in value]
