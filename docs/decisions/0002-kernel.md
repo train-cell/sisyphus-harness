@@ -342,8 +342,8 @@ project in the sandbox, one program for each run. It changes nothing, reaches no
   What is left makes the answer open: a name that is made at run time (`dynamic_call`), a method that the language or a type of others calls
   without its name (`implicit_use`), a name that too many have (`common_name`), a file with code that is not read (`unreadable`). It cannot
   see a caller outside of the project, code that a build makes, or a Python package that is installed under a name that no file has.
-- **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file. It reaches
-  from the first changed place to the last one, so a secret between them that the edit itself does not name refuses the edit. An answer that no
+- **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file. It has
+  whole lines, from the first changed one to the last one, so a secret in them that the edit itself does not name refuses the edit. An answer that no
   line holds goes into the store without secrets too, also without those in hexadecimal. In what a language server says each byte of a secret becomes a `*`, because its protocol counts bytes. That holds for the secrets that were stored
   when it started, as for a command, and a piece that could still become a secret waits for the next one.
 
@@ -356,8 +356,9 @@ M1.6 adds four methods that Appendix B does not have:
 | `codeidx.open_server` | Starts the language server that the owner has set up for a language in `$APP_HOME/config/code.json` (`trusted`, `servers` with `language`, `argv`, `tools`, `environment`, `idle_seconds`), when the project lies in a folder of `trusted` (a path from the top of the disk) or is a worktree of such a project. Otherwise the answer is `ERR_FOLDER_UNTRUSTED` |
 | `codeidx.talk_server` | Gives bytes to such a server, and with `wait_ms` gets what it has said. A call without it takes nothing, so one connection can listen while another one speaks. The runtime speaks the protocol; the kernel carries bytes |
 
-After `trust.kill_sandbox` nothing begins again that was asked for before it. A program of a run ends with the run, with
-`trust.kill_sandbox`, with the kernel, when a new one of its kind starts, and when nobody has
+After `trust.kill_sandbox` nothing begins again that was asked for before it, and whoever waits for one of its programs hears of it at once.
+The sandbox may still need up to 25 seconds until it is sure that nobody of the program is left, and so long it counts.
+A program of a run ends with the run, with `trust.kill_sandbox`, with the kernel, when a new one of its kind starts, and when nobody has
 said anything for its idle time. Whoever only listens keeps nothing alive. First its input is closed, and five seconds later it is stopped.
 A run has at most 6 programs and all runs together 24. One that was told to end counts until it has ended, and until then a call that would
 start one more is refused with `ERR_PAUSED`.

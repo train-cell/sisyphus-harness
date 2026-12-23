@@ -114,7 +114,7 @@ fn reader(
 }
 
 /// True when this has a stored secret that does not stand in the question: whoever asked did not know it. `whole` are the bytes for a
-/// file from the first changed place to the last one, with everything between them.
+/// file from the first changed line to the last one, with everything between them. A secret is never longer than a line.
 fn tells_a_secret(redactor: &Redactor, whole: &[u8], question: &Value) -> bool {
     fn has(value: &Value, part: &str) -> bool {
         match value {
@@ -165,7 +165,7 @@ fn ask(
         let bytes = found.get_mut("insert_hex").map(Value::take);
         let whole = bytes.as_ref().and_then(Value::as_str).and_then(bytes_of);
         if whole.is_some_and(|whole| tells_a_secret(&redactor, &whole, question)) {
-            let text = "a stored secret stands between the changed places, and it stays here. Change one place at a time";
+            let text = "a stored secret stands in the changed lines or between them, and it stays here. Change one place at a time";
             return Err(KernelError::new(-32602, "ERR_EDIT_INVALID", text));
         }
         let mut clean = redactor.value(found);

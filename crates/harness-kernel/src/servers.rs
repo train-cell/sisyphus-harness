@@ -18,6 +18,8 @@ const MOST_OF_RUN: usize = 6;
 const MOST: usize = 24;
 /// Between the end of its input and the end of the program.
 const GRACE: Duration = Duration::from_secs(5);
+/// Whoever waits for a program looks this often whether it was stopped.
+const LOOK: Duration = Duration::from_millis(50);
 /// How long the end of a program can still be asked about.
 const REMEMBERED: Duration = Duration::from_secs(120);
 /// An answer comes in this time and is no longer than this. Reading a large project for the first time takes the longest.
@@ -79,8 +81,9 @@ impl Server {
         self.talk.close();
     }
 
+    /// Nobody asks it anything more. One that was stopped is told nothing, though it can take a while until it is gone.
     fn is_closed(&self) -> bool {
-        self.has_ended() || locked(&self.life).closed.is_some()
+        self.has_ended() || self.stop.is_set() || locked(&self.life).closed.is_some()
     }
 
     fn heard(&self) {
@@ -113,7 +116,7 @@ impl Server {
 
     /// Gives bytes to the program. False when it reads nothing more.
     pub fn send(&self, bytes: &[u8]) -> Result<bool, KernelError> {
-        if self.talk.send(bytes) {
+        if !self.stop.is_set() && self.talk.send(bytes) {
             self.heard();
             return Ok(true);
         }
@@ -126,13 +129,22 @@ impl Server {
         ))
     }
 
-    /// What the program has said, and whether nothing more will come.
+    /// What the program has said, and whether nothing more will come. After a stop nobody waits here: until it is sure that nobody of the
+    /// program is left it can take 25 seconds on a busy machine, and nothing that it still says counts.
     pub fn receive(&self, most: usize, wait: Duration) -> (Vec<u8>, bool) {
-        let (bytes, has_ended) = self.talk.receive(most, wait);
-        if !bytes.is_empty() {
-            self.heard();
+        let begin = Instant::now();
+        loop {
+            let left = wait.saturating_sub(begin.elapsed());
+            let (bytes, has_ended) = self.talk.receive(most, left.min(LOOK));
+            if !bytes.is_empty() {
+                self.heard();
+                return (bytes, has_ended);
+            }
+            let is_over = has_ended || self.stop.is_set();
+            if is_over || left.is_zero() {
+                return (bytes, is_over);
+            }
         }
-        (bytes, has_ended)
     }
 
     /// Why nothing more comes from it.
@@ -141,6 +153,9 @@ impl Server {
         loop {
             if let Some((_, why)) = self.end.get() {
                 return why.clone();
+            }
+            if self.stop.is_set() {
+                return stopped("the program was stopped.");
             }
             if Instant::now() >= deadline {
                 return stopped("the program ends");

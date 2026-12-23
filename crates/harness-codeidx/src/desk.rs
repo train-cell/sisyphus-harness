@@ -250,17 +250,20 @@ impl Desk {
     fn edit(&self, path: &str, base: &str, edits: &[Edit]) -> Answer {
         let before = self.bytes(path)?;
         let made = harness_edit::apply(&before, base, edits)?;
-        // The one piece of the file that is another one now, so that whoever writes it does not need the whole file from here.
-        let at = same(before.iter(), made.bytes.iter());
-        let shorter = before.len().min(made.bytes.len()) - at;
-        let tail = same(before.iter().rev(), made.bytes.iter().rev()).min(shorter);
-        let new = &made.bytes[at..made.bytes.len() - tail];
+        // The one piece of the file that is another one now, so that whoever writes it does not need the whole file from here. It has whole
+        // lines: one that begins in the middle of a line could begin inside a secret, which the kernel would not know any more.
+        let [old, all] = [&before, &made.bytes].map(|bytes| lines_of(bytes));
+        let above = same(old.iter(), all.iter());
+        let below = same(old[above..].iter().rev(), all[above..].iter().rev());
+        let length = |lines: &[&[u8]]| lines.iter().map(|line| line.len()).sum::<usize>();
+        let at = length(&old[..above]);
+        let new = all[above..all.len() - below].concat();
         Ok(json!({
             "before_sha256": base,
             "after_sha256": made.sha256,
             "at": at,
-            "remove": before.len() - tail - at,
-            "insert_hex": hex(new),
+            "remove": length(&old[above..old.len() - below]),
+            "insert_hex": hex(&new),
             "diff": made.diff,
             "added": made.added,
             "removed": made.removed,
@@ -303,8 +306,16 @@ fn hit((path, symbol): &(String, Symbol)) -> Value {
     json!({"path": path, "symbol": symbol.whole_name(), "kind": symbol.kind, "line": symbol.first_line})
 }
 
-/// How many bytes are the same from here on.
-fn same<'a>(one: impl Iterator<Item = &'a u8>, other: impl Iterator<Item = &'a u8>) -> usize {
+/// Each line with its end.
+fn lines_of(bytes: &[u8]) -> Vec<&[u8]> {
+    bytes.split_inclusive(|byte| *byte == b'\n').collect()
+}
+
+/// How many lines are the same from here on.
+fn same<'a>(
+    one: impl Iterator<Item = &'a &'a [u8]>,
+    other: impl Iterator<Item = &'a &'a [u8]>,
+) -> usize {
     one.zip(other)
         .take_while(|(one, other)| one == other)
         .count()

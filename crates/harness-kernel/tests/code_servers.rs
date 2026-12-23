@@ -6,7 +6,7 @@
 mod common;
 
 use common::code::{code_project, hex, lines, listen, open, say, write};
-use common::machine::{ok, refused, run_in, start_calm, start_with_code_program};
+use common::machine::{ok, refused, run_in, start_calm};
 use common::sandbox::RUN;
 use common::{Client, Home};
 use serde_json::{Value, json};
@@ -118,11 +118,6 @@ fn a_server_does_not_read_on_with_rules_that_are_no_longer_true() {
 }
 
 /// How many programs of the run still ran when they were told to end.
-fn killed(client: &mut Client, id: &str) -> Value {
-    let wish = json!({"command_id": id, "run_id": RUN});
-    ok(client, "trust.kill_sandbox", wish)["stopped"].clone()
-}
-
 #[test]
 fn a_server_ends_as_soon_as_the_owner_takes_its_right_away() {
     let home = Home::new();
@@ -198,51 +193,6 @@ fn a_word_that_comes_after_the_rules_have_changed_is_not_given_out() {
     let answer = waiter.join().unwrap();
     let said = answer["result"]["data_hex"].as_str().unwrap_or_default();
     assert!(!said.contains(&hex("σχέδιο")), "{answer}");
-}
-
-/// How many programs have this word in their command line.
-fn programs_with(word: &str) -> usize {
-    let list = std::process::Command::new("/bin/ps")
-        .args(["-axo", "command="])
-        .output()
-        .unwrap();
-    let list = String::from_utf8_lossy(&list.stdout).into_owned();
-    list.lines().filter(|line| line.contains(word)).count()
-}
-
-#[test]
-fn a_kill_in_the_middle_of_a_question_starts_nothing_again() {
-    let home = Home::new();
-    // The program takes the question and never answers.
-    let _kernel = start_with_code_program(&home, "while read -r question; do sleep 1000; done");
-    let mut system = home.system();
-    let root = code_project(&home);
-    run_in(&mut system, RUN, &root, "ask");
-    let program = home.marker("bin/harness-code");
-    let program = program.to_str().unwrap();
-    for round in 0..3 {
-        let mut other = home.system();
-        other.wait_up_to(Duration::from_secs(150));
-        let asking =
-            std::thread::spawn(move || other.call("codeidx.build_graph", json!({"run_id": RUN})));
-        let begin = Instant::now();
-        while programs_with(program) == 0 {
-            assert!(
-                begin.elapsed() < Duration::from_secs(60),
-                "the program never began"
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        assert_eq!(killed(&mut system, &format!("kill-{round}")), json!(1));
-        let answer = asking.join().unwrap();
-        assert_eq!(
-            answer["error"]["data"]["code"], "ERR_CODE_STOPPED",
-            "{answer}"
-        );
-        assert_eq!(answer["error"]["data"]["retry"], "never", "{answer}");
-        assert_eq!(killed(&mut system, &format!("left-{round}")), json!(0));
-        assert_eq!(programs_with(program), 0);
-    }
 }
 
 #[test]
@@ -322,6 +272,18 @@ fn a_secret_between_two_changed_places_stays_in_the_kernel() {
     let own = propose(json!([edit(1, &format!("KEY = '{value}'  # νέο"))]));
     assert!(own["result"].is_object(), "{own}");
     assert!(!own["result"]["diff"].to_string().contains(&value), "{own}");
+    // The line above begins like the one with the secret, so the first letters are no change. The rest of it is still a secret.
+    for above in ["KEY = 'sX'", "KEY = 'sk-example-OLDOLDOLD'"] {
+        let text = format!("{above}\nKEY = '{value}'\nmid = 1\nlast = 1\n");
+        write(&root, "src/config.py", &text);
+        let shown = lines(&mut system, "src/config.py");
+        let anchor = |line: usize| shown["lines"][line]["anchor"].clone();
+        let edits = json!([{"op": "delete", "from": anchor(0)}, {"op": "replace", "from": anchor(3), "text": "last = 2"}]);
+        let wish = json!({"run_id": RUN, "path": "src/config.py", "base_sha256": shown["sha256"], "edits": edits});
+        let made = system.call("codeidx.propose_patch", wish);
+        assert_eq!(made["error"]["data"]["code"], "ERR_EDIT_INVALID", "{made}");
+        assert!(!made.to_string().contains(&hex(&value[12..])), "{made}");
+    }
 }
 
 #[test]

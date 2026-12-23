@@ -106,6 +106,9 @@ fn a_piece_is_right_wherever_the_file_changes() {
         ("x", "x", "y"),
         ("ab ab\n", " ab", ""),
         ("ένα\r\nδύο\r\n", "δύο", "δυο"),
+        ("k = 1\nk = 12\n", "k = 1\n", ""),
+        ("k = 12\n", "k = 12", "k = 1\nk = 12"),
+        ("k = 12\nend", "end", "end\nk = 12"),
     ] {
         project.write("src/b.txt", before);
         let base = harness_edit::digest(before.as_bytes());
@@ -119,6 +122,13 @@ fn a_piece_is_right_wherever_the_file_changes() {
             before.replacen(old, new, 1),
             "{before:?}"
         );
+        // It has whole lines. In the middle of one it would say how many letters a guess has right, or begin inside a secret.
+        let number = |name: &str| usize::try_from(made[name].as_u64().unwrap()).unwrap();
+        let (at, end) = (number("at"), number("at") + number("remove"));
+        for edge in [at, end] {
+            let is_edge = edge == before.len() || before[..edge].ends_with('\n') || edge == 0;
+            assert!(is_edge, "{before:?}: {made}");
+        }
     }
 }
 
