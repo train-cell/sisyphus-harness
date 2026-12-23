@@ -80,7 +80,10 @@ function bigAnswer(): Buffer {
     event_type: "status",
     payload: { text },
   };
-  return Buffer.from(reply("blob", { run_id: "run-big", events: [event], last_seq: 1 }), "utf8");
+  return Buffer.from(
+    reply("blob", { run_id: "run-big", events: [event], last_seq: 1, head_seq: 1 }),
+    "utf8",
+  );
 }
 
 /** Starts the fake at `<home>/run/kernel.sock`. The owner token file must already exist there. */

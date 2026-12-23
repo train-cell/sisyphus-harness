@@ -3356,10 +3356,7 @@
             "t": "int"
           },
           "head_seq": {
-            "t": "optional",
-            "of": {
-              "t": "int"
-            }
+            "t": "int"
           },
           "reset": {
             "t": "optional",

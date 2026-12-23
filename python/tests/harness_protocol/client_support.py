@@ -204,7 +204,7 @@ def _big_answer() -> bytes:
         "event_type": "status",
         "payload": {"text": "x" * BLOB_TEXT_BYTES},
     }
-    return _reply("blob", {"run_id": "run-big", "events": [event], "last_seq": 1})
+    return _reply("blob", {"run_id": "run-big", "events": [event], "last_seq": 1, "head_seq": 1})
 
 
 class FakeKernel:

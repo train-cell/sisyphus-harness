@@ -12,8 +12,8 @@ Generated contract types and validators, and the TypeScript client of the kernel
   with outcome `unknown_outcome` and retry `never`.
 - `follow(runId)` (`src/client/follow.ts`) is **TypeScript only**. The Python client has no `follow()`. It reads
   `run.events`, then the live `run.event` notifications, and it ends on a terminal event (`TERMINAL_EVENTS`:
-  `done` and `error` for now). When the kernel names the terminal event of a cancelled run, add that name to
-  `TERMINAL_EVENTS` and to the schema.
+  `done` and `error`). The kernel ends a cancelled run with an `error` event whose payload has the terminal
+  state `cancelled`, so a cancel needs no name of its own.
 
 ## Method description for Python
 
