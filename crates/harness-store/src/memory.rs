@@ -154,7 +154,7 @@ impl BlobIndex for MemoryBlobIndex {
         let taken: Vec<String> = state
             .rows
             .values()
-            .filter(|row| row.retention != RetentionClass::Permanent)
+            .filter(|row| row.retention < RetentionClass::Evidence)
             .filter(|row| {
                 !state
                     .references

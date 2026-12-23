@@ -11,6 +11,8 @@ use crate::error::{LedgerError, Result};
 use crate::ledger::{Ledger, Space};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeSet;
 
 /// Seconds an unreferenced blob is kept before it may be reclaimed: 14 days.
 pub const GRACE_SECONDS: i64 = 14 * 24 * 60 * 60;
@@ -87,47 +89,58 @@ pub fn put(
     bytes: i64,
     retention_class: &str,
 ) -> Result<BlobRecord> {
+    ledger.write(|tx| put_in(ledger, tx, sha256, project_id, bytes, retention_class))
+}
+
+/// The change of `put`, inside a transaction that the caller holds: the row of the content and the record that names
+/// it are then kept together or not at all.
+pub fn put_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    sha256: &str,
+    project_id: &str,
+    bytes: i64,
+    retention_class: &str,
+) -> Result<BlobRecord> {
     check_inputs(sha256, project_id, bytes)?;
     rank(retention_class)?;
     let now = ledger.now();
-    ledger.write(|tx| {
-        let existing: Option<(i64, String)> = tx
-            .query_row(
-                "SELECT bytes, retention_class FROM blobs WHERE sha256 = ?1",
-                [sha256],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        match existing {
-            Some((stored_bytes, stored_class)) => {
-                if stored_bytes != bytes {
-                    return Err(LedgerError::ContractRule {
-                        path: "/bytes".into(),
-                        message: "the same digest has another size".into(),
-                    });
-                }
-                if rank(retention_class)? > rank(&stored_class)? {
-                    tx.execute(
-                        "UPDATE blobs SET retention_class = ?2 WHERE sha256 = ?1",
-                        params![sha256, retention_class],
-                    )?;
-                }
+    let existing: Option<(i64, String)> = tx
+        .query_row(
+            "SELECT bytes, retention_class FROM blobs WHERE sha256 = ?1",
+            [sha256],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    match existing {
+        Some((stored_bytes, stored_class)) => {
+            if stored_bytes != bytes {
+                return Err(LedgerError::ContractRule {
+                    path: "/bytes".into(),
+                    message: "the same digest has another size".into(),
+                });
             }
-            None => {
+            if rank(retention_class)? > rank(&stored_class)? {
                 tx.execute(
-                    "INSERT INTO blobs (sha256, project_id, bytes, retention_class, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![sha256, project_id, bytes, retention_class, now],
+                    "UPDATE blobs SET retention_class = ?2 WHERE sha256 = ?1",
+                    params![sha256, retention_class],
                 )?;
             }
         }
-        // Storing again renews this project's grace period.
-        tx.execute(
-            "INSERT INTO blob_access (sha256, project_id, stored_at) VALUES (?1, ?2, ?3)
+        None => {
+            tx.execute(
+                    "INSERT INTO blobs (sha256, project_id, bytes, retention_class, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![sha256, project_id, bytes, retention_class, now],
+                )?;
+        }
+    }
+    // Storing again renews this project's grace period.
+    tx.execute(
+        "INSERT INTO blob_access (sha256, project_id, stored_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(sha256, project_id) DO UPDATE SET stored_at = excluded.stored_at",
-            params![sha256, project_id, now],
-        )?;
-        load(tx, sha256)
-    })
+        params![sha256, project_id, now],
+    )?;
+    load(tx, sha256)
 }
 
 /// Reads a blob for a project. A project without an access row gets the same `NotFound` as for unknown content.
@@ -193,25 +206,79 @@ pub fn add_ref(ledger: &Ledger, sha256: &str, owner_kind: &str, owner_id: &str) 
     })
 }
 
-/// Keeps the content that a new record names, in the transaction that writes the record. A name is a digest or an
-/// evidence handle whose ID is a digest (`evidence://<sha256>`). Content that is not in the store has nothing to
-/// keep, so such a name is passed over: the store checks what it serves, and a record may name content by digest only.
+/// Keeps the content that a new record names, in the transaction that writes the record. A text names content when it
+/// is a digest, or when it has evidence handles whose ID is a digest (`evidence://<sha256>`) anywhere in it. Content
+/// that is not in the store has nothing to keep, so such a name is passed over: a record may name what was never stored.
 pub(crate) fn refer<'a>(
     tx: &Transaction<'_>,
     owner_kind: &str,
     owner_id: &str,
-    names: impl IntoIterator<Item = &'a str>,
+    texts: impl IntoIterator<Item = &'a str>,
 ) -> Result<()> {
-    for name in names {
-        let digest = name.strip_prefix("evidence://").unwrap_or(name);
-        if is_sha256_hex(digest) {
-            tx.execute(
-                "INSERT INTO blob_refs (sha256, owner_kind, owner_id)
-                 SELECT sha256, ?2, ?3 FROM blobs WHERE sha256 = ?1 ON CONFLICT DO NOTHING",
-                params![digest, owner_kind, owner_id],
-            )?;
+    let mut digests = BTreeSet::new();
+    for text in texts {
+        names_in(text, &mut digests);
+    }
+    keep(tx, owner_kind, owner_id, &digests)
+}
+
+/// `refer`, for every text of some JSON values.
+pub(crate) fn refer_in<'a>(
+    tx: &Transaction<'_>,
+    owner_kind: &str,
+    owner_id: &str,
+    values: impl IntoIterator<Item = &'a Value>,
+) -> Result<()> {
+    let mut digests = BTreeSet::new();
+    let mut open: Vec<&Value> = values.into_iter().collect();
+    while let Some(value) = open.pop() {
+        match value {
+            Value::String(text) => names_in(text, &mut digests),
+            Value::Array(items) => open.extend(items),
+            Value::Object(members) => open.extend(members.values()),
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
         }
     }
+    keep(tx, owner_kind, owner_id, &digests)
+}
+
+/// The digests that a text names: itself, or the ID of each handle in it.
+fn names_in<'a>(text: &'a str, digests: &mut BTreeSet<&'a str>) {
+    if is_sha256_hex(text) {
+        digests.insert(text);
+        return;
+    }
+    for (at, scheme) in text.match_indices("evidence://") {
+        if let Some(digest) = text.get(at + scheme.len()..at + scheme.len() + 64)
+            && is_sha256_hex(digest)
+        {
+            digests.insert(digest);
+        }
+    }
+}
+
+fn keep(
+    tx: &Transaction<'_>,
+    owner_kind: &str,
+    owner_id: &str,
+    digests: &BTreeSet<&str>,
+) -> Result<()> {
+    for digest in digests {
+        tx.execute(
+            "INSERT INTO blob_refs (sha256, owner_kind, owner_id)
+             SELECT sha256, ?2, ?3 FROM blobs WHERE sha256 = ?1 ON CONFLICT DO NOTHING",
+            params![digest, owner_kind, owner_id],
+        )?;
+    }
+    Ok(())
+}
+
+/// Removes every reference of an owner, before a record that changes names its content anew.
+pub(crate) fn forget(tx: &Transaction<'_>, owner_kind: &str, owner_id: &str) -> Result<()> {
+    tx.execute(
+        "DELETE FROM blob_refs WHERE owner_kind = ?1 AND owner_id = ?2",
+        params![owner_kind, owner_id],
+    )?;
     Ok(())
 }
 
@@ -237,8 +304,8 @@ pub fn grace_cutoff(ledger: &Ledger) -> String {
 }
 
 /// Deletes the rows of blobs that no project has stored since `cutoff` (a UTC text, see `grace_cutoff`), with
-/// their access rows in the same transaction. A blob is taken only when it has no reference, is not `permanent`,
-/// and no access row of it is at or after the cutoff. Returns the digests, so that the store can delete the files.
+/// their access rows in the same transaction. A blob is taken only when it has no reference, is neither `evidence`
+/// (a person removes that) nor `permanent`, and no access row of it is at or after the cutoff. Returns the digests, so that the store can delete the files.
 /// The store calls this while it holds its own lock, so that a store and a cleanup cannot interleave.
 pub fn reclaim(ledger: &Ledger, cutoff: &str) -> Result<Vec<String>> {
     if !is_utc_text(cutoff) {
@@ -270,7 +337,7 @@ fn candidates(ledger: &Ledger, cutoff: &str) -> Result<Vec<String>> {
 
 fn candidates_on(connection: &rusqlite::Connection, cutoff: &str) -> Result<Vec<String>> {
     let mut statement = connection.prepare(
-        "SELECT sha256 FROM blobs b WHERE b.retention_class <> 'permanent'
+        "SELECT sha256 FROM blobs b WHERE b.retention_class NOT IN ('evidence', 'permanent')
            AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256 = b.sha256)
            AND NOT EXISTS (SELECT 1 FROM blob_access a WHERE a.sha256 = b.sha256 AND a.stored_at >= ?1)
          ORDER BY sha256",

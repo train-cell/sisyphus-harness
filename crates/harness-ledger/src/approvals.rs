@@ -2,6 +2,7 @@
 //! content, and only before it expires (plan Appendix A "Approval and effect", Appendix B). The ledger stores
 //! the record and its MAC; the kernel computes the MAC and checks it.
 
+use crate::blobs;
 use crate::clock::utc_input;
 use crate::codec::{canonical, digest, enum_of, parse_stored, text_of};
 use crate::effects::{self, EffectRecord, NewEffect};
@@ -159,6 +160,7 @@ pub fn request(ledger: &Ledger, input: &NewApproval) -> Result<ApprovalRecord> {
                 now
             ],
         )?;
+        blobs::refer_in(tx, "evidence", &id, [&input.payload])?;
         load(tx, &id)
     })
 }

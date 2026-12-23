@@ -1,6 +1,7 @@
 //! Compaction handoffs: exactly one per session and compaction epoch (plan Appendix A "Idempotent Compaction
 //! Handoffs"). A repeat with the same content returns the stored one; other content for that epoch conflicts.
 
+use crate::blobs;
 use crate::codec::{canonical, digest, parse_stored, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -88,6 +89,12 @@ pub fn write_in(
             now
         ],
     )?;
+    let named = [&input.active_contract, &input.open_acs]
+        .into_iter()
+        .flatten()
+        .chain([&input.pinned_state]);
+    blobs::refer_in(tx, "snapshot", &id, named)?;
+    blobs::refer(tx, "snapshot", &id, [input.summary_md.as_str()])?;
     Ok((load(tx, &id)?, false))
 }
 

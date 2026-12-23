@@ -2,6 +2,7 @@
 //! point of view. A timeout is not a failure: an unknown delivery is held until it is reconciled (plan
 //! Appendix A "Durable Outbox", and the recovery protocol in Appendix A "Durable rules").
 
+use crate::blobs;
 use crate::clock::utc_input;
 use crate::codec::{canonical, digest, enum_of, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
@@ -90,6 +91,7 @@ pub fn enqueue_in(
          VALUES (?1, ?2, ?3, ?4, 0, ?5, 'pending')",
         params![id, target, key, canonical(payload), next_retry_utc],
     )?;
+    blobs::refer_in(tx, "evidence", &id, [payload])?;
     Ok((load(tx, &id)?, false))
 }
 

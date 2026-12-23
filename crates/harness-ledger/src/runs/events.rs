@@ -179,7 +179,7 @@ pub(crate) fn insert_event(
         "UPDATE runs SET last_seq = ?2, updated_at = ?3 WHERE run_id = ?1",
         params![record.run_id, run_seq, now],
     )?;
-    blobs::refer(transaction, "run", &record.run_id, draft.handle.as_deref())?;
+    blobs::refer_in(transaction, "run", &record.run_id, [&event])?;
     Ok(run_seq)
 }
 

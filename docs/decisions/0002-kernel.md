@@ -58,17 +58,34 @@ All folders are 0700. The kernel refuses a folder that belongs to another user o
   row per content, so the ledger gets one more table, `blob_access(sha256, project_id, stored_at)`, with both columns as the key.
   `blobs.project_id` names the first project. A read needs a row for the caller's project. Unknown content and content of another
   project give the same `ERR_NOT_FOUND`, so nobody learns what others have stored. The longer retention class wins.
-- **Retention classes**, the shortest first: `temporary` (diagnostics, the first to go on low disk), `session`, `evidence`, `permanent`
-  (versions of artifacts). The ledger and the store use the same four words.
+- **Retention classes**, the shortest first: `temporary` (diagnostics, the first to go on low disk), `session`, `evidence`
+  (no cleanup takes it: the plan leaves its retention to the user, so a person removes it), `permanent` (versions of artifacts). The ledger and the store use the same four words.
 - **Daily totals of spans** have their own table, `otel_span_days(day, name, status_code, spans, total_ms, max_ms)`, with the first three
   columns as the key (`docs/DECISIONS.md` D12). One transaction adds the spans older than 30 days to their UTC day and deletes them.
 - **Cleanup of blobs.** The ledger decides and the store follows. In one transaction the ledger deletes the rows that have no reference,
-  are not `permanent`, and that no project has stored since the end of the grace period (14 days), and returns their digests. Then the
+  are neither `evidence` nor `permanent`, and that no project has stored since the end of the grace period (14 days), and returns their digests. Then the
   store deletes those files. A crash in between leaves a file without a row, which the next cleanup removes. `stored_at` is the last
   time that the project stored the content, so storing it again starts a new grace period. Storing and cleaning hold the same lock.
-- **References to blobs.** A record that names stored content keeps it, in the same transaction: a turn snapshot (`snapshot`) and its copy
-  in a fork (`fork`), the events and the receipt of a run (`run`), an arena attempt (`evidence`). A name is a digest or `evidence://<digest>`.
-  Content that is not in the store when the record is written gets no reference, so a writer stores the content first.
+- **References to blobs.** A record that names stored content keeps it, in the same transaction. A name is a digest that is the whole
+  text, or `evidence://<digest>` anywhere in a text. Content that is not in the store when the record is written gets no reference, so a
+  writer stores the content first. Who refers, with the owner kind:
+
+  | Record | Kind | What is read for names |
+  |---|---|---|
+  | Session entry | `snapshot`, a copy in a fork `fork` | `content_sha256`: the body, which `ledger.append_entry` stores itself, in one transaction with the entry |
+  | Turn snapshot | `snapshot`, a copy in a fork `fork` | messages, hooks, compaction diff, pinned state |
+  | Handoff | `snapshot` | contract, open checks, pinned state, summary |
+  | Run | `run` | its contract, every event and stream frame, the receipt with its checks, the digests of its effects |
+  | Approval, outbox message | `evidence` | the payload |
+  | Experiment, arena run, attempt | `evidence` | scorer, suite, settings and report, the attempt's evidence |
+  | Candidate and its change contract | `evidence` | summary, the two receipts, undo, result |
+  | Memory note | `evidence` | the evidence that it names now (a changed note drops the names it had) |
+  | Scheduled job | `artifact` | the blueprint |
+
+  These hold a digest and refer to nothing, on purpose: spans and telemetry (diagnostics must not keep content alive), the command log
+  (an answer is not a reason to keep content), the digests of versions in candidates, organs and the promotion journal (versions are in
+  `store/artifacts`, not in the blob store), the digest of a note's text (the text is in its Markdown file), and the digests of requests,
+  payloads and tokens (nothing with these digests is stored).
 - **Human drift.** If the live file differs from the promoted digest, rollback and promotion stop with `ERR_HUMAN_DRIFT_DETECTED`. The
   live folder is compared again after it was moved aside and before it is deleted, so an edit in the middle of a switch comes back.
 - **A switch that fails** in a running kernel is decided at once: finished when the pointer has moved, reverted when it has not. A row that

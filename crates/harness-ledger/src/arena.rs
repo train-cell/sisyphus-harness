@@ -157,6 +157,8 @@ pub fn register_in(tx: &Transaction<'_>, input: &NewExperiment) -> Result<NewExp
             input.verdict
         ],
     )?;
+    let scorer = [input.scorer_sha256.as_str()];
+    blobs::refer(tx, "evidence", &input.experiment_id, scorer)?;
     Ok(input)
 }
 
@@ -261,6 +263,9 @@ pub fn start_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAren
             input.started_utc
         ],
     )?;
+    let suite = [input.suite_sha256.as_str()];
+    blobs::refer(tx, "evidence", &input.arena_run_id, suite)?;
+    blobs::refer_in(tx, "evidence", &input.arena_run_id, [&input.settings])?;
     Ok(input)
 }
 
@@ -278,7 +283,7 @@ pub fn finish_run(
             params![arena_run_id, finished_utc, canonical(report)],
         )?;
         if changed == 1 {
-            Ok(())
+            blobs::refer_in(tx, "evidence", arena_run_id, [report])
         } else {
             Err(LedgerError::CommandConflict)
         }

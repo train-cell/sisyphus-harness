@@ -5,6 +5,7 @@
 //! The records are the contract types `CronJob` and `CronExecution`. A job's `enabled` is its state: a pause or a
 //! resume may name the state it saw as `expected`, and a different state now is `ERR_STALE_BASE` (decision 0002).
 
+use crate::blobs;
 use crate::clock::utc_input;
 use crate::codec::{canonical, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
@@ -160,6 +161,8 @@ pub fn register_in(ledger: &Ledger, tx: &Transaction<'_>, input: &NewJob) -> Res
             next_run_utc,
         ],
     )?;
+    let blueprint = [input.blueprint_sha256.as_str()];
+    blobs::refer(tx, "artifact", &id, blueprint)?;
     load_job(tx, &id)
 }
 

@@ -1,8 +1,9 @@
 //! `ledger.*` handlers: thin functions over the ledger's sessions (plan Appendix B). Only the system
 //! principal may call them (table), so a caller of another kind never reaches this code.
 
-use super::{Context, command_key, id_param, ledger_call, only_keys, write, write_with};
+use super::{Context, command_key, decode, id_param, ledger_call, only_keys, write, write_with};
 use crate::errors::KernelError;
+use crate::session::HOME_PROJECT;
 use harness_ledger::entries::NewEntry;
 use harness_ledger::error::LedgerError;
 use harness_ledger::handoffs::NewHandoff;
@@ -11,12 +12,15 @@ use harness_ledger::snapshots::NewSnapshot;
 use harness_ledger::spans::NewSpan;
 use harness_ledger::telemetry::{EventKind, NewTelemetry};
 use harness_ledger::{
-    Space, entries, handoffs, outbox, retention, snapshots, spans, stream, telemetry,
+    Space, blobs, entries, handoffs, outbox, retention, snapshots, spans, stream, telemetry,
 };
 use harness_protocol::contracts_generated::run_generated::SessionStatus;
 use harness_protocol::error::{Code, ContractError};
+use harness_store::PutOptions;
+use harness_store::ports::RetentionClass;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::io::Cursor;
 
 /// The largest page of `ledger.session_list`.
 const MAX_PAGE: u64 = 500;
@@ -349,13 +353,24 @@ fn shed(
     if !ledger.disk_is_low().map_err(KernelError::from)? {
         return Ok(None);
     }
-    let stored = match context.command_id.as_deref() {
-        Some(id) => ledger
-            .command_replay(&command_key(context, method, params, id), params)
-            .map_err(KernelError::from)?,
-        None => None,
-    };
+    let stored = replayed(context, method, params)?;
     Ok(Some(stored.unwrap_or(nothing)))
+}
+
+/// The stored answer of a write that was applied before under this command ID.
+fn replayed(
+    context: &Context<'_>,
+    method: &str,
+    params: &Value,
+) -> Result<Option<Value>, KernelError> {
+    let Some(id) = context.command_id.as_deref() else {
+        return Ok(None);
+    };
+    context
+        .app
+        .ledger
+        .command_replay(&command_key(context, method, params, id), params)
+        .map_err(KernelError::from)
 }
 
 pub fn record_telemetry(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
@@ -408,11 +423,40 @@ pub fn save_handoff(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     )
 }
 
+/// `ledger.append_entry`: the entry, and its body in the blob store (plan Appendix A). The file is written first; the
+/// row of the body, the entry and its reference to the body are one transaction. The body belongs to the project
+/// that the request names, else to the project of the session, else to the reserved `home` project.
 pub fn append_entry(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write(
-        context,
-        "ledger.append_entry",
-        params,
-        |ledger, tx, request: NewEntry| stored(&entries::append_in(ledger, tx, &request)?),
-    )
+    const METHOD: &str = "ledger.append_entry";
+    let request: NewEntry = decode(params)?;
+    // A repeat needs no file, so it also works on a full disk.
+    if let Some(answer) = replayed(context, METHOD, params)? {
+        return Ok(answer);
+    }
+    let project = match &request.project_id {
+        Some(named) => id_param(params, "project_id").map(|_| named.clone())?,
+        None => sessions::get(&context.app.ledger, &request.session_id)
+            .map_err(KernelError::from)?
+            .project_id
+            .unwrap_or_else(|| HOME_PROJECT.to_owned()),
+    };
+    let body = request.body.clone();
+    let options = PutOptions {
+        project: &project,
+        retention: RetentionClass::Session,
+        limit: u64::MAX,
+    };
+    context
+        .app
+        .store
+        .blobs
+        .put_with(Cursor::new(body.as_bytes()), &options, |blob| {
+            write(context, METHOD, params, |ledger, tx, request: NewEntry| {
+                let bytes = i64::try_from(blob.bytes)
+                    .map_err(|_| LedgerError::Internal("a body has no such size".into()))?;
+                let class = blob.retention.as_str();
+                blobs::put_in(ledger, tx, &blob.sha256, &project, bytes, class)?;
+                stored(&entries::append_in(ledger, tx, &request)?)
+            })
+        })
 }

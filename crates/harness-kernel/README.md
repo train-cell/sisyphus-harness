@@ -250,7 +250,8 @@ A client may send a write again, for example after a lost connection. Each regis
 
 ## Cleanup
 
-- `blobs.reclaim` removes the content that no project references after its grace period. It runs at start, and once a
+- `blobs.reclaim` removes the content that no record names after its grace period. Content of the classes `evidence` and
+  `permanent` stays. It runs at start, and once a
   day while no client is connected. The daily run takes its clock as a parameter and is tested by `maintenance::tests`
   without waiting a day; the start run is tested in `tests/reclaim.rs`.
 - The same daily run prunes the command log (`commands`) of rows older than 30 days. It writes nothing when no row is due.

@@ -148,14 +148,83 @@ impl BlobStore {
     /// fails the way a full disk does, to see that nothing partial is left behind.
     pub fn put_through<R, W>(
         &self,
-        mut reader: R,
+        reader: R,
         options: &PutOptions<'_>,
-        mut write: W,
+        write: W,
     ) -> Result<String, StoreError>
     where
         R: Read,
         W: FnMut(&mut File, &[u8]) -> io::Result<()>,
     {
+        self.place(reader, options, write, |new| {
+            match self.index.get_blob(&new.sha256)? {
+                // A new row also gives its project the right to read it.
+                None => self.index.insert_blob(new)?,
+                Some(_) => {
+                    // Another project stores the same bytes: it may read them, and the longer class wins.
+                    self.index.raise_retention(&new.sha256, new.retention)?;
+                    self.index
+                        .grant_access(&new.sha256, &new.project_id, new.created_at)?;
+                }
+            }
+            Ok(new.sha256.clone())
+        })
+    }
+
+    /// Stores the bytes of `reader`, and lets the caller write their row: `keep` gets the row to write. So the row can
+    /// be written in one transaction with the record that names the content. `keep` runs while the store holds its
+    /// lock, so a cleanup never sees the file without its row.
+    pub fn put_with<T, E>(
+        &self,
+        reader: impl Read,
+        options: &PutOptions<'_>,
+        keep: impl FnOnce(&BlobRow) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<StoreError>,
+    {
+        self.place(reader, options, |file, chunk| file.write_all(chunk), keep)
+    }
+
+    fn place<T, E>(
+        &self,
+        mut reader: impl Read,
+        options: &PutOptions<'_>,
+        mut write: impl FnMut(&mut File, &[u8]) -> io::Result<()>,
+        keep: impl FnOnce(&BlobRow) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<StoreError>,
+    {
+        let (temp, sha256, bytes) = self.write_temp(&mut reader, options, &mut write)?;
+        fault::point("store.blob.after_write");
+        // The guard covers the rename and the row, so a reclaim never sees a finished file without
+        // its row while this put is still running.
+        let _guard = lock(&self.guard);
+        let target = self.root.join(&sha256);
+        self.rename_in(&temp, &target, &sha256, bytes)?;
+        fault::point("store.blob.after_rename");
+        let kept = keep(&BlobRow {
+            sha256: sha256.clone(),
+            project_id: options.project.to_string(),
+            bytes,
+            retention: options.retention,
+            created_at: self.clock.now_unix(),
+        });
+        // Without a row nothing knows the file. On a low disk every refused try would leave one more.
+        if kept.is_err() && self.index.get_blob(&sha256)?.is_none() {
+            fsx::remove_file_if_exists(&target).map_err(StoreError::from)?;
+        }
+        kept
+    }
+
+    /// Writes the bytes to a temporary file and fsyncs it. Returns its path, its digest and its size.
+    fn write_temp(
+        &self,
+        reader: &mut impl Read,
+        options: &PutOptions<'_>,
+        write: &mut impl FnMut(&mut File, &[u8]) -> io::Result<()>,
+    ) -> Result<(PathBuf, String, u64), StoreError> {
         check_project(options.project)?;
         let temp = fsx::temp_name(&self.root, "blob");
         let mut file = OpenOptions::new()
@@ -163,60 +232,30 @@ impl BlobStore {
             .create_new(true)
             .mode(PRIVATE_FILE)
             .open(&temp)?;
-        let written = copy_in(&mut reader, &mut file, options.limit, &mut write).and_then(
-            |(digest, bytes)| {
-                file.sync_all()
-                    .map(|()| (digest, bytes))
-                    .map_err(Into::into)
-            },
-        );
-        let (digest, bytes) = match written {
-            Ok(done) => done,
+        let written = copy_in(reader, &mut file, options.limit, write)
+            .and_then(|done| file.sync_all().map(|()| done).map_err(Into::into));
+        match written {
+            Ok((digest, bytes)) => Ok((temp, digest, bytes)),
             Err(error) => {
                 fsx::remove_file_if_exists(&temp)?;
-                return Err(error);
+                Err(error)
             }
-        };
-        drop(file);
-        fault::point("store.blob.after_write");
+        }
+    }
 
-        // The guard covers the rename and the row, so a reclaim never sees a finished file without
-        // its row while this put is still running.
-        let _guard = lock(&self.guard);
-        let row = self.index.get_blob(&digest)?;
-        let target = self.root.join(&digest);
-        if self.is_intact(&target, &digest, bytes)? {
-            // The same content twice is one file: the new copy is dropped.
-            fsx::remove_file_if_exists(&temp)?;
-        } else {
-            fs::rename(&temp, &target)?;
-            fsx::fsync_dir(&self.root)?;
+    /// Gives the temporary file its name. The same content twice is one file: the new copy is dropped.
+    fn rename_in(
+        &self,
+        temp: &Path,
+        target: &Path,
+        digest: &str,
+        bytes: u64,
+    ) -> Result<(), StoreError> {
+        if self.is_intact(target, digest, bytes)? {
+            return fsx::remove_file_if_exists(temp);
         }
-        fault::point("store.blob.after_rename");
-        let now = self.clock.now_unix();
-        match row {
-            // A new row also gives its project the right to read it.
-            None => {
-                let row = BlobRow {
-                    sha256: digest.clone(),
-                    project_id: options.project.to_string(),
-                    bytes,
-                    retention: options.retention,
-                    created_at: now,
-                };
-                if let Err(error) = self.index.insert_blob(&row) {
-                    // Nothing knows the file. On a low disk every refused try would leave one more.
-                    fsx::remove_file_if_exists(&target)?;
-                    return Err(error);
-                }
-            }
-            Some(_) => {
-                // Another project stores the same bytes: it may read them, and the longer class wins.
-                self.index.raise_retention(&digest, options.retention)?;
-                self.index.grant_access(&digest, options.project, now)?;
-            }
-        }
-        Ok(digest)
+        fs::rename(temp, target)?;
+        fsx::fsync_dir(&self.root)
     }
 
     /// True when the file of a digest exists, is a regular file and has the digest and length.

@@ -2,6 +2,7 @@
 //! explicit table, and promotion has gates: an approved decision, an eval receipt, a conformance receipt for
 //! the riskier rings, and proven economics (plan §10.3 and §10.5).
 
+use crate::blobs;
 use crate::codec::{canonical, enum_of, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -174,6 +175,7 @@ pub fn propose(ledger: &Ledger, input: &NewCandidate) -> Result<CandidateRecord>
                 canonical(&input.summary)
             ],
         )?;
+        blobs::refer_in(tx, "evidence", &id, [&input.summary])?;
         load(tx, &id)
     })
 }
@@ -228,6 +230,9 @@ pub fn move_to(
                 evidence.critic_verdict
             ],
         )?;
+        let receipts = [&evidence.eval_receipt_sha256, &evidence.conformance_receipt_sha256];
+        let receipts = receipts.into_iter().flatten().map(String::as_str);
+        blobs::refer(tx, "evidence", candidate_id, receipts)?;
         load(tx, candidate_id)
     })
 }

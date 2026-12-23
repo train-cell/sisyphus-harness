@@ -110,11 +110,13 @@ pub fn save_in(
         ],
     )?;
     // The snapshot is what a person inspects and forks from later, so it keeps the content that it names.
-    let messages = request.messages_manifest.as_array();
-    let named = messages.into_iter().flatten().flat_map(|message| {
-        ["content_sha256", "handle"].map(|field| message.get(field).and_then(Value::as_str))
-    });
-    blobs::refer(tx, "snapshot", &id, named.flatten())?;
+    let named = [
+        &request.messages_manifest,
+        &request.hooks_executed,
+        &request.pinned_state,
+    ];
+    let named = named.into_iter().chain(&request.compaction_diff);
+    blobs::refer_in(tx, "snapshot", &id, named)?;
     Ok((load(tx, &id)?, false))
 }
 

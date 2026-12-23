@@ -2,6 +2,7 @@
 //! store; the ledger keeps its digest and a search row with the folded text (plan Appendix A, "Session Tree
 //! & Search", and Appendix H7).
 
+use crate::blobs;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::migrate::sha256_hex;
@@ -25,7 +26,8 @@ pub struct NewEntry {
     pub turn_index: i64,
     /// One of `ROLES`.
     pub role: String,
-    /// The text. It is hashed and indexed; the caller stores the original body in the blob store.
+    /// The text. It is hashed and indexed; the caller stores the original body first (`blobs::put_in`, in the same
+    /// transaction), and the entry then refers to it.
     pub body: String,
     /// The project, copied into the search row so that search can be limited to it.
     pub project_id: Option<String>,
@@ -117,7 +119,9 @@ pub fn append_in(ledger: &Ledger, tx: &Transaction<'_>, request: &NewEntry) -> R
         request.project_id.as_deref(),
         &request.body,
     )?;
-    load(tx, &id)
+    let written = load(tx, &id)?;
+    blobs::refer(tx, "snapshot", &id, [written.content_sha256.as_str()])?;
+    Ok(written)
 }
 
 /// The path from the root to one entry, oldest first. A branch is this path.
@@ -208,6 +212,8 @@ pub(crate) fn copy_up_to(
              SELECT ?1, ?2, project_id, body, exact_terms FROM session_fts WHERE entry_id = ?3",
             params![new_id, target, row.entry_id],
         )?;
+        // The copy keeps the body by itself, also when the first session goes.
+        blobs::refer(tx, "fork", &new_id, [row.content_sha256.as_str()])?;
         mapping.insert(row.entry_id.clone(), new_id);
     }
     Ok(())

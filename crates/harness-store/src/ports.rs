@@ -64,7 +64,7 @@ pub enum RetentionClass {
     Temporary,
     /// Kept for one session.
     Session,
-    /// Evidence: kept as long as a record refers to it, and for the grace period after that.
+    /// Evidence: kept until a person removes it. No cleanup takes it.
     Evidence,
     /// Versions of artifacts: never taken by a cleanup.
     Permanent,
@@ -126,7 +126,7 @@ pub trait BlobIndex: Send + Sync {
     /// Removes a reference. Removing a missing reference changes nothing.
     fn drop_reference(&self, sha256: &str, reference: &BlobRef) -> Result<(), StoreError>;
 
-    /// In one atomic step: finds the rows that have no reference, that are not `permanent`, and that
+    /// In one atomic step: finds the rows that have no reference, that are neither `evidence` nor `permanent`, and that
     /// no project has stored at or after `cutoff` (Unix seconds). Deletes those rows and their rights
     /// to read, and returns their digests. The files are the store's job, and come after this call.
     fn take_unreferenced(&self, cutoff: i64) -> Result<Vec<String>, StoreError>;

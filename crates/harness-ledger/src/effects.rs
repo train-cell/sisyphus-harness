@@ -1,6 +1,7 @@
 //! Effects: work outside the ledger, such as a file write or a remote merge (plan Appendix A and H1).
 //! `prepared` → `dispatched` → `confirmed` or `unknown` → `reconciled`. A timeout is never proof of failure.
 
+use crate::blobs;
 use crate::codec::{enum_of, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::{Ledger, Space};
@@ -104,6 +105,9 @@ pub(crate) fn insert_prepared(
             now
         ],
     )?;
+    let digests = [&effect.before_sha256, &effect.after_sha256];
+    let digests = digests.into_iter().flatten().map(String::as_str);
+    blobs::refer(transaction, "run", run_id, digests)?;
     Ok(id)
 }
 

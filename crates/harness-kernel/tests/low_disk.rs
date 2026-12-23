@@ -35,6 +35,12 @@ fn nothing_new_begins_and_no_file_is_left_behind() {
     let blob =
         json!({"project_id": "proj-alpha", "retention_class": "session", "data_hex": "ce9a"});
     assert_eq!(code(&mut system, "store.put_blob", blob), "ERR_LOW_DISK");
+    let entry = json!({"entry_id": "entry-1", "session_id": "sess-7", "parent_entry_id": null, "turn_index": 0,
+        "role": "user", "body": "Γειά", "project_id": null});
+    assert_eq!(
+        code(&mut system, "ledger.append_entry", entry),
+        "ERR_LOW_DISK"
+    );
     assert_eq!(
         blobs_on_disk(&world),
         before,

@@ -124,6 +124,7 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
                 now,
             ],
         )?;
+        crate::blobs::refer_in(tx, "run", &run_id, [&contract_value])?;
         let record = load(tx, &run_id)?;
         store(tx, &request.key, "run.submit", &digest, &record, &now)?;
         Ok(fresh(record))

@@ -6,18 +6,28 @@
 mod common;
 
 use common::runs::{RUN, SESSION, finish_with, submit_goal, to_verifying};
-use common::{fresh_clocked, hash_of, receipt, seed_session_on};
+use common::{Home, fresh_clocked, hash_of, receipt, seed_session_on};
+use harness_ledger::approvals::{self, ApprovalKind, NewApproval};
 use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult, Usage};
 use harness_ledger::blobs::{self, GRACE_SECONDS};
+use harness_ledger::cron::{self, MissedRunPolicy, NewJob, OriginKind};
+use harness_ledger::effects::{self, NewEffect};
+use harness_ledger::entries::{self, NewEntry};
+use harness_ledger::evolution::candidates::{
+    self, CandidateStatus, Evidence, Mode, NewCandidate, TrustRing,
+};
+use harness_ledger::evolution::contracts::{self, NewContract};
+use harness_ledger::handoffs::{self, NewHandoff};
+use harness_ledger::memory::{self, Layer, NoteDraft};
 use harness_ledger::runs::{self, EventDraft, RunEventRequest};
 use harness_ledger::snapshots::{self, NewSnapshot};
-use harness_ledger::{FixedClock, Ledger, sessions};
+use harness_ledger::{FixedClock, Ledger, outbox, sessions};
 use harness_protocol::contracts_generated::run_generated::RunEventType;
 use serde_json::json;
 
 fn store(ledger: &Ledger, text: &str) -> String {
     let digest = hash_of(text);
-    blobs::put(ledger, &digest, "project-one", 20, "evidence").unwrap();
+    blobs::put(ledger, &digest, "project-one", 20, "session").unwrap();
     digest
 }
 
@@ -115,9 +125,13 @@ fn a_run_keeps_the_evidence_of_its_events_and_of_its_receipt() {
 }
 
 #[test]
-fn an_arena_attempt_keeps_its_evidence() {
+fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
     let (_home, ledger, clock) = fresh_clocked();
     let evidence = store(&ledger, "the transcript of the attempt");
+    let scorer = store(&ledger, "the scorer");
+    let suite = store(&ledger, "the suite");
+    let settings = store(&ledger, "the settings file");
+    let report = store(&ledger, "the full report");
     arena::register(
         &ledger,
         &NewExperiment {
@@ -127,7 +141,7 @@ fn an_arena_attempt_keeps_its_evidence() {
             margin: 0.05,
             max_attempts: 3,
             stopping_rule: "fixed".into(),
-            scorer_sha256: hash_of("scorer"),
+            scorer_sha256: scorer,
             registered_utc: "2026-12-23T10:00:00.000Z".into(),
             verdict: None,
         },
@@ -142,8 +156,8 @@ fn an_arena_attempt_keeps_its_evidence() {
             arm: "candidate".into(),
             model_id: "model-a".into(),
             suite_id: "suite-1".into(),
-            suite_sha256: hash_of("suite"),
-            settings: json!({ "temperature": 0 }),
+            suite_sha256: suite,
+            settings: json!({ "temperature": 0, "profile": format!("evidence://{settings}") }),
             cache_state: "unknown".into(),
             started_utc: "2026-12-23T10:01:00.000Z".into(),
             finished_utc: None,
@@ -174,5 +188,212 @@ fn an_arena_attempt_keeps_its_evidence() {
         },
     )
     .unwrap();
+    let report = json!({ "full": format!("evidence://{report}") });
+    arena::finish_run(&ledger, "arun-1", "2026-12-23T10:05:00.000Z", &report).unwrap();
     assert!(taken_after_the_grace(&ledger, &clock).is_empty());
+}
+
+/// Every other record that names stored content keeps it too: by a digest, or by a handle anywhere in its JSON or text.
+#[test]
+fn every_record_that_names_content_keeps_it() {
+    let (_home, ledger, clock) = fresh_clocked();
+    seed_session_on(&ledger, SESSION);
+    let mut named = Vec::new();
+    let mut handle = |text: &str| {
+        let digest = store(&ledger, text);
+        named.push(digest.clone());
+        format!("evidence://{digest}")
+    };
+    let goal = format!("Διάβασε το {} πρώτα.", handle("what the contract names"));
+    submit_goal(&ledger, "cmd-1", &goal).unwrap();
+    let effect = NewEffect {
+        kind: "file_write".into(),
+        target: "src/lib.rs".into(),
+        before_sha256: Some(handle("the file before")["evidence://".len()..].into()),
+        after_sha256: Some(handle("the file after")["evidence://".len()..].into()),
+        approval_id: None,
+    };
+    effects::prepare(&ledger, RUN, 0, &effect).unwrap();
+    snapshots::save(
+        &ledger,
+        &NewSnapshot {
+            session_id: SESSION.into(),
+            turn_index: 1,
+            parent_snapshot_id: None,
+            project_id: Some("project-one".into()),
+            git_branch: None,
+            git_head_sha: None,
+            model_id: "model-one".into(),
+            tokenizer_profile_id: "tok-one".into(),
+            context_budget: json!({}),
+            messages_manifest: json!([{ "position": 0, "parts": [{ "sha256": handle("a part")["evidence://".len()..] }] }]),
+            hooks_executed: json!([]),
+            compaction_diff: Some(json!({ "summarized": [handle("what was summarized")] })),
+            pinned_state: json!({ "errors": [format!("δες {}.", handle("the pinned error"))] }),
+        },
+    )
+    .unwrap();
+    handoffs::write(
+        &ledger,
+        &NewHandoff {
+            project_id: "project-one".into(),
+            repo_root: "/Users/example/project".into(),
+            git_branch: None,
+            session_id: SESSION.into(),
+            compaction_epoch: 1,
+            active_contract: None,
+            open_acs: Some(json!([{ "evidence": handle("an open check") }])),
+            pinned_state: json!({ "log": handle("the pinned log") }),
+            summary_md: format!("- Το αποτέλεσμα: [log]({})\n", handle("the summary's log")),
+        },
+    )
+    .unwrap();
+    approvals::request(
+        &ledger,
+        &NewApproval {
+            session_id: SESSION.into(),
+            kind: ApprovalKind::WorktreeMerge,
+            summary: "Εφάρμοσε την αλλαγή".into(),
+            payload: json!({ "diff": handle("the diff to approve") }),
+            principal: "owner".into(),
+            run_id: Some(RUN.into()),
+            target: "src/lib.rs".into(),
+            scopes: vec!["write".into()],
+            policy_version: "policy-1".into(),
+            nonce: "nonce-one".into(),
+            receipt_mac: "mac-placeholder".into(),
+            expires_at_utc: "2099-01-01T00:00:00Z".into(),
+            base_revision: None,
+        },
+    )
+    .unwrap();
+    let due = "2026-12-23T18:00:00.000Z";
+    let message = json!({ "attachment": handle("what is delivered") });
+    outbox::enqueue(&ledger, "vault", "key-1", &message, due).unwrap();
+    let blueprint = handle("the blueprint of the job")["evidence://".len()..].to_owned();
+    cron::register(&ledger, &job(&blueprint)).unwrap();
+    let mut candidate = candidate();
+    candidate.summary = json!({ "why": handle("why it is proposed") });
+    candidates::propose(&ledger, &candidate).unwrap();
+    let evidence = Evidence {
+        eval_receipt_sha256: Some(handle("the eval receipt")["evidence://".len()..].into()),
+        ..Evidence::default()
+    };
+    candidates::move_to(&ledger, "cand-1", CandidateStatus::Evaluating, &evidence).unwrap();
+    let contract = NewContract {
+        candidate_id: "cand-1".into(),
+        weakness: "η αναζήτηση χάνει τόνους".into(),
+        expected_fixes: vec!["accents".into()],
+        expected_risks: vec![],
+        expected_cost_delta: None,
+        expected_time_delta: None,
+        undo: json!({ "patch": handle("how to undo it") }),
+    };
+    contracts::write(&ledger, &contract).unwrap();
+    let measured = json!({ "table": handle("what was measured") });
+    contracts::record_result(&ledger, "cand-1", &measured).unwrap();
+    assert!(named.len() >= 16);
+    let unused = store(&ledger, "nothing names this");
+    assert_eq!(taken_after_the_grace(&ledger, &clock), [unused]);
+}
+
+#[test]
+fn an_entry_and_its_copy_in_a_fork_keep_the_body() {
+    let (home, ledger, clock) = fresh_clocked();
+    seed_session_on(&ledger, SESSION);
+    let body = "Ο Σίσυφος ανεβαίνει το βουνό";
+    let digest = store(&ledger, body);
+    let entry = NewEntry {
+        entry_id: Some("entry-1".into()),
+        session_id: SESSION.into(),
+        parent_entry_id: None,
+        turn_index: 0,
+        role: "user".into(),
+        body: body.into(),
+        project_id: Some("project-one".into()),
+    };
+    entries::append(&ledger, &entry).unwrap();
+    sessions::fork(&ledger, SESSION, 0, Some("sess-fork".into())).unwrap();
+    assert_eq!(kinds_of(&home, &digest), ["fork", "snapshot"]);
+    assert!(taken_after_the_grace(&ledger, &clock).is_empty());
+}
+
+fn kinds_of(home: &Home, digest: &str) -> Vec<String> {
+    let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    let mut rows = raw
+        .prepare("SELECT owner_kind FROM blob_refs WHERE sha256 = ?1 ORDER BY owner_kind")
+        .unwrap();
+    let kinds = rows.query_map([digest], |row| row.get(0)).unwrap();
+    kinds.collect::<Result<_, _>>().unwrap()
+}
+
+#[test]
+fn a_note_keeps_the_evidence_that_it_names_now() {
+    let (_home, ledger, clock) = fresh_clocked();
+    let first = store(&ledger, "the first evidence");
+    let second = store(&ledger, "το νέο τεκμήριο");
+    let mut draft = note(&first);
+    memory::upsert(&ledger, &draft).unwrap();
+    draft.evidence = vec![json!(format!("evidence://{second}"))];
+    memory::upsert(&ledger, &draft).unwrap();
+    assert_eq!(taken_after_the_grace(&ledger, &clock), [first]);
+}
+
+/// Evidence stays until a person removes it: the plan leaves its retention to the user.
+#[test]
+fn the_cleanup_never_takes_content_that_was_stored_as_evidence() {
+    let (_home, ledger, clock) = fresh_clocked();
+    let digest = hash_of("evidence that no record names");
+    blobs::put(&ledger, &digest, "project-one", 20, "evidence").unwrap();
+    assert!(taken_after_the_grace(&ledger, &clock).is_empty());
+    assert!(blobs::has_access(&ledger, &digest, "project-one").unwrap());
+}
+
+fn job(blueprint: &str) -> NewJob {
+    NewJob {
+        job_id: Some("job-1".into()),
+        name: "πρωινό".into(),
+        trigger: json!({"kind": "once"}),
+        timezone: "Europe/Athens".into(),
+        origin_kind: OriginKind::Human,
+        blueprint_sha256: blueprint.into(),
+        delivery_channel: None,
+        quiet_hours: None,
+        missed_run_policy: MissedRunPolicy::Skip,
+        permissions: json!([]),
+        next_run_utc: None,
+    }
+}
+
+fn candidate() -> NewCandidate {
+    NewCandidate {
+        candidate_id: Some("cand-1".into()),
+        mode: Mode::RepairOptimize,
+        cluster_id: "cluster-1".into(),
+        artifact_id: "skill-greek-search".into(),
+        organ_kind: None,
+        artifact_type: "skill".into(),
+        trust_ring: TrustRing::Ring1,
+        baseline_sha256: None,
+        candidate_sha256: hash_of("v2"),
+        summary: json!({}),
+    }
+}
+
+fn note(evidence: &str) -> NoteDraft {
+    NoteDraft {
+        rel_path: "Notes/σημείωση.md".into(),
+        project_id: "project-one".into(),
+        layer: Layer::Semantic,
+        title: "Σημείωση".into(),
+        body: "Η αναζήτηση".into(),
+        tags: vec![],
+        valid_from: "2026-12-23T18:00:00.000Z".into(),
+        pinned: false,
+        ai_visible: true,
+        probation: false,
+        confidence: 1.0,
+        origin_id: SESSION.into(),
+        evidence: vec![json!(format!("evidence://{evidence}"))],
+    }
 }

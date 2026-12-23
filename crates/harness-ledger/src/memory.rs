@@ -2,6 +2,7 @@
 //! returned: private paths are refused, probationary and expired notes are excluded from AI retrieval, and
 //! the search text is derived by the same steps on ingestion and query (plan §9.1, Appendix H7).
 
+use crate::blobs;
 use crate::codec::{canonical, enum_of, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -196,6 +197,9 @@ pub fn upsert(ledger: &Ledger, draft: &NoteDraft) -> Result<NoteRecord> {
             }
         };
         insert_fts(tx, &note_id, draft)?;
+        // A changed note keeps the evidence that it names now. The text of a note is in its Markdown file.
+        blobs::forget(tx, "evidence", &note_id)?;
+        blobs::refer_in(tx, "evidence", &note_id, &draft.evidence)?;
         load(tx, &note_id)
     })
 }

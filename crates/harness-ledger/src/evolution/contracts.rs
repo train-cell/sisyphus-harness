@@ -1,6 +1,7 @@
 //! Change contracts: what a change is expected to fix and risk, its cost and time, and how to undo it. The
 //! result is written once, so the prediction can be compared with what happened (plan §10.1 and Appendix A).
 
+use crate::blobs;
 use crate::codec::{canonical, parse_stored};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -62,7 +63,7 @@ pub fn write(ledger: &Ledger, input: &NewContract) -> Result<()> {
                 canonical(&input.undo)
             ],
         )?;
-        Ok(())
+        blobs::refer_in(tx, "evidence", &input.candidate_id, [&input.undo])
     })
 }
 
@@ -74,7 +75,7 @@ pub fn record_result(ledger: &Ledger, candidate_id: &str, result: &Value) -> Res
             params![candidate_id, canonical(result)],
         )?;
         if changed == 1 {
-            return Ok(());
+            return blobs::refer_in(tx, "evidence", candidate_id, [result]);
         }
         let exists: i64 = tx.query_row(
             "SELECT count(*) FROM change_contracts WHERE candidate_id = ?1",

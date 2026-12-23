@@ -456,21 +456,16 @@ fn stored_again_after_thirty_days_is_not_taken_and_an_unstored_one_is() {
 }
 
 #[test]
-fn permanent_is_never_taken() {
+fn evidence_and_permanent_are_never_taken_by_a_cleanup() {
     let env = Env::new();
-    let digest = put_as(
-        &env,
-        b"a version of an artifact",
-        "home",
-        RetentionClass::Permanent,
-    );
+    let version = put_as(&env, b"a version", "home", RetentionClass::Permanent);
+    let evidence = put_as(&env, b"evidence", "home", RetentionClass::Evidence);
     env.clock.advance(30 * DAY).expect("clock");
     let taken = env.store().blobs.reclaim(GRACE).expect("reclaim");
-    assert!(
-        !taken.contains(&digest),
-        "a permanent blob is never taken: {taken:?}"
-    );
-    assert!(env.store().blobs.get(&digest, "home").is_ok());
+    assert!(taken.is_empty(), "{taken:?}");
+    for digest in [version, evidence] {
+        assert!(env.store().blobs.get(&digest, "home").is_ok());
+    }
 }
 
 #[test]
