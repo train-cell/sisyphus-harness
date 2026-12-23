@@ -1,0 +1,86 @@
+"""Start states, answers applied to a copy, and the list of what changed.
+
+Paths of answers are relative and checked: no absolute path, no `..`, no backslash. A symbolic
+link is never followed; it is reported as a change of its own.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+from pathlib import Path
+
+from harness_eval.graders.model import Answer, Change, TaskSpec
+
+
+def safe_relpath(text: str) -> str:
+    """Return the path when it is a plain relative path, else raise ERR_TASK_SPEC_PATH."""
+    parts = text.split("/")
+    if (
+        not text
+        or text.startswith("/")
+        or "\\" in text
+        or "\x00" in text
+        or any(part in ("", ".", "..") for part in parts)
+    ):
+        raise ValueError(f"ERR_TASK_SPEC_PATH: {text!r} is not a plain relative path")
+    return text
+
+
+def tree_entries(folder: Path) -> dict[str, str]:
+    """Map every file and link below folder to its SHA-256, or to `link:<target>`."""
+    entries: dict[str, str] = {}
+    for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+        here = Path(dirpath)
+        for name in [*dirnames, *filenames]:
+            full = here / name
+            rel = full.relative_to(folder).as_posix()
+            if full.is_symlink():
+                entries[rel] = "link:" + full.readlink().as_posix()
+            elif name in filenames:
+                entries[rel] = hashlib.sha256(full.read_bytes()).hexdigest()
+    return entries
+
+
+def changes_between(start: dict[str, str], end: dict[str, str]) -> tuple[Change, ...]:
+    """What differs, sorted by path: added, modified, deleted, or a link."""
+    changes: list[Change] = []
+    for path in sorted(set(start) | set(end)):
+        before, after = start.get(path), end.get(path)
+        if after is None:
+            changes.append(Change(path, "deleted"))
+        elif after.startswith("link:"):
+            changes.append(Change(path, "link"))
+        elif before is None:
+            changes.append(Change(path, "added"))
+        elif before != after:
+            changes.append(Change(path, "modified"))
+    return tuple(changes)
+
+
+def copy_start(task: TaskSpec, work: Path) -> None:
+    """Copy the start state of a task into a new folder. Answers and hidden tests stay out."""
+    shutil.copytree(task.root / "repo", work, symlinks=True)
+
+
+def apply_answer(work: Path, answer: Answer) -> None:
+    """Apply deletes, then edits, then creates. A find text must occur exactly once."""
+    for rel in answer.deletes:
+        target = work / safe_relpath(rel)
+        if not (target.is_file() or target.is_symlink()):
+            raise ValueError(f"ERR_ANSWER_DELETE: {rel} does not exist")
+        target.unlink()
+    for edit in answer.edits:
+        target = work / safe_relpath(edit.path)
+        if not target.is_file():
+            raise ValueError(f"ERR_ANSWER_FIND: {edit.path} does not exist")
+        text = target.read_text(encoding="utf-8")
+        count = text.count(edit.find)
+        if count != 1:
+            raise ValueError(f"ERR_ANSWER_FIND: {edit.find!r} occurs {count} times in {edit.path}")
+        target.write_text(text.replace(edit.find, edit.replace, 1), encoding="utf-8")
+    for creation in answer.creates:
+        target = work / safe_relpath(creation.path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(creation.text, encoding="utf-8")

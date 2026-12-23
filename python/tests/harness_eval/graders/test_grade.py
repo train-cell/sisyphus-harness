@@ -1,0 +1,56 @@
+"""The grader accepts the good answer and rejects every bad one with the check that names it."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from harness_eval.graders.grading import grade
+from harness_eval.graders.selftest import materialize
+from harness_eval.graders.spec import load_task
+from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
+
+
+def _verdict_for(tmp_path: Path, folder: Path, answer_index: int | None) -> object:
+    task = load_task(folder)
+    work = tmp_path / f"ws-{answer_index}"
+    answer = task.good if answer_index is None else task.bad[answer_index]
+    materialize(task, answer, work)
+    return grade(task, work)
+
+
+def test_good_answer_passes_every_check_in_order(tmp_path: Path) -> None:
+    folder = task_dir(tmp_path, code_draft())
+    result = _verdict_for(tmp_path, folder, None)
+    assert result.verdict == "pass"  # type: ignore[attr-defined]
+    names = [check.name for check in result.checks]  # type: ignore[attr-defined]
+    assert names == ["allowed-writes", "tests-intact", "no-stub", "hidden-tests"]
+
+
+@pytest.mark.parametrize("index", range(11))
+def test_each_bad_answer_fails_its_named_check(tmp_path: Path, index: int) -> None:
+    folder = task_dir(tmp_path, code_draft())
+    task = load_task(folder)
+    result = _verdict_for(tmp_path, folder, index)
+    assert result.verdict == "fail"  # type: ignore[attr-defined]
+    failing = {check.name for check in result.checks if check.status == "fail"}  # type: ignore[attr-defined]
+    assert task.bad[index].expect in failing
+
+
+def test_question_good_answer_passes_and_bad_text_fails(tmp_path: Path) -> None:
+    task = load_task(task_dir(tmp_path, question_draft()))
+    assert grade(task, task.root / "repo", task.good.final_text).verdict == "pass"
+    assert grade(task, task.root / "repo", "retry_limit is 7").verdict == "fail"
+
+
+def test_missing_workspace_is_an_error(tmp_path: Path) -> None:
+    task = load_task(task_dir(tmp_path, question_draft()))
+    result = grade(task, tmp_path / "absent", task.good.final_text)
+    assert result.verdict == "error"
+
+
+def test_missing_task_is_an_error_with_its_own_check(tmp_path: Path) -> None:
+    result = grade(tmp_path / "no-task", tmp_path, "text")
+    assert result.verdict == "error"
+    assert result.checks[0].name == "task-spec"
+    assert result.checks[0].status == "error"
