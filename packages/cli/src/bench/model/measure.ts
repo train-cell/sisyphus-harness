@@ -1,6 +1,7 @@
 /**
  * The measurement of one model, from its first exercise to its receipt (plan Appendix J2). A measurement that breaks off has no receipt.
  */
+import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractTypes, ModelLevel } from "@harness/protocol";
 import {
   type AbilityResult,
@@ -87,10 +88,7 @@ export async function measureModel(given: Measurement): Promise<Measured> {
     given.say(`· ${familyText(step.family.name)}: ${result.passed} of ${result.attempts} right`);
   }
   const trials = await formatTrials(given, results, purse);
-  const facts = await given.factsNow();
-  const { facts: before, provider, info } = given.model;
-  if (facts.version !== before.version || facts.quantization !== before.quantization)
-    throw new BrokenOff("the server gives another version of the model now than at the beginning");
+  const { facts, provider, info } = given.model;
   const { suite } = given.examiner;
   const receipt: Receipt = {
     format: "ability_receipt/1",
@@ -123,8 +121,25 @@ async function one(
   const exercise = await given.examiner.exercise(family.name, index);
   const done = await attempt(given, exercise, purse.limitsFor(family), options);
   purse.pay(done);
+  await isTheSame(given);
   const verdict = await given.examiner.grade(family.name, index, done.work);
   return { runId: done.runId, verdict };
+}
+
+/** A server that has much to do says nothing for a moment, and that is no other model. So it is asked again. */
+const ASKED_AGAIN = 3;
+
+/** After each answer of the model: a result belongs to one version, and another one can come and go while the measurement works. */
+async function isTheSame({ model, factsNow, signal }: Measurement): Promise<void> {
+  const { facts: before } = model;
+  let now = await factsNow();
+  for (let tries = 0; tries < ASKED_AGAIN; tries += 1) {
+    if (before.revision === null || now.revision !== null) break;
+    await sleep(1_000, undefined, { signal });
+    now = await factsNow();
+  }
+  if (now.version !== before.version || now.quantization !== before.quantization)
+    throw new BrokenOff("the server gives another version of the model now than at the beginning");
 }
 
 /** The other ways to write an edit, when the one in use was not always right. They propose a profile and give no right. */
@@ -173,6 +188,7 @@ async function speedAtOnce(
     for (const end of ends) if (end.status === "fulfilled") purse.pay(end.value);
     const failed = ends.find((end) => end.status === "rejected");
     if (failed !== undefined) throw failed.reason;
+    await isTheSame(given);
     const speed: Speed = meeting.isComplete ? meter.speed() : UNKNOWN;
     looks.push({ requests, ...speed });
     const rate = speed.tokens_per_second;

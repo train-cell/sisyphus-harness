@@ -140,6 +140,21 @@ describe("a measurement that breaks off has no result", () => {
     expect(await levelNow()).toMatchObject({ reason: "not_measured" });
   });
 
+  it("when another model was there for a while in the middle", { timeout: 120_000 }, async () => {
+    await play(liar);
+    const before = model.digest;
+    model.onAnswer = (count) => {
+      if (count === 5) model.digest = "b".repeat(64);
+      if (count === 9) model.digest = before;
+    };
+    const said = await bench([]);
+    expect(said.exit).not.toBe(0);
+    expect(said.err).toContain("another version");
+    // Nobody asks it anything more when that is known.
+    expect(model.answers).toBeLessThan(9);
+    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+  });
+
   it("when the person stops it", { timeout: 60_000 }, async () => {
     await play(strong);
     const stop = new AbortController();
@@ -180,5 +195,21 @@ describe("what is known of a model afterwards", () => {
     expect(items.map(({ model_id, status }) => [model_id, status])).toEqual([
       ["λίγο:1b", "unverified"],
     ]);
+  });
+});
+
+describe("a server that has much to do", () => {
+  it("does not lose its measurement when it is silent for a moment", {
+    timeout: 120_000,
+  }, async () => {
+    await play(liar, {}, "busy:1b");
+    model.onAnswer = (count) => {
+      if (count === 5) model.silentFor = 1;
+    };
+    const said = await bench([]);
+    expect([said.exit, model.silentFor]).toEqual([0, 0]);
+    expect(await levelNow()).toMatchObject({ level: 0, reason: "measured" });
+    model.digest = "d".repeat(64);
+    expect(await levelNow()).toMatchObject({ reason: "another_version" });
   });
 });

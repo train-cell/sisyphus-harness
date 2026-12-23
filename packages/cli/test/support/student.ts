@@ -104,6 +104,8 @@ export interface Student {
   kind: Kind;
   /** The answers with this number and later ones are an error of the server. */
   breaksAt: number;
+  /** So many questions about who the model is get no usable answer. */
+  silentFor: number;
   /** Whether it says how much of the question came from its cache. Without that nobody knows what an answer cost. */
   tellsCache: boolean;
   /** Called before each answer with its number. */
@@ -121,7 +123,7 @@ export async function student(
 ): Promise<Student> {
   const state = {
     ...{ id, digest: "a".repeat(64), kind, breaksAt: Number.POSITIVE_INFINITY, tellsCache: true },
-    ...{ onAnswer: (_count: number): void => undefined, answers: 0, atOnce: 0 },
+    ...{ onAnswer: (_count: number): void => undefined, answers: 0, atOnce: 0, silentFor: 0 },
   };
   const said: Record<string, () => unknown> = {
     "/v1/models": () => ({ data: [{ id, object: "model", owned_by: "library" }] }),
@@ -138,6 +140,11 @@ export async function student(
     let body = "";
     for await (const piece of request) body += String(piece);
     const about = said[request.url ?? ""];
+    if (request.url === "/api/tags" && state.silentFor > 0) {
+      state.silentFor -= 1;
+      response.writeHead(503).end();
+      return;
+    }
     if (about !== undefined) {
       response.end(JSON.stringify(about()));
       return;
