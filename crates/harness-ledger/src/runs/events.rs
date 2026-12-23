@@ -1,0 +1,182 @@
+//! Run events: a state change, its event and its pending effects commit together (plan Appendix A, "Event
+//! and snapshot"). The run sequence has no gaps inside a run, and the global `seq_id` is only for storage.
+
+use super::{Answer, CommandKey, RunRecord, allowed, commands, is_terminal, load};
+use crate::codec::{canonical, text_of, to_json};
+use crate::effects::{self, NewEffect};
+use crate::error::{LedgerError, Result};
+use crate::ledger::Ledger;
+use harness_protocol::contracts_generated::run_generated::{RunEvent, RunEventType, RunState};
+use harness_protocol::decode::decode;
+use rusqlite::{Transaction, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+/// The content of one event, before the ledger gives it its sequence number.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventDraft {
+    /// The kind of event.
+    pub event_type: RunEventType,
+    /// Sanitized content. It must be an object.
+    pub payload: Value,
+    /// Reference to stored evidence, when the event points to some.
+    pub handle: Option<String>,
+    /// Groups the events that belong to one action.
+    pub correlation_id: Option<String>,
+}
+
+/// One event, with an optional state change and the effects that it prepares.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunEventRequest {
+    /// Who sent the event, with its command ID. Without it, a repeat is a second event.
+    pub key: Option<CommandKey>,
+    /// The run.
+    pub run_id: String,
+    /// The lease epoch the caller holds.
+    pub lease_epoch: i64,
+    /// The event itself.
+    pub draft: EventDraft,
+    /// The state that the run moves to with this event, if it moves.
+    pub next_state: Option<RunState>,
+    /// The state reason for the new state.
+    pub state_reason: Option<String>,
+    /// Effects that this event prepares. They commit with the event.
+    pub effects: Vec<NewEffect>,
+}
+
+/// The answer to an event: its sequence number and the state of the run afterwards.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventReceipt {
+    /// The run.
+    pub run_id: String,
+    /// The sequence number that the event got.
+    pub run_seq: i64,
+    /// The state of the run after the event.
+    pub state: RunState,
+}
+
+/// Appends one event to a run, with its state change and its effects, in one transaction.
+pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer<EventReceipt>> {
+    let digest = super::request_digest(&serde_json::to_value(request).map_err(|error| {
+        LedgerError::Internal(error.to_string())
+    })?);
+    let now = ledger.now();
+    ledger.write(|tx| {
+        if let Some(key) = &request.key {
+            if let Some(stored) = commands::lookup(tx, key, &request.run_id, &digest)? {
+                return Ok(stored);
+            }
+        }
+        let record = load(tx, &request.run_id)?;
+        if record.lease_epoch != request.lease_epoch {
+            return Err(LedgerError::StaleLease);
+        }
+        if is_terminal(record.state) {
+            return Err(LedgerError::InvalidTransition {
+                from: text_of(&record.state)?,
+                to: "event".into(),
+            });
+        }
+        if let Some(to) = request.next_state {
+            if is_terminal(to) {
+                return Err(LedgerError::ContractRule {
+                    path: "/next_state".into(),
+                    message: "a terminal state is set with a receipt, by finish or cancel".into(),
+                });
+            }
+            if !allowed(record.state, to) {
+                return Err(LedgerError::InvalidTransition {
+                    from: text_of(&record.state)?,
+                    to: text_of(&to)?,
+                });
+            }
+        }
+        for effect in &request.effects {
+            effects::insert_prepared(ledger, tx, &request.run_id, effect, &now)?;
+        }
+        let command_id = request.key.as_ref().map(|key| key.command_id.as_str());
+        let run_seq = insert_event(tx, &record, &request.draft, command_id, &now)?;
+        let state = match request.next_state {
+            Some(to) => {
+                tx.execute(
+                    "UPDATE runs SET state = ?2, state_reason = ?3 WHERE run_id = ?1",
+                    params![request.run_id, text_of(&to)?, request.state_reason],
+                )?;
+                to
+            }
+            None => record.state,
+        };
+        let receipt = EventReceipt {
+            run_id: request.run_id.clone(),
+            run_seq,
+            state,
+        };
+        if let Some(key) = &request.key {
+            commands::store(tx, key, &request.run_id, &digest, &receipt, &now)?;
+        }
+        Ok(commands::fresh(receipt))
+    })
+}
+
+/// Writes one event row for a run and advances its sequence number. The caller holds the transaction.
+pub(crate) fn insert_event(
+    transaction: &Transaction<'_>,
+    record: &RunRecord,
+    draft: &EventDraft,
+    command_id: Option<&str>,
+    now: &str,
+) -> Result<i64> {
+    let run_seq = record.last_seq + 1;
+    let event = event_value(record, draft, run_seq, command_id, now)?;
+    let typed: RunEvent = decode(&event)?;
+    transaction.execute(
+        "INSERT INTO stream_events (session_id, run_id, run_seq, ts_utc, event_type, payload_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            record.session_id,
+            record.run_id,
+            run_seq,
+            now,
+            text_of(&typed.event_type)?,
+            canonical(&event),
+        ],
+    )?;
+    transaction.execute(
+        "UPDATE runs SET last_seq = ?2, updated_at = ?3 WHERE run_id = ?1",
+        params![record.run_id, run_seq, now],
+    )?;
+    Ok(run_seq)
+}
+
+/// The JSON of one run event, as the protocol defines it. Optional fields are absent, never null.
+fn event_value(
+    record: &RunRecord,
+    draft: &EventDraft,
+    run_seq: i64,
+    command_id: Option<&str>,
+    now: &str,
+) -> Result<Value> {
+    let mut event = Map::new();
+    event.insert("schema_version".into(), json!("1.0.0"));
+    event.insert("run_id".into(), json!(record.run_id));
+    event.insert("session_id".into(), json!(record.session_id));
+    event.insert("run_seq".into(), json!(run_seq));
+    if let Some(command) = command_id {
+        event.insert("command_id".into(), json!(command));
+    }
+    if let Some(correlation) = &draft.correlation_id {
+        event.insert("correlation_id".into(), json!(correlation));
+    }
+    event.insert("ts_utc".into(), json!(now));
+    event.insert("event_type".into(), to_json(&draft.event_type)?);
+    event.insert("payload".into(), draft.payload.clone());
+    if let Some(handle) = &draft.handle {
+        event.insert("handle".into(), json!(handle));
+    }
+    Ok(Value::Object(event))
+}
+
+/// Events of a run after a sequence number, in order. A reconnecting client asks from its cursor.
+pub fn events_after(ledger: &Ledger, run_id: &str, after_seq: i64, limit: u32) -> Result<Vec<RunEvent>> {
+    crate::stream::replay(ledger, run_id, after_seq, limit)
+}

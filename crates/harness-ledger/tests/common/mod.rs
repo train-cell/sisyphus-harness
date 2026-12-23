@@ -5,6 +5,8 @@
 use harness_ledger::{FixedClock, FixedIds, Ledger};
 use std::path::PathBuf;
 use std::sync::Arc;
+use serde_json::json;
+use harness_protocol::contracts_generated::run_generated::TaskContract;
 use tempfile::TempDir;
 
 /// 2026-12-23T18:00:00Z in milliseconds.
@@ -47,4 +49,78 @@ pub fn fresh() -> (Home, Ledger) {
     let home = Home::new();
     let ledger = open_at(&home.ledger_path());
     (home, ledger)
+}
+
+/// A task contract that the protocol accepts. Each check is `(check id, required)`.
+pub fn contract(run: &str, session: &str, goal: &str, checks: &[(&str, bool)]) -> TaskContract {
+    let acceptance: Vec<serde_json::Value> = checks
+        .iter()
+        .map(|(id, required)| {
+            json!({
+                "check_id": id,
+                "kind": "command",
+                "description": "a check",
+                "target": "cargo test",
+                "required": required
+            })
+        })
+        .collect();
+    let value = json!({
+        "run_id": run,
+        "session_id": session,
+        "project": {
+            "project_id": "project-one",
+            "root": "/Users/example/project",
+            "display_name": "Project one"
+        },
+        "base_revision": null,
+        "contract_revision": 1,
+        "goal": goal,
+        "acceptance_checks": acceptance,
+        "mode": "ask",
+        "editable_scope": ["."],
+        "tool_classes": ["read"],
+        "privacy": { "local_only": true, "allowed_providers": [] },
+        "caps": {}
+    });
+    harness_protocol::decode::decode(&value).unwrap()
+}
+
+/// Inserts a session row directly, so that a run can name it. Sessions have their own module later.
+pub fn seed_session(home: &Home, session: &str) {
+    let connection = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    connection
+        .execute(
+            "INSERT INTO sessions (session_id, surface, mode, model_profile, status, created_at, updated_at)
+             VALUES (?1, 'tui', 'ask', 'profile-one', 'active', '2026-12-23T18:00:00.000Z', '2026-12-23T18:00:00.000Z')",
+            [session],
+        )
+        .unwrap();
+}
+
+/// A receipt that the protocol accepts, for a run that ends in `terminal`.
+pub fn receipt(run: &str, terminal: &str, reason: Option<&str>, checks: &[(&str, &str)]) -> serde_json::Value {
+    let results: Vec<serde_json::Value> = checks
+        .iter()
+        .map(|(id, outcome)| json!({ "check_id": id, "outcome": outcome, "detail": "seen" }))
+        .collect();
+    // Optional fields are absent, never null, as the protocol requires.
+    let mut value = json!({
+        "run_id": run,
+        "terminal_state": terminal,
+        "checks": results,
+        "evidence": [],
+        "base_revision": null,
+        "approvals": [],
+        "outstanding_effects": [],
+        "started_utc": "2026-12-23T18:00:00.000Z",
+        "finished_utc": "2026-12-23T18:00:01.000Z",
+        "usage": { "input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null, "cost_usd": null },
+        "corrections": [],
+        "rollback_available": false
+    });
+    if let Some(reason) = reason {
+        value["state_reason"] = json!(reason);
+    }
+    value
 }
