@@ -363,6 +363,8 @@ fn the_folder_of_each_command_is_followed() {
         known(&["src/lib"])
     );
     for text in [
+        // Each change may have failed, so there are more folders than anybody wants to look at.
+        "cd b; cd c; cd d; cd e; cd f; a",
         "cd $x && a",
         "cd - && a",
         "pushd x && a",

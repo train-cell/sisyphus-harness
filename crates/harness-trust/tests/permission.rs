@@ -260,7 +260,17 @@ fn commands_follow_rules_and_mode() {
     );
     assert_eq!(verdict(RunMode::Ask, "ls > src/list"), Verdict::Ask);
     assert_eq!(verdict(RunMode::Plan, "ls > src/list"), Verdict::Deny);
-    // Patterns and addresses are no paths.
+    // Patterns and addresses are no paths. The same word as a file is one.
+    for text in [
+        "find . -name .env",
+        "grep -r x --include=.env src",
+        "grep -r x --exclude .env src",
+    ] {
+        assert_eq!(verdict(RunMode::Worktree, text), Verdict::Allow, "{text}");
+    }
+    for text in ["find .env -name x", "grep -r x --name .env src"] {
+        assert_eq!(verdict(RunMode::Worktree, text), Verdict::Deny, "{text}");
+    }
     assert_eq!(
         verdict(RunMode::Worktree, "rg '/api/v1/πόλη' src"),
         Verdict::Allow
