@@ -48,6 +48,10 @@ All folders are 0700. The kernel refuses a folder that belongs to another user o
 - **Pointer switch** (artifacts): write the version → journal `prepared` with old and new digest → replace `current` → `switched` →
   `finalized`. On start every open journal row is compared with the file: new digest → finalize; old digest → revert; anything
   else → `needs_review`, and nothing is overwritten.
+- **Blobs and projects.** The same content is one file, but every project that stored it has its own right to read it. Appendix A has one
+  row per content, so the ledger gets one more table, `blob_access(sha256, project_id, created_at)`, with both columns as the key.
+  `blobs.project_id` names the first project. A read needs a row for the caller's project. Unknown content and content of another
+  project give the same `ERR_NOT_FOUND`, so nobody learns what others have stored. The longer retention class wins.
 - **Human drift.** If the live file differs from the promoted digest, rollback and promotion stop with `ERR_HUMAN_DRIFT_DETECTED`.
 - **Migrations** are numbered, run inside a transaction after a backup with `VACUUM INTO` and a free-space check. A newer schema is
   refused with `ERR_SCHEMA_TOO_NEW`. A damaged file gives `ERR_LEDGER_CORRUPT`. The kernel never replaces a missing or damaged ledger by an empty one:
