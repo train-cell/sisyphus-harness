@@ -40,7 +40,13 @@ The first message must be `kernel.handshake`. The handshake may carry `session_t
 | contents of `run/system.token` | `system` | the runtime of the same user |
 
 The files are new at every start (64 hex characters, mode 0600). A token that is not one of these is refused
-with `ERR_UNAUTHENTICATED`, and the connection closes. Run tokens (for workers) are added with the method table.
+with `ERR_UNAUTHENTICATED`, and the connection closes.
+
+A run token is returned once, by `run.submit`, as `run_token`. It has the form `v1.<hex payload>.<hex HMAC-SHA-256>`
+with the run ID, project, lease epoch and expiry in the payload. The key lives in memory for one start only, so a
+token from an earlier start is refused. A run token is refused when its expiry has passed (the run's deadline, or
+24 hours after creation when there is none), and when its lease epoch is older than the run's
+(`ERR_STALE_LEASE`). A worker's connection may call only the methods its table row allows, and only for its run.
 
 A caller may add `caller` to a request. Its `principal`, `project_id`, `run_id` and `grant_id` are claims: a claim
 that differs from the token is `ERR_DENIED`, and the answer does not say whether the other project exists.
@@ -133,17 +139,36 @@ A notification has no `id`. `run.events` subscribers will receive `run.event` in
 | -32001 | `ERR_DENIED`, `ERR_UNAUTHENTICATED` | the caller may not use the method, or has no valid token or handshake |
 | -32002 | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_INVALID_TRANSITION` | state conflicts from the ledger |
 | -32003 | `ERR_NOT_FOUND` | not found, or not visible to the caller (the same answer for both) |
-| -32004 | `ERR_TOO_MANY_CLIENTS`, `ERR_LOW_DISK`, `ERR_LOCKED` | limits |
+| -32004 | `ERR_TOO_MANY_CLIENTS`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_REPLY_TOO_LARGE`, `ERR_BLOB_TOO_LARGE` | limits. `ERR_TOO_MANY_CLIENTS` (the 65th connection) is not in decision 0002's table; this build adds it. `ERR_REPLY_TOO_LARGE`: the answer was over 4 MiB, so its bytes are kept as a blob of the caller's project and `data.details` gives `sha256` and `size`. Reading that blob is not a method yet. |
 | -32005 | `ERR_RECONCILE_REQUIRED`, `ERR_APPROVAL_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW` | needs a person or reconciliation |
 | -32603 | `ERR_INTERNAL` | something the caller cannot fix |
 
 ## Methods in this build
 
-Registered now: `kernel.handshake` (protocol), `kernel.ping`, `kernel.version`.
+Registered now, by namespace (the table in `src/table.rs` is the source; each name is checked against Appendix B):
 
-The rest of Appendix B is added as its crates are built. A method that is not registered answers `-32601`, and its
-namespace is missing from `capabilities`. The tests read the plan's Appendix B and list the methods still missing.
+- `kernel.handshake` (protocol), `kernel.ping`, `kernel.version`, `kernel.health`, `kernel.resource_status`, `kernel.shutdown`.
+- `run.submit`, `run.get`, `run.cancel`, `run.resume`, `run.receipt`, `run.review`, `run.reconcile`, `run.events`.
+- `ledger.*` (system only): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
+  `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `write_span`, `query_trace`,
+  `save_turn_snapshot`, `get_turn_snapshots`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`,
+  `outbox_ack`, `save_handoff`, `get_latest_handoff`, `append_entry`, `get_branch`, `prune_expired`.
+- `store.put_blob`.
+- `flags.set`, `flags.get`; `cron.register`, `cron.pause`, `cron.resume`, `cron.history`; `profiles.get`,
+  `profiles.stage`; `memory.get_note`, `memory.fts_search`; `arena.register_experiment`, `arena.record_run`,
+  `arena.record_result`, `arena.report`; `ideas.add`, `ideas.resolve`.
+
+Not registered in this build, so they answer `-32601`: `cron.list`, `cron.record_execution`, `flags.list`,
+`profiles.list`, `memory.index_sync`, `memory.list_probation`, `ideas.list` (M1.1c: no ledger function serves them
+yet), and every method of the other chunks (named in the table with its chunk). A method that is not registered
+is missing from `capabilities`. The tests read the plan's Appendix B and list the methods still missing.
+
+The parameters of a `ledger.*` or record method are the ledger's own input type. A key that the type does not
+have is refused with `ERR_SCHEMA_UNKNOWN_FIELD`, and nothing is written.
 
 ## Timing
 
-`kernel.ping` on one connection, 500 calls on the build machine: p50 0.048 ms, p95 0.058 ms (`tests/ping.rs`, printed).
+Measured on the build machine by `tests/ping.rs`, which prints the numbers (one connection, after the handshake):
+
+- `kernel.ping`, 500 calls: p50 0.031 ms, p95 0.034 ms.
+- `ledger.session_get` as the system, 300 calls on one session (a permission-sized call): p50 0.071 ms, p95 0.080 ms.
