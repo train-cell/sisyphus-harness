@@ -1,13 +1,16 @@
 """Adapters and the arms file. An arm is one way of running the task; the file lists them.
 
-Each entry: `name`, `version` (required: the runner records it and refuses to mix versions),
-`adapter` (one of ADAPTERS or `generic`), and for `generic` a `command` list and `stdin`
-("prompt" or null). `permitted_route` is optional; a foreign arm needs it (see runner.check_gate).
+Each entry: `name`, `version` (required: it is recorded as stated, and versions are never mixed),
+`adapter` (one of ADAPTERS or `generic`), `model_id` (required for a real agent), `local` (true for
+a model on this computer, which is not billed), and for `generic` a `command` list and `stdin`
+("prompt" or null). A foreign arm also needs a `permitted_route` (see gate.py): an object with
+`terms_url`, `read_on` and `allows`.
 """
 
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +19,7 @@ from harness_eval.arena.adapters.base import (
     Adapter,
     AdapterReport,
     Arm,
+    Route,
     incomplete,
     unknown_usage,
 )
@@ -28,7 +32,7 @@ from harness_eval.arena.adapters.foreign import (
 )
 from harness_eval.arena.adapters.generic import GenericAdapter
 from harness_eval.arena.adapters.ours import OursAdapter, OursAllOffAdapter
-from harness_eval.arena.task import ArenaError
+from harness_eval.arena.errors import ArenaError
 
 ADAPTERS: dict[str, type[Adapter]] = {
     "ours": OursAdapter,
@@ -39,8 +43,23 @@ ADAPTERS: dict[str, type[Adapter]] = {
     "claude_code": ClaudeCodeAdapter,
     "antigravity": AntigravityAdapter,
 }
-ENTRY_FIELDS = frozenset({"name", "version", "adapter", "command", "stdin", "permitted_route"})
+ENTRY_FIELDS = frozenset(
+    {
+        "name",
+        "version",
+        "adapter",
+        "command",
+        "stdin",
+        "permitted_route",
+        "model_id",
+        "local",
+    }
+)
+ROUTE_FIELDS = frozenset({"terms_url", "read_on", "allows"})
+# "name version" is the arm of an ArenaRun, which holds at most 128 characters.
 MAX_NAME = 64
+MAX_VERSION = 63
+MAX_MODEL = 512
 
 __all__ = [
     "ADAPTERS",
@@ -49,6 +68,7 @@ __all__ = [
     "AdapterReport",
     "Arm",
     "GenericAdapter",
+    "Route",
     "incomplete",
     "load_arms",
     "unknown_usage",
@@ -87,17 +107,51 @@ def _arm(entry: object) -> Arm:
     version = entry.get("version")
     if not isinstance(version, str) or not version.strip():
         raise ArenaError("ERR_ARM_VERSION_MISSING", f"arm {name} has no recorded version")
-    route = entry.get("permitted_route")
-    if route is not None and (not isinstance(route, str) or not route.strip()):
-        raise ArenaError("ERR_ARM_FIELD", f"arm {name}: permitted_route must be a sentence")
+    if len(version) > MAX_VERSION or not version.isprintable():
+        raise ArenaError("ERR_ARM_FIELD", f"arm {name}: version is one line of up to 63 characters")
+    local = entry.get("local", False)
+    if not isinstance(local, bool):
+        raise ArenaError("ERR_ARM_FIELD", f"arm {name}: local must be true or false")
     kind = entry.get("adapter")
+    model = entry.get("model_id", "unstated" if kind == "generic" else None)
+    if not isinstance(model, str) or not 0 < len(model) <= MAX_MODEL or not model.isprintable():
+        raise ArenaError("ERR_ARM_MODEL_MISSING", f"arm {name} needs the id of its model")
     if kind == "generic":
-        return Arm(name, version, _generic(name, entry), route)
-    if kind not in ADAPTERS:
+        adapter: Adapter = _generic(name, entry)
+    elif isinstance(kind, str) and kind in ADAPTERS:
+        if "command" in entry or "stdin" in entry:
+            raise ArenaError(
+                "ERR_ARM_FIELD", f"arm {name}: command and stdin belong to generic only"
+            )
+        adapter = ADAPTERS[kind]()
+    else:
         raise ArenaError("ERR_ARM_ADAPTER_UNKNOWN", f"arm {name}: unknown adapter {kind!r}")
-    if "command" in entry or "stdin" in entry:
-        raise ArenaError("ERR_ARM_FIELD", f"arm {name}: command and stdin belong to generic only")
-    return Arm(name, version, ADAPTERS[kind](), route)
+    return Arm(name, version, adapter, _route(name, entry.get("permitted_route")), model, local)
+
+
+def _route(name: str, value: object) -> Route | None:
+    """A route is the address of the terms, the day they were read and what they allow. A sentence
+    alone proves nothing."""
+    if value is None:
+        return None
+    refused = ArenaError(
+        "ERR_ARM_ROUTE",
+        f"arm {name}: permitted_route needs terms_url (https), read_on (YYYY-MM-DD) and allows",
+    )
+    if not isinstance(value, dict) or set(value) != ROUTE_FIELDS:
+        raise refused
+    terms_url, allows = value["terms_url"], value["allows"]
+    if not isinstance(terms_url, str) or not isinstance(allows, str) or not allows.strip():
+        raise refused
+    if not terms_url.startswith("https://") or len(terms_url.split("/")[2]) < 3:
+        raise refused
+    try:
+        read_on = date.fromisoformat(str(value["read_on"]))
+    except ValueError as error:
+        raise refused from error
+    if read_on > date.today():
+        raise refused
+    return Route(terms_url, read_on, allows)
 
 
 def _generic(name: str, entry: dict[str, Any]) -> GenericAdapter:

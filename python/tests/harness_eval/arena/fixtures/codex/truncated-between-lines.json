@@ -8,13 +8,16 @@
     "note": "cut between lines: every line is whole, no turn.completed"
   },
   "exit_code": null,
-  "stdout": "{\"type\":\"thread.started\",\"thread_id\":\"synthetic-1\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"half\"}}\n",
+  "stdout": "{\"type\":\"thread.started\",\"thread_id\":\"synthetic-1\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_3\",\"type\":\"agent_message\",\"text\":\"Έγινε: η total αθροίζει.\"}}\n",
   "stderr": "",
   "expected": {
     "complete": false,
+    "error": false,
     "usage": null,
     "turns": null,
     "tool_errors": null,
-    "final_text": null
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
   }
 }

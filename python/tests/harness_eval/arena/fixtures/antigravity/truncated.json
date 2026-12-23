@@ -5,16 +5,19 @@
     "case": "truncated",
     "source": "https://antigravity.google/docs/cli/headless.md",
     "read_on": "2026-12-23",
-    "note": "envelope cut"
+    "note": "cut inside the object"
   },
   "exit_code": null,
-  "stdout": "{\"conversation_id\":\"synthetic-1\",\"status\":\"succ",
+  "stdout": "{\"conversation_id\":\"synthetic-1\",\"status\":\"SUCCESS\",\"response\":\"done\",\"duration_seconds\":2.5,\"num_turns\":1,\"usage\":{\"input_tokens\":10415,\"output_tokens\":657,\"thinking_tokens\":616,\"cache_read_tokens\":81",
   "stderr": "",
   "expected": {
     "complete": false,
+    "error": false,
     "usage": null,
     "turns": null,
     "tool_errors": null,
-    "final_text": null
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
   }
 }

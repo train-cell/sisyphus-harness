@@ -5,20 +5,25 @@
     "case": "good",
     "source": "https://docs.earendil.com/pi/latest/json",
     "read_on": "2026-12-23",
-    "note": "JSONL; usage on message_update; run ends with agent_end"
+    "note": "two responses; the update events repeat the usage of a response and are not added",
+    "hand_calculation": "fresh = (100 + 900) + (30 + 0) = 1030; cached = 0 + 1000; written = 900 + 0; output = 50 + 7 = 57; each total equals input + output + cacheRead + cacheWrite"
   },
   "exit_code": 0,
-  "stdout": "{\"type\":\"session\",\"version\":1,\"id\":\"synthetic-1\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"cwd\":\"/work\"}\n{\"type\":\"turn_start\"}\n{\"type\":\"message_update\",\"usage\":{\"input\":900,\"output\":80,\"cacheRead\":300,\"cacheWrite\":0,\"totalTokens\":1280}}\n{\"type\":\"turn_end\"}\n{\"type\":\"agent_end\"}\n",
+  "stdout": "{\"type\":\"session\",\"version\":3,\"id\":\"synthetic-1\",\"cwd\":\"/work\"}\n{\"type\":\"agent_start\"}\n{\"type\":\"turn_start\"}\n{\"type\":\"message_end\",\"message\":{\"role\":\"user\",\"content\":\"Διόρθωσε\"}}\n{\"type\":\"message_update\",\"usage\":{\"input\":100,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":101,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"x\"}}\n{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"…\"},{\"type\":\"text\",\"text\":\"\"}],\"usage\":{\"input\":100,\"output\":50,\"cacheRead\":0,\"cacheWrite\":900,\"totalTokens\":1050,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}},\"stopReason\":\"toolUse\"}}\n{\"type\":\"tool_execution_end\",\"toolCallId\":\"c1\",\"toolName\":\"bash\",\"result\":{\"content\":[]},\"isError\":true}\n{\"type\":\"turn_end\"}\n{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"…\"},{\"type\":\"text\",\"text\":\"έτοιμο\"}],\"usage\":{\"input\":30,\"output\":7,\"cacheRead\":1000,\"cacheWrite\":0,\"totalTokens\":1037,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}},\"stopReason\":\"stop\"}}\n{\"type\":\"turn_end\"}\n{\"type\":\"agent_end\",\"messages\":[],\"willRetry\":false}\n{\"type\":\"agent_settled\",\"aborted\":false}\n",
   "stderr": "",
   "expected": {
     "complete": true,
+    "error": false,
     "usage": {
-      "input_uncached_tokens": null,
-      "input_cached_tokens": 300,
-      "output_tokens": 80
+      "input_uncached_tokens": 1030,
+      "input_cached_tokens": 1000,
+      "cache_write_tokens": 900,
+      "output_tokens": 57
     },
-    "turns": 1,
-    "tool_errors": null,
-    "final_text": null
+    "turns": 2,
+    "tool_errors": 1,
+    "final_text": "έτοιμο",
+    "first_token_ms": null,
+    "write_durations": null
   }
 }

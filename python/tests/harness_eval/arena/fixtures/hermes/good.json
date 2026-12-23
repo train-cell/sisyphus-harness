@@ -5,20 +5,25 @@
     "case": "good",
     "source": "https://hermesagent.com/docs/reference/cli-commands",
     "read_on": "2026-12-23",
-    "note": "every line JSON; final record type result with tokens"
+    "note": "the total holds the cached tokens next to the input",
+    "hand_calculation": "700 + 200 + 10 + 90 = 1000 = total, so cached and written tokens are next to the input: fresh = 700 + 10 = 710"
   },
   "exit_code": 0,
-  "stdout": "{\"type\":\"status\",\"message\":\"start\"}\n{\"type\":\"result\",\"tokens\":{\"input\":700,\"output\":90,\"total\":790,\"cache_read\":200,\"cache_write\":0},\"duration_ms\":1234}\n",
+  "stdout": "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"synthetic\",\"session_id\":\"s1\",\"timestamp\":1}\n{\"type\":\"tool_use\",\"name\":\"terminal\",\"timestamp\":2}\n{\"type\":\"tool_result\",\"name\":\"terminal\",\"output\":\"\",\"is_error\":true,\"timestamp\":3}\n{\"type\":\"text\",\"text\":\"έτοι\",\"timestamp\":4}\n{\"type\":\"result\",\"session_id\":\"s1\",\"exit_code\":0,\"text\":\"έτοιμο\",\"tokens\":{\"input\":700,\"output\":90,\"total\":1000,\"cache_read\":200,\"cache_write\":10},\"duration_ms\":1234,\"timestamp\":9}\n",
   "stderr": "",
   "expected": {
     "complete": true,
+    "error": false,
     "usage": {
-      "input_uncached_tokens": null,
+      "input_uncached_tokens": 710,
       "input_cached_tokens": 200,
+      "cache_write_tokens": 10,
       "output_tokens": 90
     },
     "turns": null,
-    "tool_errors": null,
-    "final_text": null
+    "tool_errors": 1,
+    "final_text": "έτοιμο",
+    "first_token_ms": null,
+    "write_durations": null
   }
 }

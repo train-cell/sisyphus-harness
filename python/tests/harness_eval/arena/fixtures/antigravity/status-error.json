@@ -1,0 +1,29 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "antigravity",
+    "case": "error",
+    "source": "https://antigravity.google/docs/cli/headless.md",
+    "read_on": "2026-12-23",
+    "note": "an envelope with status ERROR is no result",
+    "hand_calculation": "as in the good case; the tokens of a failed run count"
+  },
+  "exit_code": 1,
+  "stdout": "{\"conversation_id\":\"synthetic-1\",\"status\":\"ERROR\",\"response\":\"\",\"duration_seconds\":2.5,\"num_turns\":1,\"usage\":{\"input_tokens\":10415,\"output_tokens\":657,\"thinking_tokens\":616,\"cache_read_tokens\":8113,\"total_tokens\":11072},\"error\":\"synthetic\"}",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": true,
+    "usage": {
+      "input_uncached_tokens": 2302,
+      "input_cached_tokens": 8113,
+      "cache_write_tokens": null,
+      "output_tokens": 657
+    },
+    "turns": null,
+    "tool_errors": null,
+    "final_text": "",
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

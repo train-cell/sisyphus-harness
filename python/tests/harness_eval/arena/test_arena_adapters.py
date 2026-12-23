@@ -14,9 +14,9 @@ from typing import Any
 import pytest
 from harness_eval.arena.adapters import ADAPTERS, GenericAdapter
 from harness_eval.arena.adapters.base import (
+    Adapter,
     AdapterReport,
     incomplete,
-    is_foreign_program,
     unknown_usage,
 )
 from harness_eval.arena.adapters.foreign import (
@@ -72,6 +72,7 @@ def test_a_recording_is_read_as_its_expected_values_say(path: Path) -> None:
         got = {
             "input_uncached_tokens": report.usage.input_uncached_tokens,
             "input_cached_tokens": report.usage.input_cached_tokens,
+            "cache_write_tokens": report.usage.cache_write_tokens,
             "output_tokens": report.usage.output_tokens,
         }
         assert report.usage.cost_usd is None, "no adapter prices a run; that is accounting's job"
@@ -79,6 +80,9 @@ def test_a_recording_is_read_as_its_expected_values_say(path: Path) -> None:
     assert report.turns == expected["turns"]
     assert report.tool_errors == expected["tool_errors"]
     assert report.final_text == expected["final_text"]
+    assert (report.error is not None) is expected["error"]
+    assert report.first_token_ms == expected["first_token_ms"]
+    assert report.write_durations == expected["write_durations"]
 
 
 @pytest.mark.parametrize("path", INCOMPLETE, ids=lambda path: f"{path.parent.name}-{path.stem}")
@@ -102,7 +106,14 @@ def test_every_adapter_has_a_good_a_truncated_and_a_garbled_recording() -> None:
 
 
 def test_each_command_is_the_documented_argument_list_with_the_greek_prompt_whole() -> None:
-    assert CodexAdapter().command(GREEK) == ["codex", "exec", "--json", GREEK]
+    assert CodexAdapter().command(GREEK) == [
+        "codex",
+        "exec",
+        "--json",
+        "--sandbox",
+        "workspace-write",
+        GREEK,
+    ]
     assert ClaudeCodeAdapter().command(GREEK) == [
         "claude",
         "-p",
@@ -110,17 +121,30 @@ def test_each_command_is_the_documented_argument_list_with_the_greek_prompt_whol
         "--output-format",
         "json",
         "--bare",
+        "--permission-mode",
+        "acceptEdits",
+        "--allowedTools",
+        "Bash",
     ]
     assert PiAdapter().command(GREEK) == ["pi", "--mode", "json", GREEK]
     assert HermesAdapter().command(GREEK) == [
         "hermes",
+        "chat",
+        "--oneshot",
         "-q",
         GREEK,
-        "--oneshot",
         "--format",
         "stream-json",
     ]
-    assert AntigravityAdapter().command(GREEK) == ["agy", "-p", GREEK, "--output-format", "json"]
+    assert AntigravityAdapter().command(GREEK) == [
+        "agy",
+        "-p",
+        GREEK,
+        "--output-format",
+        "json",
+        "--mode",
+        "auto",
+    ]
     assert OursAdapter().command(GREEK) == [
         COMMAND,
         "run",
@@ -145,6 +169,25 @@ def test_ours_all_off_adds_the_assumed_flag_to_the_same_command() -> None:
     assert OursAllOffAdapter().command(GREEK) == [*OursAdapter().command(GREEK), ALL_OFF_FLAG]
 
 
+def test_no_command_switches_all_protection_off() -> None:
+    """The documented flags that skip every confirmation or the sandbox never appear."""
+    for adapter in FOREIGN:
+        command = " ".join(adapter().command("prompt")).casefold()
+        for word in ("dangerously", "yolo", "bypass", "danger-full-access", "full-auto"):
+            assert word not in command, adapter.__name__
+
+
+@pytest.mark.parametrize("adapter", FOREIGN)
+@pytest.mark.parametrize("text", ["", "[]", "null", "3", '"x"', "[" * 100_000, "{}"])
+def test_an_output_of_another_kind_is_incomplete_and_never_an_exception(
+    adapter: type[Adapter], text: str
+) -> None:
+    report = adapter().parse(text, "", 0)
+
+    assert report.complete is False
+    assert report.usage is None
+
+
 def test_only_the_other_agents_are_foreign() -> None:
     for adapter in FOREIGN:
         assert adapter().foreign is True
@@ -157,14 +200,6 @@ def test_a_generic_arm_fills_the_prompt_slot_and_knows_when_it_starts_another_ag
     assert arm.command(GREEK) == ["python3", "scripts/solve.py", GREEK]
     assert arm.stdin_text(GREEK) is None
     assert GenericAdapter(["python3", "x.py"], "prompt").stdin_text(GREEK) == GREEK
-    assert GenericAdapter(["/opt/tools/codex", "exec"], None).foreign is True
-    assert GenericAdapter(["echo", "ok"], None).foreign is False
-
-
-def test_program_names_are_recognized_whatever_their_path() -> None:
-    assert is_foreign_program("/usr/local/bin/claude") is True
-    assert is_foreign_program("agy") is True
-    assert is_foreign_program(COMMAND) is False
 
 
 def test_the_version_command_is_recorded_for_each_real_adapter_and_not_run() -> None:

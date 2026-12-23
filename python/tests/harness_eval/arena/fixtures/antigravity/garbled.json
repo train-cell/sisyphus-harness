@@ -5,16 +5,19 @@
     "case": "garbled",
     "source": "https://antigravity.google/docs/cli/headless.md",
     "read_on": "2026-12-23",
-    "note": "not an object: a bare word"
+    "note": "the envelope has no status"
   },
   "exit_code": 0,
-  "stdout": "response: done",
+  "stdout": "{\"response\":\"done\"}",
   "stderr": "",
   "expected": {
     "complete": false,
+    "error": false,
     "usage": null,
     "turns": null,
     "tool_errors": null,
-    "final_text": null
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
   }
 }

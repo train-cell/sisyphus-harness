@@ -12,9 +12,12 @@
   "stderr": "",
   "expected": {
     "complete": false,
+    "error": false,
     "usage": null,
     "turns": null,
     "tool_errors": null,
-    "final_text": null
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
   }
 }

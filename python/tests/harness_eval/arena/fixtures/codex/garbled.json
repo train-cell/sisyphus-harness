@@ -5,16 +5,19 @@
     "case": "garbled",
     "source": "https://learn.chatgpt.com/docs/non-interactive-mode.md",
     "read_on": "2026-12-23",
-    "note": "a line in the middle is not JSON"
+    "note": "a line in the middle is cut"
   },
   "exit_code": 0,
-  "stdout": "{\"type\":\"turn.started\"}\nthis line was never JSON\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1000,\"cached_input_tokens\":400,\"output_tokens\":120}}\n",
+  "stdout": "{\"type\":\"thread.started\",\"thread_id\":\"synthetic-1\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.comp\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":24763,\"cached_input_tokens\":24448,\"output_tokens\":122,\"reasoning_output_tokens\":0}}\n",
   "stderr": "",
   "expected": {
     "complete": false,
+    "error": false,
     "usage": null,
     "turns": null,
     "tool_errors": null,
-    "final_text": null
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
   }
 }

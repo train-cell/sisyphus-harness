@@ -3,18 +3,21 @@
     "synthetic": true,
     "adapter": "claude_code",
     "case": "garbled",
-    "source": "https://code.claude.com/docs/en/headless.md",
+    "source": "https://code.claude.com/docs/en/agent-sdk/typescript.md",
     "read_on": "2026-12-23",
-    "note": "not JSON at all"
+    "note": "text around the object"
   },
-  "exit_code": 1,
-  "stdout": "<html>error</html>",
+  "exit_code": 0,
+  "stdout": "warning\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":fa",
   "stderr": "",
   "expected": {
     "complete": false,
+    "error": false,
     "usage": null,
     "turns": null,
     "tool_errors": null,
-    "final_text": null
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
   }
 }
