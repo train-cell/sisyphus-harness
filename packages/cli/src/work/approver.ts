@@ -95,12 +95,15 @@ export class RunApprover implements Approver {
     try {
       const elsewhere = this.#elsewhere(approval_id, either);
       if (sitting === null) {
-        const late = pause(patienceMs, null, { signal: either });
-        return this.#answer(await Promise.race([elsewhere, late]), approval_id, signal);
+        return this.#answer(
+          await Promise.race([elsewhere, this.#late(either)]),
+          approval_id,
+          signal,
+        );
       }
       const here = sitting.ask(questionText(asked, look), either).then(async (yes) => {
-        // Somebody who leaves without an answer leaves the question to the others for as long as it is open.
-        if (yes === null) return elsewhere;
+        // Somebody who leaves without an answer leaves the question to the others, as if nobody had been here.
+        if (yes === null) return Promise.race([elsewhere, this.#late(either)]);
         try {
           await this.#resolve(asked, yes);
           return yes;
@@ -147,6 +150,12 @@ export class RunApprover implements Approver {
       decision_revision: approval.decision_revision,
       decided_utc: new Date().toISOString(),
     });
+  }
+
+  /** Nobody has answered in the time that the person has given for it. */
+  #late(signal: AbortSignal): Promise<null> {
+    // intentionally ignored: it ends early when the question is over, and then nobody looks at it
+    return pause(this.#options.patienceMs, null, { signal }).catch(() => null);
   }
 
   /** What somebody at another surface has said. Null: the question is over without an answer. */

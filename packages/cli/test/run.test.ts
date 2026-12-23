@@ -203,8 +203,15 @@ describe("a question of a run", () => {
 
   it("does not take words for a yes that were typed before the question", async () => {
     await scene([bash("touch x"), says(text("Ναι."))]);
-    await run(["Φτιάξε το x"], { isTerminal: true, input: "y\ny\ny\n" });
+    const done = await run(["Φτιάξε το x", "--check", "test -f x", "--json"], {
+      isTerminal: true,
+      input: "y\ny\ny\n",
+    });
     expect(existsSync(inProject("x"))).toBe(false);
+    // The keyboard is closed too, so nobody is there any more. The run still comes to its end, and no question of it stays open.
+    expect(done.exit).toBe(3);
+    expect(done.json()).toMatchObject({ terminal_state: "failed", state_reason: "check_failed" });
+    expect((await at.owner.call("trust.approval_list", {})).questions).toEqual([]);
   });
 
   it("asks before each change of a file without --mode", async () => {
@@ -292,7 +299,7 @@ describe("the end of a run from outside", () => {
   });
 
   it("says that the model does not answer", async () => {
-    await scene([]);
+    await scene([says(text("Κανείς δεν ρωτά."))]);
     await closeReplays();
     const done = await run(["Τι κάνει;", "--json"]);
     expect(done.exit).toBe(6);
@@ -325,7 +332,7 @@ describe("what is refused before anything begins", () => {
     [["Κάνε κάτι", "-C", "/"], "the place of all of them"],
     [["Κάνε κάτι", "--session", "nobody"], 'there is no session "nobody"'],
   ])("%j", async (words, why) => {
-    await scene([]);
+    await scene([says(text("Κανείς δεν ρωτά."))]);
     const before = (await at.system.call("run.list", { limit: 500 })).runs.length;
     const done = await run(words);
     expect(done.err).toContain(why);
@@ -334,7 +341,7 @@ describe("what is refused before anything begins", () => {
   });
 
   it("does not send words to a model whose key it cannot use", async () => {
-    await scene([]);
+    await scene([says(text("Κανείς δεν ρωτά."))]);
     const provider = {
       id: "far",
       dialect: "openai",

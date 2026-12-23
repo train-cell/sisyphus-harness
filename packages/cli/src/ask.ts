@@ -68,7 +68,8 @@ export class Person {
   async yesToThis(question: string, signal: AbortSignal): Promise<boolean | null> {
     // The terminal keeps what is typed while nobody reads. It comes as soon as somebody does.
     await pause(EARLY_MS);
-    this.#reader.write(null, { ctrl: true, name: "u" });
+    // A half line too. A reader that has been closed takes nothing.
+    if (!this.#isGone) this.#reader.write(null, { ctrl: true, name: "u" });
     this.#lines.length = 0;
     const typed = await this.line(`${question} [y/N] `, signal);
     return typed === null ? null : isYes(typed);
