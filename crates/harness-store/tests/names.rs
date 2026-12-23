@@ -18,8 +18,8 @@ const NFD_NAME: &str = "\u{0391}\u{03C1}\u{03C7}\u{03B5}\u{03B9}\u{0301}\u{03BF}
 
 #[test]
 fn greek_names_in_nfc_and_nfd_are_one_file() {
-    assert_eq!(names::nfc(NFD_NAME).expect("normal form"), NFC_NAME);
-    assert_eq!(names::nfc(NFC_NAME).expect("already normal"), NFC_NAME);
+    assert_eq!(names::nfc(NFD_NAME), NFC_NAME);
+    assert_eq!(names::nfc(NFC_NAME), NFC_NAME);
     assert!(names::is_nfc(NFC_NAME));
     assert!(!names::is_nfc(NFD_NAME));
 
@@ -99,7 +99,7 @@ fn greek_names_that_differ_only_by_case_are_one_name() {
 #[test]
 fn a_decomposed_name_is_compared_in_nfc() {
     // e followed by a combining acute accent: the composed letter is the same name (NFC).
-    let normal = names::nfc("cafe\u{0301}.txt").expect("a name in NFD is accepted");
+    let normal = names::nfc("cafe\u{0301}.txt");
     assert_eq!(normal, "caf\u{00E9}.txt");
 }
 

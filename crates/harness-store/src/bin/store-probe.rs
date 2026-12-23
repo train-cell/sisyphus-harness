@@ -14,8 +14,14 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use harness_store::{
-    Deps, FileJournal, MemoryBlobIndex, PutOptions, RandomIds, RetentionClass, Store, SystemClock,
+    Deps, MemoryBlobIndex, PutOptions, RandomIds, RetentionClass, Store, SystemClock,
 };
+
+// The probe uses the same file journal as the kill tests. The file lives with the tests.
+#[path = "../../tests/common/file_journal.rs"]
+mod file_journal;
+
+use file_journal::FileJournal;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();

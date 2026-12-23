@@ -76,6 +76,26 @@ impl RetentionClass {
             Self::Artifact => "artifact",
         }
     }
+
+    /// How long a class keeps its blob, as a rank: diagnostics first, then artifact versions, then
+    /// evidence, which is kept until a person removes it.
+    const fn rank(self) -> u8 {
+        match self {
+            Self::Diagnostic => 0,
+            Self::Artifact => 1,
+            Self::Evidence => 2,
+        }
+    }
+
+    /// The longer of two classes. A blob stored twice by several projects keeps the longer one.
+    #[must_use]
+    pub const fn longer(self, other: Self) -> Self {
+        if other.rank() > self.rank() {
+            other
+        } else {
+            self
+        }
+    }
 }
 
 /// One blob as the index knows it: its digest, its project, its size and its retention class.
@@ -88,13 +108,25 @@ pub struct BlobRow {
     pub created_at: i64,
 }
 
-/// The blob rows and their references (plan Appendix A: `blobs` and `blob_refs`).
+/// The blob rows, the rights of projects to read them, and their references (plan Appendix A:
+/// `blobs`, `blob_access` and `blob_refs`).
 pub trait BlobIndex: Send + Sync {
-    /// Stores a new row. Fails when the digest already has a row.
+    /// Stores a new row and gives the row's project the right to read it, in one step. Fails when the
+    /// digest already has a row.
     fn insert_blob(&self, row: &BlobRow) -> Result<(), StoreError>;
 
-    /// The row of a digest, whatever its project.
+    /// The row of a digest, whatever its project. Callers that serve the bytes check
+    /// [`has_access`](Self::has_access) first.
     fn get_blob(&self, sha256: &str) -> Result<Option<BlobRow>, StoreError>;
+
+    /// Gives a project the right to read a blob. Granting it again keeps the first time.
+    fn grant_access(&self, sha256: &str, project: &str, at: i64) -> Result<(), StoreError>;
+
+    /// True when the project may read the blob.
+    fn has_access(&self, sha256: &str, project: &str) -> Result<bool, StoreError>;
+
+    /// Raises the retention class of a row to `retention` when that class is longer. Never shortens.
+    fn raise_retention(&self, sha256: &str, retention: RetentionClass) -> Result<(), StoreError>;
 
     /// Adds a reference. Adding the same reference twice changes nothing.
     fn add_reference(&self, sha256: &str, reference: &BlobRef) -> Result<(), StoreError>;
@@ -105,6 +137,6 @@ pub trait BlobIndex: Send + Sync {
     /// Rows with no reference at all that were created before `cutoff` (Unix seconds).
     fn list_unreferenced_older_than(&self, cutoff: i64) -> Result<Vec<BlobRow>, StoreError>;
 
-    /// Removes a row. Removing a missing row changes nothing.
+    /// Removes a row and every right to read it. Removing a missing row changes nothing.
     fn delete_blob(&self, sha256: &str) -> Result<(), StoreError>;
 }

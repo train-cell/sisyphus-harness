@@ -70,7 +70,7 @@ fn walk(dir: &Path, prefix: &str, found: &mut Vec<Scanned>) -> Result<(), StoreE
             .into_string()
             .map_err(|_| refuse("a name is not UTF-8"))?;
         // A name may come back decomposed (NFD) from some file systems; the store keeps NFC.
-        let name = nfc(&raw)?;
+        let name = nfc(&raw);
         let path = if prefix.is_empty() {
             name
         } else {

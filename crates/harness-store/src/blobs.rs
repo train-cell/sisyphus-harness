@@ -1,14 +1,15 @@
 //! Blob files: `store/blobs/<sha256>`, written once, mode 0600 (plan Appendix A, decision 0002).
 //!
 //! A blob is written to a temporary file in the same folder, fsynced, renamed to its digest and the
-//! folder is fsynced. Every read checks the digest again and the project of the caller, also when
-//! the caller already knows the digest.
+//! folder is fsynced. Every project that stores the same bytes may read them; every read checks the
+//! digest again and the right of the caller, also when the caller already knows the digest.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use harness_protocol::contracts_generated::artifact_generated::BlobRef;
 use sha2::{Digest, Sha256};
@@ -74,6 +75,16 @@ fn check_digest(digest: &str) -> Result<(), StoreError> {
 
 fn corrupt(detail: &str) -> StoreError {
     StoreError::new(ErrorCode::BlobCorrupt, detail)
+}
+
+/// A file time as Unix seconds. A time before 1970 or out of range is an internal error.
+fn unix_seconds(time: SystemTime) -> Result<i64, StoreError> {
+    let secs = time
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| StoreError::new(ErrorCode::Internal, "a file time is before 1970"))?
+        .as_secs();
+    i64::try_from(secs)
+        .map_err(|_| StoreError::new(ErrorCode::Internal, "a file time is out of range"))
 }
 
 /// Copies the reader into the file, one chunk at a time, and hashes what was written.
@@ -167,17 +178,10 @@ impl BlobStore {
         drop(file);
         fault::point("store.blob.after_write");
 
+        // The guard covers the rename and the row, so a reclaim never sees a finished file without
+        // its row while this put is still running.
         let _guard = lock(&self.guard)?;
         let row = self.index.get_blob(&digest)?;
-        if let Some(existing) = &row
-            && existing.project_id != options.project
-        {
-            fsx::remove_file_if_exists(&temp)?;
-            return Err(StoreError::new(
-                ErrorCode::Denied,
-                "this content is already stored for another project",
-            ));
-        }
         let target = self.root.join(&digest);
         if self.is_intact(&target, &digest, bytes)? {
             // The same content twice is one file: the new copy is dropped.
@@ -187,14 +191,21 @@ impl BlobStore {
             fsx::fsync_dir(&self.root)?;
         }
         fault::point("store.blob.after_rename");
-        if row.is_none() {
-            self.index.insert_blob(&BlobRow {
+        let now = self.clock.now_unix();
+        match row {
+            // A new row also gives its project the right to read it.
+            None => self.index.insert_blob(&BlobRow {
                 sha256: digest.clone(),
                 project_id: options.project.to_string(),
                 bytes,
                 retention: options.retention,
-                created_at: self.clock.now_unix(),
-            })?;
+                created_at: now,
+            })?,
+            Some(_) => {
+                // Another project stores the same bytes: it may read them, and the longer class wins.
+                self.index.raise_retention(&digest, options.retention)?;
+                self.index.grant_access(&digest, options.project, now)?;
+            }
         }
         Ok(digest)
     }
@@ -213,21 +224,23 @@ impl BlobStore {
         Ok(actual == digest && length == bytes)
     }
 
-    /// The row of a digest for a caller of `project`. Other projects and unknown digests are refused.
-    fn checked_row(&self, digest: &str, project: &str) -> Result<BlobRow, StoreError> {
+    /// The row of a digest, for a caller of `project`. An unknown digest and a blob the project may not
+    /// read give the same answer, so nobody learns what others have stored.
+    fn visible_row(&self, digest: &str, project: &str) -> Result<BlobRow, StoreError> {
         check_digest(digest)?;
         check_project(project)?;
-        let row = self
-            .index
-            .get_blob(digest)?
-            .ok_or_else(|| StoreError::new(ErrorCode::NotFound, "no blob with this digest"))?;
-        if row.project_id != project {
-            return Err(StoreError::new(
-                ErrorCode::Denied,
-                "the blob belongs to another project",
-            ));
+        let hidden = || {
+            StoreError::new(
+                ErrorCode::NotFound,
+                "no blob with this digest for this project",
+            )
+        };
+        let row = self.index.get_blob(digest)?.ok_or_else(hidden)?;
+        if self.index.has_access(digest, project)? {
+            Ok(row)
+        } else {
+            Err(hidden())
         }
-        Ok(row)
     }
 
     /// Verifies the whole file against its digest and length. Missing or changed files are damage.
@@ -248,11 +261,26 @@ impl BlobStore {
         Ok(())
     }
 
-    /// The bytes of a blob. The digest and the project are checked before and after the read.
+    /// The bytes of a blob. The file is read once, and the digest and the size are checked on exactly
+    /// the bytes that are returned.
     pub fn get(&self, digest: &str, project: &str) -> Result<Vec<u8>, StoreError> {
-        let row = self.checked_row(digest, project)?;
-        self.verify_file(digest, &row)?;
-        Ok(fs::read(self.root.join(digest))?)
+        let row = self.visible_row(digest, project)?;
+        let path = self.root.join(digest);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_file() => {}
+            Ok(_) => return Err(corrupt("an indexed blob is not a regular file")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Err(corrupt("an indexed blob is missing from the disk"));
+            }
+            Err(error) => return Err(error.into()),
+        }
+        let mut bytes = Vec::new();
+        File::open(&path)?.read_to_end(&mut bytes)?;
+        let actual = to_hex(&Sha256::digest(&bytes));
+        if actual != digest || bytes.len() as u64 != row.bytes {
+            return Err(corrupt("a blob does not match its digest or its size"));
+        }
+        Ok(bytes)
     }
 
     /// A range of a blob, at most [`MAX_RANGE_BYTES`] long. The whole blob is verified first.
@@ -263,7 +291,7 @@ impl BlobStore {
         offset: u64,
         length: u64,
     ) -> Result<RangeRead, StoreError> {
-        let row = self.checked_row(digest, project)?;
+        let row = self.visible_row(digest, project)?;
         self.verify_file(digest, &row)?;
         if offset > row.bytes {
             return Err(StoreError::new(
@@ -296,7 +324,9 @@ impl BlobStore {
         self.index.drop_reference(digest, reference)
     }
 
-    /// Removes blobs that have no reference and are older than `grace_seconds`. Returns their digests.
+    /// Removes blobs that have no reference and are older than `grace_seconds`. Also removes files
+    /// named by a digest that have no row and are that old: a crash between the rename and the row
+    /// leaves one. Returns the digests removed.
     pub fn reclaim(&self, grace_seconds: i64) -> Result<Vec<String>, StoreError> {
         let _guard = lock(&self.guard)?;
         let cutoff = self.clock.now_unix().saturating_sub(grace_seconds);
@@ -306,7 +336,30 @@ impl BlobStore {
             self.index.delete_blob(&row.sha256)?;
             reclaimed.push(row.sha256);
         }
+        for digest in self.orphan_files(cutoff)? {
+            fsx::remove_file_if_exists(&self.root.join(&digest))?;
+            reclaimed.push(digest);
+        }
         Ok(reclaimed)
+    }
+
+    /// Regular files named by a digest that have no row and were last written before `cutoff`.
+    fn orphan_files(&self, cutoff: i64) -> Result<Vec<String>, StoreError> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !is_digest(&name) || !entry.file_type()?.is_file() {
+                continue;
+            }
+            if self.index.get_blob(&name)?.is_some() {
+                continue;
+            }
+            if unix_seconds(entry.metadata()?.modified()?)? < cutoff {
+                found.push(name);
+            }
+        }
+        Ok(found)
     }
 
     /// Removes temporary files that a crash left behind. Returns how many were removed.

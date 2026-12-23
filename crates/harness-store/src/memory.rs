@@ -8,7 +8,7 @@ use harness_protocol::contracts_generated::artifact_generated::{
 };
 
 use crate::error::{ErrorCode, StoreError, lock};
-use crate::ports::{BlobIndex, BlobRow, Journal, transition};
+use crate::ports::{BlobIndex, BlobRow, Journal, RetentionClass, transition};
 
 /// A journal that keeps its rows in memory. A new instance starts empty.
 #[derive(Debug, Default)]
@@ -65,7 +65,17 @@ impl Journal for MemoryJournal {
 #[derive(Debug, Default)]
 struct IndexState {
     rows: BTreeMap<String, BlobRow>,
+    /// (digest, project) → the time the project was given the right to read the blob.
+    access: BTreeMap<(String, String), i64>,
     references: BTreeSet<(String, String, String)>,
+}
+
+fn access_key(sha256: &str, project: &str) -> (String, String) {
+    (sha256.to_string(), project.to_string())
+}
+
+fn no_row() -> StoreError {
+    StoreError::new(ErrorCode::NotFound, "no blob row for this digest")
 }
 
 /// A blob index that keeps its rows in memory.
@@ -83,6 +93,9 @@ impl BlobIndex for MemoryBlobIndex {
                 "the blob row exists",
             ));
         }
+        state
+            .access
+            .insert(access_key(&row.sha256, &row.project_id), row.created_at);
         state.rows.insert(row.sha256.clone(), row.clone());
         Ok(())
     }
@@ -91,13 +104,35 @@ impl BlobIndex for MemoryBlobIndex {
         Ok(lock(&self.state)?.rows.get(sha256).cloned())
     }
 
+    fn grant_access(&self, sha256: &str, project: &str, at: i64) -> Result<(), StoreError> {
+        let mut state = lock(&self.state)?;
+        if !state.rows.contains_key(sha256) {
+            return Err(no_row());
+        }
+        state
+            .access
+            .entry(access_key(sha256, project))
+            .or_insert(at);
+        Ok(())
+    }
+
+    fn has_access(&self, sha256: &str, project: &str) -> Result<bool, StoreError> {
+        Ok(lock(&self.state)?
+            .access
+            .contains_key(&access_key(sha256, project)))
+    }
+
+    fn raise_retention(&self, sha256: &str, retention: RetentionClass) -> Result<(), StoreError> {
+        let mut state = lock(&self.state)?;
+        let row = state.rows.get_mut(sha256).ok_or_else(no_row)?;
+        row.retention = row.retention.longer(retention);
+        Ok(())
+    }
+
     fn add_reference(&self, sha256: &str, reference: &BlobRef) -> Result<(), StoreError> {
         let mut state = lock(&self.state)?;
         if !state.rows.contains_key(sha256) {
-            return Err(StoreError::new(
-                ErrorCode::NotFound,
-                "no blob row for this digest",
-            ));
+            return Err(no_row());
         }
         state.references.insert((
             sha256.to_string(),
@@ -134,7 +169,9 @@ impl BlobIndex for MemoryBlobIndex {
     }
 
     fn delete_blob(&self, sha256: &str) -> Result<(), StoreError> {
-        lock(&self.state)?.rows.remove(sha256);
+        let mut state = lock(&self.state)?;
+        state.rows.remove(sha256);
+        state.access.retain(|(digest, _), _| digest != sha256);
         Ok(())
     }
 }
