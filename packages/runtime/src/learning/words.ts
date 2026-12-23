@@ -83,7 +83,9 @@ export function sentencesOf(message: string): Sentence[] {
     if (word !== undefined) {
       const text = word.replace(LOOSE_END, "");
       const dots = word.slice(text.length);
-      if (text !== "") words.push(wordAt(text, at, "word"));
+      const isWord = /[\p{L}\p{N}]/u.test(text);
+      if (isWord) words.push(wordAt(text, at, "word"));
+      else if (text !== "") words.push(wordAt(",", at, "mark"));
       if (/[.…]/u.test(dots)) close(".");
       else if (dots.includes(":")) words.push(wordAt(",", at + text.length, "mark"));
     } else if (quoted !== undefined && isName(quoted)) {
