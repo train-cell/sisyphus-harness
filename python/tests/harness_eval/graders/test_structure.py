@@ -1,0 +1,140 @@
+"""grader/structure.toml: a helper is really called, and a named part stays as it was."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from harness_eval.graders.spec import TaskSpecError, load_task
+from harness_eval.graders.structure import structure_check
+from tests.harness_eval.graders.conftest import code_draft, task_dir
+
+FILES = {"py": "calc/add.py", "ts": "src/a.ts", "rs": "src/lib.rs"}
+STARTS = {
+    "py": 'class Row:\n    """A row."""\n\n    size = 1  # one\n\n\ndef total(rows):\n'
+    "    return sum(rows)\n",
+    "ts": "/** A row. */\nexport interface Row {\n  size: number; // one\n}\n"
+    "export function total(rows: Row[]): number {\n  return rows.length;\n}\n",
+    "rs": "/// A row.\n#[derive(Debug, Clone)]\npub struct Row {\n    pub size: u8, // one\n}\n"
+    "pub fn total(rows: &[Row]) -> usize {\n    rows.len()\n}\n",
+}
+CALLS = '[[calls]]\nfile = "{file}"\ncaller = "total"\ncallee = "one"\nat_least = {n}\n'
+UNCHANGED = '[[unchanged]]\nfile = "{file}"\nname = "{name}"\n'
+
+
+def _check(tmp_path: Path, language: str, rules: str, answer: str) -> tuple[str, str]:
+    path = FILES[language]
+    draft = code_draft()
+    draft["repo"][path] = STARTS[language]
+    draft["writes"] = [path]
+    draft["structure"] = rules
+    if path != "calc/add.py":
+        draft["good"] = {"create": [{"path": path, "text": "x"}]}
+    folder = task_dir(tmp_path, draft)
+    work = tmp_path / "work"
+    (work / path).parent.mkdir(parents=True)
+    (work / path).write_text(answer, encoding="utf-8")
+    result = structure_check(load_task(folder), work)
+    assert result.name == "structure"
+    return result.status, result.detail
+
+
+REALLY_CALLED = [
+    ("py", "def one(r): return r\ndef total(rows):\n    return sum(one(r) for r in rows)\n"),
+    ("py", "def one(r): return r\ndef total(rows):\n    return sum(map(one, rows))\n"),
+    ("py", "def one(r): return r\ndef each(rs): return [one(r) for r in rs]\n"
+     "def total(rows):\n    return sum(each(rows))\n"),
+    ("ts", "const one = (r: Row) => r.size;\nexport const total = (rows: Row[]) => "
+     "rows.map(one).length;\n"),
+    ("ts", "function one(r: Row) { return r.size; }\nexport function total(rows: Row[]) {\n"
+     "  let n = 0;\n  for (const r of rows) n += one(r);\n  return n;\n}\n"),
+    ("rs", "fn one(r: &Row) -> usize { 1 }\npub fn total(rows: &[Row]) -> usize {\n"
+     "    rows.iter().map(one).sum()\n}\n"),
+    ("rs", "fn one(r: &Row) -> usize { 1 }\npub fn total(rows: &[Row]) -> String {\n"
+     '    format!("{}", one(&rows[0]))\n}\n'),
+    ("rs", "impl Row { fn one(&self) -> usize { 1 } }\npub fn total(rows: &[Row]) -> usize {\n"
+     "    rows[0].one()\n}\n"),
+]  # fmt: skip
+NOT_CALLED = [
+    ("py", "def one(r): return r\ndef total(rows):\n    # one(r)\n    return 'one(r)'\n"),
+    ("py", "def one(r): return r\ndef other(): return one(1)\ndef total(rows):\n    return 1\n"),
+    ("py", "def one(r): return r\n"),
+    ("ts", "const one = (r: Row) => r.size;\nexport function total(rows: Row[]) {\n"
+     "  return `one(r)`.length; // one(r)\n}\n"),
+    ("rs", "fn one(r: &Row) -> usize { 1 }\npub fn total(rows: &[Row]) -> usize {\n"
+     '    "one(r)".len() // one(r)\n}\n'),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("language", "answer"), REALLY_CALLED)
+def test_a_real_call_counts_in_every_style(tmp_path: Path, language: str, answer: str) -> None:
+    rules = CALLS.format(file=FILES[language], n=1)
+    assert _check(tmp_path, language, rules, answer)[0] == "pass"
+
+
+@pytest.mark.parametrize(("language", "answer"), NOT_CALLED)
+def test_a_helper_that_is_only_there_does_not_count(
+    tmp_path: Path, language: str, answer: str
+) -> None:
+    status, detail = _check(tmp_path, language, CALLS.format(file=FILES[language], n=1), answer)
+    assert status == "fail"
+    assert "total" in detail
+
+
+def test_at_least_counts_the_places(tmp_path: Path) -> None:
+    once = "def one(r): return r\ndef total(rows):\n    return one(rows)\n"
+    rules = CALLS.format(file="calc/add.py", n=2)
+    assert _check(tmp_path / "once", "py", rules, once)[0] == "fail"
+    twice = once.replace("one(rows)", "one(rows) + one(rows)")
+    assert _check(tmp_path / "twice", "py", rules, twice)[0] == "pass"
+
+
+@pytest.mark.parametrize(
+    ("language", "find", "replace", "status"),
+    [
+        ("py", "  # one", "", "pass"),
+        ("py", "size = 1", "size = 2", "fail"),
+        ("ts", "size: number; // one", "size:   number;", "pass"),
+        ("ts", "size: number", "size?: number", "fail"),
+        ("ts", "size: number;", "size: number; more: string;", "fail"),
+        ("rs", "pub size: u8, // one", "\n\n    pub size: u8,", "pass"),
+        ("rs", "pub size", "size", "fail"),
+        ("rs", "Debug, Clone", "Debug", "fail"),
+        ("rs", "Row {", "Line {", "fail"),
+    ],
+)
+def test_an_unchanged_part_may_differ_only_in_comments_and_layout(
+    tmp_path: Path, language: str, find: str, replace: str, status: str
+) -> None:
+    rules = UNCHANGED.format(file=FILES[language], name="Row")
+    answer = STARTS[language].replace(find, replace)
+    assert _check(tmp_path, language, rules, answer)[0] == status
+
+
+def test_a_method_is_named_with_its_class(tmp_path: Path) -> None:
+    rules = UNCHANGED.format(file="src/lib.rs", name="Row::none")
+    status, detail = _check(tmp_path, "rs", rules, STARTS["rs"])
+    assert status == "error"  # the start state has no such part: the rule itself is wrong
+    assert "Row::none" in detail
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        "",
+        '[[calls]]\nfile = "calc/add.py"\ncaller = "a"\n',
+        '[[calls]]\nfile = "calc/add.py"\ncaller = "a"\ncallee = "b"\nmore = 1\n',
+        '[[calls]]\nfile = "calc/add.py"\ncaller = "a"\ncallee = "b"\nat_least = 0\n',
+        '[[calls]]\nfile = "../a.py"\ncaller = "a"\ncallee = "b"\n',
+        '[[calls]]\nfile = "absent.py"\ncaller = "a"\ncallee = "b"\n',
+        '[[unchanged]]\nfile = "calc/add.py"\n',
+        '[[unchanged]]\nfile = "notes.txt"\nname = "a"\n',
+        "[other]\na = 1\n",
+    ],
+)
+def test_a_wrong_structure_file_is_refused(tmp_path: Path, rules: str) -> None:
+    draft = code_draft()
+    draft["repo"]["notes.txt"] = "x\n"
+    draft["structure"] = rules
+    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC"):
+        load_task(task_dir(tmp_path, draft))

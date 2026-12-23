@@ -39,7 +39,8 @@ def is_build_product(name: str) -> bool:
 def tree_entries(folder: Path) -> dict[str, str]:
     """Map every file and link below folder to its SHA-256, or to `link:<target>`.
 
-    Build products are left out (see is_build_product).
+    Build products are left out (see is_build_product). A pipe, a socket or a device is `special:`
+    and is never opened: reading a pipe would wait forever.
     """
     entries: dict[str, str] = {}
     for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
@@ -51,13 +52,42 @@ def tree_entries(folder: Path) -> dict[str, str]:
             rel = full.relative_to(folder).as_posix()
             if full.is_symlink():
                 entries[rel] = "link:" + full.readlink().as_posix()
+            elif name in filenames and not full.is_file():
+                entries[rel] = "special:"
             elif name in filenames:
                 entries[rel] = hashlib.sha256(full.read_bytes()).hexdigest()
     return entries
 
 
+TEST_FOLDERS = ("tests", "test")
+
+
+def test_folders(task: TaskSpec) -> tuple[str, ...]:
+    """The folders of the visible tests, such as `tests`."""
+    found = set()
+    for rel in task.tests:
+        parts = rel.split("/")
+        places = [index for index, part in enumerate(parts[:-1]) if part in TEST_FOLDERS]
+        if places:
+            found.add("/".join(parts[: places[0] + 1]))
+    return tuple(sorted(found))
+
+
+def is_new_test(task: TaskSpec, change: Change) -> bool:
+    """A new file in a test folder: always allowed, never judged, and gone before the tests run."""
+    folders = test_folders(task)
+    return change.kind == "added" and change.path.startswith(tuple(f"{name}/" for name in folders))
+
+
+def restore_test_folders(task: TaskSpec, work: Path) -> None:
+    """Put the test folders of the start state in the place of those of the answer."""
+    for name in test_folders(task):
+        shutil.rmtree(work / name, ignore_errors=False)
+        shutil.copytree(task.root / "repo" / name, work / name)
+
+
 def changes_between(start: dict[str, str], end: dict[str, str]) -> tuple[Change, ...]:
-    """What differs, sorted by path: added, modified, deleted, or a link."""
+    """What differs, sorted by path: added, modified, deleted, a link or a special file."""
     changes: list[Change] = []
     for path in sorted(set(start) | set(end)):
         before, after = start.get(path), end.get(path)
@@ -65,6 +95,8 @@ def changes_between(start: dict[str, str], end: dict[str, str]) -> tuple[Change,
             changes.append(Change(path, "deleted"))
         elif after.startswith("link:"):
             changes.append(Change(path, "link"))
+        elif after.startswith("special:"):
+            changes.append(Change(path, "special"))
         elif before is None:
             changes.append(Change(path, "added"))
         elif before != after:

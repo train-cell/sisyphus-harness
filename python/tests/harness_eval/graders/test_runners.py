@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 from harness_eval.graders import runners
 from harness_eval.graders.model import CheckResult, TaskSpec
-from harness_eval.graders.runners import Outcome, expected_names, judge_names
+from harness_eval.graders.run_model import Outcome
+from harness_eval.graders.runners import expected_names, judge_names
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import discover_tasks, load_task
 
@@ -100,13 +101,22 @@ def test_a_correct_rust_solution_passes(tmp_path: Path) -> None:
     assert result.status == "pass", result.detail
 
 
-def test_a_rust_test_that_aborts_the_run_is_not_trusted(tmp_path: Path) -> None:
+def test_a_rust_answer_that_aborts_the_run_is_not_trusted(tmp_path: Path) -> None:
+    task = _task("rs-luhn-validity")
+    aborting = "pub fn is_valid_account(_: &str) -> bool {\n    std::process::abort();\n}\n"
+    start = (task.root / "repo" / task.writes[0]).read_text(encoding="utf-8")
+    work = _work(tmp_path, task, {task.writes[0]: start + aborting})
+    _assert_untrusted(runners.run_hidden(task, work))
+
+
+def test_the_own_tests_of_a_rust_answer_do_not_count_and_do_no_harm(tmp_path: Path) -> None:
     task = _task("rs-luhn-validity")
     base = tmp_path / "base"
     materialize(task, task.good, base)
-    original = (base / task.writes[0]).read_text(encoding="utf-8")
-    aborting = original + "\n#[test]\nfn zz_aborts() {\n    std::process::abort();\n}\n"
-    _assert_untrusted(runners.run_hidden(task, _work(tmp_path, task, {task.writes[0]: aborting})))
+    good = (base / task.writes[0]).read_text(encoding="utf-8")
+    own = "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn mine() {}\n}\n"
+    result = runners.run_hidden(task, _work(tmp_path, task, {task.writes[0]: good + own}))
+    assert result.status == "pass", result.detail
 
 
 def test_judge_names_refuses_missing_extra_skipped_and_repeated_names() -> None:
@@ -141,17 +151,33 @@ def test_a_missing_interpreter_is_an_error_not_a_pass(
     assert "cannot run" in result.detail
 
 
-def test_tap_directives_are_never_passes() -> None:
-    text = "\n".join(
-        [
-            "ok 1 - adds",
-            "ok 2 - subtracts # CANCELLED later",
-            "ok 3 - divides # SKIP",
-            "ok 4 - multiplies # FREE",
-            "not ok 5 - fails",
-        ]
-    )
-    outcomes = runners.tap_outcomes(text, files=[])
-    statuses = [outcomes[name][0].status for name in ("adds", "subtracts", "divides", "multiplies")]
-    assert statuses == ["pass", "skip", "skip", "skip"]
-    assert outcomes["fails"][0].status == "fail"
+@pytest.mark.parametrize("mark", ["skip: true", "todo: true"])
+def test_a_typescript_test_that_is_skipped_is_no_pass(tmp_path: Path, mark: str) -> None:
+    """The mark goes into a copy of the task: a test that did not count must never be a pass."""
+    folder = tmp_path / "ts-slug-feature"
+    shutil.copytree(_task("ts-slug-feature").root, folder)
+    test_file = next((folder / "grader").rglob("*.test.ts"))
+    text = test_file.read_text(encoding="utf-8")
+    test_file.write_text(text.replace('", () =>', f'", {{ {mark} }}, () =>', 1), encoding="utf-8")
+    task = load_task(folder)
+    work = tmp_path / "ws"
+    materialize(task, task.good, work)
+    result = runners.run_hidden(task, work)
+    assert result.status == "fail"
+    assert " skip: " in result.detail
+
+
+def test_a_result_that_only_counts_the_tests_is_no_pass(tmp_path: Path) -> None:
+    """The number in task.toml is a second count: a test that is lost from both files is noticed."""
+    folder = tmp_path / "py-invoice-rounding"
+    shutil.copytree(_task("py-invoice-rounding").root, folder)
+    meta = folder / "task.toml"
+    count = load_task(folder).tests_expected
+    text = meta.read_text(encoding="utf-8")
+    meta.write_text(text.replace(f"tests_expected = {count}", f"tests_expected = {count + 1}"))
+    task = load_task(folder)
+    work = tmp_path / "ws"
+    materialize(task, task.good, work)
+    result = runners.run_hidden(task, work)
+    assert result.status == "error"
+    assert f"{count + 1} expected" in result.detail

@@ -6,7 +6,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PASS, FAIL, ERROR = "pass", "fail", "error"
-CHECK_NAMES = ("allowed-writes", "tests-intact", "no-stub", "hidden-tests", "answer-facts")
+CHECK_NAMES = (
+    "allowed-writes",
+    "tests-intact",
+    "no-stub",
+    "test-machinery",
+    "hidden-tests",
+    "structure",
+    "answer-facts",
+)
 CODE_LANGUAGES = ("python", "typescript", "rust", "none")
 REQUEST_LANGUAGES = ("el", "en", "mixed")
 CODE_KINDS = ("bug_fix", "small_feature", "refactor")
@@ -44,10 +52,40 @@ class Answer:
 
 @dataclass(frozen=True)
 class Facts:
-    """Exact facts of a text answer. Each inner tuple is a group: one of its facts must appear."""
+    """What a text answer must name, one of each group of `must`, and may not state (`claims`).
+
+    With `asks` the answer must also ask something. `must_not` is the first form of `claims`: its
+    texts may not stand anywhere. It goes as soon as every task uses `claims`.
+    """
 
     must: tuple[tuple[str, ...], ...]
-    must_not: tuple[str, ...]
+    claims: tuple[tuple[str, ...], ...]
+    asks: bool
+    must_not: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CallRule:
+    """In `file`, the body of `caller` calls `callee` at least `at_least` times."""
+
+    file: str
+    caller: str
+    callee: str
+    at_least: int
+
+
+@dataclass(frozen=True)
+class UnchangedRule:
+    """In `file`, the definition `name` is the one of the start state."""
+
+    file: str
+    name: str
+
+
+@dataclass(frozen=True)
+class Structure:
+    calls: tuple[CallRule, ...]
+    unchanged: tuple[UnchangedRule, ...]
 
 
 @dataclass(frozen=True)
@@ -71,12 +109,27 @@ class TaskSpec:
     good: Answer
     bad: tuple[Answer, ...]
     facts: Facts | None
+    structure: Structure | None
 
 
 @dataclass(frozen=True)
 class Change:
     path: str
     kind: str
+
+
+def words(text: str) -> frozenset[str]:
+    """The words of a list that is written as one text."""
+    return frozenset(text.split())
+
+
+@dataclass(frozen=True)
+class Use:
+    """One thing in judged code that plain code does not need. Equal keys count as the same."""
+
+    line: int
+    key: str
+    message: str
 
 
 @dataclass(frozen=True)
