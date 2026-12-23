@@ -4,7 +4,9 @@
 
 mod common;
 
-use common::machine::{contract, ok, project, refused, run_in, session, shell, start_calm, submit};
+use common::machine::{
+    contract, ok, project, refused, run_in, session, shell, start_calm, start_on_machine, submit,
+};
 use common::sandbox::{RUN, approved, wait_for, wish};
 use common::{Client, Home, spawn_at, wait_for_socket};
 use serde_json::{Value, json};
@@ -294,4 +296,44 @@ fn no_project_begins_in_a_folder_that_a_command_has_open() {
         ),
         "ERR_SETTINGS_INVALID"
     );
+}
+
+/// Somebody has a session in a home as a whole. No run works there, and all tools of the owner lie below it, so it closes nothing. Every
+/// other folder is a project whose files a run can write, also a private place of the system like the one of Homebrew.
+#[test]
+fn a_session_in_a_home_closes_nothing_and_one_in_another_private_place_does() {
+    let home = Home::new();
+    home.calm();
+    let own = folder(&home, "σπίτι");
+    let tools = folder(&home, "σπίτι/εργαλεία");
+    let root = project(&home);
+    let value = json!({"tools": [tools], "path": [tools, "/usr/bin", "/bin"]});
+    home.config("sandbox.json", &value.to_string());
+    let mut kernel = start_on_machine(&home, &[("HOME", own.to_str().unwrap())]);
+    let mut system = home.system();
+    let lease = run_in(&mut system, RUN, &root, "ask");
+    // What a new command says after a session was opened in this folder.
+    let after = |system: &mut Client, id: &str, place: &str| {
+        let session = json!({"session_id": format!("sess-{id}"), "surface": "tui", "mode": "ask",
+                             "model_profile": "default", "project_id": "proj-gamma", "repo_root": place});
+        ok(system, "ledger.session_create", session);
+        let answer = system.call("trust.run_sandboxed", wish(id, lease, "cat notes.md"));
+        answer["error"]["data"]["code"].clone()
+    };
+    for (id, place) in [("cmd-home", own.to_str().unwrap()), ("cmd-top", "/")] {
+        assert_eq!(after(&mut system, id, place), Value::Null, "{place}");
+    }
+    // Nor does a run that somebody has made there.
+    let there = wanted(&mut system, "run-there", &own);
+    ok(&mut system, "run.submit", there);
+    let answer = system.call(
+        "trust.run_sandboxed",
+        wish("cmd-run", lease, "cat notes.md"),
+    );
+    assert_eq!(answer["error"], Value::Null, "{answer}");
+    kernel.stop();
+    // Now the home is the one of whoever runs this test, and the temporary folders of the system are no part of it.
+    let _kernel = start_calm(&home);
+    let code = after(&mut home.system(), "cmd-private", "/private/var/folders");
+    assert_eq!(code, json!("ERR_SETTINGS_INVALID"));
 }

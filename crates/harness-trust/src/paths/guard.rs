@@ -474,7 +474,9 @@ fn relative_name(relative: &Path) -> Result<String> {
     Ok(names?.join("/"))
 }
 
-fn holds_a_home(root: &Path) -> bool {
+/// True for the home of this user and for a folder above it, by its real path. Neither is ever a project.
+#[must_use]
+pub fn holds_a_home(root: &Path) -> bool {
     let user = nix::unistd::User::from_uid(nix::unistd::getuid())
         .ok()
         .flatten();

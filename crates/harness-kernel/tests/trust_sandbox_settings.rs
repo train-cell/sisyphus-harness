@@ -68,10 +68,6 @@ fn a_command_reads_and_runs_the_tools_of_the_owner_and_cannot_change_them() {
         &json!({"tools": [tools], "path": [tools, "/usr/bin", "/bin", "/opt/λείπει/bin"],
                 "environment": {"LANG": "el_GR.UTF-8", "NODE_ENV": "test", "VIRTUAL_ENV": tools}}),
     );
-    // Somebody has also worked in a home as a whole. That closes nothing of what lies below it.
-    let session = json!({"session_id": "sess-home", "surface": "tui", "mode": "ask", "model_profile": "default",
-                         "project_id": "proj-gamma", "repo_root": "/private/var/folders"});
-    ok(&mut system, "ledger.session_create", session);
     let lease = run_in(&mut system, RUN, &root, "accept_edits");
     let text = format!(
         "δείξε '{}/λέξεις.txt'; echo \"$LANG $NODE_ENV\"",
@@ -320,6 +316,9 @@ fn no_setting_goes_through_a_place_that_a_run_can_change() {
     symlink(&results, root.join("αποτελέσματα")).unwrap();
     let outside = home.marker("δεσμός");
     symlink(&inside, &outside).unwrap();
+    // Its text goes into the project and out again, and there a link of the run can stand in the place of `src`.
+    let and_back = home.marker("μέσα και έξω");
+    symlink("έργο/src/../../εργαλεία", &and_back).unwrap();
     let worktree = folder(&home, "δεύτερο δέντρο");
     let session = json!({"session_id": "sess-tree", "surface": "tui", "mode": "ask", "model_profile": "default",
                          "project_id": PROJECT, "worktree_path": worktree});
@@ -328,6 +327,8 @@ fn no_setting_goes_through_a_place_that_a_run_can_change() {
     for value in [
         json!({"tools": [inside]}),
         json!({"tools": [outside]}),
+        json!({"tools": [and_back]}),
+        json!({"tools": [tools], "path": [and_back]}),
         json!({"tools": [worktree]}),
         json!({"results": root.join("αποτελέσματα")}),
         json!({"results": worktree}),
@@ -388,7 +389,8 @@ fn a_folder_of_path_that_is_not_there_is_left_out() {
     let mut system = home.system();
     let root = project(&home);
     let tools = tools(&home);
-    symlink(root.join("νέο"), tools.join("τρέχον")).unwrap();
+    symlink(root.join("νέο"), tools.join("του έργου")).unwrap();
+    symlink(home.marker("νέο"), tools.join("τρέχον")).unwrap();
     symlink("/usr/bin", tools.join("σύστημα")).unwrap();
     let lease = run_in(&mut system, RUN, &root, "accept_edits");
     let missing = ["λείπει", "τρέχον", "τρέχον/bin"].map(|name| tools.join(name));
@@ -400,12 +402,14 @@ fn a_folder_of_path_that_is_not_there_is_left_out() {
     let text = "mkdir νέο; echo \"$PATH\"";
     let (_, out) = output(&home, &mut system, "cmd-1", lease, text);
     assert_eq!(out, "/usr/bin:/bin\n");
-    // Now it is there, and it leads into the project.
-    let value = json!({"tools": [tools], "path": [second, "/bin"]});
-    assert_eq!(
-        verdict(&home, &mut system, lease, &value),
-        "ERR_SETTINGS_INVALID"
-    );
+    // One that leads into the project says something that the owner did not mean, whether its end is there or not.
+    for name in ["του έργου", "του έργου/bin"] {
+        let value = json!({"tools": [tools], "path": [tools.join(name), "/bin"]});
+        assert_eq!(
+            verdict(&home, &mut system, lease, &value),
+            "ERR_SETTINGS_INVALID"
+        );
+    }
     // An empty `PATH` would mean the folder in which the command starts.
     assert_eq!(
         verdict(&home, &mut system, lease, &json!({"path": [first]})),

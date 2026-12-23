@@ -6,12 +6,13 @@
 
 use super::Context;
 use crate::errors::KernelError;
-use crate::places::real_or_new;
+use crate::places::{Closed, real_or_new};
 use harness_guards::{Fault, Settings};
 use harness_ledger::runs::{self, HOME_PROJECT, RunRecord};
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::run_generated::RunMode;
-use harness_trust::sandbox::{SandboxSpec, is_private_as_a_whole};
+use harness_trust::paths::holds_a_home;
+use harness_trust::sandbox::SandboxSpec;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -51,58 +52,40 @@ fn invalid(why: &str) -> KernelError {
     KernelError::new(-32005, "ERR_SETTINGS_INVALID", text)
 }
 
-/// The folders that hold a link on the way to a place. Whoever can write in one of them says where the way ends.
-fn holders_of_links(place: &Path) -> Vec<PathBuf> {
-    let mut holders = Vec::new();
-    let mut way = place.to_path_buf();
-    // The system follows no more links than this.
-    for _ in 0..40 {
-        let first = way.ancestors().filter(|part| part.is_symlink()).last();
-        let Some((link, holder)) = first.and_then(|link| Some((link, link.parent()?))) else {
-            break;
-        };
-        let (Ok(target), Ok(rest)) = (link.read_link(), way.strip_prefix(link)) else {
-            break;
-        };
-        let holder = real_or_new(holder);
-        // Without the empty name that `join` leaves at the end: with it the system looks behind a link.
-        let next = holder.join(target).join(rest).components().collect();
-        holders.push(holder);
-        way = next;
-    }
-    holders
-}
-
-/// The places that no setting opens, by their real paths: the app home, and the folders of all projects.
-fn closed_places(context: &Context<'_>, run: &RunRecord) -> Result<Vec<PathBuf>, KernelError> {
+/// The places that no setting opens: the app home, and the folders of all projects.
+fn closed_places(context: &Context<'_>, run: &RunRecord) -> Result<Closed, KernelError> {
     let app = context.app;
-    let mut places: Vec<PathBuf> = runs::folders_of_projects(&app.ledger)?
-        .iter()
-        .map(|folder| real_or_new(Path::new(folder)))
-        // No command runs in a home as a whole, and everything that the owner has lies below it.
-        .filter(|folder| folder.is_absolute() && !is_private_as_a_whole(folder))
-        .collect();
+    let mut closed = Closed::default();
+    for folder in runs::folders_of_projects(&app.ledger)? {
+        let folder = real_or_new(Path::new(&folder));
+        // No run works in a home as a whole (`PathGuard`), and everything that the owner has lies below it.
+        if folder.is_absolute() && !holds_a_home(&folder) {
+            closed.close(folder);
+        }
+    }
+    for folder in runs::open_folders(&app.ledger)? {
+        if !holds_a_home(Path::new(&folder.path)) {
+            closed.close_folder(&folder);
+        }
+    }
     let own = [Path::new(&run.contract.project.root), app.home.root()];
-    places.extend(own.map(real_or_new));
-    places.extend(NEVER.map(PathBuf::from));
-    Ok(places)
+    for place in own.map(real_or_new) {
+        closed.close(place);
+    }
+    for place in NEVER {
+        closed.close(PathBuf::from(place));
+    }
+    Ok(closed)
 }
 
-/// The real folder behind a name, or nothing when none is there. A run changes what lies in a closed place, so no name leads through one.
-fn folder_of(named: &Path, closed: &[PathBuf]) -> Result<Option<String>, KernelError> {
-    // A relative name would mean another folder wherever the kernel was started, and where a `..` leads can change after this look.
+/// The real folder behind a name, or nothing when none is there.
+fn folder_of(named: &Path, closed: &Closed) -> Result<Option<String>, KernelError> {
+    // A relative name would mean another folder wherever the kernel was started, and a `..` says that the owner means another place than
+    // the one that a reader sees.
     if !named.is_absolute() || named.components().any(|part| part == Component::ParentDir) {
         return Err(invalid("a folder starts at the root and has no `..`"));
     }
-    let mut way = holders_of_links(named);
-    way.push(real_or_new(named));
-    if way
-        .iter()
-        .any(|place| closed.iter().any(|other| place.starts_with(other)))
-    {
-        return Err(invalid("a folder lies in a place that stays closed"));
-    }
-    let Some(place) = named.canonicalize().ok().filter(|place| place.is_dir()) else {
+    let Some(place) = closed.folder(named).map_err(invalid)? else {
         return Ok(None);
     };
     let text = place.into_os_string().into_string();
@@ -111,10 +94,10 @@ fn folder_of(named: &Path, closed: &[PathBuf]) -> Result<Option<String>, KernelE
 }
 
 /// As `folder_of`, for a folder that is opened with everything below it.
-fn whole_folder_of(named: &Path, closed: &[PathBuf]) -> Result<String, KernelError> {
+fn whole_folder_of(named: &Path, closed: &Closed) -> Result<String, KernelError> {
     let place =
         folder_of(named, closed)?.ok_or_else(|| invalid("a folder that it names is not there"))?;
-    if closed.iter().any(|other| other.starts_with(&place)) {
+    if closed.is_below(Path::new(&place)) {
         return Err(invalid("a folder holds a place that stays closed"));
     }
     Ok(place)
@@ -143,7 +126,9 @@ impl SandboxSettings {
             .map(|folder| whole_folder_of(&folder, &closed))
             .transpose()?;
         // Beside its own results a command would see those of other projects, and it could write a program there.
-        closed.extend(results.iter().map(PathBuf::from));
+        if let Some(results) = &results {
+            closed.close(PathBuf::from(results));
+        }
         let tools = named
             .tools
             .iter()
@@ -176,11 +161,14 @@ impl SandboxSettings {
             spec.environment.insert("PATH".into(), self.path.join(":"));
         }
         spec.environment.extend(self.environment.clone());
-        // A run that only plans changes nothing, and its build tools have the private folder of the command.
-        if let Some(results) = &self.results
-            && run.contract.mode != RunMode::Plan
-        {
-            spec.results = Some(own_folder(Path::new(results), run)?);
+        if let Some(own) = self.own_folder(run) {
+            let made = std::fs::DirBuilder::new().mode(0o700).create(&own);
+            // A link under this name would lead to somebody else's folder.
+            let is_folder = own.symlink_metadata().is_ok_and(|found| found.is_dir());
+            if made.is_err() && !is_folder {
+                return Err(invalid("no folder can be made in `results`"));
+            }
+            spec.results = Some(own);
         }
         Ok(())
     }
@@ -190,17 +178,13 @@ impl SandboxSettings {
         let all = self.tools.iter().chain(&self.path).chain(&self.results);
         all.map(PathBuf::from).collect()
     }
-}
 
-/// The folder for the results of this project alone. A project ID may have any letters, and a name of a folder may not.
-fn own_folder(results: &Path, run: &RunRecord) -> Result<PathBuf, KernelError> {
-    let project = run.project_id.as_deref().unwrap_or(HOME_PROJECT);
-    let own = results.join(&canonical_sha256(&json!(project))[..32]);
-    let made = std::fs::DirBuilder::new().mode(0o700).create(&own);
-    // A link under this name would lead to somebody else's folder.
-    let is_folder = own.symlink_metadata().is_ok_and(|found| found.is_dir());
-    if made.is_err() && !is_folder {
-        return Err(invalid("no folder can be made in `results`"));
+    /// The folder for the results of this project alone. A project ID may have any letters, and a name of a folder may not. A run that only
+    /// plans changes nothing, and its build tools have the private folder of the command.
+    fn own_folder(&self, run: &RunRecord) -> Option<PathBuf> {
+        let results = self.results.as_deref()?;
+        let project = run.project_id.as_deref().unwrap_or(HOME_PROJECT);
+        (run.contract.mode != RunMode::Plan)
+            .then(|| Path::new(results).join(&canonical_sha256(&json!(project))[..32]))
     }
-    Ok(own)
 }
