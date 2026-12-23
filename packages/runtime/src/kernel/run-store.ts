@@ -29,6 +29,11 @@ export interface KeptMessage {
   readonly content: string;
   /** What the session gets. The payload gets its ID as `entry_id`. */
   readonly entry?: Entry;
+  /**
+   * The message that waited for the session and now is this one. It is delivered with the event or not at all. When nobody waits
+   * under this ID any more, the event is refused with `ERR_NOT_FOUND`, and nothing of it is kept.
+   */
+  readonly delivers?: string;
 }
 
 export interface WrittenEvent {
@@ -43,6 +48,7 @@ export interface MessageNames {
   /** The handles of the content, in order. */
   readonly message?: readonly string[];
   readonly entry_id?: string;
+  readonly delivers?: string;
 }
 
 /** A run as it stands when a worker begins with it. */
