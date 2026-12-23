@@ -38,7 +38,7 @@ export interface RunMethods {
       run_id: string;
       events: RunEvent[];
       last_seq: number;
-      head_seq?: number;
+      head_seq: number;
       reset?: { cursor: number; snapshot: Run };
     };
   };
@@ -102,7 +102,7 @@ export const runSpecs: Specs<RunMethods> = {
       run_id: str,
       events: list(contract("RunEvent")),
       last_seq: int,
-      head_seq: optional(int),
+      head_seq: int,
       reset: optional(
         object<{ cursor: number; snapshot: Run }>({ cursor: int, snapshot: contract("Run") }),
       ),

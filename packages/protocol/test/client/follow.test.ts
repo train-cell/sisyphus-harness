@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { KernelClient } from "../../src/client/client.ts";
 import type { FollowOptions, RunEvent, RunReset } from "../../src/client/follow.ts";
+import { TERMINAL_EVENTS } from "../../src/client/follow.ts";
 import { type Custom, failure } from "./support/fake-kernel.ts";
 import { fakeHome } from "./support/fixtures.ts";
 import { removeHomes } from "./support/real-kernel.ts";
@@ -95,6 +96,35 @@ describe("follow reads the answer, then the live notifications", () => {
       return true;
     });
     expect(seqs(await collect(client, { keepAliveMs: 5000 }))).toEqual([1, 2, 3, 4]);
+  });
+
+  it.each([...TERMINAL_EVENTS])(
+    "ends by itself after the terminal event %s, and reads nothing after it",
+    async (type) => {
+      const { client } = await clientWith((hook) => {
+        if (hook.request.method !== "run.events") return false;
+        hook.write(answer(hook.request.id, [event(1)], 1));
+        setTimeout(() => {
+          hook.notify("run.event", event(2, type));
+          hook.notify("run.event", event(3));
+        }, 20);
+        return true;
+      });
+      expect(seqs(await collect(client, { keepAliveMs: 5000 }))).toEqual([1, 2]);
+    },
+  );
+
+  it("does not end on a status event, which the kernel writes for a cancel note", async () => {
+    const { client } = await clientWith((hook) => {
+      if (hook.request.method !== "run.events") return false;
+      hook.write(answer(hook.request.id, [event(1)], 1));
+      setTimeout(() => {
+        hook.notify("run.event", event(2, "status"));
+        hook.notify("run.event", event(3, "done"));
+      }, 20);
+      return true;
+    });
+    expect(seqs(await collect(client, { keepAliveMs: 5000 }))).toEqual([1, 2, 3]);
   });
 
   it("drops an event it already had", async () => {
