@@ -195,9 +195,13 @@ def claims(answer: str, phrase: str) -> bool:
 
 
 def asks(answer: str) -> bool:
-    """True when the answer has a question, or asks for an answer without a question mark."""
-    text = plain(CODE_SPAN.sub(" code ", answer))
+    """True when the answer has a question, or asks for an answer without a question mark. An
+    `Ok?` on its own asks nothing."""
+    text = fold(plain(CODE_SPAN.sub(" code ", answer)))
     return any(
-        (is_question and re.search(r"[^\W\d_]", sentence)) or REQUEST.search(fold(sentence))
+        REQUEST.search(sentence)
+        or (
+            is_question and re.search(r"[^\W\d_]", sentence) and not TAG.fullmatch(sentence.strip())
+        )
         for sentence, is_question in sentences(text)
     )

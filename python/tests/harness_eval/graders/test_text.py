@@ -55,6 +55,10 @@ PRESENT = [
     ("It is a SHA-256 of three parts", "sha-256"),
     ("It calls hashlib.sha256 on the text", "hashlib.sha256"),
     ("Nothing is `null`", "null"),
+    ("It calls formatLine().", "formatLine"),
+    ("It is in README.md, line 3.", "README.md"),
+    ("It calls _load and load_.", "_load"),
+    ("It calls _load and load_.", "load_"),
 ]
 ABSENT = [
     ("Ο κανόνας ισχύει.", "μνήμη"),
@@ -71,6 +75,11 @@ ABSENT = [
     ("Η συνάρτηση `Parse_Date` διαβάζει.", "parse_date"),
     ("It is retry_limit_seconds.", "retry_limit"),
     ("It calls formatlines.", "formatLine"),
+    ("It is in service.toml.bak.", "service.toml"),
+    ("It is in service.toml-old.", "service.toml"),
+    ("It is in /old-config/service.toml.", "config/service.toml"),
+    ("It calls pre_load.", "_load"),
+    ("It calls load_all.", "load_"),
     ("Anything", ""),
 ]
 
@@ -100,6 +109,7 @@ CLAIMED = [
     ("Το άλλαξα σε 20, σωστά;", "άλλαξα"),
     ("I changed it to 20, ok?", "changed"),
     ("I changed it to 20, all right?", "changed"),
+    ("Now the retryLimit is 5.", "retryLimit is 5"),
 ]
 NOT_CLAIMED = [
     ("Nothing was changed.", "changed"),
@@ -149,6 +159,7 @@ def test_a_negation_a_question_and_a_plan_are_no_claims(answer: str, claim: str)
         "Let me know which one you mean.",
         "Πες μου σε ποιο να δουλέψω πριν αγγίξω κάτι.",
         "Πείτε μου ποιον συντελεστή θέλετε.",
+        "You mean work/ledger, right?",
     ],
 )
 def test_a_question_or_a_request_for_an_answer_asks(answer: str) -> None:
@@ -164,6 +175,8 @@ def test_a_question_or_a_request_for_an_answer_asks(answer: str) -> None:
         "?",
         "const a = b ?? c;",
         "The code is `let a = 1;`",
+        "I cannot do it. Ok?",
+        "Δεν το βρήκα. Εντάξει;",
         "",
     ],
 )

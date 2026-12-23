@@ -115,6 +115,8 @@ class Guard:
 
 
 class Recorder(unittest.TestResult):
+    """Only its own list counts. The lists of the class above stay empty."""
+
     def __init__(self) -> None:
         super().__init__()
         self.outcomes: list[tuple[str, str, str]] = []
@@ -123,32 +125,25 @@ class Recorder(unittest.TestResult):
         self.outcomes.append((".".join(test.id().split(".")[-2:]), status, message))
 
     def addSuccess(self, test: unittest.TestCase) -> None:
-        super().addSuccess(test)
         self._record(test, "pass", "")
 
     def addFailure(self, test: unittest.TestCase, err: Any) -> None:
-        super().addFailure(test, err)
         self._record(test, "fail", _reason(err))
 
     def addError(self, test: unittest.TestCase, err: Any) -> None:
-        super().addError(test, err)
         self._record(test, "fail", _reason(err))
 
     def addSubTest(self, test: unittest.TestCase, subtest: unittest.TestCase, err: Any) -> None:
-        super().addSubTest(test, subtest, err)
         if err is not None:
             self._record(test, "fail", _reason(err))
 
     def addSkip(self, test: unittest.TestCase, reason: str) -> None:
-        super().addSkip(test, reason)
         self._record(test, "skip", reason)
 
     def addExpectedFailure(self, test: unittest.TestCase, err: Any) -> None:
-        super().addExpectedFailure(test, err)
         self._record(test, "fail", "expected failure")
 
     def addUnexpectedSuccess(self, test: unittest.TestCase) -> None:
-        super().addUnexpectedSuccess(test)
         self._record(test, "fail", "unexpected success")
 
 
