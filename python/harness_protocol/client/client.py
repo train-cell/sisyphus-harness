@@ -1,7 +1,8 @@
 """The Python client of the kernel (plan H1, Appendix B and C; decision 0002). It opens the
 socket, makes the handshake and sends typed calls. Every call is checked before it is sent and
-its answer before it is returned. The client never repeats a call by itself: a call that gets
-no answer in time is abandoned."""
+its answer before it is returned. A call is sent again only when it repeats (a write with a
+command_id or a key) and its connection was lost before the kernel answered, until its deadline;
+nothing else is repeated (packages/protocol/README.md)."""
 
 from __future__ import annotations
 
