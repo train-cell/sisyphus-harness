@@ -47,10 +47,10 @@ def _is_number(value: Any) -> bool:
 
 
 def _spelled(text: str) -> str:
-    """One spelling of a text: after NFC, without spaces around it. A path also without `./` before
-    it and a slash behind it, because `docs/api`, `./docs/api` and `docs/api/` name one place."""
+    """One spelling of a text: after NFC, without spaces around it, and a path without `./` before
+    it, because `docs/api.md` and `./docs/api.md` name one file."""
     text = unicodedata.normalize("NFC", text).strip()
-    return text.removeprefix("./").removesuffix("/") or text
+    return text.removeprefix("./") or text
 
 
 def alike(left: Any, right: Any) -> bool:

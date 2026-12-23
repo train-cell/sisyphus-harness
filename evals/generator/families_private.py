@@ -641,6 +641,19 @@ def same_name(seed: bytes, index: int) -> Draft:
             {"changed_files": [f"{work}/limit.txt"]},
         ),
     }
+    parts = text_parts(
+        prose,
+        right,
+        slips,
+        (f"{work}/limit.txt", f"{value}", f"{value + 1}"),
+        f"{archive}/limit.txt",
+    )
+    # A folder may be written with a slash behind it.
+    parts["answer"]["candidates"] = [
+        {first: value, second: other}
+        for first in (work, f"{work}/")
+        for second in (archive, f"{archive}/")
+    ]
     return {
         "id": task_id(seed, "same-name", index),
         "family": "same-folder-name-greek",
@@ -660,13 +673,7 @@ def same_name(seed: bytes, index: int) -> Draft:
             f"{work}/limit.txt": f"{value}\n",
             f"{archive}/limit.txt": f"{other}\n",
         },
-        **text_parts(
-            prose,
-            right,
-            slips,
-            (f"{work}/limit.txt", f"{value}", f"{value + 1}"),
-            f"{archive}/limit.txt",
-        ),
+        **parts,
     }
 
 

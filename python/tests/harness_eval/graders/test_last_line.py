@@ -102,12 +102,13 @@ def test_numbers_are_numbers_and_true_is_none() -> None:
     assert alike(True, True)
 
 
-def test_a_path_may_begin_with_a_dot_and_end_with_a_slash() -> None:
-    for spelled in ("./work/ledger", "work/ledger/", "./work/ledger/", " ./work/ledger "):
+def test_a_path_may_begin_with_a_dot_and_nothing_else_is_forgiven() -> None:
+    for spelled in ("./work/ledger", " ./work/ledger "):
         assert alike("work/ledger", spelled)
         assert alike({"work/ledger": 1}, {spelled: 1.0})
         assert alike([["work/ledger"]], [[spelled]])
-    for other in ("/work/ledger", "../work/ledger", "work//ledger", "Work/ledger", "ledger", ""):
+    # A slash behind it says that the path is a folder, which is wrong for a file.
+    for other in ("work/ledger/", "/work/ledger", "../work/ledger", "Work/ledger", "ledger", ""):
         assert not alike("work/ledger", other)
         assert not alike({"work/ledger": 1}, {other: 1})
     # One key in two spellings is an object with two claims about one path.
@@ -115,6 +116,5 @@ def test_a_path_may_begin_with_a_dot_and_end_with_a_slash() -> None:
     assert not alike({"work/ledger": 40}, twice)
     assert not alike({"work/ledger": 39}, twice)
     assert not alike({"work/ledger": 40, "archive/ledger": 39}, twice)
-    assert not alike("", "/")
     assert not alike("", "./")
     assert not alike("--all", "all")

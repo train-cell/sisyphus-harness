@@ -268,3 +268,16 @@ def test_a_path_with_a_dot_before_it_is_the_same_path() -> None:
         wanted = {key: tuple(values) for key, values in draft["answer"].items()}
         assert judge(wanted, last).status == "pass"
         assert judge(wanted, dotted).status == "pass", dotted
+
+
+def test_only_a_folder_may_have_a_slash_behind_it() -> None:
+    judged = []
+    for draft in gen.build_drafts(SEEDS[0], COUNT, "private"):
+        if draft["code_language"] != "none":
+            continue
+        *_, last = draft["good"]["final_text"].strip().splitlines()
+        behind = re.sub(r'("[a-z]+/[^"]+)"', r'\1/"', last)
+        wanted = {key: tuple(values) for key, values in draft["answer"].items()}
+        if behind != last:
+            judged.append((draft["kind"], judge(wanted, behind).status))
+    assert sorted(set(judged)) == [("question", "fail"), ("same_name", "pass")]
