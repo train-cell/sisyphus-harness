@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -66,6 +67,8 @@ pub struct Updated {
 #[derive(Debug, Clone, Default)]
 pub struct Index {
     files: BTreeMap<String, Entry>,
+    /// Code files and folders that are there and that this program may not look at. A folder ends with `/`.
+    closed: BTreeSet<String>,
 }
 
 impl Index {
@@ -91,6 +94,12 @@ impl Index {
         let wanted: BTreeSet<&String> = paths
             .iter()
             .filter(|path| kind_of(path).is_some())
+            .collect();
+        let places = paths.iter().filter(|path| path.ends_with('/'));
+        let places = places.chain(wanted.iter().copied());
+        self.closed = places
+            .filter(|path| is_closed(root, path))
+            .cloned()
             .collect();
         let before = self.files.len();
         self.files.retain(|path, _| wanted.contains(path));
@@ -169,7 +178,12 @@ impl Index {
             });
             gaps.collect::<Vec<_>>()
         };
-        self.code().flat_map(of_file).collect()
+        let closed = self.closed.iter().map(|path| Gap {
+            path: path.clone(),
+            kind: GapKind::Unreadable,
+            line: 0,
+        });
+        closed.chain(self.code().flat_map(of_file)).collect()
     }
 }
 
@@ -201,6 +215,17 @@ pub(crate) fn look(root: &Path, path: &str) -> Option<(u64, u128)> {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
     meta.is_file().then_some((meta.len(), modified))
+}
+
+/// True for a place that the sandbox or its rights keep from this program.
+fn is_closed(root: &Path, path: &str) -> bool {
+    let place = root.join(path);
+    let seen = if path.ends_with('/') {
+        fs::read_dir(place).map(drop)
+    } else {
+        fs::symlink_metadata(place).map(drop)
+    };
+    seen.is_err_and(|error| error.kind() == ErrorKind::PermissionDenied)
 }
 
 fn read_file(root: &Path, path: &str, size: u64, modified: u128, old: Option<&Entry>) -> Entry {
@@ -305,16 +330,28 @@ fn cargo(text: &str) -> Package {
     }
 }
 
-/// The files of a project: what git knows or would take, and without git everything that is no build result.
+/// The files of a project: what git knows or would take. Without git, or when git cannot read its data from here, everything that is no
+/// build result. A folder that may not be listed is named with a `/` at its end.
 pub fn files_of(root: &Path) -> Result<Vec<String>, IndexError> {
-    if root.join(".git").exists() {
-        return of_git(root);
+    if root.join(".git").exists()
+        && let Ok(found) = of_git(root)
+    {
+        return Ok(found);
     }
     let failed = |error: std::io::Error| IndexError::List(error.to_string());
     let mut found = Vec::new();
     let mut open = vec![PathBuf::new()];
     while let Some(folder) = open.pop() {
-        for entry in fs::read_dir(root.join(&folder)).map_err(failed)? {
+        let entries = match fs::read_dir(root.join(&folder)) {
+            Err(error)
+                if error.kind() == ErrorKind::PermissionDenied && folder != Path::new("") =>
+            {
+                found.extend(folder.to_str().map(|folder| format!("{folder}/")));
+                continue;
+            }
+            entries => entries.map_err(failed)?,
+        };
+        for entry in entries {
             let entry = entry.map_err(failed)?;
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
@@ -368,11 +405,19 @@ fn of_git(root: &Path) -> Result<Vec<String>, IndexError> {
             text.lines().next().unwrap_or("git failed").to_owned(),
         ));
     }
+    // Git goes on without a folder that it may not list, and only complains.
+    let complaints = String::from_utf8_lossy(&done.stderr);
+    let closed = complaints.lines().filter_map(|line| {
+        let (_, rest) = line.split_once("could not open directory '")?;
+        let folder = rest.rsplit_once('\'')?.0;
+        Some(format!("{}/", folder.trim_end_matches('/')))
+    });
     let names = done.stdout.split(|byte| *byte == 0);
     let names = names.filter_map(|name| std::str::from_utf8(name).ok());
     let mut names: Vec<String> = names
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
+        .chain(closed)
         .collect();
     names.sort();
     Ok(names)

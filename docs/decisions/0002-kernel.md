@@ -330,8 +330,13 @@ project in the sandbox, one program for each run. It changes nothing, reaches no
   of the version and the same journal as every write. So all of these are reads, also `codeidx.build_graph`.
 - **The kernel judges first.** A path that the rules deny is refused; for a proposal that holds for reading and for writing. Where the rules ask a
   person the call goes on, because the runtime asks before it shows or writes anything, as for a file that it reads itself. What
-  nobody may read is also closed for the program by the sandbox. When the rules of a run change, a new program with the new rules answers.
-- **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file.
+  nobody may read is also closed for the program by the sandbox. When the rules of a run change, a new program with the new rules answers,
+  and a language server that was started with the old ones is stopped at the next word (`ERR_CODE_STOPPED`).
+- **What is closed is missing, and the answer says so.** A code file or a folder that the program may not look at is a gap, so `is_complete`
+  is false.
+- **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file. In what a
+  language server says each byte of a secret becomes a `*`, because its protocol counts bytes. That holds for the secrets that were stored
+  when it started, as for a command, and a piece that could still become a secret waits for the next one.
 
 M1.6 adds four methods that Appendix B does not have:
 
@@ -339,11 +344,12 @@ M1.6 adds four methods that Appendix B does not have:
 |---|---|
 | `codeidx.read` | Lines of a file with their anchors. An edit points to them, so the anchors must come from the program that reads the edit |
 | `codeidx.changes` | Which files are new, changed or gone since an earlier answer. A language server keeps what it has read and does not see in the sandbox what other programs do, so whoever talks with it asks here first |
-| `codeidx.open_server` | Starts the language server that the owner has set up for a language in `$APP_HOME/config/code.json` (`trusted`, `servers` with `language`, `argv`, `tools`, `environment`, `idle_seconds`), when the project lies in a folder of `trusted` or is a worktree of such a project. Otherwise the answer is `ERR_FOLDER_UNTRUSTED` |
+| `codeidx.open_server` | Starts the language server that the owner has set up for a language in `$APP_HOME/config/code.json` (`trusted`, `servers` with `language`, `argv`, `tools`, `environment`, `idle_seconds`), when the project lies in a folder of `trusted` (a path from the top of the disk) or is a worktree of such a project. Otherwise the answer is `ERR_FOLDER_UNTRUSTED` |
 | `codeidx.talk_server` | Gives bytes to such a server, and with `wait_ms` gets what it has said. A call without it takes nothing, so one connection can listen while another one speaks. The runtime speaks the protocol; the kernel carries bytes |
 
 A program of a run ends with the run, with `trust.kill_sandbox`, with the kernel, when a new one of its kind starts, and when nobody has
 said anything for its idle time. Whoever only listens keeps nothing alive. First its input is closed, and five seconds later it is stopped.
+A run has at most 6 open programs and all runs together 24. With those that are ending there are at most twice as many.
 
 ## Looking for a run or a question
 

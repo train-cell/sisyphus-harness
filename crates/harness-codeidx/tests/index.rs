@@ -167,3 +167,54 @@ fn this_repository_is_read_in_a_few_seconds() {
     assert!(impact.callers.iter().any(|hit| hit.path.ends_with(".py")));
     assert!(!impact.tests.is_empty());
 }
+
+#[test]
+fn a_place_that_this_program_may_not_look_at_leaves_a_gap() {
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+    for with_git in [false, true] {
+        let mut project = Project::of(&[
+            ("a.py", "def one(): ...\n"),
+            ("κλειστό/b.py", "from a import one\none()\n"),
+            ("names/c.py", "from a import one\none()\n"),
+        ]);
+        if with_git {
+            let done = Command::new("git")
+                .args(["init", "-q"])
+                .current_dir(project.root())
+                .status();
+            assert!(done.unwrap().success());
+        }
+        assert!(project.impact("one", 1).is_complete);
+        let mode = |name: &str, mode| {
+            set_permissions(project.root().join(name), Permissions::from_mode(mode)).unwrap()
+        };
+        // The first one cannot be listed. The names in the second one can, and nothing more.
+        mode("κλειστό", 0o000);
+        mode("names", 0o400);
+        let files = files_of(project.root()).unwrap();
+        let mut index = Index::new();
+        index.update(project.root(), &files);
+        let impact = Graph::of(&index)
+            .impact(&[Asked::Symbol("one".into())], 1)
+            .unwrap();
+        mode("κλειστό", 0o700);
+        mode("names", 0o700);
+        assert!(!impact.is_complete, "{files:?}");
+        let gaps: Vec<_> = impact
+            .gaps
+            .iter()
+            .map(|gap| (gap.path.as_str(), gap.kind))
+            .collect();
+        assert_eq!(
+            gaps,
+            [
+                ("names/c.py", GapKind::Unreadable),
+                ("κλειστό/", GapKind::Unreadable)
+            ],
+            "{with_git}"
+        );
+        project.update();
+        assert!(project.impact("one", 1).is_complete);
+    }
+}

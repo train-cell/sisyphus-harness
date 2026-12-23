@@ -493,7 +493,8 @@ impl<'a> Graph<'a> {
 
     fn say_what_is_missing(&self, done: &mut Impact, languages: &HashSet<Language>) {
         let of_language = |gap: &&Gap| {
-            Language::of(&gap.path).is_some_and(|language| languages.contains(&language))
+            // A closed folder can hold code of any language.
+            Language::of(&gap.path).is_none_or(|language| languages.contains(&language))
         };
         let gaps: Vec<&Gap> = self.gaps.iter().filter(of_language).collect();
         done.gap_count = gaps.len();
