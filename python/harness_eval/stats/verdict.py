@@ -256,7 +256,7 @@ def _losses(plan: ComparisonPlan, item: Evidence, band: NoiseBand) -> list[Reaso
         text = f"at least {_points(-item.success.upper())} fewer are solved"
         found.append(Reason("loss-proven", text))
     if plan.primary is not Metric.SUCCESS and _is_dearer(item, plan.primary, band):
-        text = f"{plan.primary} per solved task are proven to be higher"
+        text = f"{plan.primary}: it is proven that a solved task takes more"
         found.append(Reason("cost-proven-higher", text))
     return found
 
@@ -273,7 +273,7 @@ def _side_effects(plan: ComparisonPlan, item: Evidence, band: NoiseBand) -> list
             if ratio.problem.code == UNKNOWN:
                 found.append(_reason(ratio.problem))
         if _is_dearer(item, metric, band):
-            text = f"{metric} per solved task are proven to be higher"
+            text = f"{metric}: it is proven that a solved task takes more"
             found.append(Reason("other-cost-higher", text))
     return found
 
