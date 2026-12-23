@@ -15,10 +15,12 @@ interface Seen {
   readonly all?: number | null;
   readonly sandboxes?: number | null;
   readonly jobs?: number | null;
+  /** Programs that ran or waited before, for each core. */
+  readonly load?: number | null;
 }
 
 /** What a computer gave. A member that is left out or null could not be read. */
-function seen({ one = null, all = null, sandboxes = null, jobs = null }: Seen) {
+function seen({ one = null, all = null, sandboxes = null, jobs = null, load = null }: Seen) {
   const speed = "million_steps_per_second";
   const read = (id: string, unit: "count" | typeof speed, value: number | null) =>
     value === null ? nothing(id, unit, "it did not start") : readingOf(id, unit, [value]);
@@ -27,6 +29,7 @@ function seen({ one = null, all = null, sandboxes = null, jobs = null }: Seen) {
     read("cpu_all_cores", speed, all),
     read("sandboxes_at_once", "count", sandboxes),
     read("test_jobs_at_once", "count", jobs),
+    read("load_before", "count", load),
   ].map(({ reading }) => reading);
 }
 
@@ -114,6 +117,27 @@ describe("the limits of a computer", () => {
     const got = numbers(machine(18, 128), what, { before: "normal", after: "warning" });
     expect(got.all).toEqual([6, 6, 7, 3]);
     expect(got.said("sandboxes")).toMatch(/hot/);
+  });
+
+  it.each([
+    ["was hot before and stayed so", { before: "critical", after: "critical" }],
+    ["cooled down meanwhile", { before: "warning", after: "normal" }],
+  ] as const)("a computer that %s gets half too", (_name, heat) => {
+    const what = { one: 1400, all: 18_200, sandboxes: 12, jobs: 16 };
+    expect(numbers(machine(18, 128), what, heat).all).toEqual([6, 6, 7, 3]);
+  });
+
+  /** One alone is slow there too, so many at once do not look slower than they would on a computer that has nothing else to do. */
+  it("measured while other programs kept the processor busy: no more than the careful numbers", () => {
+    const what = { one: 1400, all: 18_200, sandboxes: 18, jobs: 18 };
+    const at = machine(18, 128);
+    expect(numbers(at, { ...what, load: 0.9 }).all).toEqual([13, 13, 13, 6]);
+    const got = numbers(at, { ...what, load: 1 });
+    expect(got.all).toEqual([8, 8, 4, 4]);
+    for (const name of ["sandboxes", "test_jobs"])
+      expect(got.said(name)).toMatch(/18 .*busy.*careful/);
+    const few = numbers(at, { ...what, sandboxes: 3, jobs: 2, load: 4 });
+    expect(few.all).toEqual([3, 3, 2, 1]);
   });
 
   describe("readings that contradict each other: the lower one counts, and the reason says so", () => {
