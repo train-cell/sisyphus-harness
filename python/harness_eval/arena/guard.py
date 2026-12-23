@@ -12,7 +12,6 @@ import os
 import stat
 from collections.abc import Iterator
 from dataclasses import dataclass
-from importlib.machinery import all_suffixes
 from pathlib import Path
 
 import harness_protocol
@@ -27,12 +26,11 @@ MISSING, NO_FILE = -1, -2
 
 
 def code_files() -> Iterator[Path]:
-    """What Python can load from our packages. A native module wins over a source file of the same
-    name, so it counts too."""
-    endings = tuple(all_suffixes())
+    """Every file of our packages, whatever its ending is: the grader also puts programs for Node
+    and Rust beside the judged code, and a native module wins over a source file of its name."""
     for root in CODE:
         for path in sorted(root.rglob("*")):
-            if path.name.endswith(endings) and not IGNORED & set(path.relative_to(root).parts):
+            if not path.is_dir() and not IGNORED & set(path.relative_to(root).parts):
                 yield path
 
 

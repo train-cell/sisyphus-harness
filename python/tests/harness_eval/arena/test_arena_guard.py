@@ -21,7 +21,8 @@ from harness_eval.arena.installation import Installation, own_installation
 from harness_eval.arena.journal import JOURNAL, TOUCHED
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.task import load_suite
-from tests.harness_eval.arena.arena_kit import GOOD, LAZY, READ, Bench, arm
+from harness_eval.graders.integrity import grader_files
+from tests.harness_eval.arena.arena_kit import GOOD, LAZY, READ, Bench, arm, stand_in
 
 MODULE = "base/lib/python3/json/__init__.py"
 
@@ -47,6 +48,7 @@ def python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "env/pyvenv.cfg",
         "env/lib/python3/site-packages/pydantic.py",
         "ours/package/grading.py",
+        "ours/package/helpers/case_report.ts",
     ):
         write(root / name)
     (root / "env/bin").mkdir()
@@ -98,6 +100,8 @@ CHANGES: dict[str, tuple[str, Callable[[Path], object]]] = {
     "the settings of the environment": ("env/pyvenv.cfg", same_size_and_time),
     "our source": ("ours/package/grading.py", same_size_and_time),
     "a native module beside our source": ("ours/package/grading.abi3.so", write),
+    "a helper of ours for Node": ("ours/package/helpers/case_report.ts", same_size_and_time),
+    "a new file beside the helpers": ("ours/package/helpers/tsconfig.json", write),
     "a plugin beside our packages": ("ours/evil-1.0.dist-info/entry_points.txt", write),
 }
 
@@ -171,9 +175,8 @@ def test_the_code_of_an_arm_cannot_change_the_judge_of_a_second_grading(
     tmp_path: Path, python: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bench = Bench(tmp_path)
-    broken = write(tmp_path / "grader" / "broken.py", "import sys; sys.exit(2)")
     with monkeypatch.context() as patch:
-        patch.setattr(grade_module, "GRADER", [str(broken)])
+        stand_in(patch, tmp_path, "raise SystemExit(2)")
         bench.run(arm("good", GOOD), arm("lazy", LAZY))
     target = str(python / MODULE)
     forger = write(tmp_path / "grader" / "forger.py", f"open({target!r}, 'a').write('# x')\n")
@@ -190,9 +193,8 @@ def test_the_code_of_an_arm_cannot_write_its_verdict_into_the_journal_of_a_secon
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bench = Bench(tmp_path)
-    broken = write(tmp_path / "grader" / "broken.py", "import sys; sys.exit(2)")
     with monkeypatch.context() as patch:
-        patch.setattr(grade_module, "GRADER", [str(broken)])
+        stand_in(patch, tmp_path, "raise SystemExit(2)")
         bench.run(arm("good", GOOD))
     forger = write(
         tmp_path / "grader" / "forger.py",
@@ -244,6 +246,14 @@ def test_everything_that_the_real_judge_loads_is_watched() -> None:
         place = Path(name).resolve()
         folders = {*real.standard, *real.environment}
         assert place in watched | beside or folders & {place, *place.parents}, name
+
+
+def test_every_file_that_the_graders_watch_is_watched_here_too() -> None:
+    # Among them are the programs that stand beside the judged code in Rust and TypeScript.
+    theirs = {path.resolve() for path in grader_files()}
+
+    assert {path.suffix for path in theirs} == {".py", ".rs", ".ts"}
+    assert theirs - {path.resolve() for path in guard_module.code_files()} == set()
 
 
 def test_tests_and_compiled_files_of_the_real_library_are_left_out() -> None:
