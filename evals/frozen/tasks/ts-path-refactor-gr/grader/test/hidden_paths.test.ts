@@ -61,3 +61,7 @@ test("trimSlashes is a named export of its own", () => {
   assert.equal(typeof trimSlashes, "function");
   assert.equal(trimSlashes("/q/"), "q");
 });
+
+test("a part of only spaces is kept as it is", () => {
+  assert.equal(joinPath([" ", "b"]), " /b");
+});

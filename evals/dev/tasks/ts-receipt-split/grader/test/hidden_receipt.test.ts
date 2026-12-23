@@ -71,3 +71,7 @@ test("a table of receipts gives exact text", () => {
 test("a receipt that is not a list is an error", () => {
   assert.throws(() => formatReceipt(null));
 });
+
+test("spaces inside a label are kept as they are", () => {
+  assert.equal(formatReceipt([{ label: "a  b", cents: 100 }]), "a  b 1.00\nTOTAL 1.00\n");
+});
