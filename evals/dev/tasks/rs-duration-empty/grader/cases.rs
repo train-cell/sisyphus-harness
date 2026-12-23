@@ -39,6 +39,7 @@ pub fn cases() {
     report("text \"5δ\"", || parse_seconds("5δ"));
     report("text \"1M\"", || parse_seconds("1M"));
     report("text \"+5s\"", || parse_seconds("+5s"));
+    report("text \"   \"", || parse_seconds("   "));
     report("text \"99999999999999999999s\"", || parse_seconds("99999999999999999999s"));
     report("2m, then 2m, then 5s in turn", || vec![parse_seconds("2m"), parse_seconds("2m"), parse_seconds("5s")]);
 }

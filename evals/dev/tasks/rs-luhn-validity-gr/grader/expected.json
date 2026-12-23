@@ -146,5 +146,22 @@
    false,
    true
   ]
+ },
+ "digits_of \"12 34\"": {
+  "value": [
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ "digits_of \"12-3\"": {
+  "value": null
+ },
+ "digits_of \"1\\t2\"": {
+  "value": null
+ },
+ "check digit of \"1 2\"": {
+  "value": 5
  }
 }

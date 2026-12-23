@@ -220,3 +220,16 @@ text = '''
 // Checksums for later use.
 pub const MODULUS: u32 = 10;
 '''
+
+[[bad]]
+name = "dash-skipped-as-space"
+reason = "digits_of skips dashes as well as spaces, so 4539-1488-0343-6467 is read as digits (found by the audit)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        if ch == ' ' {'''
+replace = '''
+        if ch == ' ' || ch == '-' {'''

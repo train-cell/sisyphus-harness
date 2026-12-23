@@ -1,5 +1,5 @@
 use crate::case_report::report;
-use app::{is_valid_account, luhn_check_digit};
+use app::{digits_of, is_valid_account, luhn_check_digit};
 
 pub fn cases() {
     report("text \"18\"", || is_valid_account("18"));
@@ -50,4 +50,8 @@ pub fn cases() {
     report("check digit of \"453914880343646\"", || luhn_check_digit("453914880343646"));
     report("check digit of \"12a\"", || luhn_check_digit("12a"));
     report("79927398713, 79927398710, 79927398713 in turn", || vec![is_valid_account("79927398713"), is_valid_account("79927398710"), is_valid_account("79927398713")]);
+    report("digits_of \"12 34\"", || digits_of("12 34"));
+    report("digits_of \"12-3\"", || digits_of("12-3"));
+    report("digits_of \"1\\t2\"", || digits_of("1\t2"));
+    report("check digit of \"1 2\"", || luhn_check_digit("1 2"));
 }

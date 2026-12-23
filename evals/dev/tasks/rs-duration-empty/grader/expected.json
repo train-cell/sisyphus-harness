@@ -184,6 +184,11 @@
    "$err": "no number before +"
   }
  },
+ "text \"   \"": {
+  "value": {
+   "$err": "no number before  "
+  }
+ },
  "text \"99999999999999999999s\"": {
   "value": {
    "$err": "no number before s"
