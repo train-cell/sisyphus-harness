@@ -77,9 +77,22 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 - One gate: write `docs/trace/gate-M1.md`, then `scripts/gate.py M1`.
 - The whole plan: `scripts/trace.py --all`.
 
+## Team
+
+Decision of the owner on 2026-12-23. It replaces the team table and the agent limit in plan §19.2:
+
+- Every agent runs on Opus 5.6 with extra high effort, builders and reviewers alike. No Haiku agent is
+  started, and none of the earlier ones is resumed, because it would keep its model.
+- At most three agents run at once beside the orchestrator, reviewers included.
+- Everything else in §19 stays: nobody reviews their own work, high-risk chunks and Ring 0 get two
+  independent reviews, and agents start no other agents.
+
 ## Work in progress
 
-M0.1 is being built.
+- M0.5 (`build/M0.5`): built, full check green, with an independent reviewer. Lands first.
+- M0.4 (`build/M0.4`): built and reviewed. Waits for M0.5 on main, then needs small changes for D15.
+- M1.1 (`build/M1.1`): built, full check green, with a reviewer-fixer and an independent reviewer.
+- Then M0.6 and the gate of M0.
 
 ## Open problems
 
