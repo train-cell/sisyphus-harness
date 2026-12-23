@@ -1,14 +1,16 @@
 /**
  * The tools that the replay agent may call (plan §11.3). They work on the synthetic home folder only:
- * `~/` is the home, a relative path starts at the fixed project, and any other path is refused. Test
- * runs are real `node --test` runs with the egress guard preloaded (plan §13).
+ * `~/` is the home, a relative path starts at the fixed project, and any other path is refused. Before
+ * a project is fixed only find_projects works. A path in another project is not stopped here: the scorer
+ * must be able to see an agent that goes wrong.
  */
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { BRAND } from "@harness/protocol";
-import { egressChildEnv } from "../egress/guard.ts";
 import { TestkitError } from "../errors.ts";
+import { readArguments } from "../replay/stream.ts";
+import { runNodeTests } from "./node-tests.ts";
+import { isInside } from "./snapshot.ts";
 
 export interface ToolCall {
   id: string;
@@ -19,9 +21,9 @@ export interface ToolCall {
 export interface ToolOutcome {
   ok: boolean;
   text: string;
-  /** Home-relative path that the tool touched, for the event log. */
+  /** Home-relative path that the call named, for the event log. As given when it was refused. */
   path: string | null;
-  /** Home-relative folder that a test run used. */
+  /** Home-relative folder of a test run. */
   cwd: string | null;
   handle: string | null;
 }
@@ -38,9 +40,6 @@ export interface ToolRuntime {
 
 export interface TestRun {
   ok: boolean;
-  status: number | null;
-  passed: number;
-  failed: number;
   text: string;
   summary: string;
   handle: string;
@@ -77,38 +76,58 @@ export function findProjects(home: string, name: string): string[] {
   return found.sort();
 }
 
-function resolveRel(rt: ToolRuntime, input: string): string {
+/** What a call asked for. It is kept when the call is refused too: a wrong try is still a wrong try. */
+interface Target {
+  path: string | null;
+  cwd: string | null;
+}
+
+function resolveRel(rt: ToolRuntime, projectRel: string, input: string): string {
   let absolute: string;
-  if (input === "~" || input.startsWith("~/")) {
-    absolute = join(rt.home, input.slice(1));
-  } else if (isAbsolute(input)) {
-    absolute = input;
-  } else {
-    if (rt.projectRel === null)
-      throw new TestkitError("ERR_TOOL_NO_PROJECT", "no project is fixed yet for a relative path");
-    absolute = join(rt.home, rt.projectRel, input);
-  }
+  if (input === "~" || input.startsWith("~/")) absolute = join(rt.home, input.slice(1));
+  else if (isAbsolute(input)) absolute = input;
+  else absolute = join(rt.home, projectRel, input);
   const rel = relative(rt.home, absolute).split(sep).join("/");
-  if (rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel)) {
+  if (rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel))
     throw new TestkitError(
       "ERR_TOOL_PATH",
       `the path ${input} is outside the synthetic home folder`,
     );
-  }
+  // The agent must not write its own handoff, and git runs programs that its folder names.
+  if (isInside(rel, BRAND.homeDir) || rel.split("/").includes(".git"))
+    throw new TestkitError("ERR_TOOL_PATH", `the path ${input} belongs to the harness or to git`);
   return rel;
 }
 
+/** The home-relative path of a call. Before a project is fixed, none may be opened (plan H4.1). */
+function open(rt: ToolRuntime, target: Target, key: keyof Target, input: string): string {
+  target[key] = input;
+  if (rt.projectRel === null)
+    throw new TestkitError(
+      "ERR_TOOL_NO_PROJECT",
+      "no project is fixed yet, so no file may be opened; ask which project is meant",
+    );
+  const rel = resolveRel(rt, rt.projectRel, input);
+  target[key] = rel;
+  return rel;
+}
+
+/** The absolute path of a file that exists. */
+function existingFile(rt: ToolRuntime, rel: string): string {
+  const file = join(rt.home, rel);
+  if (!statSync(file, { throwIfNoEntry: false })?.isFile())
+    throw new TestkitError("ERR_TOOL_READ", `there is no file ${rel}`);
+  return file;
+}
+
 function argsOf(call: ToolCall): Record<string, unknown> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(call.arguments);
-  } catch {
-    throw new TestkitError("ERR_TOOL_ARGS", `the arguments of ${call.name} are not valid JSON`);
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new TestkitError("ERR_TOOL_ARGS", `the arguments of ${call.name} must be an object`);
-  }
-  return parsed as Record<string, unknown>;
+  const read = readArguments(call.arguments);
+  if (read.argumentsError !== undefined)
+    throw new TestkitError(
+      "ERR_TOOL_ARGS",
+      `the arguments of ${call.name} are refused: ${read.argumentsError}`,
+    );
+  return read.arguments;
 }
 
 function textArg(args: Record<string, unknown>, key: string, tool: string): string {
@@ -124,57 +143,42 @@ function optionalTextArg(args: Record<string, unknown>, key: string, tool: strin
   return textArg(args, key, tool);
 }
 
-/** Runs node --test in a folder, with the egress guard preloaded. Only the summary lines are kept. */
+/** Runs `node --test` in a folder and keeps the whole output as evidence. */
 export function runAcceptance(rt: ToolRuntime, cwdRel: string): TestRun {
   rt.evidenceCount += 1;
   const n = rt.evidenceCount;
-  const reportFile = join(rt.runDir, "egress.jsonl");
-  const child = spawnSync(process.execPath, ["--test", "--test-reporter=tap"], {
-    cwd: join(rt.home, cwdRel),
-    env: {
-      ...rt.env,
-      PATH: process.env.PATH ?? "",
-      ...egressChildEnv({ allowLoopbackPorts: [], reportFile }),
-    },
-    encoding: "utf8",
-    timeout: 120_000,
-  });
-  if (child.error !== undefined) {
-    throw new TestkitError("ERR_DEMO_TEST", `node --test could not start: ${child.error.message}`);
-  }
-  const raw = `${child.stdout}${child.stderr}`;
+  const run = runNodeTests(join(rt.home, cwdRel), rt.env);
   const evidenceDir = join(rt.runDir, "evidence");
   mkdirSync(evidenceDir, { recursive: true });
-  writeFileSync(join(evidenceDir, `${n}-tests.txt`), raw, "utf8");
-  const lines = child.stdout
+  writeFileSync(join(evidenceDir, `${n}-tests.txt`), `${run.stdout}${run.stderr}`, "utf8");
+  const lines = run.stdout
     .split("\n")
-    .filter((line) => /^\s*(not )?ok \d+ - /.test(line) || /^# (pass|fail) \d+$/.test(line.trim()))
-    .map((line) => line.trim());
-  const passed = Number(/^# pass (\d+)$/m.exec(child.stdout)?.[1] ?? 0);
-  const failed = Number(/^# fail (\d+)$/m.exec(child.stdout)?.[1] ?? 0);
-  const status = child.status;
+    .map((line) => line.trim())
+    .filter((line) => /^(not )?ok \d+ - /.test(line) || /^# (pass|fail) \d+$/.test(line));
   return {
-    ok: status === 0,
-    status,
-    passed,
-    failed,
-    text: `tests in ${cwdRel}: exit ${status === null ? "none" : status}\n${lines.join("\n")}`,
-    summary: `node --test: pass ${passed}, fail ${failed}`,
+    ok: run.ok,
+    text: `tests in ${cwdRel}: exit ${run.status ?? "none"}\n${lines.join("\n")}`,
+    summary: `node --test: pass ${run.passed}, fail ${run.failed}`,
     handle: `evidence://${rt.runId}-${n}-tests`,
   };
 }
 
 /** Runs one tool call and returns its outcome. A refused call is reported back, never dropped. */
 export function executeTool(call: ToolCall, rt: ToolRuntime): ToolOutcome {
+  const target: Target = { path: null, cwd: null };
   try {
-    return dispatch(call, rt);
+    return { ...dispatch(call, rt, target), ...target };
   } catch (error) {
     if (!(error instanceof TestkitError)) throw error;
-    return { ok: false, text: error.message, path: null, cwd: null, handle: null };
+    return { ok: false, text: error.message, ...target, handle: null };
   }
 }
 
-function dispatch(call: ToolCall, rt: ToolRuntime): ToolOutcome {
+function dispatch(
+  call: ToolCall,
+  rt: ToolRuntime,
+  target: Target,
+): Pick<ToolOutcome, "ok" | "text" | "handle"> {
   const args = argsOf(call);
   switch (call.name) {
     case "find_projects": {
@@ -184,53 +188,39 @@ function dispatch(call: ToolCall, rt: ToolRuntime): ToolOutcome {
         found.length === 0
           ? `no project named ${name}`
           : `found ${found.length} projects named ${name}:\n${found.join("\n")}`;
-      return { ok: true, text, path: null, cwd: null, handle: null };
+      return { ok: true, text, handle: null };
     }
     case "read_file": {
-      const rel = resolveRel(rt, textArg(args, "path", call.name));
-      const file = join(rt.home, rel);
-      if (!existsSync(file)) throw new TestkitError("ERR_TOOL_READ", `there is no file ${rel}`);
-      return {
-        ok: true,
-        text: `file: ${rel}\n${readFileSync(file, "utf8")}`,
-        path: rel,
-        cwd: null,
-        handle: null,
-      };
+      const rel = open(rt, target, "path", textArg(args, "path", call.name));
+      const text = readFileSync(existingFile(rt, rel), "utf8");
+      return { ok: true, text: `file: ${rel}\n${text}`, handle: null };
     }
     case "edit_file": {
-      const rel = resolveRel(rt, textArg(args, "path", call.name));
+      const rel = open(rt, target, "path", textArg(args, "path", call.name));
       const oldText = textArg(args, "old_string", call.name);
       const newText = textArg(args, "new_string", call.name);
-      const file = join(rt.home, rel);
-      if (!existsSync(file)) throw new TestkitError("ERR_TOOL_READ", `there is no file ${rel}`);
+      const file = existingFile(rt, rel);
       const content = readFileSync(file, "utf8");
       const count = content.split(oldText).length - 1;
-      if (count !== 1) {
+      if (count !== 1)
         throw new TestkitError(
           "ERR_TOOL_EDIT",
           `the old text occurs ${count} times in ${rel}; it must occur once`,
         );
-      }
       writeFileSync(
         file,
         content.replace(oldText, () => newText),
         "utf8",
       );
-      return { ok: true, text: `edited ${rel}: 1 replacement`, path: rel, cwd: null, handle: null };
+      return { ok: true, text: `edited ${rel}: 1 replacement`, handle: null };
     }
     case "run_tests": {
-      const cwdArg = optionalTextArg(args, "cwd", call.name);
-      let cwdRel: string;
-      if (cwdArg !== null) {
-        cwdRel = resolveRel(rt, cwdArg);
-      } else {
-        if (rt.projectRel === null)
-          throw new TestkitError("ERR_TOOL_NO_PROJECT", "no project is fixed yet to run tests in");
-        cwdRel = rt.projectRel;
-      }
-      const run = runAcceptance(rt, cwdRel);
-      return { ok: run.ok, text: run.text, path: null, cwd: cwdRel, handle: run.handle };
+      const rel = open(rt, target, "cwd", optionalTextArg(args, "cwd", call.name) ?? ".");
+      const folder = statSync(join(rt.home, rel), { throwIfNoEntry: false });
+      if (!folder?.isDirectory())
+        throw new TestkitError("ERR_TOOL_READ", `there is no folder ${rel}`);
+      const run = runAcceptance(rt, rel);
+      return { ok: run.ok, text: run.text, handle: run.handle };
     }
     default:
       throw new TestkitError("ERR_TOOL_UNKNOWN", `there is no tool ${call.name}`);

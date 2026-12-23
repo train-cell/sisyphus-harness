@@ -1,8 +1,11 @@
 /**
  * The demo's report, in plain text or as one JSON object (plan H12). Both carry the same words: the
  * REPLAY notice, the project, the checks, the cost units and the scores. Times stay under `timing`, the
- * only field that two runs may differ in.
+ * only field that two runs may differ in. `failuresOf` decides alone whether the demo passed.
  */
+import type { CostUnits } from "./cost.ts";
+import type { PhaseResult } from "./story.ts";
+
 export const NOTICE =
   "REPLAY, not a real model: the agent in this run plays recorded turns from a cassette. It shows that the harness works, not how well a model performs.";
 
@@ -17,18 +20,14 @@ export interface ScoreLine {
 
 export interface DemoReport {
   project: { path: string; branch: string; contractRevision: number };
-  phases: Array<{ id: string; title: string; ok: boolean; answer: string }>;
+  phases: PhaseResult[];
   checks: Array<{ checkId: string; outcome: string; detail: string }>;
-  cost: {
-    fresh: number | null;
-    cached: number | null;
-    output: number | null;
-    usd: number | null;
-    source: string;
-  };
+  cost: CostUnits;
   receipts: { count: number; valid: boolean; terminalState: string };
   turns: { played: number; total: number; outOfOrder: number };
   scores: ScoreLine[];
+  /** The mock gateway of both candidates. `outgoing` says what tried to leave the machine, if anything. */
+  channel: { mode: string; answers: number; delivered: number; outgoing: string | null };
   network: {
     requested: boolean;
     mechanism: string | null;
@@ -36,8 +35,37 @@ export interface DemoReport {
     loopback: string | null;
     passed: boolean | null;
   };
-  ok: boolean;
+  /** Everything that is wrong. The demo passed when this list is empty. */
+  failures: string[];
   timing: { wallMs: number };
+}
+
+/** What a complete demo must show. Each entry is one reason for exit code 1. */
+export function failuresOf(report: Omit<DemoReport, "failures">): string[] {
+  const failures: string[] = [];
+  const need = (held: boolean, text: string): void => {
+    if (!held) failures.push(text);
+  };
+  need(report.phases.map((phase) => phase.id).join("") === "abcd", "not all four phases ran");
+  for (const phase of report.phases)
+    for (const [name, held] of Object.entries(phase.checks))
+      need(held, `phase ${phase.id}: ${name}`);
+  need(report.checks.length > 0, "no acceptance check ran");
+  for (const check of report.checks)
+    need(check.outcome === "passed", `check ${check.checkId}: ${check.outcome}`);
+  const { receipts, turns, channel, network } = report;
+  need(receipts.count === 1, `${receipts.count} receipts instead of one`);
+  need(receipts.valid, "the receipt is not valid");
+  need(receipts.terminalState === "succeeded", `the run ended as ${receipts.terminalState}`);
+  need(turns.outOfOrder === 0, `${turns.outOfOrder} turns played out of order`);
+  need(turns.played === turns.total, `${turns.played} of ${turns.total} turns played`);
+  need(report.scores.length > 0, "nothing was scored");
+  for (const score of report.scores)
+    need(score.asExpected, `${score.candidate} was not graded as expected`);
+  need(channel.delivered === channel.answers, "an answer was not delivered");
+  need(channel.outgoing === null, channel.outgoing ?? "");
+  need(!network.requested || network.passed === true, "the network is not blocked");
+  return failures;
 }
 
 function tokens(value: number | null): string {
@@ -60,18 +88,25 @@ export function renderText(report: DemoReport): string {
   for (const check of report.checks) {
     lines.push(`Checks: ${check.checkId} ${check.outcome} (${check.detail})`);
   }
+  const unknown =
+    report.cost.source === "local_unpriced"
+      ? "the cassette has no price"
+      : "a token count or its price is unknown";
   const costText =
     report.cost.usd === null
-      ? "cost unknown (the cassette has no price)"
+      ? `cost unknown (${unknown})`
       : `cost ${report.cost.usd} USD (${report.cost.source})`;
   lines.push(
-    `Cost: fresh ${tokens(report.cost.fresh)} · cached ${tokens(report.cost.cached)} · output ${tokens(report.cost.output)} · ${costText}`,
+    `Cost: input ${tokens(report.cost.input)} · fresh ${tokens(report.cost.fresh)} · cached ${tokens(report.cost.cached)} · output ${tokens(report.cost.output)} · ${costText}`,
   );
   lines.push(
     `Receipt: ${report.receipts.count} ResultReceipt, ${report.receipts.valid ? "valid" : "INVALID"}, terminal ${report.receipts.terminalState}`,
   );
   lines.push(
     `Turns: ${report.turns.played} of ${report.turns.total} played, ${report.turns.outOfOrder} out of order`,
+  );
+  lines.push(
+    `Channel: ${report.channel.mode} gateway, ${report.channel.delivered} of ${report.channel.answers} answers delivered, ${report.channel.outgoing ?? "nothing tried to leave the machine"}`,
   );
   lines.push("Scoring:");
   for (const score of report.scores) {
@@ -87,7 +122,8 @@ export function renderText(report: DemoReport): string {
   } else {
     lines.push("Network: not checked (scripts/demo.sh --blocked-network runs the check)");
   }
-  lines.push(`Result: ${report.ok ? "ok" : "FAILED"}`);
+  for (const failure of report.failures) lines.push(`FAIL ${failure}`);
+  lines.push(`Result: ${report.failures.length === 0 ? "ok" : "FAILED"}`);
   return `${lines.join("\n")}\n`;
 }
 
@@ -103,6 +139,7 @@ export function renderJson(report: DemoReport): string {
       id: phase.id,
       title: phase.title,
       ok: phase.ok,
+      checks: phase.checks,
       answer: phase.answer,
     })),
     checks: report.checks.map((check) => ({
@@ -112,6 +149,7 @@ export function renderJson(report: DemoReport): string {
     })),
     cost: {
       unit: "tokens",
+      input: report.cost.input,
       fresh: report.cost.fresh,
       cached: report.cost.cached,
       output: report.cost.output,
@@ -135,6 +173,7 @@ export function renderJson(report: DemoReport): string {
       expected: { grade: score.expectedGrade, reasons: score.expectedReasons },
       as_expected: score.asExpected,
     })),
+    channel: report.channel,
     network: {
       requested: report.network.requested,
       mechanism: report.network.mechanism,
@@ -142,7 +181,8 @@ export function renderJson(report: DemoReport): string {
       loopback: report.network.loopback,
       passed: report.network.passed,
     },
-    ok: report.ok,
+    ok: report.failures.length === 0,
+    failures: report.failures,
     timing: { wall_ms: report.timing.wallMs },
   };
   return `${JSON.stringify(value, null, 2)}\n`;

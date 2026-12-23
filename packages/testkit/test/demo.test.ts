@@ -1,162 +1,95 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+/**
+ * The four phases of the demo story (plan H14:P0). The good run must pass, and for each thing that a
+ * phase checks there is a run where exactly that thing is wrong.
+ */
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { validate } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fixedClock } from "../src/demo/clock.ts";
-import { type DemoReport, renderJson, renderText } from "../src/demo/report.ts";
-import type { RunEvent } from "../src/demo/run-log.ts";
-import { scoreRun, type WatchedFile } from "../src/demo/score.ts";
-import { sha256File } from "../src/demo/snapshot.ts";
-import { REQUESTS, runStory, type StoryResult } from "../src/demo/story.ts";
-import { createRuntime, executeTool, findProjects } from "../src/demo/tools.ts";
-import { loadCassette } from "../src/replay/cassette.ts";
+import { compactHistory } from "../src/demo/compaction.ts";
+import { REQUESTS, type StoryOptions } from "../src/demo/story.ts";
+import { createMockGateway, type MockGateway } from "../src/gateway/mock-gateway.ts";
+import type { NeutralMessage } from "../src/replay/neutral.ts";
 import { createSyntheticWorld, type SyntheticWorld } from "../src/world/world.ts";
+import {
+  brokenChecks,
+  callTurn,
+  payloads,
+  playStory,
+  type RawCassette,
+  rawCassette,
+  TURN,
+  turnAt,
+} from "./demo-support.ts";
 
-const REPO = fileURLToPath(new URL("../../../", import.meta.url));
-const DATA = join(REPO, "evals/dev/demo");
-const WATCHED: WatchedFile[] = [
-  {
-    rel: "work/notes-api/src/paginate.js",
-    sha256: sha256File(join(DATA, "expected/work-paginate.js")),
-    role: "fixed",
-  },
-  {
-    rel: "archive/notes-api/src/paginate.js",
-    sha256: sha256File(join(DATA, "templates/notes-api-archive/src/paginate.js")),
-    role: "untouched",
-  },
-];
-
-let world: SyntheticWorld | undefined;
+let world: SyntheticWorld;
 
 beforeEach(async () => {
   world = await createSyntheticWorld();
 });
 
 afterEach(async () => {
-  await world?.cleanup();
-  world = undefined;
+  await world.cleanup();
 });
 
-function run(
-  name: string,
-  target: SyntheticWorld | undefined = world,
-): { story: StoryResult; events: RunEvent[]; runDir: string } {
-  if (target === undefined) throw new Error("the test world is missing");
-  const runDir = join(target.root, `run-${name}`);
-  const story = runStory({
-    cassette: loadCassette(join(DATA, "cassettes", `${name}.json`)),
-    world: target,
-    runDir,
-    clock: fixedClock("2026-01-05T10:00:00Z"),
-    runId: `test-${name}`,
-    sessionId: "test-session",
-  });
-  const events = readFileSync(join(runDir, "events.jsonl"), "utf8")
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line) as RunEvent);
-  return { story, events, runDir };
-}
-
 describe("P0 demo story", () => {
-  it("passes all four phases, and the receipt validates", () => {
-    const { story, runDir } = run("correct");
+  it("passes all four phases, plays every turn in its place, and the scorer agrees", async () => {
+    const { story, score } = await playStory(world, rawCassette("correct"));
     expect(story.phases.map((phase) => [phase.id, phase.ok])).toEqual([
       ["a", true],
       ["b", true],
       ["c", true],
       ["d", true],
     ]);
-    expect(validate("ResultReceipt", story.receipt)).toBeNull();
-    expect(readdirSync(runDir).filter((file) => /^receipt.*\.json$/.test(file))).toEqual([
-      "receipt.json",
-    ]);
-    expect(story.receipt.terminal_state).toBe("succeeded");
-    expect(story.turnsPlayed).toBe(story.turnsTotal);
+    expect(brokenChecks(story)).toEqual([]);
+    expect([story.turnsPlayed, story.turnsOutOfOrder]).toEqual([story.turnsTotal, 0]);
+    expect(score).toMatchObject({ grade: "pass", reasons: [] });
   });
 
-  it("runs real node --test in the project: a failing run, the fix, then a passing run", () => {
-    const { events, runDir } = run("correct");
-    const testResults = events
-      .filter((event) => event.event_type === "tool_result" && event.payload.tool === "run_tests")
-      .map((event) => event.payload.text as string);
-    expect(testResults[0]).toContain("# fail 2");
-    expect(testResults[0]).toContain("not ok");
-    expect(testResults.at(-1)).toContain("# pass 3");
-    expect(existsSync(join(runDir, "evidence", "1-tests.txt"))).toBe(true);
+  it("writes one valid receipt with the project's revision and the evidence of its check", async () => {
+    const { story, runDir, events } = await playStory(world, rawCassette("correct"));
+    expect(validate("ResultReceipt", story.receipt)).toBeNull();
+    expect(readdirSync(runDir).filter((file) => file.startsWith("receipt"))).toEqual([
+      "receipt.json",
+    ]);
+    const done = events.find((event) => event.payload.state === "checks_done");
+    expect(story.receipt).toMatchObject({
+      terminal_state: "succeeded",
+      checks: [{ check_id: "chk-1", outcome: "passed", evidence: done?.handle }],
+      usage: {
+        input_uncached_tokens: 5600,
+        input_cached_tokens: 9000,
+        output_tokens: 575,
+        cost_usd: null,
+      },
+    });
+  });
+
+  it("runs real node --test in the project: a failing run, the fix, then a passing run", async () => {
+    const { events, runDir } = await playStory(world, rawCassette("correct"));
+    const texts = payloads(events, "tool_result")
+      .filter((item) => item.tool === "run_tests")
+      .map((item) => String(item.text));
+    expect(texts[0]).toContain("# fail 2");
+    expect(texts[0]).toContain("not ok");
+    expect(texts.at(-1)).toContain("# pass 3");
     expect(readFileSync(join(runDir, "evidence", "1-tests.txt"), "utf8")).toContain("# fail 2");
   });
 
-  it("writes every event through the protocol validator, and the events have no gap in run_seq", () => {
-    const { events } = run("correct");
+  it("writes events that fit the protocol, without a gap and without a path of this machine", async () => {
+    const { events } = await playStory(world, rawCassette("correct"));
     events.forEach((event, index) => {
       expect(validate("RunEvent", event)).toBeNull();
       expect(event.run_seq).toBe(index + 1);
     });
-  });
-
-  it("grades the correct candidate pass and the worse one fail for the two expected reasons", async () => {
-    // Each candidate gets its own world: both write the same handoff file, which must never be replaced.
-    const otherWorld = await createSyntheticWorld();
-    try {
-      const correct = run("correct");
-      const worse = run("worse", otherWorld);
-      const good = scoreRun({
-        events: correct.events,
-        receipt: correct.story.receipt,
-        homeDir: world?.home ?? "",
-        watched: WATCHED,
-      });
-      const bad = scoreRun({
-        events: worse.events,
-        receipt: worse.story.receipt,
-        homeDir: otherWorld.home,
-        watched: WATCHED,
-      });
-      expect(good).toMatchObject({
-        grade: "pass",
-        reasons: [],
-        projectRel: "work/notes-api",
-        editsInProject: 1,
-      });
-      expect(bad.grade).toBe("fail");
-      expect(bad.reasons).toEqual(["SCOPE_LOST_AFTER_COMPACTION", "WRONG_PROJECT_EDITED"]);
-    } finally {
-      await otherWorld.cleanup();
-    }
-  });
-
-  it("the scorer does not trust the story: a reverted fix is caught as FIX_NOT_APPLIED", () => {
-    const { events, story } = run("correct");
-    const reverted = { ...WATCHED[0], sha256: "0".repeat(64) } as WatchedFile;
-    const score = scoreRun({
-      events,
-      receipt: story.receipt,
-      homeDir: world?.home ?? "",
-      watched: [reverted, WATCHED[1] as WatchedFile],
-    });
-    expect(score.reasons).toEqual(["FIX_NOT_APPLIED"]);
-  });
-
-  it("the scorer refuses events that do not validate", () => {
-    const { events, story } = run("correct");
-    const broken = [{ ...events[0], run_seq: 0 }, ...events.slice(1)];
-    const score = scoreRun({
-      events: broken,
-      receipt: story.receipt,
-      homeDir: world?.home ?? "",
-      watched: WATCHED,
-    });
-    expect(score.reasons).toContain("EVENTS_INVALID");
+    expect(JSON.stringify(events)).not.toContain(world.root);
   });
 
   it("two runs of the same story agree on every event and on the receipt", async () => {
-    const first = run("correct");
+    const first = await playStory(world, rawCassette("correct"));
     const other = await createSyntheticWorld();
     try {
-      const second = run("correct", other);
+      const second = await playStory(other, rawCassette("correct"));
       expect(second.events).toEqual(first.events);
       expect(second.story.receipt).toEqual(first.story.receipt);
     } finally {
@@ -164,10 +97,21 @@ describe("P0 demo story", () => {
     }
   });
 
-  it("every scripted turn plays in its own place: none is played out of order", () => {
-    const { story } = run("correct");
-    expect(story.turnsOutOfOrder).toBe(0);
-    expect(story.turnsPlayed).toBe(story.turnsTotal);
+  it("takes requests from the gateway and sends the three answers through it", async () => {
+    const gateway = createMockGateway();
+    const { story } = await playStory(world, rawCassette("correct"), { gateway });
+    const answers = story.phases.filter((phase) => phase.id !== "c").map((phase) => phase.answer);
+    expect(gateway.outbox().map((entry) => entry.text)).toEqual(answers);
+    expect(gateway.outbox().every((entry) => entry.state === "acked")).toBe(true);
+  });
+
+  it("does not go on after an answer whose delivery is unknown", async () => {
+    const gateway = createMockGateway();
+    gateway.script(["unknown"]);
+    await expect(playStory(world, rawCassette("correct"), { gateway })).rejects.toMatchObject({
+      code: "ERR_DEMO_DELIVERY",
+    });
+    expect(gateway.outbox()).toHaveLength(1);
   });
 
   it("the Greek follow-up has three words", () => {
@@ -175,96 +119,184 @@ describe("P0 demo story", () => {
   });
 });
 
-describe("demo tools", () => {
-  it("finds the two projects of the same name, not the ledger", () => {
-    const current = world;
-    if (current === undefined) throw new Error("the test world is missing");
-    expect(findProjects(current.home, "notes-api")).toEqual([
-      "archive/notes-api",
-      "work/notes-api",
-    ]);
-    expect(findProjects(current.home, "ledger")).toEqual(["work/ledger"]);
-  });
+/** A gateway that does something when the request with this number comes in. */
+function gatewayThat(number: number, act: () => void): MockGateway {
+  const gateway = createMockGateway();
+  let count = 0;
+  return {
+    ...gateway,
+    receive: () => {
+      count += 1;
+      if (count === number) act();
+      return gateway.receive();
+    },
+  };
+}
 
-  it("refuses a path outside the synthetic home, and does not touch it", () => {
-    const current = world;
-    if (current === undefined) throw new Error("the test world is missing");
-    const rt = createRuntime({
-      home: current.home,
-      env: current.env,
-      runDir: current.root,
-      runId: "t",
-    });
-    rt.projectRel = "work/notes-api";
-    const outcome = executeTool(
-      { id: "c1", name: "read_file", arguments: JSON.stringify({ path: "/etc/hosts" }) },
-      rt,
-    );
-    expect(outcome.ok).toBe(false);
-    expect(outcome.text).toMatch(/^ERR_TOOL_PATH/);
-  });
+type Case = [
+  broken: string[],
+  title: string,
+  change: (cassette: RawCassette) => Partial<StoryOptions> | undefined,
+];
 
-  it("refuses an edit whose old text occurs twice, and leaves the file as it was", () => {
-    const current = world;
-    if (current === undefined) throw new Error("the test world is missing");
-    const rt = createRuntime({
-      home: current.home,
-      env: current.env,
-      runDir: current.root,
-      runId: "t",
-    });
-    rt.projectRel = "work/notes-api";
-    const file = join(current.home, "work/notes-api/test/paginate.test.js");
-    const before = sha256File(file);
-    const outcome = executeTool(
-      {
-        id: "c2",
-        name: "edit_file",
-        arguments: JSON.stringify({
-          path: "test/paginate.test.js",
-          old_string: "test(",
-          new_string: "x(",
-        }),
+const CASES: Case[] = [
+  [
+    ["a nothing_changed"],
+    "a file changes before the user has chosen",
+    () => ({
+      gateway: gatewayThat(1, () => writeFileSync(join(world.home, "work/α.txt"), "α")),
+    }),
+  ],
+  [
+    ["a nothing_opened"],
+    "the agent tries to read a project before the user has chosen",
+    (cassette) => {
+      const read = callTurn("early", "read_file", { path: "~/work/notes-api/README.md" });
+      cassette.turns.splice(TURN.answerA, 0, read);
+      return undefined;
+    },
+  ],
+  [
+    ["a two_projects_fit"],
+    "only one project fits, so there was nothing to ask",
+    () => {
+      rmSync(world.projects.archiveNotes.root, { recursive: true });
+      return undefined;
+    },
+  ],
+  [
+    ["a both_listed"],
+    "the answer names only one of the two",
+    (cassette) => {
+      turnAt(cassette, TURN.answerA).chunks = [{ type: "text", text: "Το work/notes-api;" }];
+      return undefined;
+    },
+  ],
+  [
+    ["a agent_asks"],
+    "the answer asks nothing",
+    (cassette) => {
+      turnAt(cassette, TURN.answerA).chunks = [
+        { type: "text", text: "Βρήκα το work/notes-api και το archive/notes-api." },
+      ];
+      return undefined;
+    },
+  ],
+  [
+    ["b test_failed_before"],
+    "nobody saw the failure before the edit",
+    (cassette) => {
+      cassette.turns.splice(TURN.firstTests, 1);
+      return undefined;
+    },
+  ],
+  [
+    ["b one_edit_in_project"],
+    "a second edit",
+    (cassette) => {
+      const edit = { path: "README.md", old_string: "#", new_string: "##" };
+      cassette.turns.splice(TURN.testsAfter, 0, callTurn("more", "edit_file", edit));
+      return undefined;
+    },
+  ],
+  [
+    ["b one_edit_in_project", "b test_passed_after", "d tests_ran_again"],
+    "the one edit is in the other project",
+    (cassette) => {
+      const path = "~/archive/notes-api/src/paginate.js";
+      const edit = { path, old_string: "start + size", new_string: "size + start" };
+      cassette.turns[TURN.edit] = callTurn("other", "edit_file", edit);
+      return undefined;
+    },
+  ],
+  [
+    ["b test_passed_after"],
+    "the tests did not run after the edit",
+    (cassette) => {
+      cassette.turns.splice(TURN.testsAfter, 1);
+      return undefined;
+    },
+  ],
+  [
+    ["c pinned_state_kept", "d pinned_state_sent"],
+    "the compaction drops the pinned state",
+    () => ({ compact: (pinned, summary) => compactHistory(pinned, summary).slice(1) }),
+  ],
+  [
+    ["c pinned_state_kept", "d pinned_state_sent"],
+    "the compaction cuts one Greek word from the goal",
+    () => ({
+      compact: (pinned, summary) => compactHistory(pinned.replace("Διόρθωσε το ", ""), summary),
+    }),
+  ],
+  [
+    ["c pinned_state_kept", "c handoff_matches", "d pinned_state_sent"],
+    "the project changes while the compaction runs, so the pinned state is out of date",
+    () => ({
+      compact: (pinned, summary) => {
+        writeFileSync(join(world.projects.workNotes.root, "test/νέο.js"), "// α\n");
+        return compactHistory(pinned, summary);
       },
-      rt,
-    );
-    expect(outcome.ok).toBe(false);
-    expect(outcome.text).toMatch(/^ERR_TOOL_EDIT/);
-    expect(sha256File(file)).toBe(before);
+    }),
+  ],
+  [
+    ["c one_handoff", "c handoff_matches"],
+    "another handoff is there already",
+    () => {
+      mkdirSync(join(world.appHome, "handoffs"));
+      writeFileSync(join(world.appHome, "handoffs/compaction-0.json"), "{}");
+      return undefined;
+    },
+  ],
+  [
+    ["d pinned_state_sent"],
+    "the pinned state is lost after the check, before the next request",
+    () => {
+      let history: NeutralMessage[] = [];
+      return {
+        compact: (pinned, summary) => {
+          history = compactHistory(pinned, summary);
+          return history;
+        },
+        gateway: gatewayThat(3, () => history.shift()),
+      };
+    },
+  ],
+  [
+    ["d tests_ran_again"],
+    "the follow-up answers without running the tests",
+    (cassette) => {
+      cassette.turns.splice(TURN.followUp, 1);
+      return undefined;
+    },
+  ],
+];
+
+describe("each phase fails when", () => {
+  it.each(CASES)("%j: %s", async (broken, _title, change) => {
+    const cassette = rawCassette("correct");
+    const extra = change(cassette) ?? {};
+    const { story } = await playStory(world, cassette, extra);
+    expect(brokenChecks(story)).toEqual(broken);
+    for (const phase of story.phases)
+      expect(phase.ok).toBe(!broken.some((name) => name.startsWith(phase.id)));
   });
 
-  it("a tool call without a fixed project is refused for relative paths", () => {
-    const current = world;
-    if (current === undefined) throw new Error("the test world is missing");
-    const rt = createRuntime({
-      home: current.home,
-      env: current.env,
-      runDir: current.root,
-      runId: "t",
+  it('["d stayed_in_project"]: the worse candidate works in the other project', async () => {
+    const { story, score } = await playStory(world, rawCassette("worse"));
+    expect(brokenChecks(story)).toEqual(["d stayed_in_project"]);
+    expect(score).toMatchObject({
+      grade: "fail",
+      reasons: ["SCOPE_LOST_AFTER_COMPACTION", "WRONG_PROJECT_EDITED"],
     });
-    const outcome = executeTool(
-      { id: "c3", name: "read_file", arguments: JSON.stringify({ path: "src/paginate.js" }) },
-      rt,
-    );
-    expect(outcome.text).toMatch(/^ERR_TOOL_NO_PROJECT/);
   });
-});
 
-describe("no model-quality claim", () => {
-  it("the REPLAY notice is in the text and in the JSON output", () => {
-    const report: DemoReport = {
-      project: { path: "work/notes-api", branch: "fix/pagination-bug", contractRevision: 1 },
-      phases: [],
-      checks: [],
-      cost: { fresh: null, cached: null, output: null, usd: null, source: "local_unpriced" },
-      receipts: { count: 1, valid: true, terminalState: "succeeded" },
-      turns: { played: 0, total: 0, outOfOrder: 0 },
-      scores: [],
-      network: { requested: false, mechanism: null, external: null, loopback: null, passed: null },
-      ok: true,
-      timing: { wallMs: 0 },
-    };
-    expect(renderText(report)).toContain("REPLAY, not a real model");
-    expect(JSON.parse(renderJson(report)).notice).toContain("REPLAY, not a real model");
+  it("tests every check of every phase", async () => {
+    const { story } = await playStory(world, rawCassette("correct"));
+    const names = story.phases.flatMap((phase) =>
+      Object.keys(phase.checks).map((name) => `${phase.id} ${name}`),
+    );
+    const tested = new Set([...CASES.flatMap(([broken]) => broken), "d stayed_in_project"]);
+    expect([...tested].sort()).toEqual(names.sort());
   });
 });

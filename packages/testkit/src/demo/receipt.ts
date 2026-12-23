@@ -5,14 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ContractTypes, decode } from "@harness/protocol";
-
-export interface CostUnits {
-  fresh: number | null;
-  cached: number | null;
-  output: number | null;
-  usd: number | null;
-  source: "local_unpriced" | "dated_price_table";
-}
+import type { CostUnits } from "./cost.ts";
 
 export interface ReceiptInput {
   runId: string;
