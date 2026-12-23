@@ -34,7 +34,8 @@ forms are handled.
 ## Consequences
 
 - Several programs may use one vault: a lock file orders them, and every operation first brings the index in line
-  with the files. An editor holds no lock, so a file is compared again before its passage is shown.
+  with the files. An editor holds no lock, so a file is compared again before its passage is shown and before the
+  harness changes a member of its header. Between that look and the rename are microseconds in which an edit could be lost.
 - A search costs a look at the folder. With 5,000 notes that is about 25 ms.
 - Greek forms with a changed stem (`παίρνω`, `πήρα`) are not found by words, nor are synonyms. That is the work of the search by meaning.
 - The thresholds between the steps are guesses until the experiment E4 has run with a real model.

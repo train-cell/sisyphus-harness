@@ -14,7 +14,14 @@ from pathlib import Path
 import pytest
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault import files
-from harness_memory.vault.files import DEPTH_LIMIT, NOTE_LIMIT, VaultFiles, checked_path, is_private
+from harness_memory.vault.files import (
+    DEPTH_LIMIT,
+    NOTE_LIMIT,
+    VaultFiles,
+    checked_path,
+    digest,
+    is_private,
+)
 from harness_memory.vault.index import Json
 from harness_memory.vault.sync import Known, _twins
 from tests.harness_memory.memory_support import PROJECT, Lab, claim
@@ -333,6 +340,19 @@ def test_a_new_note_goes_through_no_link_and_touches_no_file(lab: Lab, tmp_path:
         assert failure.value.code == "ERR_NOTE_EXISTS"
     assert (folder / "x.md").read_text() == "δικό μου"
     assert [entry.name for entry in folder.iterdir() if entry.name.startswith(".")] == []
+
+
+def test_what_a_person_wrote_in_the_meantime_is_never_overwritten(lab: Lab) -> None:
+    path = lab.file("10_episodic/one.md", body=WORD)
+    seen = digest(path.read_bytes())
+    path.write_text("Το έγραψα εγώ.")
+    with pytest.raises(MemoryFailure) as failure:
+        lab.vault.files.replace("10_episodic/one.md", b"x", seen)
+    assert failure.value.code == "ERR_NOTE_CHANGED"
+    assert path.read_text() == "Το έγραψα εγώ."
+    lab.vault.files.replace("10_episodic/one.md", b"x", digest(path.read_bytes()))
+    assert path.read_text() == "x"
+    assert [entry.name for entry in path.parent.iterdir()] == ["one.md"]
 
 
 def test_a_folder_that_becomes_a_link_leads_nowhere(lab: Lab, tmp_path: Path) -> None:
