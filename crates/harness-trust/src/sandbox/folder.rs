@@ -116,15 +116,24 @@ pub(super) fn lock_of_killed(top: &Path) -> Option<File> {
     (age >= FIRST_STEP && maker.try_lock().is_ok()).then_some(maker)
 }
 
-/// Removes a folder in which nothing was ever started. True when that is so: the pipe is made before the first program.
+/// Removes a folder in which nothing was ever started. True when that is so: the pipe is made before the first program. Without the pipe
+/// somebody can still look after the run, so the folder has to be free too, as far as it came to have the file for that.
 pub(super) fn remove_unused(top: &Path, _maker: &File) -> bool {
+    let is_missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
     let life = fs::symlink_metadata(top.join("life"));
-    let is_unused = life.is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
-    if is_unused {
+    if !life.is_err_and(|error| is_missing(&error)) {
+        return false;
+    }
+    let held = own_file(top, "held");
+    let is_free = match &held {
+        Ok(file) => file.try_lock().is_ok(),
+        Err(error) => is_missing(error),
+    };
+    if is_free {
         // intentionally ignored: what cannot be removed stays in the folder for temporary files, which the system clears.
         let _ = fs::remove_dir_all(top);
     }
-    is_unused
+    is_free
 }
 
 impl PrivateFolder {

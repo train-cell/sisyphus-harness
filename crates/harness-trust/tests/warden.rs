@@ -18,7 +18,7 @@ use nix::unistd::{Pid, mkfifo};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
@@ -521,6 +521,15 @@ fn the_next_kernel_removes_what_a_killed_program_had_just_begun() {
     let worked = begun("harness-box-worked", 100).0;
     let warden = fs::File::open(worked.join("held")).unwrap();
     warden.try_lock().unwrap();
+    // The pipe of this one is gone, and somebody still holds the folder: a look without it would prove nothing.
+    let looked = begun("harness-box-looked", 100).0;
+    fs::remove_file(looked.join("life")).unwrap();
+    let looking = fs::File::open(looked.join("held")).unwrap();
+    looking.try_lock().unwrap();
+    // Nobody can ask who holds this one.
+    let unasked = begun("harness-box-unasked", 100).0;
+    fs::remove_file(unasked.join("life")).unwrap();
+    fs::set_permissions(unasked.join("held"), fs::Permissions::from_mode(0o000)).unwrap();
     // Nobody can say who made these: an older version, or somebody else.
     let (unsigned, _) = begun("harness-box-unsigned", 100);
     fs::remove_file(unsigned.join("maker")).unwrap();
@@ -538,7 +547,9 @@ fn the_next_kernel_removes_what_a_killed_program_had_just_begun() {
     for folder in gone {
         assert!(!folder.exists(), "{}", folder.display());
     }
-    for folder in [alive, young, worked, unsigned, linked, other, link, damaged] {
+    for folder in [
+        alive, young, worked, looked, unasked, unsigned, linked, other, link, damaged,
+    ] {
         assert!(folder.join("in/sign").exists(), "{}", folder.display());
     }
 }
