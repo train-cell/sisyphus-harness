@@ -261,26 +261,155 @@ fn the_system_says_when_a_program_began_and_whether_it_is_free() {
     assert_eq!(system::began(pid), None);
 }
 
+/// The answers about a program of a run that began at 100.
+#[cfg(target_os = "macos")]
+const OF_A_MEMBER: Answers = Answers {
+    is_this_program: false,
+    may_write_canary: Some(false),
+    may_write_member: Some(true),
+    has_ended: false,
+    version: Some(7),
+    may_write_canary_later: Some(false),
+    may_write_member_later: Some(true),
+    is_in_a_sandbox: Some(true),
+    began: Some(100),
+    can_tell_apart: true,
+};
+
+/// Whoever is a member gets SIGKILL. So each answer alone has to keep a program safe: when only this one is another, or is
+/// missing, nobody is a member.
+#[cfg(target_os = "macos")]
+#[test]
+fn one_false_answer_is_enough_to_be_no_member() {
+    let all = OF_A_MEMBER;
+    assert_eq!(judge(&all, 100), Member::Yes(7));
+    assert_eq!(judge(&all, 101), Member::Unknown);
+    let later = Answers {
+        began: Some(101),
+        // Nobody asks an ended process this, and it changes nothing.
+        has_ended: true,
+        ..all
+    };
+    assert_eq!(judge(&later, 100), Member::Yes(7));
+    #[rustfmt::skip]
+    let cases = [
+        ("this program", Answers { is_this_program: true, ..all }, Member::Unknown),
+        ("canary open", Answers { may_write_canary: Some(true), ..all }, Member::No),
+        ("canary unknown", Answers { may_write_canary: None, ..all }, Member::Unknown),
+        ("member closed", Answers { may_write_member: Some(false), ..all }, Member::No),
+        ("ended", Answers { may_write_member: Some(false), has_ended: true, ..all }, Member::Ended),
+        ("member unknown", Answers { may_write_member: None, ..all }, Member::Unknown),
+        ("no number", Answers { version: None, ..all }, Member::Unknown),
+        ("canary open later", Answers { may_write_canary_later: Some(true), ..all }, Member::Unknown),
+        ("canary unknown later", Answers { may_write_canary_later: None, ..all }, Member::Unknown),
+        ("member closed later", Answers { may_write_member_later: Some(false), ..all }, Member::Unknown),
+        ("member unknown later", Answers { may_write_member_later: None, ..all }, Member::Unknown),
+        ("free", Answers { is_in_a_sandbox: Some(false), ..all }, Member::Unknown),
+        ("sandbox unknown", Answers { is_in_a_sandbox: None, ..all }, Member::Unknown),
+        ("older", Answers { began: Some(99), ..all }, Member::Unknown),
+        ("began unknown", Answers { began: None, ..all }, Member::Unknown),
+        ("files gone", Answers { can_tell_apart: false, ..all }, Member::Unknown),
+        ("nothing asked", Answers::default(), Member::Unknown),
+    ];
+    for (what, answers, is) in cases {
+        assert_eq!(judge(&answers, 100), is, "{what}");
+    }
+}
+
+/// The answers come from the right questions: each one of a real program of a run, and each one of a free program.
+#[cfg(target_os = "macos")]
+#[test]
+fn every_answer_is_about_the_process_and_the_files() {
+    let folder = PrivateFolder::new().unwrap();
+    let mut inside = of_the_run(&folder);
+    let pid = inside.pid();
+    wait_for(&mut inside, &folder);
+    let answers = ask(pid, &folder);
+    let expected = Answers {
+        version: system::version(pid),
+        began: system::began(pid),
+        ..OF_A_MEMBER
+    };
+    assert_eq!(answers, expected);
+    assert!(answers.version.is_some() && answers.began.is_some());
+    let mut free = Own::start("/bin/sleep", &["20"]);
+    let of_a_free_one = Answers {
+        may_write_canary: Some(true),
+        ..Answers::default()
+    };
+    assert_eq!(ask(free.pid(), &folder), of_a_free_one);
+    let of_this = Answers {
+        is_this_program: true,
+        ..of_a_free_one
+    };
+    assert_eq!(ask(Pid::this(), &folder), of_this);
+    free.end();
+    let of_an_ended_one = Answers {
+        may_write_canary: Some(false),
+        may_write_member: Some(false),
+        has_ended: true,
+        ..Answers::default()
+    };
+    assert_eq!(ask(free.pid(), &folder), of_an_ended_one);
+    // The files are asked about last, so nobody is a member of a folder that went away during the questions.
+    std::fs::rename(folder.member(), folder.top().join("old")).unwrap();
+    std::fs::write(folder.member(), "").unwrap();
+    let later = ask(pid, &folder);
+    assert_eq!(
+        (later.may_write_member, later.can_tell_apart),
+        (Some(true), false)
+    );
+}
+
+/// Without its files a run has no program that anybody could name, and nobody may say that none is left.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_folder_that_goes_while_the_list_is_made_ends_the_look_without_an_answer() {
+    let folder = PrivateFolder::new().unwrap();
+    let mut free = Own::start("/bin/sleep", &["20"]);
+    let mut looks = Looks::new(&folder);
+    // It is no member, so this look finds nobody for sure.
+    let list = || Ok(vec![free.pid()]);
+    assert_eq!(looks.look_at(list, None).unwrap(), Look::Nobody);
+    let list = || {
+        std::fs::remove_file(folder.member()).unwrap();
+        Ok(vec![free.pid()])
+    };
+    assert_eq!(looks.look_at(list, None).unwrap(), Look::Lost);
+    free.end();
+}
+
+/// A program behind a profile like that of a run. It would end by itself after twenty seconds.
+#[cfg(target_os = "macos")]
+fn of_the_run(folder: &PrivateFolder) -> Own {
+    let place = folder.top().to_str().unwrap();
+    let profile = format!(
+        "(version 1)(allow default)(deny file-write* (subpath \"{place}\"))\
+         (allow file-write-data (literal \"{place}/member\"))"
+    );
+    Own::start(
+        "/usr/bin/sandbox-exec",
+        &["-p", &profile, "/bin/sleep", "20"],
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn wait_for(child: &mut Own, folder: &PrivateFolder) {
+    while !is_member(child.pid(), folder) {
+        assert_eq!(child.0.try_wait().unwrap(), None);
+        std::thread::yield_now();
+    }
+}
+
 /// A real program of a run is known, and stays unknown when only one of the proofs is missing. It would end by itself after
 /// twenty seconds, and this test stops only this one, its own child.
 #[cfg(target_os = "macos")]
 #[test]
 fn every_proof_alone_keeps_a_program_safe() {
     let mut folder = PrivateFolder::new().unwrap();
-    let place = folder.top().to_str().unwrap().to_owned();
-    let profile = format!(
-        "(version 1)(allow default)(deny file-write* (subpath \"{place}\"))\
-         (allow file-write-data (literal \"{place}/member\"))"
-    );
-    let mut child = Own::start(
-        "/usr/bin/sandbox-exec",
-        &["-p", &profile, "/bin/sleep", "20"],
-    );
+    let mut child = of_the_run(&folder);
     let pid = child.pid();
-    while !is_member(pid, &folder) {
-        assert_eq!(child.0.try_wait().unwrap(), None);
-        std::thread::yield_now();
-    }
+    wait_for(&mut child, &folder);
     assert_eq!(taken(&folder), [pid]);
     assert_eq!(Looks::new(&folder).look(None).unwrap(), Look::Found(1));
     let (since, began) = (folder.since(), system::began(pid).unwrap());
