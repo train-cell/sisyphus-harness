@@ -116,3 +116,35 @@ fn every_example_has_the_expected_outcome() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// Tests start real runs from the good examples. A deadline that comes one day would end them all from that day on.
+#[test]
+fn no_deadline_of_a_good_example_ever_comes() {
+    fn deadlines(value: &Value, found: &mut Vec<String>) {
+        match value {
+            Value::Object(members) => {
+                for (name, member) in members {
+                    match member.as_str() {
+                        Some(time) if name == "deadline_utc" => found.push(time.to_owned()),
+                        _ => deadlines(member, found),
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| deadlines(item, found)),
+            _ => {}
+        }
+    }
+    let good = |path: &PathBuf| path.components().any(|part| part.as_os_str() == "good");
+    let mut looked_at = 0;
+    for path in example_files().into_iter().filter(good) {
+        let text = std::fs::read_to_string(&path).expect("an example can be read");
+        let data: Value = serde_json::from_str(&text).expect("an example is JSON");
+        let mut found = Vec::new();
+        deadlines(&data, &mut found);
+        looked_at += found.len();
+        for time in found {
+            assert!(time.as_str() >= "2099", "{} ends at {time}", path.display());
+        }
+    }
+    assert!(looked_at > 0, "no good example has a deadline");
+}

@@ -52,6 +52,6 @@
     "caps": {
       "max_cost_usd": -0.01
     },
-    "deadline_utc": "2026-12-23T18:30:00Z"
+    "deadline_utc": "2099-01-01T00:00:00Z"
   }
 }
