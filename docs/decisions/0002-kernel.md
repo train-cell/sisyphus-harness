@@ -201,7 +201,8 @@ A client may send a write again, for example after a lost connection. The method
   `ERR_COMMAND_CONFLICT`. A refused first call keeps no command, so the next call with that ID runs. A write that creates a record
   without an ID gets a new ID each time it runs; with a command ID, a repeat gives the same new ID back. A run token is never
   stored: a repeat of `run.submit` or `run.resume` makes it again from the stored run. After a restart the secret is new, so
-  `run_token` is the one member of a repeated answer that differs, and it is the one that works. The principal of a worker is its run
+  `run_token` is the one member of a repeated answer that differs, and it is the one that works (as long as the lease of the run has not
+  ended, see "A lost worker"). The principal of a worker is its run
   with its lease epoch, so the commands of a lost worker are never answered to the next one: a repeated `run.dispatch_effect` would tell
   it "dispatched" for an effect that the lost worker may have sent.
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
@@ -346,6 +347,10 @@ was, so it is `unknown` after the start and is never sent again; somebody looks 
   same time is given to whoever has just got a token. A worker keeps its connection open with a subscription to its own run, which is
   also how it hears that somebody has cancelled the run.
 - The list of the signs of life is in memory only. After a restart every run token is useless, so no earlier worker holds a run.
+- **A start that finds an effect which may have happened** marks it `unknown` and ends the lease of its run. A repeated `run.submit` then
+  still gives a token, but of the lease that has ended: a repeat of the first `run.dispatch_effect` under that lease would answer
+  "dispatched" for an effect that is now `unknown`. The worker asks for the run again with `run.take_over`. A run with no such effect
+  keeps its lease, and a repeated submit gives a token that works.
 - **`run.take_over`** (owner, system) gives a run in `accepted`, `queued`, `running`, `verifying` or `reconciling` whose worker is lost to the
   caller, with a new lease epoch and its token. The old worker is refused with `ERR_STALE_LEASE` from then on, if it lives after all. What it had prepared or
   dispatched becomes `unknown`, and the run goes to `reconciling`; without such an effect the run stays in its state. The reason is
