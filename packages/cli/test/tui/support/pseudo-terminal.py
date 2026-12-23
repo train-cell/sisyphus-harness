@@ -1,7 +1,7 @@
 """Runs one program in a pseudo terminal, for tests that type and look.
 
 Orders come as lines of JSON on standard input. What the program writes goes to standard output as it is. When the program has ended,
-the last line on standard error says how, and whether the terminal is as it was before.
+the last line on standard error says how, and whether the terminal is as it was before. A line before it says when the program began.
 """
 
 import base64
@@ -33,6 +33,7 @@ def main() -> None:
         os.execvp(command[0], command)
     set_size(terminal, int(columns), int(rows))
     before = termios.tcgetattr(terminal)
+    os.write(2, b"begun\n")
     os.write(go, b"x")
     is_open = True
     orders = b""

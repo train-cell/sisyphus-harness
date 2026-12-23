@@ -28,10 +28,12 @@ export interface Given {
 export class Terminal {
   readonly screen: Emulator;
   readonly ended: Promise<Ended>;
+  /** When the program itself was started, by `performance.now()`. */
+  readonly begun: Promise<number>;
   readonly #driver: ChildProcessWithoutNullStreams;
   #result: Ended | null = null;
 
-  constructor(shop: Workshop, given: Given = {}) {
+  constructor(shop: Pick<Workshop, "root" | "env">, given: Given = {}) {
     const { words = [], columns = 80, rows = 30, env = {} } = given;
     this.screen = new Emulator(columns, rows);
     const program = [process.execPath, PROGRAM, ...words];
@@ -50,7 +52,10 @@ export class Terminal {
     const letters = new StringDecoder("utf8");
     this.#driver.stdout.on("data", (piece: Buffer) => this.screen.write(letters.write(piece)));
     let said = "";
+    const { promise, resolve: begin } = Promise.withResolvers<number>();
+    this.begun = promise;
     this.#driver.stderr.on("data", (piece: Buffer) => {
+      if (said === "") begin(performance.now());
       said += piece.toString();
     });
     // intentionally ignored: orders for a driver that has ended mean nothing any more
