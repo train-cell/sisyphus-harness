@@ -212,8 +212,9 @@ every intent that a crash left open against the store, and never guesses:
   manifest, the folder holding the manifest's files); an archive is in the archive with the digest of its inventory; a restore has
   its folder back; a rollback has the target live, with no drift;
 - reverted, which removes the intent so that the retry runs the act, when the store is in the state before the act: the version is
-  absent; the artifact is live and not archived; the organ is archived; the live version is the one before the rollback, with no drift;
-- reviewed in every other case, and logged: a partly stored version; an organ that is both live and archived, or neither; an
+  not completely stored (a stage changes nothing that is live and never writes over a version, so the retry completes it, or answers
+  `ERR_ARTIFACT_CORRUPT` when a person changed the stored files); the artifact is live and not archived; the organ is archived; the live version is the one before the rollback, with no drift;
+- reviewed in every other case, and logged: an organ that is both live and archived, or neither; an
   archive whose inventory is not the one the act recorded; a rollback whose live files or pointer a person changed after the
   crash, so that neither the version before the rollback nor its target is live with no drift. A decision that no build of this
   kernel writes (no decision, no artifact, no version or answer, an unknown method) is reviewed too, by unit tests of the

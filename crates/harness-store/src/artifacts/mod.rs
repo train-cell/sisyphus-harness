@@ -288,7 +288,9 @@ impl ArtifactStore {
             fs::rename(&staging, self.version_dir(id, digest))?;
             fsx::fsync_dir(&self.versions_dir(id))?;
         }
-        if !fsx::exists_no_follow(&self.manifest_path(id, digest)) {
+        if fsx::exists_no_follow(&self.manifest_path(id, digest)) {
+            self.get_manifest(id, digest)?;
+        } else {
             self.write_manifest(id, digest, manifest)?;
         }
         Ok(digest.to_string())

@@ -1062,35 +1062,61 @@ fn a_rollback_whose_pointer_a_person_moved_to_another_version_after_the_crash_is
     assert_logged_review(&home, Act::Rollback.method());
 }
 
-#[test]
-fn a_stage_whose_manifest_a_person_removed_after_the_crash_is_reviewed_and_the_version_stays() {
-    let home = Home::new();
-    let prepared = prepared(&home, Act::Stage, "cmd-partial");
+/// Killed after the act of a stage, and then left as `change` leaves the folder of its artifact.
+fn stage_killed_and_changed(home: &Home, change: impl FnOnce(&Path, &str)) -> (Prepared, PathBuf) {
+    let prepared = prepared(home, Act::Stage, "cmd-partial");
     let point = "kernel.store_intent.after_act";
-    killed_at(&home, point, Act::Stage.method(), &prepared.params);
-    let digest = prepared.expected["sha256"]
-        .as_str()
-        .expect("a digest")
-        .to_owned();
-    let manifest = artifact_folder(&home, Act::Stage.artifact())
-        .join("manifests")
-        .join(format!("{digest}.json"));
-    std::fs::remove_file(&manifest).expect("the manifest is removed");
-    let version = artifact_folder(&home, Act::Stage.artifact())
-        .join("versions")
-        .join(&digest);
-    let before = tree_of(&version);
+    killed_at(home, point, Act::Stage.method(), &prepared.params);
+    let folder = artifact_folder(home, Act::Stage.artifact());
+    let digest = prepared.expected["sha256"].as_str().expect("a digest");
+    change(&folder, digest);
+    let version = folder.join("versions").join(digest);
+    (prepared, version)
+}
 
+/// A stage writes the version first and its manifest second, and a crash can fall between them. A stage changes nothing
+/// that is live and never writes over a version, so its repeat runs it again and no person is asked.
+#[test]
+fn a_stage_that_stopped_before_its_manifest_is_completed_by_its_repeat() {
+    let home = Home::new();
+    let manifest =
+        |folder: &Path, digest: &str| folder.join("manifests").join(format!("{digest}.json"));
+    let (prepared, version) = stage_killed_and_changed(&home, |folder, digest| {
+        std::fs::remove_file(manifest(folder, digest)).expect("the manifest is removed");
+    });
+    let before = tree_of(&version);
     let _restarted = start(&home);
     let mut after = system(&home);
-    assert_repeats_need_review(&mut after, Act::Stage.method(), &prepared.params, point);
-    assert!(!manifest.exists(), "the manifest is not written again");
-    assert_eq!(
-        tree_of(&version),
-        before,
-        "the partly stored version is as it was"
-    );
-    assert_logged_review(&home, Act::Stage.method());
+    let first = after.call(Act::Stage.method(), prepared.params.clone());
+    assert!(holds(&first["result"], &prepared.expected), "{first}");
+    let digest = prepared.expected["sha256"].as_str().expect("a digest");
+    assert!(manifest(&artifact_folder(&home, Act::Stage.artifact()), digest).is_file());
+    assert_eq!(tree_of(&version), before);
+    let again = after.call(Act::Stage.method(), prepared.params.clone());
+    assert_eq!(again["result"], first["result"]);
+}
+
+/// The stored version of the interrupted stage was changed by a person: the repeat says so, as every stage of that
+/// content does, and the change stays.
+#[test]
+fn a_stage_whose_version_a_person_changed_after_the_crash_is_refused_and_the_change_stays() {
+    let home = Home::new();
+    let (prepared, version) = stage_killed_and_changed(&home, |folder, digest| {
+        let version = folder.join("versions").join(digest);
+        std::fs::write(version.join("notes.md"), "σημείωση").expect("a note of a person");
+    });
+    let before = tree_of(&version);
+    let _restarted = start(&home);
+    let mut after = system(&home);
+    for _ in 0..2 {
+        let refused = after.call(Act::Stage.method(), prepared.params.clone());
+        assert_eq!(
+            refused["error"]["data"]["code"],
+            json!("ERR_ARTIFACT_CORRUPT"),
+            "{refused}"
+        );
+    }
+    assert_eq!(tree_of(&version), before);
 }
 
 #[test]

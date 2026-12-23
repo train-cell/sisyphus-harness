@@ -222,3 +222,36 @@ fn list_get_manifest_and_read_files() {
     );
     assert_eq!(spec_digest(&fake.files), v1);
 }
+
+/// A crash can leave the version without its manifest. The same stage completes it. A manifest that somebody damaged is
+/// named, not covered by a success: nothing could be promoted from it.
+#[test]
+fn staging_again_completes_a_version_without_a_manifest_and_names_a_damaged_one() {
+    let env = Env::new();
+    let scratch = env.scratch("stage-again");
+    let manifest = write_candidate(
+        &scratch,
+        "tool-a",
+        ArtifactKind::Skill,
+        TrustRing::Ring2b,
+        None,
+        &[part("SKILL.md", "Δεξιότητα".as_bytes())],
+    );
+    let artifacts = &env.store().artifacts;
+    let digest = artifacts.stage(&scratch, &manifest).expect("stage");
+    let file = env
+        .root
+        .join("artifacts/tool-a/manifests")
+        .join(format!("{digest}.json"));
+    fs::remove_file(&file).expect("the manifest is removed");
+    assert_eq!(artifacts.stage(&scratch, &manifest).expect("again"), digest);
+    assert_eq!(
+        artifacts.get_manifest("tool-a", &digest).expect("manifest"),
+        manifest
+    );
+    fs::remove_file(&file).expect("the manifest is removed");
+    fs::write(&file, "{}").expect("a damaged manifest");
+    let refused = artifacts.stage(&scratch, &manifest).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::ArtifactCorrupt);
+    assert_eq!(fs::read(&file).expect("the file"), b"{}");
+}

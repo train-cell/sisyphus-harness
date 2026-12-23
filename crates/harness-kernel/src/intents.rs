@@ -107,10 +107,9 @@ fn judge(store: &Store, intent: &OpenIntent) -> io::Result<Verdict> {
                     .map_err(store_error)?
                 {
                     StagedState::Complete => finish(answer),
-                    StagedState::Absent => Verdict::Revert,
-                    StagedState::Partial => {
-                        Verdict::Review("the staged version is only partly stored")
-                    }
+                    // A stage changes nothing that is live and never writes over a version, so a stage that stopped
+                    // halfway is run again: it completes the version, or it refuses one that a person changed.
+                    StagedState::Absent | StagedState::Partial => Verdict::Revert,
                 },
             )
         }
