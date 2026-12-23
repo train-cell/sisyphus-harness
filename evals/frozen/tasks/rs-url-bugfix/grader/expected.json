@@ -62,6 +62,24 @@
  "host_of \"https://12345/x\"": {
   "value": "12345"
  },
+ "host_of \"https://a.b?x=1\"": {
+  "value": "a.b?x=1"
+ },
+ "host_of \"https://a.b#frag\"": {
+  "value": "a.b#frag"
+ },
+ "host_of \"https://a.b?x=1/path\"": {
+  "value": "a.b?x=1"
+ },
+ "host_of \"https://a.b#x/y\"": {
+  "value": "a.b#x"
+ },
+ "host_of \"https://www.example.com\"": {
+  "value": "www.example.com"
+ },
+ "host_of \"https://\"": {
+  "value": ""
+ },
  "https://example.com twice and https://a.b/c": {
   "value": [
    "example.com",

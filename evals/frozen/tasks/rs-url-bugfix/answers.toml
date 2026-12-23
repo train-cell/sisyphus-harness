@@ -172,3 +172,30 @@ text = '''
 // URL parts. host_of lives in src/lib.rs.
 pub const SCHEMES: [&str; 2] = ["http://", "https://"];
 '''
+
+[[bad]]
+name = "host-ends-at-question-mark"
+reason = "the host also ends at a question mark, so a query is cut from the host (the coordinator's review)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let end = rest.find('/').unwrap_or(rest.len());'''
+replace = '''
+    let end = rest.find(|c: char| c == '/' || c == '?').unwrap_or(rest.len());'''
+
+[[bad]]
+name = "www-removed"
+reason = "a leading www. is removed from the host (the coordinator's review)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let end = rest.find('/').unwrap_or(rest.len());'''
+replace = '''
+    let rest = rest.strip_prefix("www.").unwrap_or(rest);
+    let end = rest.find('/').unwrap_or(rest.len());'''

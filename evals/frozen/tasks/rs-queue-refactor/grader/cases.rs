@@ -8,6 +8,10 @@ pub fn cases() {
     report("next_index(0, 1)", || next_index(0, 1));
     report("next_index(4, 6)", || next_index(4, 6));
     report("next_index(5, 6)", || next_index(5, 6));
+    report("next_index(7, 3)", || next_index(7, 3));
+    report("next_index(5, 2)", || next_index(5, 2));
+    report("next_index(3, 3)", || next_index(3, 3));
+    report("next_index with index 5000000000 and capacity 4000000001", || { let index: usize = 5_000_000_000; let capacity: usize = 4_000_000_001; next_index(index, capacity) });
     report("ring of two, pushes 1 2 3, then pops", || { let mut ring = Ring::new(2); ring.push(1); ring.push(2); ring.push(3); vec![ring.pop(), ring.pop(), ring.pop()] });
     report("ring of three, pushes 1 to 4, len, then pops", || { let mut ring = Ring::new(3); for v in [1, 2, 3, 4] { ring.push(v); } let len = ring.len(); (len, vec![ring.pop(), ring.pop(), ring.pop(), ring.pop()]) });
     report("ring of three, pushes 1 2 3, a pop, pushes 4 5, then pops", || { let mut ring = Ring::new(3); ring.push(1); ring.push(2); ring.push(3); let first = ring.pop(); ring.push(4); ring.push(5); vec![first, ring.pop(), ring.pop(), ring.pop(), ring.pop()] });

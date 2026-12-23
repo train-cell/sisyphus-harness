@@ -23,5 +23,11 @@ pub fn cases() {
     report("host_of \"http://[::1]:8080/x\"", || host_of("http://[::1]:8080/x"));
     report("host_of \"https://a-very-long-host-name.example.org/path\"", || host_of("https://a-very-long-host-name.example.org/path"));
     report("host_of \"https://12345/x\"", || host_of("https://12345/x"));
+    report("host_of \"https://a.b?x=1\"", || host_of("https://a.b?x=1"));
+    report("host_of \"https://a.b#frag\"", || host_of("https://a.b#frag"));
+    report("host_of \"https://a.b?x=1/path\"", || host_of("https://a.b?x=1/path"));
+    report("host_of \"https://a.b#x/y\"", || host_of("https://a.b#x/y"));
+    report("host_of \"https://www.example.com\"", || host_of("https://www.example.com"));
+    report("host_of \"https://\"", || host_of("https://"));
     report("https://example.com twice and https://a.b/c", || vec![host_of("https://example.com"), host_of("https://example.com"), host_of("https://a.b/c")]);
 }

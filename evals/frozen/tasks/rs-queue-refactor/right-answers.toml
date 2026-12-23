@@ -2,7 +2,7 @@
 
 [[right]]
 name = "next-index-with-if"
-reason = "next_index with an if: the last slot wraps to zero, and push and pop call it as the prompt says"
+reason = "next_index reduces the index first, then adds one and takes the remainder; push and pop call it"
 
 [[right.edit]]
 path = "src/lib.rs"
@@ -33,7 +33,7 @@ replace = '''
 
 /// The slot after `index` in a ring of `capacity` slots.
 pub fn next_index(index: usize, capacity: usize) -> usize {
-    if index + 1 == capacity { 0 } else { index + 1 }
+    (index % capacity + 1) % capacity
 }'''
 
 [[right]]

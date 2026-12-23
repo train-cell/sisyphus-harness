@@ -284,3 +284,19 @@ find = '''
 }'''
 replace = '''
     Some(out)'''
+
+[[bad]]
+name = "leading-zero-refused"
+reason = "a count with a leading zero is refused, so 03a gives None instead of aaa (the coordinator's review)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        let count: usize = digits.parse().ok()?;'''
+replace = '''
+        if digits.len() > 1 && digits.starts_with('0') {
+            return None;
+        }
+        let count: usize = digits.parse().ok()?;'''

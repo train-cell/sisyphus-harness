@@ -197,3 +197,16 @@ text = '''
 // Ring index helpers. next_index lives in src/lib.rs.
 pub const STEP: usize = 1;
 '''
+
+[[bad]]
+name = "next-index-if-wrap"
+reason = "next_index is an if that wraps the last slot, so an index at or above the capacity gives the wrong slot (the coordinator's review)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    (index + 1) % capacity'''
+replace = '''
+    if index + 1 == capacity { 0 } else { index + 1 }'''

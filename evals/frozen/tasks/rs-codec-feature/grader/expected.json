@@ -50,6 +50,18 @@
  "decode \"0a\"": {
   "value": null
  },
+ "decode \"00a\"": {
+  "value": null
+ },
+ "decode \"+3a\"": {
+  "value": null
+ },
+ "decode \"03a\"": {
+  "value": "aaa"
+ },
+ "decode \"0001b\"": {
+  "value": "b"
+ },
  "decode \"3a0b\"": {
   "value": null
  },

@@ -19,6 +19,10 @@ pub fn cases() {
     report("decode \"10b2c\"", || rle_decode("10b2c"));
     report("length of decode \"100x\"", || rle_decode("100x").map(|text| text.len()));
     report("decode \"0a\"", || rle_decode("0a"));
+    report("decode \"00a\"", || rle_decode("00a"));
+    report("decode \"+3a\"", || rle_decode("+3a"));
+    report("decode \"03a\"", || rle_decode("03a"));
+    report("decode \"0001b\"", || rle_decode("0001b"));
     report("decode \"3a0b\"", || rle_decode("3a0b"));
     report("decode \"99999999999999999999999a\"", || rle_decode("99999999999999999999999a"));
     report("decode \"2α1β\"", || rle_decode("2α1β"));
