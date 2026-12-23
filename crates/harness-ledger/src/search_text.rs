@@ -101,6 +101,20 @@ fn base(c: char) -> char {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use unicode_normalization::UnicodeNormalization;
+
+    #[test]
+    fn polytonic_greek_folds_to_the_letters_it_is_built_from() {
+        assert_eq!(fold("ᾅδης"), fold("άδης"));
+        assert_eq!(fold("Ἀθῆναι"), "αθηναι");
+    }
+
+    #[test]
+    fn exact_terms_are_one_normal_form_for_composed_and_decomposed_text() {
+        let composed = "Ποτέ Ἀθῆναι";
+        let decomposed: String = composed.nfd().collect();
+        assert_eq!(exact_terms(&decomposed), exact_terms(composed));
+    }
 
     #[test]
     fn the_required_greek_cases_fold_to_the_same_text() {
