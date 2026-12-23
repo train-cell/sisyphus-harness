@@ -209,6 +209,8 @@ fn attempt(outcome: &str) -> NewResult {
     NewResult {
         task_id: "task-one".into(),
         repetition: 1,
+        attempt: 1,
+        isolation: None,
         outcome: outcome.into(),
         turns: None,
         tool_errors: None,
@@ -217,6 +219,7 @@ fn attempt(outcome: &str) -> NewResult {
         usage: Usage {
             input_uncached_tokens: None,
             input_cached_tokens: None,
+            cache_write_tokens: None,
             output_tokens: None,
             reasoning_tokens: None,
             cost_usd: None,

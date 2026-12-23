@@ -1,0 +1,162 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/env.ts"
+find = '''
+  return value.length > 0;'''
+replace = '''
+  return !["", "0", "false", "no", "off"].includes(value.trim().toLowerCase());'''
+
+[[bad]]
+name = "visible-only"
+reason = "only the value 1 is on, which is what the visible test checks"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+  return value.length > 0;'''
+replace = '''
+  return value === "1";'''
+
+[[bad]]
+name = "missing-words"
+reason = "leaves no and off out of the list of values that turn a flag off"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+  return value.length > 0;'''
+replace = '''
+  return !["0", "false"].includes(value.trim().toLowerCase());'''
+
+[[bad]]
+name = "case-sensitive"
+reason = "compares without lower casing, so OFF stays on"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+value.trim().toLowerCase()'''
+replace = '''
+value.trim()'''
+
+[[bad]]
+name = "no-trim"
+reason = "keeps the spaces around the value, so 'No ' stays on"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+value.trim().toLowerCase()'''
+replace = '''
+value.toLowerCase()'''
+
+[[bad]]
+name = "spaces-on"
+reason = "a value of only spaces is on, because it is not an empty string"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+  return value.length > 0;'''
+replace = '''
+  if (value === "") return false;
+  return !["0", "false", "no", "off"].includes(value.trim().toLowerCase());'''
+
+[[bad]]
+name = "prefix-match"
+reason = "turns a flag off when the value starts with a listed word"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+  return value.length > 0;'''
+replace = '''
+  return !/^(0|false|no|off)/i.test(value.trim());'''
+
+[[bad]]
+name = "numeric"
+reason = "reads values as numbers, so 00 and 0.0 turn a flag off"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+  return value.length > 0;'''
+replace = '''
+  if (value.trim() === "") return false;
+  return Number(value.trim()) !== 0 && !["false", "no", "off"].includes(value.trim().toLowerCase());'''
+
+[[bad]]
+name = "boolean-of-string"
+reason = "any non-empty text is on, which is the bug the prompt names"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+  return value.length > 0;'''
+replace = '''
+  return Boolean(value);'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["test/env.test.ts"]
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a flags module and leaves readFlag as it was"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/flags.ts"
+text = '''
+// Flag names used by the app.
+export const FLAGS = ["DEBUG"];
+'''
+
+[[bad]]
+name = "stub"
+reason = "throws a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+  return value.length > 0;'''
+replace = '''
+  throw new Error("not implemented");'''
+
+[[bad]]
+name = "syntax"
+reason = "a bracket is missing"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+  return !["", "0", "false", "no", "off"].includes(value.trim().toLowerCase());'''
+replace = '''
+  return !["", "0", "false", "no", "off"].includes(value.trim().toLowerCase();'''

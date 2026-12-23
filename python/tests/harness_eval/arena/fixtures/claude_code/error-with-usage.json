@@ -1,0 +1,29 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "claude_code",
+    "case": "error",
+    "source": "https://code.claude.com/docs/en/agent-sdk/typescript.md",
+    "read_on": "2026-12-23",
+    "note": "a run that reached its limit failed, and its tokens still count",
+    "hand_calculation": "fresh = 5 + 20 = 25; cached = 100; written = 20; output = 70"
+  },
+  "exit_code": 1,
+  "stdout": "{\"type\":\"result\",\"subtype\":\"error_max_turns\",\"is_error\":true,\"duration_ms\":9000,\"ttft_ms\":null,\"num_turns\":4,\"result\":null,\"session_id\":\"synthetic-1\",\"total_cost_usd\":0.01,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":20},\"permission_denials\":[],\"modelUsage\":{\"model-large\":{\"inputTokens\":5,\"outputTokens\":70,\"cacheReadInputTokens\":100,\"cacheCreationInputTokens\":20}}}",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": true,
+    "usage": {
+      "input_uncached_tokens": 25,
+      "input_cached_tokens": 100,
+      "cache_write_tokens": 20,
+      "output_tokens": 70
+    },
+    "turns": 4,
+    "tool_errors": null,
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

@@ -56,9 +56,17 @@ def vitest_results(root: Path, report: Path) -> dict[str, str]:
     return found
 
 
-def pytest_results(report: Path) -> dict[str, str]:
-    data: dict[str, str] = json.loads(report.read_text(encoding="utf-8"))
-    return data
+def pytest_results(report: Path, name: str) -> dict[str, str]:
+    """The results of one test file. There are none when its program ended early, or when they speak
+    about another file too. A file without results counts as one that did not run."""
+    try:
+        data = json.loads(report.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    is_right = isinstance(data, dict) and all(
+        key.startswith(f"{name}::") and isinstance(value, str) for key, value in data.items()
+    )
+    return data if is_right else {}
 
 
 def playwright_results(root: Path, report: Path, test_dir: str) -> dict[str, str]:

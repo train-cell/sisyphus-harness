@@ -194,6 +194,8 @@ fn an_experiment_a_run_and_an_attempt_that_their_contracts_refuse_are_not_kept()
     let attempt = NewResult {
         task_id: "task-one".into(),
         repetition: 0,
+        attempt: 1,
+        isolation: None,
         outcome: "solved".into(),
         turns: None,
         tool_errors: None,
@@ -202,6 +204,7 @@ fn an_experiment_a_run_and_an_attempt_that_their_contracts_refuse_are_not_kept()
         usage: Usage {
             input_uncached_tokens: None,
             input_cached_tokens: None,
+            cache_write_tokens: None,
             output_tokens: None,
             reasoning_tokens: None,
             cost_usd: None,

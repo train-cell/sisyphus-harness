@@ -342,18 +342,22 @@ CREATE TABLE arena_results (
   arena_run_id TEXT NOT NULL REFERENCES arena_runs(arena_run_id),
   task_id TEXT NOT NULL,
   repetition INTEGER NOT NULL,
+  attempt INTEGER NOT NULL CHECK (attempt >= 1),  -- its number in the run (decision D14); missing from Appendix A
   outcome TEXT NOT NULL CHECK (outcome IN ('solved', 'failed', 'timeout', 'crashed')),           -- solved | failed | timeout | crashed
+  isolation TEXT,                  -- the wall around the judged code; null when none ran (D14); missing from Appendix A
   cost_usd REAL,
   cost_source TEXT,                -- contract Usage; missing from Appendix A
   input_uncached_tokens INTEGER,
   input_cached_tokens INTEGER,
+  cache_write_tokens INTEGER,      -- part of the uncached input (D14); missing from Appendix A
   output_tokens INTEGER,
   reasoning_tokens INTEGER,        -- contract Usage; missing from Appendix A
   turns INTEGER,
   tool_errors INTEGER,
   wall_ms INTEGER,
   evidence_sha256 TEXT NOT NULL,
-  PRIMARY KEY (arena_run_id, task_id, repetition)
+  PRIMARY KEY (arena_run_id, task_id, repetition, attempt),
+  UNIQUE (arena_run_id, attempt)
 );
 
 -- 14. Self-Upgrade: Contracts, Canary, Economics & Ideas

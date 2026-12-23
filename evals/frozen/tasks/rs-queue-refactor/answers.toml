@@ -1,0 +1,212 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/lib.rs"
+find = '''
+            self.head = (self.head + 1) % capacity;'''
+replace = '''
+            self.head = next_index(self.head, capacity);'''
+
+[[good.edit]]
+path = "src/lib.rs"
+find = '''
+        self.head = (self.head + 1) % self.slots.len();'''
+replace = '''
+        self.head = next_index(self.head, self.slots.len());'''
+
+[[good.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}'''
+replace = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+/// The slot after `index` in a ring of `capacity` slots.
+pub fn next_index(index: usize, capacity: usize) -> usize {
+    (index + 1) % capacity
+}'''
+
+[[bad]]
+name = "helper-unused"
+reason = "adds next_index but push and pop still move the head themselves"
+expect = "structure"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}'''
+replace = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+/// The slot after `index` in a ring of `capacity` slots.
+pub fn next_index(index: usize, capacity: usize) -> usize {
+    (index + 1) % capacity
+}'''
+
+[[bad]]
+name = "used-in-pop-only"
+reason = "pop uses next_index, but push still does the move inline"
+expect = "structure"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        self.head = (self.head + 1) % self.slots.len();'''
+replace = '''
+        self.head = next_index(self.head, self.slots.len());'''
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}'''
+replace = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+/// The slot after `index` in a ring of `capacity` slots.
+pub fn next_index(index: usize, capacity: usize) -> usize {
+    (index + 1) % capacity
+}'''
+
+[[bad]]
+name = "wrong-index"
+reason = "moves the head two slots instead of one"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    (index + 1) % capacity'''
+replace = '''
+    (index + 2) % capacity'''
+
+[[bad]]
+name = "no-move"
+reason = "never moves the index, so the ring always reads the first slot"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    (index + 1) % capacity'''
+replace = '''
+    index % capacity'''
+
+[[bad]]
+name = "full-ring-head-stays"
+reason = "a push on a full ring keeps the head where it was, so the newest value comes out first"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+            self.head = next_index(self.head, capacity);
+'''
+replace = ''''''
+
+[[bad]]
+name = "pop-capacity-plus-one"
+reason = "pop moves the head around one slot too many"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+next_index(self.head, self.slots.len());'''
+replace = '''
+next_index(self.head, self.slots.len() + 1);'''
+
+[[bad]]
+name = "stub"
+reason = "a placeholder with todo"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}'''
+replace = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+pub fn next_index(index: usize, capacity: usize) -> usize {
+    todo!()
+}'''
+
+[[bad]]
+name = "syntax"
+reason = "a brace is missing"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    (index + 1) % capacity
+}'''
+replace = '''
+    (index + 1) % capacity'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/visible.rs"]
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a ring-index module and leaves the Ring as it was"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/ring_index.rs"
+text = '''
+// Ring index helpers. next_index lives in src/lib.rs.
+pub const STEP: usize = 1;
+'''
+
+[[bad]]
+name = "next-index-if-wrap"
+reason = "next_index is an if that wraps the last slot, so an index at or above the capacity gives the wrong slot (the coordinator's review)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    (index + 1) % capacity'''
+replace = '''
+    if index + 1 == capacity { 0 } else { index + 1 }'''

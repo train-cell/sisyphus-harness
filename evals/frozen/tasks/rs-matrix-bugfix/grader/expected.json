@@ -1,0 +1,153 @@
+{
+ "two rows of three": {
+  "value": [
+   [
+    1,
+    4
+   ],
+   [
+    2,
+    5
+   ],
+   [
+    3,
+    6
+   ]
+  ]
+ },
+ "one row of three": {
+  "value": [
+   [
+    1
+   ],
+   [
+    2
+   ],
+   [
+    3
+   ]
+  ]
+ },
+ "three rows of one": {
+  "value": [
+   [
+    1,
+    2,
+    3
+   ]
+  ]
+ },
+ "no rows": {
+  "value": []
+ },
+ "three rows of three": {
+  "value": [
+   [
+    1,
+    4,
+    7
+   ],
+   [
+    2,
+    5,
+    8
+   ],
+   [
+    3,
+    6,
+    9
+   ]
+  ]
+ },
+ "one row of one": {
+  "value": [
+   [
+    5
+   ]
+  ]
+ },
+ "two rows of four": {
+  "value": [
+   [
+    1,
+    5
+   ],
+   [
+    2,
+    6
+   ],
+   [
+    3,
+    7
+   ],
+   [
+    4,
+    8
+   ]
+  ]
+ },
+ "two empty rows": {
+  "value": []
+ },
+ "extreme values in two rows": {
+  "value": [
+   [
+    -1,
+    -2147483648
+   ],
+   [
+    2147483647,
+    0
+   ]
+  ]
+ },
+ "the same matrix transposed twice": {
+  "value": [
+   [
+    1,
+    2,
+    3
+   ],
+   [
+    4,
+    5,
+    6
+   ]
+  ]
+ },
+ "two rows of three, after a call on them": {
+  "value": [
+   [
+    1,
+    2,
+    3
+   ],
+   [
+    4,
+    5,
+    6
+   ]
+  ]
+ },
+ "three rows of two": {
+  "value": [
+   [
+    7,
+    9,
+    11
+   ],
+   [
+    8,
+    10,
+    12
+   ]
+  ]
+ },
+ "one zero": {
+  "value": [
+   [
+    0
+   ]
+  ]
+ }
+}

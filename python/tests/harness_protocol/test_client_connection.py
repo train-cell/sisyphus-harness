@@ -6,7 +6,7 @@ from __future__ import annotations
 import socket
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -153,3 +153,81 @@ def test_a_request_of_exactly_the_line_limit_is_sent_and_one_byte_more_is_refuse
     with pytest.raises(KernelError) as caught:
         encode_request("c1", "ideas.add", {"summary": "x" * (MAX_LINE_BYTES - empty + 1)})
     assert (caught.value.code, caught.value.outcome) == ("ERR_LINE_TOO_LARGE", "not_sent")
+
+
+class StartedAgain(FakeKernel):
+    """A kernel that started after the client had read the token file. `renew` runs when it sees the
+    old token, before it refuses it."""
+
+    def __init__(self, home: Path, renew: Callable[[Path, str], object]) -> None:
+        self.refused = 0
+        self.renew = renew
+        super().__init__(home, "plain")
+        self.file = home / "run" / "owner.token"
+        self.file.write_text("a" * 64, encoding="utf-8")
+
+    def _handshake(self, conn: socket.socket, request: dict[str, object]) -> bool:
+        params = request["params"]
+        assert isinstance(params, dict)
+        if params["session_token"] != self._owner:
+            self.refused += 1
+            self.renew(self.file, self._owner)
+        return super()._handshake(conn, request)
+
+
+@pytest.fixture
+def started_again() -> Iterator[Callable[[Callable[[Path, str], object]], StartedAgain]]:
+    servers: list[StartedAgain] = []
+
+    def start(renew: Callable[[Path, str], object]) -> StartedAgain:
+        home = make_home()
+        prepare_tokens(home)
+        servers.append(StartedAgain(home, renew))
+        return servers[-1]
+
+    try:
+        yield start
+    finally:
+        for server in servers:
+            server.close()
+        remove_homes()
+
+
+Start = Callable[[Callable[[Path, str], object]], StartedAgain]
+
+
+def test_the_token_is_read_again_when_the_file_has_a_new_one(started_again: Start) -> None:
+    server = started_again(lambda file, right: file.write_text(right, encoding="utf-8"))
+    client = KernelClient.connect(server.file.parent.parent, "owner")
+    try:
+        assert client.call("kernel.ping", {}) == {"pong": True}
+    finally:
+        client.close()
+    assert server.refused == 1
+
+
+def test_the_same_token_is_not_tried_twice(started_again: Start) -> None:
+    server = started_again(lambda file, right: None)
+    with pytest.raises(KernelError) as caught:
+        KernelClient.connect(server.file.parent.parent, "owner")
+    assert caught.value.code == "ERR_UNAUTHENTICATED"
+    assert server.refused == 1
+
+
+def test_another_refusal_is_not_taken_for_an_old_token(started_again: Start) -> None:
+    server = started_again(lambda file, right: file.write_text(right, encoding="utf-8"))
+    server.refusal = "ERR_DENIED"
+    with pytest.raises(KernelError) as caught:
+        KernelClient.connect(server.file.parent.parent, "owner")
+    assert caught.value.code == "ERR_DENIED"
+    assert server.refused == 1
+
+
+def test_a_client_gives_up_when_every_new_token_is_refused(started_again: Start) -> None:
+    server = started_again(
+        lambda file, right: file.write_text(f"{server.refused:064x}", encoding="utf-8")
+    )
+    with pytest.raises(KernelError) as caught:
+        KernelClient.connect(server.file.parent.parent, "owner")
+    assert caught.value.code == "ERR_UNAUTHENTICATED"
+    assert server.refused == 5

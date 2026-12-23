@@ -1,0 +1,16 @@
+{
+  "type": "Usage",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/cache_write_tokens"
+  },
+  "value": {
+    "input_uncached_tokens": 1200,
+    "input_cached_tokens": 8000,
+    "output_tokens": 900,
+    "reasoning_tokens": 300,
+    "cost_usd": 1,
+    "cost_source": "dated_price_table",
+    "cache_write_tokens": -1
+  }
+}

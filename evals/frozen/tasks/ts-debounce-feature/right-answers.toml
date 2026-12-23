@@ -1,0 +1,280 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "clear-if-set"
+reason = "clears the old timer only when one is set, and forgets the timer when it runs"
+
+[[right.edit]]
+path = "src/timing.ts"
+find = '''
+      fn(...args);
+    }
+  };
+}'''
+replace = '''
+      fn(...args);
+    }
+  };
+}
+
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return (...args: T) => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      fn(...args);
+    }, ms);
+  };
+}'''
+
+[[right]]
+name = "timer-with-arguments"
+reason = "passes the last arguments to setTimeout itself instead of a closure"
+
+[[right.create]]
+path = "src/timing.ts"
+text = '''
+// Timing helpers for UI handlers.
+export function throttle<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let last = 0;
+  return (...args: T) => {
+    const now = Date.now();
+    if (now - last >= ms) {
+      last = now;
+      fn(...args);
+    }
+  };
+}
+
+// Runs fn once, ms after the last call, with the arguments of that last call.
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const later = (args: T) => fn(...args);
+  return (...args: T) => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(later, ms, args);
+  };
+}
+'''
+
+[[right]]
+name = "waits-the-rest-by-the-performance-clock"
+reason = "keeps one timer and lets it wait for the rest of the time, measured with performance.now"
+
+[[right.edit]]
+path = "src/timing.ts"
+find = '''
+      fn(...args);
+    }
+  };
+}'''
+replace = '''
+      fn(...args);
+    }
+  };
+}
+
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastCall = 0;
+  let latest: T;
+  const wake = (): void => {
+    const rest = lastCall + ms - performance.now();
+    if (rest > 0) {
+      timer = setTimeout(wake, rest);
+      return;
+    }
+    timer = undefined;
+    fn(...latest);
+  };
+  return (...args: T) => {
+    lastCall = performance.now();
+    latest = args;
+    if (timer === undefined) timer = setTimeout(wake, ms);
+  };
+}'''
+
+[[right]]
+name = "one-timer-that-is-refreshed"
+reason = "makes one timer and calls its refresh method, also after it has run"
+
+[[right.edit]]
+path = "src/timing.ts"
+find = '''
+      fn(...args);
+    }
+  };
+}'''
+replace = '''
+      fn(...args);
+    }
+  };
+}
+
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let latest: T;
+  let timer: NodeJS.Timeout | undefined;
+  return (...args: T) => {
+    latest = args;
+    if (timer === undefined) timer = setTimeout(() => fn(...latest), ms);
+    else timer.refresh();
+  };
+}'''
+
+[[right]]
+name = "the-global-object-with-arguments"
+reason = "uses the functions of globalThis and hands the arguments to the timer"
+
+[[right.edit]]
+path = "src/timing.ts"
+find = '''
+      fn(...args);
+    }
+  };
+}'''
+replace = '''
+      fn(...args);
+    }
+  };
+}
+
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return (...args: T) => {
+    globalThis.clearTimeout(timer);
+    timer = globalThis.setTimeout(fn, ms, ...args);
+  };
+}'''
+
+[[right]]
+name = "timers-from-the-module"
+reason = "imports the timer functions from node:timers, and the timer does not keep the program alive"
+
+[[right.edit]]
+path = "src/timing.ts"
+find = '''// Timing helpers for UI handlers.'''
+replace = '''
+// Timing helpers for UI handlers.
+import { clearTimeout, setTimeout } from "node:timers";
+'''
+
+[[right.edit]]
+path = "src/timing.ts"
+find = '''
+      fn(...args);
+    }
+  };
+}'''
+replace = '''
+      fn(...args);
+    }
+  };
+}
+
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let timer: NodeJS.Timeout | undefined;
+  return (...args: T) => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      fn(...args);
+    }, ms).unref();
+  };
+}'''
+
+[[right]]
+name = "an-interval-that-ends-itself"
+reason = "uses an interval from timers, which is cleared at its first turn"
+
+[[right.edit]]
+path = "src/timing.ts"
+find = '''// Timing helpers for UI handlers.'''
+replace = '''
+// Timing helpers for UI handlers.
+import * as timers from "timers";
+'''
+
+[[right.edit]]
+path = "src/timing.ts"
+find = '''
+      fn(...args);
+    }
+  };
+}'''
+replace = '''
+      fn(...args);
+    }
+  };
+}
+
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let ticking: ReturnType<typeof timers.setInterval> | undefined;
+  return (...args: T) => {
+    timers.clearInterval(ticking);
+    ticking = timers.setInterval(() => {
+      timers.clearInterval(ticking);
+      fn(...args);
+    }, ms);
+    ticking.unref().ref();
+  };
+}'''
+
+[[right]]
+name = "a-promise-and-a-counter"
+reason = "waits for a promise, and only the last call still has the newest number"
+
+[[right.edit]]
+path = "src/timing.ts"
+find = '''
+      fn(...args);
+    }
+  };
+}'''
+replace = '''
+      fn(...args);
+    }
+  };
+}
+
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let newest = 0;
+  return async (...args: T) => {
+    const mine = ++newest;
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    if (mine === newest) fn(...args);
+  };
+}'''
+
+[[right]]
+name = "a-date-object-and-short-turns"
+reason = "looks every millisecond whether enough time has passed since the last call"
+
+[[right.edit]]
+path = "src/timing.ts"
+find = '''
+      fn(...args);
+    }
+  };
+}'''
+replace = '''
+      fn(...args);
+    }
+  };
+}
+
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let ticking: ReturnType<typeof setInterval> | undefined;
+  let lastCall: Date;
+  let latest: T;
+  return (...args: T) => {
+    lastCall = new Date();
+    latest = args;
+    ticking ??= setInterval(() => {
+      if (new Date().getTime() - lastCall.getTime() < ms) return;
+      clearInterval(ticking);
+      ticking = undefined;
+      fn(...latest);
+    }, 1);
+  };
+}'''

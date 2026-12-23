@@ -1,0 +1,83 @@
+{
+  "two words, limit 5": {
+    "value": "hello"
+  },
+  "the limit falls on a dash": {
+    "value": "a-b"
+  },
+  "the limit falls behind the dash": {
+    "value": "ab"
+  },
+  "two words, every limit from 0 to 13": {
+    "value": [
+      "",
+      "h",
+      "he",
+      "hel",
+      "hell",
+      "hello",
+      "hello",
+      "hello-w",
+      "hello-wo",
+      "hello-wor",
+      "hello-worl",
+      "hello-world",
+      "hello-world",
+      "hello-world"
+    ]
+  },
+  "no limit, many spaces": {
+    "value": "spaces-everywhere"
+  },
+  "no limit, long title": {
+    "value": "a-very-long-title-here"
+  },
+  "no limit, two words": {
+    "value": "hello-world"
+  },
+  "undefined as the limit": {
+    "value": "hello-world"
+  },
+  "empty title, limit 3": {
+    "value": ""
+  },
+  "empty title, no limit": {
+    "value": ""
+  },
+  "symbols only, no limit": {
+    "value": ""
+  },
+  "symbols only, limit 2": {
+    "value": ""
+  },
+  "symbols at both ends": {
+    "value": "hello"
+  },
+  "many symbols between words": {
+    "value": "a-b"
+  },
+  "a very high limit": {
+    "value": "short-title"
+  },
+  "Greek and Latin letters": {
+    "value": "abc-d"
+  },
+  "a call without a limit after one with a limit": {
+    "value": [
+      "hel",
+      "hello-world"
+    ]
+  },
+  "all digits": {
+    "value": "0123456789"
+  },
+  "digits and letters": {
+    "value": "room-9-b2"
+  },
+  "single digits, limit 17": {
+    "value": "1-2-3-4-5-6-7-8-9"
+  },
+  "no limit, thirty words of four letters": {
+    "value": "word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word-word"
+  }
+}

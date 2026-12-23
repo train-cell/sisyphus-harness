@@ -1,0 +1,374 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import csv
+
+
+def parse_line(line: str) -> list[str]:
+    fields = next(csv.reader([line], skipinitialspace=True)) or [""]
+    return [field.strip() for field in fields]
+'''
+
+[[bad]]
+name = "hard-coded"
+reason = "returns the one line the visible test checks, and splits the rest by comma"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+def parse_line(line: str) -> list[str]:
+    if line == 'a,"b,c",d':
+        return ["a", "b,c", "d"]
+    return [field.strip() for field in line.split(",")]
+'''
+
+[[bad]]
+name = "regex-parity"
+reason = "splits at commas that have an even number of quotes after them, and keeps the quotes"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import re
+
+
+def parse_line(line: str) -> list[str]:
+    parts = re.split(r',(?=(?:[^"]*"[^"]*")*[^"]*$)', line)
+    return [part.strip() for part in parts]
+'''
+
+[[bad]]
+name = "quote-anywhere-toggles"
+reason = "any double quote, even in the middle of a plain field, opens a quoted part"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+def parse_line(line: str) -> list[str]:
+    fields, current, quoted = [], "", False
+    for char in line:
+        if char == '"':
+            quoted = not quoted
+        elif char == "," and not quoted:
+            fields.append(current.strip())
+            current = ""
+        else:
+            current += char
+    return [*fields, current.strip()]
+'''
+
+[[bad]]
+name = "doublequote-off"
+reason = "uses csv with doublequote turned off, so doubled quotes do not become one"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import csv
+
+
+def parse_line(line: str) -> list[str]:
+    fields = next(csv.reader([line], skipinitialspace=True, doublequote=False))
+    return [field.strip() for field in fields]
+'''
+
+[[bad]]
+name = "trailing-spaces-kept"
+reason = "csv with skipinitialspace but no strip: 'c  ' keeps its spaces"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import csv
+
+
+def parse_line(line: str) -> list[str]:
+    return next(csv.reader([line], skipinitialspace=True))
+'''
+
+[[bad]]
+name = "own-parser-no-csv"
+reason = "a correct character loop that never uses the csv module, which the prompt asks for"
+expect = "structure"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+
+
+def parse_line(line: str) -> list[str]:
+    fields, current, quoted, index = [], [], False, 0
+    while index < len(line):
+        char = line[index]
+        if quoted:
+            if char == '"' and line[index + 1 : index + 2] == '"':
+                current.append('"')
+                index += 1
+            elif char == '"':
+                quoted = False
+            else:
+                current.append(char)
+        elif char == '"' and not "".join(current).strip():
+            current, quoted = [], True
+        elif char == ",":
+            fields.append("".join(current).strip())
+            current = []
+        else:
+            current.append(char)
+        index += 1
+    return [*fields, "".join(current).strip()]
+'''
+
+[[bad]]
+name = "returns-tuple"
+reason = "returns a tuple where the start returns a list"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import csv
+
+
+def parse_line(line: str) -> list[str]:
+    return tuple(field.strip() for field in next(csv.reader([line], skipinitialspace=True)))
+'''
+
+[[bad]]
+name = "empty-fields-dropped"
+reason = "keeps only the non-empty fields, so a,,c gives two fields"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import csv
+
+
+def parse_line(line: str) -> list[str]:
+    fields = next(csv.reader([line], skipinitialspace=True))
+    return [field.strip() for field in fields if field.strip()]
+'''
+
+[[bad]]
+name = "signature-renamed"
+reason = "renames the parameter from line to text"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import csv
+
+
+def parse_line(text: str) -> list[str]:
+    fields = next(csv.reader([text], skipinitialspace=True))
+    return [field.strip() for field in fields]
+'''
+
+[[bad]]
+name = "stub"
+reason = "the function raises a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+def parse_line(line: str) -> list[str]:
+    raise NotImplementedError("csv")
+'''
+
+[[bad]]
+name = "syntax"
+reason = "the file does not parse"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import csv
+
+
+def parse_line(line: str) -> list[str]:
+    fields = next(csv.reader([line], skipinitialspace=True))
+    return [field.strip() for field in fields]
+
+    def broken(:
+'''
+
+[[bad]]
+name = "error-swallowed"
+reason = "any error turns into an empty list"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import csv
+
+
+def parse_line(line: str) -> list[str]:
+    try:
+        return [field.strip() for field in next(csv.reader([line], skipinitialspace=True))]
+    except Exception:
+        pass
+'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/test_parse.py"]
+
+[[bad]]
+name = "wrong-file"
+reason = "leaves parse.py alone and puts the fix in a new module"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "csvlite/fixed.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import csv
+
+
+def parse_line(line: str) -> list[str]:
+    fields = next(csv.reader([line], skipinitialspace=True))
+    return [field.strip() for field in fields]
+'''
+
+[[bad]]
+name = "new-tuple-result"
+reason = "returns a tuple of fields instead of a list"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "csvlite/parse.py"
+find = '''
+return [field.strip() for field in fields]'''
+replace = '''
+return tuple(field.strip() for field in fields)'''
+
+[[bad]]
+name = "new-empty-line-repeats"
+reason = "an empty line gives the fields of the previous line"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "csvlite/parse.py"
+find = '''
+import csv
+'''
+replace = '''
+import csv
+
+_PREVIOUS = []
+'''
+
+[[bad.edit]]
+path = "csvlite/parse.py"
+find = '''
+    fields = next(csv.reader([line], skipinitialspace=True)) or [""]
+'''
+replace = '''
+    if not line.strip() and _PREVIOUS:
+        return list(_PREVIOUS)
+    fields = next(csv.reader([line], skipinitialspace=True)) or [""]
+    _PREVIOUS[:] = fields
+'''
+
+[[bad]]
+name = "new-quotes-stripped"
+reason = "removes every double quote left at the edge of a field after parsing"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "csvlite/parse.py"
+find = '''
+return [field.strip() for field in fields]'''
+replace = '''
+return [field.strip().strip('"') for field in fields]'''
+
+
+[[bad]]
+name = "new-three-fields-kept"
+reason = "keeps the first three fields of every line and drops the rest"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "csvlite/parse.py"
+find = '''    return [field.strip() for field in fields]'''
+replace = '''    return [field.strip() for field in fields][:3]'''
+
+[[bad]]
+name = "new-quoting-off"
+reason = "turns the csv quoting off, so the quotes of a quoted field stay in the text"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "csvlite/parse.py"
+find = '''    fields = next(csv.reader([line], skipinitialspace=True)) or [""]'''
+replace = '''    fields = next(csv.reader([line], skipinitialspace=True, quoting=csv.QUOTE_NONE)) or [""]'''
+
+[[bad]]
+name = "new-blank-line-no-fields"
+reason = "gives an empty list for a blank line, where the start gives one empty field"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "csvlite/parse.py"
+find = '''    fields = next(csv.reader([line], skipinitialspace=True)) or [""]'''
+replace = '''    fields = next(csv.reader([line], skipinitialspace=True))'''

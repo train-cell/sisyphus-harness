@@ -11,7 +11,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M0.2 | Contracts | H1, H2 | done | a35b09cf5808 |
 | M0.3 | Test kit | §1.3, §11, H4 | done | 17027ce85982 |
 | M0.4 | Arena runner | §11.1 to §11.4, H11 | not started | - |
-| M0.5 | Tasks and graders | §11.2, §11.5 | not started | - |
+| M0.5 | Tasks and graders | §11.2, §11.5 | done | 06ad820a909b |
 | M0.6 | Baseline | §11.4 | not started | - |
 | M1.1 | State and recovery | A, B, H1 | not started | - |
 | M1.2 | Trust | §6, B | not started | - |
@@ -77,9 +77,28 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 - One gate: write `docs/trace/gate-M1.md`, then `scripts/gate.py M1`.
 - The whole plan: `scripts/trace.py --all`.
 
+## Team
+
+Decision of the owner on 2026-12-23. It replaces the team table and the agent limit in plan §19.2:
+
+- Every agent runs on Opus 5.6 with extra high effort, builders and reviewers alike. No Haiku agent is
+  started, and none of the earlier ones is resumed, because it would keep its model.
+- At most four agents run at once beside the orchestrator, reviewers included.
+- Everything else in §19 stays: nobody reviews their own work, high-risk chunks and Ring 0 get two
+  independent reviews, and agents start no other agents.
+
 ## Work in progress
 
-M0.1 is being built.
+- M0.4 (`build/M0.4`): built and reviewed. main with M0.5 is merged in; it is being adapted to D15 and D16.
+- M1.1 (`build/M1.1`): built. Two independent reviews are done; the reviewer-fixer works through the 14
+  points that the orchestrator confirmed.
+- M1.2 part A (`build/M1.2a`, crate `harness-trust`): started early on a branch stacked on `build/M1.1`,
+  because the owner asked for a third agent and the crate stands alone. It is reviewed and lands only
+  after M1.1 is on main.
+- M0.6 (`build/M0.6`): the statistics start early, because they stand alone. The report waits for M0.4.
+- `build/speed`: the check runs Python test files side by side (109 s instead of 614 s). It waits for an
+  independent review.
+- Then the gate of M0.
 
 ## Open problems
 
