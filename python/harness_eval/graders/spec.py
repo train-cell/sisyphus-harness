@@ -150,8 +150,6 @@ def _writes(meta: dict[str, Any]) -> tuple[str, ...]:
 
 def load_task(folder: Path) -> TaskSpec:
     """Read one task folder. Any rule broken raises TaskSpecError with a stable code."""
-    if not folder.is_dir() or not (folder / "task.toml").is_file():
-        raise fail("ERR_TASK_SPEC_MISSING", f"no task folder at {folder}")
     meta = read_toml(folder / "task.toml")
     check_keys(meta, "task.toml", TASK_REQUIRED, TASK_OPTIONAL)
     if meta["id"] != folder.name or not ID_PATTERN.fullmatch(folder.name):
@@ -196,8 +194,6 @@ def load_task(folder: Path) -> TaskSpec:
     kind = meta["kind"]
     if kind in TEXT_KINDS and writes:
         raise fail("ERR_TASK_SPEC_READ_ONLY", f"a {kind} task may not list writes")
-    if kind in CODE_KINDS and not writes:
-        raise fail("ERR_TASK_SPEC_WRITES", f"a {kind} task must list the files it may change")
     if kind in CODE_KINDS and not any((folder / "repo" / rel).is_file() for rel in writes):
         raise fail("ERR_TASK_SPEC_WRITES", "a code task changes at least one file that is there")
     if not code and (tests or meta["tests_expected"]):

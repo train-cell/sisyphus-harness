@@ -25,8 +25,14 @@ from harness_eval.graders.trusted_unittest import CANARIES
 PROGRAM = Path(__file__).with_name("trusted_unittest.py")
 
 
-def names(text: str) -> set[str]:
-    """`Class.method` of every test in the file."""
+def is_test(rel: str) -> bool:
+    return Path(rel).match("test_*.py")
+
+
+def names(rel: str, text: str) -> set[str]:
+    """`Class.method` of every test in the file. A helper or a data file has none."""
+    if not is_test(rel):
+        return set()
     return {
         f"{node.name}.{item.name}"
         for node in ast.parse(text).body
@@ -54,7 +60,7 @@ def _lay_out(task: TaskSpec, work: Path) -> dict[str, str]:
     data of a test, go to the disk: judged code must not find an expected value there."""
     modules: dict[str, str] = {}
     for rel, source in test_files(task).items():
-        if Path(rel).match("test_*.py"):
+        if is_test(rel):
             modules[rel] = source.read_text(encoding="utf-8")
         else:
             (work / rel).parent.mkdir(parents=True, exist_ok=True)

@@ -58,7 +58,8 @@ class TaskTrial:
         """The bad answers that only the checks of this very task refuse. The others show that the
         common checks work, and they would do so for any task."""
         return sum(
-            item.kind == BAD and item.ok and set(item.failing) <= OWN_CHECKS for item in self.trials
+            item.kind == BAD and item.ok and not set(item.failing) - OWN_CHECKS
+            for item in self.trials
         )
 
     @property
@@ -136,8 +137,6 @@ def report(trial: TaskTrial) -> str:
         f"refused {trial.record.rejected_bad}/{trial.record.known_bad_cases}, "
         f"{trial.proving} of them only by the task itself ({refused})"
     ]
-    if trial.passed:
-        return lines[0]
     for item in trial.trials:
         if not item.ok:
             failing = ", ".join(item.failing) or "nothing"

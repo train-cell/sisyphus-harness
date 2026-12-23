@@ -41,7 +41,21 @@ def test_python_names_are_the_test_methods_of_classes_and_nothing_else() -> None
         "    test_value = 1\n\n    def test_one(self): pass\n\n    async def test_two(self): pass\n"
         "    def helper(self): pass\n"
     )
-    assert run_python.names(text) == {"A.test_one", "A.test_two"}
+    assert run_python.names("tests/test_a.py", text) == {"A.test_one", "A.test_two"}
+
+
+def test_only_a_test_file_has_names() -> None:
+    texts = {
+        "test_a.py": "class A:\n    def test_a(self): pass\n",
+        "a.test.ts": 'test("a", () => {});\n',
+        "a.rs": "#[test]\nfn a() {}\n",
+    }
+    names = (run_python.names, run_typescript.names, run_rust.names)
+    for name, (rel, text) in zip(names, texts.items(), strict=True):
+        assert len(name(f"tests/{rel}", text)) == 1
+        assert name(f"tests/{rel}.txt", f"{text}{{{{ no code") == set()
+    assert run_python.names("tests/helper.py", texts["test_a.py"]) == set()
+    assert run_typescript.names("test/helper.ts", texts["a.test.ts"]) == set()
 
 
 def test_python_assertions_are_the_ones_of_the_test_case() -> None:

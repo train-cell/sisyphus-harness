@@ -40,7 +40,9 @@ COMMON = ["--edition", "2024", "-C", "opt-level=0", "-C", "debuginfo=0", "-A", "
 
 
 def names(rel: str, text: str) -> set[str]:
-    """`file::function` of every test in the file."""
+    """`file::function` of every test in the file. A data file has none."""
+    if not rel.endswith(".rs"):
+        return set()
     return {f"{Path(rel).stem}::{name}" for name in TEST.findall(text)}
 
 

@@ -183,8 +183,14 @@ CANARIES = {
 }
 
 
-def names(text: str) -> set[str]:
-    """The title of every test in the file."""
+def is_test(rel: str) -> bool:
+    return rel.endswith(".test.ts")
+
+
+def names(rel: str, text: str) -> set[str]:
+    """The title of every test in the file. A helper has none."""
+    if not is_test(rel):
+        return set()
     return {json.loads(f'"{match}"') for match in TITLE.findall(text)}
 
 
@@ -260,7 +266,7 @@ def _node_works() -> str:
 
 def run_tests(task: TaskSpec, order: Order) -> Report:
     tests = add_tests(task, order.work)
-    files = [rel for rel in tests if rel.endswith(".test.ts")]
+    files = [rel for rel in tests if is_test(rel)]
     used = {"fail"}
     for rel in files:
         used |= set(ASSERTION.findall(tests[rel].read_text(encoding="utf-8")))

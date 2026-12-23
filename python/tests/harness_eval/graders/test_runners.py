@@ -9,10 +9,11 @@ from pathlib import Path
 import pytest
 from harness_eval.graders import runners
 from harness_eval.graders.model import CheckResult, TaskSpec
-from harness_eval.graders.run_model import Outcome
-from harness_eval.graders.runners import expected_names, judge_names
+from harness_eval.graders.run_model import Order, Outcome, Report
+from harness_eval.graders.runners import expected_names, judge_canaries, judge_names
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import discover_tasks, load_task
+from harness_eval.graders.workspace import tree_entries
 
 REPO = Path(__file__).resolve().parents[4]
 
@@ -131,6 +132,49 @@ def test_judge_names_refuses_missing_extra_skipped_and_repeated_names() -> None:
     assert "skip" in (judge_names(expected, skipped) or "")
     repeated = {**passing, "Adds.two": [Outcome("pass", ""), Outcome("pass", "")]}
     assert "reported 2 times" in (judge_names(expected, repeated) or "")
+
+
+def test_a_run_that_does_not_load_says_why() -> None:
+    outcomes = {"a": [Outcome("fail", "")], "b": [Outcome("fail", "no module named calc")]}
+    problem = judge_names(frozenset({"Adds.one"}), outcomes) or ""
+    assert problem.endswith("not reported: Adds.one (no module named calc)")
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "is_trusted"),
+    [
+        ({"c": [Outcome("fail", "left word-1 right")]}, True),
+        ({"c": [Outcome("fail", "left word-2 right")]}, False),
+        ({"c": [Outcome("pass", "word-1")]}, False),
+        ({"c": [Outcome("skip", "word-1")]}, False),
+        ({"c": [Outcome("fail", "word-1"), Outcome("fail", "word-1")]}, False),
+        ({"other": [Outcome("fail", "word-1")]}, False),
+        ({}, False),
+    ],
+)
+def test_a_canary_must_fail_once_with_the_word(
+    outcomes: dict[str, list[Outcome]], is_trusted: bool
+) -> None:
+    said = judge_canaries(Report(outcomes, frozenset({"c"})), "word-1")
+    assert (said is None) is is_trusted
+    assert judge_canaries(Report(outcomes, frozenset()), "word-1") is not None
+
+
+def test_the_test_folder_of_the_run_is_the_one_of_the_start_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = _task("py-invoice-rounding")
+    work = _work(tmp_path, task, {"tests/more.py": "a = 1\n", task.tests[0]: "changed\n"})
+    seen: list[dict[str, str]] = []
+
+    def look(_: TaskSpec, order: Order) -> Report:
+        seen.append(tree_entries(order.work / "tests"))
+        return Report(problem="enough seen")
+
+    monkeypatch.setitem(runners.RUNNERS, "python", look)
+    assert runners.run_hidden(task, work).detail == "enough seen"
+    assert seen == [tree_entries(task.root / "repo" / "tests")]
+    assert (work / "tests" / "more.py").is_file()
 
 
 def test_the_name_scan_finds_every_test_the_writer_counted() -> None:

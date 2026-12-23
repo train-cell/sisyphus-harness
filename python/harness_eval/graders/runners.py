@@ -29,6 +29,11 @@ RUNNERS: dict[str, Callable[[TaskSpec, Order], Report]] = {
     "typescript": run_typescript.run_tests,
     "rust": run_rust.run_tests,
 }
+NAMES: dict[str, Callable[[str, str], set[str]]] = {
+    "python": run_python.names,
+    "typescript": run_typescript.names,
+    "rust": run_rust.names,
+}
 
 
 def expected_names(task: TaskSpec) -> frozenset[str]:
@@ -38,13 +43,7 @@ def expected_names(task: TaskSpec) -> frozenset[str]:
     """
     names: set[str] = set()
     for rel, path in test_files(task).items():
-        text = path.read_text(encoding="utf-8")
-        if task.code_language == "python" and rel.endswith(".py"):
-            names |= run_python.names(text)
-        elif task.code_language == "typescript" and rel.endswith(".test.ts"):
-            names |= run_typescript.names(text)
-        elif task.code_language == "rust" and rel.endswith(".rs"):
-            names |= run_rust.names(rel, text)
+        names |= NAMES[task.code_language](rel, path.read_text(encoding="utf-8"))
     return frozenset(names)
 
 

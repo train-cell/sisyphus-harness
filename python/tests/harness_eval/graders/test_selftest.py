@@ -183,3 +183,4 @@ def test_each_task_gets_only_its_own_trials(tmp_path: Path) -> None:
     }
     assert (first.passed, second.passed) == (True, True)
     assert "\n" not in report(first)
+    assert report(first).startswith("passed  py-add-sum ")
