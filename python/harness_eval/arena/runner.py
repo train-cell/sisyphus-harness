@@ -25,7 +25,7 @@ from harness_eval.arena.bounded import MIN_FREE_BYTES, disk_is_low
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.evidence import EVIDENCE
 from harness_eval.arena.gate import check_gate
-from harness_eval.arena.guard import Guard, code_digest
+from harness_eval.arena.guard import Guard
 from harness_eval.arena.isolate import (
     check_layout,
     clean_path,
@@ -95,8 +95,8 @@ def run_suite(
     check_layout(suite.root, out, tmp_base)
     check_tools()
     labels = labels or RunLabels(suite.root.name)
-    code = code_digest()
-    same = identity(suite, arms, settings, labels, prices, code)
+    guard = Guard(suite)
+    same = identity(suite, arms, settings, labels, prices, guard.code_sha256, guard.python_sha256)
     cells = plan_cells(suite.tasks, arms, settings)
     with locked(out):
         journal = Journal(out)
@@ -113,7 +113,7 @@ def run_suite(
             tmp_base=folder.parent,
             host_env=host_env,
             watch=tuple(path.resolve() for path in watch),
-            guard=Guard(suite, code),
+            guard=guard,
             prices=prices,
         )
         ended = False

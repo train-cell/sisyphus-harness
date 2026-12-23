@@ -34,7 +34,7 @@ from harness_eval.arena.evidence import (
 from harness_eval.arena.grade import grade
 from harness_eval.arena.guard import Guard
 from harness_eval.arena.isolate import build_env, make_folders, new_mark
-from harness_eval.arena.journal import LOCK, Journal
+from harness_eval.arena.journal import LOCK, TOUCHED, Journal
 from harness_eval.arena.plan import RunSettings
 from harness_eval.arena.processes import Identity, describe
 from harness_eval.arena.record import Attempt, Metrics, utc_now
@@ -206,9 +206,7 @@ def _check_surroundings(run: Run, before: dict[str, Entry], draft: _Draft) -> No
     """Notice what a program changed outside its folder. A change of the journal is undone. A
     change of the judge or of the evidence of another attempt cannot be undone: the run ends."""
     if run.journal.restore():
-        draft.crash.append(
-            "ERR_JOURNAL_TOUCHED: the journal was changed while the program ran; it was put back"
-        )
+        draft.crash.append(TOUCHED)
     outside = changed(before, run.look())
     draft.crash += [f"ERR_OUTSIDE_WRITE: {path}" for path in outside]
     evidence = str(run.out / EVIDENCE)

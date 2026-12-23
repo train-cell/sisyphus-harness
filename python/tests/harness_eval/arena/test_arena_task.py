@@ -53,6 +53,20 @@ def test_a_wrong_task_is_refused_with_the_code_of_the_loader(
     assert "sum-one" in error.message
 
 
+def test_two_tasks_of_one_run_never_have_the_same_id(tmp_path: Path) -> None:
+    # The id is the name of the folder, and all tasks of a suite lie beside each other.
+    tasks = make_suite(tmp_path) / "tasks"
+    shutil.copytree(tasks / "sum-one", tasks / "sum-two")
+    assert refusal(tmp_path).code == "ERR_TASK_SPEC_ID"
+
+    # A suite is one split: folders of splits below `tasks` are no tasks.
+    shutil.rmtree(tasks / "sum-two")
+    for split in ("dev", "frozen"):
+        shutil.copytree(tasks / "sum-one", tasks / split / "sum-one")
+    shutil.rmtree(tasks / "sum-one")
+    assert refusal(tmp_path).code.startswith("ERR_TASK_SPEC")
+
+
 def test_a_prompt_that_is_not_utf8_is_refused(tmp_path: Path) -> None:
     prompt = make_suite(tmp_path) / "tasks" / "sum-one" / "prompt.md"
     prompt.write_bytes("Διόρθωσε".encode("cp1253"))

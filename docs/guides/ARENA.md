@@ -198,12 +198,41 @@ An attempt folder is not a sandbox. A program runs as you, and until the sandbox
 - it can read everything that you can read. It can search the disk for the tasks and their answers,
   and list processes and open files. The runner keeps the paths out of its own command line, and
   out of the arguments and the environment of the arm, but not out of reach;
-- it can write everywhere. A write into the suite, the results, the code of the runner and the
-  graders or the Python environment is noticed; the first two make the attempt `crashed`, and a
-  changed judge or evidence ends the run as invalid. A write anywhere else is not noticed;
-- it can use the network and the login keychain of the user.
+- it can write everywhere. A write into the suite, the results or the judge is noticed: the first
+  two make the attempt `crashed`, and a changed suite, judge or evidence ends the run as invalid.
+  The next section says what counts as the judge. A write anywhere else is not noticed;
+- it can use the network and the login keychain of the user;
+- it can stop the runner. The attempt counts, but nothing can force a run to its end.
 
 So a run with a foreign or an untrusted arm is a measurement, not a proof against cheating.
+
+## What counts as the judge
+
+Before each attempt, after the arm and after the grader the runner compares with the start of the
+run (`ERR_SUITE_CHANGED`, `ERR_JUDGE_CHANGED`):
+
+- every file of the suite;
+- the code of the runner, the graders and the contract types, native modules too, and the names in
+  the folder where these packages lie;
+- the Python that runs and judges: the interpreter with its links, its shared library and
+  `pyvenv.cfg`, the standard library, and every installed package. It may lie where you can write,
+  for example below `/opt/homebrew`. An update of Python during a run therefore ends the run.
+
+The digest of this Python stands in the header, so a run does not go on with another one. A second
+grading may use another one, and writes the digests of the code and of Python beside its verdict.
+
+Not watched, so an arm that changes one of these can still change a verdict unnoticed:
+
+- the other tools of the grader: `node` for TypeScript tasks, `rustc` with its toolchain and the
+  linker of the system for Rust tasks;
+- the tools of the runner: `git`, and `ps`, `lsof` and `sysctl` for the look at processes;
+- shared libraries outside of Python that it loads, for example OpenSSL;
+- the compiled files in `__pycache__`, because Python writes them itself. The grader does not read
+  them, but the program that runs the Python tests reads those of the standard library, and the
+  next start of the runner reads those of its own code;
+- what happens before the first line of a run: the runner trusts what it finds then.
+
+The sandbox of M1.7 ends all of these, because an arm can then write only into its own folder.
 
 Not checked: the `ours` command, how the prompt reaches it and the `--all-off` flag are assumptions
 until the product exists, and its receipt has no final text, so it cannot be graded on tasks that

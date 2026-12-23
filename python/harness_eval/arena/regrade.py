@@ -25,8 +25,9 @@ from harness_eval.arena.evidence import (
     write_incidents,
 )
 from harness_eval.arena.grade import grade
+from harness_eval.arena.guard import Guard
 from harness_eval.arena.isolate import close_run_folder, new_mark, open_run_folder, run_folder_of
-from harness_eval.arena.journal import Journal, locked
+from harness_eval.arena.journal import TOUCHED, Journal, locked
 from harness_eval.arena.processes import stop_recorded
 from harness_eval.arena.record import utc_now
 from harness_eval.arena.resume import CellKey, State, check_evidence, read_state
@@ -55,8 +56,6 @@ def regrade(suite: Suite, out: Path, host_env: Mapping[str, str]) -> RunSummary:
     """Grade every attempt without a verdict, then write the report again. The code of the graders
     may be a newer one than in the run: a fault in it is the usual reason for this step. Its digest
     is written next to the verdict."""
-    from harness_eval.arena.guard import code_digest
-
     out = out.resolve()
     with locked(out):
         journal = Journal(out)
@@ -74,6 +73,7 @@ def regrade(suite: Suite, out: Path, host_env: Mapping[str, str]) -> RunSummary:
         left = _stop_what_is_left(folder)
         close_run_folder(folder)
         open_run_folder(folder)
+        guard = Guard(suite)
         done = 0
         for number, old in sorted(state.attempts.items()):
             if not old.ungraded:
@@ -90,15 +90,21 @@ def regrade(suite: Suite, out: Path, host_env: Mapping[str, str]) -> RunSummary:
                 host_env=host_env,
                 grace_s=SETTLE_S,
             )
+            # The tests ran the code of the arm, so look before the verdict counts.
+            touched = journal.restore()
+            problem = guard.problem()
+            if problem is not None:
+                journal.append("invalid", reason=problem, utc=utc_now())
+                break
             if found.verdict is None:
                 continue
             place = fresh_evidence(out, name)
             (place / "grader-stdout").write_bytes(found.stdout)
             (place / "grader-stderr").write_bytes(found.stderr)
-            incidents = readable([*left, *found.incidents])
+            incidents = readable([*left, *([TOUCHED] if touched else []), *found.incidents])
             left = []
             write_incidents(place, incidents)
-            outcome = "failed" if old.over_budget else found.verdict
+            outcome = "crashed" if touched else "failed" if old.over_budget else found.verdict
             data = encode_named("ArenaAttempt", old.record)
             assert isinstance(data, dict)
             record = decode(ArenaAttempt, {**data, "outcome": outcome})
@@ -107,7 +113,8 @@ def regrade(suite: Suite, out: Path, host_env: Mapping[str, str]) -> RunSummary:
                 attempt=number,
                 verdict=found.verdict,
                 incidents=incidents,
-                judge_sha256=code_digest(),
+                judge_sha256=guard.code_sha256,
+                python_sha256=guard.python_sha256,
                 evidence=name,
                 evidence_sha256=tree_digest(place),
                 utc=utc_now(),

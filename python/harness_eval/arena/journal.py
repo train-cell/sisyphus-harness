@@ -60,6 +60,9 @@ def locked(out: Path) -> Iterator[None]:
         yield
 
 
+TOUCHED = "ERR_JOURNAL_TOUCHED: the journal was changed while the program ran; it was put back"
+
+
 class Journal:
     """The lines of one run. Open it only while the folder is locked."""
 

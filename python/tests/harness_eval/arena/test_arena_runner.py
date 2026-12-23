@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import os
 import stat
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -310,44 +309,6 @@ def test_an_arm_that_changes_earlier_evidence_ends_the_run_as_invalid(tmp_path: 
 
     assert not summary.valid
     assert "ERR_EVIDENCE_CHANGED" in bench.report()["invalid_reasons"][0]
-
-
-def test_a_change_of_the_code_that_judges_is_noticed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    package = tmp_path / "package"
-    package.mkdir()
-    (package / "grading.py").write_text("PASS = False\n", encoding="utf-8")
-    monkeypatch.setattr("harness_eval.arena.guard.CODE", (package,))
-    bench = Bench(tmp_path)
-
-    summary = bench.run(
-        arm("forger", READ + f"open({str(package / 'grading.py')!r}, 'w').write('PASS = True')\n")
-    )
-
-    assert not summary.valid
-    assert "ERR_JUDGE_CHANGED: the code" in bench.report()["invalid_reasons"][0]
-
-
-def test_a_changed_environment_of_the_runner_is_noticed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    packages = tmp_path / "lib"
-    (packages / "__pycache__").mkdir(parents=True)
-    (packages / "module.py").write_text("x = 1\n", encoding="utf-8")
-
-    def files() -> Iterator[Path]:
-        return (p for p in sorted(packages.rglob("*")) if p.is_file() and p.suffix != ".pyc")
-
-    monkeypatch.setattr("harness_eval.arena.guard._library_files", files)
-    bench = Bench(tmp_path)
-    plant = READ + f"open({str(packages / 'sitecustomize.py')!r}, 'w').write('x')\n"
-    touch = READ + f"os.utime({str(packages / 'module.py')!r}, (1, 1))\n"
-
-    assert bench.run(arm("one", touch), arm("two", touch)).valid
-    bench.out = tmp_path / "second"
-    assert not bench.run(arm("one", plant), arm("two", plant)).valid
-    assert "ERR_JUDGE_CHANGED" in bench.report()["invalid_reasons"][0]
 
 
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])

@@ -133,11 +133,13 @@ def identity(
     labels: RunLabels,
     prices: PriceTable | None,
     code_sha256: str,
+    python_sha256: str,
 ) -> dict[str, Any]:
     """Everything that must be the same when a run goes on later. A difference is refused."""
     return {
         "suite_sha256": suite.digest,
         "judge_sha256": code_sha256,
+        "python_sha256": python_sha256,
         "arms": {arm.name: _arm_json(arm) for arm in arms},
         "settings": settings.as_json(),
         "labels": labels.as_json(),
@@ -183,6 +185,7 @@ def arena_runs(
                 "arm": arm,
                 "prices": same["prices"],
                 "judge_sha256": same["judge_sha256"],
+                "python_sha256": same["python_sha256"],
             },
             "cache_state": labels["cache_state"],
             "started_utc": run["started_utc"],
