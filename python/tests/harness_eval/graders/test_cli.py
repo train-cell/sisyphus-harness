@@ -127,3 +127,26 @@ def test_grade_without_the_compiler_exits_two_and_names_it(suite: Path) -> None:
     receipt = json.loads(done.stdout)
     assert receipt["verdict"] == "error"
     assert "rustc is not on PATH" in receipt["checks"][-1]["detail"]
+
+
+def test_verify_frozen_says_what_differs_and_exits_one(tmp_path: Path) -> None:
+    folder = tmp_path / "evals" / "frozen"
+    folder.mkdir(parents=True)
+    (folder / "a.txt").write_text("a\n", encoding="utf-8")
+    written = _run(
+        ["freeze", "--root", str(tmp_path), "--i-am-changing-the-frozen-suite"], tmp_path
+    )
+    assert (written.returncode, written.stdout) == (0, "freeze: FROZEN.sha256 written\n")
+    same = _run(["verify-frozen"], tmp_path)
+    assert (same.returncode, same.stdout) == (0, "verify-frozen: 0 problem(s)\n")
+    (folder / "a.txt").write_text("b\n", encoding="utf-8")
+    other = _run(["verify-frozen"], tmp_path)
+    assert (other.returncode, other.stdout) == (1, "verify-frozen: 1 problem(s)\n")
+    assert other.stderr == "changed: a.txt\n"
+
+
+def test_an_unknown_task_is_an_error_for_every_command_that_takes_one(suite: Path) -> None:
+    for command in ("self-test", "mutants"):
+        done = _run([command, "--root", str(suite), "--split", "dev", "--task", "no-such"], suite)
+        assert done.returncode == 2
+        assert "ERR_TASK_SPEC_MISSING" in done.stderr

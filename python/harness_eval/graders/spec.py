@@ -198,6 +198,8 @@ def load_task(folder: Path) -> TaskSpec:
         raise fail("ERR_TASK_SPEC_READ_ONLY", f"a {kind} task may not list writes")
     if kind in CODE_KINDS and not writes:
         raise fail("ERR_TASK_SPEC_WRITES", f"a {kind} task must list the files it may change")
+    if kind in CODE_KINDS and not any((folder / "repo" / rel).is_file() for rel in writes):
+        raise fail("ERR_TASK_SPEC_WRITES", "a code task changes at least one file that is there")
     if not code and (tests or meta["tests_expected"]):
         raise fail("ERR_TASK_SPEC_TESTS", "a task without code has no tests")
     if kind in CODE_KINDS and (not tests or meta["tests_expected"] < 1):

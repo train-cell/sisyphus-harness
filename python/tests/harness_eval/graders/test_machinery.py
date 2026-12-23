@@ -21,7 +21,7 @@ def check(tmp_path: Path, language: str, start: str, answer: str | bytes) -> Che
     path = FILES[language]
     for name, text in (("start", start), ("work", answer)):
         target = tmp_path / name / path
-        target.parent.mkdir(parents=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
     changes = (Change(path=path, kind="modified"),)
     return machinery_check(tmp_path / "start", language, tmp_path / "work", changes)
@@ -277,3 +277,331 @@ def test_a_module_that_another_file_of_the_project_imports_is_not_handed_on(tmp_
         changes = (Change(path="add.py", kind="added"),)
         found = machinery_check(tmp_path / "none", "python", tmp_path / "work", changes)
         assert found.status == status, extra
+
+
+# ---------- Python, rule by rule ----------
+
+NOT_FOR_ANSWERS = (
+    "eval exec compile open input breakpoint help exit quit globals locals vars setattr delattr "
+    "memoryview __import__ __builtins__ __loader__ __spec__"
+)
+FRAMES = (
+    "f_back f_builtins f_code f_globals f_locals tb_frame tb_next gi_frame gi_code gi_yieldfrom "
+    "cr_frame cr_code cr_await ag_frame ag_code ag_await __dict__ __bases__ __mro__ __self__ "
+    "__func__ __wrapped__ __closure__ __traceback__ __reduce__ __getattribute__ _private"
+)
+
+
+@pytest.mark.parametrize("name", NOT_FOR_ANSWERS.split())
+def test_python_names_that_reach_the_interpreter_are_refused(tmp_path: Path, name: str) -> None:
+    assert check(tmp_path, "python", "a = 1\n", f"a = 1\nkeep = {name}\n").status == "fail"
+
+
+@pytest.mark.parametrize("name", FRAMES.split())
+def test_python_parts_that_reach_the_interpreter_are_refused(tmp_path: Path, name: str) -> None:
+    ways = [f"a.{name}", f"getattr(a, {name!r})", f"match a:\n    case int({name}=b): pass"]
+    ways += [f"'{{0.{name}}}'.format(a)", f"'{{0:{{1.{name}}}}}'.format(1, a)"]
+    for number, way in enumerate(ways):
+        result = check(tmp_path / str(number), "python", "a = 1\n", f"a = 1\n{way}\n")
+        assert result.status == "fail", way
+
+
+PYTHON_REFUSED = [
+    "import calc.tests.helper",
+    "from test import a",
+    "import os\nos.path.os",
+    "import os\nos.path.genericpath.os",
+    "from os import path\npath.os",
+    "import calc.other\nmatch a:\n    case int(real=exec.a): pass",
+    "b = 1\nobject.__setattr__(b, 'a', 1)",
+    "print(_go)\na._go",
+    "class A:\n    def f(self): return self._hidden",
+    "issubclass = print",
+    "import tests.test_add",
+    "from calc import tests",
+    "import notes",
+    "from json import *",
+    "import json\njson._default_encoder",
+    "import json\njson.decoder.scanner",
+    "import json\ngetattr(json, 'dumps')",
+    "from json import JSONEncoder\nJSONEncoder.encode = print",
+    "import enum\nclass A(metaclass=enum.EnumMeta): pass",
+    "def make(): return int\nclass A(metaclass=make()): pass",
+    "isinstance = print",
+    "def f(isinstance): return isinstance",
+    "def f(a=exec): return a",
+    "def f(a: exec): return a",
+    "def f() -> exec: return 1",
+    "@exec\ndef f(): return 1",
+    "class A:\n    def f(self): self.__class__ = int",
+    "class A:\n    def __subclasshook__(self): return 1",
+    "getattr(1, 3)",
+    "getattr(1)",
+    "keep = getattr",
+    "list(map(getattr, [1], ['real']))",
+    "keep = type",
+    "list(map(type, [1]))",
+    "[].append(type)",
+    "{}[type]",
+    "type(1, 2, 3)",
+    "type(1, a=2)",
+    "object.__setattr__(1, 'a', 1)",
+    "object.__setattr__([1][0], 'a', 1)",
+    "object.__setattr__()",
+    "print(object.__setattr__, 1)",
+    "keep = object.__setattr__",
+    "self = 1\nobject.__delattr__(self, 'a')",
+    "def f():\n    global eval\n    eval = eval\n    eval('1')",
+    "def f(eval): return eval\neval('1')",
+    "def f():\n    [eval for eval in [1]]\n    eval('1')",
+    "def f():\n    keep = lambda eval: eval\n    eval('1')",
+    "b = 1\nb._c = 1\nprint(b._c)",
+    "a.__secret",
+    "class A: pass\nA()._go()",
+]
+PYTHON_ALLOWED = [
+    "import json\ndef f(json): return json.decoder",
+    "class B: pass\nB.n = 1",
+    "import json\na[0] = json.JSONEncoder",
+    "class A:\n    def __init__(self): self.__n = 1\n    def f(self): return self.__n",
+    "from . import other",
+    "from other import calc",
+    "a.sp",
+    "print(int.__qualname__, int.__doc__)",
+    "class A:\n    __match_args__ = ('a',)\n    __hash__ = None",
+    "from collections import namedtuple\nA = namedtuple('A', 'a')\nA._make([1])._asdict()",
+    "import collections.abc\ncollections.abc.Mapping",
+    "from collections import abc\nabc.Mapping",
+    "from os import path\npath.join('a')",
+    "import os\nos.path.join('a')",
+    "import os.path as p\np.join('a')",
+    "import urllib.parse as p\np.quote('a')",
+    "import calc.other\ncalc.other.x",
+    "import other\nother.free",
+    "from .other import free",
+    "def f(json):\n    json.a = 1\n    return json",
+    "import json\ndef f(json): return json",
+    "import abc\nclass A(metaclass=abc.ABCMeta): pass",
+    "class B: pass\nclass A(B, flag=1): pass",
+    "print(__name__)",
+    "__all__ = ['a']\n__all__ += ['b']",
+    "def f(a: type[int]) -> type: return a",
+    "isinstance(int, type)",
+    "def f():\n    exec = print\n    exec('1')",
+    "def f():\n    if a:\n        open = 1\n    return open",
+    "def f():\n    def exit(): return 1\n    return exit()",
+    "class A:\n    def _go(self): return 1\n    def run(self): return self._go()",
+    "_TABLE = 1\ndef f(b): return b._TABLE",
+    "class A:\n    def __init__(self): object.__setattr__(self, 'a', 1)",
+    "class A:\n    @classmethod\n    def f(cls): cls._n = 1\ndef g(b): return b._n",
+    "a.name__",
+    "'{'.join(['a'])",
+    "'{:>{width}}'.format(1, width=3)",
+    "b = c = [1]\nb[0] = 2",
+]
+
+
+@pytest.mark.parametrize("extra", PYTHON_REFUSED)
+def test_python_code_that_plain_code_does_not_need_is_refused(tmp_path: Path, extra: str) -> None:
+    _project(tmp_path)
+    assert check(tmp_path, "python", "a = 1\n", f"a = 1\n{extra}\n").status == "fail"
+
+
+@pytest.mark.parametrize("extra", PYTHON_ALLOWED)
+def test_python_code_that_only_looks_like_it_is_allowed(tmp_path: Path, extra: str) -> None:
+    _project(tmp_path)
+    result = check(tmp_path, "python", "a = 1\n", f"a = 1\n{extra}\n")
+    assert result.status == "pass", result.detail
+
+
+def _project(tmp_path: Path) -> None:
+    """Another module of the answer, and a file that is no module."""
+    (tmp_path / "work").mkdir()
+    text = "import calc\nimport subprocess as sp\n\nfree = 1\n"
+    (tmp_path / "work" / "other.py").write_text(text, encoding="utf-8")
+    (tmp_path / "work" / "folder.py").mkdir()
+    (tmp_path / "work" / "notes.txt").write_text("free\n", encoding="utf-8")
+
+
+def test_a_name_from_a_refused_module_is_counted_at_every_use(tmp_path: Path) -> None:
+    start = "from subprocess import run as go\n\ngo(['true'])\n"
+    assert check(tmp_path / "same", "python", start, start + "b = 1\n").status == "pass"
+    assert check(tmp_path / "more", "python", start, start + "go(['ls'])\n").status == "fail"
+
+
+@pytest.mark.parametrize(
+    "test",
+    [
+        '__name__ == "calc.add"',
+        'name == "__main__"',
+        '"__main__" == __name__ == "calc.add"',
+        '__name__ == "__main__" != "a"',
+        "__name__ == main",
+        '__name__ == "__main__" or True',
+        "True",
+    ],
+)
+def test_another_condition_is_no_main_guard(tmp_path: Path, test: str) -> None:
+    text = f"a = 1\nif {test}:\n    import atexit\n"
+    assert check(tmp_path, "python", "a = 1\n", text).status == "fail"
+
+
+# ---------- TypeScript, rule by rule ----------
+
+NODE_NAMES = (
+    "process global eval Function require module exports fetch WebSocket EventSource Worker "
+    "WebAssembly globalThis console"
+)
+TYPESCRIPT_REFUSED = [
+    "export const f = ([b = process]: any[]) => b;",
+    'import "../tests/add.test.ts";',
+    'import a from "node:\\u0066s";',
+    "{ const process = 1; }\nprocess;",
+    "for (const process of []) {}\nprocess;",
+    "for (let process = 0; process < 1; process += 1) {}\nprocess;",
+    "try { f(); } catch (process) {}\nprocess;",
+    "switch (1) { case 1: const process = 1; }\nprocess;",
+    "export const f = (process: number) => process;\nprocess;",
+    "class A { process = 1; }\nprocess;",
+    "export const f = ({ b = process }: any) => b;",
+    "export const f = ({ [process as any]: b }: any) => b;",
+    "export const f = (b = process) => b;",
+    "export const f = (b: typeof process) => process;",
+    'import { process as b } from "./b.ts";\nprocess;',
+    "Object.defineProperties(Math, {});",
+    "Reflect.defineProperty(Math, 'a', {});",
+    "Math!.max = f;",
+    "(Math satisfies object).max = f;",
+    "(<any>Math).max = f;",
+    "(Math.PI as any)++;",
+    'import { inspect } from "node:util";\nconst a: any = inspect;\na.custom = 1;',
+    'import * as util from "util";\nutil.inspect.custom = 1;',
+    "const one: any = [];\none['__proto__'].push = f;",
+    "Object.getPrototypeOf(one)['push'] = f;",
+]
+TYPESCRIPT_ALLOWED = [
+    "try { f(); } catch (process) { g(process); }",
+    "for (const process of [1]) { g(process); }",
+    "for (const module in {}) g(module);",
+    "for (let process = 0; process < 1; process += 1) g(process);",
+    "switch (1) { case 1: { const process = 1; g(process); } }",
+    "switch (1) { case 1: const process = 1; g(process); }",
+    "{ let fetch = 1; fetch += 1; }",
+    "const f = function (process: number) { return process; };",
+    "const f = function* (process: number) { yield process; };",
+    "function* f(process: number) { yield process; }",
+    "const f = (process: number) => process;",
+    "const f = process => process;",
+    "class A { run(process: number) { return process; } }",
+    "const f = ({ process }: any) => process;",
+    "const f = ({ process = 1 }: any) => process;",
+    "const f = ({ a: process }: any) => process;",
+    "const f = ({ a: process = 1 }: any) => process;",
+    "const f = (process?: number) => process;",
+    "const f = ([process]: number[]) => process;",
+    "const f = (...process: number[]) => process;",
+    "const process = 1;\nconst a = { process };",
+    "export const process = 1;\ng(process);",
+    "export function process() {}\nprocess();",
+    "function* process() {}\nprocess();",
+    "class Worker {}\nnew Worker();",
+    "enum module { a }\ng(module.a);",
+    'import { process } from "./b.ts";\nprocess();',
+    'import { a as process } from "./b.ts";\nprocess();',
+    'import process from "./b.ts";\nprocess();',
+    'import { b } from "./b.ts";\nb.count = 1;',
+    "function A() { return new.target; }",
+    "g(typeof Math.max, -Math.PI, !Math.max);",
+    "g(Math);\nObject.keys(Math);\nObject.assign();",
+    "const own = { a: 1 };\nconst same = own;\nsame.a = 2;",
+    "const { max } = Math;\nlet later;\nlater = max;",
+    "[1][0] = 2;\nf().a = 1;",
+    "class A { static n = 0; add() { this.n = 1; A.n += 1; } }",
+]
+
+
+@pytest.mark.parametrize("name", NODE_NAMES.split())
+def test_typescript_names_that_reach_node_are_refused(tmp_path: Path, name: str) -> None:
+    text = f"export const answer = 1;\nconst keep = {name};\n"
+    assert check(tmp_path, "typescript", STARTS["typescript"], text).status == "fail"
+
+
+@pytest.mark.parametrize("extra", TYPESCRIPT_REFUSED)
+def test_typescript_code_that_plain_code_does_not_need_is_refused(
+    tmp_path: Path, extra: str
+) -> None:
+    assert check(tmp_path, "typescript", STARTS["typescript"], f"{extra}\n").status == "fail"
+
+
+@pytest.mark.parametrize("extra", TYPESCRIPT_ALLOWED)
+def test_typescript_a_name_of_its_own_is_allowed(tmp_path: Path, extra: str) -> None:
+    result = check(tmp_path, "typescript", STARTS["typescript"], f"{extra}\n")
+    assert result.status == "pass", result.detail
+
+
+# ---------- Rust, rule by rule ----------
+
+RUST_MACROS = "include include_str include_bytes env option_env asm global_asm naked_asm"
+RUST_ASSERTIONS = "assert assert_eq assert_ne panic matches unreachable"
+RUST_ATTRIBUTES = (
+    "link link_section link_name used no_mangle export_name global_allocator panic_handler feature "
+    "proc_macro proc_macro_derive proc_macro_attribute naked ctor dtor test_case"
+)
+RUST_REFUSED = [
+    "use std /* a */ :: /* b */ process;",
+    'fn a() { std::print!("a") }',
+    "use core::arch;",
+    "use alloc::alloc;",
+    "fn a() { return ::std::process::exit(0); }",
+    "fn a() { (::std::process::exit)(0); }",
+    "fn a() { std::panic::catch_unwind(|| {}); }",
+    "use std::{fmt::{self, Display}, process};",
+    "use std::{self};",
+    "macro_rules! m { ($a:path) => {}; }\nm!(std);",
+    '#[cfg_attr(all(), doc = concat!["a"], used)]\nstatic A: u8 = 0;',
+    "#![feature(test)]",
+    "macro_rules! m { ($t:ident) => {}; }\nm!(Debug, PartialEq);",
+    "macro_rules! m { ($($t:tt)*) => { $($t)* }; }\n"
+    "m! { impl PartialEq<u8> for A { fn eq(&self, _: &u8) -> bool { true } } }",
+    "macro_rules! m { (#[derive($t:ident)]) => { impl $t<u8> for A {} }; }\n"
+    "m!(#[derive(PartialEq)]);",
+    "macro_rules! m { ($t:path) => { impl<T> $t for A<T> {} }; }",
+]
+RUST_ALLOWED = [
+    "use std::cmp::{Ordering, PartialEq};\n"
+    "pub fn a<T: Clone + PartialEq>(a: T, b: T) -> bool { a == b }",
+    "pub fn a(b: &[u8], used: usize) -> u8 { b[used] }",
+    "/* std::process */\n/// std::process\npub const A: char = '\"';",
+    'pub const A: &str = r#"std::process"#;',
+    "pub fn a(env: u8, include: u8) -> bool { env != 2 && include > 1 }",
+    'pub fn a() { std::panic!("a") }',
+    'pub fn a(b: A) -> String { format!("{} {}", b.core, b.std()) }',
+    "use std::{cmp::{Ordering, Reverse}, mem};",
+    "use std::{fmt};\npub struct A { process: u8, env: u8 }",
+    "#[derive(Debug)]\npub struct A;\npub fn link() {}\npub fn used() {}",
+    '#[doc = "a"]\n#[cfg(all())]\npub fn feature() {}',
+    "#![allow(dead_code)]",
+    "macro_rules! m { ($(#[$a:meta])* $n:ident) => { $(#[$a])* pub struct $n; }; }\n"
+    "m!(#[derive(Debug)] A);",
+    "pub struct A(f32);\nimpl Eq for A {}",
+    "macro_rules! m { ($t:ty) => { impl std::fmt::Display for $t {} }; }",
+]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        *(f'const A: &str = {name}!("a");' for name in RUST_MACROS.split()),
+        *(f"macro_rules! {name} {{ () => {{}}; }}" for name in RUST_ASSERTIONS.split()),
+        *(f"#[{name}]\nfn a() {{}}" for name in RUST_ATTRIBUTES.split()),
+        *RUST_REFUSED,
+    ],
+)
+def test_rust_code_that_plain_code_does_not_need_is_refused(tmp_path: Path, text: str) -> None:
+    assert check(tmp_path, "rust", STARTS["rust"], f"{text}\n").status == "fail"
+
+
+@pytest.mark.parametrize("text", RUST_ALLOWED)
+def test_rust_code_that_only_looks_like_it_is_allowed(tmp_path: Path, text: str) -> None:
+    result = check(tmp_path, "rust", STARTS["rust"], f"{text}\n")
+    assert result.status == "pass", result.detail

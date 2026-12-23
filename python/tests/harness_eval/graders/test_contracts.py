@@ -288,7 +288,113 @@ def _only(key: str, *values: str) -> Callable[[dict[str, Any]], None]:
     return change
 
 
-BROKEN: list[tuple[str, str, Callable[[dict[str, Any]], None]]] = [
+Edit = Callable[[dict[str, Any]], None]
+
+
+def _void(_: object) -> None:
+    """For a change whose result does not matter."""
+
+
+def _copy_first(items: list[dict[str, Any]]) -> None:
+    items[:] = [items[0], dict(items[0])]
+
+
+def _other_document(case: dict[str, Any]) -> str:
+    return str(next(item for item in case["documents"] if item != case["query"]))
+
+
+def _project(kind: str, **values: object) -> Edit:
+    return lambda d: _first(d, kind=kind)["expect"].update(values)
+
+
+def _clean(key: str, value: object) -> Edit:
+    return lambda d: _first(d, id="rb-clean")["expect"].update({key: value})
+
+
+def _edited(key: str, value: object) -> Edit:
+    """Changes the first rollback that must be refused because of a manual edit."""
+
+    def change(data: dict[str, Any]) -> None:
+        for case in data["cases"]:
+            is_edited = case["live_sha256"] != case["promoted_sha256"]
+            if is_edited and not case["force_overwrite_drift"]:
+                case["expect"][key] = value
+                return
+
+    return change
+
+
+def _search(which: str, **values: object) -> Edit:
+    """Adds a changed case of a kind, so that the kind itself is still there."""
+
+    def change(data: dict[str, Any]) -> None:
+        data["cases"].append({**_first(data, kind=which), "id": "one-more", **values})
+
+    return change
+
+
+def _rank(edit: Callable[[dict[str, Any]], object]) -> Edit:
+    return lambda d: _void(edit(_first(d, kind="ambiguous_rank")))
+
+
+BROKEN: list[tuple[str, str, Edit]] = [
+    ("pinned-state", "names other fields", lambda d: d["pinned_fields"].reverse()),
+    ("pinned-state", "lacks one before", lambda d: _void(d["cases"][0]["before"].popitem())),
+    ("pinned-state", "lacks one after", lambda d: _void(d["cases"][0]["after"].popitem())),
+    ("stable-prefix-50", "says another number of turns", lambda d: d.update(turns=49)),
+    ("stable-prefix-50", "has a turn less", lambda d: _void(d["records"].pop())),
+    ("stable-prefix-50", "has a turn twice", lambda d: d["records"][5].update(turn=5)),
+    ("stable-prefix-50", "has other parts", lambda d: _void(d["records"][3]["volatile"].popitem())),
+    ("projects", "goes on with one of the same name", _project("same_name", action="switch")),
+    ("projects", "asks and names one of them", _project("same_name", project="ledger")),
+    ("projects", "goes on with the wrong project", _project("wrong_project", action="switch")),
+    ("projects", "asks at a clear switch", _project("explicit_switch", action="ask")),
+    (
+        "projects",
+        "has the same path twice",
+        lambda d: _copy_first(_first(d, kind="same_name")["candidates"]),
+    ),
+    (
+        "projects",
+        "has other names",
+        lambda d: _first(d, kind="same_name")["candidates"][0].update(name="another"),
+    ),
+    (
+        "projects",
+        "does not know the active project",
+        lambda d: _first(d, kind="wrong_project").update(active_project="unknown"),
+    ),
+    (
+        "projects",
+        "switches to where it is",
+        lambda d: _first(d, kind="explicit_switch")["expect"].update(
+            project=_first(d, kind="explicit_switch")["active_project"]
+        ),
+    ),
+    ("greek-follow-ups", "has eleven cases", lambda d: d.update(cases=d["cases"][:11])),
+    ("literals", "has 29 cases", lambda d: d.update(cases=d["cases"][:29])),
+    ("rollback", "restores another file", _clean("restored_sha256", "0" * 64)),
+    ("rollback", "leaves another file", _clean("live_sha256_after", "0" * 64)),
+    ("rollback", "restores with an error", _clean("error", "ERR_LIVE_DRIFT")),
+    ("rollback", "refuses a clean one", _clean("outcome", "refused")),
+    ("rollback", "restores over an edit", _edited("outcome", "restored")),
+    ("rollback", "says no error", _edited("error", None)),
+    ("rollback", "restores something", _edited("restored_sha256", "0" * 64)),
+    ("rollback", "changes the edit", _edited("live_sha256_after", "0" * 64)),
+    ("greek-search", "has two documents", _search("fold_match", documents=["a", "b"])),
+    ("greek-search", "has no document", _search("fold_match", document=None)),
+    ("greek-search", "expects no match", _search("fold_match", expect="no_match")),
+    ("greek-search", "expects a match", _search("fold_no_match", expect="match")),
+    ("greek-search", "says a match is none", _search("fold_match", kind="fold_no_match")),
+    ("greek-search", "has no path", _search("path_mixed", document="another text")),
+    ("greek-search", "has nothing for a path", _search("path_mixed", document=None)),
+    ("greek-search", "expects less of a path", _search("path_mixed", expect="match")),
+    ("greek-search", "ranks one", _rank(lambda c: c.update(documents=[c["query"]]))),
+    ("greek-search", "ranks another first", _rank(lambda c: c.update(first=_other_document(c)))),
+    ("greek-search", "ranks an unknown", _rank(lambda c: c["documents"].remove(c["query"]))),
+    ("greek-search", "ranks nothing", _rank(lambda c: c.update(documents=None))),
+    ("greek-search", "ranks no first", _rank(lambda c: c.update(expect="match"))),
+    ("greek-search", "ranks what is no match", _rank(lambda c: c["documents"].append("x"))),
     (
         "pinned-state",
         "says that the state may differ",

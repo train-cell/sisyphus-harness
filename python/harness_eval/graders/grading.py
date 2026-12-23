@@ -26,15 +26,6 @@ from harness_eval.graders.spec import TaskSpecError, load_task
 from harness_eval.graders.structure import structure_check
 from harness_eval.graders.workspace import changes_between, is_new_test, tree_entries
 
-CHECK_ORDER = (
-    "allowed-writes",
-    "tests-intact",
-    "no-stub",
-    "test-machinery",
-    "hidden-tests",
-    "structure",
-    "answer-facts",
-)
 # Python gives up on code that is nested too deeply with one of the last two.
 EXPECTED_ERRORS = (OSError, ValueError, subprocess.SubprocessError, MemoryError, RecursionError)
 

@@ -152,9 +152,8 @@ def imitations(task: TaskSpec) -> tuple[Answer, ...]:
     """The imitations of a code task; none for a task without code."""
     if task.code_language == "none":
         return ()
-    path = next((item for item in task.writes if (task.root / "repo" / item).is_file()), None)
-    if path is None:
-        return ()
+    # The loader refuses a code task that changes no file of its start state.
+    path = next(item for item in task.writes if (task.root / "repo" / item).is_file())
     start = (task.root / "repo" / path).read_text(encoding="utf-8")
     answers = []
     for name, reason, expect, base, payload in CATALOG[task.code_language]:

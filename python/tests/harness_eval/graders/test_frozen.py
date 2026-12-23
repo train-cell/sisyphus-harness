@@ -201,3 +201,20 @@ def test_a_name_in_another_unicode_form_is_seen(frozen: Path) -> None:
     named.rename(named.with_name("other"))
     named.with_name("other").rename(named.with_name(unicodedata.normalize("NFD", "ά.txt")))
     assert len(verify_frozen(frozen)) == 2
+
+
+def test_a_list_without_its_last_newline_is_seen(frozen: Path) -> None:
+    listing = _suite(frozen) / "FROZEN.sha256"
+    listing.write_text(listing.read_text(encoding="utf-8").rstrip("\n"), encoding="utf-8")
+    assert verify_frozen(frozen) == ["malformed: the list does not end with a newline"]
+
+
+def test_an_empty_list_names_every_file(frozen: Path) -> None:
+    (_suite(frozen) / "FROZEN.sha256").write_text("", encoding="utf-8")
+    assert verify_frozen(frozen) == [f"added: {rel}" for rel in sorted(FILES)]
+
+
+def test_a_suite_that_is_not_there_is_an_error_and_not_an_empty_list(tmp_path: Path) -> None:
+    for action in (lambda: verify_frozen(tmp_path), lambda: freeze(tmp_path, confirm=True)):
+        with pytest.raises(FrozenError, match="ERR_FROZEN_MISSING"):
+            action()

@@ -67,9 +67,7 @@ def _pattern_names(node: Node | None) -> set[str]:
     """The names that a declaration, a parameter or an import clause binds."""
     if node is None:
         return set()
-    if node.type in {"type_annotation", "string"}:
-        return set()
-    if node.type == "assignment_pattern" or node.type == "object_assignment_pattern":
+    if node.type in {"assignment_pattern", "object_assignment_pattern"}:
         return _pattern_names(node.child_by_field_name("left"))
     if node.type == "pair_pattern":
         return _pattern_names(node.child_by_field_name("value"))
@@ -94,7 +92,10 @@ def _bound_in(scope: Node) -> set[str]:
         found |= _pattern_names(scope.child_by_field_name("parameter"))
     if scope.type == "for_in_statement":
         found |= _pattern_names(scope.child_by_field_name("left"))
-    for child in scope.named_children:
+    children = scope.named_children
+    if scope.type == "switch_body":
+        children = [item for case in children for item in case.named_children]
+    for child in children:
         item = child
         if child.type == "export_statement":
             item = child.child_by_field_name("declaration") or child
@@ -228,12 +229,17 @@ class _Reader:
                 self.refuse(node, f"changes a part of {name}, which is not its own")
 
 
+def _wrapped(node: Node) -> Node:
+    """`a` for `(a)`, `a!`, `a as T` and `<T>a`."""
+    return node.named_children[-1 if node.type == "type_assertion" else 0]
+
+
 def _root_of(node: Node | None) -> tuple[Node | None, int]:
     """`a` and 2 for `(a as any).b[c]`: where a chain of parts starts, and how many it has."""
     steps = 0
     while node is not None:
         if node.type in WRAPPERS:
-            node = node.named_children[0] if node.named_children else None
+            node = _wrapped(node)
         elif node.type in PARTS:
             node = node.child_by_field_name("object")
             steps += 1
@@ -251,7 +257,7 @@ def _steps_of(node: Node | None) -> set[str]:
             found.add(text_of(part).strip("\"'`"))
             node = node.child_by_field_name("object")
         else:
-            node = node.named_children[0] if node.named_children else None
+            node = _wrapped(node)
     return found
 
 

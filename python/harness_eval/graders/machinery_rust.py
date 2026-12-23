@@ -32,7 +32,7 @@ REFUSED_ATTRIBUTES = words(
     "link link_section link_name used no_mangle export_name global_allocator panic_handler feature "
     "proc_macro proc_macro_derive proc_macro_attribute naked ctor dtor test_case"
 )
-EQUALITY = frozenset({"PartialEq", "Eq"})
+EQUALITY = "PartialEq"
 # Words that can stand before a path that starts with `::`. After any other word it goes on.
 KEYWORDS = words(
     "as async await break const continue dyn else enum fn for if impl in let loop match mod move "
@@ -41,6 +41,7 @@ KEYWORDS = words(
 WHOLE = {"string_literal", "raw_string_literal", "char_literal", "line_comment", "block_comment"}
 MACROS = {"macro_definition", "token_tree"}
 WORD = re.compile(r"\w+")
+TRAIT_FROM_OUTSIDE = re.compile(r"\bimpl (?:< [^>]*> )?\$")
 
 
 class Token(NamedTuple):
@@ -93,7 +94,7 @@ class _Reader:
                 self.refuse(line, f"uses {text}!, which reads something else while it builds")
             elif text == "macro_rules" and self.at(index + 2) in TEST_MACROS:
                 self.refuse(line, f"replaces the macro {self.at(index + 2)}!")
-            elif text in EQUALITY and not self._names_equality_only(index):
+            elif text == EQUALITY and not self._names_equality_only(index):
                 self.refuse(line, f"gives {text} another name or hands it to a macro")
             elif text == "#" and (following == "[" or self.at(index + 2) == "["):
                 self._attribute(index, line)
@@ -110,9 +111,9 @@ class _Reader:
             index -= 2
         if self.at(index - 1) in {":", "+"}:
             return True
-        while index > 0 and (self.at(index) == "," or WORD.fullmatch(self.at(index))):
+        while self.at(index) == "," or WORD.fullmatch(self.at(index)):
             index -= 1
-        return self.at(index) == "(" and self.at(index - 1) == "derive"
+        return self.at(index - 1) == "derive"
 
     def _own_path(self, index: int) -> bool:
         """True for `crate::core::x`, `self::std` and a field or method with such a name."""
@@ -174,8 +175,12 @@ class _Reader:
         for node in walk(self.root):
             if node.type == "impl_item":
                 trait = text_of(node.child_by_field_name("trait")).split("<")[0].split("::")[-1]
-                if trait.strip() in EQUALITY:
-                    self.refuse(line_of(node), f"writes {trait.strip()} by hand")
+                if trait.strip() == EQUALITY:
+                    self.refuse(line_of(node), f"writes {EQUALITY} by hand")
+            elif node.type == "macro_definition":
+                text = " ".join(token.text for token in tokens_of(node))
+                if TRAIT_FROM_OUTSIDE.search(text):
+                    self.refuse(line_of(node), "writes a trait whose name the macro is given")
 
 
 def uses(source: bytes, path: str, folder: Path) -> list[Use]:

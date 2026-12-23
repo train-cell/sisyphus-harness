@@ -144,3 +144,18 @@ def test_a_new_test_file_of_the_arm_is_never_judged_in_any_language(
     linked = grade(task, work)
     assert linked.verdict == "fail"
     assert f"{path} (link)" in linked.checks[0].detail
+
+
+def test_the_structure_of_a_refactor_is_part_of_the_verdict(tmp_path: Path) -> None:
+    draft = code_draft()
+    rule = 'file = "calc/add.py"\ncaller = "add"\ncallee = "plus"\n'
+    draft["structure"] = f"[[calls]]\n{rule}"
+    task = load_task(task_dir(tmp_path, draft))
+    work = tmp_path / "work"
+    materialize(task, task.good, work)
+    result = grade(task, work)
+    assert (result.verdict, result.checks[-1].name) == ("fail", "structure")
+    called = "from operator import add as plus\n\n\ndef add(a, b):\n    return plus(a, b)\n"
+    (work / "calc" / "add.py").write_text(called, encoding="utf-8")
+    result = grade(task, work)
+    assert result.verdict == "pass", result.checks
