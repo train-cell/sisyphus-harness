@@ -1,0 +1,106 @@
+/**
+ * The record of a run, as the loop needs it (plan H1, H4). The loop writes here before anybody sees a thing, and a worker
+ * that takes the run over reads here what the one before it did. There are two versions: over the kernel, and in memory.
+ */
+import type { ContractTypes, EffectIntent, EffectOutcome } from "@harness/protocol";
+
+export type Run = ContractTypes["Run"];
+export type RunEvent = ContractTypes["RunEvent"];
+export type RunState = ContractTypes["RunState"];
+export type RunEventType = ContractTypes["RunEventType"];
+export type ResultReceipt = ContractTypes["ResultReceipt"];
+export type EffectRef = ContractTypes["EffectRef"];
+export type JsonRecord = { readonly [key: string]: unknown };
+
+export interface NewEvent {
+  readonly type: RunEventType;
+  /** Small. Long content is kept with `keep`, and the event names its handles. */
+  readonly payload: JsonRecord;
+  readonly nextState?: RunState;
+  readonly reason?: string;
+  /** Effects that the event prepares. They are dispatched one by one afterwards. */
+  readonly effects?: readonly EffectIntent[];
+}
+
+export interface WrittenEvent {
+  readonly seq: number;
+  /** In the order of the effects of the event. */
+  readonly effectIds: readonly string[];
+}
+
+/** A run as it stands when a worker begins with it. */
+export interface OpenedRun {
+  readonly run: Run;
+  /** What earlier workers wrote. Frames of model text are left out. */
+  readonly events: readonly RunEvent[];
+  readonly openEffects: readonly EffectRef[];
+}
+
+/** What a receipt must say about the run. */
+export interface RunAccount {
+  readonly openEffects: readonly EffectRef[];
+  readonly approvals: readonly string[];
+}
+
+export interface Entry {
+  readonly role: ContractTypes["SessionRole"];
+  readonly turn: number;
+  /** Text for people and for the search. The exact message is kept with `keep`. */
+  readonly text: string;
+}
+
+/** Why a worker must stop although nobody told it so directly. */
+export type Interruption =
+  /** The run has ended, for example because somebody cancelled it. Its receipt stands. */
+  | { readonly kind: "ended" }
+  /** This worker no longer holds the run, or cannot reach the record. It may write nothing more. */
+  | { readonly kind: "lost"; readonly error: Error };
+
+export interface RunStore {
+  readonly runId: string;
+  /** Aborted with an `Interruption` as its reason. */
+  readonly interrupted: AbortSignal;
+  open(): Promise<OpenedRun>;
+  append(event: NewEvent): Promise<WrittenEvent>;
+  /** Text of the model while it comes in. */
+  text(text: string): Promise<void>;
+  dispatch(effectId: string): Promise<void>;
+  settle(effectId: string, outcome: EffectOutcome): Promise<void>;
+  /** After somebody has looked at the world and knows what became of an unknown effect. */
+  reconcile(effectId: string): Promise<void>;
+  account(): Promise<RunAccount>;
+  /** Keeps content of any length and returns its handles, in order. */
+  keep(content: string): Promise<readonly string[]>;
+  read(handles: readonly string[]): Promise<string>;
+  /** Adds an entry to the conversation of the session, and returns its ID. */
+  entry(entry: Entry): Promise<string>;
+  /** The receipt of the run when it has ended, by whomever. */
+  receipt(): Promise<ResultReceipt | null>;
+  /** Ends the run. Returns the receipt that stands: when the run had ended before, that is the earlier one. */
+  finish(receipt: ResultReceipt): Promise<ResultReceipt>;
+  close(): Promise<void>;
+}
+
+/** One piece of kept content: the inline limit of the blob store. */
+export const PIECE_BYTES = 1 << 20;
+
+/** The content in pieces of bytes. A letter may be cut, so the pieces are joined before they become text again. */
+export function piecesOf(content: string): Buffer[] {
+  const bytes = Buffer.from(content, "utf8");
+  if (bytes.length === 0) return [bytes];
+  const pieces: Buffer[] = [];
+  for (let at = 0; at < bytes.length; at += PIECE_BYTES) {
+    pieces.push(bytes.subarray(at, at + PIECE_BYTES));
+  }
+  return pieces;
+}
+
+const HANDLE = /^evidence:\/\/([0-9a-f]{64})$/;
+
+export const handleOf = (sha256: string): string => `evidence://${sha256}`;
+
+export function digestIn(handle: string): string {
+  const digest = HANDLE.exec(handle)?.[1];
+  if (digest === undefined) throw new TypeError("this handle names no kept content");
+  return digest;
+}
