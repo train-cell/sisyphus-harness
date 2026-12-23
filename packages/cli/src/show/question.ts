@@ -45,7 +45,7 @@ export function commandText({ argv, shell }: { argv?: string[]; shell?: string }
 }
 
 /** What the person has opened for commands. The yes is for a command with exactly this. */
-function openedOf(sandbox: Values | undefined): (readonly [string, string])[] {
+export function openedOf(sandbox: Values | undefined): (readonly [string, string])[] {
   const { tools, path } = sandbox ?? {};
   const folders = [tools, path].flatMap((list) => (Array.isArray(list) ? list.map(String) : []));
   return folders.length === 0 ? [] : [["with", [...new Set(folders)].join(", ")]];

@@ -3,10 +3,22 @@ import type { ApprovalQuestion } from "@harness/protocol";
 import type { Question } from "@harness/tools";
 import type { Row } from "../art/card.ts";
 import { duration, localTime } from "../show/look.ts";
-import { commandText } from "../show/question.ts";
+import { commandText, openedOf } from "../show/question.ts";
+import type { FileChange } from "./changes.ts";
 import { asSigns } from "./signs.ts";
 
 type Values = { readonly [name: string]: unknown };
+
+/** A question on the screen. */
+export interface Shown {
+  readonly runId: string;
+  /** Closer, it is the whole record. */
+  rows(now: number, isClose: boolean): Row[];
+  /** What it would change in a file. */
+  readonly change: FileChange | null;
+  /** The words of the call when there are no lines to show, or why there are none. */
+  readonly text: string | null;
+}
 
 export interface QuestionContext {
   /** Why the rules do not decide it alone. */
@@ -20,7 +32,8 @@ export interface QuestionContext {
 
 /** A question that the kernel keeps. */
 export function rowsOf({ approval }: ApprovalQuestion, context: QuestionContext): Row[] {
-  const request = ((approval.payload as Values).request ?? {}) as Values;
+  const payload = approval.payload as Values;
+  const request = (payload.request ?? {}) as Values;
   const command = request.command as { argv?: string[]; shell?: string } | undefined;
   const folder = typeof request.folder === "string" ? request.folder : null;
   const commit = approval.base_revision?.slice(0, 12);
@@ -33,6 +46,10 @@ export function rowsOf({ approval }: ApprovalQuestion, context: QuestionContext)
       ? []
       : [{ name: "where", text: approval.target }]),
     { name: "rights", text: approval.scopes.join(", ") },
+    ...openedOf(payload.sandbox as Values | undefined).map(([name, text]) => ({ name, text })),
+    ...(typeof payload.wall_ms === "number"
+      ? [{ name: "at most", text: duration(payload.wall_ms) }]
+      : []),
     { name: "run scope", text: scopeText(context.scope) },
     ...(context.reason === "" ? [] : [{ name: "why", text: context.reason }]),
     {

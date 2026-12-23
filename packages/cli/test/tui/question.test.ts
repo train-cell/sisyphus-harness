@@ -119,7 +119,11 @@ const question = (command: unknown, more: object = {}): ApprovalQuestion =>
       run_id: "run-1",
       kind: "run_command",
       summary: "rm -rf …",
-      payload: { request: { command, folder: "/Users/example/έργο" } },
+      payload: {
+        request: { command, folder: "/Users/example/έργο" },
+        sandbox: { tools: ["/opt/homebrew"], path: ["/opt/homebrew"] },
+        wall_ms: 90_000,
+      },
       payload_sha256: "a".repeat(64),
       target: "/Users/example/έργο",
       scopes: ["fs_write", "network:example.com"],
@@ -148,6 +152,8 @@ describe("the words of the question", () => {
     expect(textIn(rows, "command")).toBe(long);
     expect(textIn(rows, "folder")).toBe("/Users/example/έργο");
     expect(textIn(rows, "rights")).toBe("fs_write, network:example.com");
+    expect(textIn(rows, "with")).toBe("/opt/homebrew");
+    expect(textIn(rows, "at most")).toBe("1 min 30 s");
     expect(textIn(rows, "run scope")).toBe("src, docs");
     expect(textIn(rows, "revision")).toBe("2, at the commit 0123456789ab");
     expect(textIn(rows, "ends")).toMatch(/in 60 min 0 s$|in 1 h 0 min$/);

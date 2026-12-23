@@ -66,6 +66,8 @@ export interface NewRunInView {
   readonly goal: string | null;
   /** What the model can read at once, or null when nobody knows it. */
   readonly contextWindow: number | null;
+  /** When it has begun, if that was before now. */
+  readonly startedAt?: number;
 }
 
 type Payload = { readonly [name: string]: JsonValue | undefined };
@@ -99,9 +101,9 @@ export class View {
     return this.isWorking ? this.#activity : "";
   }
 
-  begins({ runId, goal, contextWindow }: NewRunInView): void {
+  begins({ runId, goal, contextWindow, startedAt }: NewRunInView): void {
     this.runId = runId;
-    this.startedAt = this.#now();
+    this.startedAt = startedAt ?? this.#now();
     this.spent = nothingYet();
     this.context = { used: this.context.used, window: contextWindow };
     this.isWorking = true;
@@ -114,7 +116,10 @@ export class View {
   ends(receipt: Receipt | null): void {
     this.isWorking = false;
     this.#closeText();
-    if (receipt !== null) this.#add({ kind: "receipt", receipt });
+    if (receipt !== null) {
+      this.#dropLastChecks();
+      this.#add({ kind: "receipt", receipt });
+    }
     this.onChange();
   }
 
@@ -152,14 +157,27 @@ export class View {
     this.onChange();
   }
 
-  isWaiting(id: string, text: string, kind: Waiting["kind"]): void {
+  /** Another message waits. */
+  waits(id: string, text: string, kind: Waiting["kind"]): void {
     this.waiting = [...this.waiting.filter((one) => one.id !== id), { id, text, kind }];
     this.onChange();
   }
 
+  /** All that wait, from the record. */
   wait(messages: readonly Waiting[]): void {
     this.waiting = messages;
     this.onChange();
+  }
+
+  waitsNoMore(id: string): void {
+    this.waiting = this.waiting.filter((one) => one.id !== id);
+    this.onChange();
+  }
+
+  /** What the last task here has changed. */
+  get files(): readonly FileChange[] {
+    const last = this.blocks.findLast((block) => block.kind === "changes");
+    return last?.files ?? [];
   }
 
   show(event: RunEvent): void {
@@ -358,6 +376,15 @@ export class View {
     if (last?.kind !== "text" || !last.isOpen) return;
     last.isOpen = false;
     last.rev += 1;
+  }
+
+  /** The receipt has the checks of the last round. */
+  #dropLastChecks(): void {
+    for (let at = this.blocks.length - 1; at >= 0; at -= 1) {
+      const { kind } = this.blocks[at] as Block;
+      if (kind === "check") this.blocks.splice(at, 1);
+      else if (kind !== "changes") return;
+    }
   }
 
   /** Whoever says everything again would say it twice. */

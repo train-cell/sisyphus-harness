@@ -3,9 +3,9 @@
  * too. So the state before the run is remembered: the commit, and a private copy of each file that had changes in no commit. What the
  * person had changed before is then not taken for the work of the run.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { copyFile, lstat } from "node:fs/promises";
+import { copyFile, lstat, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { type GitRunner, gitIn, readGit } from "@harness/context";
@@ -78,6 +78,11 @@ export class Before {
     return new Before(root, git, state.head, dirty);
   }
 
+  /** A copy of the project that was made for the run began with exactly this commit. */
+  static clean(root: string, base: string | null): Before {
+    return new Before(root, gitIn(root), base, new Map());
+  }
+
   /** `written`: files that the record of the run names, relative to the project. */
   async changes(written: readonly string[]): Promise<FileChange[]> {
     if (this.#git === null) return [...new Set(written)].sort().map((path) => only(path, NO_GIT));
@@ -113,13 +118,7 @@ export class Before {
     const isInCommit = was === undefined && (await this.#hasInBase(path));
     const text = isInCommit
       ? await this.#diff([...HOW, "--no-renames", this.#base ?? "", "--", path])
-      : await this.#diff([
-          ...HOW,
-          "--no-index",
-          "--",
-          copy ?? "/dev/null",
-          stat === null ? "/dev/null" : path,
-        ]);
+      : await this.#diff(filesOf(copy, stat === null ? null : path));
     const hadOne = isInCommit || typeof copy === "string";
     const how = !hadOne ? "new" : stat === null ? "deleted" : "changed";
     return text === "" ? null : { path, how, ...linesIn(text) };
@@ -137,20 +136,52 @@ export class Before {
     return (await this.#git(["ls-tree", "-z", "--name-only", this.#base, "--", path])) !== "";
   }
 
-  /** Git ends with 1 when there is a difference and nobody has asked for it in a repository. */
   async #diff(args: readonly string[]): Promise<string> {
-    try {
-      return (await this.#git?.(args)) ?? "";
-    } catch (error) {
-      const { code, stdout } = error as { code?: unknown; stdout?: unknown };
-      if (code === 1 && typeof stdout === "string") return stdout === "" ? "differs" : stdout;
-      throw error;
-    }
+    return this.#git === null ? "" : diffOf(this.#git, args);
+  }
+}
+
+/** Two versions of one file, of which the new one is nowhere on the disk. `keep` is a folder that only this program can read. */
+export async function compared(
+  keep: string,
+  path: string,
+  was: string | null,
+  now: string,
+): Promise<FileChange> {
+  const names = [`${randomUUID()}-was`, `${randomUUID()}-now`] as const;
+  const mode = { mode: 0o600 };
+  try {
+    if (was !== null) await writeFile(join(keep, names[0]), was, mode);
+    await writeFile(join(keep, names[1]), now, mode);
+    const args = filesOf(was === null ? null : names[0], names[1]);
+    const text = await diffOf(gitIn(keep), args);
+    return { path, how: was === null ? "new" : "changed", ...linesIn(text) };
+  } finally {
+    for (const name of names) await rm(join(keep, name), { force: true });
+  }
+}
+
+/** Git ends with 1 when there is a difference and nobody has asked for it in a repository. */
+async function diffOf(git: GitRunner, args: readonly string[]): Promise<string> {
+  try {
+    return await git(args);
+  } catch (error) {
+    const { code, stdout } = error as { code?: unknown; stdout?: unknown };
+    if (code === 1 && typeof stdout === "string") return stdout === "" ? "differs" : stdout;
+    throw error;
   }
 }
 
 /** No program that the repository names is started, and no color is in the text. */
 const HOW = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3"];
+
+const filesOf = (was: string | null | undefined, now: string | null): string[] => [
+  ...HOW,
+  "--no-index",
+  "--",
+  was ?? "/dev/null",
+  now ?? "/dev/null",
+];
 
 const only = (path: string, why: string): FileChange => ({
   path,

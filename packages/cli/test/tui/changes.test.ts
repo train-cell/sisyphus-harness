@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, realpathSync, rmSync, unlinkSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Before, type FileChange } from "../../src/tui/changes.ts";
+import { Before, compared, type FileChange } from "../../src/tui/changes.ts";
 
 let root = "";
 let kept = "";
@@ -107,5 +107,29 @@ describe("the changes of a run", () => {
     put("a.txt", "ένα\n");
     const found = (await before.changes([])).find(({ path }) => path === "a.txt");
     expect(found?.removed).toBe(2);
+  });
+});
+
+describe("a copy of the project", () => {
+  it("began with exactly its commit, so everything else is from the run", async () => {
+    const base = git("rev-parse", "HEAD").toString().trim();
+    put("a.txt", "ένα\n");
+    const [only, second] = await Before.clean(root, base).changes([]);
+    expect(only).toMatchObject({ path: "a.txt", how: "changed", removed: 2 });
+    expect(second).toBeUndefined();
+  });
+});
+
+describe("two texts", () => {
+  it("are compared line by line, before anything is written", async () => {
+    const change = await compared(kept, "φάκελος/a.txt", "ένα\nδύο\n", "ένα\nτρία\n");
+    expect(change).toMatchObject({ path: "φάκελος/a.txt", how: "changed", added: 1, removed: 1 });
+    expect(signs(change)).toEqual([" ένα", "-δύο", "+τρία"]);
+    expect(readdirSync(kept)).toEqual([]);
+  });
+
+  it("may be a new file, also an empty one", async () => {
+    expect(await compared(kept, "b.txt", null, "ένα\n")).toMatchObject({ how: "new", added: 1 });
+    expect(await compared(kept, "b.txt", null, "")).toMatchObject({ how: "new", lines: [] });
   });
 });

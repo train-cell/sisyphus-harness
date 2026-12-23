@@ -130,7 +130,7 @@ describe("the view of a run", () => {
 
   it("puts a steering message where the run has read it", () => {
     const [view, ev] = [begun(), told()];
-    view.isWaiting("m1", "όχι έτσι", "steer");
+    view.waits("m1", "όχι έτσι", "steer");
     expect(view.waiting).toEqual([{ id: "m1", text: "όχι έτσι", kind: "steer" }]);
     view.show(ev("status", { phase: "input", turn: 2, role: "steer", delivers: "m1" }));
     expect(view.waiting).toEqual([]);
@@ -149,7 +149,6 @@ describe("the view of a run", () => {
     expect(short(view).slice(1)).toEqual([
       "check tests failed",
       "note: a check has failed, so the model gets another try (1)",
-      "check tests passed",
       "receipt succeeded",
     ]);
     expect(view.isWorking).toBe(false);
@@ -183,5 +182,25 @@ describe("the view of a run", () => {
     view.show(ev("token_delta", { text: "b" }));
     expect(view.blocks[1]?.rev).not.toBe(before);
     expect(changes).toBe(3);
+  });
+
+  it("has each last check once: the receipt says it, and a round before stays to be seen", () => {
+    const view = new View();
+    const say = told();
+    const check = (outcome: string) =>
+      say("status", { phase: "check", check_id: "tests", outcome, detail: "d", required: true });
+    view.begins({ runId: "run-1", goal: "g", contextWindow: null });
+    view.show(check("failed"));
+    view.show(say("status", { phase: "repair", round: 1 }));
+    view.show(check("passed"));
+    view.changed([{ path: "a", how: "new", added: 1, removed: 0, lines: [], why: null }]);
+    view.ends(receipt());
+    expect(view.blocks.map(({ kind }) => kind)).toEqual([
+      "person",
+      "check",
+      "note",
+      "changes",
+      "receipt",
+    ]);
   });
 });

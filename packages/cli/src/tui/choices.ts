@@ -1,0 +1,84 @@
+/** What the person has chosen for the next tasks. What nobody has chosen stays as the conversation has it. */
+import { type Given, readArguments } from "../arguments.ts";
+import { run } from "../commands/run.ts";
+import { UsageError } from "../errors.ts";
+import { BUDGET_OPTIONS, type Caps, capsOf } from "../work/budget.ts";
+import { type Mode, modeOf } from "../work/contract.ts";
+import { MODE_NAMES } from "./strip.ts";
+import type { Contract } from "./task.ts";
+
+/** The last task of the conversation. */
+export interface Last {
+  readonly contract: Contract;
+  /** `provider/model`. */
+  readonly model: string;
+}
+
+const BUDGET_SHAPE = { name: "budget", places: ["SIZE?"], options: BUDGET_OPTIONS } as const;
+
+export class Choices {
+  last: Last | null = null;
+  isBackground = false;
+  readonly #folder: string | undefined;
+  #model: string | undefined;
+  #mode: Mode | undefined;
+  #budget: readonly string[] = [];
+
+  constructor(given: { readonly folder: string | undefined; readonly model: string | undefined }) {
+    this.#folder = given.folder;
+    this.#model = given.model;
+  }
+
+  get folder(): string | undefined {
+    return this.last?.contract.project.root ?? this.#folder;
+  }
+  get model(): string | undefined {
+    return this.#model ?? this.last?.model;
+  }
+  set model(name: string | undefined) {
+    this.#model = name;
+  }
+  get mode(): Mode {
+    const before = this.last?.contract.mode;
+    return this.#mode ?? (before === undefined || before === "sandbox_eval" ? "ask" : before);
+  }
+  get caps(): Caps {
+    if (this.#budget.length === 0 && this.last !== null) return this.last.contract.caps;
+    return capsOf(this.#budgetGiven(this.#budget));
+  }
+
+  setMode(word: string): void {
+    this.#mode = modeOf(readArguments(run, ["--mode", word, "x"]));
+  }
+
+  /** A size, or single limits as `run` takes them. */
+  setBudget(words: readonly string[]): void {
+    const [size] = this.#budgetGiven(words).places;
+    const options = words.filter((word) => word !== size);
+    const budget = size === undefined ? options : ["--budget", size, ...options];
+    // A wrong size or number is found here, and the budget of before stays.
+    capsOf(this.#budgetGiven(budget));
+    this.#budget = budget;
+  }
+
+  setBackground(word: string): void {
+    if (word !== "on" && word !== "off") throw new UsageError(`say on or off, not "${word}"`);
+    this.isBackground = word === "on";
+  }
+
+  /** The words for `run`, without the goal. */
+  words(sessionId: string | null): string[] {
+    return [
+      ...(sessionId === null ? [] : ["--session", sessionId]),
+      ...(this.#mode === undefined ? [] : ["--mode", MODE_NAMES[this.#mode]]),
+      ...(this.#model === undefined ? [] : ["--model", this.#model]),
+      ...(this.#folder === undefined ? [] : ["--project", this.#folder]),
+      ...this.#budget,
+      ...(this.isBackground ? ["--detach"] : []),
+    ];
+  }
+
+  #budgetGiven(words: readonly string[]): Given {
+    return readArguments(BUDGET_SHAPE, words);
+  }
+}
