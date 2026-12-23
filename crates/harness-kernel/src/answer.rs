@@ -212,6 +212,34 @@ mod tests {
     }
 
     #[test]
+    fn an_event_with_every_optional_member_empty_or_filled_is_shaped_both_ways() {
+        let base = json!({
+            "schema_version": "1.0.0", "run_id": "run-x", "session_id": "sess-7", "run_seq": 2,
+            "ts_utc": "2026-12-23T01:02:03.000Z", "event_type": "status", "payload": {}
+        });
+        let mut empty = base.clone();
+        empty["command_id"] = Value::Null;
+        empty["correlation_id"] = Value::Null;
+        empty["handle"] = Value::Null;
+        let shaped = notification("run.event", "RunEvent", empty).expect("valid when empty");
+        for key in ["command_id", "correlation_id", "handle"] {
+            assert!(shaped.get(key).is_none(), "{key} left out: {shaped}");
+        }
+        let mut filled = base;
+        filled["command_id"] = json!("cmd-7");
+        filled["correlation_id"] = json!("corr-7");
+        filled["handle"] = json!(
+            run_example()["receipt"]["evidence"]
+                .get(0)
+                .cloned()
+                .unwrap_or_else(|| json!("evidence-1"))
+        );
+        let kept =
+            notification("run.event", "RunEvent", filled.clone()).expect("valid when filled");
+        assert_eq!(kept, filled, "filled members are kept");
+    }
+
+    #[test]
     fn a_notification_is_shaped_by_its_contract() {
         let event = json!({
             "schema_version": "1.0.0", "run_id": "run-x", "session_id": "sess-7", "run_seq": 1,
