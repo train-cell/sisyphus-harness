@@ -3,6 +3,7 @@
 use super::{Context, only_keys, write};
 use crate::errors::KernelError;
 use crate::room;
+use harness_guards::at_once::Machine;
 use harness_ledger::hardware;
 use serde_json::{Value, json};
 
@@ -11,11 +12,21 @@ use serde_json::{Value, json};
 pub fn record_hardware(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     harness_protocol::validate("HardwareProfile", params)
         .map_err(|error| KernelError::params(&error))?;
-    let other = room::differences(params, &context.app.guards.reading());
-    if let Some(name) = other.first() {
+    let reading = context.app.guards.reading();
+    if let Some(name) = room::differences(params, &reading).first() {
         return Err(KernelError::contract_rule(
             &format!("/machine/{name}"),
             "this was not measured on this computer with this system",
+        ));
+    }
+    // The other limits are lowered when they are used. This one is only shown, so a number that cannot be true is refused here.
+    let model = params["limits"]["local_model_bytes"].as_u64();
+    if let (Some(model), Some(most)) = (model, Machine::of(&reading).most_model_bytes())
+        && model > most
+    {
+        return Err(KernelError::contract_rule(
+            "/limits/local_model_bytes",
+            "this computer cannot hold a model of this size",
         ));
     }
     write(

@@ -289,3 +289,25 @@ fn a_scheduled_run_that_calls_itself_one_of_a_person_waits_for_room_too() {
     let second = json!({"command_id": "cmd-2", "contract": run("run-2"), "origin_id": "user"});
     assert_eq!(refused(&mut system, "run.submit", second), "ERR_PAUSED");
 }
+
+/// The size of a model is a limit too. Nothing lowers it later, so a size that this computer cannot hold is refused.
+#[test]
+fn a_model_that_this_computer_cannot_hold_is_refused() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let with = |bytes: u64| {
+        let mut profile = measured([1, 1, 1, 1]);
+        profile["limits"]["local_model_bytes"] = json!(bytes);
+        profile
+    };
+    let answer = system.call("ability.record_hardware", with(16_000_000_000));
+    assert_eq!(
+        answer["error"]["data"]["code"],
+        json!("ERR_CONTRACT_RULE"),
+        "{answer}"
+    );
+    let message = answer["error"]["message"].as_str().unwrap();
+    assert!(message.contains("/limits/local_model_bytes"), "{message}");
+    ok(&mut system, "ability.record_hardware", with(10_000_000_000));
+}

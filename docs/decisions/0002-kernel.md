@@ -390,7 +390,7 @@ Appendix J1 lets `sisyphus bench hardware` measure the computer, and Appendix B 
 
 | Method | What it does |
 |---|---|
-| `ability.record_hardware` | The runtime keeps a profile, the newest of at most twenty. It is refused when it is of another computer or another version of the system, when it lies ahead of the clock by more than five minutes, or when a limit or a missing reading has no reason |
+| `ability.record_hardware` | The runtime keeps a profile, the newest of at most twenty. It is refused when it is of another computer or another version of the system, when it lies ahead of the clock by more than five minutes, when its local model is larger than what this computer can hold, or when a limit or a missing reading has no reason |
 | `ability.hardware` | The newest profile with its age and with what has `changed` on this computer since, or `null`. And `at_once`: how many runs, sandboxes, test jobs and jobs of the calendar may work at the same time now |
 
 **The profile is what another program said.** So nothing reads a limit from it but `room::at_once`, which takes the lowest of three: the measured limit, what

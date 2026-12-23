@@ -114,6 +114,17 @@ fn everything_at_once_leaves_the_owner_what_is_kept_for_them() {
 }
 
 #[test]
+fn a_model_may_have_the_memory_that_nobody_else_keeps() {
+    assert_eq!(machine(8, 8).most_model_bytes(), Some(4 * GIB));
+    assert_eq!(machine(18, 128).most_model_bytes(), Some(96 * GIB));
+    let unknown = Machine {
+        cores: 8,
+        memory_bytes: None,
+    };
+    assert_eq!(unknown.most_model_bytes(), None, "nobody can say");
+}
+
+#[test]
 fn less_room_gives_less_and_a_person_always_finds_one_place() {
     let measured = numbers(6, 12, 9, 3);
     let with = |change: &dyn Fn(&mut Reading)| {

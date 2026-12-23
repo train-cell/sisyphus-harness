@@ -60,6 +60,13 @@ impl Machine {
         })
     }
 
+    /// The largest model that this machine can hold when nothing else of the harness works, or `None` when the system does not say
+    /// how much memory there is.
+    #[must_use]
+    pub fn most_model_bytes(self) -> Option<u64> {
+        self.memory_bytes.map(spare)
+    }
+
     /// These numbers, but none higher than this machine can hold, and none lower than one.
     #[must_use]
     pub fn at_most(self, wanted: AtOnce) -> AtOnce {
