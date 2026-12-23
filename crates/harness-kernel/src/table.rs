@@ -685,29 +685,55 @@ pub const METHODS: &[Spec] = &[
     .takes(Params::Shape("NoteRejection"))
     .answers(Answer::Shape("NoteHeader"))
     .repeats(Repeat::CommandId),
-    row("codeidx.build_graph", SYSTEM, Global, true, Missing("M1.6"))
-        .answers(Answer::Unset)
-        .repeats(Repeat::CommandId),
-    row("codeidx.impact", SYSTEM, Global, false, Missing("M1.6")).answers(Answer::Unset),
-    row("codeidx.search", SYSTEM, Global, false, Missing("M1.6")).answers(Answer::Unset),
-    row("codeidx.propose_patch", SYSTEM, Run, true, Missing("M1.6"))
-        .answers(Answer::Unset)
-        .repeats(Repeat::CommandId),
-    row("tokenizer.count", SYSTEM, Global, false, Missing("M1.4")).answers(Answer::Unset),
+    // The index lives in the code program and an edit is only a proposal, so these keep nothing and are reads.
+    row("codeidx.build_graph", SYSTEM, Run, false, Registered)
+        .takes(Params::Shape("CodeRun"))
+        .answers(Answer::Shape("CodeGraph")),
+    row("codeidx.changes", SYSTEM, Run, false, Registered)
+        .takes(Params::Shape("ChangesRequest"))
+        .answers(Answer::Shape("CodeChanges")),
+    row("codeidx.impact", SYSTEM, Run, false, Registered)
+        .takes(Params::Shape("ImpactRequest"))
+        .answers(Answer::Shape("CodeImpact")),
+    row("codeidx.search", SYSTEM, Run, false, Registered)
+        .takes(Params::Shape("CodeSearch"))
+        .answers(Answer::Shape("CodeFound")),
+    row("codeidx.read", SYSTEM, Run, false, Registered)
+        .takes(Params::Shape("LinesRequest"))
+        .answers(Answer::Shape("AnchoredLines")),
+    row("codeidx.propose_patch", SYSTEM, Run, false, Registered)
+        .takes(Params::Shape("PatchRequest"))
+        .answers(Answer::Shape("PatchProposal")),
+    row("codeidx.open_server", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ServerRequest"))
+        .answers(Answer::Shape("ServerOpened"))
+        .repeats(Repeat::NotSafe(
+            "it ends the language server that runs and starts another one, which knows nothing of the first",
+        )),
+    row("codeidx.talk_server", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ServerTalk"))
+        .answers(Answer::Shape("ServerSaid"))
+        .repeats(Repeat::NotSafe(
+            "it says the same again to the language server, and what it had answered is gone",
+        )),
+    row("tokenizer.count", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("CountRequest"))
+        .answers(Answer::Shape("TokenCount")),
     row(
         "tokenizer.discover_local",
         SYSTEM,
         Global,
         false,
-        Missing("M1.4"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("DiscoverRequest"))
+    .answers(Answer::Shape("TokenizerDiscovery")),
     row(
         "tokenizer.calibrate_drift",
         SYSTEM,
         Global,
         false,
-        Missing("M1.4"),
+        Missing("M5.6"),
     )
     .answers(Answer::Unset),
     row(
@@ -724,17 +750,12 @@ pub const METHODS: &[Spec] = &[
         SYSTEM,
         Run,
         false,
-        Missing("M1.4"),
+        Missing("M2.5"),
     )
     .answers(Answer::Unset),
-    row(
-        "tokenizer.list_profiles",
-        SYSTEM,
-        Global,
-        false,
-        Missing("M1.4"),
-    )
-    .answers(Answer::Unset),
+    row("tokenizer.list_profiles", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("ProfilesOfModel"))
+        .answers(Answer::Shape("TokenizerProfileList")),
     row("flags.list", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("Listing"))
         .answers(Answer::Shape("FlagPage")),
@@ -837,6 +858,23 @@ pub const SHAPES: &[Shape] = &[
             ("command", "?CommandText"),
             ("folder", "?string"),
             ("target", "?string"),
+        ],
+    },
+    Shape {
+        name: "AnchoredLine",
+        fields: &[
+            ("line", "integer"),
+            ("anchor", "string"),
+            ("text", "string"),
+        ],
+    },
+    Shape {
+        name: "AnchoredLines",
+        fields: &[
+            ("sha256", "string"),
+            ("count", "integer"),
+            ("lines", "[AnchoredLine]"),
+            ("is_utf8", "boolean"),
         ],
     },
     Shape {
@@ -1055,8 +1093,94 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "ChangesRequest",
+        fields: &[("run_id", "string"), ("since", "?string")],
+    },
+    Shape {
+        name: "CodeChanges",
+        fields: &[
+            ("mark", "string"),
+            ("is_known", "boolean"),
+            ("files", "[MovedFile]"),
+        ],
+    },
+    Shape {
+        name: "CodeFound",
+        fields: &[("found", "[CodeSymbol]")],
+    },
+    Shape {
+        name: "CodeGap",
+        fields: &[("path", "string"), ("kind", "string"), ("line", "integer")],
+    },
+    Shape {
+        name: "CodeGraph",
+        fields: &[
+            ("files", "integer"),
+            ("read", "integer"),
+            ("removed", "integer"),
+            ("is_complete", "boolean"),
+            ("gap_count", "integer"),
+            ("gaps", "[CodeGap]"),
+            ("duration_ms", "integer"),
+        ],
+    },
+    Shape {
+        name: "CodeImpact",
+        fields: &[
+            ("asked", "[SymbolPlace]"),
+            ("callers", "[CodeUse]"),
+            ("tests", "[CodeUse]"),
+            ("more_test_files", "[string]"),
+            ("is_complete", "boolean"),
+            ("gaps", "[CodeGap]"),
+            ("gap_count", "integer"),
+            ("is_cut", "boolean"),
+        ],
+    },
+    Shape {
+        name: "CodeRun",
+        fields: &[("run_id", "string")],
+    },
+    Shape {
+        name: "CodeSearch",
+        fields: &[
+            ("run_id", "string"),
+            ("text", "string"),
+            ("limit", "integer"),
+        ],
+    },
+    Shape {
+        name: "CodeSymbol",
+        fields: &[
+            ("path", "string"),
+            ("symbol", "string"),
+            ("kind", "string"),
+            ("line", "integer"),
+        ],
+    },
+    Shape {
+        name: "CodeUse",
+        fields: &[
+            ("path", "string"),
+            ("symbol", "string"),
+            ("kind", "string|null"),
+            ("line", "integer"),
+            ("hop", "integer"),
+            ("is_sure", "boolean"),
+        ],
+    },
+    Shape {
         name: "CommandText",
         fields: &[("argv", "?[string]"), ("shell", "?string")],
+    },
+    Shape {
+        name: "CountRequest",
+        fields: &[
+            ("profile_id", "?string|null"),
+            ("text", "string"),
+            ("serialized", "?boolean"),
+            ("text_class", "?string|null"),
+        ],
     },
     Shape {
         name: "CronPage",
@@ -1094,6 +1218,14 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "DeviceProof",
         fields: &[("device_token", "string")],
+    },
+    Shape {
+        name: "DiscoverRequest",
+        fields: &[
+            ("root", "string"),
+            ("model_id", "?string|null"),
+            ("samples", "?[ParitySample]"),
+        ],
     },
     Shape {
         name: "DispatchRequest",
@@ -1344,6 +1476,15 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("items", "[IdeaCard]"), ("next_cursor", "string|null")],
     },
     Shape {
+        name: "ImpactRequest",
+        fields: &[
+            ("run_id", "string"),
+            ("paths", "?[string]"),
+            ("symbols", "?[string]"),
+            ("hops", "integer"),
+        ],
+    },
+    Shape {
         name: "IndexSync",
         fields: &[
             ("indexed", "integer"),
@@ -1364,6 +1505,15 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "LimitShown",
         fields: &[("path", "string"), ("value", "any"), ("set_by", "string")],
+    },
+    Shape {
+        name: "LinesRequest",
+        fields: &[
+            ("run_id", "string"),
+            ("path", "string"),
+            ("from", "integer"),
+            ("count", "integer"),
+        ],
     },
     Shape {
         name: "Listing",
@@ -1427,6 +1577,10 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "MessageIntent",
         fields: &[("content", "?string|null"), ("entry", "?MessageEntry|null")],
+    },
+    Shape {
+        name: "MovedFile",
+        fields: &[("path", "string"), ("fate", "string")],
     },
     Shape {
         name: "NewEntry",
@@ -1702,6 +1856,38 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "ParitySample",
+        fields: &[
+            ("text_class", "string"),
+            ("input", "string"),
+            ("tokens", "integer"),
+        ],
+    },
+    Shape {
+        name: "PatchProposal",
+        fields: &[
+            ("before_sha256", "string"),
+            ("after_sha256", "string"),
+            ("at", "integer"),
+            ("remove", "integer"),
+            ("insert_hex", "string"),
+            ("diff", "string"),
+            ("added", "integer"),
+            ("removed", "integer"),
+            ("near", "[AnchoredLine]"),
+            ("remarks", "[string]"),
+        ],
+    },
+    Shape {
+        name: "PatchRequest",
+        fields: &[
+            ("run_id", "string"),
+            ("path", "string"),
+            ("base_sha256", "string"),
+            ("edits", "[any]"),
+        ],
+    },
+    Shape {
         name: "PathRef",
         fields: &[("path", "string")],
     },
@@ -1753,6 +1939,10 @@ pub const SHAPES: &[Shape] = &[
             ("settings", "ProfileSettings"),
             ("expected", "?string"),
         ],
+    },
+    Shape {
+        name: "ProfilesOfModel",
+        fields: &[("model_id", "?string|null")],
     },
     Shape {
         name: "ProjectRef",
@@ -1937,6 +2127,36 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("name", "string"), ("value", "string")],
     },
     Shape {
+        name: "ServerOpened",
+        fields: &[
+            ("server_id", "string"),
+            ("language", "string"),
+            ("root", "string"),
+        ],
+    },
+    Shape {
+        name: "ServerRequest",
+        fields: &[("run_id", "string"), ("language", "string")],
+    },
+    Shape {
+        name: "ServerSaid",
+        fields: &[
+            ("data_hex", "string"),
+            ("has_ended", "boolean"),
+            ("why", "string|null"),
+        ],
+    },
+    Shape {
+        name: "ServerTalk",
+        fields: &[
+            ("run_id", "string"),
+            ("server_id", "string"),
+            ("send_hex", "?string"),
+            ("wait_ms", "?integer"),
+            ("stop", "?boolean"),
+        ],
+    },
+    Shape {
         name: "SessionList",
         fields: &[("project_id", "?string"), ("limit", "?integer")],
     },
@@ -1985,6 +2205,10 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "SinceRequest",
         fields: &[("since_utc", "string")],
+    },
+    Shape {
+        name: "SkippedModel",
+        fields: &[("path", "string"), ("reason", "string")],
     },
     Shape {
         name: "SnapshotRecord",
@@ -2065,6 +2289,10 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "SymbolPlace",
+        fields: &[("path", "string"), ("symbol", "string")],
+    },
+    Shape {
         name: "TelemetryQuery",
         fields: &[
             ("kind", "?string|null"),
@@ -2083,6 +2311,25 @@ pub const SHAPES: &[Shape] = &[
             ("gap_signature", "string|null"),
             ("completion_tokens", "integer|null"),
             ("wall_ms", "integer|null"),
+        ],
+    },
+    Shape {
+        name: "TokenizerDiscovery",
+        fields: &[
+            ("profiles", "[TokenizerReport]"),
+            ("skipped", "[SkippedModel]"),
+        ],
+    },
+    Shape {
+        name: "TokenizerProfileList",
+        fields: &[("profiles", "[TokenizerReport]")],
+    },
+    Shape {
+        name: "TokenizerReport",
+        fields: &[
+            ("profile", "TokenizerProfile"),
+            ("parity", "string"),
+            ("needs_diagnosis", "boolean"),
         ],
     },
     Shape {

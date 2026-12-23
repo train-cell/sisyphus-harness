@@ -301,6 +301,22 @@ describe("somebody else", () => {
     expect(server.player.requests).toHaveLength(1);
   });
 
+  it("answers too late that the run has ended: the worker still gets the receipt", async () => {
+    // The kernel writes the receipt first, and then waits for the end of old commands before it answers.
+    const { contract, grant } = await submit(at.system, "late");
+    const way = await proxyTo(at.home);
+    const store = await KernelRunStore.connect({ appHome: way.home, grant, deadlineMs: 3_000 });
+    stores.push(store);
+    way.keepAnswersTo("run.finish");
+    const { adapter } = await replay("openai", turns());
+    const deps = depsOf(new World(), { provider: adapter, store });
+    const { receipt } = await runTask(contract, deps as RunDeps);
+    expect(receipt.terminal_state).toBe("succeeded");
+    const stored = await at.system.call("run.receipt", { run_id: "late" });
+    expect(receipt).toEqual(stored.receipt);
+    await way.cut();
+  });
+
   it("cuts the connection for a moment: the worker finds its way back and goes on", async () => {
     const { contract, grant } = await submit(at.system, "blink");
     const way = await proxyTo(at.home);

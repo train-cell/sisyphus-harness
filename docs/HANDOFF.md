@@ -14,12 +14,12 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M0.5 | Tasks and graders | §11.2, §11.5 | done | 06ad820a909b |
 | M0.6 | Baseline | §11.4 | done | 03b54c93fd99 |
 | M1.1 | State and recovery | A, B, H1 | done | dd2b2bf26526 |
-| M1.2 | Trust | §6, B | not started | - |
+| M1.2 | Trust | §6, B | done | 2a8b8d7b4e98 |
 | M1.3 | Runtime | §7.1, H4 | done | 678b80a8febb |
-| M1.4 | Context | §7.3, H6 | not started | - |
-| M1.5 | Tools | §7.2, §7.4, H4 | not started | - |
-| M1.6 | Edits and code intelligence | §7.5, H4 | not started | - |
-| M1.7 | Hooks | H5 | not started | - |
+| M1.4 | Context | §7.3, H6 | done | 410c420d1424 |
+| M1.5 | Tools | §7.2, §7.4, H4 | done | df9c1dd92936 |
+| M1.6 | Edits and code intelligence | §7.5, H4 | done | 930b34fc0653 |
+| M1.7 | Hooks | H5 | done | 6d631830ec95 |
 | M1.8 | Interaction | §7.6 | not started | - |
 | M1.9 | Entry points | §7.7, H12 | not started | - |
 | M2.1 | Model profiles | §8.1 | not started | - |
@@ -52,7 +52,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M5.6 | Tokenizer growth | §11.5, H6 | not started | - |
 | M6.1 | Cron | §13, H9 | not started | - |
 | M6.2 | Channel interface | §13, C, H9 | not started | - |
-| M6.3 | Voice | §13, H9 | not started | - |
+| M6.3 | Voice | §13, H9 | done | 7fd53ff1fd22 |
 | M6.4 | WhatsApp plugin | §13 | not started | - |
 | M6.5 | Away mode | §13 | not started | - |
 | M7.1 | Full local API and replayable stream | C | not started | - |
@@ -83,8 +83,8 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 - Every agent runs on Opus 5.6 with extra high effort, builders and reviewers alike. No Haiku agent is
   started, and none of the earlier ones is resumed, because it would keep its model.
-- At most six agents run at once beside the orchestrator, reviewers included. At 50 % of the five-hour usage of the
-  owner's plan nothing changes; when the owner says that 75 % is reached there is one less, and after the reset six again.
+- At most three agents run at once beside the orchestrator, reviewers included (the owner's word at about 00:10 on 2026-12-24).
+  It stays three until the owner says another number.
 - The owner wants it faster: all places stay busy with chunks that do not depend on each other, what is ready
   lands before more is opened, and there are no review or mutation rounds beyond what the plan asks for.
 - Everything else in §19 stays: nobody reviews their own work, high-risk chunks and Ring 0 get two
@@ -92,19 +92,28 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-23, 20:25. Build gate M0 has passed (tag `m0-build`). The order of landing is M1.4, M1.2, M1.5, M1.7,
-M1.6, then M3.1, M3.2, M3.4, M3.6, M1.8, M1.9, M6.1, M6.3.
+State of 2026-12-24, 00:35. Build gate M0 has passed (tag `m0-build`), 14 of 61 chunks are on main, M1.6 is the last one.
+The order of landing is M3.1 with M3.2 and M3.4, M3.6, M6.1 (all by decision D27), then M1.8, M1.9 and M2.1.
 
-- M1.4 (`build/M1.4`, context): reviewed twice, full check green, lands now.
-- M1.2 (`build/M1.2b`, trust and guards): reviewed twice; the repair of a blocker gets one more look, then it lands.
-- M1.5 (`build/M1.5`, tools): reviewed, ready; it lands after M1.2.
-- M1.6 (`build/M1.6`, edits and code intelligence): built; both reviews are running.
-- M1.7 (`build/M1.7`, hooks): the second review is done, the repairs are being checked.
-- M1.8 (`build/M1.8`, interaction): being built on M1.4 and M1.5.
-- M1.9 (`build/M1.9`, entry points): being built on M1.6. The import is done, the commands are in work.
-- M3.1, M3.2, M3.4 (`build/M3.4`, memory, session search, skills): reviewed twice; they need a full check after M1.2 is on main.
-- M3.6 (`build/M3.6`, distillation) and M6.3 (`build/M6.3`, voice): built, in review.
-- M6.1 (`build/M6.1`, scheduler): one of two reviews of its Ring 0 part is done.
+- M3.1, M3.2, M3.4 (`build/M3.1`, one branch, because their reviewed repairs cannot be separated) and M3.6 (`build/M3.6`): reviewed
+  and repaired. An agent joins them with main.
+- M6.1 (`build/M6.1`, scheduler): the second reviewer looks at the repairs. The feature flag and the start by the daemon come after M1.9.
+- M1.8 (`build/M1.8`, interaction): the finished part is reviewed twice and repaired (5aa6b9c). It has to be joined with main. Jobs,
+  rewind and the renewal of a token are not built, see "Waits for the owner".
+- M1.9 (`build/M1.9`, entry points): the terminal interface and the hardware bench of Appendix J are joined into it. An agent reviews the
+  terminal interface. Then: join main and M1.8, measure the speed on a quiet computer (R26), full check, second review of its Ring 0
+  part. The questions as a real terminal shows them after repair 3a4178b were not seen: the permission system refused
+  that check, and nobody repeats it in another form.
+- M2.1 (`build/M2.1`, stacked on M1.9): built, with `bench model` (J2), the levels in the kernel (J3), the profiles and the requests with a
+  key. Open: the full check, two reviews, the join with M1.9, and new numbers for its migrations.
+
+## Waits for the owner
+
+The permission system of the build refused three steps of M1.8 on 2026-12-23, and nobody does them in another form before the
+owner has allowed them: (1) the change of `crates/harness-kernel/src/table.rs` for background jobs, with the stop of one command and the
+renewal of a run token; (2) the pick of commit 0b1fa28 and the new file `packages/runtime/src/interaction/rewind.ts`; (3) the snapshots of
+the work tree with their tests. The rows M1.8-R2, R3 and R15 stay open until then, so M1.8 and everything that depends on it cannot
+land. The unfinished text lies in `.cache/scratch/M1.8/`.
 
 ## Incident of 2026-12-23, 16:24
 
@@ -117,4 +126,5 @@ folder at a time. No branch without that commit may run a test that starts a san
 
 ## Open problems
 
-None.
+- The harness itself takes 51 ms of a turn in the middle and 79 ms at p95 on a computer that is busy with other work; the budget is
+  50 ms at p95 (`docs/SPEED.md` on `build/M1.9`). It has not been measured on a quiet computer yet.

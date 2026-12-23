@@ -102,6 +102,7 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
         }
         if app.guards.look(&app.ledger) {
             expire_approvals(app);
+            app.servers.look();
         }
         // A kernel whose socket file is gone or replaced cannot be reached, and it would keep the lock from the next one.
         if socket_checked.elapsed() >= SOCKET_CHECK {

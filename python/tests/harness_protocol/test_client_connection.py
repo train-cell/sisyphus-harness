@@ -13,6 +13,7 @@ import pytest
 from harness_protocol.client import JsonObject, KernelClient, KernelError
 from harness_protocol.client.common import MAX_LINE_BYTES
 from harness_protocol.client.framing import encode_request
+from harness_protocol.client.methods import METHODS
 from tests.harness_protocol.client_support import (
     FakeKernel,
     make_home,
@@ -21,6 +22,7 @@ from tests.harness_protocol.client_support import (
 )
 
 IDEA: JsonObject = {"source_url": "https://example.com/x", "summary": "μια ιδέα"}
+RUN: JsonObject = {"run_id": "11111111-1111-4111-8111-111111111111"}
 
 
 class Handshakes(FakeKernel):
@@ -71,6 +73,36 @@ def fake() -> Iterator[tuple[Path, Handshakes]]:
     finally:
         server.close()
         remove_homes()
+
+
+@pytest.mark.parametrize(
+    ("method", "waits_ms"),
+    [
+        ("run.take_over", 30_000),
+        ("run.resume", 30_000),
+        ("run.close", 30_000),
+        ("run.review", 10_000),
+    ],
+)
+def test_a_call_waits_longer_than_the_kernel_for_the_end_of_an_old_command(
+    fake: tuple[Path, Handshakes], monkeypatch: pytest.MonkeyPatch, method: str, waits_ms: int
+) -> None:
+    """The kernel waits up to 25 seconds before it answers these (docs/decisions/guards.md)."""
+    asked: list[int] = []
+
+    def request(_method: str, _params: JsonObject, deadline_ms: int, _repeat: str) -> None:
+        asked.append(deadline_ms)
+        raise KernelError("ERR_DEADLINE", "no answer", outcome="unknown_outcome")
+
+    with KernelClient.connect(fake[0], "owner") as client:
+        monkeypatch.setattr(client, "_request", request)
+        with pytest.raises(KernelError):
+            client.call(method, RUN)
+        with pytest.raises(KernelError):
+            client.call(method, RUN, deadline_ms=700)
+    assert waits_ms - 500 < asked[0] <= waits_ms
+    assert asked[1] <= 700
+    assert METHODS["run.finish"].deadline_ms == 30_000
 
 
 def test_a_kernel_that_does_not_read_does_not_hold_a_call_past_its_deadline(

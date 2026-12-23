@@ -1,0 +1,397 @@
+/** The direct tools for files (plan §7.2, §7.5): `read`, `edit` and `write`. */
+import type { EffectRef, TaskContract, Values } from "@harness/runtime";
+import { codeOf, messageOf, ToolError } from "../errors.ts";
+import {
+  type EditFormat,
+  isDigestOf,
+  type LineRange,
+  lineNumbers,
+  type ShownLine,
+  shortDigest,
+} from "../files/edit-format.ts";
+import type { EditWatch } from "../files/edit-watch.ts";
+import { judgedPlace, type Place, placeOf } from "../files/place.ts";
+import { couldReplace, removeParts, replaceFile, stale } from "../files/replace.ts";
+import {
+  bytesOf,
+  digestOf,
+  linesOf,
+  readTextFile,
+  sha256Of,
+  type TextFile,
+  withEndsOf,
+} from "../files/text-file.ts";
+import { type KernelAccess, wholeBlob } from "../kernel/access.ts";
+import { removedIn } from "../run/redact.ts";
+import { firstBytes } from "../text.ts";
+import type {
+  Action,
+  ActionRequest,
+  CallContext,
+  Outcome,
+  Seen,
+  Tool,
+  ToolClass,
+} from "../tool.ts";
+import { CORE, EDIT, READ, WRITE } from "./names.ts";
+
+/** The kind of the effect of a written file. Its digests say what was there and what should be there. */
+export const FILE_WRITE = "file_write";
+const HANDLE = /^evidence:\/\/([0-9a-f]{64})$/;
+const MAX_EVIDENCE_BYTES = 8 << 20;
+/** Room for the first line of an answer and for the note at its end. */
+const FRAME_BYTES = 400;
+
+const path = { type: "string", minLength: 1 };
+
+/** `outputBytes`: what the model reads of one result. `read` ends its page at a whole line before that. */
+export function readTool(kernel: KernelAccess, format: EditFormat, outputBytes: number): Tool {
+  return {
+    name: READ,
+    source: CORE,
+    toolClass: "read",
+    changes: false,
+    description: `Shows a text file with ${format.shows} and its digest, or stored output behind an evidence:// handle. A long one comes in pages.`,
+    parameters: {
+      type: "object",
+      properties: {
+        path,
+        from: { type: "integer", minimum: 1 },
+        lines: { type: "integer", minimum: 1 },
+      },
+      required: ["path"],
+      additionalProperties: false,
+    },
+    async asks(values, { contract }) {
+      // Stored output belongs to the project, and the kernel gives only that of this project. So the question is the same.
+      const given = String(values.path);
+      const place = await placeOf(contract.project.root, HANDLE.test(given) ? "." : given);
+      return [request("fs_read", "read", place)];
+    },
+    async prepare(values, context, asks) {
+      const given = String(values.path);
+      const digest = HANDLE.exec(given)?.[1];
+      const run =
+        digest === undefined
+          ? async ({ signal }: CallContext) => {
+              const place = await judged(context.contract, asks);
+              const file = await readTextFile(place);
+              if (file === null) throw missing(place);
+              const shown: Shown = {
+                name: place.relative,
+                text: file.text,
+                digest: shortDigest(file.sha256),
+                hasOwnMarks: format.hasOwnMarks,
+                lines: (range) => format.lines(file, range, signal),
+              };
+              return page(shown, values, context, outputBytes);
+            }
+          : async () => {
+              const { bytes, total } = await wholeBlob(kernel, digest, MAX_EVIDENCE_BYTES);
+              const text = firstBytes(bytes, MAX_EVIDENCE_BYTES);
+              const name =
+                total > bytes.length ? `${given} (its first ${bytes.length} bytes)` : given;
+              const lines = (range: LineRange) => lineNumbers.lines({ text }, range);
+              const shown = { name, text, digest: null, hasOwnMarks: false, lines };
+              return page(shown, values, context, outputBytes);
+            };
+      return { summary: `read ${given}`, effects: [], run };
+    },
+  };
+}
+
+/** A text that `read` shows. */
+interface Shown {
+  readonly name: string;
+  readonly text: string;
+  /** Null for stored output, which nobody can edit. */
+  readonly digest: string | null;
+  readonly hasOwnMarks: boolean;
+  lines(range: LineRange): readonly ShownLine[] | Promise<readonly ShownLine[]>;
+}
+
+/** A script gets the marks of so many lines at once. Whoever wants to edit a longer file reads a part of it. */
+const MOST_MARKS = 2_000;
+
+async function page(
+  shown: Shown,
+  values: Values,
+  context: CallContext,
+  outputBytes: number,
+): Promise<Outcome> {
+  const { name, digest } = shown;
+  const lines = linesOf(shown.text);
+  const total = lines.length;
+  const from = typeof values.from === "number" ? values.from : 1;
+  const wanted = typeof values.lines === "number" ? values.lines : total;
+  const to = Math.min(total, from + wanted - 1);
+  if (from > Math.max(1, total)) {
+    throw new ToolError(
+      "ERR_LINE_MISSING",
+      `there is no line ${from}. ${name} has ${total}.`,
+      "none",
+    );
+  }
+  if (context.reader === "script") {
+    // A script writes back what it got, so the end of the last line has to be there.
+    const isEnded = to === total && shown.text.endsWith("\n");
+    const text = lines.slice(from - 1, to).join("\n") + (isEnded ? "\n" : "");
+    const hasMarks = shown.hasOwnMarks && to - from < MOST_MARKS;
+    const marks = hasMarks ? (await shown.lines({ from, to })).map(({ mark }) => mark) : null;
+    const value = {
+      ...{ text, from, to, total },
+      ...(digest === null ? {} : { digest }),
+      ...(marks === null ? {} : { marks }),
+    };
+    return { ok: true, text, value };
+  }
+  const head = digest === null ? [] : [`digest ${digest}`];
+  if (total === 0) return { ok: true, text: [`${name}: empty`, ...head].join("\n") };
+  const room = outputBytes - FRAME_BYTES - Buffer.byteLength(name);
+  const most = fitting(lines.slice(from - 1, to), room);
+  const marked = (await shown.lines({ from, to: from + most - 1 })).map(asRead);
+  const body = marked.slice(0, fitting(marked, room));
+  const last = from + body.length - 1;
+  const first = body[0] ?? "";
+  const isCut = Buffer.byteLength(first) > room;
+  if (isCut) body[0] = firstBytes(Buffer.from(first, "utf8"), room);
+  const notes = [
+    ...(isCut
+      ? [`[line ${from} has ${Buffer.byteLength(lines[from - 1] ?? "")} bytes and is cut]`]
+      : []),
+    ...(last < to ? [`[more: read from ${last + 1}]`] : []),
+  ];
+  const text = [`${name}: lines ${from}-${last} of ${total}`, ...head, ...body, ...notes];
+  return { ok: true, text: text.join("\n") };
+}
+
+const asRead = ({ mark, text }: ShownLine): string => `${mark}|${text}`;
+
+/** How many whole lines fit, and at least one. */
+function fitting(lines: readonly string[], room: number): number {
+  let used = 0;
+  let count = 0;
+  for (const line of lines) {
+    used += Buffer.byteLength(line) + 1;
+    if (used > room && count > 0) break;
+    count += 1;
+  }
+  return count;
+}
+
+export function editTool(format: EditFormat, watch?: EditWatch): Tool {
+  return {
+    name: EDIT,
+    source: CORE,
+    toolClass: "edit",
+    changes: true,
+    description: `Changes lines of a file that you have read. ${format.how}`,
+    parameters: {
+      type: "object",
+      properties: { path, ...format.properties },
+      required: ["path", ...format.required],
+      additionalProperties: false,
+    },
+    asks: (values, { contract }) => both("edit", contract, values),
+    async prepare(values, { contract, signal }, asks) {
+      const place = await judged(contract, asks);
+      const file = await readTextFile(place);
+      if (file === null) throw missing(place);
+      const { text, near, remarks = [] } = await format.apply(file, values, signal);
+      keepsCredentials(file, text);
+      const version = versionOf(file, text);
+      if (version.after === file.sha256) {
+        const same = `${place.relative} has this content already. Nothing was written.`;
+        throw new ToolError("ERR_EDIT_NO_CHANGE", same, "none");
+      }
+      const answer = [
+        `${place.relative} is changed. Around the change it is now:`,
+        `digest ${shortDigest(version.after)}`,
+        ...near.map(asRead),
+        ...remarks.map((remark) => `[${remark}]`),
+      ];
+      return written("edit", [version], answer.join("\n"), watch);
+    },
+    probe: look,
+  };
+}
+
+export function writeTool(watch?: EditWatch): Tool {
+  return {
+    name: WRITE,
+    source: CORE,
+    toolClass: "write",
+    changes: true,
+    description:
+      "Makes a new text file with its folders. To replace a whole file that is there, give the digest that read showed.",
+    parameters: {
+      type: "object",
+      properties: { path, text: { type: "string" }, digest: { type: "string" } },
+      required: ["path", "text"],
+      additionalProperties: false,
+    },
+    asks: (values, { contract }) => both("write", contract, values),
+    async prepare(values, { contract }, asks) {
+      const place = await judged(contract, asks);
+      const file = await readTextFile(place);
+      if (file === null && values.digest !== undefined) throw stale(place);
+      if (file !== null && values.digest === undefined) {
+        const text = `${place.relative} is there already. Nothing was written. Read it, then use edit, or write with its digest.`;
+        throw new ToolError("ERR_FILE_EXISTS", text, "none");
+      }
+      if (file !== null && !isDigestOf(values.digest, file.sha256)) throw stale(place);
+      const text = withEndsOf(file, String(values.text));
+      if (file !== null) keepsCredentials(file, text);
+      const version = file === null ? firstVersion(place, text) : versionOf(file, text);
+      const count = linesOf(text).length;
+      const answer = `${place.relative} is written: ${count} lines, digest ${shortDigest(version.after)}`;
+      return written("write", [version], answer, watch);
+    },
+    probe: look,
+  };
+}
+
+/** What one file becomes. */
+export interface Version {
+  readonly place: Place;
+  /** Null for a new file. */
+  readonly old: TextFile | null;
+  readonly text: string;
+  readonly bytes: Buffer;
+  readonly after: string;
+  readonly mode: number;
+}
+
+export function versionOf(file: TextFile, text: string): Version {
+  const bytes = bytesOf(file, text);
+  return { place: file.place, old: file, text, bytes, after: sha256Of(bytes), mode: file.mode };
+}
+
+function firstVersion(place: Place, text: string): Version {
+  const bytes = bytesOf({ hasMark: false }, text);
+  return { place, old: null, text, bytes, after: sha256Of(bytes), mode: 0o644 };
+}
+
+/**
+ * The change of one file or of several: all of them or none. Each file is an effect of its own, so when this program ends in the middle
+ * each one can be looked at.
+ */
+export function written(
+  verb: string,
+  versions: readonly Version[],
+  answer: string,
+  watch: EditWatch | undefined,
+): Action {
+  return {
+    summary: `${verb} ${versions.map(({ place }) => place.relative).join(", ")}`,
+    effects: versions.map(({ place, old, after }) => ({
+      kind: FILE_WRITE,
+      target: place.relative,
+      ...(old === null ? {} : { before_sha256: old.sha256 }),
+      after_sha256: after,
+    })),
+    async run({ signal }) {
+      const done: Version[] = [];
+      try {
+        if (versions.length > 1) {
+          for (const { place, old } of versions) {
+            await couldReplace({ place, before: old?.sha256 ?? null });
+          }
+        }
+        for (const version of versions) {
+          const { place, old, bytes, mode } = version;
+          await replaceFile({ place, bytes, before: old?.sha256 ?? null, mode }, signal);
+          done.push(version);
+        }
+      } catch (error) {
+        if (done.length === 0) throw error;
+        const left = await takenBack(done);
+        const text =
+          left === 0
+            ? `${messageOf(error)} The ${done.length} files before it have their old text again.`
+            : `Only ${left} of ${versions.length} files were changed. ${messageOf(error)}`;
+        throw new ToolError(
+          codeOf(error, "ERR_TOOL_FAILED"),
+          text,
+          left === 0 ? "none" : "unknown",
+        );
+      }
+      const changes = versions.map(({ place, old, text }) => ({
+        path: place.relative,
+        before: old?.text ?? null,
+        after: text,
+      }));
+      const problems = (await watch?.after(changes, signal)) ?? null;
+      const digests = versions.map(({ after }) => shortDigest(after));
+      return {
+        ok: true,
+        text: problems === null ? answer : `${answer}\n${problems}`,
+        effect: "done",
+        value: {
+          ...(digests.length === 1 ? { digest: digests[0] ?? "" } : { digests }),
+          ...(problems === null ? {} : { problems }),
+        },
+      };
+    },
+  };
+}
+
+/** Gives files their old text again, also after a stop. The answer is how many still have the new one or are somebody else's now. */
+async function takenBack(done: readonly Version[]): Promise<number> {
+  const { signal } = new AbortController();
+  let left = 0;
+  for (const { place, old, after, mode } of done.toReversed()) {
+    const bytes = old === null ? null : bytesOf(old, old.text);
+    // Only the very bytes of before are the old text.
+    if (bytes === null || sha256Of(bytes) !== old?.sha256) {
+      left += 1;
+      continue;
+    }
+    await replaceFile({ place, bytes, before: after, mode }, signal).catch(() => {
+      left += 1; // intentionally ignored: the answer says how many are left
+    });
+  }
+  return left;
+}
+
+/** What became of a write: the digests decide. A file that somebody else changed meanwhile says nothing. */
+export async function look(effect: EffectRef, contract: TaskContract): Promise<Seen> {
+  if (effect.kind !== FILE_WRITE || effect.expected_after_sha256 === undefined) return "unknown";
+  const place = await placeOf(contract.project.root, effect.target);
+  const now = await digestOf(place);
+  await removeParts(place, effect.expected_after_sha256);
+  if (now === effect.expected_after_sha256) return "applied";
+  return now === (effect.expected_before_sha256 ?? null) ? "not_applied" : "unknown";
+}
+
+/** Where the kernel was asked about, and nothing else: a link of the path may lead somewhere else by now. */
+const judged = (contract: TaskContract, asks: readonly ActionRequest[]): Promise<Place> =>
+  judgedPlace(contract.project.root, asks[0]?.paths?.[0]);
+
+async function both(
+  toolClass: ToolClass,
+  contract: TaskContract,
+  values: Values,
+): Promise<ActionRequest[]> {
+  const place = await placeOf(contract.project.root, String(values.path));
+  return [request("fs_read", toolClass, place), request("fs_write", toolClass, place)];
+}
+
+export function request(
+  permission: "fs_read" | "fs_write",
+  toolClass: ToolClass,
+  place: Place,
+): ActionRequest {
+  return { permission, tool_class: toolClass, paths: [place.absolute] };
+}
+
+/** Whoever read the file got other words for a credential in it. Written back, they would take its place. */
+function keepsCredentials(file: TextFile, text: string): void {
+  if (removedIn(text) <= removedIn(file.text)) return;
+  const why = `Nothing was written: ${file.place.relative} has a credential that you were not shown, and the text has "removed" in its place. Edit only the other lines.`;
+  throw new ToolError("ERR_EDIT_INVALID", why, "none");
+}
+
+function missing(place: Place): ToolError {
+  return new ToolError("ERR_FILE_MISSING", `there is no file ${place.relative}`, "none");
+}

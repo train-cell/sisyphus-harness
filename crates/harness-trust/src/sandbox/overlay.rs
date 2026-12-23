@@ -103,6 +103,8 @@ impl Overlay {
             .collect();
         let folder = tempfile::Builder::new()
             .prefix("harness-overlay-")
+            // Without this others could look at the project where the folder for temporary files is shared.
+            .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
             .map_err(|error| failed(&error))?;
         let root = folder

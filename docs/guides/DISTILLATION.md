@@ -27,7 +27,7 @@ The yes is as strong as your account: a program that runs commands as you could 
    and judged by its graders. A run that fails, is cut, takes too long or uses more than `--tokens-per-attempt` is no success. An attempt
    that was judged without a wall ends the work.
 5. **The student needs the skill.** The same runs without it must fail somewhere. Otherwise the skill would only cost tokens.
-6. **The skill gives nothing away.** It is one file `SKILL.md` with at most 3,000 tokens, without private things, without twelve words in a
+6. **The skill gives nothing away.** It is one file `SKILL.md` with at most 3,000 tokens (estimated, to the high side), without private things, without twelve words in a
    row of the solution, and without a solution that is only one short line. A text that breaks this never reaches a student and costs one round.
 
 The students get the skill and their work folder below a folder in the temporary place of the system that nobody can list, so nobody comes to the results, the examples or another run by

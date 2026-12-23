@@ -14,7 +14,7 @@ from harness_memory.distill.author import Request
 from harness_memory.distill.clean import private_in
 from harness_memory.distill.lesson import read_lesson
 from harness_memory.distill.purse import LimitPurse, Need
-from harness_memory.distill.rules import gives_away
+from harness_memory.distill.rules import careful_count, gives_away
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault.index import Json
 from harness_protocol.client import KernelError
@@ -327,3 +327,12 @@ def test_the_program_makes_a_draft_takes_a_yes_and_refuses_the_rest(tmp_path: Pa
     private = lesson_json(goal=f"{SOMEBODYS_HOME}/x")
     draft.write_text(json.dumps(private))
     assert main([*base, "--sha256", approval_digest(private)]) == 1
+
+
+@pytest.mark.parametrize(
+    ("sign", "least"),
+    [("7", 1), ("#", 1), ("ά", 1), ("ᾧ", 3), ("漢", 3), ("👩\u200d👧", 11), ("abc", 1)],
+)
+def test_the_length_of_a_skill_is_never_guessed_too_low(sign: str, least: int) -> None:
+    """Some tokenizers make a token of every digit, and one of every byte of a rare sign."""
+    assert careful_count(sign * 30) >= 30 * least

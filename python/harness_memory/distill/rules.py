@@ -3,13 +3,13 @@ without the answer. A text that has the answer would pass on its own example and
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Final
 
 from harness_memory.curator import skill as skills
-from harness_memory.curator.catalog import careful_count
 from harness_memory.distill.clean import private_in
 from harness_memory.distill.lesson import Lesson
 from harness_memory.errors import MemoryFailure
@@ -20,6 +20,23 @@ ROW: Final = 12
 # A shorter answer (`4`, `yes`) also stands in texts that do not give it away.
 ANSWER_LETTERS: Final = 8
 _WORD: Final = re.compile(r"\w+|[^\w\s]")
+# From here on a sign has three bytes or more: the many accents of old Greek, Chinese, pictures.
+_THREE_BYTES: Final = "\u0800"
+
+
+def careful_count(text: str) -> int:
+    """How many tokens a text has, for this work, which also runs without a kernel. It leans to the
+    high side. Three letters or spaces of English are one token and a Greek letter is one. A digit
+    or another sign can be a token of its own, and a rare sign can be one for each of its bytes."""
+    plain = other = 0
+    for letter in text:
+        if letter.isascii() and (letter.isalpha() or letter.isspace()):
+            plain += 1
+        elif letter.isascii() or (letter.isalpha() and letter < _THREE_BYTES):
+            other += 1
+        else:
+            other += len(letter.encode("utf-8", "replace"))
+    return math.ceil(plain / 3) + other
 
 
 def faults_of(

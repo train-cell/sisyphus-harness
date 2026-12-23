@@ -25,6 +25,7 @@ use harness_store::PutOptions;
 use harness_store::ports::RetentionClass;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::MutexGuard;
 use std::time::Instant;
 
 /// The largest payload of one event. A follower gets each event on one line, and a longer text belongs into the blob
@@ -251,15 +252,19 @@ pub fn finish(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         },
     )
     .map_err(KernelError::from)?;
+    // Nothing goes on in a run that has ended.
+    let guards = &context.app.guards;
+    guards.end_commands(&lease.run_id, lease.lease_epoch, || {})?;
     Ok(json!({"run": to_value(&answer.value)?}))
 }
 
 /// `run.take_over`: gives a run whose worker is lost to the caller, with the token of a new lease epoch.
 pub fn take_over(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let (run_id, key) = lost_run(context, params)?;
-    let _giving = context.app.workers.giving();
+    let giving = context.app.workers.giving();
     let answer = runs::take_over(&context.app.ledger, &key, run_id, is_lost(context))
         .map_err(KernelError::from)?;
+    end_commands_of_lost(context, &answer.value, giving)?;
     with_token(context, &answer.value)
 }
 
@@ -267,9 +272,12 @@ pub fn take_over(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
 /// reconciles and none of its effects is open.
 pub fn close(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let (run_id, key) = lost_run(context, params)?;
-    let _giving = context.app.workers.giving();
+    let giving = context.app.workers.giving();
     let answer = runs::close(&context.app.ledger, &key, run_id, is_lost(context))
         .map_err(KernelError::from)?;
+    drop(giving);
+    let (guards, run) = (&context.app.guards, &answer.value);
+    guards.end_commands(&run.run_id, run.lease_epoch, || {})?;
     Ok(json!({"run": to_value(&answer.value)?}))
 }
 
@@ -281,6 +289,27 @@ fn lost_run<'a>(
     let command_id = required_command(context)?;
     let run_id = super::id_param(params, "run_id")?;
     Ok((run_id, key_of(context, command_id)))
+}
+
+/// Ends what still runs in the sandbox for the leases before this one, and waits for it: the next worker looks at the project and goes on
+/// from what it sees, and it can begin when it has the token of the answer. A repeat of the call waits too, and leaves the commands of
+/// the next worker.
+///
+/// The wait can take longer than a worker may be silent, so the new lease gives signs of life meanwhile. Others can be given their runs.
+pub(super) fn end_commands_of_lost(
+    context: &Context<'_>,
+    run: &RunRecord,
+    giving: MutexGuard<'_, ()>,
+) -> Result<(), KernelError> {
+    let app = context.app;
+    let is_alive = || {
+        let workers = &app.workers;
+        workers.expect(&run.run_id, run.lease_epoch, Instant::now());
+    };
+    is_alive();
+    drop(giving);
+    app.guards
+        .end_commands(&run.run_id, run.lease_epoch - 1, is_alive)
 }
 
 /// Whether the worker of a run is lost. Asked by the ledger inside its transaction, about the lease that it sees there.

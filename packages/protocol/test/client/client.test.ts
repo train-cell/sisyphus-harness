@@ -1,10 +1,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { KernelClient } from "../../src/client/client.ts";
 import { KernelError } from "../../src/client/errors.ts";
+import { METHODS } from "../../src/client/methods.ts";
 import { type FakeKernel, failure } from "./support/fake-kernel.ts";
 import { fakeHome } from "./support/fixtures.ts";
 import { removeHomes } from "./support/real-kernel.ts";
@@ -122,6 +123,34 @@ describe("KernelClient calls", () => {
     expect((error as KernelError).outcome).toBe("unknown_outcome");
   });
 
+  it("waits longer than the kernel for the end of an old command, when the caller names no deadline", async () => {
+    const run = { run_id: "11111111-1111-4111-8111-111111111111" };
+    // The kernel waits up to 25 seconds before it answers these four (docs/decisions/guards.md).
+    expect(METHODS["run.finish"].deadlineMs).toBe(30_000);
+    for (const [method, params, waitsMs] of [
+      ["run.take_over", run, 30_000],
+      ["run.resume", run, 30_000],
+      ["run.close", run, 30_000],
+      ["run.review", run, 10_000],
+    ] as const) {
+      const { client } = await connected("silent");
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      try {
+        let ended: unknown;
+        const call = client.call(method, params).catch((caught: unknown) => {
+          ended = caught;
+        });
+        await vi.advanceTimersByTimeAsync(waitsMs - 100);
+        expect(ended, method).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(200);
+        await call;
+        expect(ended, method).toMatchObject({ code: "ERR_DEADLINE", outcome: "unknown_outcome" });
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  });
+
   const IDEA = { source_url: "https://example.com/x", summary: "μια ιδέα" };
   /** The first connection is lost at the first write; the kernel then accepts connections and never answers. */
   const goneSilent: Parameters<typeof connected>[1] = (hook) => {
@@ -153,7 +182,8 @@ describe("KernelClient calls", () => {
       const until = Date.now() + 3;
       while (Date.now() < until);
     }, 0);
-    for (const deadlineMs of [80, 120, 200]) {
+    // Long enough that a computer with much else to do has tried once before the time is over: until then nobody knows the reason.
+    for (const deadlineMs of [1_000, 1_300, 1_700]) {
       const error = await client
         .call("ideas.add", IDEA, { deadlineMs })
         .catch((caught: unknown) => caught);

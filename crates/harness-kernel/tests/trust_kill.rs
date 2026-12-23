@@ -178,7 +178,7 @@ fn a_command_killed_after_its_effect_is_never_run_again_by_itself() {
             "ERR_NEEDS_REVIEW",
             "{point}"
         );
-        // Another command cannot use the same yes either.
+        // Another command cannot use the same yes either, neither with the lease that ended with the kernel nor with the next one.
         let mut other = scene.run();
         other["command_id"] = json!("cmd-other");
         assert_eq!(

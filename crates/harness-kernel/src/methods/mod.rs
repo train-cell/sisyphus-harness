@@ -3,6 +3,7 @@
 //! own content, such as the project of a submitted contract.
 
 pub mod artifacts;
+pub mod code;
 pub mod entries;
 pub mod guarded;
 pub mod guards;
@@ -14,6 +15,7 @@ pub mod organs;
 pub mod records;
 pub mod run;
 pub mod store;
+pub mod token_count;
 pub mod tokenizer;
 pub mod trust;
 pub mod trust_approvals;
@@ -30,11 +32,11 @@ use harness_protocol::validate;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 
 /// What a handler may use: the app, the caller that the token named, and the claims that it made.
 pub struct Context<'a> {
-    pub app: &'a App,
+    pub app: &'a Arc<App>,
     pub principal: &'a Principal,
     pub caller: &'a Claims,
     /// The command ID of a writing method, when the request named one (decision 0002, "Repeats").
@@ -193,6 +195,14 @@ pub type Handler = fn(&Context<'_>, &Value) -> Result<Value, KernelError>;
 /// The handler of a registered method. `None` for a method that this build does not register.
 pub fn handler(name: &str) -> Option<Handler> {
     match name {
+        "codeidx.build_graph" => Some(code::build_graph),
+        "codeidx.changes" => Some(code::changes),
+        "codeidx.impact" => Some(code::impact),
+        "codeidx.search" => Some(code::search),
+        "codeidx.read" => Some(code::read),
+        "codeidx.propose_patch" => Some(code::propose_patch),
+        "codeidx.open_server" => Some(code::open_server),
+        "codeidx.talk_server" => Some(code::talk_server),
         "ledger.session_update" => Some(ledger::session_update),
         "ledger.record_telemetry" => Some(ledger::record_telemetry),
         "ledger.query_telemetry" => Some(ledger::query_telemetry),
@@ -294,6 +304,9 @@ pub fn handler(name: &str) -> Option<Handler> {
         "store.check_drift" => Some(artifacts::check_drift),
         "store.archive_organ" => Some(artifacts::archive_organ),
         "store.restore_organ" => Some(artifacts::restore_organ),
+        "tokenizer.count" => Some(token_count::count),
+        "tokenizer.discover_local" => Some(token_count::discover_local),
+        "tokenizer.list_profiles" => Some(token_count::list_profiles),
         "ledger.session_create" => Some(ledger::session_create),
         "ledger.session_get" => Some(ledger::session_get),
         "ledger.session_list" => Some(ledger::session_list),

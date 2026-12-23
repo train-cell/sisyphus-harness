@@ -4,6 +4,7 @@ use crate::guards::Guards;
 use crate::home::Home;
 use crate::logs;
 use crate::secret_place::{self, SecretPlace};
+use crate::servers::Servers;
 use crate::store_ports::{LedgerBlobIndex, LedgerJournal};
 use crate::tokens::{RunSecret, Tokens};
 use crate::trust::Trust;
@@ -12,6 +13,7 @@ use harness_ledger::sealed_approvals::{self, Mark};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
 use harness_protocol::version::PROTOCOL_VERSION;
 use harness_store::{Deps, Store};
+use harness_tokenizer::count::Book;
 use rand::random;
 use std::io;
 use std::path::PathBuf;
@@ -31,12 +33,16 @@ pub struct App {
     pub trust: Trust,
     /// Switches, locks, limits of the machine and away mode.
     pub guards: Guards,
+    /// The programs that answer questions about the code of a run.
+    pub servers: Servers,
     pub instance_id: String,
     pub tokens: Tokens,
     /// Signs the run tokens of this start. Lost at exit, so a restart makes every run token useless.
     pub runs: RunSecret,
     /// The signs of life of the workers of this start.
     pub workers: Workers,
+    /// The tokenizers that were found since this start. The program gives it a process of its own (`counting.rs`).
+    pub tokenizers: Book,
     /// Set by SIGTERM, by `kernel.shutdown` or by the idle limit. Every loop stops when it is set.
     pub stop: Arc<AtomicBool>,
     /// Connections that are open now.
@@ -102,10 +108,12 @@ impl App {
             store_acts: Mutex::new(()),
             trust,
             guards,
+            servers: Servers::default(),
             instance_id,
             tokens,
             runs: RunSecret::new(),
             workers: Workers::default(),
+            tokenizers: Book::default(),
             stop: Arc::new(AtomicBool::new(false)),
             clients: AtomicUsize::new(0),
         };
