@@ -150,9 +150,9 @@ describe("mask and restore", () => {
       );
       const masked = maskLiterals(text);
       expect(restoreLiterals(masked.text, masked), `seed ${seed}`).toBe(text);
-      // Whoever moves the marks loses nothing either.
+      // Whoever may move the marks loses nothing either.
       const marks = masked.literals.map((_, index) => markOf(masked.nonce, index)).reverse();
-      const moved = restoreLiterals(marks.join(" "), masked);
+      const moved = restoreLiterals(marks.join(" "), masked, { order: "free" });
       expect(moved, `seed ${seed}`).toBe(
         masked.literals
           .map((literal) => literal.text)
@@ -204,6 +204,39 @@ describe("mask and restore", () => {
     expect(restoreSome(`${second} και ${second}`, masked)).toBe("a/b.py και a/b.py");
     expect(code(first.toLowerCase(), restoreSome)).toBe("ERR_LITERAL_DAMAGED");
     expect(code(markOf(masked.nonce, 7), restoreSome)).toBe("ERR_LITERAL_UNKNOWN");
+  });
+
+  it("refuse a moved mark, unless the caller allows another order", () => {
+    const masked = maskLiterals("Αντέγραψε το src/a.py στο src/b.py");
+    const [from, to] = [markOf(masked.nonce, 0), markOf(masked.nonce, 1)];
+    const swapped = `Copy ${to} to ${from}`;
+    expect(() => restoreLiterals(swapped, masked)).toThrow(
+      expect.objectContaining({ code: "ERR_LITERAL_MOVED" }),
+    );
+    expect(restoreLiterals(swapped, masked, { order: "free" })).toBe("Copy src/b.py to src/a.py");
+  });
+
+  it("refuse a text that writes something onto a mark, which would be another number or path", () => {
+    const masked = maskLiterals("Βάλε 12 στο src/a.py, και (3)");
+    const [number, path] = [markOf(masked.nonce, 0), markOf(masked.nonce, 1)];
+    for (const [mark, touched] of [
+      [number, `${number}0`],
+      [number, `-${number}`],
+      [number, `${number}.5`],
+      [path, `old/${path}`],
+      [path, `${path}x`],
+    ] as const) {
+      const text = masked.text.replace(mark, touched);
+      for (const restore of [restoreLiterals, restoreSome]) {
+        expect(() => restore(text, masked), touched).toThrow(
+          expect.objectContaining({ code: "ERR_LITERAL_DAMAGED" }),
+        );
+      }
+    }
+    expect(restoreLiterals(`${masked.text}.`, masked)).toBe("Βάλε 12 στο src/a.py, και (3).");
+    // What was one word before stays one: a mark beside a letter is no damage when the text had it so.
+    const joined = maskLiterals("τα `foo`s");
+    expect(restoreLiterals(joined.text, joined)).toBe("τα `foo`s");
   });
 
   it("do not grow slower than the text, whatever it holds", () => {

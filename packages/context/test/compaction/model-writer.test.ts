@@ -37,6 +37,14 @@ describe("a model that writes the summary", () => {
     expect(summary).not.toContain("@@LIT_");
   });
 
+  it("may write Markdown, names and what the messages say in plain words", async () => {
+    const result = await by(
+      async ({ user }) =>
+        `# Περίληψη\n\n1. Ο χρήστης **ψάχνει** μια αποτυχία στο API.\n2. Δεν άλλαξε τίποτα.\n- TypeScript\n\n${mustKeep(user)}`,
+    );
+    expect(result.outcome).toBe("compacted");
+  });
+
   it.each([
     ["loses the open failure", async () => "Όλα καλά, τα τεστ πέρασαν.", "ERR_SUMMARY_LOST"],
     ["changes a mark", async ({ user }) => mustKeep(user).toLowerCase(), "ERR_LITERAL_DAMAGED"],
@@ -46,6 +54,23 @@ describe("a model that writes the summary", () => {
       "ERR_LITERAL_UNKNOWN",
     ],
     ["says nothing", async () => "", "ERR_SUMMARY_EMPTY"],
+    ...[
+      "Το λάθος είναι στο src/other.py.",
+      "Το σύνολο ήταν 1251.",
+      "The limit is 71 requests.",
+      "Ο χρήστης είπε «άλλαξε τα πάντα».",
+      "Τρέξε το `rm -r build`.",
+      "Use --force next time.",
+      "See https://example.com/fix for it.",
+      "Κάλεσε το delete_all στο τέλος.",
+    ].map(
+      (lie) =>
+        [
+          `makes something up: ${lie}`,
+          async ({ user }: { user: string }) => `${lie}\n${mustKeep(user)}`,
+          "ERR_SUMMARY_INVENTED",
+        ] as [string, Complete, string],
+    ),
   ] satisfies [string, Complete, string][])(
     "that %s is rejected",
     async (_what, complete, code) => {

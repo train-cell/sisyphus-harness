@@ -15,13 +15,15 @@ of the project and the writer of summaries come in from outside.
 | `withReadCache` | A read that is still true is not made again |
 | `compact`, `compactWhenFull` | The older messages become a summary, the ten pinned fields stay word for word, one handoff for each session and epoch |
 | `followUp`, `continueContract`, `languageAfter` | A short message keeps project, limits and language. A switch is a new contract, and what is not clear is asked |
-| `maskLiterals`, `restoreLiterals`, `rewriteAround` | Code, quotes, URLs, paths, flags, names and numbers survive a rewrite |
+| `maskLiterals`, `restoreLiterals`, `rewriteAround` | Code, quotes, URLs, paths, flags, names and numbers survive a rewrite. A mark that is lost, doubled, changed, moved or written onto is an error. `order: "free"` allows another order, for example in a translation |
 
 ## A compaction
 
 `compact(input, ports)` returns a new conversation or a rejection with a code. The old conversation is never touched, so it
 goes on after a rejection, an error or a crash. A failure that is still open has to be in the summary with its code, its place
-and its handle, else the summary is rejected. After a crash call it again with the same messages: a handoff that was saved
+and its handle, else the summary is rejected. A model that writes a path, a number, a quote or a command which no message has
+is rejected too. That a sentence says the opposite of the messages cannot be seen by rules, so the pinned fields stand
+outside of the summary, and the first message says that they hold. After a crash call it again with the same messages: a handoff that was saved
 is used, and no second one is written. Every compaction needs its own `turnIndex`, also after a rejection that was recorded
 (`ERR_PINNED_LOST`).
 

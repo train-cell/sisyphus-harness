@@ -41,9 +41,21 @@ export function maskLiterals(text: string, options: MaskOptions = {}): Masked {
 
 export const markOf = (nonce: string, index: number): string => `@@LIT_${nonce}_${index}@@`;
 
-/** Puts every literal back. Each mark must stand in the text exactly once. The order may be another one. */
-export function restoreLiterals(text: string, masked: Masked): string {
-  const { text: whole, times } = putBack(text, masked);
+export interface RestoreOptions {
+  /**
+   * `same`: the marks stand in the order of the text before, else "copy a to b" could become "copy b to a" without a word.
+   * `free` is for a caller that knows that its rewrite may move them, for example into another language.
+   */
+  readonly order?: "same" | "free";
+}
+
+/** Puts every literal back. Each mark must stand in the text exactly once, and in the same order. */
+export function restoreLiterals(
+  text: string,
+  masked: Masked,
+  { order = "same" }: RestoreOptions = {},
+): string {
+  const { text: whole, times, seen } = putBack(text, masked);
   const lost = times.flatMap((count, index) => (count === 0 ? [index] : []));
   if (lost.length > 0) {
     throw new ContextError(
@@ -58,6 +70,13 @@ export function restoreLiterals(text: string, masked: Masked): string {
       `the protected part ${doubled} stands there twice`,
     );
   }
+  const moved = order === "same" ? seen.findIndex((index, at) => index !== at) : -1;
+  if (moved !== -1) {
+    throw new ContextError(
+      "ERR_LITERAL_MOVED",
+      `the protected part ${seen[moved]} stands in another place`,
+    );
+  }
   return whole;
 }
 
@@ -69,30 +88,58 @@ export function restoreSome(text: string, masked: Masked): string {
   return putBack(text, masked).text;
 }
 
-function putBack(text: string, masked: Masked): { text: string; times: number[] } {
+/** What goes on with the word, the number or the path beside it. A mark beside a mark does so too. */
+const BEFORE = /(?:[\p{L}\p{M}\p{N}_/\\@-]|\p{N}[.,])$/u;
+const AFTER = /^(?:[\p{L}\p{M}\p{N}_/\\@-]|[.,]\p{N})/u;
+
+/** Whether something is written onto the mark that stands from `start` to `end`. */
+const touched = (text: string, start: number, end: number): readonly [boolean, boolean] => [
+  BEFORE.test(text.slice(Math.max(0, start - 2), start)),
+  AFTER.test(text.slice(end, end + 2)),
+];
+
+function putBack(
+  text: string,
+  masked: Masked,
+): { text: string; times: number[]; seen: readonly number[] } {
   const { nonce, literals } = masked;
   const mark = new RegExp(`@@LIT_${nonce}_(0|[1-9][0-9]{0,8})@@`, "g");
+  const atFirst = Array.from(masked.text.matchAll(mark), ({ 0: found, index }) =>
+    touched(masked.text, index, index + found.length),
+  );
+  const seen: number[] = [];
   // Outside of the marks the nonce has no place. Where it stands, a mark was changed.
   if (text.replace(mark, " ").toLowerCase().includes(nonce.toLowerCase())) {
     throw new ContextError("ERR_LITERAL_DAMAGED", "the mark of a protected part was changed");
   }
   const times = literals.map(() => 0);
-  const restored = text.replace(mark, (_mark, digits: string) => {
-    const literal = literals[Number(digits)];
+  const restored = text.replace(mark, (found, digits: string, at: number) => {
+    const index = Number(digits);
+    const literal = literals[index];
     if (literal === undefined) {
       throw new ContextError("ERR_LITERAL_UNKNOWN", `there is no protected part ${digits}`);
     }
-    times[Number(digits)] = (times[Number(digits)] ?? 0) + 1;
+    const [before, after] = touched(text, at, at + found.length);
+    const [had, hadAfter] = atFirst[index] ?? [false, false];
+    if ((before && !had) || (after && !hadAfter)) {
+      throw new ContextError(
+        "ERR_LITERAL_DAMAGED",
+        `something was written onto the protected part ${digits}`,
+      );
+    }
+    times[index] = (times[index] ?? 0) + 1;
+    seen.push(index);
     return literal.text;
   });
-  return { text: restored, times };
+  return { text: restored, times, seen };
 }
 
 /** Rewrites a text around its literals. */
 export async function rewriteAround(
   text: string,
   rewrite: (masked: string) => string | Promise<string>,
+  options: RestoreOptions = {},
 ): Promise<string> {
   const masked = maskLiterals(text);
-  return restoreLiterals(await rewrite(masked.text), masked);
+  return restoreLiterals(await rewrite(masked.text), masked, options);
 }
