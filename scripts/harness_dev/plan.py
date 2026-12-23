@@ -24,9 +24,11 @@ SCENARIO = re.compile(
 )
 H14_HEAD = re.compile(r"^#### (?P<title>.*) \(Codex (?P<phase>P\d)\)$")
 H14_PART = re.compile(r"^\*\*(?P<kind>Deliver|Exit)\*\*(?: —)? (?P<text>.+)$")
+# Appendix J came later, so no card names it. Its last line says which chunks build which part.
+BUILT_BY = re.compile(r"^Built by: (?P<text>.+)$")
 SENTENCE = re.compile(r"(?<=[.;])\s+(?=[A-Z0-9`“\"])")
 TRACED_SECTIONS = range(3, 18)
-TRACED_APPENDICES = ("A", "B", "C", "D", "H")
+TRACED_APPENDICES = ("A", "B", "C", "D", "H", "J")
 # Sections whose unnumbered headings are traced one by one.
 SPLIT_BY_HEADING = {"13", "14", "15", "A", "B", "C"}
 
@@ -53,6 +55,8 @@ class Plan:
     phases: dict[str, tuple[str, ...]] = field(default_factory=dict)
     scenario_milestone: dict[str, str] = field(default_factory=dict)
     titles: dict[str, str] = field(default_factory=dict)
+    # Chunk -> the parts of Appendix J that it builds.
+    built_by: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def anchors_with(self, prefix: str) -> dict[str, str]:
         return {key: text for key, text in self.anchors.items() if key.startswith(prefix)}
@@ -119,7 +123,7 @@ def read_heading(plan: Plan, line: str, section: str) -> str:
         if is_traced(section):
             plan.sections[section] = title
     elif level == 3:
-        numbered = re.match(r"(\d+\.\d+|H\d+)\b[ ·]*(.*)", title)
+        numbered = re.match(r"(\d+\.\d+|[HJ]\d+)\b[ ·]*(.*)", title)
         if numbered:
             plan.headings.add(numbered.group(1))
         if not is_traced(section):
@@ -165,6 +169,11 @@ def read_line(plan: Plan, line: str, milestone: str, phase: str) -> None:
     if scenario:
         plan.anchors[f"S:{scenario.group('id')}"] = scenario.group("text")
         plan.scenario_milestone[scenario.group("id")] = scenario.group("milestone")
+    built = BUILT_BY.match(line)
+    for text in built.group("text").split(", ") if built else ():
+        section = text.partition(" in ")[0]
+        for name in re.findall(r"M\d\.\d", text) if re.fullmatch(r"J\d+", section) else ():
+            plan.built_by[name] = (*plan.built_by.get(name, ()), section)
     part = H14_PART.match(line)
     if part and phase:
         letter = part.group("kind")[0]

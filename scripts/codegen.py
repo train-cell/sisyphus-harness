@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python3.12
 """Generate source code from the single sources of truth.
 
 `brand.toml` becomes constants for Rust, TypeScript and Python. `schemas/*.schema.json` (ADR 0001)
