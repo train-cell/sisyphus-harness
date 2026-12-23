@@ -17,6 +17,7 @@ pub mod maintenance;
 pub mod methods;
 pub mod peer;
 pub mod rules;
+pub mod same_key;
 pub mod server;
 pub mod session;
 pub mod store_ports;

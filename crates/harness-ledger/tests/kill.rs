@@ -270,7 +270,9 @@ fn a_crash_during_migration_leaves_the_old_file_and_a_second_open_completes_it()
         let ledger = open_at(&home.ledger_path());
         assert_eq!(
             ledger.schema_version().unwrap(),
-            1,
+            harness_ledger::MIGRATIONS
+                .last()
+                .map_or(1, |migration| migration.version),
             "{point}: the second open migrates"
         );
         let backups = std::fs::read_dir(home.state_dir().join("backups"))

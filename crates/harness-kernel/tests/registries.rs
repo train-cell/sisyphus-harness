@@ -161,7 +161,7 @@ fn a_list_refuses_a_wrong_limit_an_unknown_key_a_bad_cursor_and_a_stranger() {
 }
 
 #[test]
-fn a_recorded_cron_execution_is_for_the_system_and_a_second_record_is_a_conflict() {
+fn a_recorded_cron_execution_is_for_the_system_and_a_repeat_answers_the_first_time() {
     let home = Home::new();
     let _kernel = start(&home);
     seed_three_of_each(&home);
@@ -179,11 +179,17 @@ fn a_recorded_cron_execution_is_for_the_system_and_a_second_record_is_a_conflict
         json!("succeeded"),
         "recorded: {recorded}"
     );
-    let again = system.call("cron.record_execution", params);
+    // A repeat with the same request answers the first time, and changes nothing (decision 0002, "Repeats").
+    let again = system.call("cron.record_execution", params.clone());
+    assert_eq!(again["result"], recorded["result"], "a repeat: {again}");
+    // Other content under the same moment is a conflict: the moment is taken.
+    let mut other = params;
+    other["tokens_used"] = json!(999_999);
+    let conflict = system.call("cron.record_execution", other);
     assert_eq!(
-        code(&again),
+        code(&conflict),
         json!("ERR_COMMAND_CONFLICT"),
-        "the moment is taken: {again}"
+        "the moment is taken: {conflict}"
     );
     let wrong = system.call("cron.record_execution", json!({"job_id": "job-b", "scheduled_utc": "yesterday", "started_utc": "2026-03-29T00:30:00.000Z", "finished_utc": "2026-03-29T00:31:00.000Z", "ok": true, "tokens_used": 0}));
     assert_eq!(code(&wrong), json!("ERR_CONTRACT_RULE"), "{wrong}");
