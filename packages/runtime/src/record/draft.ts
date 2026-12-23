@@ -25,8 +25,17 @@ export interface Input {
 }
 
 export type Doubt =
-  | "typed" | "withheld" | "unnamed" | "times" | "undone" | "rounds" | "varies" | "number"
-  | "cut" | "result" | "purpose" | "like"; // biome-ignore format: a list
+  | "typed"
+  | "withheld"
+  | "unnamed"
+  | "times"
+  | "undone"
+  | "rounds"
+  | "varies"
+  | "number"
+  | "cut"
+  | "result"
+  | "purpose";
 
 export interface Question {
   readonly id: string;
@@ -50,6 +59,10 @@ export interface Draft {
   readonly result: string | null;
   readonly check: string | null;
   readonly questions: readonly Question[];
+  /** The skill that was shown before and gets a new version, or null for one of its own. */
+  readonly replaces: string | null;
+  /** Skills for something like this of which the person has said that a new one is needed all the same. */
+  readonly beside: readonly string[];
 }
 
 /** Steps that something connects: a file or a value that goes from one application to the other. */
@@ -153,6 +166,8 @@ class Writer {
       result,
       check: result === null ? null : t.look(result),
       questions: this.#inOrder(),
+      replaces: null,
+      beside: [],
     });
   }
 

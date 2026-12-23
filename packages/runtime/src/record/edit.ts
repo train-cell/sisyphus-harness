@@ -29,9 +29,15 @@ export type Edit =
   | { readonly edit: "rename"; readonly input: string; readonly name: string }
   | { readonly edit: "describe"; readonly title: string; readonly triggers?: readonly string[] }
   | { readonly edit: "expect"; readonly result: string; readonly check: string }
+  /** A skill that was shown before gets a new version. */
+  | { readonly edit: "update"; readonly skill: string }
+  /** These skills do something like this, and a new one is needed all the same. */
+  | { readonly edit: "beside"; readonly skills: readonly string[] }
   /** It is right as it stands. */
   | { readonly edit: "keep"; readonly question: string };
 
+/** The IDs of all skills that were shown begin so. */
+export const SHOWN = "skill.shown-";
 const LONGEST = 1_000;
 const MOST_STEPS = 200;
 const INPUT_NAME = /^\p{L}[\p{L}\p{N}_]{0,31}$/u;
@@ -124,6 +130,13 @@ function changed(draft: Draft, edit: Edit): Draft {
       const rest = questions.filter((question) => question.about !== "result");
       return { ...draft, result, check, questions: rest };
     }
+    case "update":
+      // The text of a skill that somebody has written is not put away for a list of steps.
+      if (!edit.skill.startsWith(SHOWN))
+        throw wrong("only a skill that was shown can be shown anew");
+      return { ...draft, replaces: edit.skill };
+    case "beside":
+      return { ...draft, beside: [...new Set([...draft.beside, ...edit.skills])] };
     case "keep": {
       const question = questions.find((one) => one.id === edit.question);
       if (question === undefined) throw wrong("there is no such question");

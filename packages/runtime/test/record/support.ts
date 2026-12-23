@@ -9,6 +9,13 @@ export const ROOT = join(HERE, "../../../..");
 export const recorded = (name: string): string => join(HERE, "recordings", `${name}.jsonl`);
 export const textOf = (name: string): string => readFileSync(recorded(name), "utf8");
 
+/** The memory program has the rules for skills, and it is asked, not copied. */
+export const python = {
+  command: join(ROOT, ".venv/bin/python"),
+  args: [],
+  cwd: join(ROOT, "python"),
+};
+
 export const START = Date.parse("2026-03-02T10:00:00.000Z");
 export const HEADER: RecordingHeader = {
   record: 1,

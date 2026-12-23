@@ -113,7 +113,9 @@ export function eventOf(value: JsonValue): RecordedEvent | null {
   return fits(value, { type: isText, at: isTime, ...members }) ? (value as RecordedEvent) : null;
 }
 
-export function headerOf(value: JsonValue): RecordingHeader | null {
+/** The first line of a recording, or null when it is none. */
+export function headerOf(line: string | undefined): RecordingHeader | null {
+  const value = jsonOf(line);
   return fits(value, HEADER) ? (value as unknown as RecordingHeader) : null;
 }
 
@@ -122,7 +124,7 @@ export function readRecording(text: string): Recording {
   const lines = text.split("\n");
   // The file ends with the end of a line. What stands behind the last one was not written to its end.
   const rest = lines.pop();
-  const header = headerOf(jsonOf(lines[0]));
+  const header = headerOf(lines[0]);
   if (header === null) throw wrongForm(1);
   if (lines.length - 1 > MAX_EVENTS) throw tooLong();
   const events = lines.slice(1).map((line, index) => {

@@ -39,7 +39,6 @@ export interface Phrases {
     readonly cut: string;
     readonly result: string;
     readonly purpose: string;
-    readonly like: (skills: string) => string;
     readonly mixed: (count: number) => string;
   };
   readonly skill: {
@@ -122,8 +121,6 @@ const english: Phrases = {
     cut: "The recording was cut off here. What comes after it?",
     result: "How does one see that the work is done and right?",
     purpose: "What is this workflow for, in one line?",
-    like: (skills) =>
-      `There is already a skill for something like this: ${skills}. Is a new one needed?`,
     mixed: (count) =>
       `Nothing connects these ${count} groups of steps. Is it one workflow, or which of them do you want to keep?`,
   },
@@ -207,7 +204,6 @@ const greek: Phrases = {
     cut: "Εδώ κόπηκε η καταγραφή. Τι έρχεται μετά;",
     result: "Πώς φαίνεται ότι η δουλειά έγινε και είναι σωστή;",
     purpose: "Σε τι χρησιμεύει αυτή η δουλειά, σε μία γραμμή;",
-    like: (skills) => `Υπάρχει ήδη skill για κάτι τέτοιο: ${skills}. Χρειάζεται καινούριο;`,
     mixed: (count) =>
       `Τίποτα δεν συνδέει αυτές τις ${count} ομάδες βημάτων. Είναι μία δουλειά, ή ποιες από αυτές θέλεις να κρατήσεις;`,
   },
