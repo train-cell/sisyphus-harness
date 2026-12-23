@@ -10,7 +10,6 @@
 use harness_trust::Code;
 use harness_trust::sandbox::{End, Outcome, Overlay, Sandbox, SandboxSpec, Stop, git_folders};
 use std::fs;
-use std::io::Read;
 use std::net::TcpListener;
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
@@ -30,6 +29,13 @@ fn probe_path() -> PathBuf {
     assert!(
         probe.exists(),
         "the probe is missing: run `cargo test -p harness-trust`, which builds examples"
+    );
+    // `cargo test --test sandbox` does not build examples, and an old probe would answer for a new one.
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/trust-probe.rs");
+    let changed = |path: &Path| fs::metadata(path).unwrap().modified().unwrap();
+    assert!(
+        changed(&probe) >= changed(&source),
+        "the probe is older than its source: run `cargo build -p harness-trust --example trust-probe`"
     );
     probe.canonicalize().unwrap()
 }
@@ -136,23 +142,14 @@ fn text(path: &Path) -> &str {
 struct Bystander(Child);
 
 impl Bystander {
-    /// Starts it and waits until it says that it runs.
     fn start(mark: &str) -> Self {
         let child = Command::new(probe_path())
             .arg("wait")
             .env("PROBE_MARK", mark)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(Stdio::null())
             .spawn();
-        let mut own = Self(child.unwrap());
-        let mut line = [0; REACHED.len()];
-        own.0
-            .stdout
-            .as_mut()
-            .unwrap()
-            .read_exact(&mut line)
-            .unwrap();
-        own
+        Self(child.unwrap())
     }
 
     fn pid(&self) -> String {

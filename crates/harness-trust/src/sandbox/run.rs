@@ -200,9 +200,17 @@ fn check(wall: &Wall, folder: &PrivateFolder, limits: &Limits, processes: usize)
         end_all(&mut child, folder)?;
         return Err(unavailable("the sandbox does not answer"));
     }
-    let [seen, _] = captured.finish();
+    let [seen, complaint] = captured.finish();
     if seen.is_empty() {
-        return Err(unavailable("the sandbox does not start a program"));
+        let complaint: String = String::from_utf8_lossy(&complaint)
+            .chars()
+            .take(300)
+            .collect();
+        let how = ended.map_or_else(String::new, |status| status.to_string());
+        return Err(unavailable(&format!(
+            "the sandbox does not start a program ({how}): {}",
+            complaint.trim()
+        )));
     }
     if seen != SIGN.as_bytes() || ended.is_some_and(|status| status.success()) {
         return Err(unavailable(

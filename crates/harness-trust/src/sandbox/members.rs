@@ -43,8 +43,12 @@ pub(super) fn of_run(folder: &PrivateFolder) -> Result<Vec<Pid>> {
 /// beside it: a free process may change both, and another sandbox or a process that has ended neither.
 #[cfg(target_os = "macos")]
 pub(super) fn is_member(pid: Pid, folder: &PrivateFolder) -> bool {
-    policy::may_write(pid, &folder.sign()) == Some(true)
-        && policy::may_write(pid, &folder.canary()) == Some(false)
+    // The order matters, because each question is answered at its own moment. A program that is just entering another sandbox
+    // may change everything before and little after, so "sign, then canary" would take it for one of this run and stop it.
+    // Nobody leaves a sandbox again: a closed canary first says that the next answer is final. The last question is for a
+    // process id that went to a free program in between.
+    let is_closed = || policy::may_write(pid, &folder.canary()) == Some(false);
+    is_closed() && policy::may_write(pid, &folder.sign()) == Some(true) && is_closed()
 }
 
 /// The only place of this crate that calls the system directly.
@@ -123,6 +127,35 @@ mod tests {
         assert!(!is_member(Pid::this(), &folder));
         assert!(!is_member(Pid::from_raw(1), &folder));
         assert_eq!(of_run(&folder).unwrap(), []);
+    }
+
+    /// Every member gets a signal at the end of a run, so a stranger that is taken for one would be killed. This test only
+    /// asks and sends nothing.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_program_that_enters_another_sandbox_is_never_a_member() {
+        let folder = PrivateFolder::new().unwrap();
+        let canary = folder.canary().canonicalize().unwrap();
+        let place = canary.parent().unwrap().to_str().unwrap();
+        let profile = format!("(version 1)(allow default)(deny file-write* (subpath \"{place}\"))");
+        let mut asked = 0;
+        let mut taken = 0;
+        for _ in 0..300 {
+            let mut stranger = Command::new("/usr/bin/sandbox-exec")
+                .args(["-p", &profile, "/usr/bin/true"])
+                .spawn()
+                .unwrap();
+            let pid = Pid::from_raw(stranger.id().cast_signed());
+            while stranger.try_wait().unwrap().is_none() {
+                taken += usize::from(is_member(pid, &folder));
+                asked += 1;
+            }
+        }
+        assert!(asked > 300, "{asked}");
+        assert_eq!(
+            taken, 0,
+            "a stranger was taken for a member, in {asked} questions"
+        );
     }
 
     #[test]

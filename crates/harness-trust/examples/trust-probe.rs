@@ -60,21 +60,34 @@ mod system {
 
     /// Reads a table of the kernel and says whether the mark of the test is in it.
     pub fn table(mut name: Vec<c_int>, mark: &str) -> String {
-        let mut buffer = vec![0u8; 4 << 20];
-        let mut size = buffer.len();
         let length = c_uint::try_from(name.len()).unwrap_or(0);
-        let result = unsafe {
-            sysctl(
-                name.as_mut_ptr(),
-                length,
-                buffer.as_mut_ptr().cast(),
-                &raw mut size,
-                std::ptr::null_mut(),
-                0,
-            )
+        let mut ask = |old: *mut c_void, size: &mut usize| {
+            let result = unsafe {
+                sysctl(
+                    name.as_mut_ptr(),
+                    length,
+                    old,
+                    size,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            if result == 0 {
+                Ok(())
+            } else {
+                Err(std::io::Error::last_os_error())
+            }
         };
-        if result != 0 {
-            return answer::<()>(Err(std::io::Error::last_os_error()));
+        // The kernel says how much it has. It refuses a buffer that is much larger than any answer can be.
+        let mut size = 0;
+        if let Err(error) = ask(std::ptr::null_mut(), &mut size) {
+            return answer::<()>(Err(error));
+        }
+        // The table can grow between the two questions.
+        size += 16 << 10;
+        let mut buffer = vec![0u8; size];
+        if let Err(error) = ask(buffer.as_mut_ptr().cast(), &mut size) {
+            return answer::<()>(Err(error));
         }
         let has_mark = buffer[..size]
             .windows(mark.len())
