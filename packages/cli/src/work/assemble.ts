@@ -56,7 +56,7 @@ import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
 import { contextDoor } from "./context.ts";
 import { storedFlags } from "./flags.ts";
-import { type RunProfile, runProfile } from "./profile.ts";
+import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import type { Setup } from "./story.ts";
 
@@ -154,7 +154,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
   registry.replace(CODE_SOURCE, code.tools);
-  const profile = await runProfile({ system, appHome, root, facts: model.facts, note });
+  const found = await runProfile({ system, appHome, root, facts: model.facts, note });
+  const profile = fitted(found, model.info);
   const settings = toolSettings(model.info.id, rows, profile.settings);
   const hooks = await connectHooks({
     appHome,

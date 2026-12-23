@@ -8,6 +8,7 @@ import {
   type ProfileSettings,
   readProfiles,
 } from "@harness/router";
+import type { ModelInfo } from "@harness/runtime";
 
 export interface RunProfile {
   readonly id: string;
@@ -41,6 +42,21 @@ export async function runProfile(options: RunProfileOptions): Promise<RunProfile
     note(`${path} of the ${from} is not used: ${why}`);
   for (const text of notes) note(text);
   return { id: profile.profile_id, source, status: profile.status, settings: profile.settings };
+}
+
+/**
+ * The same profile inside of what the server gives. A profile comes from a file, also from one of the project, and nobody has compared it with
+ * the window of this model. A token holds at least one byte, so a result of so many bytes fits into the window. Most servers cut the
+ * beginning of a longer request without a word.
+ */
+export function fitted(profile: RunProfile, { contextWindow }: ModelInfo): RunProfile {
+  const { output_limits } = profile.settings;
+  const max_tool_output_bytes = Math.min(output_limits.max_tool_output_bytes, contextWindow);
+  const settings = {
+    ...profile.settings,
+    output_limits: { ...output_limits, max_tool_output_bytes },
+  };
+  return { ...profile, settings };
 }
 
 export async function storedProfiles(system: Pick<KernelClient, "call">): Promise<ModelProfile[]> {

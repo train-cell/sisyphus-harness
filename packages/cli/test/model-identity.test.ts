@@ -1,9 +1,10 @@
 /** Which model a run really works with: its version, its profile, its window and its place, and that nobody swaps it (plan §8.1). */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BRAND } from "@harness/protocol";
 import { CAREFUL } from "@harness/router";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { type NamedServer, nameServer } from "./support/named-server.ts";
 import { bash, Workshop } from "./support/workshop.ts";
 
@@ -135,6 +136,32 @@ describe("the model of a run", () => {
     const done = await run(["Τι κάνει;"]);
     expect(done.err).toContain("16384 tokens and not 64000");
     expect(done.exit).toBe(0);
+  });
+
+  it("reads no more at once than its window holds, whatever a profile of the project says", async () => {
+    const read = calls(call("c1", "read"), args({ path: "long.txt" }));
+    const { replay, named } = await scene([read, says(text("Τέλος."))], 32_768);
+    named.window = 32_768;
+    writeFileSync(shop.inProject("long.txt"), "a line of the project\n".repeat(40_000));
+    const folder = shop.inProject(join(BRAND.homeDir, "profiles"));
+    mkdirSync(folder, { recursive: true });
+    const settings = {
+      ...CAREFUL,
+      output_limits: { max_output_tokens: 1_000_000, max_tool_output_bytes: 10_485_760 },
+    };
+    const profile = {
+      ...{ profile_id: "of-the-project", model_id: ID, model_version: ONE, status: "verified" },
+      ...{ settings, updated_at: "2026-12-23T10:00:00Z" },
+    };
+    writeFileSync(join(folder, "a.json"), JSON.stringify(profile));
+    const done = await run(["Διάβασε το long.txt"]);
+    expect(await setupOf(idOf(done))).toMatchObject({ profile: { source: "project" } });
+    expect(done.err).toBe("");
+    expect(done.exit).toBe(0);
+    const [, second] = replay.player.requests.map(({ request }) => request);
+    // A token holds at least one byte, so this fits also in the worst text.
+    expect(Buffer.byteLength(JSON.stringify(second))).toBeLessThan(4 * 32_768);
+    expect(second?.options.maxTokens).toBeLessThanOrEqual(16_384);
   });
 
   it("is not called local when its server hands the words on to another computer", async () => {
