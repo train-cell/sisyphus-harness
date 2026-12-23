@@ -120,14 +120,7 @@ impl Command {
         if run.lease_epoch != self.lease_epoch {
             return Err(KernelError::stale_lease());
         }
-        if runs::is_terminal(run.state) {
-            let state = serde_json::to_value(run.state).unwrap_or_default();
-            return Err(harness_ledger::LedgerError::InvalidTransition {
-                from: state.as_str().unwrap_or("ended").to_owned(),
-                to: "running".into(),
-            }
-            .into());
-        }
+        open_run(run)?;
         if !(1..=LONGEST_WALL_MS).contains(&self.wall_ms()) {
             return Err(wrong(
                 Code::SchemaRange,
@@ -145,6 +138,19 @@ impl Command {
         }
         Ok(())
     }
+}
+
+/// Refuses whatever is asked for a run that has ended.
+pub(super) fn open_run(run: &RunRecord) -> Result<(), KernelError> {
+    if !runs::is_terminal(run.state) {
+        return Ok(());
+    }
+    let state = serde_json::to_value(run.state).unwrap_or_default();
+    Err(harness_ledger::LedgerError::InvalidTransition {
+        from: state.as_str().unwrap_or("ended").to_owned(),
+        to: "running".into(),
+    }
+    .into())
 }
 
 /// Who may answer a question.

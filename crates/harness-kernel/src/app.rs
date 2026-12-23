@@ -4,6 +4,7 @@ use crate::guards::Guards;
 use crate::home::Home;
 use crate::logs;
 use crate::secret_place::{self, SecretPlace};
+use crate::servers::Servers;
 use crate::store_ports::{LedgerBlobIndex, LedgerJournal};
 use crate::tokens::{RunSecret, Tokens};
 use crate::trust::Trust;
@@ -31,6 +32,8 @@ pub struct App {
     pub trust: Trust,
     /// Switches, locks, limits of the machine and away mode.
     pub guards: Guards,
+    /// The programs that answer questions about the code of a run.
+    pub servers: Servers,
     pub instance_id: String,
     pub tokens: Tokens,
     /// Signs the run tokens of this start. Lost at exit, so a restart makes every run token useless.
@@ -102,6 +105,7 @@ impl App {
             store_acts: Mutex::new(()),
             trust,
             guards,
+            servers: Servers::default(),
             instance_id,
             tokens,
             runs: RunSecret::new(),

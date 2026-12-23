@@ -24,6 +24,7 @@ pub mod reply;
 pub mod rules;
 pub mod secret_place;
 pub mod server;
+pub mod servers;
 pub mod session;
 pub mod store_ports;
 pub mod table;
