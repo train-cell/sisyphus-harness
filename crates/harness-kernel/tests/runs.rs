@@ -413,3 +413,70 @@ fn the_ledger_methods_are_for_the_system_only() {
     let none = anonymous.call("ledger.session_get", json!({"session_id": "sess-7"}));
     assert_eq!(code_of(&none), "ERR_UNAUTHENTICATED", "answer {none}");
 }
+
+/// A resume gives a new lease epoch and a new token in its reply. The token from before the resume is stale for
+/// every method, including a method the worker may not call and `kernel.ping`, and the new token works.
+#[test]
+fn a_resume_gives_a_new_token_and_the_old_token_is_stale_for_every_method() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut client = setup(&home);
+    let answer = submit(
+        &mut client,
+        "cmd-resume-token",
+        contract("run-resume", "proj-alpha", "resume", None),
+    );
+    let old = answer["result"]["run_token"]
+        .as_str()
+        .expect("a run token")
+        .to_owned();
+    let ledger = Ledger::open(
+        &home.path().join("state").join("ledger.sqlite"),
+        Arc::new(SystemClock),
+        Arc::new(RandomIds),
+    )
+    .expect("the ledger opens beside the kernel");
+    harness_ledger::runs::take_lease(&ledger, "run-resume").expect("the lease is taken");
+    for to in [
+        harness_protocol::contracts_generated::run_generated::RunState::Running,
+        harness_protocol::contracts_generated::run_generated::RunState::WaitingInput,
+    ] {
+        harness_ledger::runs::transition(
+            &ledger,
+            &harness_ledger::runs::TransitionRun {
+                run_id: "run-resume".into(),
+                lease_epoch: 1,
+                to,
+                reason: None,
+            },
+        )
+        .expect("the run waits for input");
+    }
+    drop(ledger);
+    let resumed = owner(&home).call(
+        "run.resume",
+        json!({"command_id": "cmd-resume-now", "run_id": "run-resume"}),
+    );
+    let new = resumed["result"]["run_token"]
+        .as_str()
+        .expect("resume gives a new token")
+        .to_owned();
+    assert_ne!(new, old, "a new token");
+    assert_eq!(resumed["result"]["run"]["lease_epoch"], json!(2), "{resumed}");
+
+    let mut stale = Client::connect(&home.socket());
+    stale.handshake(Some(&old));
+    for (method, params) in [
+        ("run.get", json!({"run_id": "run-resume"})),
+        ("run.events", json!({"run_id": "run-resume", "after_seq": 0})),
+        ("store.put_blob", json!({"project_id": "proj-alpha", "retention_class": "session", "data_hex": "00"})),
+        ("kernel.ping", json!({})),
+    ] {
+        let refused = stale.call(method, params);
+        assert_eq!(code_of(&refused), "ERR_STALE_LEASE", "{method}: {refused}");
+    }
+    let mut fresh = Client::connect(&home.socket());
+    fresh.handshake(Some(&new));
+    let read = fresh.call("run.get", json!({"run_id": "run-resume"}));
+    assert!(read.get("result").is_some(), "the new token reads its run: {read}");
+}
