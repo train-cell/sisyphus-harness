@@ -1,10 +1,10 @@
 /**
  * Mock gateway: a channel double for every test, evaluation and demo (plan §13). It never leaves the
- * process. Scripted outcomes decide whether a send is delivered, fails, or times out with the delivery
+ * process, and it works only under an egress guard, so that finish() can prove it. Scripted outcomes decide whether a send is delivered, fails, or times out with the delivery
  * unknown. An unknown delivery is never sent again until someone reconciles it.
  */
 
-import type { EgressGuard } from "../egress/guard.ts";
+import { activeEgressGuard, type EgressGuard } from "../egress/guard.ts";
 import { TestkitError } from "../errors.ts";
 
 export type Delivery = "acked" | "unknown" | "failed";
@@ -37,6 +37,7 @@ export interface InboundMessage {
 }
 
 export interface GatewayOptions {
+  /** The guard that finish() asks. The one that is on top now when none is given. */
   guard?: EgressGuard;
 }
 
@@ -55,6 +56,12 @@ export interface MockGateway {
 }
 
 export function createMockGateway(options: GatewayOptions = {}): MockGateway {
+  const guard = options.guard ?? activeEgressGuard();
+  if (guard === undefined)
+    throw new TestkitError(
+      "ERR_GATEWAY_NO_GUARD",
+      "the mock gateway needs an egress guard; without one nobody sees an outgoing connection",
+    );
   const entries: OutboxEntry[] = [];
   const inbound: InboundMessage[] = [];
   let scripted: Delivery[] = [];
@@ -68,6 +75,16 @@ export function createMockGateway(options: GatewayOptions = {}): MockGateway {
     mode: "mock",
     async send(request: SendRequest): Promise<SendResult> {
       const existing = entries.find((entry) => entry.idempotencyKey === request.idempotencyKey);
+      if (
+        existing !== undefined &&
+        (existing.to !== request.to || existing.text !== request.text)
+      ) {
+        // Calling it a duplicate would lose the new message without a word.
+        throw new TestkitError(
+          "ERR_GATEWAY_KEY_REUSED",
+          "this key was used for a message with another text or receiver",
+        );
+      }
       if (existing !== undefined && existing.state !== "failed") {
         return { state: existing.state, duplicate: true };
       }
@@ -116,12 +133,12 @@ export function createMockGateway(options: GatewayOptions = {}): MockGateway {
       return entries
         .map(
           (entry) =>
-            `${entry.id}. ${entry.state} to=${entry.to} key=${entry.idempotencyKey} text="${entry.text}"`,
+            `${entry.id}. ${entry.state} to=${entry.to} key=${entry.idempotencyKey} text=${JSON.stringify(entry.text)}`,
         )
         .join("\n");
     },
     finish() {
-      options.guard?.assertZeroExternalEgress();
+      guard.assertZeroExternalEgress();
       const count = (state: Delivery): number =>
         entries.filter((entry) => entry.state === state).length;
       return {
