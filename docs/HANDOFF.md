@@ -92,19 +92,27 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-23, 20:25. Build gate M0 has passed (tag `m0-build`). The order of landing is M1.4, M1.2, M1.5, M1.7,
-M1.6, then M3.1, M3.2, M3.4, M3.6, M1.8, M1.9, M6.1, M6.3.
+State of 2026-12-23, 20:55. Build gate M0 has passed (tag `m0-build`), 9 of 61 chunks are on main, M1.4 is the last one.
+The work stopped because the usage limit was reached. All agents were stopped in the middle of their work: what they wrote is in
+their worktrees, is not reviewed, and has to be read before it is used. The order of landing is M1.2, M1.5, M1.7, M1.6, then
+M3.1, M3.2, M3.4, M3.6, M1.8, M1.9, M6.1, M6.3.
 
-- M1.4 (`build/M1.4`, context): reviewed twice, full check green, lands now.
-- M1.2 (`build/M1.2b`, trust and guards): reviewed twice; the repair of a blocker gets one more look, then it lands.
-- M1.5 (`build/M1.5`, tools): reviewed, ready; it lands after M1.2.
-- M1.6 (`build/M1.6`, edits and code intelligence): built; both reviews are running.
-- M1.7 (`build/M1.7`, hooks): the second review is done, the repairs are being checked.
-- M1.8 (`build/M1.8`, interaction): being built on M1.4 and M1.5.
-- M1.9 (`build/M1.9`, entry points): being built on M1.6. The import is done, the commands are in work.
+- M1.2 (`build/M1.2b`, trust and guards): all committed. A full check of 6fa5b43 had begun and its result was not seen. The repair
+  of the blocker gets one more look by the second reviewer, then it lands.
+- M1.5 (`build/M1.5`, tools): reviewed, ready; it lands after M1.2 with a new full check.
+- M1.6 (`build/M1.6`, edits and code intelligence): the findings of the second review are being repaired, 12 files are not committed.
+- M1.7 (`build/M1.7`, hooks): repaired; its last full check was red, and the same tests passed alone. It needs a green one after M1.2.
+- M1.8 (`build/M1.8`, interaction): committed at 0ae338d. Its full check was red in `live.rs` and three TypeScript files; the cause
+  was being looked for.
+- M1.9 (`build/M1.9`, entry points): `sisyphus run` works over the real kernel, 6158b17. 15 of 28 scenarios of
+  `packages/cli/test/run.test.ts` passed and 13 failed: three where another terminal answers ran into the limit of 20 s and are not
+  understood yet; the other ten begin with an empty cassette, which the test kit refuses. Still missing: `resume`, `explain`,
+  `inspect`, `fork`, `rollback`, `eval compare`, `jobs`, the demo on the real runtime, the interactive terminal, the guide.
+- The hardware bench of Appendix J (`build/M1.9-bench`): being built, 19 files are not committed.
 - M3.1, M3.2, M3.4 (`build/M3.4`, memory, session search, skills): reviewed twice; they need a full check after M1.2 is on main.
-- M3.6 (`build/M3.6`, distillation) and M6.3 (`build/M6.3`, voice): built, in review.
-- M6.1 (`build/M6.1`, scheduler): one of two reviews of its Ring 0 part is done.
+- M3.6 (`build/M3.6`, distillation, one file not committed) and M6.3 (`build/M6.3`, voice): in review.
+- M6.1 (`build/M6.1`, scheduler): the second Ring 0 review found three important defects: a "run now" that never runs, a wrong clock
+  that silences a job for a year, and one unreadable row that stops every job. The repair has only just begun.
 
 ## Incident of 2026-12-23, 16:24
 
