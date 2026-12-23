@@ -3,11 +3,13 @@
 #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
 use harness_protocol::contracts_generated::eval_generated::{
-    ApprovalDecision, ApprovalDecisionKind, ApprovalKind, ApprovalRecord, ApprovalScope,
+    ApprovalDecision, ApprovalDecisionKind, ApprovalKind, ApprovalScope,
 };
 use harness_protocol::contracts_generated::rpc_generated::{Id, Principal, SemVer};
 use harness_protocol::contracts_generated::run_generated::RunMode;
-use harness_trust::approvals::{Action, ApprovalKey, Approvals, Decider, Effect, MemoryApprovals};
+use harness_trust::approvals::{
+    Action, ApprovalKey, Approvals, Decider, Effect, MemoryApprovals, MemoryDevices, Sealed,
+};
 use harness_trust::paths::PathGuard;
 use harness_trust::permission::{Answerer, Decision, Engine, Request, RunRights};
 use harness_trust::rules::{RuleSet, Verdict};
@@ -50,7 +52,11 @@ fn kernel() -> Kernel {
     .unwrap();
     let secrets = MemoryStore::default();
     let rows = Arc::new(MemoryApprovals::default());
-    let approvals = Approvals::new(rows.clone(), ApprovalKey::of(&secrets).unwrap());
+    let approvals = Approvals::new(
+        rows.clone(),
+        Arc::new(MemoryDevices::default()),
+        ApprovalKey::of(&secrets).unwrap(),
+    );
     Kernel {
         _folder: folder,
         project,
@@ -74,6 +80,7 @@ impl Kernel {
             project_id: Id("p1".to_owned()),
             run_id: Some(Id("r1".to_owned())),
             kind: ApprovalKind::ToolExec,
+            ring: self.judged(request).1.ring,
             summary: "Τρέχει μια εντολή στο έργο".to_owned(),
             payload,
             principal: Id("owner".to_owned()),
@@ -94,7 +101,7 @@ impl Kernel {
         (request, decision)
     }
 
-    fn yes(&self, record: &ApprovalRecord) -> ApprovalRecord {
+    fn yes(&self, record: &Sealed) -> Sealed {
         let decision = ApprovalDecision {
             approval_id: record.approval_id.clone(),
             decision: ApprovalDecisionKind::Approved,
@@ -112,7 +119,7 @@ impl Kernel {
     }
 
     /// Uses the yes and runs the command. Nothing runs when the approval is not good.
-    fn run(&self, approval: &ApprovalRecord, request: &Value) -> Result<Outcome> {
+    fn run(&self, approval: &Sealed, request: &Value) -> Result<Outcome> {
         let effect = Effect {
             command_id: Id("c1".to_owned()),
             kind: "sandbox_run".to_owned(),
