@@ -3,7 +3,7 @@
 
 use crate::codec::is_sha256_hex;
 use crate::error::{LedgerError, Result};
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
 use crate::migrate::sha256_hex;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -60,29 +60,42 @@ pub fn pair(
 /// Checks a presented token. It is hashed here and compared with the stored hash; a revoked or unknown
 /// device is `NotFound`, which does not say which of the two it was.
 pub fn verify(ledger: &Ledger, token: &str) -> Result<DeviceRecord> {
-    let hash = sha256_hex(token);
+    let device = by_hash(ledger, &sha256_hex(token))?;
+    device.ok_or_else(|| LedgerError::NotFound("device".into()))
+}
+
+/// The device with this hash of a token, unless it was revoked. It counts as seen now.
+pub fn by_hash(ledger: &Ledger, token_sha256: &str) -> Result<Option<DeviceRecord>> {
     let now = ledger.now();
-    ledger.write(|tx| {
-        let device_id: Option<String> = tx
+    // Whoever tries wrong tokens causes no write.
+    let is_known: bool = ledger.read(|connection| {
+        Ok(connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM paired_devices WHERE token_sha256 = ?1 AND revoked_at_utc IS NULL)",
+            [token_sha256],
+            |row| row.get(0),
+        )?)
+    })?;
+    if !is_known {
+        return Ok(None);
+    }
+    ledger.write_with(Space::Reserve, |tx| {
+        let id: Option<String> = tx
             .query_row(
-                "SELECT device_id FROM paired_devices WHERE token_sha256 = ?1 AND revoked_at_utc IS NULL",
-                [&hash],
+                "UPDATE paired_devices SET last_seen_utc = ?2
+                 WHERE token_sha256 = ?1 AND revoked_at_utc IS NULL RETURNING device_id",
+                params![token_sha256, now],
                 |row| row.get(0),
             )
             .optional()?;
-        let id = device_id.ok_or_else(|| LedgerError::NotFound("device".into()))?;
-        tx.execute(
-            "UPDATE paired_devices SET last_seen_utc = ?2 WHERE device_id = ?1",
-            params![id, now],
-        )?;
-        load(tx, &id)
+        id.map(|id| load(tx, &id)).transpose()
     })
 }
 
 /// Revokes a device. Revoking twice is refused, so a repeated request is visible.
 pub fn revoke(ledger: &Ledger, device_id: &str) -> Result<DeviceRecord> {
     let now = ledger.now();
-    ledger.write(|tx| {
+    // Taking a right away must work on a full disk too.
+    ledger.write_with(Space::Reserve, |tx| {
         let current = load(tx, device_id)?;
         if current.revoked_at_utc.is_some() {
             return Err(LedgerError::InvalidTransition {

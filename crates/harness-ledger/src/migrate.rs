@@ -28,11 +28,18 @@ pub struct Migration {
 }
 
 /// The migrations of this build, in order.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "initial",
-    sql: include_str!("../schema/0001_initial.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "initial",
+        sql: include_str!("../schema/0001_initial.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "guards",
+        sql: include_str!("../schema/0002_guards.sql"),
+    },
+];
 
 /// The record of the applied migrations. The runner creates it before any migration, in the same transaction.
 const RECORD_TABLE: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (
