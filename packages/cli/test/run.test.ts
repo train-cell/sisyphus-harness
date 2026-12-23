@@ -7,6 +7,7 @@ import type { ContractTypes } from "@harness/protocol";
 import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { shortId } from "../src/runs.ts";
 import type { Around } from "./support/terminal.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
@@ -97,6 +98,19 @@ describe("run", () => {
     expect(readFileSync(join(folder, "b.txt"), "utf8")).toBe("δύο\n");
     expect(readFileSync(join(folder, "a.txt"), "utf8")).toBe("ένα\n");
     expect(shop.git("branch", "--list", `${BRAND.command}/*`)).toContain(`${BRAND.command}/`);
+  });
+
+  it("tells a person at the terminal first which run it is, where it works and what it may do", async () => {
+    const task = ["Κοίτα", "-m", "accept-edits", "--scope", "μέσα"];
+    await shop.scene([says(text("Ναι."))]);
+    const { err } = await run(task, { isTerminal: true, replies: [] });
+    const { run_id = "" } = (await stateOf([])) ?? {};
+    const told = stripVTControlCharacters(err).replace(/\s+/g, " ");
+    expect(told).toMatch(new RegExp(`^· run ${shortId({ run_id })} · έργο \\d+ on main · `));
+    expect(told).toContain("changes files in its scope without asking");
+    expect(told).toContain("may change μέσα · only on this computer");
+    // Nobody reads it in a pipe, and the receipt has it.
+    expect((await run(task)).err).toBe("");
   });
 
   it("changes only the places of --scope", async () => {

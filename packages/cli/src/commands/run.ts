@@ -8,6 +8,7 @@ import type { ExitCode } from "../exit.ts";
 import { hasPerson, readAll } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { shortId } from "../runs.ts";
+import { beginText } from "../show/contract.ts";
 import { count } from "../show/look.ts";
 import { attend } from "../work/attend.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
@@ -135,6 +136,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     hasServers,
     patienceMs,
   };
+  if (io.stderr.isTTY === true) output.note(beginText(grant.run.contract, project.branch, look));
   if (copy !== null)
     output.note(look.quiet(`· works in ${copy.folder} on the branch ${copy.branch}`));
   return goOn(invocation, job, isDetached);

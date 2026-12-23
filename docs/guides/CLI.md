@@ -99,6 +99,8 @@ sisyphus approve 8F3A-01BC
 sisyphus deny 8F3A-01BC
 ```
 
+Only what you type after a question answers it. What was typed before is thrown away.
+
 An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
 
 ## Scripts and CI
@@ -106,7 +108,9 @@ An approval is for exactly one action: this command, these files, these settings
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.
 - Everything for people (progress, questions, warnings) goes to standard error.
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output.
-- Ctrl-C asks the run to stop, and the program waits until its commands have ended. In `watch` it only stops the watching.
+- Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
+  stops the watching. A second Ctrl-C ends the program at once.
+- A message about a failure writes your home folder as `~`, so it can be pasted into a report.
 - A key is never an argument, because other programs can read arguments: `key set` asks for it unseen, or reads it from a pipe.
 
 ```bash
@@ -217,7 +221,10 @@ sisyphus run "/release-notes since the last tag"
 ```
 
 What lies in your home folder for other programs is read only by `sisyphus import home`. It shows each item, copies the ones that you
-choose, leaves the originals as they are, and copies no keys.
+choose, leaves the originals as they are, and copies no keys. When you leave before the last question, nothing is copied. A key is
+found by its form, by the word before it (also in Greek) or, in the settings of a server, because it looks random. Look at each item
+before your yes: a password that is an ordinary word looks like one. A file that holds keys, such as `.env`, is never read, also when
+`AGENTS.md` names it.
 
 ## Flags
 
