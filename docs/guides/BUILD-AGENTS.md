@@ -87,8 +87,11 @@ wall also holds the children of the command, but not all of them:
   refuse the network in its profile, unless the network is what it tests, and then only to loopback.
 - A service of the system that acts for a child works outside: a browser or another program started
   with `open`, a download by `nsurlsessiond`, a job for `launchd`. No test may use one.
-- Servers on loopback can be reached. What such a program sends on, a proxy or a local model for
-  example, the wall does not see.
+- Servers on loopback and on Unix sockets can be reached. What such a program sends on, a proxy, a
+  local model or Docker for example, the wall does not see.
+
+The gate also compares the two runs: a test that passed in the full check must have passed without a
+network too. And `HARNESS_NO_NETWORK=1` alone is no proof: the check runs the probe itself.
 
 The orchestrator lands a chunk with `scripts/land.sh <chunk>`. That needs two lines below `Status:`
 in the trace file, `Reviews: <who, result>` and `Verified: <what was run and seen>`, and a branch

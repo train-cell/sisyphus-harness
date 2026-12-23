@@ -10,7 +10,8 @@
 # The wall holds the command and its children, with two exceptions. A program that a child starts with
 # `sandbox-exec` has only the wall of its own profile. A service of the system that a child asks for
 # help (a browser, a download service, launchd) works outside. Programs on this machine that listen
-# on loopback can be reached, and what they send on is their own.
+# on loopback or on a Unix socket (Docker, an SSH agent) can be reached, and what they send on is
+# their own.
 # It exists for macOS; the demo closes the network on Linux too (`scripts/demo.sh --blocked-network`).
 set -euo pipefail
 

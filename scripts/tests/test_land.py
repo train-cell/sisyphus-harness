@@ -5,8 +5,10 @@ The rule behind most tests: main never moves when something failed."""
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import gate
@@ -17,7 +19,7 @@ from tests.conftest import REPO
 from tests.traces import HEAD, commit, write_ledger, write_results
 
 FAKE_CHECK = """
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "scripts"))
@@ -32,7 +34,12 @@ if mode == "litter":
     (root / "docs/left-over.md").write_text("x")
 if mode == "no-report":
     sys.exit(0)
-names = sys.argv[-1].split(",") if alone else ["fake"]
+if mode == "main-moves":
+    git(root.parents[1], "commit", "-q", "--allow-empty", "-m", "somebody else")
+if mode == "hangs":
+    (root.parents[1] / ".cache/started").touch()
+    time.sleep(120)
+names = ["network-closed", *sys.argv[-1].split(",")] if alone else ["fake"]
 report = {
     "mode": "no-network" if alone else "full", "ok": mode != "fail", "dirty": False,
     "code_tree": code_tree(root), "commit": git(root, "rev-parse", "HEAD").strip(),
@@ -179,6 +186,47 @@ def test_a_conflict_is_reported_and_leaves_nothing_behind(project: Path) -> None
     assert done.returncode != 0 and "conflicts with main" in done.stderr
     assert git(project, "rev-parse", "main") == before
     assert git(project / ".worktrees/_merge", "status", "--porcelain") == ""
+
+
+def test_main_that_moves_during_the_check_stops_the_landing(project: Path) -> None:
+    done = land(project, FAKE_CHECK="main-moves")
+    assert done.returncode != 0 and "main changed in the meantime" in done.stderr
+    assert git(project, "log", "-1", "--format=%s", "main") == "somebody else"
+    assert git(project, "status", "--porcelain") == ""
+    assert not (project / "work.txt").exists()
+
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGKILL"])
+def test_a_landing_that_is_stopped_leaves_main_as_it_was(project: Path, name: str) -> None:
+    before = git(project, "rev-parse", "main")
+    started = project / ".cache/started"
+    landing = subprocess.Popen(
+        ["bash", str(project / "scripts/land.sh"), "M0.1"],
+        env=os.environ | {"FAKE_CHECK": "hangs"},
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        limit = time.monotonic() + 60
+        while not started.exists() and time.monotonic() < limit:
+            time.sleep(0.05)
+        assert started.exists(), "the check never began"
+    finally:
+        # The landing and its check are a group of their own, so nothing stays behind.
+        os.killpg(landing.pid, getattr(signal, name))
+        landing.wait(timeout=60)
+    assert landing.returncode != 0
+    assert git(project, "rev-parse", "main") == before
+    assert git(project, "status", "--porcelain") == ""
+    lock = project / ".cache/land.lock"
+    if name == "SIGKILL":
+        # Nobody could tidy up, so the next landing asks a person first.
+        assert "land.lock" in land(project).stderr
+        lock.rmdir()
+    assert not lock.exists()
+    again = land(project)
+    assert again.returncode == 0, again.stdout + again.stderr
 
 
 def test_the_wrong_starting_point_is_refused(project: Path) -> None:

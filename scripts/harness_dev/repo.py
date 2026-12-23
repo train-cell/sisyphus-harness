@@ -111,11 +111,17 @@ def only_records_since(root: Path, commit: str) -> bool:
     return all(is_record(name) for name in listing.split("\0") if name)
 
 
-def uncommitted_files(root: Path) -> list[str]:
-    """Files that differ from the last commit, records left out."""
+def uncommitted_files(root: Path, records: bool = False) -> list[str]:
+    """Files that differ from the last commit. Records are left out, unless the caller wants them.
+
+    A file that git was told not to look at (`git update-index --assume-unchanged`) counts too:
+    nobody knows whether it differs.
+    """
     listing = git(root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
     names = [entry[3:] for entry in listing.split("\0") if entry]
-    return [name for name in names if not is_record(name)]
+    marked = [entry for entry in git(root, "ls-files", "-v", "-z").split("\0") if entry]
+    names += [entry[2:] for entry in marked if entry[0].islower() or entry[0] == "S"]
+    return [name for name in names if records or not is_record(name)]
 
 
 def has_uncommitted_changes(root: Path) -> bool:

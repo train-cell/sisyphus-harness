@@ -141,9 +141,41 @@ def test_the_tests_without_a_network_are_demanded(milestone: Path) -> None:
     assert any("test-rust did not pass" in item for item in open_points(milestone))
 
 
+@pytest.mark.parametrize("state", ["skipped", None])
+def test_a_test_that_only_passes_with_a_network_keeps_the_gate_open(
+    milestone: Path, state: str | None
+) -> None:
+    """A step passes with skipped tests, so the gate compares each test of the two runs."""
+    write_no_network(milestone, tests={TEST: state} if state else {"other.py::x": "passed"})
+    assert any(TEST in item and "without a network" in item for item in open_points(milestone))
+
+
+def test_a_browser_test_belongs_to_the_full_check_alone(milestone: Path) -> None:
+    write_results(milestone, {TEST: "passed", "apps/web/e2e/a.spec.ts::opens": "passed"})
+    assert open_points(milestone) == []
+
+
+def test_an_uncommitted_record_keeps_the_gate_open(milestone: Path) -> None:
+    """The proof itself must be in the commit, not only the code."""
+    path = milestone / "docs/trace/gate-M0.md"
+    path.write_text(path.read_text(encoding="utf-8") + "\nA later word.\n", encoding="utf-8")
+    assert any("docs/trace/gate-M0.md" in item for item in open_points(milestone))
+
+
+@pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
+def test_a_change_that_git_was_told_to_hide_keeps_the_gate_open(milestone: Path, flag: str) -> None:
+    git(milestone, "update-index", flag, "scripts/env.sh")
+    (milestone / "scripts/env.sh").write_text("# other\n", encoding="utf-8")
+    write_results(milestone, {TEST: "passed"})
+    write_no_network(milestone)
+    assert git(milestone, "status", "--porcelain") == ""
+    assert any("scripts/env.sh" in item for item in open_points(milestone))
+
+
 @pytest.mark.parametrize(
     ("changes", "expected"),
     [
+        ({"steps": {"test-rust": {"status": "passed"}}}, "network-closed did not pass"),
         ({"steps": {"test-rust": {"status": "passed"}}}, "test-python did not pass"),
         ({"ok": False}, "failed"),
         ({"dirty": True}, "uncommitted changes"),
@@ -172,6 +204,7 @@ def test_the_gate_says_which_checks_are_pending_live(
         text.replace(proof, "H14:P0#E1 | Something |  |  | pending-live: needs Linux"),
         encoding="utf-8",
     )
+    commit(milestone, "one check waits")
     assert gate.main(["M0", "--root", str(milestone)]) == 0
     assert "pending live: 1 (H14:P0#E1)" in capsys.readouterr().out
 

@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness_dev import plan_trace
 from harness_dev.plan_trace import Evidence, Results, Row
-from harness_dev.repo import DEFAULT_ROOT, CheckError
-from harness_dev.results import NO_NETWORK, NO_NETWORK_FILE
+from harness_dev.repo import DEFAULT_ROOT, CheckError, is_record, uncommitted_files
+from harness_dev.results import NETWORK_CLOSED, NO_NETWORK, NO_NETWORK_FILE, PASSED
 
 NETWORK_STEPS = ("test-rust", "test-typescript", "test-python")
 RUN_WITHOUT = f"run scripts/no-network.sh scripts/check.sh --only {','.join(NETWORK_STEPS)}"
@@ -33,7 +33,13 @@ def gate_report(root: Path, milestone: str) -> tuple[list[str], list[str]]:
     traces = plan_trace.read_traces(root)
     # All finished chunks are checked again: a gate stands on the whole code, not on one file.
     problems = evidence.problems_with_results(final=True) + plan_trace.verify(root, False, None)[0]
-    problems += problems_without_network(root)
+    problems += problems_without_network(root, evidence.results)
+    # The rows are the proof, so they must be in the commit too. Other files are asked for above.
+    problems += [
+        f"{name} is not committed"
+        for name in uncommitted_files(root, records=True)
+        if is_record(name)
+    ]
     lines: list[str] = []
     for chunk in (item for item in plan.cards if item.startswith(milestone + ".")):
         state = traces[chunk].status if chunk in traces else "missing"
@@ -62,7 +68,7 @@ def gate_report(root: Path, milestone: str) -> tuple[list[str], list[str]]:
     return lines, sorted(set(problems))
 
 
-def problems_without_network(root: Path) -> list[str]:
+def problems_without_network(root: Path, full: Results | None) -> list[str]:
     """Why nothing shows that the tests of this code pass without a network."""
     last = Results.load(root, NO_NETWORK_FILE)
     if last is None:
@@ -70,11 +76,24 @@ def problems_without_network(root: Path) -> list[str]:
     problems = last.doubts(root, True, "last run without a network", RUN_WITHOUT)
     if last.mode != NO_NETWORK:
         problems.append(f"{NO_NETWORK_FILE} is not a run without a network; {RUN_WITHOUT}")
-    return problems + [
+    problems += [
         f"{name} did not pass without a network; {RUN_WITHOUT}"
-        for name in NETWORK_STEPS
-        if last.steps.get(name) != "passed"
+        for name in (NETWORK_CLOSED, *NETWORK_STEPS)
+        if last.steps.get(name) != PASSED
     ]
+    # A step passes with skipped tests, and a test may skip itself because the network is gone. The
+    # browser tests belong to a step of the full check alone.
+    lost = [
+        f"{name} ({last.tests.get(name, 'did not run')})"
+        for name, state in (full.tests if full else {}).items()
+        if state == PASSED and last.tests.get(name) != PASSED and "/e2e/" not in name
+    ]
+    if lost:
+        problems.append(
+            f"{len(lost)} test(s) passed only with a network and not without a network: "
+            f"{', '.join(lost[:3])}; {RUN_WITHOUT}"
+        )
+    return problems
 
 
 def describe(row: Row, evidence: Evidence) -> list[str]:

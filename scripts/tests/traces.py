@@ -36,8 +36,10 @@ def write_results(root: Path, tests: dict[str, str], **changes: object) -> None:
 
 
 def write_no_network(root: Path, **changes: object) -> None:
-    steps = {name: {"status": "passed"} for name in ("test-rust", "test-typescript", "test-python")}
-    write_report(root, NO_NETWORK_FILE, {"mode": "no-network", "steps": steps} | changes)
+    names = ("network-closed", "test-rust", "test-typescript", "test-python")
+    steps = {name: {"status": "passed"} for name in names}
+    report = {"mode": "no-network", "steps": steps, "tests": {TEST: "passed"}}
+    write_report(root, NO_NETWORK_FILE, report | changes)
 
 
 def write_report(root: Path, name: str, changes: dict[str, object]) -> None:

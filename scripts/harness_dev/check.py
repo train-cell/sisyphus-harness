@@ -27,7 +27,7 @@ from harness_dev.repo import (
     git,
     has_uncommitted_changes,
 )
-from harness_dev.results import NO_NETWORK, RESULT_FILE
+from harness_dev.results import NETWORK_CLOSED, NO_NETWORK, RESULT_FILE
 from harness_dev.steps import (
     FAILED,
     NOT_APPLICABLE,
@@ -44,6 +44,7 @@ from harness_dev.steps import (
 )
 
 EVERY = {RUST, SCRIPT, PYTHON}
+NETWORK_PROBE = [sys.executable, "-I", str(Path(__file__).with_name("network_probe.py"))]
 # Where a change can do harm. The first match counts; an unknown place can break everything.
 PLACES: tuple[tuple[str, set[str]], ...] = (
     ("docs/", set()),
@@ -209,11 +210,19 @@ def main(argv: list[str] | None = None) -> int:
     # A run with chosen steps is never the proof of a whole run, whatever its mode.
     label = "partial" if options.only else mode
     if options.only and os.environ.get("HARNESS_NO_NETWORK") == "1":
-        label = NO_NETWORK  # `scripts/no-network.sh` started it, and the gates ask for this run.
+        label = NO_NETWORK  # `scripts/no-network.sh` says so, and the gates ask for this run.
     # Whatever happens now, no older report may pass for the result of this run.
     report_path(root, label).unlink(missing_ok=True)
     started, before = time.monotonic(), tree_of(root)
-    finished = run_steps(steps, context)
+    finished: dict[str, tuple[Outcome, float]] = {}
+    if label == NO_NETWORK:
+        # Anybody can set the variable, so the wall itself is tried. Without it no test runs.
+        (log_dir / f"{NETWORK_CLOSED}.log").unlink(missing_ok=True)
+        wall = command(context, NETWORK_CLOSED, NETWORK_PROBE)
+        finished[NETWORK_CLOSED] = (wall, 0.0)
+        print(f"{wall.status:<15}{NETWORK_CLOSED}  {wall.note}")
+        steps = steps if wall.status == PASSED else []
+    finished |= run_steps(steps, context)
     if options.full or label == NO_NETWORK:
         same = tree_of(root) == before
         note = "" if same else "files changed while the check ran"

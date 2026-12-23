@@ -434,6 +434,7 @@ def test_a_run_without_a_network_has_a_report_of_its_own(
     (sandbox_repo / ".git/info/exclude").write_text(".cache\n", encoding="utf-8")
     passed = steps.Outcome(steps.PASSED, tests={"a.py::x": "passed"})
     monkeypatch.setattr(check, "STEPS", (steps.Step("one", lambda _context: passed),))
+    monkeypatch.setattr(check, "command", lambda *_a, **_k: steps.Outcome(steps.PASSED))
     monkeypatch.setenv("HARNESS_NO_NETWORK", behind_the_wall)
     assert check.main(["--only", "one", "--root", str(sandbox_repo)]) == 0
     written = [path.name for path in (sandbox_repo / ".cache/check").glob("last-*.json")]
@@ -450,8 +451,28 @@ def test_a_change_during_a_run_without_a_network_fails_it(
         return steps.Outcome(steps.PASSED)
 
     monkeypatch.setattr(check, "STEPS", (steps.Step("edit", edit),))
+    monkeypatch.setattr(check, "command", lambda *_a, **_k: steps.Outcome(steps.PASSED))
     monkeypatch.setenv("HARNESS_NO_NETWORK", "1")
     assert check.main(["--only", "edit", "--root", str(sandbox_repo)]) == 1
+
+
+def test_the_word_of_the_environment_is_no_proof_of_a_closed_network(
+    sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Anybody can set the variable. Loopback stands in for the world here, and it is open."""
+    ran: list[str] = []
+
+    def test_step(_context: steps.Context) -> steps.Outcome:
+        ran.append("one")
+        return steps.Outcome(steps.PASSED, tests={"a.py::x": "passed"})
+
+    monkeypatch.setattr(check, "STEPS", (steps.Step("one", test_step),))
+    monkeypatch.setattr(check, "NETWORK_PROBE", [*check.NETWORK_PROBE, "127.0.0.1", "::1"])
+    monkeypatch.setenv("HARNESS_NO_NETWORK", "1")
+    assert check.main(["--only", "one", "--root", str(sandbox_repo)]) == 1
+    report = json.loads((sandbox_repo / results.NO_NETWORK_FILE).read_text(encoding="utf-8"))
+    assert report["ok"] is False and report["steps"]["network-closed"]["status"] == steps.FAILED
+    assert ran == [], "nothing runs with a network under this name"
 
 
 def test_a_crashing_step_counts_as_failed(tmp_path: Path) -> None:
