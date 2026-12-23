@@ -12,6 +12,8 @@ import { DiagnosticsWatch } from "./watch.ts";
 
 export interface CodeIntelOptions extends KernelCodeOptions {
   readonly kernel: Pick<KernelAccess, "check">;
+  /** How long an edit waits for the word of a language server. */
+  readonly patienceMs?: number;
 }
 
 export class CodeIntel {
@@ -22,12 +24,13 @@ export class CodeIntel {
   readonly #servers: LanguageServers;
 
   private constructor(options: CodeIntelOptions, code: KernelCode, contract: TaskContract) {
-    const { kernel } = options;
+    const { kernel, patienceMs } = options;
     this.#code = code;
     this.#servers = new LanguageServers(code, contract.project.root);
-    this.watch = new DiagnosticsWatch({ contract, kernel, code, servers: this.#servers });
-    const parts = { kernel, code, servers: this.#servers, watch: this.watch };
-    this.tools = codeTools(parts);
+    const servers = this.#servers;
+    const patience = patienceMs === undefined ? {} : { patienceMs };
+    this.watch = new DiagnosticsWatch({ contract, kernel, code, servers, ...patience });
+    this.tools = codeTools({ kernel, code, servers, watch: this.watch });
   }
 
   static async connect(options: CodeIntelOptions): Promise<CodeIntel> {

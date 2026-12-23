@@ -82,7 +82,7 @@ export async function kernelWorld(
   const code =
     wish === undefined
       ? null
-      : await CodeIntel.connect({ appHome: at.home, run: grant.run, kernel });
+      : await CodeIntel.connect({ appHome: at.home, run: grant.run, kernel, patienceMs: 120_000 });
   if (code !== null) {
     open.push(() => code.close());
     registry.replace(CODE_SOURCE, code.tools);

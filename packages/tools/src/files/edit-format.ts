@@ -135,6 +135,7 @@ function changeOf(edit: Values, count: number): Change {
     return { from: after + 1, to: after, lines };
   }
   if (typeof from !== "number") throw wrong("each edit needs from or after.");
+  if (from < 1) throw wrong(`there is no line ${from}. The first one is 1.`);
   const end = typeof to === "number" ? to : from;
   if (end < from) throw wrong(`to (${end}) is before from (${from}).`);
   if (end > count) throw wrong(`there is no line ${end}. The file has ${count}.`);

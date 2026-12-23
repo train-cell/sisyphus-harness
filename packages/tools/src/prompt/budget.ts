@@ -4,6 +4,7 @@
  */
 import type { TaskContract } from "@harness/runtime";
 import { ToolError } from "../errors.ts";
+import { type EditFormat, lineNumbers } from "../files/edit-format.ts";
 import type { KernelAccess } from "../kernel/access.ts";
 import { ToolRegistry } from "../registry.ts";
 import { RunTools } from "../run/run-tools.ts";
@@ -47,11 +48,13 @@ const NO_KERNEL: KernelAccess = {
 export async function measure(
   skills: readonly SkillLine[],
   count: Counter = estimated,
+  editFormat: EditFormat = lineNumbers,
 ): Promise<BudgetReport> {
   const contract = sample("accept_edits");
   const tools = new RunTools({
     contract,
     registry: new ToolRegistry(),
+    editFormat,
     kernel: NO_KERNEL,
     record: { append: noKernel, dispatch: noKernel, settle: noKernel },
     settings: { ...ALL_OFF, codeMode: true, deferral: true },
