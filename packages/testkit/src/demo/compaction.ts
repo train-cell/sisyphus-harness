@@ -4,7 +4,7 @@
  * compares it with what the new history holds and with the handoff file, word for word. So a compaction
  * that loses or changes something is found, and so is a state that was out of date.
  */
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ContractTypes, canonicalJson, decode, parseStrict } from "@harness/protocol";
 import { message, type NeutralMessage } from "../replay/neutral.ts";
@@ -90,7 +90,8 @@ function fieldsOf(text: string | null): Record<string, unknown> {
     const value: unknown = parseStrict(text);
     return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
   } catch {
-    return {}; // Unreadable text holds no field, so every field is reported as lost.
+    // intentionally ignored: unreadable text holds no field, so every field is reported as lost.
+    return {};
   }
 }
 
@@ -151,17 +152,14 @@ export function writeHandoff(input: HandoffInput): string {
 
 /** Every handoff in the folder. A file that is no valid handoff counts as null. */
 export function readHandoffs(folder: string): Array<Handoff | null> {
-  let names: string[];
-  try {
-    names = readdirSync(folder);
-  } catch {
-    return []; // There is no folder, so nothing was handed off.
-  }
-  return names.sort().map((name) => {
-    try {
-      return decode("CompactionHandoff", parseStrict(readFileSync(join(folder, name), "utf8")));
-    } catch {
-      return null;
-    }
-  });
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder)
+    .sort()
+    .map((name) => {
+      try {
+        return decode("CompactionHandoff", parseStrict(readFileSync(join(folder, name), "utf8")));
+      } catch {
+        return null; // intentionally ignored: the caller must see that there is one, and that it is bad.
+      }
+    });
 }

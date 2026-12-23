@@ -126,6 +126,7 @@ describe("the demo fails with exit code 1 when", () => {
   it("the demo program itself tries to reach the network", async () => {
     const { code, text } = await runMain([], {
       compact: (pinned, summary) => {
+        // intentionally ignored: the demo must notice an attempt whose error the program hid.
         fetch("http://192.0.2.1:9/").catch(() => undefined);
         return compactHistory(pinned, summary);
       },

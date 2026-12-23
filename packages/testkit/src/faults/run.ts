@@ -127,7 +127,8 @@ function readProof(marker: string): Proof | null {
   try {
     return JSON.parse(readFileSync(marker, "utf8")) as Proof;
   } catch {
-    return null; // More than one line, or half a line: this is no proof.
+    // intentionally ignored: more than one line, or half a line, is no proof, and the caller says so.
+    return null;
   }
 }
 
