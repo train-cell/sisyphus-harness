@@ -2,9 +2,7 @@
   "header": {
     "synthetic": true,
     "dialect": "local_openai_compatible",
-    "sources": [
-      "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
-    ],
+    "sources": ["https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"],
     "read_on": "2026-12-23",
     "convention": "inside when it is reported: the page shows usage.prompt_tokens_details.cached_tokens in the OpenAI shape, and calls cache_n the 'number of prompt tokens reused from cache'",
     "convention_verified": true,

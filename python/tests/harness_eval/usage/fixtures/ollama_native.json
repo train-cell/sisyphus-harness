@@ -2,9 +2,7 @@
   "header": {
     "synthetic": true,
     "dialect": "ollama_native",
-    "sources": [
-      "https://github.com/ollama/ollama/blob/main/docs/api.md"
-    ],
+    "sources": ["https://github.com/ollama/ollama/blob/main/docs/api.md"],
     "read_on": "2026-12-23",
     "convention": "inside for /api/generate: prompt_eval_count is the 'number of tokens in the prompt', prompt_eval_cached_count the 'number of prompt tokens read from the cache'",
     "convention_verified": true,

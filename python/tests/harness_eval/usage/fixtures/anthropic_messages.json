@@ -2,9 +2,7 @@
   "header": {
     "synthetic": true,
     "dialect": "anthropic_messages",
-    "sources": [
-      "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
-    ],
+    "sources": ["https://platform.claude.com/docs/en/build-with-claude/prompt-caching"],
     "read_on": "2026-12-23",
     "convention": "outside: input_tokens excludes cache reads and writes; total input = cache_read + cache_creation + input_tokens",
     "convention_verified": true,
