@@ -25,7 +25,14 @@ type Skipped = "skipped_missed" | "skipped_quiet" | "skipped_pressure";
 
 /** The kernel pauses a job after so many failures in a row. */
 const FAILURES_BEFORE_PAUSE = 5;
-const LOCK = [{ kind: "resource", name: "cron-scheduler" }] as const;
+/** One scheduler at a time starts jobs. The lock ends with the connection. */
+const OWN_LOCK: {
+  locks: { kind: "resource"; name: string }[];
+  owner: string;
+} = {
+  locks: [{ kind: "resource", name: "cron-scheduler" }],
+  owner: "cron-scheduler",
+};
 const MINUTE_MS = 60_000;
 
 /** What happens with the jobs, for a log or a screen. */
@@ -136,7 +143,7 @@ export class Scheduler {
     if (this.#hasLock) {
       this.#hasLock = false;
       // The lock ends with the connection anyway.
-      await this.#options.call("guards.release_lock", { locks: [...LOCK] }).catch(() => undefined);
+      await this.#options.call("guards.release_lock", OWN_LOCK).catch(() => undefined);
     }
   }
 
@@ -175,7 +182,7 @@ export class Scheduler {
     const { call, clock, lookEveryMs } = this.#options;
     for (const { activity } of this.#active.values()) activity.checkDeadline();
     try {
-      await call("guards.acquire_lock", { locks: [...LOCK], owner: "cron-scheduler" });
+      await call("guards.acquire_lock", OWN_LOCK);
     } catch (error) {
       this.#hasLock = false;
       return codeOf(error) === "ERR_LOCKED" ? "standby" : this.#offline(error);
@@ -239,9 +246,10 @@ export class Scheduler {
     };
     const place = (job: Job): number =>
       this.#held.get(job.job_id)?.since ?? Date.parse(job.next_run_utc ?? "");
+    // Who waits longest comes first. The names make the order the same each time.
     const due = jobs
       .filter((job) => job.enabled && job.next_run_utc !== null)
-      .sort((a, b) => place(a) - place(b));
+      .sort((a, b) => place(a) - place(b) || a.name.localeCompare(b.name));
     this.#nextPlanned = Number.POSITIVE_INFINITY;
     for (const job of due) {
       if (this.#active.has(job.job_id)) continue;

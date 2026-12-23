@@ -106,6 +106,9 @@ export class Activity {
       const run = isTakenOver ? await this.#findRun() : null;
       if (run !== null) return await this.#follow(blueprint, run);
       this.checkDeadline();
+      if (this.#stopped === "cancelled") {
+        return { status: "cancelled", reason: "cancelled", tokens: 0 };
+      }
       if (this.#stopped !== undefined) {
         return { status: "failed", reason: "interrupted", tokens: 0 };
       }

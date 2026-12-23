@@ -49,3 +49,10 @@ export class KernelLink {
     client?.close();
   }
 }
+
+/** Why jobs have to wait now, as the kernel sees the machine and the person. Empty: they may begin. */
+export async function reasonsToWait(call: Call): Promise<readonly string[]> {
+  const { machine } = await call("kernel.resource_status", {});
+  const { is_on, may_run } = machine.away;
+  return [...machine.background_waits_for, ...(is_on && !may_run.includes("cron") ? ["away"] : [])];
+}
