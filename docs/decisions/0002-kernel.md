@@ -401,9 +401,15 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
   nobody asked for one, and nobody finds a key in it. Of the headers come only the form, the number of the request and the
   limits. The members of an object in the body are sent in the order of the alphabet. The log has the name of the provider, the status and
   the sizes, and nothing of what was said.
+- **A mark is no answer to a guess.** A worker can write the known beginning of a key, one more letter, and have the model say it back. So
+  the filter knows only the first eight letters of a key (seven are public in most of them). From there on it hides whatever a key can be made
+  of, right or wrong, as far as the key is long, and then the rest of the word. Encoded forms are treated the same, also over the
+  end of a line. The filter for the output of commands is the same one. What a guess can still find is the eighth letter, and of a
+  secret with spaces or other signs its length.
 - **When it ends.** With the run, with a new lease, with `stop`, with the kernel, and when nobody has asked for a minute. A run has at
-  most 8 requests at once and all runs together 64. Of those that have ended, the last 16 of a run can still be read. A connection that breaks is `ERR_PROVIDER_CONNECTION`: nobody knows whether the
-  provider has counted the request.
+  most 8 requests at once and all runs together 64, and a request whose thread breaks down gives its place back. Of those that have ended,
+  the last 16 of a run can still be read. A connection that breaks is `ERR_PROVIDER_CONNECTION`: nobody knows whether the provider has
+  counted the request.
 
 ## Looking for a run or a question
 

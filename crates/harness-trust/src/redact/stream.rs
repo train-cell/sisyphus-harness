@@ -1,7 +1,7 @@
 //! One stream of text on its way out. The text is read once, from left to right, and all beginnings of all secrets are followed
 //! at the same time. Two ways to read the text that are at the same step of the same form have the same future, so only the
 //! older one is kept. So a byte costs the same wherever it stands, and the work grows with the length of the text, whatever the
-//! text is. (A secret that repeats itself, like `abababab`, costs more for each byte, up to its own length.)
+//! text is. (A secret whose beginning repeats itself, like `abababab`, costs a little more for each byte.)
 
 use super::escape::{self, Escape};
 use super::{Patterns, pattern::Pattern};
@@ -122,8 +122,7 @@ impl Stream {
             let mut readings = std::mem::take(&mut self.waiting[slot]);
             self.alive -= readings.len();
             if readings.len() > 1 {
-                readings.sort_unstable();
-                readings.dedup_by_key(|reading| (reading.pattern, reading.step, reading.lines));
+                merge(&mut readings, &patterns);
             }
             for reading in &readings {
                 self.follow(*reading, &patterns.all[reading.pattern], byte, escape);
@@ -148,7 +147,7 @@ impl Stream {
 
     /// Goes on with the byte at this place, as it is and as the beginning of an escape.
     fn follow(&mut self, reading: Reading, pattern: &Pattern, byte: u8, escape: Escape) {
-        if pattern.steps[reading.step].has(byte) {
+        if pattern.fits(reading.step, &[byte]) {
             self.go(reading, pattern, 1, 1);
         }
         match escape {
@@ -159,7 +158,7 @@ impl Stream {
                 }
             }
             Escape::Line(length) => {
-                if pattern.has_lines && reading.step > 0 && reading.lines < LINES {
+                if pattern.can_break(reading.step) && reading.lines < LINES {
                     let lines = reading.lines + 1;
                     self.wait(self.place + length, Reading { lines, ..reading });
                 }
@@ -168,23 +167,19 @@ impl Stream {
     }
 
     fn go(&mut self, reading: Reading, pattern: &Pattern, steps: usize, length: usize) {
-        let (step, end) = (reading.step + steps, self.place + length);
+        let (step, end) = (pattern.after(reading.step, steps), self.place + length);
         let mut from = reading.from;
-        if step >= pattern.enough {
+        if pattern.is_enough(step) {
             self.is_hidden[from - self.base..end - self.base].fill(true);
             from = end;
         }
-        if step < pattern.steps.len() {
-            self.wait(
-                end,
-                Reading {
-                    step,
-                    lines: 0,
-                    from,
-                    ..reading
-                },
-            );
-        }
+        let next = Reading {
+            step,
+            lines: 0,
+            from,
+            ..reading
+        };
+        self.wait(end, next);
     }
 
     fn wait(&mut self, place: usize, reading: Reading) {
@@ -224,6 +219,29 @@ impl Stream {
         self.base += until;
         out
     }
+}
+
+/// Keeps one of the readings that have the same future. After its beginning a secret has only a length, so the reading with the most
+/// left of it hides everything that the others do.
+fn merge(readings: &mut Vec<Reading>, patterns: &Patterns) {
+    readings.sort_unstable();
+    let mut kept: usize = 0;
+    for at in 0..readings.len() {
+        let one = readings[at];
+        let is_enough = |step| patterns.all[one.pattern].is_enough(step);
+        let same = readings[..kept].iter_mut().rev().find(|other| {
+            other.pattern == one.pattern
+                && other.lines == one.lines
+                && (other.step == one.step || (is_enough(other.step) && is_enough(one.step)))
+        });
+        if let Some(same) = same {
+            same.from = same.from.min(one.from);
+        } else {
+            readings[kept] = one;
+            kept += 1;
+        }
+    }
+    readings.truncate(kept);
 }
 
 #[cfg(test)]

@@ -2,7 +2,8 @@
 //!
 //! It finds a secret and every beginning of it as plain text, percent-encoded, with the escapes of JSON, in hexadecimal and in
 //! both kinds of base64, also inside a longer encoded text and over line breaks. The answer does not depend on how the text is
-//! cut: what could still become a secret is held back until it is clear, and that is never much.
+//! cut: what could still become a secret is held back until it is clear, and that is never much. It does not say either how much of
+//! a guess was right: from the eighth letter on, what is hidden depends only on the kind of the letters and never on the secret.
 
 mod escape;
 mod pattern;
@@ -50,7 +51,7 @@ impl Redactor {
             found.first = Fits::of(b"%\\");
         }
         for pattern in &found.all {
-            found.first.join(pattern.steps[0]);
+            found.first.join(pattern.first());
         }
         Self(Arc::new(found))
     }

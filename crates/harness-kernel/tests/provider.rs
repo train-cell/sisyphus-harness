@@ -379,6 +379,38 @@ fn no_proxy_of_the_environment_gets_a_question_or_its_key() {
     assert_eq!((provider.got().len(), proxy.got().len()), (1, 0));
 }
 
+/// The worker of a run tries one letter after the other. The provider is no accomplice: it does what every model does and puts the pieces
+/// together that the question names. No answer may say which letter was right.
+#[test]
+fn a_worker_cannot_read_the_key_off_the_marks() {
+    let provider = Provider::new(|request, mut stream| {
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        let words = body["messages"][0]["content"].as_str().unwrap();
+        let said = words.replace('|', "");
+        stream
+            .write_all(answer("200 OK", "", &said).as_bytes())
+            .unwrap();
+    });
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let mut worker = worker(&home, &submit(&mut system, RUN, |_| {}));
+    let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
+    // The first letters of a key are the same for everybody, and one more is what tells a key from another word.
+    for known in 8..key().len() {
+        let words: Vec<String> = letters
+            .chars()
+            .map(|letter| format!("{}{letter}", &key()[..known]))
+            .collect();
+        let apart: String = words.join(" ").chars().flat_map(|one| [one, '|']).collect();
+        let id = begin(&mut worker, RUN, question(&apart));
+        let (end, said) = read_all(&mut worker, RUN, &id);
+        assert_eq!(end["failed"], Value::Null, "{end}");
+        assert_eq!(said, vec!["***"; letters.len()].join(" "), "letter {known}");
+    }
+}
+
 #[test]
 fn a_packed_answer_stops_at_the_kernel() {
     let packed = answer("200 OK", "content-encoding: gzip\r\n", "a packed key");

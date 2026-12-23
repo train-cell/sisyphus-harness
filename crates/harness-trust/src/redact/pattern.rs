@@ -34,36 +34,86 @@ impl Fits {
     }
 }
 
+/// The bytes of a word: of a key, and of the forms that an encoder makes of one.
+const WORD: &[u8] = b"-_+/=0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
 /// One form of one secret.
+///
+/// Only its beginning is known here. Whoever can have a text cleaned could try one letter after the other: a right one would be hidden
+/// and a wrong one shown. So after the beginning every letter that a secret of this kind can have is hidden, right or wrong, as far as
+/// the secret is long, and then the rest of the word.
 pub(super) struct Pattern {
-    pub steps: Vec<Fits>,
-    /// So many steps are enough to say that this is the secret.
-    pub enough: usize,
+    /// The beginning that is enough to say that this is the secret.
+    beginning: Vec<Fits>,
+    /// What can stand after it.
+    letters: Fits,
+    /// The length of the whole secret in this form.
+    length: usize,
+    /// What still belongs to the word when the secret is over.
+    word: Fits,
     /// An encoder may break the line inside.
-    pub has_lines: bool,
+    has_lines: bool,
 }
 
 impl Drop for Pattern {
     fn drop(&mut self) {
-        self.steps.iter_mut().for_each(|step| step.0.zeroize());
+        self.beginning.iter_mut().for_each(|step| step.0.zeroize());
+        self.letters.0.zeroize();
     }
 }
 
 impl Pattern {
-    fn new(steps: Vec<Fits>, enough: usize, has_lines: bool) -> Self {
-        let enough = enough.clamp(1, steps.len().max(1));
+    fn new(
+        mut steps: Vec<Fits>,
+        enough: usize,
+        letters: Fits,
+        word: Fits,
+        has_lines: bool,
+    ) -> Self {
+        let length = steps.len();
+        steps[enough.clamp(1, length)..]
+            .iter_mut()
+            .for_each(|step| step.0.zeroize());
+        steps.truncate(enough.clamp(1, length));
         Self {
-            steps,
-            enough,
+            beginning: steps,
+            letters,
+            length,
+            word,
             has_lines,
         }
     }
 
+    /// True when so many steps are enough to say that this is the secret.
+    pub const fn is_enough(&self, step: usize) -> bool {
+        step >= self.beginning.len()
+    }
+
+    /// The step after so many letters. After the last one of the secret there is only the rest of the word.
+    pub fn after(&self, step: usize, letters: usize) -> usize {
+        (step + letters).min(self.length)
+    }
+
+    /// True when a line break can stand here and the secret goes on after it.
+    pub const fn can_break(&self, step: usize) -> bool {
+        self.has_lines && step > 0 && step < self.length
+    }
+
+    pub fn first(&self) -> Fits {
+        self.beginning[0]
+    }
+
     /// True when these bytes can stand at this step and the ones after it.
     pub fn fits(&self, step: usize, bytes: &[u8]) -> bool {
-        self.steps
-            .get(step..step + bytes.len())
-            .is_some_and(|steps| steps.iter().zip(bytes).all(|(step, byte)| step.has(*byte)))
+        bytes.iter().enumerate().all(|(more, byte)| {
+            let step = step + more;
+            let fits = match self.beginning.get(step) {
+                Some(fits) => *fits,
+                None if step < self.length => self.letters,
+                None => self.word,
+            };
+            fits.has(*byte)
+        })
     }
 }
 
@@ -113,9 +163,21 @@ fn base64_steps(secret: &[u8], offset: usize) -> Vec<Fits> {
     (start..end).map(of_character).collect()
 }
 
+/// What can stand in a secret and in the rest of its word. A letter outside of ASCII is never cut in two.
+fn letters_of(secret: &[u8]) -> (Fits, Fits) {
+    let mut word = Fits::of(WORD);
+    if !secret.is_ascii() {
+        (0x80..=0xff).for_each(|byte| word.add(byte));
+    }
+    let mut letters = Fits::of(secret);
+    letters.join(word);
+    (letters, word)
+}
+
 /// Every form of one secret.
 pub(super) fn patterns(secret: &[u8]) -> Vec<Pattern> {
     let enough = public_part(secret) + 1;
+    let (letters, word) = letters_of(secret);
     let plain = secret.iter().map(|byte| {
         Fits::of(if *byte == b' ' {
             b" +"
@@ -130,13 +192,16 @@ pub(super) fn patterns(secret: &[u8]) -> Vec<Pattern> {
     let hex = secret
         .iter()
         .flat_map(|byte| [in_hex(byte >> 4), in_hex(byte & 15)]);
+    let digits = Fits::of(b"0123456789abcdefABCDEF");
     let mut found = vec![
-        Pattern::new(plain.collect(), enough, false),
-        Pattern::new(hex.collect(), enough * 2, true),
+        Pattern::new(plain.collect(), enough, letters, word, false),
+        Pattern::new(hex.collect(), enough * 2, digits, word, true),
     ];
     for offset in 0..3 {
-        let characters = ((offset + enough) * 8).div_ceil(6) - offset * 8 / 6;
-        found.push(Pattern::new(base64_steps(secret, offset), characters, true));
+        // Only whole characters: the next one has bits of a letter that nobody may learn.
+        let characters = (offset + enough) * 8 / 6 - offset * 8 / 6;
+        let steps = base64_steps(secret, offset);
+        found.push(Pattern::new(steps, characters, word, word, true));
     }
     found
 }

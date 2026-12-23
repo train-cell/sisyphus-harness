@@ -65,6 +65,29 @@ pub struct Piece {
 }
 
 impl Flight {
+    fn new(run_id: &str, lease_epoch: i64, cord: Cord) -> Self {
+        Self {
+            run_id: run_id.to_owned(),
+            lease_epoch,
+            cord,
+            state: Mutex::new(State {
+                head: None,
+                is_head_told: false,
+                data: VecDeque::new(),
+                end: None,
+                asked: Instant::now(),
+            }),
+            changed: Condvar::new(),
+        }
+    }
+
+    /// Does the work of this request and keeps its end. It has one also when the work breaks down.
+    fn fly(&self, work: impl FnOnce(&Self) -> Result<Receipt, KernelError>) {
+        let place = Place(self);
+        self.finish(work(self));
+        drop(place);
+    }
+
     /// Ends the request now. What has come so far can still be taken.
     pub fn stop(&self) {
         self.cord.pull();
@@ -139,6 +162,17 @@ impl Flight {
     }
 }
 
+/// One of the few places that a run has for its requests. Whatever happens to the thread of the request, it is given back.
+struct Place<'a>(&'a Flight);
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        if !self.0.has_ended() {
+            self.0.finish(Err(KernelError::internal()));
+        }
+    }
+}
+
 /// The connection broke. The same request may work a moment later, and nobody knows whether the provider has counted this one.
 fn broken(message: &str) -> KernelError {
     KernelError {
@@ -184,34 +218,24 @@ impl Flights {
             ));
         }
         forget_the_oldest(&mut all, run_id);
-        let flight = Arc::new(Flight {
-            run_id: run_id.to_owned(),
-            lease_epoch,
-            cord: http.cord(),
-            state: Mutex::new(State {
-                head: None,
-                is_head_told: false,
-                data: VecDeque::new(),
-                end: None,
-                asked: Instant::now(),
-            }),
-            changed: Condvar::new(),
-        });
+        let flight = Arc::new(Flight::new(run_id, lease_epoch, http.cord()));
         let own = Arc::clone(&flight);
         let own_app = Arc::clone(app);
         thread::Builder::new()
             .name("provider".to_owned())
             .spawn(move || {
-                let sent = broker.send(&request, &http, &mut |shown| own.put(shown));
-                let end = sent.map_err(|error| {
-                    // A refusal comes before anything is sent, and it has a code of its own.
-                    match error.code() {
-                        Code::Internal => broken(error.message()),
-                        _ => error.into(),
-                    }
+                own.fly(|own| {
+                    let sent = broker.send(&request, &http, &mut |shown| own.put(shown));
+                    let end = sent.map_err(|error| {
+                        // A refusal comes before anything is sent, and it has a code of its own.
+                        match error.code() {
+                            Code::Internal => broken(error.message()),
+                            _ => error.into(),
+                        }
+                    });
+                    crate::logs::line(&own_app.home, &line_of(request.alias.as_str(), &end));
+                    end
                 });
-                crate::logs::line(&own_app.home, &line_of(request.alias.as_str(), &end));
-                own.finish(end);
             })
             .map_err(|_| KernelError::internal())?;
         let id = format!("req-{:032x}", random::<u128>());
@@ -264,5 +288,31 @@ fn line_of(alias: &str, end: &Result<Receipt, KernelError>) -> String {
             receipt.status, receipt.request_bytes, receipt.answer_bytes, receipt.most_micro_usd
         ),
         Err(error) => format!("provider {alias} gave no whole answer code={}", error.code),
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test stops at the first surprise"
+)]
+mod tests {
+    use super::*;
+
+    /// A request without an end holds one of the few places of its run for ever, and its worker waits for nothing.
+    #[test]
+    fn a_request_whose_thread_breaks_down_has_ended() {
+        let flight = Arc::new(Flight::new(
+            "run-1",
+            1,
+            Http::with_roots("harness/0", &[]).cord(),
+        ));
+        let own = Arc::clone(&flight);
+        let thread = thread::spawn(move || own.fly(|_| panic!("a mistake in the kernel")));
+        assert!(thread.join().is_err());
+        assert!(flight.has_ended());
+        let Piece { end, .. } = flight.take(1, Duration::ZERO);
+        assert_eq!(end.unwrap().unwrap_err().code, "ERR_INTERNAL");
     }
 }
