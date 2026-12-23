@@ -24,6 +24,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 
 | Command | What it does |
 |---|---|
+| `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
 | `run GOAL...` | does a task. With `-` the goal comes from standard input |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
@@ -101,6 +102,34 @@ sisyphus deny 8F3A-01BC
 
 An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
 
+## The interface
+
+```bash
+sisyphus tui
+sisyphus tui --project DIR --session ID     # go on with a conversation
+sisyphus tui --plain                        # line by line, for screen readers
+```
+
+It opens with the four answers and starts no task by itself. What you type and send with Enter is a task, with the same modes, limits,
+questions and receipts as `run`.
+
+| Key | What it does |
+|---|---|
+| Enter | sends. While a task works, it reads the words after its current step |
+| Tab | while a task works: keeps the words for after it. Else: completes a name |
+| Shift-Enter, Ctrl-J | a new line |
+| Esc, Ctrl-C | stops the task. Once more: leaves |
+| Ctrl-O | opens or closes what was changed |
+| PageUp, PageDown | read back and forth |
+| y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
+
+`/help` lists the commands, for example `/mode plan`, `/budget small`, `/review`, `/fork` and `/diff`. A command or a skill of the project
+is sent by `/NAME` too. A task that works here ends when you leave. After `/background on` the next ones work on, and `/watch` comes
+back to them. The first line says `background` then.
+
+`--plain` takes a whole word and Enter for each answer. `NO_COLOR` takes the colors away, `--no-banner` the picture, and
+`REDUCED_MOTION=1` everything that moves.
+
 ## Scripts and CI
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.
@@ -136,6 +165,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | Place | What it holds |
 |---|---|
 | `config/models.json` | the model servers and the chosen model |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/mcp.json` | your own MCP servers |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
