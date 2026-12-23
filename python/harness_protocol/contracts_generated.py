@@ -4,6 +4,7 @@ import typing as _t
 
 import pydantic as _pd
 
+from harness_protocol import ability_generated
 from harness_protocol import arena_run_generated
 from harness_protocol import artifact_generated
 from harness_protocol import change_contract_generated
@@ -22,6 +23,7 @@ from harness_protocol import telemetry_generated
 from harness_protocol import tokenizer_generated
 
 SCHEMA_FILES: _t.Final[_t.Mapping[str, str]] = {
+    "ability.schema.json": ability_generated.SCHEMA_TEXT,
     "arena-run.schema.json": arena_run_generated.SCHEMA_TEXT,
     "artifact.schema.json": artifact_generated.SCHEMA_TEXT,
     "change-contract.schema.json": change_contract_generated.SCHEMA_TEXT,
@@ -41,6 +43,18 @@ SCHEMA_FILES: _t.Final[_t.Mapping[str, str]] = {
 }
 
 TYPE_ADAPTERS: _t.Final[_t.Mapping[str, _pd.TypeAdapter[_t.Any]]] = {
+    "HardwareMachine": _pd.TypeAdapter(ability_generated.HardwareMachine),
+    "HardwareReading": _pd.TypeAdapter(ability_generated.HardwareReading),
+    "HardwareLimits": _pd.TypeAdapter(ability_generated.HardwareLimits),
+    "HardwareReason": _pd.TypeAdapter(ability_generated.HardwareReason),
+    "HardwareProfile": _pd.TypeAdapter(ability_generated.HardwareProfile),
+    "HardwareMachineOs": _pd.TypeAdapter(ability_generated.HardwareMachineOs),
+    "HardwareMachineArch": _pd.TypeAdapter(ability_generated.HardwareMachineArch),
+    "HardwareReadingUnit": _pd.TypeAdapter(ability_generated.HardwareReadingUnit),
+    "HardwareReasonLimit": _pd.TypeAdapter(ability_generated.HardwareReasonLimit | None),
+    "HardwareProfileHeatBefore": _pd.TypeAdapter(ability_generated.HardwareProfileHeatBefore | None),
+    "HardwareProfileHeatAfter": _pd.TypeAdapter(ability_generated.HardwareProfileHeatAfter | None),
+    "HardwareProfilePower": _pd.TypeAdapter(ability_generated.HardwareProfilePower),
     "ArenaPurpose": _pd.TypeAdapter(arena_run_generated.ArenaPurpose),
     "AttemptOutcome": _pd.TypeAdapter(arena_run_generated.AttemptOutcome),
     "CacheState": _pd.TypeAdapter(arena_run_generated.CacheState),

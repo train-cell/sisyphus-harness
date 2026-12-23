@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 54 reads, 51 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 55 reads, 52 writes with a
 `command_id`, one same-key write and five `not_safe` methods.
 
-- `command_id` (51 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (52 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -386,6 +386,26 @@ terminal has a short code from a message, or nothing but "the thing I did yester
 | `trust.approval_list` | Every question that waits for a person now, of all runs, as `run.review` shows it for one run. An answer still goes through `trust.approval_resolve` with the revision that the person has seen. A row that was changed is only named |
 
 A caller that says that it works for one project gets the runs of that project from `run.list`, and is refused for another one.
+
+## What this computer can do
+
+Appendix J1 lets `sisyphus bench hardware` measure the computer, and Appendix B has no place for the result. M1.9 adds two methods, a contract
+(`HardwareProfile`) and the table `hardware_profiles` (migration 5).
+
+| Method | What it does |
+|---|---|
+| `ability.record_hardware` | The runtime keeps a profile, the newest of at most twenty. It is refused when it is of another computer or another version of the system, when it lies ahead of the clock by more than five minutes, when its local model is larger than what this computer can hold, or when a limit or a missing reading has no reason |
+| `ability.hardware` | The newest profile with its age (`null` when the clock went back behind it) and with what has `changed` on this computer since, or `null`. `is_damaged` says that one is there and does not read. `limits`: how many runs, sandboxes, test jobs and jobs of the calendar the harness lets work at the same time. And `at_once`: how many of them there is room for now |
+
+**The profile is what another program said.** So nothing reads a limit from it but `room.rs`, and a person is shown `limits` and never the numbers of the profile. `at_once` is the lowest of three: the measured limit, what
+the cores and the memory of this computer can hold at most, and the room now. 4 GB of the memory, or a quarter when that is more, stay for the
+system and the programs of the owner. The runs and their commands work at the same time, so they share the rest. With little memory, heat or two waiting programs for each core
+it is half; when the system calls memory or heat critical it is one. A job of the calendar has room only while nothing on the list
+`background_waits_for` is there. Without a measurement, after an update of the system, or when the row does not read, the numbers are careful and
+`basis` says so. `docs/decisions/guards.md` has what waits and what is refused.
+
+Two measurements at the same time would measure each other, so the second one stops. It finds the first one by a lock of the kernel
+(`guards.acquire_lock`, resource `bench hardware`), and in another home of the same user by its private folder in the temporary folder.
 
 ## What a worker writes
 

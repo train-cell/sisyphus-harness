@@ -12,6 +12,7 @@ import { lookAt } from "../look-at.ts";
 import { askPorts } from "../models/ask-port.ts";
 import { type ModelsFile, readModels } from "../models/settings.ts";
 import { hiddenPrograms, readSandbox } from "../work/sandbox-file.ts";
+import { measuredText, NOT_MEASURED } from "./measured.ts";
 
 /** `missing`: nothing works without it. `limited`: the program works, with less. */
 export type State = "ok" | "missing" | "limited";
@@ -145,6 +146,14 @@ const CHECKS: readonly Check[] = [
         ? ok(says)
         : limited(says, "make room: records and copies of projects need a few GB");
     },
+  },
+  {
+    id: "measured",
+    name: "Room for work",
+    look: async ({ kernel }) =>
+      kernel.hasHome
+        ? measuredText(await (await kernel.owner()).call("ability.hardware", {}))
+        : NOT_MEASURED,
   },
   {
     id: "switches",

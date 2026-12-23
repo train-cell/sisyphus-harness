@@ -5,11 +5,12 @@
 
 mod common;
 
-use common::{Client, Home, start};
+use common::{Client, Home, kernel_binary, spawn_by, start, wait_for_socket};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::os::unix::net::UnixStream;
+use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
@@ -141,6 +142,29 @@ fn a_sixty_fifth_client_is_refused_with_too_many_clients_and_the_others_keep_wor
         later.call("kernel.ping", json!({}))["result"]["pong"],
         json!(true)
     );
+}
+
+/// macOS gives a program 256 open files when nobody asks for more. With three for each client, 64 clients left too few for the commands in
+/// the sandbox, and these ended with "too many open files".
+#[test]
+fn sixty_four_clients_take_no_more_than_two_open_files_each() {
+    let home = Home::new();
+    let mut limited = Command::new("/bin/sh");
+    limited
+        .args(["-c", "ulimit -Sn 176 && exec \"$0\" \"$@\""])
+        .arg(kernel_binary());
+    let _kernel = spawn_by(limited, &home.path(), &[], &[]);
+    wait_for_socket(&home.socket());
+    let mut open: Vec<Client> = Vec::new();
+    for _ in 0..64 {
+        let mut client = Client::connect(&home.socket());
+        client.handshake(None);
+        open.push(client);
+    }
+    for client in &mut open {
+        let answer = client.call("kernel.ping", json!({}));
+        assert_eq!(answer["result"]["pong"], json!(true));
+    }
 }
 
 #[test]

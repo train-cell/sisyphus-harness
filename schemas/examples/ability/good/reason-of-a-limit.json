@@ -1,0 +1,8 @@
+{
+  "type": "HardwareReason",
+  "value": {
+    "limit": "sandboxes",
+    "reading_id": "sandboxes_at_once",
+    "text": "12 commands in a sandbox ran at once before each took half as long again."
+  }
+}

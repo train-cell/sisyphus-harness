@@ -22,6 +22,7 @@ pub mod methods;
 pub mod named_files;
 pub mod peer;
 pub mod reply;
+pub mod room;
 pub mod rules;
 pub mod secret_place;
 pub mod server;

@@ -1,5 +1,137 @@
 {
   "methods": {
+    "ability.hardware": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "HardwareAnswer"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "newest": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "profile": {
+                  "t": "contract",
+                  "name": "HardwareProfile"
+                },
+                "recorded_at": {
+                  "t": "str"
+                },
+                "age_seconds": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "changed": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          },
+          "is_damaged": {
+            "t": "bool"
+          },
+          "limits": {
+            "t": "object",
+            "fields": {
+              "basis": {
+                "t": "enum",
+                "v": [
+                  "measured",
+                  "careful"
+                ]
+              },
+              "runs": {
+                "t": "int"
+              },
+              "sandboxes": {
+                "t": "int"
+              },
+              "test_jobs": {
+                "t": "int"
+              },
+              "cron_jobs": {
+                "t": "int"
+              }
+            }
+          },
+          "at_once": {
+            "t": "object",
+            "fields": {
+              "basis": {
+                "t": "enum",
+                "v": [
+                  "measured",
+                  "careful"
+                ]
+              },
+              "runs": {
+                "t": "int"
+              },
+              "sandboxes": {
+                "t": "int"
+              },
+              "test_jobs": {
+                "t": "int"
+              },
+              "cron_jobs": {
+                "t": "int"
+              }
+            }
+          }
+        }
+      }
+    },
+    "ability.record_hardware": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "HardwareProfile",
+        "result": "HardwareRecorded"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "contract",
+          "name": "HardwareProfile"
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "profile_sha256": {
+            "t": "str"
+          },
+          "recorded_at": {
+            "t": "str"
+          },
+          "kept": {
+            "t": "int"
+          }
+        }
+      }
+    },
     "arena.record_result": {
       "principals": [
         "system"
