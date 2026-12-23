@@ -16,6 +16,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).parent / "fixtures" / "contracts"
 REAL_FILES = {
+    "ability",
     "arena-run",
     "artifact",
     "change-contract",
@@ -177,11 +178,11 @@ def test_an_empty_schema_folder_generates_an_empty_index(tmp_path: Path) -> None
     assert run(root, schemas, "--check") == 0
 
 
-def test_the_real_schema_set_has_the_sixteen_files() -> None:
+def test_the_real_schema_set_has_the_seventeen_files() -> None:
     folder = REPO / "schemas"
     if not folder.is_dir():
         pytest.fail(
-            f"no {folder}: schemas/ is empty or missing; the sixteen contract files are required"
+            f"no {folder}: schemas/ is empty or missing; the seventeen contract files are required"
         )
     found = {path.name.removesuffix(".schema.json") for path in folder.glob("*.schema.json")}
     assert found == REAL_FILES

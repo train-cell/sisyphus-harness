@@ -1,0 +1,51 @@
+{
+  "type": "HardwareProfile",
+  "value": {
+    "format": "hardware_profile/1",
+    "machine": {
+      "os": "linux",
+      "os_version": "6.8.0-45-generic",
+      "arch": "x64",
+      "cores": 2,
+      "memory_bytes": 8589934592
+    },
+    "measured_utc": "2026-12-23T19:30:00.000Z",
+    "harness_version": "0.1.0",
+    "readings": [
+      {
+        "reading_id": "disk_read",
+        "value": null,
+        "unit": "mb_per_second",
+        "spread": null
+      },
+      {
+        "reading_id": "cpu_one_core",
+        "value": 400,
+        "unit": "million_steps_per_second",
+        "spread": 0
+      }
+    ],
+    "limits": {
+      "runs": 1,
+      "sandboxes": 1,
+      "test_jobs": 1,
+      "cron_jobs": 1,
+      "local_model_bytes": null
+    },
+    "reasons": [
+      {
+        "limit": null,
+        "reading_id": "disk_read",
+        "text": "Το σύστημα διαβάζει αυτόν τον φάκελο από τη μνήμη. The system reads this folder from memory."
+      },
+      {
+        "limit": "runs",
+        "reading_id": null,
+        "text": "Nothing was measured for it, so a careful number is used."
+      }
+    ],
+    "heat_before": null,
+    "heat_after": null,
+    "power": "none"
+  }
+}
