@@ -48,6 +48,18 @@ All folders are 0700. The kernel refuses a folder that belongs to another user o
 - **Pointer switch** (artifacts): write the version → journal `prepared` with old and new digest → replace `current` → `switched` →
   `finalized`. On start every open journal row is compared with the file: new digest → finalize; old digest → revert; anything
   else → `needs_review`, and nothing is overwritten.
+- **Blobs and projects.** The same content is one file, but every project that stored it has its own right to read it. Appendix A has one
+  row per content, so the ledger gets one more table, `blob_access(sha256, project_id, stored_at)`, with both columns as the key.
+  `blobs.project_id` names the first project. A read needs a row for the caller's project. Unknown content and content of another
+  project give the same `ERR_NOT_FOUND`, so nobody learns what others have stored. The longer retention class wins.
+- **Retention classes**, the shortest first: `temporary` (diagnostics, the first to go on low disk), `session`, `evidence`, `permanent`
+  (versions of artifacts). The ledger and the store use the same four words.
+- **Daily totals of spans** have their own table, `otel_span_days(day, name, status_code, spans, total_ms, max_ms)`, with the first three
+  columns as the key (`docs/DECISIONS.md` D12). One transaction adds the spans older than 30 days to their UTC day and deletes them.
+- **Cleanup of blobs.** The ledger decides and the store follows. In one transaction the ledger deletes the rows that have no reference,
+  are not `permanent`, and that no project has stored since the end of the grace period (14 days), and returns their digests. Then the
+  store deletes those files. A crash in between leaves a file without a row, which the next cleanup removes. `stored_at` is the last
+  time that the project stored the content, so storing it again starts a new grace period. Storing and cleaning hold the same lock.
 - **Human drift.** If the live file differs from the promoted digest, rollback and promotion stop with `ERR_HUMAN_DRIFT_DETECTED`.
 - **Migrations** are numbered, run inside a transaction after a backup with `VACUUM INTO` and a free-space check. A newer schema is
   refused with `ERR_SCHEMA_TOO_NEW`. A damaged file gives `ERR_LEDGER_CORRUPT`. The kernel never replaces a missing or damaged ledger by an empty one:
@@ -74,12 +86,12 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 
 | Code | Meaning | `data.code` examples |
 |---|---|---|
-| -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_INTERNAL` |
-| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0` |
-| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED` |
+| -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_INTERNAL` |
+| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW` |
+| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_MANIFEST_MISMATCH` |
 | -32003 | not found | `ERR_NOT_FOUND` |
-| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_RECONCILE_REQUIRED` |
+| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE` |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT` |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor.

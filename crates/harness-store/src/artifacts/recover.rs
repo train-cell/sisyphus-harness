@@ -1,0 +1,149 @@
+//! `recover()`: decides every open journal row by comparing it with the pointer and the live folder.
+//!
+//! The decision record (decision 0002): a new digest finalizes; an old digest reverts; anything else
+//! is `needs_review`, and nothing is overwritten. A missing live folder is rebuilt from the immutable
+//! version that the row names, because that version is never changed.
+
+use std::fs;
+
+use harness_protocol::contracts_generated::artifact_generated::PromotionJournal;
+
+use super::ArtifactStore;
+use super::drift::LiveState;
+use crate::error::StoreError;
+use crate::fsx;
+
+/// What recovery did with one open row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecoveryAction {
+    Finalized,
+    Reverted,
+    NeedsReview,
+}
+
+/// One decided row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecoveryEntry {
+    pub journal_id: String,
+    pub artifact_id: String,
+    pub action: RecoveryAction,
+}
+
+/// Everything one recovery run did. `swept_temp_files` counts the temporary files that were removed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RecoveryReport {
+    pub entries: Vec<RecoveryEntry>,
+    pub swept_temp_files: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Decision {
+    Finalize { rebuild: bool },
+    Revert { rebuild: bool },
+    NeedsReview,
+}
+
+/// The rule of the decision record, in one place.
+fn decide(new: &str, old: Option<&str>, current: Option<&str>, live: &LiveState) -> Decision {
+    if current == Some(new) {
+        return match live {
+            LiveState::Digest(digest) if digest == new => Decision::Finalize { rebuild: false },
+            LiveState::Absent => Decision::Finalize { rebuild: true },
+            LiveState::Digest(_) | LiveState::Unsafe(_) => Decision::NeedsReview,
+        };
+    }
+    if current == old {
+        return match (old, live) {
+            (Some(previous), LiveState::Digest(digest)) if digest == previous => {
+                Decision::Revert { rebuild: false }
+            }
+            (None, LiveState::Absent) => Decision::Revert { rebuild: false },
+            (Some(_), LiveState::Absent) => Decision::Revert { rebuild: true },
+            // The new version had been copied in and the pointer never moved: put the old one back.
+            (_, LiveState::Digest(digest)) if digest == new => Decision::Revert { rebuild: true },
+            _ => Decision::NeedsReview,
+        };
+    }
+    Decision::NeedsReview
+}
+
+impl ArtifactStore {
+    /// Removes temporary folders and files that a crash left in one artifact folder.
+    fn sweep_artifact_temps(&self, id: &str) -> Result<usize, StoreError> {
+        let mut removed = 0;
+        for folder in [
+            self.artifact_dir(id),
+            self.versions_dir(id),
+            self.manifests_dir(id),
+            self.drift_dir(id),
+        ] {
+            if !folder.is_dir() {
+                continue;
+            }
+            for entry in fs::read_dir(&folder)? {
+                let entry = entry?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let stale = name.starts_with(".tmp-")
+                    || name.starts_with("live.next-")
+                    || name.starts_with("live.old-");
+                if stale {
+                    fsx::remove_tree_if_exists(&entry.path())?;
+                    removed += 1;
+                }
+            }
+        }
+        Ok(removed)
+    }
+
+    fn recover_row(&self, row: &PromotionJournal) -> Result<RecoveryAction, StoreError> {
+        let id = row.artifact_id.0.as_str();
+        let tag = row.journal_id.0.as_str();
+        let new = row.new_sha256.0.as_str();
+        let old = row.old_sha256.as_ref().map(|digest| digest.0.as_str());
+        let current = self.read_pointer(id)?;
+        let live = self.live_state(id)?;
+        match decide(new, old, current.as_deref(), &live) {
+            Decision::Finalize { rebuild } => {
+                if rebuild {
+                    self.install_live(id, Some(new), tag)?;
+                }
+                self.finish_row(id, tag)?;
+                Ok(RecoveryAction::Finalized)
+            }
+            Decision::Revert { rebuild } => {
+                if rebuild {
+                    self.install_live(id, old, tag)?;
+                }
+                let dir = self.artifact_dir(id);
+                fsx::remove_tree_if_exists(&dir.join(format!("live.next-{tag}")))?;
+                fsx::remove_tree_if_exists(&dir.join(format!("live.old-{tag}")))?;
+                self.deps().journal.revert(tag, &self.now())?;
+                Ok(RecoveryAction::Reverted)
+            }
+            Decision::NeedsReview => {
+                self.deps().journal.needs_review(tag, &self.now())?;
+                Ok(RecoveryAction::NeedsReview)
+            }
+        }
+    }
+
+    /// Sweeps crash leftovers, then decides every open journal row. Safe to run again: a decided row
+    /// is no longer open.
+    pub fn recover(&self) -> Result<RecoveryReport, StoreError> {
+        let mut report = RecoveryReport::default();
+        for id in self.list()? {
+            let swept = self.with_artifact(&id, || self.sweep_artifact_temps(&id))?;
+            report.swept_temp_files += swept;
+        }
+        for row in self.deps().journal.list_open()? {
+            let id = row.artifact_id.0.clone();
+            let action = self.with_artifact(&id, || self.recover_row(&row))?;
+            report.entries.push(RecoveryEntry {
+                journal_id: row.journal_id.0.clone(),
+                artifact_id: id,
+                action,
+            });
+        }
+        Ok(report)
+    }
+}
