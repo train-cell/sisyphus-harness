@@ -18,6 +18,7 @@ import type { ActionRequest, HookInput } from "../../src/rights.ts";
 import { ruleText, withRule } from "../../src/rule.ts";
 import { readHook } from "../../src/source.ts";
 import { AT, newFolder, removeFolders, writeHook } from "../support/folder.ts";
+import { inputOf } from "../support/world.ts";
 import { PERL } from "./stand-in.ts";
 
 export interface Scene extends KernelHome {
@@ -162,3 +163,13 @@ export function processesOf(mark: string): string[] {
   const { stdout } = spawnSync("/bin/ps", ["-Axo", "pid=,args="], { encoding: "utf8" });
   return stdout.split("\n").filter((line) => line.includes(mark));
 }
+
+/** A name that no other process has. */
+export const mark = () => `mark-${process.pid}-${Math.random().toString(36).slice(2)}`;
+
+export const about = (run: RunGrant["run"], extra: Partial<HookInput>): HookInput => ({
+  ...inputOf(),
+  session_id: run.session_id,
+  run_id: run.run_id,
+  ...extra,
+});

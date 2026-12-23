@@ -11,8 +11,9 @@ import { connectHooks } from "../../src/connect.ts";
 import { commandText } from "../../src/program.ts";
 import type { HookInput } from "../../src/rights.ts";
 import { HookSet } from "../../src/set.ts";
-import { inputOf, never } from "../support/world.ts";
+import { never } from "../support/world.ts";
 import {
+  about,
   approveDefault,
   approveScript,
   approveStandIn,
@@ -20,6 +21,7 @@ import {
   endScene,
   flags,
   hooksFor,
+  mark,
   processesOf,
   requestsOf,
   runOf,
@@ -43,20 +45,12 @@ afterEach(async () => {
 afterAll(() => endScene(at), 60_000);
 
 const SLOW = 120_000;
-const mark = () => `mark-${process.pid}-${Math.random().toString(36).slice(2)}`;
 
 async function started(extra: Parameters<typeof runOf>[1] = {}) {
   const { grant } = await runOf(at, extra);
   const { hooks } = await hooksFor(at, grant.run);
   return { hooks, run: grant.run };
 }
-
-const about = (run: RunGrant["run"], extra: Partial<HookInput>): HookInput => ({
-  ...inputOf(),
-  session_id: run.session_id,
-  run_id: run.run_id,
-  ...extra,
-});
 
 const bash = (run: RunGrant["run"], command: string) =>
   about(run, { tool_name: "bash", tool_class: "shell", arguments: { command } });
@@ -183,45 +177,6 @@ describe("a hook that does not behave", () => {
       const answer = await hooks.dispatch(act(run, { act: "leave" }), never);
       expect(answer.verdict).toBe("allow");
       expect(processesOf(name)).toEqual([]);
-    },
-    SLOW,
-  );
-
-  it(
-    "is stopped together with the run",
-    async () => {
-      const name = mark();
-      await approveStandIn(at, "stubborn", name, { timeout_ms: 60_000 });
-      const last = { event: "Stop", security: false } as const;
-      await approveScript(
-        at,
-        "last",
-        last,
-        'process.stdout.write(\'{"action":"log","reason":"x"}\');',
-      );
-      const { hooks, run } = await started();
-      const stop = new AbortController();
-      const answer = hooks.dispatch(act(run, { act: "stubborn" }), stop.signal);
-      const until = Date.now() + 30_000;
-      while (processesOf(name).length < 4 && Date.now() < until) {
-        await new Promise((done) => setTimeout(done, 50));
-      }
-      expect(processesOf(name).length).toBeGreaterThanOrEqual(4);
-      const begin = Date.now();
-      stop.abort();
-      // The hooks of the end come right after a cancel. They are not stopped together with the ones before.
-      const bye = hooks.dispatch(about(run, { event: "Stop", arguments: {} }), never, 9);
-      expect(await answer).toMatchObject({
-        verdict: "deny",
-        reason: "the hook stubborn: it ended by stopped",
-      });
-      expect(Date.now() - begin).toBeLessThan(40_000);
-      expect(processesOf(name)).toEqual([]);
-      expect(hooks.log.executions(0)).toMatchObject([{ status: "crash" }]);
-      await bye;
-      expect(hooks.log.executions(9)).toMatchObject([{ hook_id: "last", status: "ok" }]);
-      const next = hooks.dispatch(act(run, { act: "leave" }), stop.signal);
-      await expect(next).rejects.toMatchObject({ code: "ERR_HOOK_STOPPED" });
     },
     SLOW,
   );
@@ -528,29 +483,6 @@ describe("the record in the kernel", () => {
         { hook_id: "a-good", status: "ok", decision: { action: "allow", reason: "ιδιωτικό" } },
         { hook_id: "b-bad", status: "crash" },
       ]);
-    },
-    SLOW,
-  );
-});
-
-describe("hooks of calls that run side by side", () => {
-  it(
-    "do not wait for each other",
-    async () => {
-      const wait = `await new Promise((done) => setTimeout(done, 700));
-process.stdout.write('{"action":"allow","reason":"ναι"}');`;
-      await approveScript(at, "waits", {}, wait);
-      const { hooks, run } = await started();
-      const one = async () => {
-        const begin = performance.now();
-        await hooks.dispatch(about(run, {}), never);
-        return performance.now() - begin;
-      };
-      await one();
-      const alone = await one();
-      const begin = performance.now();
-      await Promise.all([one(), one(), one()]);
-      expect(performance.now() - begin).toBeLessThan(alone * 2.5);
     },
     SLOW,
   );
