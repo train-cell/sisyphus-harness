@@ -1,0 +1,181 @@
+/** What was judged is what is done, also when somebody else changes the disk meanwhile. */
+import {
+  chmodSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { shortDigest } from "../src/files/edit-format.ts";
+import { type NewVersion, replaceFile } from "../src/files/replace.ts";
+import { sha256Of } from "../src/files/text-file.ts";
+import { ALLOWS, asks, denies, folderWith, read, removeFolders, world } from "./support/world.ts";
+
+afterEach(removeFolders);
+const go = new AbortController().signal;
+const digest = (text: string) => shortDigest(sha256Of(text));
+
+const versionOf = (root: string, name: string, text: string | Buffer, before: string | null) =>
+  ({
+    place: { absolute: join(root, name), relative: name },
+    bytes: Buffer.from(text),
+    before: before === null ? null : sha256Of(before),
+    mode: 0o644,
+  }) satisfies NewVersion;
+
+describe("a link that turns after the kernel was asked", () => {
+  const calls: [string, object][] = [
+    ["read", { path: "link" }],
+    ["edit", { path: "link", digest: digest("same\n"), edits: [{ from: 1, text: "changed" }] }],
+    ["write", { path: "link", digest: digest("same\n"), text: "changed\n" }],
+  ];
+  it.each(calls)("does not lead %s to a place that nobody judged", async (name, values) => {
+    const { call, root, kernel } = await world({
+      files: { "open.txt": "same\n", "locked.txt": "same\n" },
+    });
+    symlinkSync("open.txt", join(root, "link"));
+    const last = name === "read" ? 1 : 2;
+    kernel.rule = ({ paths }) => {
+      if (kernel.asked.length === last) {
+        unlinkSync(join(root, "link"));
+        symlinkSync("locked.txt", join(root, "link"));
+      }
+      return paths?.[0]?.endsWith("locked.txt") ? denies() : ALLOWS;
+    };
+    const { text } = await call(name, values);
+    expect(text).not.toContain("locked");
+    expect(read(root, "locked.txt")).toBe("same\n");
+    expect(kernel.asked.map(({ paths }) => paths)).not.toContainEqual([join(root, "locked.txt")]);
+  });
+});
+
+describe("the folders of a new file", () => {
+  it("are not made behind a link that came meanwhile", async () => {
+    const root = folderWith({ "a.txt": "" });
+    const other = folderWith();
+    symlinkSync(other, join(root, "new"));
+    await expect(replaceFile(versionOf(root, "new/deep/x.txt", "x", null), go)).rejects.toThrow(
+      expect.objectContaining({ code: "ERR_PATH_CHANGED" }),
+    );
+    expect(readdirSync(other)).toEqual([]);
+  });
+
+  it("are not made when the call was stopped before", async () => {
+    const root = folderWith({ "a.txt": "" });
+    const work = replaceFile(versionOf(root, "new/x.txt", "x", null), AbortSignal.abort());
+    await expect(work).rejects.toThrow(expect.objectContaining({ code: "ERR_TOOL_STOPPED" }));
+    expect(readdirSync(root)).toEqual(["a.txt"]);
+  });
+});
+
+describe("two that write one file", () => {
+  it("never show a half, also when they write the same", async () => {
+    const root = folderWith();
+    const bytes = Buffer.alloc(6 << 20, "x");
+    const version = versionOf(root, "a.txt", bytes, "old");
+    const sizes = new Set<number>();
+    for (let round = 0; round < 12; round += 1) {
+      writeFileSync(join(root, "a.txt"), "old");
+      let isOver = false;
+      const first = replaceFile(version, go);
+      await new Promise((next) => setTimeout(next, round % 6));
+      const all = Promise.allSettled([first, replaceFile(version, go)]).then((ends) => {
+        isOver = true;
+        return ends;
+      });
+      while (!isOver) {
+        sizes.add(readFileSync(join(root, "a.txt")).length);
+        await new Promise((next) => setImmediate(next));
+      }
+      expect((await all).some(({ status }) => status === "fulfilled")).toBe(true);
+      sizes.add(readFileSync(join(root, "a.txt")).length);
+      expect(readdirSync(root)).toEqual(["a.txt"]);
+    }
+    expect([...sizes].filter((size) => size !== 3 && size !== bytes.length)).toEqual([]);
+  });
+
+  it("cannot both replace the same version", async () => {
+    const root = folderWith();
+    for (let round = 0; round < 60; round += 1) {
+      writeFileSync(join(root, "a.txt"), "old");
+      const ends = await Promise.allSettled(
+        ["one", "two"].map((text) => replaceFile(versionOf(root, "a.txt", text, "old"), go)),
+      );
+      expect(ends.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+    }
+  });
+});
+
+describe("the rules of now", () => {
+  it("count after a long question too", async () => {
+    let isClosed = false;
+    const { call, kernel, root } = await world({
+      approver: {
+        ask: async () => {
+          isClosed = true;
+          return { yes: true };
+        },
+      },
+    });
+    kernel.rule = ({ permission }) => {
+      if (permission !== "fs_write") return ALLOWS;
+      return isClosed ? denies("closed meanwhile") : asks();
+    };
+    const outcome = await call("write", { path: "x.txt", text: "x" });
+    expect(outcome).toMatchObject({ ok: false, code: "ERR_DENIED" });
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("do not turn an old yes into the answer of a question that nobody was asked", async () => {
+    let isStricter = false;
+    const { call, kernel, root } = await world({
+      approver: {
+        ask: async () => {
+          isStricter = true;
+          return { yes: true };
+        },
+      },
+    });
+    kernel.rule = ({ permission }) => {
+      if (permission === "fs_write") return asks(isStricter ? "person" : "review");
+      return ALLOWS;
+    };
+    const outcome = await call("write", { path: "x.txt", text: "x" });
+    expect(outcome).toMatchObject({ ok: false, code: "ERR_APPROVAL_REQUIRED" });
+    expect(readdirSync(root)).toEqual([]);
+  });
+});
+
+describe("a file that is there", () => {
+  it("keeps its line ends and its last end when the whole of it is written", async () => {
+    const { call, root } = await world({ files: { "a.txt": "one\r\ntwo\r\n" } });
+    const given = { path: "a.txt", digest: digest("one\r\ntwo\r\n"), text: "ένα\ntwo\r\n" };
+    expect((await call("write", given)).ok).toBe(true);
+    expect(read(root, "a.txt")).toBe("ένα\r\ntwo\r\n");
+  });
+
+  it.each(["one\ntwo\n", "one\r\ntwo\r\n", "one\ntwo", "one\n\n", ""])(
+    "comes back from a script as it was: %j",
+    async (before) => {
+      const { call, root } = await world({ files: { "a.txt": before } });
+      const script = `
+        const file = await tools.read({ path: "a.txt" });
+        await tools.write({ path: "a.txt", digest: file.digest, text: file.text });
+        return "done"`;
+      expect(await call("code", { script })).toMatchObject({ ok: true, text: "done" });
+      expect(read(root, "a.txt")).toBe(before);
+    },
+  );
+
+  it("is not replaced when nobody may write it", async () => {
+    const { call, root } = await world({ files: { "a.txt": "one\n" } });
+    chmodSync(join(root, "a.txt"), 0o444);
+    const edits = [{ from: 1, text: "two" }];
+    const outcome = await call("edit", { path: "a.txt", digest: digest("one\n"), edits });
+    expect(outcome).toMatchObject({ ok: false, code: "ERR_FILE_UNWRITABLE", effect: "none" });
+    expect(read(root, "a.txt")).toBe("one\n");
+  });
+});

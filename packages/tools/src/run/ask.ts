@@ -61,6 +61,30 @@ export async function askSomebody(
   return { allow: true, approvalId: given.approvalId };
 }
 
+export type Asked = Pick<OpenQuestion, "request" | "answer">;
+
+/**
+ * An answer can take minutes, and the rules of now count, not those of before the question. A yes also answers only what was
+ * asked: when the rules now want another one, it is none.
+ */
+export async function rulesChanged(
+  kernel: KernelAccess,
+  requests: readonly ActionRequest[],
+  asked: readonly Asked[],
+  signal: AbortSignal,
+): Promise<Refusal | null> {
+  for (const request of requests) {
+    const now = await kernel.check(request, signal);
+    if (now.verdict === "deny") return denied(now);
+    const before = asked.find((question) => question.request === request)?.answer;
+    if (now.verdict === "ask" && before?.answered_by !== now.answered_by) {
+      const text = `the rules changed while somebody answered, and now they ask again: ${now.reason}`;
+      return no("ERR_APPROVAL_REQUIRED", text);
+    }
+  }
+  return null;
+}
+
 /** Whether something may happen that is no call of a tool, for example the start of a server. */
 export async function mayHappen(
   judges: Judges,

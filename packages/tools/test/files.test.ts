@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { lineNumbers, shortDigest } from "../src/files/edit-format.ts";
 import { placeOf } from "../src/files/place.ts";
-import { partOf, removePart, replaceFile } from "../src/files/replace.ts";
+import { partOf, removeParts, replaceFile } from "../src/files/replace.ts";
 import { linesOf, readTextFile, sha256Of, type TextFile } from "../src/files/text-file.ts";
 import { folderWith, read, removeFolders } from "./support/world.ts";
 
@@ -218,12 +218,12 @@ describe("a new version of a file", () => {
     const root = folderWith({ "a.txt": "old" });
     const next = version(root, "a.txt", "new", "old");
     const part = partOf(next.place, sha256Of(next.bytes));
-    writeFileSync(part, "ne");
+    const other = partOf(next.place, sha256Of("something else"));
+    for (const path of [part, other]) writeFileSync(path, "ne");
     await replaceFile(next, go);
     expect(read(root, "a.txt")).toBe("new");
-    writeFileSync(part, "ne");
-    await removePart(next.place, sha256Of(next.bytes));
-    expect(existsSync(part)).toBe(false);
+    await removeParts(next.place, sha256Of(next.bytes));
+    expect([existsSync(part), existsSync(other)]).toEqual([false, true]);
   });
 
   it("does not go through a folder that became a link", async () => {
