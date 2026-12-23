@@ -171,3 +171,10 @@ def test_a_price_table_needs_a_source_and_a_date(source: str, as_of: object, cod
 
 def test_usage_records_are_the_protocol_type() -> None:
     assert isinstance(make_usage(1, 2, 3), Usage)
+
+
+def test_a_call_with_a_source_and_no_cost_makes_the_total_unknown() -> None:
+    known = make_usage(10, 0, 1, cost=1.0, cost_source="dated_price_table")
+    lost = make_usage(10, 0, 1, cost=None, cost_source="dated_price_table")
+
+    assert total_usage([known, lost]).cost_usd is None

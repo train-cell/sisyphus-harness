@@ -59,7 +59,7 @@ def load_task(folder: Path) -> Task:
 
 
 def load_suite(root: Path) -> Suite:
-    """Every task of a suite, sorted by id. A duplicate id is an error, never a silent choice."""
+    """Every task of a suite, sorted by id. An id is the name of its folder, so none is twice."""
     root = root.resolve()
     tasks_dir = root / TASKS_FOLDER
     if not tasks_dir.is_dir():
@@ -69,13 +69,7 @@ def load_suite(root: Path) -> Suite:
     folders = sorted(item for item in tasks_dir.iterdir() if item.is_dir())
     if not folders:
         raise ArenaError("ERR_SUITE_EMPTY", f"the {TASKS_FOLDER} folder holds no task")
-    tasks = sorted((load_task(folder) for folder in folders), key=lambda task: task.spec.id)
-    seen: set[str] = set()
-    for task in tasks:
-        if task.spec.id in seen:
-            raise ArenaError("ERR_SUITE_DUPLICATE_ID", f"task id {task.spec.id} is used twice")
-        seen.add(task.spec.id)
-    return Suite(root, tuple(tasks), suite_digest(root))
+    return Suite(root, tuple(load_task(folder) for folder in folders), suite_digest(root))
 
 
 def _check_frozen(root: Path) -> None:

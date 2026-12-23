@@ -94,6 +94,22 @@ def test_a_child_that_outlives_its_parent_is_stopped_and_named(tmp_path: Path, o
     assert result.not_stopped == ()
 
 
+def test_a_program_of_the_system_that_left_the_group_is_followed_from_its_parent(
+    tmp_path: Path,
+) -> None:
+    # macOS does not show the environment of its own programs, so no mark can find this one.
+    code = (
+        "import subprocess, time\n"
+        "child = subprocess.Popen(['/bin/sleep', '60'], start_new_session=True)\n"
+        "open('child.pid', 'w').write(str(child.pid))\ntime.sleep(1)"
+    )
+
+    result = go(tmp_path, code)
+
+    assert [process.pid for process in result.leftovers] == [child_pid(tmp_path)]
+    assert not alive(child_pid(tmp_path))
+
+
 def test_a_grandchild_that_nobody_saw_is_found_by_its_mark(tmp_path: Path) -> None:
     # Both parents end at once, faster than the runner looks.
     code = (

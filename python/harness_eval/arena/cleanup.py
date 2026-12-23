@@ -6,18 +6,19 @@ from __future__ import annotations
 import os
 import shutil
 import stat
+import sys
 from pathlib import Path
 
 from harness_eval.arena.errors import ArenaError
 
 # The system refuses longer paths. Deeper folders are first moved up, piece by piece.
 LONG_PATH = 700
-IMMUTABLE = getattr(stat, "UF_IMMUTABLE", 0) | getattr(stat, "UF_APPEND", 0)
+IMMUTABLE = stat.UF_IMMUTABLE | stat.UF_APPEND
 
 
 def _unlock(path: str, info: os.stat_result) -> None:
-    """Take away the marks with which an owner can protect a file from being removed."""
-    if getattr(info, "st_flags", 0) & IMMUTABLE:
+    """Take away what keeps an owner from removing a file: on macOS a mark, and missing rights."""
+    if sys.platform == "darwin" and info.st_flags & IMMUTABLE:
         os.chflags(path, 0, follow_symlinks=False)
     if stat.S_ISDIR(info.st_mode) and info.st_mode & 0o700 != 0o700:
         Path(path).chmod(0o700)

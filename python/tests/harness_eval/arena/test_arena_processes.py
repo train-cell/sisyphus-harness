@@ -19,6 +19,7 @@ from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import new_mark
 from harness_eval.arena.processes import (
     Identity,
+    Process,
     boot_id,
     find_marked,
     process_table,
@@ -154,14 +155,39 @@ def test_a_shell_that_a_person_opened_in_the_folder_is_reported_and_left_alone(
 
 
 def test_a_mark_that_is_only_an_argument_proves_nothing(started: Started, tmp_path: Path) -> None:
-    # A person may look at the folder with a program of their own.
+    # A person may look at the folder with a program of their own, also from inside it.
     begun, mark = since(), new_mark()
-    proc = started([*SLEEP, str(tmp_path / mark)])
+    folder = tmp_path / mark
+    folder.mkdir()
+    proc = started([*SLEEP, str(folder)], cwd=folder)
 
     found = find_marked(process_table(), mark, begun)
 
-    assert (found.ours, found.suspected) == ((), ())
-    assert proc.poll() is None
+    assert found.ours == ()
+    assert [process.pid for process in found.suspected] == [proc.pid]
+
+
+def test_the_files_of_linux_are_read_the_same_way(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A made-up /proc: 20 has the mark in its environment and a living parent, 21 only stands in
+    # the folder, 22 has nothing to do with it, and 23 cannot be read.
+    mark, me = new_mark(), os.getuid()
+    for pid, environment, folder in (
+        (20, f"A=b\0HOME=/tmp/{mark}/home\0", "/"),
+        (21, "HOME=/Users/example\0", f"/tmp/{mark}/work"),
+        (22, "HOME=/Users/example\0", "/Users/example"),
+    ):
+        (tmp_path / str(pid)).mkdir()
+        (tmp_path / str(pid) / "environ").write_text(environment, encoding="utf-8")
+        (tmp_path / str(pid) / "cwd").symlink_to(folder)
+    monkeypatch.setattr(processes, "PROC", tmp_path)
+    table = {pid: Process(pid, 9, pid, me, 1, 100) for pid in (9, 20, 21, 22, 23)}
+
+    found = find_marked(table, mark, 100)
+
+    assert [process.pid for process in found.ours] == [20]
+    assert [process.pid for process in found.suspected] == [21]
 
 
 def test_a_process_older_than_the_attempt_is_never_looked_at(

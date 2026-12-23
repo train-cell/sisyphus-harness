@@ -169,10 +169,15 @@ def find_marked(table: Table, mark: str, since: int) -> Marked:
     ]
     if not recent:
         return Marked((), ())
-    # Only a process whose parent is gone can have left our tree; only its environment is read.
-    orphans = [item.pid for item in recent if item.parent <= 1 or item.parent not in table]
-    standing = _with_mark_in_folder([process.pid for process in recent], mark)
-    proven = _with_mark_in_environment({*orphans, *standing}, mark)
+    everyone = [process.pid for process in recent]
+    standing = _with_mark_in_folder(everyone, mark)
+    if PROC.is_dir():
+        # A lost child does not always go to process 1 here: a session has its own caretaker.
+        proven = _with_mark_in_environment(everyone, mark)
+    else:
+        # Each look costs a program start. Only a lost child can have left our tree unseen.
+        orphans = [item.pid for item in recent if item.parent <= 1 or item.parent not in table]
+        proven = _with_mark_in_environment({*orphans, *standing}, mark)
     return Marked(
         tuple(process for process in recent if process.pid in proven),
         tuple(process for process in recent if process.pid in standing - proven),

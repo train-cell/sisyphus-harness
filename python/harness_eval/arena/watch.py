@@ -9,9 +9,9 @@ from pathlib import Path
 
 from harness_eval.arena.errors import ArenaError
 
-# Kind, rights, size, modification time, change time and number of the file. A program can set the
-# modification time back; the change time it cannot.
-Entry = tuple[str, int, int, int, int, int]
+# Kind, size, modification time, change time and number of the file. A program can set the
+# modification time back; the change time it cannot, and a change of the rights moves it too.
+Entry = tuple[str, int, int, int, int]
 
 
 def snapshot(paths: Iterable[Path], *, skip: Iterable[Path] = ()) -> dict[str, Entry]:
@@ -38,11 +38,10 @@ def _unreadable(error: OSError) -> None:
 def _entry(path: Path) -> Entry:
     info = os.lstat(path)
     if stat.S_ISDIR(info.st_mode):
-        # A folder's times change whenever an entry is added, so only the folder itself counts.
-        return ("d", info.st_mode, 0, 0, 0, info.st_ino)
+        # A folder's times change whenever an entry is added, so its rights stand here instead.
+        return ("d", info.st_mode, 0, 0, info.st_ino)
     kind = "l" if stat.S_ISLNK(info.st_mode) else "f"
-    times = (info.st_mtime_ns, info.st_ctime_ns)
-    return (kind, info.st_mode, info.st_size, *times, info.st_ino)
+    return (kind, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino)
 
 
 def changed(before: Mapping[str, Entry], after: Mapping[str, Entry]) -> list[str]:

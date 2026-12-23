@@ -192,7 +192,8 @@ def test_more_tokens_than_the_task_allows_is_no_success(tmp_path: Path) -> None:
     assert bench.report()["groups"]["over"]["over_budget"] == 1
 
 
-def test_our_own_harness_is_read_through_its_receipt(tmp_path: Path) -> None:
+def ours(tmp_path: Path) -> tuple[dict[str, Any], dict[str, str]]:
+    """The arm `ours` with a small script of the test in the place of the product."""
     receipt: dict[str, Any] = {
         "run_id": "run-1", "terminal_state": "succeeded", "checks": [], "evidence": [],
         "base_revision": None, "approvals": [], "outstanding_effects": [],
@@ -201,25 +202,42 @@ def test_our_own_harness_is_read_through_its_receipt(tmp_path: Path) -> None:
                   "cost_usd": None},
         "corrections": [], "rollback_available": False,
     }  # fmt: skip
-    # A small script of the test in the place of the product, which does not exist yet.
     program = tmp_path / "bin" / COMMAND
     program.parent.mkdir()
+    work = "if os.path.exists('calc'):\n    " + GOOD.removeprefix(READ)
     program.write_text(
-        f"#!{sys.executable}\n{GOOD}print({json.dumps(receipt)!r})\n", encoding="utf-8"
+        f"#!{sys.executable}\n{READ}{work}print({json.dumps(receipt)!r})\n", encoding="utf-8"
     )
     program.chmod(0o755)
+    entry = {"name": "ours", "version": "0.1.0", "adapter": "ours", "model_id": "model-a"}
+    return entry, {"PATH": f"{program.parent}:/usr/bin:/bin"}
+
+
+def test_our_own_harness_is_read_through_its_receipt(tmp_path: Path) -> None:
+    entry, env = ours(tmp_path)
     bench = Bench(tmp_path)
 
-    bench.run(
-        {"name": "ours", "version": "0.1.0", "adapter": "ours", "model_id": "model-a"},
-        env={"PATH": f"{program.parent}:/usr/bin:/bin"},
-        prices=PRICES,
-    )
+    bench.run(entry, env=env, prices=PRICES)
 
     result = bench.ends()[0]["result"]
     assert result["record"]["outcome"] == "solved"
+    # 800 x 2.00 + 200 x 0.50 + 90 x 10.00 dollars for a million tokens
     assert result["record"]["usage"]["cost_usd"] == pytest.approx(0.0026)
     assert result["metrics"]["human_corrections"] == 0
+
+
+def test_an_output_without_the_answer_in_words_is_not_graded_as_an_empty_answer(
+    tmp_path: Path,
+) -> None:
+    # The receipt has no final text. That is our gap and no wrong answer of the arm.
+    entry, env = ours(tmp_path)
+    bench = Bench(tmp_path, "limit-one", question=True)
+
+    summary = bench.run(entry, env=env)
+
+    assert not summary.valid
+    assert bench.ends()[0]["verdict"] is None
+    assert "ERR_GRADER: the task asks for an answer in words" in bench.incidents()
 
 
 def test_measured_metrics_are_there_and_the_others_are_named_as_unknown(tmp_path: Path) -> None:

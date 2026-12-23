@@ -36,6 +36,7 @@ def test_folders_without_any_right_are_removed(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="this mark on files exists on macOS")
 def test_files_marked_as_immutable_are_removed(tmp_path: Path) -> None:
+    assert sys.platform == "darwin"
     root = full(tmp_path)
     os.chflags(root / "work" / "deep" / "file.txt", stat.UF_IMMUTABLE)
     os.chflags(root / "work", stat.UF_IMMUTABLE | stat.UF_APPEND)
@@ -113,11 +114,12 @@ def test_new_removed_and_renamed_files_and_changed_rights_are_noticed(tmp_path: 
 
     (root / "a").unlink()
     (root / "b").chmod(0o755)
+    (root / "work").chmod(0o711)
     (root / "νέο").write_text("3", encoding="utf-8")
     (root / "folder").mkdir()
 
     names = [Path(path).name for path in changed(before, snapshot([root]))]
-    assert names == ["a", "b", "folder", "νέο"]
+    assert names == ["a", "b", "folder", "work", "νέο"]
 
 
 def test_reading_and_files_of_the_runner_are_no_change(tmp_path: Path) -> None:

@@ -21,11 +21,13 @@ from harness_eval.arena.resume import INTERRUPTED, read_state
 from harness_protocol.arena_run_generated import ArenaAttempt
 from harness_protocol.decode import decode
 from tests.harness_eval.arena.arena_kit import (
+    CODE_FILE,
     GOOD,
     HANG,
     LAZY,
     READ,
     SETTINGS,
+    SOLVED,
     Bench,
     alive,
     arm,
@@ -87,6 +89,8 @@ WRONG: dict[str, list[Line]] = {
     "an end without a start": [end(1)],
     "two ends of one attempt": [start(1), end(1), end(1)],
     "two starts without an end": [start(1), start(2, "two")],
+    "one number started twice": [start(1), start(1, "two")],
+    "an end line that names another arm than its start": [start(1), end(1) | {"arm": "two"}],
     "a number that is left out": [start(1), end(1), start(3, "two")],
     "a number that is used twice": [start(1), end(1), start(1, "two")],
     "a run that begins with number two": [start(2)],
@@ -127,9 +131,14 @@ def wait_for(ready: Callable[[], bool], what: str) -> None:
 
 def killed_while_an_arm_runs(bench: Bench, *entries: dict[str, Any], sig: int) -> int:
     """Start the command line, kill the runner while its first arm hangs. Returns the arm's pid."""
-    runner = subprocess.Popen(
-        bench.command(*entries), env=os.environ | {"PYTHONDONTWRITEBYTECODE": "1"}
-    )
+    # A shell may have told this process to ignore Ctrl-C, and a child would inherit that.
+    old = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        runner = subprocess.Popen(
+            bench.command(*entries), env=os.environ | {"PYTHONDONTWRITEBYTECODE": "1"}
+        )
+    finally:
+        signal.signal(signal.SIGINT, old)
     wait_for(lambda: bool(bench.lines("pid")), "the first arm")
     wait_for(lambda: (bench.root / "in").exists(), "the arm at work")
     runner.send_signal(sig)
@@ -204,6 +213,56 @@ def test_the_folder_of_a_killed_attempt_is_gone_before_the_next_arm_starts(tmp_p
     assert old not in seen
     assert seen.count("attempt-") == 1
     assert seen.strip().endswith(" 1")
+
+
+def test_a_runner_that_dies_before_it_could_note_the_process_leaves_none(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    entries = [arm("only", hang_once(bench))]
+    command = bench.command(*entries)
+    # The same program, but it is killed at the moment when it wants to write the line.
+    code = (
+        "import os, sys\nfrom harness_eval.arena import __main__, attempt\n"
+        "def die(*args):\n    print(args[3].group, flush=True)\n    os.kill(os.getpid(), 9)\n"
+        "attempt._journal_group = die\n__main__.main(sys.argv[1:])\n"
+    )
+    died = subprocess.run(
+        [command[0], "-c", code, *command[3:]],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    lost = int(died.stdout)
+    wait_for(lambda: (bench.root / "in").exists(), "the arm at work")
+    assert alive(lost)
+    assert bench.lines("pid") == []
+
+    assert bench.run(*entries).valid
+
+    assert not alive(lost)
+    assert str(lost) in bench.incidents()
+
+
+def test_a_runner_that_is_killed_while_it_grades_leaves_no_grader(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    flag = str(tmp_path / "in")
+    slow = f"import os, time\nif not os.path.exists({flag!r}):\n    time.sleep(60)\n{SOLVED}"
+    # The judged code waits when the tests load it, the first time.
+    entries = [arm("only", READ + f"pathlib.Path({CODE_FILE!r}).write_text({slow!r})\n")]
+    runner = subprocess.Popen(bench.command(*entries))
+    wait_for(lambda: len(bench.lines("pid")) == 2, "the grader")
+    time.sleep(0.7)
+    runner.kill()
+    runner.wait()
+    graders = [line["pgid"] for line in bench.lines("pid") if line["role"] == "grader"]
+    assert alive(graders[0])
+    Path(flag).touch()
+
+    bench.run(*entries)
+
+    assert not [item for item in process_table().values() if item.group == graders[0]]
+    assert bench.outcomes()[0] == "crashed"
+    assert list(bench.tmp.iterdir()) == []
 
 
 def test_a_number_that_now_belongs_to_another_program_is_left_alone(tmp_path: Path) -> None:

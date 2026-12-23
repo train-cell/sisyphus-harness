@@ -240,6 +240,7 @@ def test_an_arm_that_changes_the_suite_ends_the_run_as_invalid(tmp_path: Path, w
         "open(path, 'wb').write(data.replace(b'491', b'000'))\n"
         "os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))\n"
     )
+    before = target.read_bytes()
     if what == "answers":
         code = READ + f"open({str(target)!r}, 'a').write('# x\\n')\n"
 
@@ -250,9 +251,21 @@ def test_an_arm_that_changes_the_suite_ends_the_run_as_invalid(tmp_path: Path, w
     assert bench.lines()[-1]["event"] == "invalid"
     assert summary.attempts_run < 4
     # The run cannot go on, not even when the suite is put back.
-    with pytest.raises(ArenaError) as refused:
+    target.write_bytes(before)
+    with pytest.raises(ArenaError, match="ERR_RUN_INVALID"):
         bench.run(arm("forger", code), arm("good", GOOD))
-    assert refused.value.code in {"ERR_RUN_MISMATCH", "ERR_RUN_INVALID"}
+
+
+def test_a_changed_judge_judges_nothing_not_even_in_the_last_attempt(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    hidden = bench.suite_dir / "tasks" / "sum-one" / "grader" / "tests" / "test_hidden_total.py"
+
+    summary = bench.run(arm("forger", READ + f"open({str(hidden)!r}, 'w').write('')\n"))
+
+    assert (summary.attempts_run, summary.valid) == (1, False)
+    assert "ERR_SUITE_CHANGED" in bench.report()["invalid_reasons"][0]
+    assert [line["role"] for line in bench.lines("pid")] == ["arm"]  # no grader was started
+    assert bench.ends()[0]["verdict"] is None
 
 
 def test_a_suite_that_changes_between_two_attempts_is_noticed(
@@ -285,6 +298,23 @@ def test_an_arm_that_changes_earlier_evidence_ends_the_run_as_invalid(tmp_path: 
 
     assert not summary.valid
     assert "ERR_EVIDENCE_CHANGED" in bench.report()["invalid_reasons"][0]
+
+
+def test_a_change_of_the_code_that_judges_is_noticed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = tmp_path / "package"
+    package.mkdir()
+    (package / "grading.py").write_text("PASS = False\n", encoding="utf-8")
+    monkeypatch.setattr("harness_eval.arena.guard.CODE", (package,))
+    bench = Bench(tmp_path)
+
+    summary = bench.run(
+        arm("forger", READ + f"open({str(package / 'grading.py')!r}, 'w').write('PASS = True')\n")
+    )
+
+    assert not summary.valid
+    assert "ERR_JUDGE_CHANGED: the code" in bench.report()["invalid_reasons"][0]
 
 
 def test_a_changed_environment_of_the_runner_is_noticed(
