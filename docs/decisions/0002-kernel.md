@@ -192,10 +192,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 54 reads, 55 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 54 reads, 56 writes with a
 `command_id`, one same-key write and five `not_safe` methods.
 
-- `command_id` (55 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (56 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -282,6 +282,34 @@ Six writes take an optional `expected`: `flags.set` (the flag's `updated_at`), `
 `ideas.resolve` (the idea's state), `cron.pause` and `cron.resume` (the job's `enabled`), `ledger.session_update` (the session's
 status). When `expected` is given and the state now is different, the write is refused with `ERR_STALE_BASE` and changes nothing.
 Without `expected` the write is unconditional. Each answer shows the new revision, so a client can send it back.
+
+## Executions of a job
+
+`cron.record_execution` is one step of one planned moment, and the scheduler writes each step before it acts:
+
+| Report | Meaning | Rules |
+|---|---|---|
+| no `lease_epoch`, `running` | The moment is decided: the job runs | The job is active and runs nothing else. The moment is not before the plan and not in the future. `next_run_utc` is required and later, or null |
+| no `lease_epoch`, `skipped_*` | The moment is decided: nothing runs | The same, and the summary says why |
+| no `lease_epoch`, `running`, `answers_utc` | The run that a person asked for begins | `answers_utc` is the `asked_utc` of the job now. It names no `next_run_utc`, because the plan stays |
+| `lease_epoch`, `running` | Another scheduler takes the execution over | The lease is the present one. It rises by one, and the old holder gets `ERR_STALE_LEASE` from then on |
+| `lease_epoch`, any end | The execution is over | The lease is the present one. `tokens_used` null means unknown. A failure counts, a success clears the count, a cancelled run does neither |
+
+So a planned moment has one row, whatever number of schedulers looks at it, and a clock that is set back repeats nothing: a moment before
+the plan is `ERR_COMMAND_CONFLICT`. The fifth failure in a row pauses the job in the same transaction. A report with a lease may use the
+disk reserve, because an end that is not written would look like work that never stopped.
+
+`cron.trigger_now` keeps the request of a person in `asked_utc`, beside the plan, until a run of the job begins. Whatever holds or skips a
+planned moment can therefore not lose it. A paused job is refused. With an `event` the job must wait for that event, and its plan becomes
+this moment.
+
+`cron.resume` takes an optional `next_run_utc`: with it the job goes on from there, without it the moments of the pause count as missed.
+With `replaces_utc`, the plan that the caller saw, nothing is resumed: only the plan of an active job moves, its failures in a row stay,
+and another plan now is `ERR_STALE_BASE`. The scheduler uses this when a clock that was wrong left the plan too far ahead.
+
+`cron.list` has two lists, and every job of a page is in one of them: `items`, and `unreadable` with the ID, the name, `enabled`, the channel
+and the member that cannot be read. `cron.pause` needs nothing of the row but its ID, and it answers null for a job that is paused now and
+cannot be read. Whatever would start such a job is refused at `/job_id` with that member.
 
 ## Low disk
 
@@ -527,6 +555,8 @@ by SIGKILL and by nothing else, and a kill test accepts nothing else.
 
 Nothing had landed when these changes were made, so the first migration carries them. The second one (`0002_guards.sql`) adds the tables of
 `docs/decisions/guards.md` and changes none of these. The third one (`0003_owner_devices.sql`) adds two columns to them.
+The fourth one (`0004_memory.sql`) and the fifth one (`0005_organs.sql`) belong to the memory and to the accounts of the skills.
+The sixth one (`0006_cron.sql`) adds `cron_jobs.asked_utc` and an index over the executions that run.
 
 Changes to the schema of Appendix A:
 

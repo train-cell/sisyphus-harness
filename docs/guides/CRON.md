@@ -1,0 +1,154 @@
+# Scheduled jobs
+
+A job is work that starts by itself: at fixed times, once at a moment, or when something happens. This guide says what a job does and
+what it does not do. The code is `packages/cron`; the kernel keeps the jobs, their plan and their history.
+
+## Make a job
+
+```ts
+const service = new CronService({ call: client.call.bind(client), clock: new SystemClock(), onChange: () => scheduler.wake() });
+const proposal = service.propose({
+  name: "χάπια",
+  text: "κάθε Δευτέρα στις 9",
+  timezone: "Europe/Athens",
+  does: { format: "cron_blueprint/1", kind: "remind", text: "Πάρε τα χάπια" },
+  delivery_channel: "chat-1",
+});
+// proposal.schedule: "κάθε Δευτέρα στις 09:00"
+// proposal.next: ["2026-12-28 09:00", "2027-01-04 09:00", "2027-01-11 09:00"]
+await service.save(proposal);
+```
+
+`propose` saves nothing. It shows the schedule as a sentence, the next three moments that will really run, and notes on everything that
+was guessed. `save` is the yes to exactly that: when the next moments are not the shown ones any more, it refuses with
+`ERR_CRON_PROPOSAL_OLD`, and the proposal has to be looked at again.
+
+A name is one line of 1 to 64 characters, without control characters or invisible ones, and no two jobs share one. Two ways to write the
+same accented letter are the same name. The kernel decides this for everybody who registers a job; the service only says it earlier.
+
+There are two kinds of work:
+
+| Kind | What happens |
+|---|---|
+| `remind` | The text is sent as it is. No model runs |
+| `task` | A separate worker runs a task contract with a pinned model, limits for tokens and cost, and a deadline |
+
+A task runs in mode `plan` (it reads and changes nothing) or `worktree` (it works in a copy of the last commit). Its changes come back
+as a patch that waits for a person. A job never merges anything, and it never starts or changes other jobs. The host says where the copies
+lie (`new Worktrees(folder)`): outside of the app home, because the kernel refuses a run in it.
+
+What a task may do is said by its task contract: the mode, the kinds of tools, the folders and the limits. **The `permissions` of a job are
+stored and not applied yet.** They add nothing to the contract, and they take nothing away from it. Every answer of the kernel about a job
+says so with `permissions_applied: false`, and the proposal and the list have a note when a job has any. The Plugin SDK (M5.1) will apply
+them, as a limit that can only make the contract narrower.
+
+## Say when
+
+| Greek | English | Stored |
+|---|---|---|
+| κάθε Δευτέρα και Πέμπτη στις 9 | every Monday and Thursday at 9 | `0 9 * * 1,4` |
+| τις καθημερινές στις 8 και μισή | on weekdays at half past 8 | `30 8 * * 1-5` |
+| κάθε 15 λεπτά από τις 9 μέχρι τις 17 | every 15 minutes from 9 to 17 | `*/15 9-16 * * *` |
+| την 1η κάθε μήνα στις 9 | on the 1st of every month at 9 | `0 9 1 * *` |
+| σε 20 λεπτά, αύριο στις 9, την Παρασκευή στις 5 το απόγευμα | in 20 minutes, tomorrow at 9, on Friday at 5 pm | one moment |
+
+No model reads these words, so the same words always give the same schedule. What cannot be kept exactly is refused with a way on: "every
+45 minutes", "every other day", "the first Monday of the month", "except Sunday", "until Friday". What was guessed is a note, for example
+"You named no time, so I took 09:00".
+
+The other form has five fields: minute, hour, day of the month, month, weekday. Names (`MON`, `JAN`), ranges, lists and steps are read and
+stored as numbers. When both the day of the month and the weekday are limited, one of the two is enough, as cron has always done it. A
+field that begins with `*`, such as `*/2`, counts as not limited there.
+
+## One run for each planned moment
+
+The kernel stores every planned moment of a job at most once. Two schedulers, a second wake up or a restart cannot start it again. One
+scheduler works at a time; another one waits and takes over when the first is gone. It takes over what was running too: a run that still
+works is followed to its end, one that never began is started if its deadline has not passed, and the rest is written down as interrupted.
+
+A result goes into the durable outbox with the key of its execution, before the end is written. So a crash between the two repeats the
+write and not the message.
+
+## When clocks change
+
+- **Fixed hours follow the clock on the wall.** A time that is left out in spring runs at the first moment after the change (03:30 becomes
+  04:00 in Athens). A time that comes twice in autumn runs the first time only.
+- **A job of every hour follows real time.** It runs whenever the clock shows its minute, so no hour is missed and none is crowded.
+- "In 12 hours" is real time. "In 1 day" is the same time on the clock on the wall.
+- A clock that is set forward has missed moments, as after sleep.
+- **A clock that is set back repeats nothing**, because a moment that has a line in the history never gets a second run.
+
+A clock can be wrong for a while: a flat battery, or a wrong time server. One look at a clock that is a year ahead moves the plan of a
+repeated job a year ahead. When the clock is right again, the scheduler sees that the plan is later than the next moment of the job, and
+plans it again for the first moment that has no line in the history and is outside the quiet hours. Whoever gets the results of the job
+reads this once, with the old time and the new one. The failures in a row stay counted, and a paused job stays paused. An event that came
+under the wrong clock starts its job at once, and the time limit of a job that began then still ends it.
+
+These things follow from this:
+
+- Moments that ran while the clock was ahead have their run. A clock that was four hours ahead for two hours leaves a job of every hour
+  waiting until it is behind the moments that ran.
+- Several missed moments can share one run, and only the last of them has a line. When the clock goes back over them, each of the others
+  can still run once. A correction of up to ten minutes moves no plan, so the usual small corrections do not cause this.
+- A timer whose time came under the wrong clock is over, as after a sleep: it has run, or its policy was `skip` and the person reads that.
+- A message that was written under the wrong clock goes out all the same, unless quiet hours held it back: then it waits for their end as
+  that clock had it.
+- After a clock that was far behind, the number of missed moments that a run names also counts moments that had their run before.
+
+## Run it now
+
+`service.runNow(id)` asks for one run besides the schedule. The kernel either keeps the request or refuses it:
+
+- **Kept:** the job shows since when it was asked (`asked_utc`), and exactly one run follows. It starts when the job is free: at once, or
+  after the run that goes on. A restart of the scheduler or of the kernel loses nothing, and asking again before the run begins is the same
+  request.
+- **Refused:** a paused job has to be resumed first (`ERR_INVALID_TRANSITION`). A paused timer whose time has passed cannot be resumed; make a
+  new one. When a job is paused while its asked run still waits, the run comes after the resume.
+
+Quiet hours and the policy for missed moments do not stand against such a run. It still needs a free place and room on the machine, and it
+waits for them as long as it takes. The schedule stays as it is. When a planned moment is due anyway, its run is the one that was asked for,
+so one yes never gives two runs.
+
+An event (`service.emit`) is different: it makes its jobs due, and they wait for the end of their quiet hours.
+
+## Missed moments
+
+A moment is missed when it is seen more than a minute late because the computer slept or the harness was off.
+
+| `missed_run_policy` | After a night with 8 missed moments |
+|---|---|
+| `run_once` (the usual one) | One run, which says that it stands for 8 |
+| `skip` | No run. One line in the history says how many and from when to when |
+| `run_all` | They run one after the other, the newest 10 at most. The rest is one line in the history |
+
+Whoever gets the results of the job also gets one message about everything that was skipped.
+
+## Reasons to wait
+
+- **Quiet hours** belong to a job and may go over midnight. A repeated job skips them with one line for the whole night. A timer or an
+  event waits until they end. Results wait too: the outbox does not send them earlier. A run that a person asks for starts at once.
+- **No room:** under memory pressure, heat, a low battery, or while the user works, a job is held. After half an hour, or when its next
+  moment comes, the moment is skipped as `skipped_pressure`, with what it waited for. A timer waits on, because nothing would come after it.
+- **Too many at once:** two jobs run at the same time. The others keep their place in line, and that is not a missed moment.
+
+## When a job fails
+
+The history says why: the time limit, the budget, checks that did not pass, a worker that died, no worktree, an unreadable description.
+After five failures in a row the kernel pauses the job, and one message says how to go on. `resume` plans from now on; what came during the
+pause was not missed. A run that a person cancels does not count as a failure.
+
+Tokens are written as unknown (`null`), never as 0, when nobody can say how many were used.
+
+## When a job cannot be read
+
+A damaged file or another version can leave a job whose stored row nobody can read: broken JSON, an unknown trigger, a time zone that is
+nowhere. Such a job stops alone, and the others run on.
+
+- `service.list()` names it with `job: null` and the place of the trouble in `problem`. Its history stays readable.
+- Whoever gets its results reads about it, at most once a day, until it is paused or repaired. When another job joins it on the same day,
+  one more message names both.
+- `service.pause(id)` works, because it needs nothing of the row. `runNow` and `resume` refuse with `ERR_CRON_UNREADABLE`, because their yes
+  would be empty. A job whose ID itself is damaged is in the list too, but nothing finds it by that ID, so it can be neither paused nor
+  started.
+- A run of it that goes on is written down at its end. After a repair the next look takes the job up again, and what came meanwhile counts
+  as missed.

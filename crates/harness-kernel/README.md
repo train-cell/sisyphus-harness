@@ -173,10 +173,10 @@ with its exact members) and the notifications with their `type`. `params` and `r
 `store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
 this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 54
-methods are reads, 55 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
+methods are reads, 56 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
 `trust.device_pair`, `codeidx.open_server` and `codeidx.talk_server` are not safe to repeat.
 
-Registered now, by namespace (115 methods):
+Registered now, by namespace (116 methods):
 
 - `kernel.*`: `ping`, `version`, `health`, `resource_status`, `away_mode_set`, `away_mode_status`, `shutdown`. `kernel.handshake` is the protocol's own
   method and is not in the table.
@@ -195,7 +195,7 @@ Registered now, by namespace (115 methods):
   `record_organ`, `organ_accounts`, `organ_usage`, `pin_organ` (owner only).
 - `store.*`: `put_blob`, `get_blob`, `stage_candidate`, `get_manifest`, `list_artifacts`, `list_organs`,
   `check_drift`, `rollback`, `approve_and_promote`, `archive_organ`, `restore_organ`.
-- `cron.*`: `register`, `pause`, `resume`, `history`, `list`, `record_execution`.
+- `cron.*`: `register`, `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
 - `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`. `ideas.*`: `add`, `resolve`, `list`.
 - `memory.*`: `get_note`, `fts_search`, `index_sync` (system only), `list_probation`, `approve_probation`, `reject_probation`.
 - `arena.*`: `register_experiment`, `record_run`, `record_result`, `report`.
