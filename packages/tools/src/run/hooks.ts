@@ -69,5 +69,7 @@ export async function askHooks(
   if (decision.changed_arguments === undefined) {
     throw new ToolError("ERR_HOOK_DENIED", "a hook changed the arguments and named none", "none");
   }
-  return { values: decision.changed_arguments as Values, changed: true, ask: null };
+  // A copy again: what the hook still holds is not what the kernel will be asked about.
+  const changed = structuredClone(decision.changed_arguments) as Values;
+  return { values: changed, changed: true, ask: null };
 }

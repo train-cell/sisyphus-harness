@@ -13,12 +13,12 @@ import {
   StreamableHttpTransport,
 } from "@earendil-works/pi-mcp";
 import { BRAND } from "@harness/protocol";
-import { ToolError } from "@harness/tools";
+import { byForm, type Decision, ToolError } from "@harness/tools";
 import { type Failure, failureOf, wordsOf } from "./errors.ts";
+import { boundTo, type Fetch } from "./http.ts";
 import { type ProgramEnd, ServerProgram } from "./program.ts";
+import { PerSecond } from "./rate.ts";
 import { DEFAULT_SERVER_LIMITS, type ServerLimits, type ServerSettings } from "./settings.ts";
-
-export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 export interface ConnectionPlace {
   /** Where a program starts. */
@@ -26,6 +26,8 @@ export interface ConnectionPlace {
   /** Each program gets a folder of its own below this one as its home, for its settings and caches. */
   readonly homes: string;
   readonly fetch?: Fetch;
+  /** Asked before every start. `isAgain`: it has run before, and what it consists of may have changed since then. */
+  readonly mayStart: (isAgain: boolean, signal: AbortSignal) => Promise<Decision>;
 }
 
 export type CallEnd =
@@ -41,12 +43,15 @@ export type CallEnd =
 
 interface Session {
   readonly client: McpClient;
-  readonly program: ServerProgram | null;
+  /** Null for a server elsewhere. */
+  program: ServerProgram | null;
 }
+
+/** Nobody has allowed the start, so nothing was started and nothing was sent. */
+class NotAllowed extends ToolError {}
 
 /** Programs of the system and of the usual package managers. Whatever else the user has in the path is not passed on. */
 const PATHS = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
-const SECOND = 1_000;
 /** Lists are read again at most this often after a server said that its tools have changed. */
 const LIST_AGAIN_MS = 250;
 const MAX_LISTS = 100;
@@ -59,7 +64,9 @@ export class McpConnection {
   #session: Session | null = null;
   #opening: Promise<Session> | null = null;
   #starts = 0;
-  #closed = false;
+  #hasRun = false;
+  /** Aborted when it is closed for good, also while somebody is still asked about a start. */
+  readonly #closed = new AbortController();
   /** Why the server was stopped by this side, for the next one who asks. */
   #trouble: string | null = null;
 
@@ -101,7 +108,7 @@ export class McpConnection {
     } catch (error) {
       const failure: Failure = signal.aborted
         ? { kind: "stopped" }
-        : { kind: "lost", text: wordsOf(error) };
+        : { kind: error instanceof NotAllowed ? "refused" : "lost", text: wordsOf(error) };
       return { kind: "failed", failure, program: null, notSent: true };
     }
     try {
@@ -123,7 +130,7 @@ export class McpConnection {
 
   /** Ends the connection and the program for good. */
   async close(): Promise<ProgramEnd | null> {
-    this.#closed = true;
+    this.#closed.abort();
     const opening = await this.#opening?.catch(() => null); // intentionally ignored: it is closed in any case
     const session = this.#session ?? opening ?? null;
     return session === null ? null : this.#stop(session, true);
@@ -138,12 +145,15 @@ export class McpConnection {
     // A server elsewhere does not end with one call, and the next call can use the same session.
     if (session.program === null && !isLast) return null;
     if (this.#session === session) this.#session = null;
-    await session.client.close().catch(() => undefined); // intentionally ignored: the end of the program is what counts
-    return session.program === null ? null : session.program.stop();
+    const closing = session.client.close().catch(() => undefined); // intentionally ignored: the end of the program is what counts
+    // The client waits for the end of a program without a limit, so nobody waits for the client.
+    if (session.program !== null) return session.program.stop();
+    await closing;
+    return null;
   }
 
   #ready(signal: AbortSignal): Promise<Session> {
-    if (this.#closed) throw new ToolError("ERR_MCP_CLOSED", "the server was closed", "none");
+    if (this.#closed.signal.aborted) throw closed();
     if (this.#session !== null) return Promise.resolve(this.#session);
     this.#opening ??= this.#connect(signal).finally(() => {
       this.#opening = null;
@@ -157,22 +167,30 @@ export class McpConnection {
       const text = `the server ended ${this.#starts} times and is not started again. ${this.#trouble ?? ""}`;
       throw new ToolError("ERR_MCP_START", text.trim(), "none");
     }
+    const both = AbortSignal.any([signal, this.#closed.signal]);
+    const decision = await stoppable(this.#place.mayStart(this.#hasRun, both), both);
+    if (!decision.allow) throw new NotAllowed(decision.code, decision.reason, "none");
     this.#starts += 1;
-    const { transport, program } = this.#transport();
+    this.#hasRun = true;
     const client = new McpClient({
       name: BRAND.command,
       version: "0.1.0",
       connectTimeoutMs: connectMs,
       requestTimeoutMs: this.limits.callMs,
     });
-    const session: Session = { client, program };
-    this.#watch(session, transport);
+    const session: Session = { client, program: null };
+    const give = (why: string) => {
+      this.#trouble ??= why;
+      void this.#stop(session, true);
+    };
+    const transport = this.#transport(session, give);
+    this.#watch(session, transport, give);
     try {
       await stoppable(client.connect(transport), signal);
       await this.#list(session, signal);
-      if (this.#closed) throw new ToolError("ERR_MCP_CLOSED", "the server was closed", "none");
+      if (this.#closed.signal.aborted) throw closed();
     } catch (error) {
-      const words = program?.stderr.trim() ?? "";
+      const words = byForm(session.program?.stderr.trim() ?? "");
       await this.#stop(session, true);
       const why = this.#trouble ?? `the server gives no usable answer: ${wordsOf(error)}`;
       this.#trouble = words === "" ? why : `${why}. Its last words: ${wordsOf(words.slice(-300))}`;
@@ -184,23 +202,23 @@ export class McpConnection {
     return session;
   }
 
-  #transport(): { transport: McpTransport; program: ServerProgram | null } {
+  #transport(session: Session, onFlood: (why: string) => void): McpTransport {
     const { settings, limits } = this;
     if (settings.kind === "http") {
-      const transport = new StreamableHttpTransport({
+      return new StreamableHttpTransport({
         url: settings.url,
         headers: { ...settings.headers },
-        fetch: staysThere(this.#place.fetch ?? fetch),
+        fetch: boundTo(this.#place.fetch ?? fetch, onFlood),
         maxMessageBytes: limits.messageBytes,
       });
-      return { transport, program: null };
     }
     const home = join(this.#place.homes, settings.name);
     mkdirSync(home, { recursive: true, mode: 0o700 });
-    const program = new ServerProgram({
+    session.program = new ServerProgram({
       command: settings.command,
       args: settings.args ?? [],
       folder: this.#place.project,
+      onFlood,
       env: {
         PATH: [dirname(process.execPath), ...PATHS].join(":"),
         HOME: home,
@@ -211,16 +229,12 @@ export class McpConnection {
       maxMessageBytes: limits.messageBytes,
       stopMs: limits.stopMs,
     });
-    return { transport: program.transport, program };
+    return session.program.transport;
   }
 
   /** What no server should do ends it: it writes no messages, answers what nobody asked, or never stops talking. */
-  #watch(session: Session, transport: McpTransport): void {
+  #watch(session: Session, transport: McpTransport, give: (why: string) => void): void {
     const { defects, notices, messageBytes } = this.limits;
-    const give = (why: string) => {
-      this.#trouble ??= why;
-      void this.#stop(session, true);
-    };
     let wrong = 0;
     session.client.onError((error) => {
       wrong += 1;
@@ -229,14 +243,9 @@ export class McpConnection {
       else if (wrong > defects)
         give(`it sent ${wrong} things that are no answer: ${wordsOf(error)}`);
     });
-    let since = performance.now();
-    let heard = 0;
+    const heard = new PerSecond(notices);
     transport.onMessage((message) => {
-      if (!("method" in message)) return;
-      const now = performance.now();
-      if (now - since > SECOND) [since, heard] = [now, 0];
-      heard += 1;
-      if (heard > notices)
+      if ("method" in message && !heard.add(1))
         give(`it sent more than ${notices} messages in a second that nobody asked for`);
     });
     session.client.onClose(() => {
@@ -282,15 +291,4 @@ async function stoppable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   }
 }
 
-/** The kernel was asked about one address, so an answer that leads to another one is an error. */
-function staysThere(send: Fetch): Fetch {
-  return async (input, init) => {
-    const response = await send(input, { ...init, redirect: "manual" });
-    if (response.status < 300 || response.status > 399) return response;
-    await response.body?.cancel();
-    throw new ToolError(
-      "ERR_MCP_REDIRECT",
-      "the server leads to another address, which nobody has allowed",
-    );
-  };
-}
+const closed = () => new ToolError("ERR_MCP_CLOSED", "the server was closed", "none");

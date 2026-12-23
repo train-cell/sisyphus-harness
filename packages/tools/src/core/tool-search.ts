@@ -54,14 +54,18 @@ export function toolSearchTool(shelf: Shelf, changes: boolean, outputBytes: numb
       }
       const name = String(values.call);
       const tool = shelf.find(name);
-      if (!shelf.knows(name)) {
+      const mustKnow = async () => {
+        if (shelf.knows(name)) return;
         const text = `you have not seen the definition of ${name}. Here it is, so call it again if it fits.\n${await loaded(shelf, [name], room)}`;
         throw new ToolError("ERR_TOOL_NOT_LOADED", text, "none");
-      }
+      };
+      await mustKnow();
       return {
         summary: `tool_search call ${tool.name}`,
         effects: [],
         async run(context) {
+          // Its source can have changed it since the plan.
+          await mustKnow();
           const { value: _data, ...outcome } = await context.inside(name, values.arguments ?? {}, {
             reader: "model",
           });

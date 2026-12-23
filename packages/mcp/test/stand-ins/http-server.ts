@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { type Behavior, endByItself, log, TOOLS } from "./behavior.ts";
+import { type Behavior, endByItself, log, pour, TOOLS } from "./behavior.ts";
 import { goodServer } from "./good-server.ts";
 
 const behavior = JSON.parse(readFileSync(process.argv[2] ?? "", "utf8")) as Behavior;
@@ -35,6 +35,12 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     headers: request.headers,
   });
   if (behavior.mode === "good") return good(request, response, body);
+  if (request.method === "GET" && ["flood-comments", "reconnect"].includes(behavior.mode)) {
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    if (behavior.mode === "reconnect") response.end("retry: 0\nid: 1\ndata:\n\n");
+    else pour(response, ": x\n");
+    return;
+  }
   if (request.method !== "POST" || body?.id === undefined) {
     response.writeHead(request.method === "POST" ? 202 : 405).end();
     return;

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { systemCodeOf, ToolError } from "../errors.ts";
-import { isRealPlace, type Place, unreadable } from "./place.ts";
+import { isRealPlace, moved, type Place, unreadable } from "./place.ts";
 
 export interface TextFile {
   readonly place: Place;
@@ -42,7 +42,12 @@ export async function readTextFile(place: Place): Promise<TextFile | null> {
   };
 }
 
-/** The bytes of a new version: with the mark and the line ends that the file has. */
+/** A whole new text with the line ends that the file has. Whoever wrote it has perhaps never seen them. */
+export function withEndsOf(file: Pick<TextFile, "lineEnd"> | null, text: string): string {
+  return file?.lineEnd === "\r\n" ? text.replace(/\r?\n/g, "\r\n") : text;
+}
+
+/** The bytes of a new version, with the mark that the file has. */
 export function bytesOf(file: Pick<TextFile, "hasMark">, text: string): Buffer {
   return Buffer.from(file.hasMark ? MARK + text : text, "utf8");
 }
@@ -88,9 +93,6 @@ async function readBytes(place: Place): Promise<{ bytes: Buffer; mode: number } 
     await handle.close();
   }
 }
-
-export const moved = () =>
-  new ToolError("ERR_PATH_CHANGED", "the path changed while it was checked", "none");
 
 function textIn(bytes: Buffer): string {
   const binary = new ToolError("ERR_FILE_BINARY", "this file is no text", "none");

@@ -42,6 +42,24 @@ describe("the settings of a server", () => {
     expect(said(settings)).toMatch(new RegExp(`^ERR_MCP_SETTINGS .*${why}`));
   });
 
+  it("are refused with a credential wherever it stands, by its form or by the word before it", () => {
+    const key = `ghp_${"a1B2".repeat(9)}`;
+    for (const settings of [
+      { ...base, args: ["--auth", key] },
+      { ...base, args: [`--url=https://example.com/${key}`] },
+      { ...base, args: ["--token=tiger"] },
+      { ...base, args: ["--api-key", "tiger"] },
+      { ...base, env: { GITHUB_PAT: key } },
+      { ...http, url: `https://example.com/mcp/${key}` },
+      { ...http, headers: { "X-Who": key } },
+    ]) {
+      expect(said(settings)).toMatch(/^ERR_MCP_SETTINGS .*credential/);
+      expect(said(settings)).not.toMatch(/tiger|a1B2/);
+    }
+    for (const args of [["--token-file", "/x"], ["--tokens=5"], ["--token"], ["--key", "--x"]])
+      expect(said({ ...base, args })).toBe("fine");
+  });
+
   it("never repeat a credential in the error", () => {
     expect(said({ ...base, env: { API_KEY: "tiger" } })).not.toContain("tiger");
   });

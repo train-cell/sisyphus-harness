@@ -39,6 +39,13 @@ export async function placeOf(root: string, given: string): Promise<Place> {
   return { absolute, relative: inside === "" ? "." : inside.split(sep).join("/") };
 }
 
+/** The place that the kernel was asked about. When its path leads somewhere else by now, nobody has judged that. */
+export async function judgedPlace(root: string, absolute: string | undefined): Promise<Place> {
+  const place = await placeOf(root, absolute ?? "");
+  if (place.absolute !== absolute) throw moved();
+  return place;
+}
+
 async function realFolder(root: string): Promise<string> {
   try {
     return await realpath(root);
@@ -78,6 +85,9 @@ export async function isRealPlace(path: string): Promise<boolean> {
     return false;
   }
 }
+
+export const moved = () =>
+  new ToolError("ERR_PATH_CHANGED", "the path changed while it was checked", "none");
 
 const outside = () => new ToolError("ERR_PATH_OUTSIDE", "the path is outside the project", "none");
 

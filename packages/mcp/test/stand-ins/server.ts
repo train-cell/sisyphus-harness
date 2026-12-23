@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { type Behavior, endByItself, log, TOOLS } from "./behavior.ts";
+import { type Behavior, endByItself, log, pour, TOOLS } from "./behavior.ts";
 import { goodServer } from "./good-server.ts";
 
 const behavior = JSON.parse(readFileSync(process.argv[2] ?? "", "utf8")) as Behavior;
@@ -26,7 +26,7 @@ if (behavior.stubborn === true) {
 if (mode === "crash-start") {
   // The helper needs a moment until it no longer listens.
   if (behavior.stubborn === true) await new Promise((done) => setTimeout(done, 500));
-  console.error("η ρύθμιση λείπει: no settings");
+  console.error(behavior.lastWords ?? "η ρύθμιση λείπει: no settings");
   process.exit(3);
 }
 
@@ -69,6 +69,8 @@ function answer({ id, method, params }: Message): void {
     });
   } else if (method === "tools/list") {
     reply({ tools: behavior.tools ?? TOOLS });
+    if (mode === "flood-blank") pour(process.stdout, "\n");
+    if (mode === "flood-stderr") pour(process.stderr, "x");
   } else if (method === "tools/call") {
     misbehave(params?.arguments ?? {}, reply);
   }
@@ -112,10 +114,5 @@ function misbehave(given: { readonly [name: string]: unknown }, reply: (r: unkno
 
 /** As fast as the other side reads. */
 function forever(value: unknown): void {
-  const line = `${typeof value === "string" ? value : JSON.stringify(value)}\n`.repeat(100);
-  const more = () => {
-    while (process.stdout.write(line)) if (process.stdout.destroyed) return;
-    process.stdout.once("drain", more);
-  };
-  more();
+  pour(process.stdout, `${typeof value === "string" ? value : JSON.stringify(value)}\n`);
 }

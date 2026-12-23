@@ -3,7 +3,7 @@
  * which tools the run may use, and which of them only read. What a server says about itself changes nothing of that.
  */
 import { validateMcpServerConfig } from "@earendil-works/pi-mcp";
-import { type ActionRequest, ToolError } from "@harness/tools";
+import { type ActionRequest, byForm, ToolError } from "@harness/tools";
 
 export interface ServerLimits {
   /** From the start of the program to its answer to the first message. */
@@ -65,6 +65,9 @@ export type ServerSettings = ProgramSettings | HttpSettings;
 
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,30}[A-Za-z0-9])?$/;
 const SECRET = /key|token|secret|passw|credential|auth|cookie|bearer/i;
+/** An argument whose value is a credential: `--token=x`, or `--token` with the value after it. */
+const SECRET_ARGUMENT =
+  /^--?(?:[a-z0-9-]+-)?(?:token|secret|password|passwd|credentials?|(?:api-?)?key)(=.+)?$/i;
 const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
 
 /** Throws `ERR_MCP_SETTINGS` with the reason, before anything is started. */
@@ -89,12 +92,27 @@ export function checkSettings(settings: ServerSettings): void {
     const why = addressProblem(settings.url);
     if (why !== null) refuse(why);
   }
-  const named = settings.kind === "stdio" ? settings.env : settings.headers;
-  for (const name of Object.keys(named ?? {})) {
-    // Settings are stored as plain text, and credentials never are (Appendix B).
-    if (SECRET.test(name))
-      refuse(`has a credential in its settings (${name}). It would be stored as plain text`);
-  }
+  // Settings are stored as plain text, and credentials never are (Appendix B).
+  const where = credentialIn(settings);
+  if (where !== null)
+    refuse(`has a credential in its settings (${where}). It would be stored as plain text`);
+}
+
+/** Where a credential stands, by the word before it or by its own form. Never the credential itself. */
+function credentialIn(settings: ServerSettings): string | null {
+  const isProgram = settings.kind === "stdio";
+  const named = Object.entries((isProgram ? settings.env : settings.headers) ?? {});
+  const found = named.find(([name, value]) => SECRET.test(name) || byForm(value) !== value);
+  if (found !== undefined) return byForm(found[0]);
+  if (!isProgram) return byForm(settings.url) === settings.url ? null : "its address";
+  const words = [settings.command, ...(settings.args ?? [])];
+  const at = words.findIndex((word, index) => {
+    const next = words[index + 1];
+    const given = SECRET_ARGUMENT.exec(word);
+    const isNamed = given !== null && (given[1] !== undefined || next?.startsWith("-") === false);
+    return isNamed || byForm(word) !== word;
+  });
+  return at === -1 ? null : `argument ${at}`;
 }
 
 function addressProblem(address: string): string | null {

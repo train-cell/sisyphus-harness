@@ -167,6 +167,24 @@ describe("the limits of a script", () => {
     expect(events("inside_result").filter(({ ok }) => ok)).toHaveLength(5);
   });
 
+  it.each([
+    ["does not wait for them", 'for (;;) tools.read({ path: "a" })'],
+    ["does not care for their errors", 'for (;;) await tools.read({ path: "a" }).catch(() => 0)'],
+  ])("end one that goes on calling and %s", async (_what, text) => {
+    // Its time limit is two minutes, so only the number of its calls can end it here.
+    const { call, events } = await world({ files: { a: "x" }, insideLimits: { calls: 5 } });
+    const done = await call("code", script(text));
+    expect([done.ok, done.code, done.effect]).toEqual([false, "ERR_CALLS_TOO_MANY", "done"]);
+    expect(events("inside_result").filter(({ ok }) => ok).length).toBeLessThanOrEqual(5);
+  });
+
+  it("let it give back what it has when it hears that there are no more calls", async () => {
+    const { call } = await world({ files: { a: "x" }, insideLimits: { calls: 3 } });
+    const text = `const all = [];
+      try { for (;;) all.push((await tools.read({ path: "a" })).text); } catch { return all.join() }`;
+    expect(await call("code", script(text))).toMatchObject({ ok: true, text: "x,x,x" });
+  });
+
   it("cut what it returns", async () => {
     const { call } = await world();
     const done = await call("code", script('return "λ".repeat(2_000_000)'));

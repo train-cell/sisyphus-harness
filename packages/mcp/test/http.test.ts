@@ -57,7 +57,7 @@ describe("a server over HTTP", () => {
 
   it("is not reached without a yes", async () => {
     const server = await overHttp();
-    const at = await withServers([server.settings], { begin: false });
+    const at = await withServers([server.settings], { begin: false, nobody: true });
     at.kernel.rule = () => asks();
     const go = new AbortController().signal;
     expect((await at.servers.start(go))[0]?.problem).toContain("ERR_APPROVAL_REQUIRED");
@@ -65,6 +65,29 @@ describe("a server over HTTP", () => {
     const other = await withServers([server.settings], { begin: false, approver: saysYes });
     other.kernel.rule = () => asks();
     expect((await other.servers.start(go))[0]?.state).toBe("ready");
+  });
+});
+
+describe("a server over HTTP that nobody has called", () => {
+  it("is left when it sends lines without end that say nothing", async () => {
+    const server = await overHttp({ mode: "flood-comments" });
+    const at = await withServers([server.settings]);
+    while (at.servers.status()[0]?.state === "ready") await pause(20);
+    // It can also come so early that the start fails.
+    const [status] = at.servers.status();
+    expect(status?.problem).toContain("it sent more than 10000 lines in a second");
+  });
+
+  it("is not asked again and again when it ends its stream each time", async () => {
+    const server = await overHttp({ mode: "reconnect" });
+    const at = await withServers([server.settings], direct);
+    const streams = () => server.log().filter(({ http }) => http === "GET").length;
+    while (streams() < 5) await pause(20);
+    const [before, began] = [streams(), performance.now()];
+    await pause(2_000);
+    const seconds = (performance.now() - began) / 1_000;
+    expect(streams() - before).toBeLessThanOrEqual(Math.ceil(seconds) * 5 + 5);
+    expect(at.servers.status()[0]?.state).toBe("ready");
   });
 });
 

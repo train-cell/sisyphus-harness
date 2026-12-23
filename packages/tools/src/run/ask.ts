@@ -33,12 +33,16 @@ export interface OpenQuestion {
   readonly hookAsk: string | null;
 }
 
-/** `inKernel`: the kernel starts the command of the request itself, and looks at the approval while it does. */
+/**
+ * `inKernel`: the kernel starts the command of the request itself, and looks at the approval while it does. `whom`: only this
+ * one may answer, although the rules would let another one.
+ */
 export async function askSomebody(
   { contract, approver }: Omit<Judges, "kernel">,
   { tool, summary, request, answer, hookAsk }: OpenQuestion,
   inKernel: boolean,
   signal: AbortSignal,
+  whom?: "person",
 ): Promise<Decision> {
   const reason = [hookAsk, answer?.reason].filter((why) => why != null).join("; ");
   if (approver === undefined) {
@@ -47,7 +51,15 @@ export async function askSomebody(
   const answeredBy = answer?.answered_by ?? "review";
   const ring = answer?.ring ?? null;
   const given = await approver.ask(
-    { contract, tool, summary: visible(summary), request, reason, answeredBy, ring },
+    {
+      contract,
+      tool,
+      summary: visible(summary),
+      request,
+      reason,
+      answeredBy: whom ?? answeredBy,
+      ring,
+    },
     signal,
   );
   if (!given.yes) return no("ERR_APPROVAL_DENIED", `it was not allowed: ${given.reason}`);
@@ -61,16 +73,75 @@ export async function askSomebody(
   return { allow: true, approvalId: given.approvalId };
 }
 
-/** Whether something may happen that is no call of a tool, for example the start of a server. */
+export type Asked = Pick<OpenQuestion, "request" | "answer">;
+
+/**
+ * An answer can take minutes, and the rules of now count, not those of before the question. A yes also answers only what was
+ * asked: when the rules now want another one, it is none.
+ */
+export async function rulesChanged(
+  kernel: KernelAccess,
+  requests: readonly ActionRequest[],
+  asked: readonly Asked[],
+  signal: AbortSignal,
+): Promise<Refusal | null> {
+  for (const request of requests) {
+    const now = await kernel.check(request, signal);
+    if (now.verdict === "deny") return denied(now);
+    const before = asked.find((question) => question.request === request)?.answer;
+    if (now.verdict === "ask" && before?.answered_by !== now.answered_by) {
+      const text = `the rules changed while somebody answered, and now they ask again: ${now.reason}`;
+      return no("ERR_APPROVAL_REQUIRED", text);
+    }
+  }
+  return null;
+}
+
+interface About {
+  readonly tool: string;
+  readonly summary: string;
+  readonly request: ActionRequest;
+}
+
+/** Whether something may happen that is no call of a tool, for example a connection. */
 export async function mayHappen(
   judges: Judges,
-  about: { readonly tool: string; readonly summary: string; readonly request: ActionRequest },
+  about: About,
   signal: AbortSignal,
 ): Promise<Decision> {
   const answer = await judges.kernel.check(about.request, signal);
   if (answer.verdict === "deny") return denied(answer);
   if (answer.verdict === "allow") return { allow: true };
-  return askSomebody(judges, { ...about, answer, hookAsk: null }, false, signal);
+  return askNow(judges, about, answer, signal);
+}
+
+/**
+ * Whether a program may start that the kernel does not hold in its sandbox. Its rules count on the sandbox, so their yes is
+ * not enough here, and neither is that of a review: a person is asked each time. The kernel has no approval for such a start,
+ * so the yes is the word of the approver. `summaryFor` hears whether the rules allow the command.
+ */
+export async function mayStartOutside(
+  judges: Judges,
+  about: Omit<About, "summary"> & { readonly summaryFor: (isAllowed: boolean) => string },
+  signal: AbortSignal,
+): Promise<Decision> {
+  const answer = await judges.kernel.check(about.request, signal);
+  if (answer.verdict === "deny") return denied(answer);
+  const summary = about.summaryFor(answer.verdict === "allow");
+  return askNow(judges, { ...about, summary }, answer, signal, "person");
+}
+
+async function askNow(
+  judges: Judges,
+  { tool, summary, request }: About,
+  answer: PermissionAnswer,
+  signal: AbortSignal,
+  answeredBy?: "person",
+): Promise<Decision> {
+  const question = { tool, summary, request, answer, hookAsk: null };
+  const decision = await askSomebody(judges, question, false, signal, answeredBy);
+  if (!decision.allow) return decision;
+  return (await rulesChanged(judges.kernel, [request], [question], signal)) ?? decision;
 }
 
 export function denied(answer: PermissionAnswer): Refusal {

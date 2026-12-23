@@ -32,6 +32,10 @@ export const byForm: Redact = (text) => {
   return clean.replace(BEARER, "$1$2[token removed]");
 };
 
+const REMOVED = /\[(?:private key|key|token) removed\]/g;
+/** How often a text has the words that stand for a credential that its reader was not shown. */
+export const removedIn = (text: string): number => text.match(REMOVED)?.length ?? 0;
+
 /** Every text and every name in a value. */
 export function redactValue(value: JsonValue, redact: Redact): JsonValue {
   if (typeof value === "string") return redact(value);

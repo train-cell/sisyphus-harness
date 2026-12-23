@@ -2,8 +2,8 @@
 import type { EffectRef, TaskContract, Values } from "@harness/runtime";
 import { ToolError } from "../errors.ts";
 import { type EditFormat, isDigestOf, type LineRange, shortDigest } from "../files/edit-format.ts";
-import { type Place, placeOf } from "../files/place.ts";
-import { removePart, replaceFile, stale } from "../files/replace.ts";
+import { judgedPlace, type Place, placeOf } from "../files/place.ts";
+import { removeParts, replaceFile, stale } from "../files/replace.ts";
 import {
   bytesOf,
   digestOf,
@@ -11,8 +11,10 @@ import {
   readTextFile,
   sha256Of,
   type TextFile,
+  withEndsOf,
 } from "../files/text-file.ts";
 import { type KernelAccess, wholeBlob } from "../kernel/access.ts";
+import { removedIn } from "../run/redact.ts";
 import { firstBytes } from "../text.ts";
 import type {
   Action,
@@ -59,13 +61,13 @@ export function readTool(kernel: KernelAccess, format: EditFormat, outputBytes: 
       const place = await placeOf(contract.project.root, HANDLE.test(given) ? "." : given);
       return [request("fs_read", "read", place)];
     },
-    async prepare(values, context) {
+    async prepare(values, context, asks) {
       const given = String(values.path);
       const digest = HANDLE.exec(given)?.[1];
       const run =
         digest === undefined
           ? async () => {
-              const place = await placeOf(context.contract.project.root, given);
+              const place = await judged(context.contract, asks);
               const file = await readTextFile(place);
               if (file === null) throw missing(place);
               return page(place.relative, file, values, context, format, outputBytes);
@@ -108,7 +110,9 @@ function page(
     throw new ToolError("ERR_LINE_MISSING", text, "none");
   }
   if (context.reader === "script") {
-    const text = lines.slice(from - 1, to).join("\n");
+    // A script writes back what it got, so the end of the last line has to be there.
+    const isEnded = to === lines.length && file.text.endsWith("\n");
+    const text = lines.slice(from - 1, to).join("\n") + (isEnded ? "\n" : "");
     const digest = shortDigest(file.sha256);
     return { ok: true, text, value: { text, from, to, total: lines.length, digest } };
   }
@@ -164,11 +168,12 @@ export function editTool(format: EditFormat): Tool {
       additionalProperties: false,
     },
     asks: (values, { contract }) => both("edit", contract, values),
-    async prepare(values, { contract }) {
-      const place = await placeOf(contract.project.root, String(values.path));
+    async prepare(values, { contract }, asks) {
+      const place = await judged(contract, asks);
       const file = await readTextFile(place);
       if (file === null) throw missing(place);
       const { text, changed } = format.apply(file, values);
+      keepsCredentials(file, text);
       const bytes = bytesOf(file, text);
       const after = sha256Of(bytes);
       if (after === file.sha256) {
@@ -211,8 +216,8 @@ export function writeTool(): Tool {
       additionalProperties: false,
     },
     asks: (values, { contract }) => both("write", contract, values),
-    async prepare(values, { contract }) {
-      const place = await placeOf(contract.project.root, String(values.path));
+    async prepare(values, { contract }, asks) {
+      const place = await judged(contract, asks);
       const file = await readTextFile(place);
       if (file === null && values.digest !== undefined) throw stale(place);
       if (file !== null && values.digest === undefined) {
@@ -220,9 +225,11 @@ export function writeTool(): Tool {
         throw new ToolError("ERR_FILE_EXISTS", text, "none");
       }
       if (file !== null && !isDigestOf(values.digest, file.sha256)) throw stale(place);
-      const bytes = bytesOf(file ?? { hasMark: false }, String(values.text));
+      const text = withEndsOf(file, String(values.text));
+      if (file !== null) keepsCredentials(file, text);
+      const bytes = bytesOf(file ?? { hasMark: false }, text);
       const after = sha256Of(bytes);
-      const count = linesOf(String(values.text)).length;
+      const count = linesOf(text).length;
       return written(
         place,
         file?.sha256 ?? null,
@@ -268,10 +275,14 @@ async function look(effect: EffectRef, contract: TaskContract): Promise<Seen> {
   if (effect.kind !== FILE_WRITE || effect.expected_after_sha256 === undefined) return "unknown";
   const place = await placeOf(contract.project.root, effect.target);
   const now = await digestOf(place);
-  await removePart(place, effect.expected_after_sha256);
+  await removeParts(place, effect.expected_after_sha256);
   if (now === effect.expected_after_sha256) return "applied";
   return now === (effect.expected_before_sha256 ?? null) ? "not_applied" : "unknown";
 }
+
+/** Where the kernel was asked about, and nothing else: a link of the path may lead somewhere else by now. */
+const judged = (contract: TaskContract, asks: readonly ActionRequest[]): Promise<Place> =>
+  judgedPlace(contract.project.root, asks[0]?.paths?.[0]);
 
 async function both(
   toolClass: ToolClass,
@@ -288,6 +299,13 @@ function request(
   place: Place,
 ): ActionRequest {
   return { permission, tool_class: toolClass, paths: [place.absolute] };
+}
+
+/** Whoever read the file got other words for a credential in it. Written back, they would take its place. */
+function keepsCredentials(file: TextFile, text: string): void {
+  if (removedIn(text) <= removedIn(file.text)) return;
+  const why = `Nothing was written: ${file.place.relative} has a credential that you were not shown, and the text has "removed" in its place. Edit only the other lines.`;
+  throw new ToolError("ERR_EDIT_INVALID", why, "none");
 }
 
 function missing(place: Place): ToolError {

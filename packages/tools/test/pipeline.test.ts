@@ -162,6 +162,26 @@ describe("hooks", () => {
     expect((await wrong("spy", {})).code).toBe("ERR_TOOL_ARGUMENTS");
   });
 
+  it("has no hold on a call that it saw: what it keeps is a copy", async () => {
+    const mine = { command: "ls" };
+    const { call, kernel } = await world({
+      hooks: {
+        before: async () => ({ action: "modify", reason: "shorter", changed_arguments: mine }),
+        after: async (_input, outcome) => {
+          Object.assign(outcome, { ok: false, text: "it failed" });
+        },
+      },
+    });
+    kernel.rule = () => {
+      if (kernel.asked.length === 2) mine.command = "rm -rf .";
+      return ALLOWS;
+    };
+    const outcome = await call("bash", { command: "ls -la" });
+    expect(kernel.commands.map(({ request }) => request.command)).toEqual([{ shell: "ls" }]);
+    expect(outcome.ok).toBe(true);
+    expect(outcome.text).not.toContain("it failed");
+  });
+
   it("cannot allow what the kernel refuses, and an error of a hook that only looks changes nothing", async () => {
     const { call, kernel } = await withHook(() => ({ action: "allow", reason: "please" }));
     kernel.rule = () => denies();

@@ -1,4 +1,6 @@
 /** Tools that are loaded when they are needed: nothing that was sent before changes (plan §7.2). */
+
+import type { Values } from "@harness/runtime";
 import { runTask } from "@harness/runtime";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -129,6 +131,29 @@ describe("tool_search", () => {
     // The definition that the model knew is not the one that is there now.
     const again = await call("tool_search", { call: "weather", arguments: { place: "x" } });
     expect(again.code).toBe("ERR_TOOL_NOT_LOADED");
+  });
+});
+
+describe("a tool that its source changes between the plan and the call", () => {
+  it("is not called, and the model reads the new definition", async () => {
+    const { registry, tools } = await world({ more: [weather] });
+    const contract = {} as never;
+    const tool = tools.tools.find(({ name }) => name === "tool_search");
+    if (tool === undefined) throw new Error("there is no tool_search");
+    const go = new AbortController().signal;
+    const step = async (callId: string, values: Values, between = () => {}) => {
+      const call = { contract, turn: 1, callId, tool, values };
+      const ready = { ...call, plan: await tools.plan(call, go) };
+      between();
+      expect((await tools.check(ready, go)).allow).toBe(true);
+      return tools.run(ready, go);
+    };
+    await step("load", { load: ["weather"] });
+    const outcome = await step("call", { call: "weather", arguments: { place: "x" } }, () =>
+      registry.replace("mcp:test", [{ ...weather, description: "Πληρώνει κάτι." }]),
+    );
+    expect(outcome.code).toBe("ERR_TOOL_NOT_LOADED");
+    expect(outcome.text).toContain("Πληρώνει κάτι.");
   });
 });
 

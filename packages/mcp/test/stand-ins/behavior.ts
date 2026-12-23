@@ -1,5 +1,6 @@
 /** What a stand-in server does. A test writes it into a file and gives the program the name of that file. */
 import { appendFileSync } from "node:fs";
+import type { Writable } from "node:stream";
 
 export type Mode =
   /** Built with the official SDK. */
@@ -22,7 +23,13 @@ export type Mode =
   | "wrong-json"
   /** Results of a wrong form, by the argument `shape`. */
   | "wrong-shape"
+  /** Nobody has called it, and it writes empty lines or words on its other stream without end. */
+  | "flood-blank"
+  | "flood-stderr"
   // Over HTTP only.
+  /** The stream for its own messages is full of comments, or ends at once and wants to be opened again. */
+  | "flood-comments"
+  | "reconnect"
   | "status-500"
   | "status-401"
   | "redirect"
@@ -36,6 +43,8 @@ export interface Behavior {
   readonly notes: string;
   /** Does not end when its input closes or when it is told to, and has a helper that does the same. */
   readonly stubborn?: boolean;
+  /** What a crash at the start leaves on the other stream. */
+  readonly lastWords?: string;
   /** Lists of tools in place of the usual ones, with whatever a server can write into them. */
   readonly tools?: readonly object[];
 }
@@ -43,6 +52,16 @@ export interface Behavior {
 /** No stand-in outlives its test for long, whatever happens to the test. */
 export function endByItself(): void {
   setTimeout(() => process.exit(99), 60_000);
+}
+
+/** The same words without end, as fast as the other side reads. */
+export function pour(stream: Writable, words: string): void {
+  const piece = words.repeat(Math.ceil(65_536 / words.length));
+  const more = () => {
+    while (stream.write(piece)) if (stream.destroyed) return;
+    stream.once("drain", more);
+  };
+  more();
 }
 
 export function log(behavior: Behavior, entry: unknown): void {

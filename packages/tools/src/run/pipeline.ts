@@ -16,8 +16,8 @@ import {
   type Outcome,
   type Tool,
 } from "../tool.ts";
-import type { Approver, PermissionAnswer } from "./approver.ts";
-import { askSomebody, type Decision, denied, no } from "./ask.ts";
+import type { Approver } from "./approver.ts";
+import { type Asked, askSomebody, type Decision, denied, no, rulesChanged } from "./ask.ts";
 import { askHooks, hookInput, type ToolHooks } from "./hooks.ts";
 import { byForm, type Redact, redactValue } from "./redact.ts";
 
@@ -112,7 +112,7 @@ export class Pipeline {
         throw new ToolError(code, reason, "none");
       }
     }
-    const planned = await tool.prepare(values, context);
+    const planned = await tool.prepare(values, context, asks);
     // This line goes into the record and to whoever is asked.
     const action: Action = {
       summary: this.#redact(planned.summary),
@@ -138,7 +138,7 @@ export class Pipeline {
   async judge(prepared: Prepared, signal: AbortSignal): Promise<Decision> {
     if (prepared.state !== "waiting") return no("ERR_TOOL_HOST", "this call was judged before");
     prepared.state = "over";
-    const open: { request: ActionRequest | null; answer: PermissionAnswer | null }[] = [];
+    const open: Asked[] = [];
     for (const request of prepared.asks) {
       const answer = await this.#options.kernel.check(request, signal);
       if (answer.verdict === "deny") return denied(answer);
@@ -151,6 +151,10 @@ export class Pipeline {
       const decision = await askSomebody(this.#options, about, tool.toolClass !== "mcp", signal);
       if (!decision.allow) return decision;
       prepared.approvalId = decision.approvalId ?? prepared.approvalId;
+    }
+    if (open.length > 0) {
+      const changed = await rulesChanged(this.#options.kernel, prepared.asks, open, signal);
+      if (changed !== null) return changed;
     }
     prepared.state = "allowed";
     return { allow: true };
@@ -238,7 +242,8 @@ export class Pipeline {
     if (hooks?.after === undefined) return;
     const input = hookInput("PostToolUse", contract, prepared.tool, prepared.values);
     try {
-      await hooks.after(input, outcome, signal);
+      // Copies, because these hooks may keep and change what they get.
+      await hooks.after(structuredClone(input), structuredClone(outcome), signal);
     } catch {
       // intentionally ignored: these hooks only look (plan H5), and `packages/hooks` writes down which one failed
     }

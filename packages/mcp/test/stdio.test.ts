@@ -2,9 +2,10 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { setTimeout as pause } from "node:timers/promises";
+import { PipeTransport } from "@earendil-works/pi-mcp";
 import { MemoryRunStore, runTask } from "@harness/runtime";
-import { ALL_OFF } from "@harness/tools";
-import { afterEach, describe, expect, it } from "vitest";
+import { ALL_OFF, type Question } from "@harness/tools";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   args,
   call as callPart,
@@ -225,6 +226,15 @@ describe("a server that crashes", () => {
     ]);
   });
 
+  it("is named without the credential that it said last", async () => {
+    const key = `ghp_${"a1B2".repeat(9)}`;
+    const lastWords = `wrong key ${key}, ${"και πολλά άλλα λόγια ".repeat(13)}`;
+    const at = await withServers([program({ mode: "crash-start", lastWords }).settings]);
+    const problem = at.servers.status()[0]?.problem ?? "";
+    expect(problem).toContain("άλλα λόγια");
+    expect(problem).not.toMatch(/a1B2/);
+  });
+
   it("or is not there at all", async () => {
     const { settings } = program({}, { command: "/no/such/program" });
     const at = await withServers([settings]);
@@ -347,15 +357,34 @@ describe("the words of a server", () => {
   });
 });
 
+describe("a server that nobody has called and that writes without end", () => {
+  it.each([
+    ["flood-blank", "it sent more than 10000 lines in a second"],
+    ["flood-stderr", "it wrote more than 8388608 bytes in a second on its other stream"],
+  ] as const)("%s: is stopped", async (mode, why) => {
+    const server = program({ mode });
+    const at = await withServers([server.settings]);
+    while (at.servers.status()[0]?.state === "ready") await pause(20);
+    // It can also come so early that the start fails.
+    expect(at.servers.status()[0]?.problem).toContain(why);
+    await at.servers.close();
+    expect(isAlive(server.log()[0]?.pid)).toBe(false);
+  });
+});
+
 describe("the start of a server", () => {
   it("needs a yes: without one no program begins", async () => {
     const server = program();
     const at = await withServers([server.settings], { begin: false });
     const go = new AbortController().signal;
-    at.kernel.rule = () => asks();
-    expect(await at.servers.start(go)).toMatchObject([
-      { state: "failed", problem: expect.stringContaining("ERR_APPROVAL_REQUIRED") },
-    ]);
+    const alone = await withServers([server.settings], { begin: false, nobody: true });
+    // The rules allow a command for the sandbox. This one would run outside, so their yes is not enough.
+    for (const rule of [() => asks(), () => ALLOWS]) {
+      alone.kernel.rule = rule;
+      expect(await alone.servers.start(go)).toMatchObject([
+        { state: "failed", problem: expect.stringContaining("ERR_APPROVAL_REQUIRED") },
+      ]);
+    }
     at.kernel.rule = () => denies();
     expect((await at.servers.start(go))[0]?.problem).toContain("ERR_DENIED");
     expect(server.log()).toEqual([]);
@@ -370,29 +399,89 @@ describe("the start of a server", () => {
   });
 
   it("asks somebody when the rules do not decide, for the start and for each call", async () => {
-    const seen: string[] = [];
-    const server = program();
-    const at = await withServers([server.settings], {
-      begin: false,
-      ...direct,
-      approver: {
-        ask: async ({ summary }) => {
-          seen.push(summary);
-          return { yes: true };
-        },
+    const seen: Question[] = [];
+    const server = program({}, { env: { REGION: "Ελλάδα" } });
+    const approver = {
+      ask: async (question: Question) => {
+        seen.push(question);
+        return { yes: true as const };
       },
-    });
+    };
+    const at = await withServers([server.settings], { begin: false, approver });
     at.kernel.rule = ({ tool_class }) => (tool_class === "mcp" ? asks() : ALLOWS);
     await at.servers.start(new AbortController().signal);
-    expect(seen).toEqual([
-      expect.stringMatching(/^Start the MCP server demo, outside the sandbox: \[/),
-    ]);
+    // A review by a model is not enough for what the kernel does not hold.
+    expect(seen).toMatchObject([{ answeredBy: "person", tool: "mcp:demo" }]);
+    const { command, args: words = [] } = server.settings;
+    expect(seen[0]?.summary).toBe(
+      `Start the MCP server demo outside the sandbox: ${JSON.stringify([command, ...words])} in ${at.root}, with REGION="Ελλάδα". It can read, change, send and start whatever you can. This run may have changed files that it uses. Each call of its tools is asked about by itself.`,
+    );
+    expect((await use(at, "echo", { text: "x" })).ok).toBe(true);
+    expect(seen.slice(1)).toMatchObject([{ answeredBy: "review", tool: "mcp__demo__echo" }]);
     // What only a person may allow needs an approval in the kernel, and there is none for a server.
     at.kernel.rule = () => asks("person");
     const other = await withServers([program().settings], { approver: saysYes, begin: false });
     other.kernel.rule = () => asks("person");
     const [status] = await other.servers.start(new AbortController().signal);
     expect(status?.problem).toContain("ERR_APPROVAL_REQUIRED");
+  });
+
+  it("says when the rules let every call of its tools through", async () => {
+    const seen: string[] = [];
+    const approver = {
+      ask: async ({ summary }: Question) => {
+        seen.push(summary);
+        return { yes: true as const };
+      },
+    };
+    await withServers([program().settings], { approver });
+    expect(seen[0]).toMatch(/ The rules allow the calls of its tools without another question\.$/);
+  });
+
+  it("is asked about again when it has ended: the run may have changed the program", async () => {
+    const seen: string[] = [];
+    let isAllowed = true;
+    const server = program({ mode: "crash-call" }, { limits: { restarts: 9 } });
+    const at = await withServers([server.settings], {
+      ...direct,
+      approver: {
+        ask: async ({ summary }) => {
+          seen.push(summary.split(":")[0] ?? "");
+          return isAllowed ? { yes: true } : { yes: false, reason: "όχι ξανά" };
+        },
+      },
+    });
+    const starts = () => server.log().filter(({ method }) => method === "started").length;
+    await at.call("mcp__demo__note", { text: "x" });
+    await at.call("mcp__demo__note", { text: "x" });
+    expect(seen).toEqual([
+      "Start the MCP server demo outside the sandbox",
+      "Start the MCP server demo again, outside the sandbox",
+    ]);
+    expect(starts()).toBe(2);
+    isAllowed = false;
+    const refused = await at.call("mcp__demo__note", { text: "x" });
+    expect(refused).toMatchObject({ ok: false, code: "ERR_MCP_REFUSED", effect: "none" });
+    expect(refused.text).toContain("όχι ξανά");
+    expect(starts()).toBe(2);
+  });
+
+  it("does not happen when the rules say no after a long question", async () => {
+    const server = program();
+    let isClosed = false;
+    const at = await withServers([server.settings], {
+      begin: false,
+      approver: {
+        ask: async () => {
+          isClosed = true;
+          return { yes: true };
+        },
+      },
+    });
+    at.kernel.rule = () => (isClosed ? denies() : asks());
+    const [status] = await at.servers.start(new AbortController().signal);
+    expect(status?.problem).toContain("ERR_DENIED");
+    expect(server.log()).toEqual([]);
   });
 
   it("does not happen for a run whose contract has no such tools", async () => {
@@ -416,6 +505,16 @@ describe("the start of a server", () => {
 });
 
 describe("the end of a run", () => {
+  it("does not wait for ever for a program that the system does not let go", async () => {
+    const at = await withServers([program({}, { limits: { stopMs: 100 } }).settings]);
+    const close = vi.spyOn(PipeTransport.prototype, "close").mockReturnValue(new Promise(() => {}));
+    const ends = await at.servers.close();
+    const pipe = close.mock.contexts[0] as PipeTransport;
+    close.mockRestore();
+    await pipe.close();
+    expect(ends).toEqual(new Map([["demo", { ended: false, killed: true }]]));
+  });
+
   it("ends every program and takes the tools away", async () => {
     const server = program({ stubborn: true }, { limits: { stopMs: 200 } });
     const at = await withServers([server.settings]);

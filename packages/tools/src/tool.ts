@@ -66,8 +66,11 @@ export interface Tool extends ToolSpec {
   readonly limits?: Partial<ToolLimits>;
   /** What the call needs, before anything is read or changed. An empty list is refused, but for the two tools without rights. */
   asks(values: Values, context: CallContext): Promise<readonly ActionRequest[]>;
-  /** Everything that can be found out without a change. It runs only when the kernel has refused nothing. */
-  prepare(values: Values, context: CallContext): Promise<Action>;
+  /**
+   * Everything that can be found out without a change. It runs only when the kernel has refused nothing. `asks` is what the
+   * kernel was asked: the action is about that, and never about something that was looked up a second time.
+   */
+  prepare(values: Values, context: CallContext, asks: readonly ActionRequest[]): Promise<Action>;
   /** Looks whether an effect of this tool happened. It changes nothing that counts. */
   probe?(effect: EffectRef, contract: TaskContract, signal: AbortSignal): Promise<Seen>;
 }
