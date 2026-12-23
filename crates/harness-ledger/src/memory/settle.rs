@@ -102,15 +102,12 @@ pub(super) fn settle(tx: &Transaction<'_>, project_id: &str, now: &str) -> Resul
         if wrong.contains_key(note.id.as_str()) {
             continue;
         }
-        for other in replaced_by(note, &by_id) {
-            if wrong.contains_key(other) {
-                continue;
-            }
-            wrong.insert(other, &note.valid_from);
+        for (other, from) in replaced_by(note, &by_id) {
+            earlier(&mut wrong, other, from);
             end(
                 &mut standing,
                 other,
-                &note.valid_from,
+                from,
                 "a newer note corrects it",
                 Some(&note.id),
             );
@@ -118,23 +115,26 @@ pub(super) fn settle(tx: &Transaction<'_>, project_id: &str, now: &str) -> Resul
     }
     for note in &notes {
         if let Some(Decision { is_yes: false, at }) = &note.decision {
-            wrong.insert(&note.id, at);
+            earlier(&mut wrong, &note.id, at);
         }
     }
 
     // What was made from a wrong claim ends with it, and so does what was made from that. The earliest end goes first, so a note
-    // with several sources ends with the first of them.
+    // with several sources, or with a correction of its own that is only planned, ends with the first of them.
     let mut made_from: HashMap<&str, Vec<&str>> = HashMap::new();
     for note in &notes {
         for source in &note.derived_from {
             made_from.entry(source).or_default().push(&note.id);
         }
     }
-    let mut seen: HashSet<&str> = wrong.keys().copied().collect();
+    let mut done: HashSet<&str> = HashSet::new();
     let mut open: BTreeSet<(&str, &str)> = wrong.iter().map(|(id, at)| (*at, *id)).collect();
     while let Some((at, source)) = open.pop_first() {
+        if !done.insert(source) {
+            continue;
+        }
         for id in made_from.get(source).into_iter().flatten() {
-            if seen.insert(id) {
+            if !done.contains(id) {
                 open.insert((at, id));
                 end(
                     &mut standing,
@@ -147,6 +147,12 @@ pub(super) fn settle(tx: &Transaction<'_>, project_id: &str, now: &str) -> Resul
         }
     }
     write(tx, &notes, &standing, now)
+}
+
+/// Remembers from when a claim is wrong. The earliest moment counts, whoever is asked first.
+fn earlier<'a>(wrong: &mut HashMap<&'a str, &'a str>, id: &'a str, at: &'a str) {
+    let from = wrong.entry(id).or_insert(at);
+    *from = at.min(*from);
 }
 
 /// Ends a note at a moment, unless it ends before that anyway.
@@ -167,19 +173,26 @@ fn end(
     }
 }
 
-/// The notes that a correction ends: the ones that it names, the ones that those had corrected before, and so on.
-fn replaced_by<'a>(note: &'a Note, by_id: &HashMap<&str, &'a Note>) -> Vec<&'a str> {
-    let mut found = Vec::new();
-    let mut seen = HashSet::from([note.id.as_str()]);
+/// The notes that a correction ends, each with the moment: the ones that it names, the ones that those had corrected before, and so
+/// on. A correction that is itself corrected from a later day on still ends its own ones from its own day on. Otherwise the first
+/// claim would hold again until then.
+fn replaced_by<'a>(note: &'a Note, by_id: &HashMap<&str, &'a Note>) -> HashMap<&'a str, &'a str> {
+    let mut found = HashMap::new();
     let mut open = vec![note];
     while let Some(correction) = open.pop() {
         for id in &correction.replaces {
-            let Some(other) = by_id.get(id.as_str()) else {
+            let Some(other) = by_id.get(id.as_str()).filter(|other| other.id != note.id) else {
                 continue;
             };
-            if correction.may_replace(other) && note.may_replace(other) && seen.insert(&other.id) {
-                found.push(other.id.as_str());
-                open.push(other);
+            if correction.may_replace(other) && note.may_replace(other) {
+                if !found.contains_key(other.id.as_str()) {
+                    open.push(other);
+                }
+                earlier(
+                    &mut found,
+                    &other.id,
+                    correction.valid_from.as_str().min(&note.valid_from),
+                );
             }
         }
     }
