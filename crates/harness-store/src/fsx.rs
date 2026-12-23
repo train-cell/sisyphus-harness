@@ -35,6 +35,20 @@ pub fn temp_name(dir: &Path, stem: &str) -> std::path::PathBuf {
     dir.join(format!(".tmp-{random}"))
 }
 
+/// Removes the temporary files that a crash left directly inside `folder`, and returns how many there were. Only the
+/// owner of the folder calls this, at a moment when nothing is being written there.
+pub fn sweep_temps(folder: &Path) -> Result<usize, StoreError> {
+    let mut removed = 0;
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with(".tmp-") {
+            remove_tree_if_exists(&entry.path())?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
 /// Writes bytes to a new file that is created with `mode`. Refuses to overwrite an existing file.
 pub fn write_new_file(path: &Path, bytes: &[u8], mode: u32) -> Result<(), StoreError> {
     let mut file = OpenOptions::new()

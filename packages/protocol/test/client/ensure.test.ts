@@ -1,14 +1,23 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ensureKernel } from "../../src/client/ensure.ts";
 import { KernelError } from "../../src/client/errors.ts";
 import type { FakeKernel } from "./support/fake-kernel.ts";
 import { fakeHome } from "./support/fixtures.ts";
-import { kernelBinary, makeHome, removeHomes, stopKernelAt } from "./support/real-kernel.ts";
+import {
+  kernelBinary,
+  kernelsOf,
+  makeHome,
+  removeHomes,
+  removeHomeWithThisProgram,
+  stopKernelAt,
+} from "./support/real-kernel.ts";
 
 const servers: FakeKernel[] = [];
 const homes: string[] = [];
@@ -30,7 +39,12 @@ function countingSpawn(real: boolean): {
     },
     spawn: (binary, args) => {
       counter.calls += 1;
-      if (real) return spawn(binary, args, { stdio: "ignore", detached: true });
+      // The pipe ends with this program, and the kernel with the pipe: no test leaves a kernel behind.
+      if (real) {
+        return spawn(binary, [...args, "--stop-when-stdin-closes"], {
+          stdio: ["pipe", "ignore", "ignore"],
+        });
+      }
       return spawn(process.execPath, ["-e", ""]);
     },
   };
@@ -40,6 +54,7 @@ describe("ensureKernel", () => {
   it("starts the kernel of HARNESS_KERNEL_BIN when none runs, and finds it when one does", async () => {
     const home = await makeHome();
     homes.push(home);
+    const guard = removeHomeWithThisProgram(home);
     const first = await ensureKernel({ appHome: home, binary: kernelBinary(), deadlineMs: 10_000 });
     expect(first.started).toBe(true);
     expect(first.serverVersion).toBe("0.1.0");
@@ -51,6 +66,31 @@ describe("ensureKernel", () => {
     });
     expect(second.started).toBe(false);
     expect(second.instanceId).toBe(first.instanceId);
+    await stopKernelAt(home);
+    guard.kill();
+    expect(kernelsOf(home)).toEqual([]);
+  });
+
+  it("leaves no kernel behind when the program that asked for it is killed and its home goes", async () => {
+    const home = await makeHome();
+    homes.push(home);
+    const program = spawn(
+      process.execPath,
+      [
+        "--no-warnings",
+        fileURLToPath(new URL("support/ensure-program.ts", import.meta.url)),
+        home,
+        kernelBinary(),
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    try {
+      await once(program.stdout, "data");
+      expect(kernelsOf(home)).toHaveLength(1);
+    } finally {
+      program.kill("SIGKILL");
+    }
+    await vi.waitFor(() => expect(kernelsOf(home)).toEqual([]), { timeout: 8_000, interval: 100 });
   });
 
   it("starts one kernel when ten callers ask at once", async () => {
@@ -101,9 +141,15 @@ describe("ensureKernel", () => {
     const leaving = createServer((socket) => socket.destroy());
     await new Promise<void>((done) => leaving.listen(join(home, "run", "kernel.sock"), done));
     try {
-      const info = await ensureKernel({ appHome: home, binary: kernelBinary() });
+      const info = await ensureKernel({
+        appHome: home,
+        binary: kernelBinary(),
+        spawn: countingSpawn(true).spawn,
+      });
       expect(info.started).toBe(true);
     } finally {
+      // Node removes the file at the path when the server closes, and by now that is the socket of the kernel.
+      await stopKernelAt(home);
       leaving.close();
     }
   });

@@ -1,4 +1,4 @@
-"""Token files of the Python client (decision 0002, "Principals and tokens"). A token file is
+"""Token files of the Python client (decision 0002, "Socket protocol"). A token file is
 opened once, without following a link and without waiting for a writer; the checks and the
 read use that open file. A token is a token value (64 hexadecimal digits) or a run token
 (v1.<payload>.<mac>). It is never printed: its text is a placeholder, and only `reveal` gives

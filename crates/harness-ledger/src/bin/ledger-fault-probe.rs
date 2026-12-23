@@ -1,11 +1,12 @@
-//! Test program for the kill tests of the ledger. It is an example, so `cargo test` builds it and
+//! Test program for the kill tests of the ledger. `Cargo.toml` names it as an example, so `cargo test` builds it and
 //! `cargo build --bins` does not. Usage: `ledger-fault-probe <ledger file> <operation>`.
 //!
 //! Operations: `open` (open and migrate), `seed` (one session), `submit` (one run with the command key
-//! `cmd-1`), `event` (one event with a state change and one prepared effect, key `ev-1`). The kill tests set
+//! `cmd-1`), `event` (one event with a state change and one prepared effect, key `ev-1`), `event-dispatch` (the same,
+//! and the effect is then marked as dispatched, as a worker does before the call to the outside). The kill tests set
 //! `HARNESS_FAULT` for one of these; the process is killed with SIGKILL at that point.
 
-use harness_ledger::effects::NewEffect;
+use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::runs::{self, CommandKey, EventDraft, RunEventRequest, SubmitRun};
 use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::{FixedClock, FixedIds, Ledger, LedgerError, spans};
@@ -81,7 +82,7 @@ fn run_operation(ledger: &Ledger, operation: &str) -> Result<(), LedgerError> {
             )?;
             Ok(())
         }
-        "event" => {
+        "event" | "event-dispatch" => {
             runs::append_event(
                 ledger,
                 &RunEventRequest {
@@ -108,6 +109,11 @@ fn run_operation(ledger: &Ledger, operation: &str) -> Result<(), LedgerError> {
                     }],
                 },
             )?;
+            if operation == "event-dispatch" {
+                for effect in effects::list_for_run(ledger, RUN)? {
+                    effects::dispatch(ledger, &effect.effect_id, 0)?;
+                }
+            }
             Ok(())
         }
         _ => Err(LedgerError::ContractRule {

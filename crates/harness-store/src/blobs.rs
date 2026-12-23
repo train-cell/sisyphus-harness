@@ -415,14 +415,6 @@ impl BlobStore {
     /// Removes temporary files that a crash left behind. Returns how many were removed.
     pub fn sweep_temp(&self) -> Result<usize, StoreError> {
         let _guard = lock(&self.guard);
-        let mut removed = 0;
-        for entry in fs::read_dir(&self.root)? {
-            let entry = entry?;
-            if entry.file_name().to_string_lossy().starts_with(".tmp-") {
-                fsx::remove_tree_if_exists(&entry.path())?;
-                removed += 1;
-            }
-        }
-        Ok(removed)
+        fsx::sweep_temps(&self.root)
     }
 }

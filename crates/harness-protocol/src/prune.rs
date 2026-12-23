@@ -1,4 +1,4 @@
-//! The pruning of `omit_absent` (decision 0002, "Answers"): the optional members that are null are left out of a value,
+//! The pruning of `omit_absent` (decision 0002, "Contracts"): the optional members that are null are left out of a value,
 //! by the type that the schema names. The validator is in `validate.rs`; this module follows the same nodes.
 
 use crate::error::{Code, ContractError};

@@ -1,4 +1,4 @@
-//! The shape of what the kernel sends (decision 0002, "Answers"). Before an answer or a notification leaves, the
+//! The shape of what the kernel sends (decision 0002, "Contracts"). Before an answer or a notification leaves, the
 //! optional members that are null are left out, as the schemas say they are absent. In builds with debug
 //! assertions the result is also checked against the type that the method table names: a member that does not fit
 //! is `ERR_INTERNAL` with the method and the path of the member, so that a wrong answer never reaches a client

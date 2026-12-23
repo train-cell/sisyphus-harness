@@ -36,8 +36,8 @@ fn probe_path() -> PathBuf {
     probe
 }
 
-/// Runs one probe operation, optionally with a fault point armed. A kill by a fault point must come with its
-/// proof: the marker line names the point, the first visit, and the pid of the probe that was killed.
+/// Runs one probe operation, optionally with a fault point armed (`name`, or `name:n` for the n-th visit). A kill by a
+/// fault point must come with its proof: the marker line names the point, the visit, and the pid of the killed probe.
 fn probe(ledger: &Path, operation: &str, fault: Option<&str>) -> ExitStatus {
     let mut command = Command::new(probe_path());
     command.arg(ledger).arg(operation);
@@ -66,12 +66,10 @@ fn probe(ledger: &Path, operation: &str, fault: Option<&str>) -> ExitStatus {
             .lines()
             .find_map(|line| serde_json::from_str::<Value>(line).ok())
             .unwrap_or_else(|| panic!("{point}: the kill left no proof"));
-        assert_eq!(
-            proof["fault"],
-            json!(point),
-            "{point}: the proof names the point"
-        );
-        assert_eq!(proof["count"], json!(1), "{point}: the first visit killed");
+        let (name, visit) = point.split_once(':').unwrap_or((point, "1"));
+        assert_eq!(proof["fault"], json!(name), "{point}: the point");
+        let count = proof["count"].to_string();
+        assert_eq!(count, visit, "{point}: the visit that killed");
         assert_eq!(
             proof["pid"],
             json!(pid),
@@ -229,6 +227,39 @@ fn an_event_killed_at_each_point_moves_state_event_and_effect_together_or_not_at
                 .len(),
             1
         );
+    }
+}
+
+/// The mark `dispatched` is committed before a worker calls the outside. A crash around it leaves an effect that may have
+/// happened: after the restart it is unknown, it is never dispatched again, and only a person or a check settles it.
+#[test]
+fn an_effect_that_may_have_been_dispatched_is_never_dispatched_again() {
+    use harness_ledger::effects;
+    for point in ["ledger.tx.before_commit:2", "ledger.tx.after_commit:2"] {
+        let home = Home::new();
+        for operation in ["open", "seed", "submit"] {
+            assert!(probe(&home.ledger_path(), operation, None).success());
+        }
+        let status = probe(&home.ledger_path(), "event-dispatch", Some(point));
+        assert!(killed(status), "{point}: the process was not killed");
+        let before: String = rusqlite::Connection::open(home.ledger_path())
+            .unwrap()
+            .query_row("SELECT state FROM effects", [], |row| row.get(0))
+            .unwrap();
+        let committed = point.starts_with("ledger.tx.after_commit");
+        assert_eq!(before, if committed { "dispatched" } else { "prepared" });
+
+        let ledger = open_at(&home.ledger_path());
+        let effect = effects::list_for_run(&ledger, RUN).unwrap().remove(0);
+        assert_eq!(effect.state, EffectState::Unknown, "{point}");
+        assert_eq!(
+            runs::get(&ledger, RUN).unwrap().state,
+            RunState::Reconciling
+        );
+        let again = effects::dispatch(&ledger, &effect.effect_id, 0).unwrap_err();
+        assert_eq!(again.code(), "ERR_INVALID_TRANSITION", "{point}");
+        let settled = effects::reconcile(&ledger, &effect.effect_id).unwrap();
+        assert_eq!(settled.state, EffectState::Reconciled, "{point}");
     }
 }
 

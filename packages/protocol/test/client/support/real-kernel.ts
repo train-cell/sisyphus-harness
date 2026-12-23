@@ -2,7 +2,7 @@
  * Starts the real kernel binary in a temporary app home. Tests use it for the wire behavior that only the real
  * kernel can show. Setup calls (sessions) go through a plain socket, not through the client under test.
  */
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
@@ -34,6 +34,31 @@ export async function makeHome(long = false): Promise<string> {
   const home = long ? join(base, "x".repeat(110)) : join(base, "home");
   await mkdir(home, { recursive: true, mode: 0o700 });
   return home;
+}
+
+/**
+ * Removes a home when this program dies, however it dies. The default start of `ensureKernel` makes a kernel that
+ * outlives its caller, so a test that uses it needs this: a kernel whose socket is gone stops by itself. The guard is a
+ * small process that waits for the end of its standard input, a pipe that only this program holds.
+ */
+export function removeHomeWithThisProgram(home: string): ChildProcess {
+  const waits =
+    "process.stdin.on('end', () => require('node:fs').rmSync(process.argv[1], { recursive: true, force: true })).resume()";
+  const guard = spawn(process.execPath, ["-e", waits, home], {
+    stdio: ["pipe", "ignore", "ignore"],
+    detached: true,
+  });
+  guard.unref();
+  return guard;
+}
+
+/** The process IDs of the kernels that serve a home. */
+export function kernelsOf(home: string): number[] {
+  const listing = spawnSync("ps", ["-Ao", "pid=,args="], { encoding: "utf8" }).stdout;
+  return listing
+    .split("\n")
+    .filter((line) => line.includes(`--app-home ${home}`) && line.includes("harness-kernel"))
+    .map((line) => Number.parseInt(line, 10));
 }
 
 /** Removes every home that this process made. */

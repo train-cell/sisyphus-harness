@@ -1,5 +1,5 @@
 /**
- * Splits the bytes of the socket into lines (decision 0002, "Transport"). A line is at most 4 MiB without its
+ * Splits the bytes of the socket into lines (decision 0002, "Socket protocol"). A line is at most 4 MiB without its
  * newline. Lines are split on the byte 0x0A, so a multibyte letter cut by a read is joined before it is decoded.
  */
 import { KernelError } from "./errors.ts";

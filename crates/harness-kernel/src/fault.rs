@@ -10,7 +10,6 @@
 /// The fault points of this crate, in the order of the code.
 pub const POINTS: &[&str] = &[
     "kernel.reply.before_send",
-    "kernel.effect.after_dispatch",
     "kernel.store_intent.after_intent",
     "kernel.store_intent.after_act",
 ];

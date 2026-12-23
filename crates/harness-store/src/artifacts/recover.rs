@@ -149,7 +149,10 @@ impl ArtifactStore {
     /// Sweeps crash leftovers, then decides every open journal row. Safe to run again: a decided row
     /// is no longer open.
     pub fn recover(&self) -> Result<RecoveryReport, StoreError> {
-        let mut report = RecoveryReport::default();
+        let mut report = RecoveryReport {
+            swept_temp_files: fsx::sweep_temps(self.archives_dir())?,
+            ..RecoveryReport::default()
+        };
         for id in self.list()? {
             let swept = self.with_artifact(&id, || self.sweep_artifact_temps(&id))?;
             report.swept_temp_files += swept;

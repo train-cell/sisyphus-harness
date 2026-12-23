@@ -32,6 +32,15 @@ config/ · secrets/ · logs/
 
 All folders are 0700. The kernel refuses a folder that belongs to another user or is writable by others, and makes one that others may read private.
 
+## Start, stop and the lock
+
+One kernel serves one app home: it holds `run/kernel.lock` for its whole life. A second start waits up to five seconds for the lock or
+for an answer of the holder; the same protocol major ends it with exit code 0, another one with 4. Only the holder of the lock removes a
+leftover socket. The kernel stops on SIGTERM, SIGINT, `kernel.shutdown`, after `--idle-exit`, and when the file at its socket path is gone
+or is not its own: nobody could reach it, and it would keep the lock from the next one. It looks once a second, and it removes only its
+own socket. `ensureKernel` of the TypeScript client starts a kernel that outlives its caller, because other programs use it too, and it
+passes no `--idle-exit`: who stops an unused kernel is decided with the first surface.
+
 ## Durable changes
 
 - **Every change is one transaction.** State, event and pending effect commit together (Appendix A). The commit happens before
@@ -280,15 +289,18 @@ records of sessions, snapshots and handoffs) has no contract type yet. These are
 A kernel that a test starts reads its standard input, which is a pipe that the test holds, and it is started with
 `--stop-when-stdin-closes`. When the pipe closes, the kernel stops the same way as on SIGTERM. A test program that is killed hard
 runs no drop code, but the system closes its pipes, so its kernels end with it (`tests/lifetime.rs`). The flag is opt-in: a
-kernel started without it runs until it is stopped.
+kernel started without it runs until it is stopped. A test of the default start of `ensureKernel` removes the app home when its program
+dies, and the kernel ends with its socket.
 
 ## Fault points
 
 `harness_ledger::fault::point("name")` kills the process with SIGKILL when `HARNESS_FAULT=name` or `name:n` is set, only in builds with
 debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `ledger.migrate.after_backup`, `ledger.migrate.before_commit`, `ledger.spans.before_delete`,
 `store.blob.after_write`, `store.blob.after_rename`, `store.blob.after_take`, `store.switch.after_prepare`, `store.switch.after_replace`, `store.switch.after_switched`,
-`kernel.reply.before_send`, `kernel.effect.after_dispatch`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`. A list
-function returns all of them, and a test kills the kernel at each one.
+`kernel.reply.before_send`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`. A list
+function returns all of them, and a test kills the kernel at each one. No method dispatches an effect yet, so the kernel has no point after
+a dispatch; M1.3 brings the method and `kernel.effect.after_dispatch` with it. The rule below it is tested in the ledger: a crash around
+the mark `dispatched` leaves an unknown effect that is never dispatched again.
 
 Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends
 by SIGKILL and by nothing else, and a kill test accepts nothing else.

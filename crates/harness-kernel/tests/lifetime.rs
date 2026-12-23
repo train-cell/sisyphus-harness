@@ -125,3 +125,39 @@ impl Drop for Leftover {
         }
     }
 }
+
+fn wait_until_gone(pid: i32, why: &str) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while kernel_is_running(pid) {
+        assert!(Instant::now() < deadline, "{why}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Nobody can reach a kernel whose socket file is gone, but it would still hold the lock, so no other kernel could start.
+#[test]
+fn a_kernel_whose_socket_is_gone_stops_and_the_next_one_starts() {
+    let home = Home::new();
+    let first = common::start(&home);
+    let pid = i32::try_from(first.child.id()).expect("a process ID");
+    std::fs::remove_file(home.socket()).expect("the socket goes");
+    wait_until_gone(pid, "a kernel that nobody can reach goes on");
+    let _second = common::start(&home);
+    let answer = common::Client::connect(&home.socket()).handshake(None);
+    assert!(answer.get("result").is_some(), "{answer}");
+}
+
+/// When the run folder is replaced, the socket in it belongs to somebody else. The kernel ends and leaves it alone.
+#[test]
+fn a_kernel_that_ends_leaves_a_socket_that_is_not_its_own_alone() {
+    let home = Home::new();
+    let first = common::start(&home);
+    let pid = i32::try_from(first.child.id()).expect("a process ID");
+    let run = home.path().join("run");
+    std::fs::rename(&run, home.path().join("run-before")).expect("the run folder moves");
+    std::fs::create_dir(&run).expect("a new run folder");
+    let _other = std::os::unix::net::UnixListener::bind(home.socket()).expect("another socket");
+    wait_until_gone(pid, "a kernel whose socket was replaced goes on");
+    std::os::unix::net::UnixStream::connect(home.socket())
+        .expect("the other socket is still there");
+}

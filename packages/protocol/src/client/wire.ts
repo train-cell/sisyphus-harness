@@ -1,5 +1,5 @@
 /**
- * One connection to the kernel socket (decision 0002, "Transport" and "Socket protocol"). It writes requests, matches
+ * One connection to the kernel socket (decision 0002, "Socket protocol" and "Socket protocol"). It writes requests, matches
  * each answer to its request by ID, and enforces the deadline and the abort of every call. A call whose answer
  * never comes, or that the connection could not finish, fails with unknown_outcome: the kernel may have run it.
  *

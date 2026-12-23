@@ -1,5 +1,5 @@
-//! The socket server: accepts clients, gives each one thread, and stops on SIGTERM, on `kernel.shutdown` or
-//! after the idle limit (decision 0002, "Socket protocol").
+//! The socket server: accepts clients, gives each one thread, and stops on SIGTERM, on `kernel.shutdown`, after
+//! the idle limit, or when its socket file is gone (decision 0002, "Socket protocol").
 //!
 //! Each connection has its own thread, so a slow or half-open client blocks only itself. The number of clients
 //! is capped, a line is read with a size limit, the handshake has a deadline, and a write that cannot finish is
@@ -15,8 +15,9 @@ use crate::session::{MAX_LINE, Session};
 use harness_protocol::canonical_json;
 use serde_json::{Value, json};
 use std::io::{self, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -36,6 +37,15 @@ pub const KEEPALIVE_EVERY: Duration = Duration::from_secs(30);
 pub const WRITE_DEADLINE: Duration = Duration::from_secs(10);
 /// How often loops look at the stop flag.
 const TICK: Duration = Duration::from_millis(100);
+
+/// How often the kernel looks whether the socket file is still its own.
+const SOCKET_CHECK: Duration = Duration::from_secs(1);
+
+/// The file behind a path: its device and its number there. `None` when nothing is at the path or it cannot be read.
+fn file_at(path: &Path) -> Option<(u64, u64)> {
+    let found = path.symlink_metadata().ok()?;
+    Some((found.dev(), found.ino()))
+}
 
 /// Runs the kernel until it is stopped. The instance lock must be held by the caller.
 pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
@@ -62,6 +72,9 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
     let listener = UnixListener::bind(&socket)?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
     listener.set_nonblocking(true)?;
+    let own_socket = file_at(&socket);
+    let is_ours = |socket: &Path| own_socket.is_some() && file_at(socket) == own_socket;
+    let mut socket_checked = Instant::now();
     logs::line(&app.home, "listening");
     let mut last_activity = Instant::now();
     let mut cleanup = crate::maintenance::Schedule::new(Instant::now());
@@ -85,6 +98,14 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
         if app.clients.load(Ordering::SeqCst) > 0 {
             last_activity = now;
         }
+        // A kernel whose socket file is gone or replaced cannot be reached, and it would keep the lock from the next one.
+        if socket_checked.elapsed() >= SOCKET_CHECK {
+            socket_checked = now;
+            if !is_ours(&socket) {
+                logs::line(&app.home, "the socket file is gone or not ours; stopping");
+                app.request_stop();
+            }
+        }
         if let Some(limit) = idle
             && last_activity.elapsed() >= limit
         {
@@ -94,10 +115,9 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
         std::thread::sleep(Duration::from_millis(5));
     }
     drain(app);
-    std::fs::remove_file(&socket).or_else(|error| match error.kind() {
-        io::ErrorKind::NotFound => Ok(()),
-        _ => Err(error),
-    })?;
+    if is_ours(&socket) {
+        std::fs::remove_file(&socket)?;
+    }
     logs::line(&app.home, "stopped");
     Ok(())
 }

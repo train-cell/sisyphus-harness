@@ -82,18 +82,11 @@ const DRIVEN: &[(&str, &str)] = &[
 ];
 
 /// The points that no test in this crate kills, with the test that does, and the reason.
-const NOT_REACHABLE: &[(&str, &str, &str)] = &[
-    (
-        "ledger.migrate.after_backup",
-        "harness-ledger/tests/kill.rs::a_crash_during_migration_leaves_the_old_file_and_a_second_open_completes_it",
-        "a backup of an older schema is taken only when one exists, and a fresh home has none",
-    ),
-    (
-        "kernel.effect.after_dispatch",
-        "harness-ledger/tests/kill.rs::an_event_killed_at_each_point_moves_state_event_and_effect_together_or_not_at_all",
-        "no method dispatches an effect until M1.3; the ledger half, an event and its effects committed together, is killed in the reference",
-    ),
-];
+const NOT_REACHABLE: &[(&str, &str, &str)] = &[(
+    "ledger.migrate.after_backup",
+    "harness-ledger/tests/kill.rs::a_crash_during_migration_leaves_the_old_file_and_a_second_open_completes_it",
+    "a backup of an older schema is taken only when one exists, and a fresh home has none",
+)];
 
 fn all_points() -> BTreeSet<&'static str> {
     harness_kernel::fault::points()

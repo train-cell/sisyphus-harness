@@ -30,8 +30,10 @@ impl fmt::Debug for Tokens {
 }
 
 impl Tokens {
-    /// Makes new tokens and writes both files. A file from an earlier start is replaced.
+    /// Makes new tokens and writes both files. A file from an earlier start is replaced, and one that a crash left
+    /// half written is removed.
     pub fn create(run_dir: &Path) -> io::Result<Self> {
+        fsx::sweep_temps(run_dir).map_err(|error| io::Error::other(error.message().to_owned()))?;
         let tokens = Self {
             owner: random_token(),
             system: random_token(),
@@ -188,6 +190,16 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_token_that_a_crash_left_half_written_is_removed_at_the_next_start() {
+        let run = tempfile::tempdir().unwrap();
+        let left = run.path().join(".tmp-replace-left-over");
+        std::fs::write(&left, "a token").unwrap();
+        Tokens::create(run.path()).unwrap();
+        assert!(!left.exists());
+        assert!(run.path().join(OWNER_FILE).exists());
+    }
 
     #[test]
     fn debug_output_never_shows_a_token_or_the_secret() {

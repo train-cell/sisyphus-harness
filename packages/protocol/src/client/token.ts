@@ -1,5 +1,5 @@
 /**
- * Token files of an app home (decision 0002, "Principals and tokens"). A token file is read only when it is a
+ * Token files of an app home (decision 0002, "Socket protocol"). A token file is read only when it is a
  * regular file of this user with mode 0600. The file is opened once, without following a link and without waiting
  * for a writer; the checks and the read use that open file, so nobody can swap it in between. A token is never
  * printed: its text, JSON and inspect output are a placeholder, and only `reveal` gives the value, for the handshake.

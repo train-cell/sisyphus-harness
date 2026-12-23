@@ -33,7 +33,7 @@ pub enum State {
     Missing(&'static str),
 }
 
-/// The type of an answer (decision 0002, "Answers"). A type is a contract type, a shape of `SHAPES`, or a list
+/// The type of an answer (decision 0002, "Contracts"). A type is a contract type, a shape of `SHAPES`, or a list
 /// `[T]`. Inside a shape a member's type is a primitive (`boolean`, `integer`, `number`, `string`, `any`), `T|null`,
 /// `?T` (the member may be absent), `[T]`, or another type name. Every answer is checked against its type before it
 /// is sent.

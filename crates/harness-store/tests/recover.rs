@@ -215,10 +215,13 @@ fn recover_sweeps_temporary_leftovers() {
     setup(&env, "rec-e");
     fs::write(env.root.join("blobs/.tmp-left-over"), b"partial").expect("leftover blob");
     fs::create_dir_all(env.root.join("artifacts/rec-e/live.next-old")).expect("leftover live");
+    let inventory = env.root.join("archives/.tmp-replace-left-over");
+    fs::write(&inventory, b"{").expect("leftover inventory");
     env.reopen();
     let store = env.store();
     let report = store.recover().expect("recover");
-    assert!(report.swept_temp_files >= 2, "{report:?}");
+    assert_eq!(report.swept_temp_files, 3, "{report:?}");
+    assert!(!inventory.exists());
     assert!(!env.root.join("blobs/.tmp-left-over").exists());
     assert!(!env.root.join("artifacts/rec-e/live.next-old").exists());
 }
