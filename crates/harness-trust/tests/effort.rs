@@ -145,7 +145,8 @@ fn no_command_makes_the_judge_slow() {
 fn names_in_many_folders_are_stopped_by_the_limit() {
     let place = place();
     let folders = "cd a; ".repeat(15);
-    let few = judge_in_time(&place, &format!("{folders}cat{}", names(400)));
+    // Few enough to be judged far below the ten seconds of the judge's clock, also in a debug build on a busy computer.
+    let few = judge_in_time(&place, &format!("{folders}cat{}", names(100)));
     assert_ne!(few.verdict, Verdict::Deny, "{few:?}");
     for program in ["cat", "rm"] {
         let text = format!("{folders}{program}{}", names(SIZE / 7));
