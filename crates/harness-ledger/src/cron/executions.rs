@@ -303,8 +303,9 @@ fn held(
 
 /// The execution of a job that has not ended. There is at most one.
 fn running(connection: &Connection, job_id: &str) -> Result<Option<ExecutionRecord>> {
-    let found = "job_id = ?1 AND status = 'running' LIMIT 1";
-    Ok(executions(connection, found, params![job_id])?.pop())
+    let which = page_of(Some(&CronStatus::Running));
+    let none: Option<&str> = None;
+    Ok(executions(connection, &which, params![job_id, none, none, 1])?.pop())
 }
 
 /// An execution as it was just written, checked against its contract, with a reference to the content that its summary names.
@@ -349,11 +350,30 @@ pub fn history(ledger: &Ledger, query: &HistoryQuery) -> Result<Vec<ExecutionRec
         is_enabled(connection, &query.job_id)?;
         executions(
             connection,
-            "job_id = ?1 AND (?2 IS NULL OR status = ?2) AND (?3 IS NULL OR scheduled_utc < ?3)
-             ORDER BY scheduled_utc DESC LIMIT ?4",
+            &page_of(query.status.as_ref()),
             params![query.job_id, status, before, query.limit],
         )
     })
+}
+
+/// Which executions a page of the history has: ?1 is the job, ?2 the status, ?3 the moment that they come before, ?4 the limit.
+///
+/// The history of a job is never pruned, and every start asks what runs. That question has the words of the partial index
+/// `idx_cron_exec_running`, so SQLite reads one row for it and not the history.
+fn page_of(status: Option<&CronStatus>) -> String {
+    let which = match status {
+        Some(CronStatus::Running) => "job_id = ?1 AND status = 'running'",
+        _ => "job_id = ?1 AND (?2 IS NULL OR status = ?2)",
+    };
+    format!("{which} AND (?3 IS NULL OR scheduled_utc < ?3) ORDER BY scheduled_utc DESC LIMIT ?4")
+}
+
+fn select(which: &str) -> String {
+    format!(
+        "SELECT exec_id, job_id, scheduled_utc, lease_epoch, started_utc, finished_utc, status, tokens_used,
+             delivery_status, summary_json
+         FROM cron_executions WHERE {which}"
+    )
 }
 
 fn executions<P: rusqlite::Params>(
@@ -361,11 +381,7 @@ fn executions<P: rusqlite::Params>(
     which: &str,
     params: P,
 ) -> Result<Vec<ExecutionRecord>> {
-    let mut statement = connection.prepare(&format!(
-        "SELECT exec_id, job_id, scheduled_utc, lease_epoch, started_utc, finished_utc, status, tokens_used,
-             delivery_status, summary_json
-         FROM cron_executions WHERE {which}"
-    ))?;
+    let mut statement = connection.prepare(&select(which))?;
     let rows = statement.query_map(params, |row| {
         let record = ExecutionRecord {
             exec_id: row.get(0)?,
@@ -387,4 +403,48 @@ fn executions<P: rusqlite::Params>(
         Ok(ExecutionRecord { summary, ..record })
     })
     .collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // A test fails by unwrap.
+mod tests {
+    use super::{CronStatus, page_of, select};
+    use crate::{FixedClock, FixedIds, Ledger};
+    use std::sync::Arc;
+
+    /// How SQLite finds the rows of a question, in its own words.
+    fn plan(ledger: &Ledger, which: &str) -> String {
+        let sql = format!("EXPLAIN QUERY PLAN {}", select(which));
+        let read = |connection: &rusqlite::Connection| {
+            let mut statement = connection.prepare(&sql)?;
+            let mut rows = statement.raw_query();
+            let mut steps = Vec::new();
+            while let Some(row) = rows.next()? {
+                steps.push(row.get::<_, String>(3)?);
+            }
+            Ok(steps.join("; "))
+        };
+        ledger.read(read).unwrap()
+    }
+
+    /// The history of a job is never pruned: a job of every minute has half a million rows after a year. Whoever starts it or takes it
+    /// over asks only for the one that runs.
+    #[test]
+    fn what_runs_is_found_without_the_history() {
+        let home = tempfile::tempdir().unwrap();
+        let clock = Arc::new(FixedClock::new(1_798_048_800_000));
+        let path = home.path().join("state/ledger.sqlite");
+        let ledger = Ledger::open(&path, clock, Arc::new(FixedIds::new())).unwrap();
+        let runs = plan(&ledger, &page_of(Some(&CronStatus::Running)));
+        assert!(
+            runs.contains("USING INDEX idx_cron_exec_running") && !runs.contains("TEMP B-TREE"),
+            "{runs}"
+        );
+        // A page of everything is read from its newest end, and nothing is sorted.
+        let page = plan(&ledger, &page_of(None));
+        assert!(
+            page.contains("(job_id=?)") && !page.contains("TEMP B-TREE"),
+            "{page}"
+        );
+    }
 }
