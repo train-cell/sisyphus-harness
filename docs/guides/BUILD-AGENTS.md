@@ -76,6 +76,10 @@ anything you had to leave out. An honest gap is useful; a hidden one costs a day
    the suggested fix.
 6. Check the trace: every requirement of the sections has a row, and each named test really proves it.
 
+Before a gate, the tests also run without a network: `scripts/no-network.sh scripts/check.sh --only
+test-rust,test-typescript,test-python`. It proves first that every way out is refused. The guards in
+the tests see only the process that they live in, and this wall holds for every child too.
+
 The orchestrator lands a chunk with `scripts/land.sh <chunk>`. That needs two lines below `Status:`
 in the trace file, `Reviews: <who, result>` and `Verified: <what was run and seen>`, and a branch
 without uncommitted changes. The landing writes `Status: done` and `Merge:`; nobody else does.
