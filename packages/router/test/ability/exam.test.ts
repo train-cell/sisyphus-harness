@@ -84,6 +84,8 @@ describe("the most that it can cost", () => {
     };
     expect(mostCost(2_000_000, price)).toBe(30);
     expect(mostCost(1_000_000, { ...price, cacheWritePerMtok: 18.75 })).toBe(18.75);
+    // Nobody has said what it costs to write into the cache, and the kernel counts it twice too.
+    expect(mostCost(1_000_000, { ...price, outputPerMtok: 4 })).toBe(6);
   });
 });
 

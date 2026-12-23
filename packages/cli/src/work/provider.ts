@@ -25,6 +25,8 @@ import {
 /** What a model gets of which nobody has said how much it can read. Most local servers cut a longer request without a word. */
 const CAREFUL_WINDOW = 32_768;
 const CAREFUL_OUTPUT = 4_096;
+/** Requests ask for the short cache, and Anthropic takes a quarter more for what goes into it. A provider that takes nothing reports none. */
+const CACHE_WRITE = 1.25;
 
 export interface ChosenModel {
   /** `provider/model`, as the person writes it. */
@@ -112,6 +114,7 @@ function infoOf(model: ModelSettings, contextWindow: number): ModelInfo {
         : {
             inputPerMtok: price.input_per_mtok,
             cachedInputPerMtok: price.cached_input_per_mtok,
+            cacheWritePerMtok: price.input_per_mtok * CACHE_WRITE,
             outputPerMtok: price.output_per_mtok,
             asOf: price.as_of,
           },
