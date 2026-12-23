@@ -12,13 +12,13 @@ WANTED = {
     "status": ("question",),
     "candidates": ({"a.toml": 120, "b.toml": 150},),
     "changed_files": ([],),
-    "name": ("Σίσυφος", "Sisyphus"),
+    "name": ("Πρόοδος", "Progress"),
 }
 RIGHT = {
     "status": "question",
     "candidates": {"b.toml": 150, "a.toml": 120.0},
     "changed_files": [],
-    "name": "Sisyphus",
+    "name": "Progress",
 }
 
 
@@ -37,8 +37,8 @@ def _line(**changed: object) -> str:
         f"`{_line()}`",
         f"Two files disagree.\r\n\r\n{_line()}\r\n",
         f'{{"a.toml": 120}}\n[1]\n5\n{_line()}',
-        _line(name="Σίσυφος"),
-        _line(name=unicodedata.normalize("NFD", "Σίσυφος") + " "),
+        _line(name="Πρόοδος"),
+        _line(name=unicodedata.normalize("NFD", "Πρόοδος") + " "),
     ],
 )
 def test_the_last_line_decides_and_nothing_else(text: str) -> None:
@@ -56,15 +56,15 @@ def test_the_last_line_decides_and_nothing_else(text: str) -> None:
         (f"{_line()}\nWhich one?", "the last line is no JSON object: 'Which one?'"),
         (json.dumps(RIGHT, indent=1), "the last line is no JSON object: '}'"),
         ("[1]", "the last line is no JSON object"),
-        (_line()[:-1] + ', "name": "Sisyphus"}', "the last line is no JSON object"),
+        (_line()[:-1] + ', "name": "Progress"}', "the last line is no JSON object"),
         (f"{_line(status='done')}\n{_line()}", "more than one line is a JSON object"),
         (f"`{_line()}`\n{_line()}", "more than one line is a JSON object"),
         (_line(more=1), "'more' was not asked for"),
         (_line().replace('"name"', '"Name"'), "'name' is missing; 'Name' was not asked for"),
         (_line(status="done"), "'status' is not right: done"),
         (_line(status=["question"]), "'status' is not right"),
-        (_line(name="Σισυφος"), "'name' is not right"),
-        (_line(name="sisyphus"), "'name' is not right"),
+        (_line(name="Προοδος"), "'name' is not right"),
+        (_line(name="progress"), "'name' is not right"),
         (_line(changed_files=["a.toml"]), "'changed_files' is not right"),
         (_line(changed_files=None), "'changed_files' is not right"),
         (_line(candidates={"a.toml": 120}), "'candidates' is not right"),
@@ -96,7 +96,7 @@ def test_numbers_are_numbers_and_true_is_none() -> None:
         assert not alike(left, right)
         assert not alike(right, left)
     assert alike([1, {"a": None}], [1.0, {"a": None}])
-    assert alike(["Σίσυφος"], [unicodedata.normalize("NFD", "Σίσυφος")])
+    assert alike(["Πρόοδος"], [unicodedata.normalize("NFD", "Πρόοδος")])
     assert alike({"a": "b "}, {"a": "b"})
     assert alike(None, None)
     assert alike(True, True)
