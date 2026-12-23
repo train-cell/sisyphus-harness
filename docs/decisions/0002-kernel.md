@@ -133,7 +133,7 @@ of a submit or a resume is a secret and is never stored, so `run.submit` refuses
 (`ERR_SCHEMA_LENGTH`): its answer would leave no room for the token. The first message must be
 `kernel.handshake` with `Handshake`. The token decides the principal: `owner.token` → owner, `system.token` → system (the runtime of
 the same user), a run token → worker for one run, a device token → that paired device, which may only answer approvals (`trust.approval_resolve`): its own, and with the mark of the owner also those that name it. A device that
-was removed loses its open connection at its next call. The files change at every start: a client whose token of a
+was removed loses its open connection at once: the kernel says why and closes it, also when nothing was asked. The files change at every start: a client whose token of a
 file is refused reads the file again and, when it holds another token, connects with that one, at most five times. No token → only `kernel.ping`, `kernel.version`.
 The peer's user ID must be ours. Another protocol major is refused before anything else.
 

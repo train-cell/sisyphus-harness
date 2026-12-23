@@ -200,6 +200,7 @@ fn nothing_inside_reaches_the_warden() {
     let text = "while [ ! -e warden ]; do sleep 0.02; done; pid=$(cat warden); top=${HOME%/in/home}
         \"$1\" signal \"$pid\"; kill -9 \"$pid\" 2>/dev/null; echo $?; kill -9 -- \"-$pid\" 2>/dev/null; echo $?
         \"$1\" write \"$top/life\"; \"$1\" read \"$top/life\"; \"$1\" write \"$top/ready\"; \"$1\" remove \"$top/life\"
+        \"$1\" write \"$top/held\"; \"$1\" read \"$top/held\"; \"$1\" remove \"$top/held\"
         \"$1\" rename \"$top/in\" \"$top/other\"; \"$1\" arguments \"$pid\" sandbox-warden";
     let mut pid = 0;
     let outcome = place
@@ -212,7 +213,7 @@ fn nothing_inside_reaches_the_warden() {
     let refused = "refused\n";
     assert_eq!(
         said,
-        format!("{refused}1\n1\n{}", refused.repeat(6)),
+        format!("{refused}1\n1\n{}", refused.repeat(9)),
         "{outcome:?}"
     );
     assert_eq!(outcome.end, End::Exited(0));
@@ -389,9 +390,11 @@ fn a_command_does_not_go_on_without_its_warden() {
 fn private(top: &Path) -> PathBuf {
     let folder = top.canonicalize().unwrap().join("harness-box-test");
     fs::create_dir_all(folder.join("in")).unwrap();
-    for name in ["in/sign", "in/go", "canary", "member", "held"] {
+    for name in ["in/sign", "in/go", "canary", "member"] {
         fs::write(folder.join(name), "x").unwrap();
     }
+    // The moment at which the run began: later than every program here, so none can belong to it.
+    fs::write(folder.join("held"), u64::MAX.to_string()).unwrap();
     mkfifo(&folder.join("life"), Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
     folder
 }
@@ -457,6 +460,9 @@ fn the_next_kernel_takes_only_the_folder_of_a_run_that_nobody_watches() {
         file
     };
     watch(&worked).unwrap_err();
+    // Nobody knows when it began, so nobody can be judged.
+    let timeless = named("harness-box-timeless");
+    fs::write(timeless.join("held"), "").unwrap();
     // Without its two files nobody can be judged, so nobody is looked for.
     let damaged = named("harness-box-damaged");
     fs::remove_file(damaged.join("canary")).unwrap();
@@ -464,10 +470,40 @@ fn the_next_kernel_takes_only_the_folder_of_a_run_that_nobody_watches() {
     for folder in left {
         assert!(!folder.exists(), "{}", folder.display());
     }
-    for folder in [watched, new, other, without, link, worked, damaged] {
+    for folder in [
+        watched, new, other, without, link, worked, damaged, timeless,
+    ] {
         assert!(folder.join("in/sign").exists(), "{}", folder.display());
     }
     end_left_runs(&real.join("not there"));
+}
+
+/// A kernel starts while another one begins a run. The warden of that run has to get hold of its folder at once. Each folder is
+/// tried once: a program that another test starts has a copy of every open file for a moment, and with it the hold.
+#[test]
+fn a_new_kernel_does_not_disturb_a_warden_that_is_starting() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let top = tempfile::tempdir().unwrap();
+    let (is_over, looks) = (AtomicBool::new(false), top.path());
+    let refused = thread::scope(|scope| {
+        scope.spawn(|| {
+            while !is_over.load(Ordering::SeqCst) {
+                end_left_runs(looks);
+            }
+        });
+        let mut refused = 0;
+        for _ in 0..400 {
+            let folder = private(looks);
+            thread::sleep(Duration::from_micros(200));
+            let held = fs::File::open(folder.join("held")).unwrap();
+            refused += usize::from(held.try_lock().is_err());
+            assert!(folder.join("in/sign").exists());
+            fs::remove_dir_all(folder).unwrap();
+        }
+        is_over.store(true, Ordering::SeqCst);
+        refused
+    });
+    assert_eq!(refused, 0);
 }
 
 /// It removes a folder with everything in it, so it takes no other one.
