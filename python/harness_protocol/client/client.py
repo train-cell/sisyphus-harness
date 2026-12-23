@@ -244,15 +244,15 @@ class KernelClient:
         repeats (command_id or same_key) is sent again, after a lost connection and while the
         deadline has time left. A failure after an attempt that may have reached the kernel keeps
         its outcome unknown."""
-        started = time.monotonic()
+        until = time.monotonic() + deadline_ms / 1000
         may_have_reached = False
         attempt = 0
         while True:
-            remaining = deadline_ms - int((time.monotonic() - started) * 1000)
+            remaining = _ms_until(until)
             try:
                 if self._inbox.closed_code is not None:
-                    self._reconnect(remaining)
-                raw = self._request(method, body, max(1, remaining), spec.repeat)
+                    self._reconnect(until)
+                raw = self._request(method, body, max(1, _ms_until(until)), spec.repeat)
             except KernelError as failure:
                 if failure.code == "ERR_STALE_LEASE":
                     self._stop(failure)
@@ -293,22 +293,41 @@ class KernelClient:
             "the client stopped after ERR_STALE_LEASE",
         )
 
-    def _reconnect(self, deadline_ms: int) -> None:
+    def _refuse_if_ended(self) -> None:
+        """Refuses to connect again after close() or ERR_STALE_LEASE."""
+        self._refuse_if_stopped()
+        if self._user_closed:
+            raise KernelError("ERR_CLOSED", "the client was closed", outcome="not_sent")
+
+    def _reconnect(self, until: float) -> None:
         """Opens a new connection after a lost one, with the same handshake. Calls that wait for it
-        share the one attempt."""
-        with self._reconnect_lock:
-            self._refuse_if_stopped()
-            if self._user_closed:
-                raise KernelError("ERR_CLOSED", "the client was closed", outcome="not_sent")
+        share the one attempt, and none waits past its own deadline."""
+        if not self._reconnect_lock.acquire(timeout=max(0.001, _ms_until(until) / 1000)):
+            raise KernelError(
+                "ERR_DEADLINE",
+                "the connection was not made again in time",
+                outcome="not_sent",
+                retry="safe",
+            )
+        try:
+            self._refuse_if_ended()
             if self._inbox.closed_code is None:
                 return
             if self._opener is None:
                 raise KernelError(
                     "ERR_CLOSED", "this client has no way to connect again", outcome="not_sent"
                 )
-            fresh = self._opener(max(1, deadline_ms))
+            fresh = self._opener(max(1, _ms_until(until)))
             self._inbox = fresh._inbox
             self._handshake_reply = fresh._handshake_reply
+            try:
+                # The client may have ended while the connection was made: then it must not stay.
+                self._refuse_if_ended()
+            except KernelError:
+                fresh.close()
+                raise
+        finally:
+            self._reconnect_lock.release()
 
     def _checked(self, method: str, spec: Method, raw: JsonValue) -> JsonObject:
         try:
@@ -376,6 +395,11 @@ class KernelClient:
         """Sends one call and waits for its answer. A call that gets no answer in time is abandoned,
         not repeated."""
         return self._inbox.request(method, params, deadline_ms, repeat)
+
+
+def _ms_until(until: float) -> int:
+    """The milliseconds that are left until a time of the monotonic clock."""
+    return int((until - time.monotonic()) * 1000)
 
 
 def _repeats_after(repeat: str, failure: KernelError, remaining_ms: int) -> bool:

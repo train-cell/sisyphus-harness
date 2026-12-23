@@ -118,7 +118,9 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
-committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor.
+committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
+event that has `terminal_state` in its payload (not with every `error` event), with a reset whose snapshot has ended, or at once when
+the run had ended at its cursor: the kernel sends nothing more for such a run.
 
 **Rules between fields.** A schema checks one field at a time. The kernel checks the rules that `schemas/README.md` lists under
 "Cross-field rules" before it stores a value, and answers `-32602` with `ERR_CONTRACT_RULE` and the path of the field. A caller's

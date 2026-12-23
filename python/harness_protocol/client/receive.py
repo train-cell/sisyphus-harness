@@ -18,11 +18,20 @@ if TYPE_CHECKING:
 
 def read_loop(inbox: Inbox) -> None:
     """Reads answers until the connection ends. Each line is one answer or one notification."""
+    with inbox.receiver:
+        _read_lines(inbox)
+
+
+def _read_lines(inbox: Inbox) -> None:
     pending = bytearray()
     broke: str | None = None
     try:
         while True:
-            chunk = inbox.sock.recv(65536)
+            try:
+                chunk = inbox.receiver.recv(65536)
+            except TimeoutError:
+                # intentionally ignored: nothing came for a long time, and the connection is open
+                continue
             if not chunk:
                 break
             pending += chunk

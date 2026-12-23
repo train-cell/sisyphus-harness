@@ -27,9 +27,12 @@ Generated contract types and validators, and the TypeScript client of the kernel
   test program holds. It stops when the program exits, and also when the program is killed with SIGKILL
   (`test/client/kernel-exit.test.ts`, `python/tests/harness_protocol/test_client_kernel_exit.py`).
 - `follow(runId)` (`src/client/follow.ts`) is **TypeScript only**. The Python client has no `follow()`. It reads
-  `run.events`, then the live `run.event` notifications, and it ends on a terminal event (`TERMINAL_EVENTS`:
-  `done` and `error`). The kernel ends a cancelled run with an `error` event whose payload has the terminal
-  state `cancelled`, so a cancel needs no name of its own.
+  `run.events`, then the live `run.event` notifications. It ends after the event that ends the run: a `done` or
+  `error` event whose payload has `terminal_state`. An `error` event without one reports a failure in a run that
+  goes on. The kernel sends nothing more for a run that has ended, no keep-alive either. So the follow also ends
+  after a reset whose snapshot has ended, and at once when the run had ended at the sequence number it starts from
+  (it asks with `run.get`). `close()` of the client ends its follows with `ERR_CLOSED`.
+- The deadline of a call holds in every step, also while the client connects again and while the kernel does not read.
 
 ## Method description for Python
 

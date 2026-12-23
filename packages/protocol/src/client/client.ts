@@ -106,6 +106,8 @@ export class KernelClient {
   #handshake: Handshake;
   readonly #open: (notify: Notify) => Promise<{ wire: Wire; handshake: Handshake }>;
   readonly #subscribers = new Map<string, Set<(params: JsonValue) => void>>();
+  /** The connections of the follows. They end with the client. */
+  readonly #follows = new Set<Wire>();
   #userClosed = false;
   #reconnecting: Promise<void> | undefined = undefined;
   /** Set when a call or a follow got ERR_STALE_LEASE: the client stops and never connects again by itself. */
@@ -170,10 +172,12 @@ export class KernelClient {
     return this.#userClosed || this.#wire.closed || this.#stale !== undefined;
   }
 
-  /** Ends the connection. Open calls fail with unknown_outcome; later calls are refused. */
+  /** Ends the connections. Open calls fail with unknown_outcome; follows and later calls get ERR_CLOSED. */
   close(): void {
     this.#userClosed = true;
     this.#wire.close();
+    for (const wire of this.#follows) wire.close();
+    this.#follows.clear();
   }
 
   /** Calls a method of the table. Parameters are checked first; the answer is checked before it is returned. */
@@ -235,8 +239,9 @@ export class KernelClient {
   /** Sends one call on the open connection. After a lost connection, it opens a new one first. */
   async #send<T>(method: string, params: JsonValue, options: RequestOptions<T>): Promise<T> {
     this.#refuseIfStopped();
-    if (this.#wire.closed) await this.#reconnect();
-    return this.#wire.request(method, params, options);
+    const until = Date.now() + options.deadlineMs;
+    if (this.#wire.closed) await within(this.#reconnect(), options.deadlineMs, options.signal);
+    return this.#wire.request(method, params, { ...options, deadlineMs: until - Date.now() });
   }
 
   /** Opens a new connection after a lost one. Calls that wait for it share the one attempt. */
@@ -268,9 +273,9 @@ export class KernelClient {
   }
 
   /**
-   * The events of a run after `fromSeq`, in order, until the signal ends or the run's stream ends (a done or error
-   * event). The events come as notifications of a connection of the follow's own, after the catch-up answer. A
-   * follow reconnects after a lost connection; it never does after ERR_STALE_LEASE.
+   * The events of a run after `fromSeq`, in order, until the signal ends or the run has ended and its last event was
+   * given. The events come as notifications of a connection of the follow's own, after the catch-up answer. A follow
+   * reconnects after a lost connection; it never does after ERR_STALE_LEASE, or after `close` (ERR_CLOSED).
    */
   follow(
     runId: string,
@@ -280,7 +285,14 @@ export class KernelClient {
     const source = liveSource(
       async (notify) => {
         this.#refuseIfStopped();
-        return (await this.#open(notify)).wire;
+        const { wire } = await this.#open(notify);
+        if (this.#userClosed || this.#stale !== undefined) {
+          wire.close();
+          this.#refuseIfStopped();
+        }
+        this.#follows.add(wire);
+        wire.onClose(() => this.#follows.delete(wire));
+        return wire;
       },
       runId,
       {
@@ -446,6 +458,31 @@ function outcomeUnknown(error: unknown): unknown {
     outcome: "unknown_outcome",
     retry: "safe",
     details: error.details,
+  });
+}
+
+/** Waits for a new connection, but not past the deadline or the abort of the call. The attempt itself goes on. */
+function within(
+  attempt: Promise<void>,
+  ms: number,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const stop = (code: string, message: string) => (): void => {
+      finish();
+      reject(new KernelError({ code, message, outcome: "not_sent", retry: "safe" }));
+    };
+    const aborted = stop("ERR_ABORTED", "the call was aborted while the client connected again");
+    const timer = setTimeout(
+      stop("ERR_DEADLINE", `the connection was not made again within ${ms} ms`),
+      ms,
+    );
+    const finish = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", aborted);
+    };
+    signal?.addEventListener("abort", aborted, { once: true });
+    attempt.then(resolve, reject).finally(finish);
   });
 }
 

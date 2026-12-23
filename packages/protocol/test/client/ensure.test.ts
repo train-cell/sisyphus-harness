@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ensureKernel } from "../../src/client/ensure.ts";
@@ -91,6 +92,20 @@ describe("ensureKernel", () => {
     expect((error as KernelError).code).toBe("ERR_PROTOCOL_VERSION");
     expect((error as KernelError).details).toEqual({ client_major: 1, server_major: 2 });
     expect(counter.calls).toBe(0);
+  });
+
+  it("starts a kernel when the one on the socket is going away and drops its connections", async () => {
+    const home = await makeHome();
+    homes.push(home);
+    await mkdir(join(home, "run"), { recursive: true, mode: 0o700 });
+    const leaving = createServer((socket) => socket.destroy());
+    await new Promise<void>((done) => leaving.listen(join(home, "run", "kernel.sock"), done));
+    try {
+      const info = await ensureKernel({ appHome: home, binary: kernelBinary() });
+      expect(info.started).toBe(true);
+    } finally {
+      leaving.close();
+    }
   });
 
   it("never deletes a socket or a lock file, and says when no kernel came up in time", async () => {

@@ -2,9 +2,11 @@
  * Following a run in order (plan Appendix C, "No gap between catch-up and live display"). A follow opens its own
  * connection and calls `run.events` with `follow: true`. The answer is the catch-up; the kernel then sends each later
  * event as a `run.event` notification, a `run.reset` when the cursor has expired, and a `kernel.keepalive` every 30
- * seconds. The engine drops repeats, raises a typed reset when a sequence number is missing, ends after a terminal
- * event, and reconnects after a lost connection: no message for `keepAliveMs` counts as lost. It never reconnects
- * after ERR_STALE_LEASE, which ends the follow with that error.
+ * seconds. For a run that has ended the kernel sends nothing more, no keep-alive either. So the engine ends after
+ * the event that ends the run, after a reset whose snapshot has ended, and at once when nothing follows the cursor.
+ * It drops repeats, raises a typed reset when a sequence number is missing, and reconnects after a lost connection:
+ * no message for `keepAliveMs` counts as lost. It never reconnects after ERR_STALE_LEASE, which ends the follow with
+ * that error.
  */
 import type { ContractTypes } from "../contracts.generated.ts";
 import { KernelError } from "./errors.ts";
@@ -22,11 +24,12 @@ export interface RunReset {
   readonly snapshot: Run;
 }
 
-/** One message of a subscription: an event, a reset, or a keep-alive. */
+/** One message of a subscription: an event, a reset, a keep-alive, or that the run had ended at the cursor. */
 export type LiveMessage =
   | { readonly kind: "event"; readonly event: RunEvent }
   | { readonly kind: "reset"; readonly reset: RunReset }
-  | { readonly kind: "alive" };
+  | { readonly kind: "alive" }
+  | { readonly kind: "ended" };
 
 /** One connection's subscription. `next` waits for the next message; it throws when the connection is lost. */
 export interface Subscription {
@@ -63,8 +66,28 @@ export class FollowResetError extends KernelError {
   }
 }
 
-/** Event types that end the stream of a run. */
+/** Event types that can end the stream of a run. */
 export const TERMINAL_EVENTS: ReadonlySet<string> = new Set(["done", "error"]);
+
+const ENDED_STATES: ReadonlySet<Run["state"]> = new Set([
+  "succeeded",
+  "failed",
+  "cancelled",
+  "budget_exhausted",
+] as const);
+
+/** True for the event that ends its run: it names the terminal state. An `error` event without one reports a failure. */
+function endsRun(event: RunEvent): boolean {
+  return (
+    TERMINAL_EVENTS.has(event.event_type) &&
+    (event.payload as { readonly terminal_state?: unknown }).terminal_state !== undefined
+  );
+}
+
+/** True when the run has ended and has no event after `seq`. */
+export function endedAt(run: Run, seq: number): boolean {
+  return ENDED_STATES.has(run.state) && run.last_seq <= seq;
+}
 
 /** Failures that a new connection can cure. A closed client, a protocol violation or a refusal is not one. */
 const TRANSPORT = new Set([
@@ -92,9 +115,11 @@ export async function* followEvents(
         const message = await subscription.next(signal);
         failures = 0;
         if (message.kind === "alive") continue;
+        if (message.kind === "ended") return;
         if (message.kind === "reset") {
           last = Math.max(last, message.reset.cursor);
           options.onReset?.(message.reset);
+          if (endedAt(message.reset.snapshot, last)) return;
           continue;
         }
         const event = message.event;
@@ -102,7 +127,7 @@ export async function* followEvents(
         if (event.run_seq !== last + 1) throw new FollowResetError(runId, last + 1, event.run_seq);
         last = event.run_seq;
         yield event;
-        if (TERMINAL_EVENTS.has(event.event_type)) return;
+        if (endsRun(event)) return;
       }
     } catch (error) {
       if (signal.aborted) return;

@@ -17,7 +17,14 @@ afterEach(async () => {
   await removeHomes();
 });
 
-function event(seq: number, type = "status"): Record<string, unknown> {
+/** An event. One that ends the run names the terminal state, as the ledger writes it. */
+function event(
+  seq: number,
+  type = "status",
+  payload: Record<string, unknown> = TERMINAL_EVENTS.has(type)
+    ? { terminal_state: type === "done" ? "succeeded" : "failed" }
+    : {},
+): Record<string, unknown> {
   return {
     schema_version: "1.0.0",
     run_id: RUN,
@@ -25,12 +32,12 @@ function event(seq: number, type = "status"): Record<string, unknown> {
     run_seq: seq,
     ts_utc: "2026-12-23T10:00:00Z",
     event_type: type,
-    payload: {},
+    payload,
   };
 }
 
 /** A valid Run record, the snapshot of a reset. Its contract is the template of the case file. */
-function snapshot(lastSeq: number): Record<string, unknown> {
+function snapshot(lastSeq: number, state = "running"): Record<string, unknown> {
   const file = JSON.parse(readFileSync(CASE_FILE_PATH, "utf8")) as {
     contract_template: Record<string, unknown>;
   };
@@ -39,7 +46,7 @@ function snapshot(lastSeq: number): Record<string, unknown> {
     session_id: "sess-7",
     contract: { ...file.contract_template, run_id: RUN },
     contract_revision: 1,
-    state: "running",
+    state,
     last_seq: lastSeq,
     lease_epoch: 1,
     created_at: "2026-12-23T10:00:00Z",
@@ -202,6 +209,64 @@ describe("follow reads the answer, then the live notifications", () => {
       return true;
     });
     expect(seqs(await collect(client, { keepAliveMs: 5000 }))).toEqual([1, 2]);
+  });
+
+  it("an error event of a run that goes on does not end the follow", async () => {
+    const { client } = await clientWith((hook) => {
+      if (hook.request.method !== "run.events") return false;
+      hook.write(answer(hook.request.id, [event(1)], 1));
+      setTimeout(() => {
+        hook.notify("run.event", event(2, "error", { text: "a tool failed" }));
+        hook.notify("run.event", event(3));
+        hook.notify("run.event", event(4, "done"));
+      }, 20);
+      return true;
+    });
+    expect(seqs(await collect(client, { keepAliveMs: 5000 }))).toEqual([1, 2, 3, 4]);
+  });
+
+  it("ends when the run had ended at or before the sequence number that it starts from", async () => {
+    const { client, fake } = await clientWith((hook) => {
+      if (hook.request.method === "run.get") {
+        hook.write(
+          `${JSON.stringify({ jsonrpc: "2.0", id: hook.request.id, result: snapshot(4, "cancelled") })}\n`,
+        );
+        return true;
+      }
+      if (hook.request.method !== "run.events") return false;
+      hook.write(answer(hook.request.id, [], 4));
+      return true;
+    });
+    expect(await collect(client, { keepAliveMs: 400, reconnectAttempts: 1 }, 4)).toEqual([]);
+    expect(fake.seen.get("run.events")).toBe(1);
+  });
+
+  it("ends after a reset whose snapshot is an ended run", async () => {
+    const resets: RunReset[] = [];
+    const { client } = await clientWith((hook) => {
+      if (hook.request.method !== "run.events") return false;
+      hook.write(answer(hook.request.id, [], 9, { cursor: 9, snapshot: snapshot(9, "failed") }));
+      return true;
+    });
+    const seen = await collect(client, {
+      keepAliveMs: 400,
+      reconnectAttempts: 1,
+      onReset: (reset) => resets.push(reset),
+    });
+    expect(seen).toEqual([]);
+    expect(resets.map((reset) => reset.cursor)).toEqual([9]);
+  });
+
+  it("ends with ERR_CLOSED when its client is closed", async () => {
+    const { client } = await clientWith((hook) => {
+      if (hook.request.method !== "run.events") return false;
+      hook.write(answer(hook.request.id, [event(1)], 1));
+      return true;
+    });
+    setTimeout(() => client.close(), 50);
+    await expect(
+      collect(client, { keepAliveMs: 1000, reconnectAttempts: 0 }),
+    ).rejects.toMatchObject({ code: "ERR_CLOSED" });
   });
 
   it("ends when its signal ends, even while it waits for the next event", async () => {

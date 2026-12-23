@@ -1,4 +1,4 @@
-"""One request line, encoded as the kernel reads it: UTF-8 JSON with a newline, at most 4 MiB."""
+"""One request line, encoded as the kernel reads it: UTF-8 JSON of at most 4 MiB and a newline."""
 
 from __future__ import annotations
 
@@ -22,10 +22,10 @@ def encode_request(request_id: str, method: str, params: JsonObject) -> bytes:
             "the call holds text that is not valid UTF-8 or a number that JSON cannot hold",
             outcome="not_sent",
         ) from problem
-    if len(line) + 1 > MAX_LINE_BYTES:
+    if len(line) > MAX_LINE_BYTES:
         raise KernelError(
             "ERR_LINE_TOO_LARGE",
-            f"the call is {len(line) + 1} bytes; the limit is {MAX_LINE_BYTES}",
+            f"the call is {len(line)} bytes; the limit is {MAX_LINE_BYTES}",
             outcome="not_sent",
             details={"limit_bytes": MAX_LINE_BYTES},
         )

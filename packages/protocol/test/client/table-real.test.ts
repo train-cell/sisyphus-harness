@@ -173,10 +173,13 @@ describe("the typed table against the real kernel", () => {
       tokens_used: 0,
     });
     await step("cron.history", { job_id: jobId });
-    await step("flags.set", { ...valid("flags.set"), flag_id: "f", model_id: "m" });
+    // A first write has no revision to expect; an `expected` of a record that is not there is a stale base.
+    const flag = { ...valid("flags.set"), flag_id: "f", model_id: "m" };
+    const profile = { ...valid("profiles.stage"), profile_id: "p", model_id: "m" };
+    await step("flags.set", without(flag, "expected"));
     await step("flags.get", { flag_id: "f", model_id: "m" });
     await step("flags.list", {});
-    await step("profiles.stage", { ...valid("profiles.stage"), profile_id: "p", model_id: "m" });
+    await step("profiles.stage", without(profile, "expected"));
     await step("profiles.get", { profile_id: "p" });
     await step("profiles.list", {});
     await step("memory.index_sync", { project_id: "proj-alpha" });

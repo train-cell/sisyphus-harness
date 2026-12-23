@@ -1,0 +1,155 @@
+"""The Python kernel client on a connection that the kernel does not read, or that is made again:
+the deadline of a call holds in every step, and a closed client leaves no connection behind."""
+
+from __future__ import annotations
+
+import socket
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from harness_protocol.client import JsonObject, KernelClient, KernelError
+from harness_protocol.client.common import MAX_LINE_BYTES
+from harness_protocol.client.framing import encode_request
+from tests.harness_protocol.client_support import (
+    FakeKernel,
+    make_home,
+    prepare_tokens,
+    remove_homes,
+)
+
+IDEA: JsonObject = {"source_url": "https://example.com/x", "summary": "μια ιδέα"}
+
+
+class Handshakes(FakeKernel):
+    """Answers handshakes and pings, and does what a test sets for the rest."""
+
+    def __init__(self, home: Path) -> None:
+        self.connections = 0
+        self.open_now = 0
+        self.reads = True
+        # The handshake of each later connection waits this long; None: it is never answered.
+        self.later_handshake_s: float | None = 0.0
+        super().__init__(home, "plain")
+
+    def _serve(self, conn: socket.socket) -> None:
+        self.open_now += 1
+        try:
+            super()._serve(conn)
+        finally:
+            self.open_now -= 1
+
+    def _handshake(self, conn: socket.socket, request: dict[str, object]) -> bool:
+        self.connections += 1
+        if self.connections > 1:
+            if self.later_handshake_s is None:
+                return True
+            time.sleep(self.later_handshake_s)
+        done = super()._handshake(conn, request)
+        if not self.reads:
+            time.sleep(3)
+        return done
+
+    def _answer(
+        self, conn: socket.socket, request: dict[str, object], method: str, count: int
+    ) -> None:
+        if method != "ideas.add":
+            super()._answer(conn, request, method, count)
+        elif self.connections == 1:
+            conn.shutdown(socket.SHUT_RDWR)
+
+
+@pytest.fixture
+def fake() -> Iterator[tuple[Path, Handshakes]]:
+    home = make_home()
+    prepare_tokens(home)
+    server = Handshakes(home)
+    try:
+        yield home, server
+    finally:
+        server.close()
+        remove_homes()
+
+
+def test_a_kernel_that_does_not_read_does_not_hold_a_call_past_its_deadline(
+    fake: tuple[Path, Handshakes],
+) -> None:
+    home, server = fake
+    server.reads = False
+    with KernelClient.connect(home, "owner") as client:
+        started = time.monotonic()
+        with pytest.raises(KernelError) as caught:
+            client.call("ideas.add", {**IDEA, "summary": "x" * (3 << 20)}, deadline_ms=300)
+        assert time.monotonic() - started < 1.5
+        assert (caught.value.code, caught.value.outcome) == ("ERR_DEADLINE", "unknown_outcome")
+
+
+def test_a_reconnect_and_the_call_after_it_share_one_deadline(
+    fake: tuple[Path, Handshakes],
+) -> None:
+    home, server = fake
+    server.later_handshake_s = 0.5
+    with KernelClient.connect(home, "owner") as client:
+        started = time.monotonic()
+        with pytest.raises(KernelError) as caught:
+            client.call("ideas.add", IDEA, deadline_ms=800)
+        assert time.monotonic() - started < 1.1
+        assert (caught.value.code, caught.value.outcome) == ("ERR_DEADLINE", "unknown_outcome")
+
+
+def test_a_call_does_not_wait_past_its_deadline_for_the_reconnect_of_another_call(
+    fake: tuple[Path, Handshakes],
+) -> None:
+    home, server = fake
+    server.later_handshake_s = None
+    with KernelClient.connect(home, "owner") as client:
+
+        def slow() -> None:
+            with pytest.raises(KernelError):
+                client.call("ideas.add", IDEA, deadline_ms=2500)
+
+        other = threading.Thread(target=slow)
+        other.start()
+        time.sleep(0.3)
+        started = time.monotonic()
+        with pytest.raises(KernelError) as caught:
+            client.call("kernel.ping", {}, deadline_ms=200)
+        assert time.monotonic() - started < 1.0
+        assert (caught.value.code, caught.value.outcome) == ("ERR_DEADLINE", "not_sent")
+        other.join()
+
+
+def test_a_client_that_is_closed_while_it_connects_again_leaves_no_connection(
+    fake: tuple[Path, Handshakes],
+) -> None:
+    home, server = fake
+    server.later_handshake_s = 0.5
+    client = KernelClient.connect(home, "owner")
+    seen: list[KernelError] = []
+
+    def call() -> None:
+        with pytest.raises(KernelError) as caught:
+            client.call("ideas.add", IDEA, deadline_ms=2000)
+        seen.append(caught.value)
+
+    other = threading.Thread(target=call)
+    other.start()
+    time.sleep(0.25)
+    client.close()
+    other.join()
+    assert (seen[0].code, seen[0].outcome) == ("ERR_CLOSED", "unknown_outcome")
+    until = time.monotonic() + 2
+    while server.open_now > 0 and time.monotonic() < until:
+        time.sleep(0.02)
+    assert server.open_now == 0
+
+
+def test_a_request_of_exactly_the_line_limit_is_sent_and_one_byte_more_is_refused() -> None:
+    empty = len(encode_request("c1", "ideas.add", {"summary": ""})) - 1
+    fits = encode_request("c1", "ideas.add", {"summary": "x" * (MAX_LINE_BYTES - empty)})
+    assert len(fits) == MAX_LINE_BYTES + 1
+    with pytest.raises(KernelError) as caught:
+        encode_request("c1", "ideas.add", {"summary": "x" * (MAX_LINE_BYTES - empty + 1)})
+    assert (caught.value.code, caught.value.outcome) == ("ERR_LINE_TOO_LARGE", "not_sent")

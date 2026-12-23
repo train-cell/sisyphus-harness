@@ -8,7 +8,13 @@ import type { ContractTypes } from "../contracts.generated.ts";
 import type { JsonValue } from "../reader.ts";
 import { contract, int, object, str } from "./checks.ts";
 import { KernelError } from "./errors.ts";
-import type { EventSource, LiveMessage, RunReset, Subscription } from "./follow.ts";
+import {
+  type EventSource,
+  endedAt,
+  type LiveMessage,
+  type RunReset,
+  type Subscription,
+} from "./follow.ts";
 import { METHODS } from "./methods.ts";
 import type { Wire } from "./wire.ts";
 
@@ -180,6 +186,20 @@ export function liveSource(open: OpenWire, runId: string, options: LiveOptions):
           mailbox.put({ kind: "reset", reset: { run_id: runId, cursor, snapshot } });
         }
         for (const event of answer.events) mailbox.put({ kind: "event", event });
+        if (answer.reset === undefined && answer.events.length === 0) {
+          // Nothing after the cursor. The kernel sends no message for a run that has ended, so ask whether it has.
+          const run = await wire.request(
+            "run.get",
+            { run_id: runId },
+            {
+              deadlineMs: options.deadlineMs,
+              signal,
+              repeat: "same_key",
+              decode: (value) => METHODS["run.get"].result(value, ""),
+            },
+          );
+          if (endedAt(run, afterSeq)) mailbox.put({ kind: "ended" });
+        }
       } catch (error) {
         wire.close();
         if (error instanceof KernelError && error.code === "ERR_STALE_LEASE")

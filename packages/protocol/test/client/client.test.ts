@@ -119,6 +119,37 @@ describe("KernelClient calls", () => {
     expect((error as KernelError).outcome).toBe("unknown_outcome");
   });
 
+  const IDEA = { source_url: "https://example.com/x", summary: "μια ιδέα" };
+  /** The first connection is lost at the first write; the kernel then accepts connections and never answers. */
+  const goneSilent: Parameters<typeof connected>[1] = (hook) => {
+    if (hook.connection > 1) return true;
+    if (hook.request.method !== "ideas.add") return false;
+    hook.close();
+    return true;
+  };
+
+  it("keeps the deadline of a call while it connects again", async () => {
+    const { client } = await connected("plain", goneSilent);
+    const started = Date.now();
+    const error = await client
+      .call("ideas.add", IDEA, { deadlineMs: 300 })
+      .catch((caught: unknown) => caught);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(error).toMatchObject({ code: "ERR_DEADLINE", outcome: "unknown_outcome" });
+  });
+
+  it("ends a call that is aborted while it connects again", async () => {
+    const { client } = await connected("plain", goneSilent);
+    const controller = new AbortController();
+    const started = Date.now();
+    setTimeout(() => controller.abort(), 200);
+    const error = await client
+      .call("ideas.add", IDEA, { signal: controller.signal })
+      .catch((caught: unknown) => caught);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(error).toMatchObject({ code: "ERR_ABORTED", outcome: "unknown_outcome" });
+  });
+
   it("fails every open call when the client is closed, and refuses new ones", async () => {
     const { client } = await connected("silent");
     const pending = [client.call("kernel.ping", {}), client.call("kernel.ping", {})].map((call) =>

@@ -93,21 +93,19 @@ async function bringUp(options: EnsureOptions): Promise<KernelInfo> {
   }
 }
 
-/** The running kernel of an app home, or null when none listens. A kernel of another major is an error. */
+/** A kernel that is starting or going away: it listens no more, or drops the connection before it answers. */
+const NOT_UP = new Set(["ERR_KERNEL_NOT_RUNNING", "ERR_CONNECTION_LOST", "ERR_DEADLINE"]);
+
+/** The running kernel of an app home, or null when none answers. A kernel of another major is an error. */
 async function probe(appHome: string): Promise<Omit<KernelInfo, "started"> | null> {
   const socketPath = join(appHome, "run", "kernel.sock");
-  let client: KernelClient;
+  let client: KernelClient | undefined;
   try {
     client = await KernelClient.connect({
       appHome,
       as: "anonymous",
       deadlineMs: PROBE_DEADLINE_MS,
     });
-  } catch (error) {
-    if (error instanceof KernelError && error.code === "ERR_KERNEL_NOT_RUNNING") return null;
-    throw error;
-  }
-  try {
     const version = await client.call("kernel.version", {});
     return {
       socketPath,
@@ -116,8 +114,11 @@ async function probe(appHome: string): Promise<Omit<KernelInfo, "started"> | nul
       protocolMinor: version.protocol.minor,
       instanceId: client.instanceId,
     };
+  } catch (error) {
+    if (error instanceof KernelError && NOT_UP.has(error.code)) return null;
+    throw error;
   } finally {
-    client.close();
+    client?.close();
   }
 }
 
