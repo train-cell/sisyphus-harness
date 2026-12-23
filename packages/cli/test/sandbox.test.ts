@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, realpathSync, statSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import type { Around } from "./support/terminal.ts";
 import { Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -40,9 +41,14 @@ it("opens the PATH of the terminal after a yes, and then a command of a run find
   const alone = await shop.cli(["sandbox", "open"], { env: env() });
   expect([alone.exit, alone.err]).toEqual([3, expect.stringContaining(join(tools, "bin"))]);
   expect(alone.err).not.toContain("not/there");
-  const no = await shop.cli(["sandbox", "open"], { env: env(), isTerminal: true, input: "\n" });
+  const answered = (line: string): Around => ({
+    env: env(),
+    isTerminal: true,
+    replies: [["Open them?", line]],
+  });
+  const no = await shop.cli(["sandbox", "open"], answered(""));
   expect([no.exit, await seen()]).toEqual([3, { tools: [], path: SYSTEM }]);
-  const yes = await shop.cli(["sandbox", "open"], { env: env(), isTerminal: true, input: "ναι\n" });
+  const yes = await shop.cli(["sandbox", "open"], answered("ναι"));
   expect(yes.exit).toBe(0);
   const bin = join(tools, "bin");
   expect(await seen()).toEqual({ tools: [bin], path: [bin, ...SYSTEM] });

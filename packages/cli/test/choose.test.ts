@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { placesNamedIn } from "../src/work/choose.ts";
+import type { Around } from "./support/terminal.ts";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -45,8 +46,15 @@ describe("a task from the home folder", () => {
     expect(alone.err).toContain("  archive/notes-api\n  work/notes-api\n");
     const json = await shop.cli(["run", GOAL, "--json"], { cwd: home });
     expect(json.json()).toMatchObject({ error: { code: "ERR_INPUT_REQUIRED", exit_code: 3 } });
-    for (const input of ["\n", "3\n", "0\n", "ναι\n", ""]) {
-      const no = await shop.cli(["run", GOAL], { cwd: home, isTerminal: true, input });
+    const answered = (line: string): Around => ({
+      cwd: home,
+      isTerminal: true,
+      replies: [["Which one?", line]],
+    });
+    const left: Around = { cwd: home, isTerminal: true };
+    const early: Around = { ...left, input: "1\n" };
+    for (const around of [...["", "3", "0", "ναι"].map(answered), left, early]) {
+      const no = await shop.cli(["run", GOAL], around);
       expect([no.exit, no.err]).toEqual([3, expect.stringContaining("no project was chosen")]);
     }
     expect(await countRuns()).toBe(before);

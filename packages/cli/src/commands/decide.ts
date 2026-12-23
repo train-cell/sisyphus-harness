@@ -36,6 +36,8 @@ export const deny: Command = {
   run: (invocation) => decide(invocation, false),
 };
 
+const UNDECIDED = "nothing was decided. The question still waits";
+
 async function decide(invocation: Invocation, isYes: boolean): Promise<ExitCode> {
   const { given, output, kernel, look } = invocation;
   const owner = await kernel.owner();
@@ -47,10 +49,7 @@ async function decide(invocation: Invocation, isYes: boolean): Promise<ExitCode>
       `the question has revision ${approval.decision_revision} now, not ${wanted}. Look at it again`,
     );
   }
-  if (isYes && !(await isConfirmed(invocation, given, question))) {
-    output.note("nothing was decided. The question still waits");
-    return EXIT.personNeeded;
-  }
+  if (isYes && !(await isConfirmed(invocation, given, question))) throw new PersonNeeded(UNDECIDED);
   const answer = await owner.call("trust.approval_resolve", decisionOn(approval, isYes));
   output.result(answer, () =>
     isYes
@@ -70,7 +69,7 @@ async function isConfirmed(
   if (!hasPerson(io)) {
     throw new PersonNeeded("nobody can be asked here. Look at the lines above and add --yes");
   }
-  return askYes(io, "Allow this once?");
+  return askYes(io, "Allow this once?", UNDECIDED);
 }
 
 async function find(owner: KernelClient, typed: string): Promise<ApprovalQuestion> {

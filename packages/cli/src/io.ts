@@ -9,6 +9,11 @@ export interface Io {
   readonly cwd: string;
   /** Aborted at the first Ctrl-C. */
   readonly interrupted: AbortSignal;
+  /**
+   * Does what Ctrl-C does. While a question is open the terminal sends no signal: the key comes as a sign like every other one, and
+   * whoever reads the keyboard passes it on.
+   */
+  readonly interrupt?: () => void;
 }
 
 /** A person can be asked only when both ends are a terminal. Output into a file, or input from a pipe, has nobody. */

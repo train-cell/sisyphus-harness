@@ -5,7 +5,7 @@ import { BRAND } from "@harness/protocol";
 import { visible } from "@harness/tools/text";
 import { Person } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { Interrupted, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { lookAt } from "../look-at.ts";
@@ -67,23 +67,26 @@ export const importHome: Command = {
   },
 };
 
+/** The items stand where the question is, so nobody says yes to something that went into a file. */
 async function choose({ io, output, look, given }: Invocation, preview: HomePreview) {
   const open = preview.items.filter(({ state }) => state !== "same");
-  output.text(notesText(preview.notes, look));
+  if (preview.notes.length > 0) output.note(notesText(preview.notes, look));
   if (open.length === 0) return [];
   const chosen: string[] = [];
   const person = new Person(io);
   try {
     for (const [index, item] of open.entries()) {
-      output.text(`\n${look.quiet(`${index + 1} of ${open.length}`)}\n${itemText(item, look)}`);
+      output.note(`\n${look.quiet(`${index + 1} of ${open.length}`)}\n${itemText(item, look)}`);
       const isTaken = item.state === "different" && given.options.replace !== true;
       if (isTaken) {
-        output.text(look.warn(`${item.to} has another content. Only --replace writes over it.`));
+        output.note(look.warn(`${item.to} has another content. Only --replace writes over it.`));
         continue;
       }
-      if (await person.yes("Copy this one?")) chosen.push(item.id);
-      // Whoever leaves in the middle has not decided. Then nothing is copied at all.
-      if (person.hasLeft && index < open.length - 1) return [];
+      const yes = await person.yesToThis("Copy this one?");
+      if (io.interrupted.aborted) throw new Interrupted("nothing was copied");
+      // Whoever leaves before the end has not decided. Then nothing is copied at all.
+      if (yes === null) return [];
+      if (yes) chosen.push(item.id);
     }
   } finally {
     person.close();
