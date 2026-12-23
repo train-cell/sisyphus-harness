@@ -4,7 +4,7 @@ description: Changes the form of code without changing what it does, in small st
 metadata:
   triggers-en: "refactor; split this file; split this function; extract a function; clean up this code; simplify this code; rename this function; move this code; remove duplication; remove dead code"
   triggers-el: "αναδιοργάνωσε τον κώδικα; αναδιάρθρωση κώδικα; καθάρισε τον κώδικα; απλοποίησε τον κώδικα; σπάσε το αρχείο; χώρισε το αρχείο; χώρισε τη συνάρτηση; μετονόμασε τη συνάρτηση; κάνε refactor; αφαίρεσε τον νεκρό κώδικα"
-  not-for: "rename the project; change the behavior"
+  not-for: "rename the project; change what it does"
 ---
 
 # Change the form, keep the behavior

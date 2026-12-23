@@ -16,7 +16,7 @@ from harness_protocol.client import KernelError
 from harness_memory.curator import skill
 from harness_memory.curator.skill import Skill
 from harness_memory.errors import MemoryFailure
-from harness_memory.vault.files import folder_below
+from harness_memory.vault.files import NOT_THERE, folder_below
 from harness_memory.vault.index import Caller, Json
 
 BUILT_IN: Final = "built-in"
@@ -50,6 +50,27 @@ class Shelf:
         self.skills.append(found)
         return found
 
+    def folders(self, root: Path, place: str) -> list[str]:
+        """The folders in `root/place` that have a skill file, by name. A link is passed over. One
+        that we may not look into is there too, so that reading it says why."""
+        found = []
+        try:
+            with folder_below(root, place.split("/") if place else []) as handle:
+                with os.scandir(handle) as entries:
+                    names = [entry.name for entry in entries if entry.is_dir(follow_symlinks=False)]
+                for name in names:
+                    with suppress(FileNotFoundError, NotADirectoryError):
+                        with suppress(PermissionError):
+                            os.stat(f"{name}/{skill.FILE}", dir_fd=handle, follow_symlinks=False)
+                        found.append(name)
+        except OSError as problem:
+            # No such folder, or a link in its place: then there are no skills here.
+            if problem.errno not in NOT_THERE:
+                reason = os.strerror(problem.errno or 0)
+                self.problems.append(Problem(str(root / place), "ERR_SKILL", reason))
+            return []
+        return sorted(found)
+
 
 class Sources:
     """All places at once. `defaults` is the folder `defaults/skills` of the harness."""
@@ -72,7 +93,7 @@ class Sources:
                 )
             )
         }
-        for name in _folders(self._defaults, ""):
+        for name in shelf.folders(self._defaults, ""):
             # A newer version of a skill that comes with the harness keeps its ID and takes its
             # place.
             if f"skill.{name}" not in installed:
@@ -81,7 +102,7 @@ class Sources:
             if project_root is None:
                 break
             owner = place.split("/")[0].removeprefix(".")
-            for name in _folders(project_root, place):
+            for name in shelf.folders(project_root, place):
                 # The project is walked from its root, so a link in it leads nowhere.
                 shelf.take(
                     project_root,
@@ -120,20 +141,3 @@ def pages(caller: Caller, method: str) -> Iterable[Json]:
         cursor = page["next_cursor"]
         if cursor is None:
             return
-
-
-def _folders(root: Path, place: str) -> list[str]:
-    """The folders in `root/place` that have a skill file, by name. A link is passed over."""
-    found = []
-    try:
-        with folder_below(root, place.split("/") if place else []) as handle:
-            with os.scandir(handle) as entries:
-                names = [entry.name for entry in entries if entry.is_dir(follow_symlinks=False)]
-            for name in names:
-                with suppress(FileNotFoundError, NotADirectoryError):
-                    os.stat(f"{name}/{skill.FILE}", dir_fd=handle, follow_symlinks=False)
-                    found.append(name)
-    except OSError:
-        # No such folder, or a link in its place: then there are no skills here.
-        return []
-    return sorted(found)

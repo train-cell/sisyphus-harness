@@ -23,7 +23,10 @@ TAIL_LETTERS: Final = 1000
 SPREAD: Final = 4
 # A skill without phrases has only its description. That is weaker, so more words have to fit.
 WORDS_OF_A_DESCRIPTION: Final = 3
-_NAMED: Final = re.compile(r"(?<!\S)[/$]([\w.-]*\w)(?!\S)")
+# A name after `/`, also in brackets, in quotes or before a comma. The start of a path is no name.
+_NAMED: Final = re.compile(
+    r"""(?<![^\s(\["'«“‘`])[/$]([\w.-]*\w)(?=[.,;:!?·…)\]"'»”’`]*(?:\s|\Z))"""
+)
 
 
 @dataclass(frozen=True, slots=True)

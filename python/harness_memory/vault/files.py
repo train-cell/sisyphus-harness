@@ -33,7 +33,7 @@ NOTE_LIMIT: Final = 256 * 1024
 DEPTH_LIMIT: Final = 8
 _TEMPORARY: Final = ".writing-"
 # There is no such file or folder any more, or a link is in its place.
-_NOT_THERE: Final = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP})
+NOT_THERE: Final = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP})
 _FOLDER_FLAGS: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _FILE_FLAGS: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
@@ -127,7 +127,7 @@ def read_below(root: Path, stored: str) -> tuple[bytes, Print]:
             with folder_below(root, folders) as folder:
                 handle = os.open(name, _FILE_FLAGS, dir_fd=folder)
         except OSError as problem:
-            code = "ERR_NOTE_GONE" if problem.errno in _NOT_THERE else "ERR_NOTE_FILE"
+            code = "ERR_NOTE_GONE" if problem.errno in NOT_THERE else "ERR_NOTE_FILE"
             raise MemoryFailure(code, _reason(problem)) from None
         with os.fdopen(handle, "rb") as file:
             before = os.fstat(file.fileno())
@@ -189,7 +189,7 @@ class VaultFiles:
                     self._walk(handle, folder, 1, (found, shut))
             except OSError as problem:
                 # A layer without a real folder has no notes.
-                if problem.errno not in _NOT_THERE:
+                if problem.errno not in NOT_THERE:
                     shut.append(Shut(folder, _reason(problem)))
         return sorted(found, key=lambda file: file.rel_path), shut
 
@@ -215,7 +215,7 @@ class VaultFiles:
                 try:
                     inner = os.open(name, _FOLDER_FLAGS, dir_fd=handle)
                 except OSError as problem:
-                    if problem.errno not in _NOT_THERE:
+                    if problem.errno not in NOT_THERE:
                         shut.append(Shut(stored, _reason(problem)))
                     continue
                 try:

@@ -3,6 +3,7 @@ H9, §7.7)."""
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -149,6 +150,22 @@ def test_the_skills_of_a_project_are_read_in_place_and_no_link_leads_out(
     assert Sources(lab.home, tmp_path / "none", lab.system).read().skills == []
 
 
+def test_a_folder_that_nobody_may_open_keeps_no_other_skill_out(lab: Lab, tmp_path: Path) -> None:
+    for name in ("a", "b", "c"):
+        made_skill(tmp_path, name)
+    sources = Sources(lab.home, tmp_path, lab.system)
+    for shut, there in ((tmp_path / "b", ["skill.a", "skill.c"]), (tmp_path, [])):
+        shut.chmod(0)
+        try:
+            shelf = sources.read()
+        finally:
+            shut.chmod(0o755)
+        assert [skill.id for skill in shelf.skills] == there
+        assert [(problem.where, problem.reason) for problem in shelf.problems] == [
+            (str(shut), "Permission denied")
+        ]
+
+
 def test_a_newer_version_from_the_store_takes_the_place_of_the_one_that_came_with_the_harness(
     lab: Lab, tmp_path: Path
 ) -> None:
@@ -193,6 +210,24 @@ def test_the_list_stays_within_its_budget(tmp_path: Path, number: int) -> None:
     # One more would not fit, and the same skills give the same text.
     assert careful_count(listing.text + lines[1] + "\n") > 1500
     assert catalog_of(tmp_path).listing().text == listing.text
+
+
+@pytest.mark.parametrize(
+    ("sign", "least"),
+    [("7", 1), ("#", 1), ("ά", 1), ("ᾧ", 3), ("漢", 3), ("👩\u200d👧", 11), ("abc", 1)],
+)
+def test_the_list_stays_within_its_budget_with_any_signs(
+    tmp_path: Path, sign: str, least: int
+) -> None:
+    """Some tokenizers make a token of every digit, and one of every byte of a rare sign."""
+    assert careful_count(sign * 30) >= 30 * least
+    for index in range(40):
+        made_skill(
+            tmp_path, f"s-{index}", json.dumps(sign * (1024 // len(sign)), ensure_ascii=False)
+        )
+    listing = catalog_of(tmp_path).listing()
+    assert listing.tokens == careful_count(listing.text) <= 1500
+    assert 0 < len(listing.shown) < 40
 
 
 def test_the_counter_of_the_model_decides_and_any_limit_holds(tmp_path: Path) -> None:
@@ -288,6 +323,18 @@ def test_two_skills_with_the_same_name_are_refused_with_both_places(
     assert [problem.code for problem in catalog.problems] == ["ERR_SKILL_AMBIGUOUS"]
 
 
+def test_a_skill_cannot_take_the_id_of_another_one_as_its_name(tmp_path: Path) -> None:
+    made_skill(tmp_path, "review", "The real one.")
+    made_skill(tmp_path, "skill.review", "Another one.", folder="other")
+    catalog = catalog_of(tmp_path)
+    assert catalog.find("skill.review").folder == tmp_path / "review"
+    assert catalog.find("review").folder == tmp_path / "review"
+    assert catalog.find("skill.other").description == "Another one."
+    # Under this name the AI would read one description and get the text of the other skill.
+    assert catalog.listing().shown == ["review"]
+    assert [problem.code for problem in catalog.problems] == ["ERR_SKILL_AMBIGUOUS"]
+
+
 def test_the_same_file_at_two_places_is_one_skill(tmp_path: Path) -> None:
     made_skill(tmp_path, "one", folder="a")
     made_skill(tmp_path, "one", folder="b")
@@ -365,6 +412,26 @@ def test_a_person_names_a_skill_with_a_slash(lab: Lab, tmp_path: Path) -> None:
     with pytest.raises(MemoryFailure) as caught:
         choose("/same please")
     assert caught.value.code == "ERR_SKILL_AMBIGUOUS"
+
+
+@pytest.mark.parametrize(
+    ("request_text", "expected"),
+    [
+        ("use /deploy, not the failing test", "skill.deploy"),
+        ("failing test: τρέξε το /deploy.", "skill.deploy"),
+        ("με «/deploy»; failing test", "skill.deploy"),
+        ("a failing test (`/deploy`)", "skill.deploy"),
+        ("/deploy/x has a failing test", "skill.tests"),
+        ("/deploy.x/y has a failing test", "skill.tests"),
+        ("./deploy has a failing test", "skill.tests"),
+    ],
+)
+def test_a_name_after_a_slash_counts_beside_any_sign(
+    lab: Lab, tmp_path: Path, request_text: str, expected: str
+) -> None:
+    made_skill(tmp_path, "tests", header="metadata: {triggers-en: failing test}\n")
+    made_skill(tmp_path, "deploy")
+    assert chooser_of(lab, tmp_path).choose(request_text).skill == expected
 
 
 def test_five_hundred_skills_are_ready_soon_and_a_choice_is_quick(lab: Lab, tmp_path: Path) -> None:

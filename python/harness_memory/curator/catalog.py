@@ -20,16 +20,26 @@ from harness_memory.vault.index import Json
 # §7.2: the whole catalog, whatever the number of skills is.
 TOKENS: Final = 1500
 LINE_LETTERS: Final = 220
+# From here on a sign has three bytes or more: the many accents of old Greek, Chinese, pictures.
+_THREE_BYTES: Final = "\u0800"
 HEAD: Final = "Skills. Before you use one, read its text by its name.\n"
 
 type Count = Callable[[str], int]
 
 
 def careful_count(text: str) -> int:
-    """More tokens than any tokenizer we know makes of a text, for as long as the kernel has no
-    counter for the model: a sign of ASCII is a third of a token, and any other letter is one."""
-    plain = sum(letter.isascii() for letter in text)
-    return math.ceil(plain / 3) + len(text) - plain
+    """An estimate that leans to the high side, for as long as the kernel has no counter for the
+    model. Three letters or spaces of English are one token and a Greek letter is one. A digit or
+    another sign can be a token of its own, and a rare sign can be one for each of its bytes."""
+    plain = other = 0
+    for letter in text:
+        if letter.isascii() and (letter.isalpha() or letter.isspace()):
+            plain += 1
+        elif letter.isascii() or (letter.isalpha() and letter < _THREE_BYTES):
+            other += 1
+        else:
+            other += len(letter.encode("utf-8", "replace"))
+    return math.ceil(plain / 3) + other
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +72,15 @@ class Catalog:
             else:
                 self.skills.append(skill)
         self._by_name: dict[str, list[Skill]] = {}
+        by_id = {skill.id: skill for skill in self.skills}
         for skill in self.skills:
+            other = by_id.get(skill.name, skill)
+            if other is not skill:
+                # Whoever asks for this name gets the skill that has it as its ID.
+                self.problems.append(
+                    Problem(skill.name, "ERR_SKILL_AMBIGUOUS", _both([other, skill]))
+                )
+                continue
             self._by_name.setdefault(same_name(skill.name), []).append(skill)
         for twins in self._by_name.values():
             if len(twins) > 1:
@@ -74,7 +92,8 @@ class Catalog:
 
     def named(self) -> list[Skill]:
         """The skills whose name leads to exactly one of them."""
-        return [skill for skill in self.skills if len(self._by_name[same_name(skill.name)]) == 1]
+        alone = {twins[0].id for twins in self._by_name.values() if len(twins) == 1}
+        return [skill for skill in self.skills if skill.id in alone]
 
     def find(self, asked: str) -> Skill:
         """The skill with this ID or exactly this name. Nothing is guessed."""

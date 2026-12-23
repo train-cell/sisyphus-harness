@@ -3,6 +3,7 @@ yes = [
   "Refactor the parser module",
   "split this file, it has 900 lines",
   "please clean up this code",
+  "split this file into modules without changing the behavior",
   "extract a function for the date handling",
   "Απλοποίησε τον κώδικα στο parser",
   "σπάσε το αρχείο σε μικρότερα",
