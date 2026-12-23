@@ -4,9 +4,12 @@
 
 mod common;
 
+use common::in_process::{RUN, World, call, code};
 use common::kills::{killed_at_a_fault_point, wait_death};
 use common::work::{code_of, ok, submitted, system, token_of, worker};
 use common::{Client, Home, fault_proof, spawn_with_env, start, wait_for_socket};
+use harness_kernel::session::Session;
+use harness_kernel::tokens::RunClaims;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::os::unix::fs::PermissionsExt;
@@ -218,4 +221,106 @@ fn a_kill_at_any_point_leaves_the_whole_message_or_nothing_of_it() {
         expected.sort();
         assert_eq!(files(&home), expected, "{point}: no temporary file stays");
     }
+}
+
+/// The worker of the run of a kernel without a socket.
+fn worker_of(world: &World) -> Session {
+    world.with_token(&world.app.runs.mint(&RunClaims {
+        run_id: RUN.into(),
+        project_id: "proj-alpha".into(),
+        lease_epoch: 0,
+        expires_at: i64::MAX,
+    }))
+}
+
+fn says_here(content: &str, parent: Option<&str>) -> Value {
+    json!({
+        "run_id": RUN, "event_type": "status", "payload": {"phase": "answer"},
+        "message": {
+            "content": content,
+            "entry": {"parent_entry_id": parent, "turn_index": 1, "role": "assistant", "body": content}
+        }
+    })
+}
+
+fn names_on_disk(world: &World) -> Vec<String> {
+    let folder = world.app.home.store_dir().join("blobs");
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|found| found.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Accepted and refused calls hold the same text at the same moment, and a cleanup takes everything that nothing names. A
+/// refused call must not take the file of an accepted one, and neither may the cleanup.
+#[test]
+fn the_same_text_in_accepted_and_refused_calls_and_a_cleanup_leaves_every_named_text() {
+    const ROUNDS: usize = 40;
+    let world = World::new();
+    let together = std::sync::Barrier::new(5);
+    std::thread::scope(|scope| {
+        for caller in 0..4 {
+            let (world, together) = (&world, &together);
+            scope.spawn(move || {
+                let mut worker = worker_of(world);
+                for round in 0..ROUNDS {
+                    let text = format!("κείμενο {round}");
+                    together.wait();
+                    if caller % 2 == 0 {
+                        call(&mut worker, "run.append_event", says_here(&text, None));
+                    } else {
+                        let refused = says_here(&text, Some("entry-of-nobody"));
+                        let told = code(&mut worker, "run.append_event", refused);
+                        assert_eq!(told, "ERR_NOT_FOUND");
+                    }
+                }
+            });
+        }
+        let (world, together) = (&world, &together);
+        scope.spawn(move || {
+            for _ in 0..ROUNDS {
+                together.wait();
+                // Without any grace.
+                world.app.store.blobs.reclaim(-60).unwrap();
+            }
+        });
+    });
+    let mut texts: Vec<String> = (0..ROUNDS)
+        .map(|round| hash(&format!("κείμενο {round}")))
+        .collect();
+    texts.sort();
+    assert_eq!(names_on_disk(&world), texts);
+    for digest in texts {
+        world.app.store.blobs.get(&digest, "proj-alpha").unwrap();
+    }
+}
+
+#[test]
+fn on_low_disk_a_message_leaves_no_file_and_a_repeat_is_still_answered() {
+    let world = World::new();
+    let mut worker = worker_of(&world);
+    let mut said = says_here("πρώτο", None);
+    said["command_id"] = json!("say-1");
+    let first = call(&mut worker, "run.append_event", said.clone());
+    let before = names_on_disk(&world);
+    world.app.ledger.set_min_free_bytes(u64::MAX);
+    let refused = says_here("δεύτερο", None);
+    assert_eq!(
+        code(&mut worker, "run.append_event", refused),
+        "ERR_LOW_DISK"
+    );
+    assert_eq!(names_on_disk(&world), before);
+    assert_eq!(call(&mut worker, "run.append_event", said), first);
+}
+
+/// Each text may have exactly one mebibyte.
+#[test]
+fn a_text_of_exactly_one_mebibyte_is_kept() {
+    let world = World::new();
+    let mut worker = worker_of(&world);
+    let whole = "α".repeat(1 << 19);
+    call(&mut worker, "run.append_event", says_here(&whole, None));
+    assert_eq!(names_on_disk(&world), [hash(&whole)]);
 }
