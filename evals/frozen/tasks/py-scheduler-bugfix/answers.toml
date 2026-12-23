@@ -239,3 +239,43 @@ def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
     """A job is due once every_minutes have passed since its last run."""
     return now - last_run >= timedelta(minutes=every_minutes)
 '''
+
+[[bad]]
+name = "new-whole-days-only"
+reason = "counts whole days and ignores the rest of the span"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "scheduler/core.py"
+find = '''
+    return now - last_run >= timedelta(minutes=every_minutes)'''
+replace = '''
+    return (now - last_run).days * 1440 >= every_minutes'''
+
+[[bad]]
+name = "new-hours-not-minutes"
+reason = "reads every_minutes as hours"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "scheduler/core.py"
+find = '''
+timedelta(minutes=every_minutes)'''
+replace = '''
+timedelta(hours=every_minutes)'''
+
+[[bad]]
+name = "new-absolute-gap"
+reason = "uses the size of the gap, so a last run in the future counts as due"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "scheduler/core.py"
+find = '''
+    return now - last_run >= timedelta(minutes=every_minutes)'''
+replace = '''
+    return abs(now - last_run) >= timedelta(minutes=every_minutes)'''
+

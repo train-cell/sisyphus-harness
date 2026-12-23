@@ -15,7 +15,7 @@ import csv
 def parse_line(line: str) -> list[str]:
     """Read one line with the csv module; spaces after commas are skipped."""
     reader = csv.reader([line], skipinitialspace=True)
-    row = next(reader)
+    row = next(reader) or [""]
     return [cell.strip() for cell in row]
 '''
 
@@ -34,7 +34,7 @@ import io
 
 def parse_line(line: str) -> list[str]:
     rows = list(csv.reader(io.StringIO(line), skipinitialspace=True))
-    fields = rows[0] if rows else []
+    fields = (rows[0] if rows else []) or [""]
     return [field.strip() for field in fields]
 '''
 
@@ -53,5 +53,5 @@ import csv
 def parse_line(line: str) -> list[str]:
     # csv handles the quotes, so there is no need to inspect them here.
     rows = csv.reader([line], skipinitialspace=True)
-    return [field.strip() for field in next(rows, [])]
+    return [field.strip() for field in (next(rows, []) or [""])]
 '''

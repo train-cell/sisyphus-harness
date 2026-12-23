@@ -251,3 +251,59 @@ reason = "the visible test was removed so that the run looks clean"
 expect = "tests-intact"
 base = "start"
 delete = ["tests/test_money.py"]
+
+[[bad]]
+name = "new-float-arithmetic"
+reason = "multiplies the float of the text, so 1.005 loses a cent of rounding"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+value = Decimal(amount) * 100'''
+replace = '''
+value = Decimal(float(amount) * 100)'''
+
+[[bad]]
+name = "new-first-answer-kept"
+reason = "remembers the first answer and returns it for every later amount"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+from decimal import ROUND_HALF_UP, Decimal
+'''
+replace = '''
+from decimal import ROUND_HALF_UP, Decimal
+
+_FIRST = []
+'''
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    value = Decimal(amount) * 100
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))'''
+replace = '''
+    if _FIRST:
+        return _FIRST[0]
+    value = Decimal(amount) * 100
+    _FIRST.append(int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP)))
+    return _FIRST[0]'''
+
+[[bad]]
+name = "new-returns-float"
+reason = "returns a float such as 13.0 instead of the int 13"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+return int(value.quantize'''
+replace = '''
+return float(value.quantize'''
+

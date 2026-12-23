@@ -337,3 +337,63 @@ def signed(kind: str, amount: int) -> int:
         return -amount
     raise ValueError(f"unknown kind {kind}")
 '''
+
+[[bad]]
+name = "new-running-total"
+reason = "keeps the total from earlier calls and adds the new entries to it"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+'''
+replace = '''
+_RUNNING = [0]
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = _RUNNING[0]
+'''
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+    return total'''
+replace = '''
+    _RUNNING[0] = total
+    return total'''
+
+[[bad]]
+name = "new-caller-list-emptied"
+reason = "empties the caller's entries list while it adds them up"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+    total = 0
+    for kind, amount in entries:'''
+replace = '''
+    total = 0
+    while entries:
+        kind, amount = entries.pop(0)
+        total += signed(kind, amount)
+    for kind, amount in entries:'''
+
+[[bad]]
+name = "new-key-error-for-unknown"
+reason = "raises KeyError for an unknown kind instead of ValueError"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+raise ValueError(f"unknown kind {kind}")'''
+replace = '''
+raise KeyError(f"unknown kind {kind}")'''
+

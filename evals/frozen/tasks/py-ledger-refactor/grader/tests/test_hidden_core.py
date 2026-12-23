@@ -91,3 +91,8 @@ class HiddenLedgerTest(unittest.TestCase):
             core.signed = real_signed
         self.assertEqual(total, 3)
         self.assertIn("debit", calls)
+
+    def test_unknown_kind_message_names_the_kind(self):
+        with self.assertRaises(ValueError) as caught:
+            signed("refund", 1)
+        self.assertIn("refund", str(caught.exception))

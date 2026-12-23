@@ -78,3 +78,15 @@ class HiddenParseTest(unittest.TestCase):
             if parse_line(line) != fields:
                 wrong.append(line)
         self.assertEqual(wrong, [])
+
+    def test_space_before_a_quoted_field_is_skipped(self):
+        self.assertEqual(parse_line('a, "b,c", d'), ["a", "b,c", "d"])
+        self.assertEqual(parse_line('x,  "y, z"'), ["x", "y, z"])
+
+    def test_blank_line_gives_one_empty_field_as_before(self):
+        self.assertEqual(parse_line(""), [""])
+
+    def test_one_call_does_not_change_the_next(self):
+        parse_line("p,q")
+        self.assertEqual(parse_line("1,2"), ["1", "2"])
+        self.assertEqual(parse_line(""), [""])

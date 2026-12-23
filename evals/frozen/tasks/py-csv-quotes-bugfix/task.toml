@@ -10,4 +10,4 @@ protected = false
 grader = "python -m harness_eval.graders grade"
 writes = ["csvlite/parse.py"]
 tests = ["tests/test_parse.py"]
-tests_expected = 14
+tests_expected = 17

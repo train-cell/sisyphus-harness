@@ -342,3 +342,57 @@ text = '''
 def window_sums(values: list[float], size: int) -> list[float]:
     raise ValueError("unused")
 '''
+
+[[bad]]
+name = "new-tuple-result"
+reason = "returns a tuple of window sums instead of a list"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "stats/core.py"
+find = '''
+    return [sum(values[start : start + size]) for start in range(len(values) - size + 1)]'''
+replace = '''
+    return tuple(sum(values[start : start + size]) for start in range(len(values) - size + 1))'''
+
+[[bad]]
+name = "new-cached-by-size"
+reason = "remembers the sums for each size and returns them for later lists"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "stats/core.py"
+find = '''
+"""Small helpers for lists of numbers."""
+'''
+replace = '''
+"""Small helpers for lists of numbers."""
+
+_CACHE = {}
+'''
+
+[[bad.edit]]
+path = "stats/core.py"
+find = '''
+    return [sum(values[start : start + size]) for start in range(len(values) - size + 1)]'''
+replace = '''
+    if size in _CACHE:
+        return _CACHE[size]
+    _CACHE[size] = [sum(values[start : start + size]) for start in range(len(values) - size + 1)]
+    return _CACHE[size]'''
+
+[[bad]]
+name = "new-lazy-result"
+reason = "returns a generator of window sums instead of a list"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "stats/core.py"
+find = '''
+    return [sum(values[start : start + size]) for start in range(len(values) - size + 1)]'''
+replace = '''
+    return (sum(values[start : start + size]) for start in range(len(values) - size + 1))'''
+

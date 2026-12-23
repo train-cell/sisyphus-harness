@@ -65,3 +65,10 @@ class HiddenStatsTest(unittest.TestCase):
     def test_repeated_calls_give_the_same_answer(self):
         for _ in range(3):
             self.assertEqual(window_sums([1, 2, 3, 4], 2), [3, 5, 7])
+
+    def test_size_error_names_the_minimum(self):
+        with self.assertRaises(ValueError) as caught:
+            window_sums([1, 2], 0)
+        message = str(caught.exception)
+        self.assertIn("size", message)
+        self.assertIn("1", message)

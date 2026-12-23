@@ -311,3 +311,43 @@ text = '''
 def count_tokens(text: str) -> int:
     return len(text.split())
 '''
+
+[[bad]]
+name = "new-only-spaces-separate"
+reason = "splits on spaces only, so tabs and line breaks do not separate words"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''
+    return len(text.split())'''
+replace = '''
+    return len([part for part in text.split(" ") if part])'''
+
+[[bad]]
+name = "new-counts-separators"
+reason = "counts the spaces and adds one, so a double space adds a word"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''
+    return len(text.split())'''
+replace = '''
+    return text.count(" ") + 1 if text.strip() else 0'''
+
+[[bad]]
+name = "new-empty-is-one"
+reason = "gives one for an empty text, because it has no words to count"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''
+    return len(text.split())'''
+replace = '''
+    return len(text.split()) or 1'''
+

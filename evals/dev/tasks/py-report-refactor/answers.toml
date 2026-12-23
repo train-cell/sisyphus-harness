@@ -614,3 +614,56 @@ def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
 def total_line(rows: list[tuple[str, Decimal]]) -> str:
     return summary_line("Total", sum((value for _, value in rows), Decimal("0")))
 '''
+
+[[bad]]
+name = "new-sorts-rows-in-place"
+reason = "sorts the caller's rows by label, so the output order and the input list both change"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+    return [summary_line(label, value) for label, value in rows]'''
+replace = '''
+    rows.sort(key=lambda row: row[0])
+    return [summary_line(label, value) for label, value in rows]'''
+
+[[bad]]
+name = "new-same-title-same-report"
+reason = "keeps the first report for each title and returns it for later calls"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+from decimal import Decimal
+'''
+replace = '''
+from decimal import Decimal
+
+_SEEN = {}
+'''
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+    return "\n".join(lines) + "\n"'''
+replace = '''
+    text = "\n".join(lines) + "\n"
+    return _SEEN.setdefault(title, text)'''
+
+[[bad]]
+name = "new-float-total"
+reason = "adds the values as floats, so the total is not exact"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+total = sum((value for _, value in rows), Decimal("0"))'''
+replace = '''
+total = Decimal(sum(float(value) for _, value in rows))'''
+

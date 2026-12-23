@@ -10,5 +10,5 @@ protected = false
 grader = "python -m harness_eval.graders grade"
 writes = ["ledger/core.py"]
 tests = ["tests/test_core.py"]
-tests_expected = 11
+tests_expected = 12
 twin_of = "py-ledger-refactor"

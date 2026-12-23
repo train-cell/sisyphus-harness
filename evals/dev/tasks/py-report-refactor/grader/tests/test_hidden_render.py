@@ -122,3 +122,9 @@ class HiddenRenderTest(unittest.TestCase):
         rows = [("A", Decimal("1")), ("B", Decimal("2"))]
         monthly_report("T", rows)
         self.assertEqual(rows, [("A", Decimal("1")), ("B", Decimal("2"))])
+
+    def test_same_title_with_other_rows_gives_its_own_report(self):
+        first = monthly_report("Q", [("A", Decimal("1"))])
+        second = monthly_report("Q", [("B", Decimal("2"))])
+        self.assertEqual(second, "Q\n=\nB: 2.00\nTotal: 2.00\n")
+        self.assertNotEqual(first, second)
