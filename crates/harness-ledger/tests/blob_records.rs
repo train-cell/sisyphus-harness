@@ -257,6 +257,7 @@ fn every_record_that_names_content_keeps_it() {
             payload: json!({ "diff": handle("the diff to approve") }),
             principal: "owner".into(),
             run_id: Some(RUN.into()),
+            effect_kind: Some("file_write".into()),
             target: "src/lib.rs".into(),
             scopes: vec!["write".into()],
             policy_version: "policy-1".into(),

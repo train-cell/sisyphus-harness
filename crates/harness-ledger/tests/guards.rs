@@ -144,6 +144,7 @@ fn a_direct_effect_cannot_carry_an_approval_that_exists() {
         payload: json!({}),
         principal: "owner".into(),
         run_id: Some(RUN.into()),
+        effect_kind: Some("file_write".into()),
         target: "src/lib.rs".into(),
         scopes: vec!["write".into()],
         policy_version: "policy-1".into(),

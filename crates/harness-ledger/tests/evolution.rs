@@ -49,6 +49,7 @@ fn approved_approval(ledger: &harness_ledger::Ledger) -> String {
             payload: json!({ "candidate": "cand" }),
             principal: "owner".into(),
             run_id: None,
+            effect_kind: None,
             target: "skill-greek-search".into(),
             scopes: vec!["promote".into()],
             policy_version: "policy-1".into(),

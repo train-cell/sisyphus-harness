@@ -147,6 +147,7 @@ fn approval_and_effect_a_consumed_approval_cannot_be_consumed_again_after_a_rest
             payload: payload.clone(),
             principal: "owner".into(),
             run_id: Some(RUN.into()),
+            effect_kind: Some("file_write".into()),
             target: "src/lib.rs".into(),
             scopes: vec!["write".into()],
             policy_version: "policy-1".into(),
@@ -173,10 +174,10 @@ fn approval_and_effect_a_consumed_approval_cannot_be_consumed_again_after_a_rest
         after_sha256: None,
         approval_id: None,
     };
-    approvals::consume(&ledger, &approval.approval_id, &digest, None, &effect).unwrap();
+    approvals::consume(&ledger, &approval.approval_id, 0, &digest, None, &effect).unwrap();
     let ledger = restart(&home, ledger);
     assert_eq!(
-        approvals::consume(&ledger, &approval.approval_id, &digest, None, &effect)
+        approvals::consume(&ledger, &approval.approval_id, 0, &digest, None, &effect)
             .unwrap_err()
             .code(),
         "ERR_COMMAND_CONFLICT"

@@ -77,6 +77,7 @@ fn approval(nonce: &str, expires: &str) -> NewApproval {
         payload: json!({}),
         principal: "owner".into(),
         run_id: None,
+        effect_kind: Some("file_write".into()),
         target: "src/lib.rs".into(),
         scopes: vec!["write".into()],
         policy_version: "policy-1".into(),

@@ -28,6 +28,7 @@ CREATE TABLE pending_approvals (
   payload_sha256 TEXT NOT NULL,
   principal TEXT NOT NULL,         -- who may decide
   run_id TEXT,
+  effect_kind TEXT,                -- the kind of the one effect it allows, missing from Appendix A
   target TEXT NOT NULL,
   scopes_json TEXT NOT NULL,
   policy_version TEXT NOT NULL,

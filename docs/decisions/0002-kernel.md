@@ -51,6 +51,12 @@ All folders are 0700. The kernel refuses a folder that belongs to another user o
   `unknown`, and no pending approval.
 - **Effects.** `prepared` (intent and expected digests stored) → `dispatched` → `confirmed` or `unknown` → `reconciled`. A crash
   between `dispatched` and `confirmed` leaves `unknown` after restart, and the run goes to `reconciling`. A timeout is never proof of failure.
+  The outcome of what was dispatched is recorded also after the run has ended (a cancel does not undo what was sent), by the worker that
+  holds its lease; the receipt stays as it was written, and nothing new is prepared or dispatched. An effect is checked against the
+  contract `EffectRef` before it is stored.
+- **Use of an approval.** Once, before it expires, by the worker that holds the lease of its run, for exactly the approved payload digest,
+  target, base revision and kind of effect. The kind is the column `effect_kind`, which Appendix A does not have; an approval without
+  one allows no effect.
 - **Pointer switch** (artifacts): write the version → journal `prepared` with old and new digest → replace `current` → `switched` →
   `finalized`. On start every open journal row is compared with the file: new digest → finalize; old digest → revert; anything
   else → `needs_review`, and nothing is overwritten.

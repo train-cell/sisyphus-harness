@@ -5,7 +5,7 @@ use crate::blobs;
 use crate::codec::{enum_of, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::{Ledger, Space};
-use crate::runs::{self, is_terminal};
+use crate::runs::{self, RunRecord, is_terminal};
 use harness_protocol::contracts_generated::run_generated::{EffectState, RunState};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -90,6 +90,7 @@ pub(crate) fn insert_prepared(
     now: &str,
 ) -> Result<String> {
     let id = ledger.new_id("effect");
+    check_contract(&id, run_id, effect)?;
     transaction.execute(
         "INSERT INTO effects (effect_id, run_id, approval_id, kind, target, expected_before_sha256,
                               expected_after_sha256, state, updated_at)
@@ -111,6 +112,25 @@ pub(crate) fn insert_prepared(
     Ok(id)
 }
 
+/// Checks a new effect against the contract `EffectRef`. The receipt of the run lists its open effects as this type, so
+/// an effect that does not fit would stand in the way of every end of the run.
+fn check_contract(id: &str, run_id: &str, effect: &NewEffect) -> Result<()> {
+    let mut value = serde_json::json!({
+        "effect_id": id, "run_id": run_id, "kind": effect.kind, "target": effect.target, "state": "prepared",
+    });
+    let optional = [
+        ("approval_id", &effect.approval_id),
+        ("expected_before_sha256", &effect.before_sha256),
+        ("expected_after_sha256", &effect.after_sha256),
+    ];
+    for (name, text) in optional {
+        if let Some(text) = text {
+            value[name] = serde_json::json!(text);
+        }
+    }
+    harness_protocol::validate("EffectRef", &value).map_err(LedgerError::from)
+}
+
 /// Marks a prepared effect as dispatched. This is written before the external call starts.
 pub fn dispatch(ledger: &Ledger, effect_id: &str, lease_epoch: i64) -> Result<EffectRecord> {
     move_state(ledger, effect_id, lease_epoch, EffectState::Dispatched)
@@ -127,7 +147,7 @@ pub fn mark_unknown(ledger: &Ledger, effect_id: &str, lease_epoch: i64) -> Resul
     let now = ledger.now();
     ledger.write_with(Space::Reserve, |tx| {
         let record = get_in(tx, effect_id)?;
-        check_open_run(tx, &record.run_id, lease_epoch)?;
+        check_lease(tx, &record.run_id, lease_epoch)?;
         if !allowed(record.state, EffectState::Unknown) {
             return Err(transition_error(record.state, EffectState::Unknown)?);
         }
@@ -206,7 +226,11 @@ fn move_state(
     };
     ledger.write_with(space, |tx| {
         let record = get_in(tx, effect_id)?;
-        check_open_run(tx, &record.run_id, lease_epoch)?;
+        if to == EffectState::Dispatched {
+            check_open_run(tx, &record.run_id, lease_epoch)?;
+        } else {
+            check_lease(tx, &record.run_id, lease_epoch)?;
+        }
         if !allowed(record.state, to) {
             return Err(transition_error(record.state, to)?);
         }
@@ -224,11 +248,19 @@ fn set_state(tx: &Transaction<'_>, effect_id: &str, to: EffectState, now: &str) 
 }
 
 /// The run must exist, be open and be held with the lease the caller has.
-fn check_open_run(tx: &Transaction<'_>, run_id: &str, lease_epoch: i64) -> Result<()> {
+/// What may still be written about an effect: its outcome, by the worker that holds the lease of the run. The run may
+/// have ended in between: a cancel does not undo what was dispatched, so what happened is recorded all the same.
+fn check_lease(tx: &Transaction<'_>, run_id: &str, lease_epoch: i64) -> Result<RunRecord> {
     let run = runs::load(tx, run_id)?;
     if run.lease_epoch != lease_epoch {
         return Err(LedgerError::StaleLease);
     }
+    Ok(run)
+}
+
+/// What a new effect needs, and one that is about to be dispatched: the lease of a run that has not ended.
+pub(crate) fn check_open_run(tx: &Transaction<'_>, run_id: &str, lease_epoch: i64) -> Result<()> {
+    let run = check_lease(tx, run_id, lease_epoch)?;
     if is_terminal(run.state) {
         return Err(LedgerError::InvalidTransition {
             from: text_of(&run.state)?,

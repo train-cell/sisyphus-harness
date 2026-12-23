@@ -16,8 +16,8 @@ use harness_ledger::runs::{self, CancelRun};
 use harness_ledger::sessions;
 use harness_ledger::snapshots::{self, NewSnapshot};
 use harness_ledger::spans::{self, NewSpan, StatusCode};
-use harness_ledger::{FixedClock, Ledger};
-use harness_protocol::contracts_generated::run_generated::RunState;
+use harness_ledger::{FixedClock, Ledger, LedgerError};
+use harness_protocol::contracts_generated::run_generated::{EffectState, RunState};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -42,6 +42,7 @@ fn approval(expires: &str) -> NewApproval {
         payload: payload(),
         principal: "owner".into(),
         run_id: Some(RUN.into()),
+        effect_kind: Some("file_write".into()),
         target: "src/lib.rs".into(),
         scopes: vec!["write".into()],
         policy_version: "policy-1".into(),
@@ -52,16 +53,19 @@ fn approval(expires: &str) -> NewApproval {
     }
 }
 
-fn consume(ledger: &Ledger, approval_id: &str) -> harness_ledger::Result<effects::EffectRecord> {
-    let effect = NewEffect {
-        kind: "file_write".into(),
+fn effect(kind: &str) -> NewEffect {
+    NewEffect {
+        kind: kind.into(),
         target: "src/lib.rs".into(),
         before_sha256: None,
         after_sha256: None,
         approval_id: None,
-    };
+    }
+}
+
+fn consume(ledger: &Ledger, approval_id: &str) -> harness_ledger::Result<effects::EffectRecord> {
     let digest = harness_protocol::canonical::canonical_sha256(&payload());
-    approvals::consume(ledger, approval_id, &digest, None, &effect)
+    approvals::consume(ledger, approval_id, 0, &digest, None, &effect("file_write"))
 }
 
 fn cancel(ledger: &Ledger) -> runs::RunRecord {
@@ -94,6 +98,86 @@ fn an_approval_of_a_run_that_has_ended_prepares_no_effect() {
     let error = consume(&ledger, &asked.approval_id).unwrap_err();
     assert_eq!(error.code(), "ERR_INVALID_TRANSITION");
     assert!(effects::list_for_run(&ledger, RUN).unwrap().is_empty());
+}
+
+/// The payload of an approval is the same, but the worker is not, or what it does is not.
+#[test]
+fn an_approval_is_used_only_with_the_lease_of_its_run_and_for_the_kind_of_effect_it_allows() {
+    let (_home, ledger, _clock) = setup();
+    let asked = approvals::request(&ledger, &approval(EXPIRY)).unwrap();
+    let id = asked.approval_id;
+    approvals::decide(&ledger, &id, Decision::Approve, "owner", "tui").unwrap();
+    runs::take_lease(&ledger, RUN).unwrap();
+    let digest = harness_protocol::canonical::canonical_sha256(&payload());
+    let usage = |epoch: i64, kind: &str| {
+        approvals::consume(&ledger, &id, epoch, &digest, None, &effect(kind))
+    };
+    assert_eq!(
+        usage(0, "file_write").unwrap_err().code(),
+        "ERR_STALE_LEASE"
+    );
+    match usage(1, "shell_run").unwrap_err() {
+        LedgerError::ContractRule { path, .. } => assert_eq!(path, "/kind"),
+        other => panic!("the kind is refused: {other}"),
+    }
+    assert!(effects::list_for_run(&ledger, RUN).unwrap().is_empty());
+    let used = usage(1, "file_write").unwrap();
+    assert_eq!(used.approval_id, Some(id.clone()));
+}
+
+/// A cancel does not undo what was sent, so its outcome is still recorded, by the same worker. The receipt stays as
+/// it was written, and nothing new begins.
+#[test]
+fn what_was_dispatched_before_a_cancel_is_still_settled_after_it() {
+    let (_home, ledger, _clock) = setup();
+    let prepare = |ledger: &Ledger| {
+        let prepared = effects::prepare(ledger, RUN, 0, &effect("file_write"));
+        prepared.unwrap().effect_id
+    };
+    let [arrived, lost, never_sent] = [0, 1, 2].map(|_| prepare(&ledger));
+    effects::dispatch(&ledger, &arrived, 0).unwrap();
+    effects::dispatch(&ledger, &lost, 0).unwrap();
+    let ended = cancel(&ledger);
+    let code = |result: harness_ledger::Result<effects::EffectRecord>| result.unwrap_err().code();
+    assert_eq!(
+        code(effects::confirm(&ledger, &arrived, 1)),
+        "ERR_STALE_LEASE"
+    );
+    assert_eq!(
+        code(effects::mark_unknown(&ledger, &lost, 1)),
+        "ERR_STALE_LEASE"
+    );
+    assert_eq!(
+        code(effects::dispatch(&ledger, &never_sent, 0)),
+        "ERR_INVALID_TRANSITION"
+    );
+    let settled = effects::confirm(&ledger, &arrived, 0).unwrap();
+    assert_eq!(settled.state, EffectState::Confirmed);
+    effects::mark_unknown(&ledger, &lost, 0).unwrap();
+    let looked_at = effects::reconcile(&ledger, &lost).unwrap();
+    assert_eq!(looked_at.state, EffectState::Reconciled);
+    assert_eq!(runs::get(&ledger, RUN).unwrap(), ended);
+}
+
+/// The receipt lists the open effects by their contract, so an effect that breaks it would let no run end.
+#[test]
+fn an_effect_that_its_contract_refuses_is_refused_before_it_is_stored() {
+    let (_home, ledger, _clock) = setup();
+    let mut long = effect("file_write");
+    long.target = "x".repeat(4097);
+    let mut digest = effect("file_write");
+    digest.before_sha256 = Some("not-a-digest".into());
+    for (wrong, at) in [
+        (effect("File write"), "/kind"),
+        (long, "/target"),
+        (digest, "/expected_before_sha256"),
+    ] {
+        match effects::prepare(&ledger, RUN, 0, &wrong).unwrap_err() {
+            LedgerError::Schema { path, .. } => assert_eq!(path, at),
+            other => panic!("{at} is refused by its contract: {other}"),
+        }
+    }
+    cancel(&ledger);
 }
 
 #[test]

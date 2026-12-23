@@ -65,6 +65,8 @@ pub struct NewApproval {
     pub principal: String,
     /// The run it belongs to. Needed to consume it.
     pub run_id: Option<String>,
+    /// The kind of the one effect that it allows, for example `file_write`. `None` for a decision that allows no effect.
+    pub effect_kind: Option<String>,
     /// What it changes.
     pub target: String,
     /// The scopes it grants.
@@ -98,6 +100,8 @@ pub struct ApprovalRecord {
     pub principal: String,
     /// The run.
     pub run_id: Option<String>,
+    /// The kind of the one effect that it allows, for example `file_write`. `None` for a decision that allows no effect.
+    pub effect_kind: Option<String>,
     /// The target.
     pub target: String,
     /// The scopes.
@@ -138,9 +142,9 @@ pub fn request(ledger: &Ledger, input: &NewApproval) -> Result<ApprovalRecord> {
         }
         tx.execute(
             "INSERT INTO pending_approvals (approval_id, session_id, kind, summary, payload_json, payload_sha256,
-                 principal, run_id, target, scopes_json, policy_version, nonce, receipt_mac, expires_at_utc,
-                 status, base_revision, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'pending', ?15, ?16)",
+                 principal, run_id, effect_kind, target, scopes_json, policy_version, nonce, receipt_mac,
+                 expires_at_utc, status, base_revision, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'pending', ?16, ?17)",
             params![
                 id,
                 input.session_id,
@@ -150,6 +154,7 @@ pub fn request(ledger: &Ledger, input: &NewApproval) -> Result<ApprovalRecord> {
                 digest(&input.payload),
                 input.principal,
                 input.run_id,
+                input.effect_kind,
                 input.target,
                 canonical(&serde_json::to_value(&input.scopes).map_err(|e| LedgerError::Internal(e.to_string()))?),
                 input.policy_version,
@@ -254,11 +259,12 @@ pub fn expire_due(ledger: &Ledger) -> Result<usize> {
     })
 }
 
-/// Uses an approved decision once, to prepare the one effect it allows. The payload digest, the target and
-/// the base revision must all match what was approved. The effect and the consumption commit together.
+/// Uses an approved decision once, to prepare the one effect it allows. The payload digest, the kind of the effect, its
+/// target and the base revision must all match what was approved, and the caller must hold the lease of the run. The effect and the consumption commit together.
 pub fn consume(
     ledger: &Ledger,
     approval_id: &str,
+    lease_epoch: i64,
     expected_payload_sha256: &str,
     current_base: Option<&str>,
     effect: &NewEffect,
@@ -291,6 +297,12 @@ pub fn consume(
                 message: "the content differs from the approved content".into(),
             });
         }
+        if approval.effect_kind.as_deref() != Some(effect.kind.as_str()) {
+            return Err(LedgerError::ContractRule {
+                path: "/kind".into(),
+                message: "the effect is of another kind than the one approved".into(),
+            });
+        }
         if approval.target != effect.target {
             return Err(LedgerError::ContractRule {
                 path: "/target".into(),
@@ -304,14 +316,9 @@ pub fn consume(
             path: "/run_id".into(),
             message: "an approval for an effect names its run".into(),
         })?;
-        // The approval outlives neither its time nor its run: a run that has ended gets no new effect.
-        let run = crate::runs::load(tx, &run_id)?;
-        if crate::runs::is_terminal(run.state) {
-            return Err(LedgerError::InvalidTransition {
-                from: text_of(&run.state)?,
-                to: "effect".into(),
-            });
-        }
+        // The approval gives no authority of its own: only the worker that holds the lease of the run may use it, and
+        // a run that has ended gets no new effect.
+        effects::check_open_run(tx, &run_id, lease_epoch)?;
         let mut linked = effect.clone();
         linked.approval_id = Some(approval_id.to_owned());
         let effect_id = effects::insert_prepared(ledger, tx, &run_id, &linked, &now)?;
@@ -335,7 +342,7 @@ fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<ApprovalRecord
         .query_row(
             "SELECT approval_id, session_id, kind, summary, payload_sha256, principal, run_id, target, scopes_json,
                     policy_version, nonce, receipt_mac, expires_at_utc, status, resolved_by_surface, base_revision,
-                    consumed_at_utc, created_at
+                    consumed_at_utc, created_at, effect_kind
              FROM pending_approvals WHERE approval_id = ?1",
             [id],
             |row| {
@@ -357,7 +364,7 @@ fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<ApprovalRecord
                     row.get::<_, Option<String>>(14)?,
                     row.get::<_, Option<String>>(15)?,
                     row.get::<_, Option<String>>(16)?,
-                    row.get::<_, String>(17)?,
+                    (row.get::<_, String>(17)?, row.get::<_, Option<String>>(18)?),
                 ))
             },
         )
@@ -382,6 +389,7 @@ fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<ApprovalRecord
         resolved_by_surface: row.14,
         base_revision: row.15,
         consumed_at_utc: row.16,
-        created_at: row.17,
+        created_at: row.17.0,
+        effect_kind: row.17.1,
     })
 }

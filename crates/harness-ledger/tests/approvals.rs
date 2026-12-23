@@ -45,6 +45,7 @@ fn approval(nonce: &str, payload: &serde_json::Value, target: &str, expires: &st
         payload: payload.clone(),
         principal: "owner".into(),
         run_id: Some(RUN.into()),
+        effect_kind: Some("file_write".into()),
         target: target.into(),
         scopes: vec!["write".into()],
         policy_version: "policy-1".into(),
@@ -224,6 +225,7 @@ fn an_approved_decision_prepares_one_effect_and_cannot_be_used_twice() {
     let prepared = approvals::consume(
         &ledger,
         &record.approval_id,
+        0,
         &digest,
         Some("rev-1"),
         &effect("src/lib.rs"),
@@ -243,6 +245,7 @@ fn an_approved_decision_prepares_one_effect_and_cannot_be_used_twice() {
     let again = approvals::consume(
         &ledger,
         &record.approval_id,
+        0,
         &digest,
         Some("rev-1"),
         &effect("src/lib.rs"),
@@ -279,6 +282,7 @@ fn changed_content_or_target_or_base_is_refused_at_consume() {
         approvals::consume(
             &ledger,
             &record.approval_id,
+            0,
             &other_digest,
             Some("rev-1"),
             &effect("src/lib.rs")
@@ -291,6 +295,7 @@ fn changed_content_or_target_or_base_is_refused_at_consume() {
         approvals::consume(
             &ledger,
             &record.approval_id,
+            0,
             &digest,
             Some("rev-1"),
             &effect("src/other.rs")
@@ -303,6 +308,7 @@ fn changed_content_or_target_or_base_is_refused_at_consume() {
         approvals::consume(
             &ledger,
             &record.approval_id,
+            0,
             &digest,
             Some("rev-2"),
             &effect("src/lib.rs")
@@ -318,6 +324,7 @@ fn changed_content_or_target_or_base_is_refused_at_consume() {
     approvals::consume(
         &ledger,
         &record.approval_id,
+        0,
         &digest,
         Some("rev-1"),
         &effect("src/lib.rs"),
@@ -335,6 +342,7 @@ fn a_pending_denied_or_expired_approval_cannot_be_consumed() {
         approvals::consume(
             &ledger,
             &pending.approval_id,
+            0,
             &digest,
             Some("rev-1"),
             &effect("a")
@@ -356,6 +364,7 @@ fn a_pending_denied_or_expired_approval_cannot_be_consumed() {
         approvals::consume(
             &ledger,
             &denied.approval_id,
+            0,
             &digest,
             Some("rev-1"),
             &effect("a")
@@ -379,6 +388,7 @@ fn a_pending_denied_or_expired_approval_cannot_be_consumed() {
         approvals::consume(
             &ledger,
             &approved.approval_id,
+            0,
             &digest,
             Some("rev-1"),
             &effect("a")
