@@ -134,7 +134,7 @@ def row(
         tokens=tokens,
         time_ms=None if tokens is None else tokens // 10 + 1,
         suite_sha256=SUITE,
-        isolation="sandbox-exec",
+        isolation="macos-sandbox-exec",
     )
 
 
