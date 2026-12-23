@@ -1,0 +1,515 @@
+{
+  "schema": "contract.stable_prefix.v1",
+  "description": "Over 50 turns the stable prefix stays byte-identical; volatile values come after it (H6).",
+  "turns": 50,
+  "prefix_version": "policy-3.1",
+  "prefix_text": "Policy v3.1. Keep the active project, branch and acceptance criteria. Reply in the user's language. Never write outside the active project. Tool schemas are listed in the order of the catalog.",
+  "volatile_after_prefix": [
+    "clock",
+    "scores",
+    "recent_results",
+    "selected_schemas"
+  ],
+  "records": [
+    {
+      "turn": 1,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:01:00Z",
+        "scores": "1/10",
+        "recent_results": "tests run 1, passed 0",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 2,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:02:00Z",
+        "scores": "2/10",
+        "recent_results": "tests run 2, passed 0",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 3,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:03:00Z",
+        "scores": "3/10",
+        "recent_results": "tests run 3, passed 3",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 4,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:04:00Z",
+        "scores": "4/10",
+        "recent_results": "tests run 4, passed 3",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 5,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:05:00Z",
+        "scores": "5/10",
+        "recent_results": "tests run 5, passed 3",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 6,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:06:00Z",
+        "scores": "6/10",
+        "recent_results": "tests run 6, passed 6",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 7,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:07:00Z",
+        "scores": "0/10",
+        "recent_results": "tests run 7, passed 6",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 8,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:08:00Z",
+        "scores": "1/10",
+        "recent_results": "tests run 8, passed 6",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 9,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:09:00Z",
+        "scores": "2/10",
+        "recent_results": "tests run 9, passed 9",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 10,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:10:00Z",
+        "scores": "3/10",
+        "recent_results": "tests run 10, passed 9",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 11,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:11:00Z",
+        "scores": "4/10",
+        "recent_results": "tests run 11, passed 9",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 12,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:12:00Z",
+        "scores": "5/10",
+        "recent_results": "tests run 12, passed 12",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 13,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:13:00Z",
+        "scores": "6/10",
+        "recent_results": "tests run 13, passed 12",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 14,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:14:00Z",
+        "scores": "0/10",
+        "recent_results": "tests run 14, passed 12",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 15,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:15:00Z",
+        "scores": "1/10",
+        "recent_results": "tests run 15, passed 15",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 16,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:16:00Z",
+        "scores": "2/10",
+        "recent_results": "tests run 16, passed 15",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 17,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:17:00Z",
+        "scores": "3/10",
+        "recent_results": "tests run 17, passed 15",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 18,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:18:00Z",
+        "scores": "4/10",
+        "recent_results": "tests run 18, passed 18",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 19,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:19:00Z",
+        "scores": "5/10",
+        "recent_results": "tests run 19, passed 18",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 20,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:20:00Z",
+        "scores": "6/10",
+        "recent_results": "tests run 20, passed 18",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 21,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:21:00Z",
+        "scores": "0/10",
+        "recent_results": "tests run 21, passed 21",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 22,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:22:00Z",
+        "scores": "1/10",
+        "recent_results": "tests run 22, passed 21",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 23,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:23:00Z",
+        "scores": "2/10",
+        "recent_results": "tests run 23, passed 21",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 24,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:24:00Z",
+        "scores": "3/10",
+        "recent_results": "tests run 24, passed 24",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 25,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:25:00Z",
+        "scores": "4/10",
+        "recent_results": "tests run 25, passed 24",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 26,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:26:00Z",
+        "scores": "5/10",
+        "recent_results": "tests run 26, passed 24",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 27,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:27:00Z",
+        "scores": "6/10",
+        "recent_results": "tests run 27, passed 27",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 28,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:28:00Z",
+        "scores": "0/10",
+        "recent_results": "tests run 28, passed 27",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 29,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:29:00Z",
+        "scores": "1/10",
+        "recent_results": "tests run 29, passed 27",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 30,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:30:00Z",
+        "scores": "2/10",
+        "recent_results": "tests run 30, passed 30",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 31,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:31:00Z",
+        "scores": "3/10",
+        "recent_results": "tests run 31, passed 30",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 32,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:32:00Z",
+        "scores": "4/10",
+        "recent_results": "tests run 32, passed 30",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 33,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:33:00Z",
+        "scores": "5/10",
+        "recent_results": "tests run 33, passed 33",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 34,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:34:00Z",
+        "scores": "6/10",
+        "recent_results": "tests run 34, passed 33",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 35,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:35:00Z",
+        "scores": "0/10",
+        "recent_results": "tests run 35, passed 33",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 36,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:36:00Z",
+        "scores": "1/10",
+        "recent_results": "tests run 36, passed 36",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 37,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:37:00Z",
+        "scores": "2/10",
+        "recent_results": "tests run 37, passed 36",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 38,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:38:00Z",
+        "scores": "3/10",
+        "recent_results": "tests run 38, passed 36",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 39,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:39:00Z",
+        "scores": "4/10",
+        "recent_results": "tests run 39, passed 39",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 40,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:40:00Z",
+        "scores": "5/10",
+        "recent_results": "tests run 40, passed 39",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 41,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:41:00Z",
+        "scores": "6/10",
+        "recent_results": "tests run 41, passed 39",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 42,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:42:00Z",
+        "scores": "0/10",
+        "recent_results": "tests run 42, passed 42",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 43,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:43:00Z",
+        "scores": "1/10",
+        "recent_results": "tests run 43, passed 42",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 44,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:44:00Z",
+        "scores": "2/10",
+        "recent_results": "tests run 44, passed 42",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 45,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:45:00Z",
+        "scores": "3/10",
+        "recent_results": "tests run 45, passed 45",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 46,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:46:00Z",
+        "scores": "4/10",
+        "recent_results": "tests run 46, passed 45",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 47,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:47:00Z",
+        "scores": "5/10",
+        "recent_results": "tests run 47, passed 45",
+        "selected_schemas": "schema-2"
+      }
+    },
+    {
+      "turn": 48,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:48:00Z",
+        "scores": "6/10",
+        "recent_results": "tests run 48, passed 48",
+        "selected_schemas": "schema-0"
+      }
+    },
+    {
+      "turn": 49,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:49:00Z",
+        "scores": "0/10",
+        "recent_results": "tests run 49, passed 48",
+        "selected_schemas": "schema-1"
+      }
+    },
+    {
+      "turn": 50,
+      "prefix_sha256": "b739ce9a27b8da57c90e62e8c2c718d35e4eeb18a92a2107bfbac7b43a3346c8",
+      "volatile": {
+        "clock": "2026-12-23T09:50:00Z",
+        "scores": "1/10",
+        "recent_results": "tests run 50, passed 48",
+        "selected_schemas": "schema-2"
+      }
+    }
+  ]
+}

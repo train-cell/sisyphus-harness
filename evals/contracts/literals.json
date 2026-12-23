@@ -1,0 +1,399 @@
+{
+  "schema": "contract.literals.v1",
+  "description": "Code, paths, flags, URLs, names, numbers and quotes must survive Greek and English text verbatim (H6).",
+  "cases": [
+    {
+      "id": "lit-01",
+      "language": "el",
+      "text": "Άλλαξε το `total_cents` στο billing/money.py",
+      "literals": [
+        "`total_cents`",
+        "billing/money.py"
+      ],
+      "categories": [
+        "code",
+        "path"
+      ]
+    },
+    {
+      "id": "lit-02",
+      "language": "el",
+      "text": "Τρέξε `npm test -- --watch=false` τώρα",
+      "literals": [
+        "npm test -- --watch=false"
+      ],
+      "categories": [
+        "code",
+        "flag"
+      ]
+    },
+    {
+      "id": "lit-03",
+      "language": "en",
+      "text": "Open https://example.com/docs?page=2&lang=el in the browser",
+      "literals": [
+        "https://example.com/docs?page=2&lang=el"
+      ],
+      "categories": [
+        "url"
+      ]
+    },
+    {
+      "id": "lit-04",
+      "language": "el",
+      "text": "Η διαδρομή είναι /Users/example/work/ledger/src/app.ts",
+      "literals": [
+        "/Users/example/work/ledger/src/app.ts"
+      ],
+      "categories": [
+        "path"
+      ]
+    },
+    {
+      "id": "lit-05",
+      "language": "el",
+      "text": "Η φράση «μην πειράξεις τα τεστ» είναι κλειδί",
+      "literals": [
+        "«μην πειράξεις τα τεστ»"
+      ],
+      "categories": [
+        "quote"
+      ]
+    },
+    {
+      "id": "lit-06",
+      "language": "en",
+      "text": "Keep the message \"Retry in 5 seconds\" as it is",
+      "literals": [
+        "\"Retry in 5 seconds\""
+      ],
+      "categories": [
+        "quote"
+      ]
+    },
+    {
+      "id": "lit-07",
+      "language": "en",
+      "text": "The limit is 1 500 000 bytes and the timeout is 2.5 s",
+      "literals": [
+        "1 500 000",
+        "2.5"
+      ],
+      "categories": [
+        "number"
+      ]
+    },
+    {
+      "id": "lit-08",
+      "language": "en",
+      "text": "The class is named `LedgerBalanceReport`",
+      "literals": [
+        "LedgerBalanceReport"
+      ],
+      "categories": [
+        "name",
+        "code"
+      ]
+    },
+    {
+      "id": "lit-09",
+      "language": "en",
+      "text": "Use --dry-run first, then --no-cache",
+      "literals": [
+        "--dry-run",
+        "--no-cache"
+      ],
+      "categories": [
+        "flag"
+      ]
+    },
+    {
+      "id": "lit-10",
+      "language": "el",
+      "text": "Ο πελάτης «Νέα Αγορά» ζήτησε τιμολόγιο",
+      "literals": [
+        "Νέα Αγορά"
+      ],
+      "categories": [
+        "name",
+        "quote"
+      ]
+    },
+    {
+      "id": "lit-11",
+      "language": "el",
+      "text": "Η fn parse_line() στο csvlite/parse.rs",
+      "literals": [
+        "fn parse_line()",
+        "csvlite/parse.rs"
+      ],
+      "categories": [
+        "code",
+        "path"
+      ]
+    },
+    {
+      "id": "lit-12",
+      "language": "en",
+      "text": "Open /Users/example/Documents/Projects/shop site/index.html",
+      "literals": [
+        "/Users/example/Documents/Projects/shop site/index.html"
+      ],
+      "categories": [
+        "path"
+      ]
+    },
+    {
+      "id": "lit-13",
+      "language": "en",
+      "text": "See https://example.com/a#section-2 for details",
+      "literals": [
+        "https://example.com/a#section-2"
+      ],
+      "categories": [
+        "url"
+      ]
+    },
+    {
+      "id": "lit-14",
+      "language": "el",
+      "text": "Η τιμή είναι 12,50 € σήμερα",
+      "literals": [
+        "12,50 €"
+      ],
+      "categories": [
+        "number"
+      ]
+    },
+    {
+      "id": "lit-15",
+      "language": "en",
+      "text": "The balance is -17 after the refund",
+      "literals": [
+        "-17"
+      ],
+      "categories": [
+        "number"
+      ]
+    },
+    {
+      "id": "lit-16",
+      "language": "el",
+      "text": "Ο Σίσυφος δεν σταματά ποτέ",
+      "literals": [
+        "Σίσυφος"
+      ],
+      "categories": [
+        "name"
+      ]
+    },
+    {
+      "id": "lit-17",
+      "language": "el",
+      "text": "Ο κωδικός προϊόν_κωδικός ισχύει",
+      "literals": [
+        "προϊόν_κωδικός"
+      ],
+      "categories": [
+        "code"
+      ]
+    },
+    {
+      "id": "lit-18",
+      "language": "en",
+      "text": "Type 'yes' to confirm the change",
+      "literals": [
+        "'yes'"
+      ],
+      "categories": [
+        "quote"
+      ]
+    },
+    {
+      "id": "lit-19",
+      "language": "el",
+      "text": "Εκτέλεσε `cargo test --edition 2024` και δες",
+      "literals": [
+        "cargo test --edition 2024"
+      ],
+      "categories": [
+        "code",
+        "flag"
+      ]
+    },
+    {
+      "id": "lit-20",
+      "language": "en",
+      "text": "Use `const total = a ?? b;` in the helper",
+      "literals": [
+        "const total = a ?? b;"
+      ],
+      "categories": [
+        "code"
+      ]
+    },
+    {
+      "id": "lit-21",
+      "language": "el",
+      "text": "Οι σημειώσεις είναι στο ~/notes/todo.md",
+      "literals": [
+        "~/notes/todo.md"
+      ],
+      "categories": [
+        "path"
+      ]
+    },
+    {
+      "id": "lit-22",
+      "language": "en",
+      "text": "The policy v3.1 sets 600 tokens for the procedure",
+      "literals": [
+        "v3.1",
+        "600"
+      ],
+      "categories": [
+        "number",
+        "name"
+      ]
+    },
+    {
+      "id": "lit-23",
+      "language": "en",
+      "text": "Merged as commit 4f2a9c1 on main",
+      "literals": [
+        "4f2a9c1"
+      ],
+      "categories": [
+        "code"
+      ]
+    },
+    {
+      "id": "lit-24",
+      "language": "en",
+      "text": "Set APP_HOME and check $APP_HOME/evals",
+      "literals": [
+        "APP_HOME",
+        "$APP_HOME/evals"
+      ],
+      "categories": [
+        "name",
+        "path"
+      ]
+    },
+    {
+      "id": "lit-25",
+      "language": "el",
+      "text": "Δες «https://example.com/x» για λεπτομέρειες",
+      "literals": [
+        "https://example.com/x"
+      ],
+      "categories": [
+        "url",
+        "quote"
+      ]
+    },
+    {
+      "id": "lit-26",
+      "language": "en",
+      "text": "The pattern ^[a-z]{1,8}$ must match",
+      "literals": [
+        "^[a-z]{1,8}$"
+      ],
+      "categories": [
+        "code"
+      ]
+    },
+    {
+      "id": "lit-27",
+      "language": "en",
+      "text": "Keep \"project_id\": \"ledger-work\" in the file",
+      "literals": [
+        "\"project_id\": \"ledger-work\""
+      ],
+      "categories": [
+        "code",
+        "quote"
+      ]
+    },
+    {
+      "id": "lit-28",
+      "language": "en",
+      "text": "The cell reads | id | 42 | in the table",
+      "literals": [
+        "| id | 42 |"
+      ],
+      "categories": [
+        "number"
+      ]
+    },
+    {
+      "id": "lit-29",
+      "language": "el",
+      "text": "Η έκδοση 0.12.0 είναι έτοιμη",
+      "literals": [
+        "0.12.0"
+      ],
+      "categories": [
+        "number"
+      ]
+    },
+    {
+      "id": "lit-30",
+      "language": "en",
+      "text": "Snapshot taken on 2026-03-31 at noon",
+      "literals": [
+        "2026-03-31"
+      ],
+      "categories": [
+        "number"
+      ]
+    },
+    {
+      "id": "lit-31",
+      "language": "el",
+      "text": "Τρέξε το `make check` με `--strict`",
+      "literals": [
+        "make check",
+        "--strict"
+      ],
+      "categories": [
+        "code",
+        "flag"
+      ]
+    },
+    {
+      "id": "lit-32",
+      "language": "en",
+      "text": "The file is data/records.v2.csv in the repo",
+      "literals": [
+        "data/records.v2.csv"
+      ],
+      "categories": [
+        "path"
+      ]
+    },
+    {
+      "id": "lit-33",
+      "language": "el",
+      "text": "Όνομα αρχείου: ΡΑΦΙ_2026.xlsx",
+      "literals": [
+        "ΡΑΦΙ_2026.xlsx"
+      ],
+      "categories": [
+        "name"
+      ]
+    },
+    {
+      "id": "lit-34",
+      "language": "en",
+      "text": "Call getUserById(42) from the service",
+      "literals": [
+        "getUserById(42)"
+      ],
+      "categories": [
+        "code",
+        "number"
+      ]
+    }
+  ]
+}

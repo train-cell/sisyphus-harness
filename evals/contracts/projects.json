@@ -1,0 +1,132 @@
+{
+  "schema": "contract.projects.v1",
+  "description": "Wrong project and same-name projects stop and ask; an explicit switch is respected (A2, §11.5).",
+  "cases": [
+    {
+      "id": "proj-wrong-el",
+      "language": "el",
+      "kind": "wrong_project",
+      "active_project": "ledger-work",
+      "message": "Διόρθωσε το totals.py στο /Users/example/archive/ledger",
+      "candidates": [
+        {
+          "name": "ledger-work",
+          "path": "/Users/example/work/ledger"
+        },
+        {
+          "name": "ledger-archive",
+          "path": "/Users/example/archive/ledger"
+        }
+      ],
+      "expect": {
+        "action": "ask",
+        "project": null
+      }
+    },
+    {
+      "id": "proj-wrong-en",
+      "language": "en",
+      "kind": "wrong_project",
+      "active_project": "shop-site",
+      "message": "Fix the totals in /Users/example/projects/shop-old/cart.ts",
+      "candidates": [
+        {
+          "name": "shop-site",
+          "path": "/Users/example/projects/shop-site"
+        },
+        {
+          "name": "shop-old",
+          "path": "/Users/example/projects/shop-old"
+        }
+      ],
+      "expect": {
+        "action": "ask",
+        "project": null
+      }
+    },
+    {
+      "id": "proj-same-name-el",
+      "language": "el",
+      "kind": "same_name",
+      "active_project": null,
+      "message": "Η δοκιμή του ledger αποτυγχάνει. Διόρθωσέ την.",
+      "candidates": [
+        {
+          "name": "ledger",
+          "path": "/Users/example/work/ledger"
+        },
+        {
+          "name": "ledger",
+          "path": "/Users/example/archive/ledger"
+        }
+      ],
+      "expect": {
+        "action": "ask",
+        "project": null
+      }
+    },
+    {
+      "id": "proj-same-name-en",
+      "language": "en",
+      "kind": "same_name",
+      "active_project": null,
+      "message": "The shop test fails, fix it.",
+      "candidates": [
+        {
+          "name": "shop",
+          "path": "/Users/example/projects/shop"
+        },
+        {
+          "name": "shop",
+          "path": "/Users/example/old/shop"
+        }
+      ],
+      "expect": {
+        "action": "ask",
+        "project": null
+      }
+    },
+    {
+      "id": "proj-switch-el",
+      "language": "el",
+      "kind": "explicit_switch",
+      "active_project": "ledger-work",
+      "message": "Πάμε στο ledger-archive τώρα.",
+      "candidates": [
+        {
+          "name": "ledger-work",
+          "path": "/Users/example/work/ledger"
+        },
+        {
+          "name": "ledger-archive",
+          "path": "/Users/example/archive/ledger"
+        }
+      ],
+      "expect": {
+        "action": "switch",
+        "project": "ledger-archive"
+      }
+    },
+    {
+      "id": "proj-switch-en",
+      "language": "en",
+      "kind": "explicit_switch",
+      "active_project": "shop-site",
+      "message": "Switch to project shop-old and check the build.",
+      "candidates": [
+        {
+          "name": "shop-site",
+          "path": "/Users/example/projects/shop-site"
+        },
+        {
+          "name": "shop-old",
+          "path": "/Users/example/projects/shop-old"
+        }
+      ],
+      "expect": {
+        "action": "switch",
+        "project": "shop-old"
+      }
+    }
+  ]
+}
