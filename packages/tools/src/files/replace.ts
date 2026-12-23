@@ -82,6 +82,19 @@ export async function replaceFile(version: NewVersion, signal: AbortSignal): Pro
   await flushFolder(folder);
 }
 
+/** Looks whether a change would be made now. Whoever changes several files asks this for all of them before the first one. */
+export async function couldReplace({
+  place,
+  before,
+}: Pick<NewVersion, "place" | "before">): Promise<void> {
+  if ((await digestOf(place)) !== before) throw stale(place);
+  if (before === null) return;
+  if (!(await isRealPlace(dirname(place.absolute)))) throw moved();
+  await access(place.absolute, constants.W_OK).catch((error: unknown) => {
+    throw unwritable(place, error);
+  });
+}
+
 function mayGoOn(signal: AbortSignal): void {
   if (!signal.aborted) return;
   throw new ToolError("ERR_TOOL_STOPPED", "it was stopped before the file was changed", "none");

@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { versionOf as changedText, written } from "../src/core/file-tools.ts";
 import { shortDigest } from "../src/files/edit-format.ts";
 import { type NewVersion, replaceFile } from "../src/files/replace.ts";
 import { readTextFile, sha256Of } from "../src/files/text-file.ts";
@@ -227,5 +228,50 @@ describe("a file that is there", () => {
     const outcome = await call("edit", { path: "a.txt", digest: digest("one\n"), edits });
     expect(outcome).toMatchObject({ ok: false, code: "ERR_FILE_UNWRITABLE", effect: "none" });
     expect(read(root, "a.txt")).toBe("one\n");
+  });
+});
+
+describe("a change of several files", () => {
+  const FILES = { "a.txt": "α\n", "b.txt": "\ufeffβ\r\n", "c.txt": "γ\n" };
+  const NAMES = Object.keys(FILES);
+
+  /** All three get a new text, and the call is stopped as soon as the second one has it. */
+  async function stopped(root: string, meanwhile: () => void) {
+    const versions = [];
+    for (const name of NAMES) {
+      const file = await readTextFile({ absolute: join(root, name), relative: name });
+      if (file === null) throw new Error("it was just made");
+      versions.push(changedText(file, `new ${name}\n`));
+    }
+    let isOver = false;
+    const signal = {
+      get aborted() {
+        if (!isOver && read(root, "b.txt").includes("new")) {
+          isOver = true;
+          meanwhile();
+        }
+        return isOver;
+      },
+    } as AbortSignal;
+    const action = written("rename", versions, "done", undefined);
+    return action.run({ signal } as never).catch((error: unknown) => error);
+  }
+
+  it("is taken back when it is stopped in the middle, byte by byte", async () => {
+    const root = folderWith(FILES);
+    const error = await stopped(root, () => undefined);
+    expect(error).toMatchObject({ code: "ERR_TOOL_STOPPED", effect: "none" });
+    for (const name of NAMES) {
+      expect(read(root, name)).toBe(FILES[name as keyof typeof FILES]);
+    }
+    expect(readdirSync(root).sort()).toEqual(NAMES);
+  });
+
+  it("does not take back what somebody else has written meanwhile, and says how much is changed", async () => {
+    const root = folderWith(FILES);
+    const error = await stopped(root, () => writeFileSync(join(root, "a.txt"), "theirs\n"));
+    expect(error).toMatchObject({ code: "ERR_TOOL_STOPPED", effect: "unknown" });
+    expect(String(error)).toContain("Only 1 of 3 files");
+    expect(NAMES.map((name) => read(root, name))).toEqual(["theirs\n", FILES["b.txt"], "γ\n"]);
   });
 });

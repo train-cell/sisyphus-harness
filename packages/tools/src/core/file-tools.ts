@@ -11,7 +11,7 @@ import {
 } from "../files/edit-format.ts";
 import type { EditWatch } from "../files/edit-watch.ts";
 import { judgedPlace, type Place, placeOf } from "../files/place.ts";
-import { removeParts, replaceFile, stale } from "../files/replace.ts";
+import { couldReplace, removeParts, replaceFile, stale } from "../files/replace.ts";
 import {
   bytesOf,
   digestOf,
@@ -255,7 +255,7 @@ export function writeTool(watch?: EditWatch): Tool {
 export interface Version {
   readonly place: Place;
   /** Null for a new file. */
-  readonly old: Pick<TextFile, "text" | "sha256"> | null;
+  readonly old: TextFile | null;
   readonly text: string;
   readonly bytes: Buffer;
   readonly after: string;
@@ -272,7 +272,10 @@ function firstVersion(place: Place, text: string): Version {
   return { place, old: null, text, bytes, after: sha256Of(bytes), mode: 0o644 };
 }
 
-/** The change of one file or of several. Each file is an effect of its own, so after a stop each one can be looked at. */
+/**
+ * The change of one file or of several: all of them or none. Each file is an effect of its own, so when this program ends in the middle
+ * each one can be looked at.
+ */
 export function written(
   verb: string,
   versions: readonly Version[],
@@ -288,16 +291,30 @@ export function written(
       after_sha256: after,
     })),
     async run({ signal }) {
-      let done = 0;
+      const done: Version[] = [];
       try {
-        for (const { place, old, bytes, mode } of versions) {
+        if (versions.length > 1) {
+          for (const { place, old } of versions) {
+            await couldReplace({ place, before: old?.sha256 ?? null });
+          }
+        }
+        for (const version of versions) {
+          const { place, old, bytes, mode } = version;
           await replaceFile({ place, bytes, before: old?.sha256 ?? null, mode }, signal);
-          done += 1;
+          done.push(version);
         }
       } catch (error) {
-        if (done === 0) throw error;
-        const text = `Only ${done} of ${versions.length} files were changed. ${messageOf(error)}`;
-        throw new ToolError(codeOf(error, "ERR_TOOL_FAILED"), text, "unknown");
+        if (done.length === 0) throw error;
+        const left = await takenBack(done);
+        const text =
+          left === 0
+            ? `${messageOf(error)} The ${done.length} files before it have their old text again.`
+            : `Only ${left} of ${versions.length} files were changed. ${messageOf(error)}`;
+        throw new ToolError(
+          codeOf(error, "ERR_TOOL_FAILED"),
+          text,
+          left === 0 ? "none" : "unknown",
+        );
       }
       const changes = versions.map(({ place, old, text }) => ({
         path: place.relative,
@@ -317,6 +334,24 @@ export function written(
       };
     },
   };
+}
+
+/** Gives files their old text again, also after a stop. The answer is how many still have the new one or are somebody else's now. */
+async function takenBack(done: readonly Version[]): Promise<number> {
+  const { signal } = new AbortController();
+  let left = 0;
+  for (const { place, old, after, mode } of done.toReversed()) {
+    const bytes = old === null ? null : bytesOf(old, old.text);
+    // Only the very bytes of before are the old text.
+    if (bytes === null || sha256Of(bytes) !== old?.sha256) {
+      left += 1;
+      continue;
+    }
+    await replaceFile({ place, bytes, before: after, mode }, signal).catch(() => {
+      left += 1; // intentionally ignored: the answer says how many are left
+    });
+  }
+  return left;
 }
 
 /** What became of a write: the digests decide. A file that somebody else changed meanwhile says nothing. */
