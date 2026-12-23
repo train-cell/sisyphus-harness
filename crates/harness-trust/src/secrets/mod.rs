@@ -5,6 +5,7 @@ pub mod broker;
 mod store;
 mod vault;
 
+pub(crate) use store::needed;
 pub use store::{Inside, MemoryStore, OsStore, SecretStatus, SecretStore, redactor};
 pub use vault::{Cost, VaultStore};
 

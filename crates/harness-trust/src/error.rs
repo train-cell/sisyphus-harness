@@ -69,6 +69,46 @@ impl Code {
             Self::Internal => "ERR_INTERNAL",
         }
     }
+
+    /// The number with which a command line program ends (H12). Every code is named here, so a new one has to choose.
+    #[must_use]
+    pub const fn exit_code(self) -> u8 {
+        match self {
+            // There is no number for a mistake of the program itself. It is a check that failed.
+            Self::Internal => 1,
+            // The request is wrong or does not fit what is there.
+            Self::PathInvalid
+            | Self::PathKind
+            | Self::NotFound
+            | Self::RulesInvalid
+            | Self::RulesExample
+            | Self::SandboxSpec
+            | Self::SecretInvalid
+            | Self::InvalidInput
+            | Self::CommandConflict => 2,
+            // A person has to say yes, for the first time or again.
+            Self::ApprovalRequired
+            | Self::ApprovalExpired
+            | Self::ApprovalDrift
+            | Self::StaleBase => 3,
+            // It is refused, and asking again changes nothing.
+            Self::PathOutside
+            | Self::PathProtected
+            | Self::PathHardLink
+            | Self::PathChanged
+            | Self::Ring0
+            | Self::Denied
+            | Self::ApprovalTampered
+            | Self::TooManyTries => 4,
+            // Something on this computer is missing or closed.
+            Self::SandboxUnavailable
+            | Self::SecretMissing
+            | Self::SecretStore
+            | Self::VaultLocked => 6,
+            // A program of the run may still be there. Somebody has to look before anything goes on.
+            Self::SandboxTeardown => 7,
+        }
+    }
 }
 
 /// A refusal or a failure of this crate.

@@ -3,6 +3,7 @@
 //! The crate knows nothing about sockets or SQL. Records are kept through small traits, and time comes in as
 //! a number, so every decision can be repeated in a test.
 
+pub mod approvals;
 pub mod error;
 pub mod paths;
 pub mod permission;
