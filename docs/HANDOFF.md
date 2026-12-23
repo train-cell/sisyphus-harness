@@ -33,9 +33,9 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M3.1 | Memory vault | §9.1, H7 | done | f3da61a8bcf5 |
 | M3.2 | Session search | §9.1 | done | 9e24d8d31bc0 |
 | M3.3 | Corrections and `/learn` | §9.2 | not started | - |
-| M3.4 | Skills and Curator | §9.3, H9 | building | - |
+| M3.4 | Skills and Curator | §9.3, H9 | done | 1859fc5c0213 |
 | M3.5 | Show me once | §9.2 | not started | - |
-| M3.6 | Distillation | §9.4 | not started | - |
+| M3.6 | Distillation | §9.4 | done | 4d3fc6541040 |
 | M4.1 | Observer | §10.1, H10 | not started | - |
 | M4.2 | Change contracts | §10.1, H10 | not started | - |
 | M4.3 | Promotion gate | §10.3, §11.4, H11 | not started | - |
@@ -50,7 +50,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M5.4 | Homeostasis | §10.7 | not started | - |
 | M5.5 | Overlay and upstream flow | §10.8, §16.2 | not started | - |
 | M5.6 | Tokenizer growth | §11.5, H6 | not started | - |
-| M6.1 | Cron | §13, H9 | not started | - |
+| M6.1 | Cron | §13, H9 | done | 1dc342cf93fd |
 | M6.2 | Channel interface | §13, C, H9 | not started | - |
 | M6.3 | Voice | §13, H9 | done | 7fd53ff1fd22 |
 | M6.4 | WhatsApp plugin | §13 | not started | - |

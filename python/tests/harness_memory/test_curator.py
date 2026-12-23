@@ -15,7 +15,7 @@ from harness_memory.errors import MemoryFailure
 from harness_memory.vault.index import Json
 from harness_protocol.client import KernelError
 from tests.harness_memory.memory_support import Lab
-from tests.harness_memory.skill_support import made_skill, promoted
+from tests.harness_memory.skill_support import made_skill, promoted, words_in
 
 START = datetime.now(UTC).replace(microsecond=0)
 DAY = timedelta(days=1)
@@ -132,12 +132,12 @@ def test_an_unused_skill_gets_stale_and_is_then_put_away(lab: Lab, tmp_path: Pat
     bench = Bench(lab, tmp_path)
     assert steps(bench.after(0)) == []
     assert steps(bench.after(13.99)) == []
-    assert bench.catalog().listing().shown == ["one"]
+    assert bench.catalog().listing(words_in).shown == ["one"]
     review = bench.after(14)
     assert steps(review) == [("skill.one", "active", "stale")]
     assert "14 days" in review.steps[0].reason
     # It costs no tokens any more, and whoever asks for it by name still gets it.
-    assert bench.catalog().listing().shown == []
+    assert bench.catalog().listing(words_in).shown == []
     assert bench.catalog().find("one").name == "one"
     assert steps(bench.after(29.99)) == []
     assert steps(bench.after(30)) == [("skill.one", "stale", "archived")]
