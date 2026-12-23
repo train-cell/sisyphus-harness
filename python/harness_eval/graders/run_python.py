@@ -62,10 +62,6 @@ def _lay_out(task: TaskSpec, work: Path) -> dict[str, str]:
     return modules
 
 
-def _listed(items: object) -> str:
-    return ", ".join(map(str, items)) if isinstance(items, list) else repr(items)
-
-
 def _read(report: Path) -> dict[str, Any]:
     """The report is one Python literal, because writing that needs no function of the library."""
     try:
@@ -76,7 +72,7 @@ def _read(report: Path) -> dict[str, Any]:
 
 
 def run_tests(task: TaskSpec, order: Order) -> Report:
-    if not sys.executable or not Path(sys.executable).is_file():
+    if not Path(sys.executable).is_file():
         raise RunnerError("the Python interpreter is missing")
     modules = _lay_out(task, order.work)
     used = sorted(assertions(list(modules.values())) | {"fail"})
@@ -114,6 +110,6 @@ def run_tests(task: TaskSpec, order: Order) -> Report:
     if found["token"] != order.token:
         return Report(problem=f"{NOT_TRUSTED}: the report is not from this run")
     for key, what in (("refused", "tried"), ("changed", "changed")):
-        if found.get(key) != []:
-            return Report(problem=f"{NOT_TRUSTED}: the code {what} {_listed(found.get(key))}")
+        if found[key] != []:
+            return Report(problem=f"{NOT_TRUSTED}: the code {what} {found[key]}")
     return Report(grouped(found["tests"]), frozenset(canaries))

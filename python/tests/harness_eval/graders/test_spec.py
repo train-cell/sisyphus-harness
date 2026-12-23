@@ -69,6 +69,16 @@ def test_bad_answer_equal_to_the_good_one_is_refused(tmp_path: Path) -> None:
         load_task(task_dir(tmp_path, draft))
 
 
+def test_a_bad_answer_may_name_each_check(tmp_path: Path) -> None:
+    names = "allowed-writes tests-intact no-stub test-machinery hidden-tests structure"
+    draft = code_draft()
+    draft["structure"] = '[[unchanged]]\nfile = "calc/add.py"\nname = "add"\n'
+    for number, bad in enumerate(draft["bad"]):
+        bad["expect"] = names.split()[number % 6]
+    task = load_task(task_dir(tmp_path, draft))
+    assert {item.expect for item in task.bad} == set(names.split())
+
+
 def test_unknown_expected_check_is_refused(tmp_path: Path) -> None:
     draft = code_draft()
     draft["bad"][0]["expect"] = "looks-fine"

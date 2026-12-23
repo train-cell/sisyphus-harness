@@ -58,13 +58,13 @@ def _rustc_works() -> str:
         workdir = Path(tmp)
         (workdir / "probe.rs").write_text("#[test]\nfn probe() {}\n", encoding="utf-8")
         built = _rustc(["--test", "-o", "probe", "probe.rs"], workdir, workdir)
-    return "" if built.code == 0 and not built.problem else built.problem or built.text[-600:]
+    return "" if built.code == 0 else built.problem or built.text[-600:]
 
 
 def _build(args: list[str], cwd: Path, workdir: Path) -> str:
     """Builds one crate. Returns why the answer does not build, or an empty text."""
     built = _rustc(args, cwd, workdir)
-    if built.code == 0 and not built.problem:
+    if built.code == 0:
         return ""
     broken = _rustc_works()
     if broken:
@@ -89,7 +89,7 @@ def _lay_out_judge(task: TaskSpec, judge: Path, canary: str, word: str) -> None:
     (judge / "judge.rs").write_text("".join(modules) + failing, encoding="utf-8")
 
 
-def _read(text: str, canary: str, word: str) -> dict[str, list[Outcome]]:
+def _read(text: str) -> dict[str, list[Outcome]]:
     outcomes: dict[str, list[Outcome]] = {}
     for name, status in LINE.findall(text):
         printed = rf"^---- {re.escape(name)} stdout ----\n(.*?)(?=^----|\Z)"
@@ -134,7 +134,7 @@ def _run_binary(binary: str, canary: str, order: Order) -> Report:
     ran = run([binary, "--test-threads=1"], empty, order.limit_s, env)
     if ran.problem:
         return Report(problem=ran.problem)
-    outcomes = _read(ran.text, canary, order.word)
+    outcomes = _read(ran.text)
     counts = SUMMARY.findall(ran.text)
     passed = sum(item.status == "pass" for seen in outcomes.values() for item in seen)
     if (

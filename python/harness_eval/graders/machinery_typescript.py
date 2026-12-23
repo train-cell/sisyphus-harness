@@ -53,7 +53,6 @@ SCOPES = FUNCTIONS | {
     "for_statement",
     "for_in_statement",
     "catch_clause",
-    "class_body",
     "switch_body",
 }
 WRAPPERS = {"parenthesized_expression", "as_expression", "non_null_expression"}

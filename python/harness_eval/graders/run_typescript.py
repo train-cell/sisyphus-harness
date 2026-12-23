@@ -254,8 +254,8 @@ def _node_works() -> str:
             _canary_file({"probe": "equal"}, "word"), encoding="utf-8"
         )
         order = Order(workdir / "work", workdir, START_LIMIT_S)
-        found, reason = _start(order, ["test/probe.test.ts"])
-    return "" if found else reason
+        _, reason = _start(order, ["test/probe.test.ts"])
+    return reason
 
 
 def run_tests(task: TaskSpec, order: Order) -> Report:

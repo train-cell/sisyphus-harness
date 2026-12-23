@@ -56,10 +56,9 @@ def read_report(path: Path) -> dict[str, Any]:
 
 
 def checked_report(found: object) -> dict[str, Any]:
-    tests = found.get("tests") if isinstance(found, dict) else None
-    if not isinstance(found, dict) or not isinstance(tests, list):
-        raise RunnerError("the report has the wrong shape")
-    if not isinstance(found.get("token"), str):
+    report = found if isinstance(found, dict) else {}
+    tests = report.get("tests")
+    if not isinstance(tests, list) or not isinstance(report.get("token"), str):
         raise RunnerError("the report has the wrong shape")
     for item in tests:
         is_row = isinstance(item, list) and len(item) == 3
@@ -67,7 +66,7 @@ def checked_report(found: object) -> dict[str, Any]:
             raise RunnerError("the report has a test of the wrong shape")
         if item[1] not in STATUSES:
             raise RunnerError(f"the report has the unknown status {item[1]}")
-    return dict(found)
+    return report
 
 
 def grouped(tests: list[list[str]]) -> dict[str, list[Outcome]]:

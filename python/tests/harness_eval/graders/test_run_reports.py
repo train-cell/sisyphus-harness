@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 from harness_eval.graders import run_python, run_rust, run_typescript, trusted_unittest
 from harness_eval.graders.model import TaskSpec
-from harness_eval.graders.processes import Ran, RunnerError
-from harness_eval.graders.run_model import Order
+from harness_eval.graders.processes import Ran, RunnerError, clean_env, run
+from harness_eval.graders.run_model import Order, add_tests
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 
@@ -290,6 +290,13 @@ def test_rust_an_answer_without_its_library_fails(tmp_path: Path) -> None:
     assert run_rust.run_tests(task, order).problem == "src/lib.rs is missing"
 
 
+def test_rust_an_answer_without_the_wanted_function_fails(tmp_path: Path) -> None:
+    task, order = _solved(tmp_path, "rs-luhn-validity")
+    (order.work / "src" / "lib.rs").write_text("pub fn other() {}\n", encoding="utf-8")
+    problem = run_rust.run_tests(task, order).problem
+    assert problem.startswith("the tests of the answer: does not build: ")
+
+
 def test_rust_a_compiler_that_does_not_work_is_an_error_and_a_broken_answer_is_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -306,7 +313,7 @@ def test_rust_a_compiler_that_does_not_work_is_an_error_and_a_broken_answer_is_n
     [
         (Ran(0, "", ""), ""),
         (Ran(1, "no linker", ""), "no linker"),
-        (Ran(0, "", "timed out"), "timed out"),
+        (Ran(-9, "", "timed out"), "timed out"),
     ],
 )
 def test_rust_the_probe_tells_a_working_compiler_from_a_broken_one(
@@ -541,3 +548,33 @@ def test_own_equality_counts_only_when_the_expected_value_has_it_too(
     for first in (Own(), [Own()], (1, Own()), {"a": Own()}, {"a": {"b": [Own()]}}):
         with pytest.raises(AssertionError, match="Own brings its own =="):
             case.assertEqual(first, 1)
+
+
+# ---------- one program, and the files of the judge ----------
+
+
+def test_a_program_has_folders_of_its_own_and_nothing_of_the_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SOME_SECRET", "a")
+    clean_env(tmp_path)
+    env = clean_env(tmp_path)
+    assert "SOME_SECRET" not in env
+    assert [Path(env[name]).is_dir() for name in ("HOME", "TMPDIR")] == [True, True]
+
+
+def test_a_stopped_program_has_ended_when_the_run_returns(tmp_path: Path) -> None:
+    ran = run(["/bin/sleep", "30"], tmp_path, 0.2, clean_env(tmp_path))
+    assert (ran.code, ran.problem) == (-9, "timed out after 0.2 s")
+
+
+def test_the_files_with_rules_are_no_tests_and_a_helper_gets_its_folder(tmp_path: Path) -> None:
+    grader = tmp_path / "ts-slug-feature" / "grader"
+    task, order = _solved(tmp_path, "ts-slug-feature")
+    for name in ("facts.toml", "structure.toml", "equivalent.toml"):
+        (grader / name).write_text("", encoding="utf-8")
+    (grader / "test" / "more").mkdir()
+    (grader / "test" / "more" / "helper.ts").write_text("export {};\n", encoding="utf-8")
+    laid = add_tests(task, order.work)
+    assert not [name for name in laid if name.endswith(".toml")]
+    assert (order.work / "test" / "more" / "helper.ts").is_file()
