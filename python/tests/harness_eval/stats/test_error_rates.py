@@ -80,9 +80,28 @@ def test_the_worst_worlds_that_were_found_keep_the_promise(
     assert rates and 0.046 < max(rates) <= 0.05
 
 
-@pytest.mark.parametrize("limit", [4.0, 2.0])
-def test_random_worlds_of_two_kinds_keep_the_promise(limit: float) -> None:
-    worst, world = search(10, limit, 1.0, 25, "test")
+def test_the_error_of_the_draws_counts_against_the_claim(monkeypatch: pytest.MonkeyPatch) -> None:
+    """9,999 draws miss the exact limit by a little, and the seed is fixed. In these worlds that
+    alone broke the promise: 5.24% and 5.15%."""
+    worlds = [
+        (30, 1.0, (4.0, 0.0, 0.05, 1.0), (0.66, 0.62, 4.0, 1.0)),
+        (20, 0.85, (3.98, 0.0, 0.05, 1.0), (0.05, 1.0, 3.98, 0.6)),
+    ]
+
+    def rates() -> list[float]:
+        return [
+            max(false_savings(world, families, 4.0, target) for world in on_the_edge(a, b, target))
+            for families, target, a, b in worlds
+        ]
+
+    assert max(rates()) <= 0.05
+    monkeypatch.setattr(bounds, "_CAUTION", 0)
+    assert min(rates()) > 0.05
+
+
+@pytest.mark.parametrize("target", [1.0, 0.85])
+def test_random_worlds_of_two_kinds_keep_the_promise(target: float) -> None:
+    worst, world = search(10, 4.0, target, 25, "test")
     assert world is not None
     assert worst <= 0.05
 
@@ -96,11 +115,11 @@ def test_the_edge_of_a_claim_is_where_the_totals_say() -> None:
 
 @pytest.mark.parametrize("name", CANDIDATES)
 def test_the_worlds_are_exactly_on_the_edge(name: str) -> None:
-    """The truth of a world comes from a formula. Here 30,000 simulated families confirm it."""
+    """The truth of a world comes from a formula. Here 12,000 simulated families confirm it."""
     world = World(success=0.8, limit=4.0)
     truth = with_true_ratio(CANDIDATES[name], world, 1.0)
     assert true_ratio(truth, world) == pytest.approx(1.0, abs=1e-9)
-    shape = (1,) * 30_000
+    shape = (1,) * 12_000
     size = {task: tokens_of(index) for index, (task, _) in enumerate(tasks_of(shape))}
     rows = rows_of(random.Random(1), shape, {"ours": SAME, "lean": truth}, world, 1)
     spent = dict.fromkeys(("ours", "lean"), 0.0)

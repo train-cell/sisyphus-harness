@@ -185,18 +185,17 @@ def _table(part: str, experiments: int, pool: object) -> None:
 
 
 def _exact(tries: int) -> None:
+    """The limit is only the unit of the cost of both arms, so one limit stands for all."""
     print("\nexact, in %\nwhole losses and wins      ours  normal")
     for above, claim in ((0.0, "more solved"), (-MARGIN, "not worse")):
         for families in (5, 10, 14, 30, 45):
             ours, normal = whole_losses(families, above)
             print(f"{claim:14s} {families:4d}  {100 * ours:10.2f}{100 * normal:8.2f}", flush=True)
     print(f"\ncheaper, the worst of {tries} worlds of two kinds of families")
-    for families in (5, 10, 20, 30, 45, 60):
-        for limit in (4.0, 2.0):
-            for target in (1.0, 0.85):
-                rate, world = search(families, limit, target, tries, SEED)
-                cell = f"{families:4d} limit {limit:g} target {target:g}"
-                print(f"{cell:28s}{100 * rate:6.2f}  {world}", flush=True)
+    for families in (5, 10, 20, 30, 45):
+        for target in (1.0, 0.85):
+            rate, world = search(families, 4.0, target, tries, SEED)
+            print(f"{families:4d} target {target:<6g}{100 * rate:6.2f}  {world}", flush=True)
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
