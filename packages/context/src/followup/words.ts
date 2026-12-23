@@ -49,16 +49,24 @@ export const WHICH = rule(
   "which (?:one|of (?:the )?(?:two|three|them|those|these))",
 );
 
+const VERBS = "(?:αλλαξεισ|αλλαζεισ|πειραξεισ|πειραζεισ|αγγιξεισ|αγγιζεισ|γραψεισ|γραφεισ)";
+/** "Nothing else" and "no changes to the API" are limits for one thing, and not the end of all changes. */
+const AT_ALL = "(?! (?:else|αλλο|to|in|σε|στ\\p{L}+)(?!\\p{L}))";
+/** For the same reason the sentence has to end behind a verb that names nothing. */
+const ENDS = "(?= ?(?:$|[.,;!]))";
+
 /** Nothing may be changed from now on. */
 export const READ_ONLY = rule(
-  "χωρισ (?:καμια |καμμια )?αλλαγ(?:η|εσ)",
-  "χωρισ να (?:αλλαξεισ|πειραξεισ|αγγιξεισ)(?: τιποτα| κατι)?",
-  // "Do not change the API" is a limit and not the end of all changes, so here the sentence has to end.
-  "μην? (?:αλλαξεισ|αλλαζεισ|πειραξεισ|πειραζεισ|αγγιξεισ|αγγιζεισ|γραψεισ|γραφεισ)(?: τιποτα| κατι)?(?= ?(?:$|[.,;!]))",
+  `χωρισ (?:καμια |καμμια )?αλλαγ(?:η|εσ)${AT_ALL}`,
+  `καμμ?ια αλλαγη${AT_ALL}`,
+  `(?:χωρισ να|μην?) ${VERBS}(?: (?:τιποτ[αε]|κατι)${AT_ALL}|${ENDS})`,
   "μονο (?:διαβασε|διαβασμα|δεσ|κοιτα|αναγνωση)",
-  "without (?:any )?(?:changes|changing anything|touching anything)",
-  "(?:do not|don['’]?t) (?:change|touch|edit|write|modify) anything",
-  "change nothing",
+  "απλα (?:διαβασε|δεσ|κοιτα)",
+  `(?:διαβασε|δεσ|κοιτα) μονο${ENDS}`,
+  `without (?:any )?(?:changes|changing anything|touching anything)${AT_ALL}`,
+  `(?:do not|don['’]?t) (?:change|touch|edit|write|modify)(?: anything${AT_ALL}|${ENDS})`,
+  `change nothing${AT_ALL}`,
+  `no (?:more )?changes${AT_ALL}`,
   "read[- ]only",
   "(?:just|only) (?:look|read)",
 );
@@ -94,14 +102,28 @@ export const SAME_PROJECT = rule(
 export const AND_THE =
   /^(?:και|κι|and|what about) (?:το|τη|την|τον|ο|η|οι|τα|τισ|τουσ|the) ([\p{L}\p{N}_ -]+?) ?[;?]?$/u;
 
-/** The language of the answers, when the user names it. */
-export const IN_GREEK = rule(
-  "(?:στα|σε) ελληνικα",
-  "(?:in|into|to) greek",
-  "(?:answer|reply|respond|speak|write) (?:\\w+ )?greek",
-);
-export const IN_ENGLISH = rule(
-  "(?:στα|σε) αγγλικα",
-  "(?:in|into|to) english",
-  "(?:answer|reply|respond|speak|write) (?:\\w+ )?english",
-);
+/** The message begins with the wish to go on, so it belongs to the open task, however long it is. */
+export const GOES_ON =
+  /^(?:(?:ναι|ενταξει|οκ|ωραια|ok|okay|yes|sure)[,.!]? )?(?:συνεχισε|συνεχιζε|προχωρα|προχωρησε|continue|go on|go ahead|carry on|keep going|proceed)(?!\p{L})/u;
+
+/**
+ * The language of the answers, when the user names it: beside a word for speaking, or alone. "Write the README in English"
+ * is about a file.
+ */
+function spokenIn(language: string): RegExp {
+  const speak =
+    "(?:απαντα\\p{L}*|μιλα\\p{L}*|πεσ|λεγε|εξηγησε|συνεχισε|answer|reply|respond|speak|talk|explain|continue)";
+  const into = "(?:στα|σε|in|into|to)";
+  const alone = `(?:${into} )?${language}(?: (?:παρακαλω|please))?[.!]?`;
+  return new RegExp(
+    `${
+      rule(
+        `${speak}(?: \\p{L}+){0,3}? ${into} ${language}`,
+        `(?:${speak}|γραψε|γραφε|write)(?: μου| to me)?(?: ${into})? ${language}`,
+      ).source
+    }|^${alone}$`,
+    "u",
+  );
+}
+export const IN_GREEK = spokenIn("(?:ελληνικα|greek)");
+export const IN_ENGLISH = spokenIn("(?:αγγλικα|english)");

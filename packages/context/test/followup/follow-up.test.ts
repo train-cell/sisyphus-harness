@@ -75,6 +75,15 @@ describe("a short message", () => {
     expect(told(read(message))).toBe(wanted);
   });
 
+  it.each([
+    "συνέχισε αλλά κοίτα και το δεύτερο αρχείο που είχες βρει πριν από λίγο",
+    "ναι, συνέχισε με τα υπόλοιπα τεστ όπως τα είχαμε πει στην αρχή της δουλειάς",
+    "continue but only with the tests in the second folder that you found",
+    "ok go on and look at the other two files that you found before",
+  ])("goes on with the task also when it is long: %s", (message) => {
+    expect(told(read(message))).toMatch(/^same_\w+ ledger-work$/);
+  });
+
   it("asks when nothing is open", () => {
     expect(told(read("συνέχισε", null))).toBe("ask no_project");
   });
@@ -102,8 +111,39 @@ describe("another project", () => {
     ["πάμε στο ledger-work", "same_task ledger-work"],
     ["δες το ledger-work/src/a.py", "same_task ledger-work"],
     ["δες το ledger-archives", "same_task ledger-work"],
+    // "No" is an answer here, and it is not clear to what.
+    ["όχι πάμε στο ledger-archive", "ask other_project"],
+    // A place inside of the project is no other project.
+    ["go to src/app.ts", "same_task ledger-work"],
+    ["πάμε στο src/app.ts", "same_task ledger-work"],
+    ["switch to feature/totals", "same_task ledger-work"],
+    ["go to /Users/example/work/ledger/src/a.ts", "same_task ledger-work"],
+    ["go to /Users/example/elsewhere", "ask unknown_project"],
+    ["switch to TypeScript", "same_task ledger-work"],
   ])("%s → %s", (message, wanted) => {
     expect(told(read(message))).toBe(wanted);
+  });
+
+  it("that holds the open one is not meant by a path in the open one", () => {
+    const around = { name: "mono", path: "/Users/example/work" };
+    const both = [WORK, around];
+    expect(told(read("δες το /Users/example/work/ledger/src/a.py", WORK, both))).toBe(
+      "same_task ledger-work",
+    );
+    expect(told(read("δες το /Users/example/work/other.py", WORK, both))).toBe("ask other_project");
+    expect(told(read("δες το /Users/example/work/ledger/a.py", around, both))).toBe(
+      "ask other_project",
+    );
+  });
+
+  it("takes the limit of the message with it", () => {
+    const found = read("πάμε στο ledger-archive, χωρίς αλλαγές");
+    expect(found).toMatchObject({ action: "switch", readOnly: true, wantsChange: false });
+    expect(read("switch to ledger-archive and fix it")).toMatchObject({
+      action: "switch",
+      readOnly: false,
+      wantsChange: true,
+    });
   });
 
   it("with the name of the open one is asked for only by its path", () => {
@@ -129,6 +169,18 @@ describe("the right to change something", () => {
     ["διόρθωσέ το", false, true],
     ["fix it", false, true],
     ["συνέχισε", false, false],
+    ["μην γράφεις τίποτα ακόμα", true, false],
+    ["μην πειράξεις τίποτε", true, false],
+    ["καμία αλλαγή", true, false],
+    ["δες μόνο", true, false],
+    ["απλά κοίτα", true, false],
+    ["no changes please", true, false],
+    ["do not edit", true, false],
+    ["change nothing for now", true, false],
+    // A limit for one thing, or for the rest, is not the end of all changes.
+    ["διόρθωσε το τεστ, μην αλλάξεις τίποτα άλλο", false, true],
+    ["fix the test, don't change anything else", false, true],
+    ["χωρίς να αλλάξεις το API", false, false],
   ])("%s: only reading %s, wants a change %s", (message, readOnly, wantsChange) => {
     expect(read(message)).toMatchObject({ readOnly, wantsChange });
   });
@@ -205,6 +257,14 @@ describe("the language of the answers", () => {
     expect(languageAfter("Απάντα στα αγγλικά", "el")).toBe("en");
     expect(languageAfter("no, answer in Greek", "en")).toBe("el");
     expect(languageAfter("μην απαντάς στα αγγλικά", "el")).toBe("el");
+    expect(languageAfter("Μίλα μου ελληνικά", "en")).toBe("el");
+    expect(languageAfter("ελληνικά παρακαλώ", "en")).toBe("el");
+    expect(languageAfter("in English please", "el")).toBe("en");
+    expect(languageAfter("συνέχισε στα αγγλικά", "el")).toBe("en");
+    // The language of a file is not the language of the answers.
+    expect(languageAfter("γράψε το README στα αγγλικά", "el")).toBe("el");
+    expect(languageAfter("write the docs in English", "el")).toBe("el");
+    expect(languageAfter("translate the file to Greek", "en")).toBe("en");
     expect(languageAfter("Το κουμπί γράφει «Reply in English»", "el")).toBe("el");
     expect(languageAfter("από τα ελληνικά στα αγγλικά, και μετά σε ελληνικά", "mixed")).toBe(
       "mixed",

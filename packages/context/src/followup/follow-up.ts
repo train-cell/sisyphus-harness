@@ -11,6 +11,7 @@ import {
   AND_THE,
   CHANGE,
   FILE,
+  GOES_ON,
   IN_ENGLISH,
   IN_GREEK,
   NOT,
@@ -65,7 +66,14 @@ export type FollowUp =
       readonly readOnly: boolean;
       readonly wantsChange: boolean;
     }
-  | { readonly action: "switch"; readonly project: string; readonly path: string }
+  | {
+      readonly action: "switch";
+      readonly project: string;
+      readonly path: string;
+      /** A limit of the message goes with it into the new contract. */
+      readonly readOnly: boolean;
+      readonly wantsChange: boolean;
+    }
   | {
       readonly action: "ask";
       readonly project: null;
@@ -88,6 +96,8 @@ export function readFollowUp(input: FollowUpInput): FollowUp {
     candidates,
   });
 
+  const readOnly = READ_ONLY.test(said);
+  const wants = { readOnly, wantsChange: !readOnly && wished(said, CHANGE) };
   const others = projects.filter((project) => meansOther(message, said, project, input));
   const [other, second] = others;
   if (second !== undefined) {
@@ -96,22 +106,22 @@ export function readFollowUp(input: FollowUpInput): FollowUp {
   }
   if (other !== undefined && (leaves || !SWITCH.test(said))) {
     if (leaves || active === null) {
-      return { action: "switch", project: other.name, path: other.path };
+      return { action: "switch", project: other.name, path: other.path, ...wants };
     }
+    return ask("other_project", [other]);
+  }
+  // "No let's go to X": the "no" is an answer to us, and perhaps to nothing more.
+  if (other !== undefined && /^(?:οχι|no) $/.test(said.slice(0, said.search(SWITCH)))) {
     return ask("other_project", [other]);
   }
   if (OTHER_PROJECT.test(said) || WHICH.test(said)) return ask("unclear", projects);
   if (active === null) return ask("no_project", projects);
-  if (leaves && placeAfter(said) !== null && !holds(said, plain(active.name), PART_OF_NAME)) {
-    return ask("unknown_project", projects);
-  }
+  if (leaves && goesElsewhere(said, active)) return ask("unknown_project", projects);
 
-  const facts = {
-    project: active.name,
-    readOnly: READ_ONLY.test(said),
-    wantsChange: wished(said, CHANGE) && !READ_ONLY.test(said),
-  };
-  if (said.split(" ").length > SHORT) return { action: "new_task", ...facts };
+  const facts = { project: active.name, ...wants };
+  if (said.split(" ").length > SHORT && !GOES_ON.test(said)) {
+    return { action: "new_task", ...facts };
+  }
   return { action: "continue", scope: scopeOf(said, facts.wantsChange), ...facts };
 }
 
@@ -179,6 +189,7 @@ function wished(said: string, words: RegExp): boolean {
 }
 
 const PART_OF_NAME = /[\p{L}\p{N}_/-]/u;
+const PART_OF_FOLDER = /[\p{L}\p{N}_.-]/u;
 
 /** The message names this project, and it is not the open one. */
 function meansOther(
@@ -188,7 +199,11 @@ function meansOther(
   { active, projects = [] }: FollowUpInput,
 ): boolean {
   if (project.path === active?.path) return false;
-  if (holds(message, project.path, /[\p{L}\p{N}_.-]/u)) return true;
+  // A path belongs to the innermost project that holds it.
+  const inner = [...projects, ...(active === null ? [] : [active])]
+    .map(({ path }) => path)
+    .filter((path) => path.startsWith(`${project.path}/`));
+  if (holds(without(message, inner), project.path, PART_OF_FOLDER)) return true;
   // Whoever says the name of the open project means the open one, also when another has the same name.
   if (active !== null && plain(project.name) === plain(active.name)) return false;
   // The path of another project may hold this name, and then the path counts.
@@ -198,19 +213,41 @@ function meansOther(
 
 /** `part` stands in `text` and does not go on on either side. */
 function holds(text: string, part: string, goesOn: RegExp): boolean {
-  if (part === "") return false;
-  for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
-    const [before, after] = [text[at - 1] ?? " ", text[at + part.length] ?? " "];
-    if (!goesOn.test(before) && !goesOn.test(after)) return true;
-  }
-  return false;
+  return placesOf(text, part, goesOn).length > 0;
 }
 
-/** The place that the message wants to go to, when it looks like the name of a project and not like "to the next step". */
-function placeAfter(said: string): string | null {
+function placesOf(text: string, part: string, goesOn: RegExp): number[] {
+  const places: number[] = [];
+  if (part === "") return places;
+  for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
+    const [before, after] = [text[at - 1] ?? " ", text[at + part.length] ?? " "];
+    if (!goesOn.test(before) && !goesOn.test(after)) places.push(at);
+  }
+  return places;
+}
+
+/** The text without these folders. */
+function without(text: string, folders: readonly string[]): string {
+  let left = text;
+  for (const folder of folders) {
+    for (const at of placesOf(left, folder, PART_OF_FOLDER).reverse()) {
+      left = `${left.slice(0, at)} ${left.slice(at + folder.length)}`;
+    }
+  }
+  return left;
+}
+
+const NAMED = /(?:project|εργο|repo|repository) ([\p{L}\p{N}_./-]+)/u;
+/** A name such as `ledger-old`. A file, a branch or a version has a point or a slash in it and lies in the project. */
+const DASHED =
+  /(?<![\p{L}\p{N}_./-])[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)+(?![\p{L}\p{N}_/-]|\.[\p{L}\p{N}])/u;
+const FROM_ROOT = /(?<=^| )~?\/\S+/u;
+
+/** The message wants to go to a place that is no known project, and not only "to the next step" or to a file. */
+function goesElsewhere(said: string, active: KnownProject): boolean {
+  if (holds(said, plain(active.name), PART_OF_NAME)) return false;
   const after = said.slice(said.search(SWITCH));
-  const place =
-    /(?:project|εργο|repo|repository) ([\p{L}\p{N}_./-]+)|(?<![\p{L}\p{N}])([\p{L}\p{N}]+[-_/][\p{L}\p{N}_./-]+)/u;
-  const found = place.exec(after);
-  return found?.[1] ?? found?.[2] ?? null;
+  if (NAMED.test(after)) return true;
+  const left = without(after, [plain(active.path)]);
+  return left === after && (DASHED.test(after) || FROM_ROOT.test(after));
 }
