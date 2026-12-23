@@ -32,7 +32,7 @@ members that it lacks when you ask for it (`adopt`). All values are read as text
 | Member | Meaning |
 |---|---|
 | `about` | What the note answers. Two valid notes about the same subject with other text contradict each other |
-| `valid_to` | From this moment on the note is not found. A day means the whole day, in your time zone |
+| `valid_to` | From this moment on the note is not found. A bare day means the whole day in UTC, so that a note says the same on every machine. For another moment write the time with its zone |
 | `replaces` | Notes that this one corrects. They end when this one is confirmed, and what was made from them ends too |
 | `derived_from` | Notes that this one was made from |
 | `sessions` | Conversations in which the same was said |
@@ -49,10 +49,16 @@ and without their text.
 
 Notes of the day and working notes count at once. A **fact** or a **procedure** waits first ("probation") and
 is in no result until you confirm it, or until you said the same in two separate conversations and no
-confirmed note contradicts it. You confirm the text that you were shown: when the file changes in between,
+note about the same subject gives another answer. A conversation in which you wrote nothing does not count. You confirm the text that you were shown: when the file changes in between,
 the claim waits again. What you reject stays in the folder and stays away from the AI, also under another
 name. The kernel makes these decisions and keeps them apart from the index, so a rebuilt index changes none
 of them.
+
+The yes is for the text, its title, subject, tags, start and project. The end (`valid_to`) is not part of it: whoever takes the end
+out of the file makes the note valid again. When you delete or hide a **correction** by hand, the older claim counts again, because
+the files are the truth. `forget` is the way that does not bring it back.
+
+A vault has at most 20,000 Markdown files. With more, every operation says so and nothing is searched.
 
 ## The search
 
@@ -97,6 +103,9 @@ A folder with 5,000 notes, debug build of the kernel, on an Apple M5 Max that wa
 | Search for word forms | 129 ms | 136 ms |
 | Read one changed file in | 120 ms | 132 ms |
 | Read everything for the first time | 6 s | |
+
+With 19,900 notes on the same machine: 0.15 s for one word, 0.22 s for word forms, 1 s for a question of 200 words, 0.6 s to read a changed
+file in and search, and 44 s to read everything for the first time.
 
 ## Past conversations
 
