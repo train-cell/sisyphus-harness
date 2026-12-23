@@ -1,6 +1,11 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Scheduler } from "../src/scheduler.ts";
+import type { Worker } from "../src/worker.ts";
+import { Worktrees } from "../src/worktrees.ts";
 import { Lab, remind, taskText } from "./support/lab.ts";
+import { makeRepo } from "./support/repo.ts";
 import { systemCall } from "./support/system.ts";
 
 const MINUTE = 60_000;
@@ -428,6 +433,68 @@ describe("a job that fails", () => {
     expect(scheduler.cancel(job.job_id)).toBe(false);
     expect(await lab.rows(job)).toEqual(["10:00 cancelled"]);
     expect((await lab.read(job)).consecutive_failures).toBe(0);
+  });
+});
+
+describe("a job that changes files", () => {
+  const project = async (write: (tree: string) => void) => {
+    await open("2026-12-23T09:59:00Z");
+    const root = makeRepo(lab.home);
+    const job = await lab.job({
+      name: "τακτοποίηση",
+      channel: "chat-1",
+      does: taskText("succeed", {
+        mode: "worktree",
+        project: { project_id: "proj-alpha", root, display_name: "Άλφα" },
+      }),
+    });
+    const worktrees = new Worktrees(join(lab.home, "jobs"));
+    const worker: Worker = {
+      start: (work) => {
+        write(work.worktree ?? "");
+        return lab.worker.start(work);
+      },
+    };
+    const scheduler = lab.scheduler({ worktrees, worker });
+    await live(scheduler, 1);
+    const [row] = await lab.history(job);
+    return { root, row, tree: worktrees.pathOf(row?.exec_id ?? "") };
+  };
+
+  it("keeps them as a patch for the person, and its worktree goes", async () => {
+    const { root, row, tree } = await project((path) => {
+      writeFileSync(join(path, "docs", "a.md"), "τακτικά\n");
+    });
+    expect(readFileSync(join(root, "docs", "a.md"), "utf8")).not.toContain("τακτικά");
+    expect(existsSync(tree)).toBe(false);
+    expect(lab.started[0]?.contract.base_revision).toMatch(/^[0-9a-f]{40}$/);
+    const { changes, text } = (row as NonNullable<typeof row>).summary as {
+      changes: { files: number; patch: string };
+      text: string;
+    };
+    expect(changes.files).toBe(1);
+    expect(text).toContain("Αλλαγές σε 1 αρχείο περιμένουν την έγκρισή σου.");
+    const owner = await lab.owner();
+    const sha256 = changes.patch.replace("evidence://", "");
+    const patch = await owner.call("store.get_blob", { sha256, project_id: "cron", offset: 0 });
+    expect(Buffer.from(patch.data_hex, "hex").toString("utf8")).toContain("+τακτικά");
+  });
+
+  it("too large for one message keeps its worktree, and says where", async () => {
+    const { row, tree } = await project((path) => {
+      writeFileSync(join(path, "docs", "big.txt"), "0123456789abcde\n".repeat(100_000));
+    });
+    expect(row).toMatchObject({ status: "succeeded", summary: { changes: { kept: tree } } });
+    expect(existsSync(join(tree, "docs", "big.txt"))).toBe(true);
+  });
+
+  it("in a folder without git fails, and says why", async () => {
+    await open("2026-12-23T09:59:00Z");
+    const job = await lab.job({ name: "lost", does: taskText("succeed", { mode: "worktree" }) });
+    await live(lab.scheduler({ worktrees: new Worktrees(join(lab.home, "jobs")) }), 1);
+    const [row] = await lab.history(job);
+    expect(row).toMatchObject({ status: "failed", summary: { reason: "worktree" } });
+    expect(lab.started).toEqual([]);
   });
 });
 

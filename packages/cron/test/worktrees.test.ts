@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -13,14 +12,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Worktrees } from "../src/worktrees.ts";
+import { git, makeRepo } from "./support/repo.ts";
 
-const AUTHOR = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
 let base: string;
 let repo: string;
 let worktrees: Worktrees;
-
-const git = (folder: string, ...args: string[]): string =>
-  execFileSync("git", ["-C", folder, ...AUTHOR, ...args], { encoding: "utf8" }).trim();
 
 /** Closes a worktree and gives the patch itself. */
 async function closed(name: string, root: string, revision: string) {
@@ -34,13 +30,7 @@ async function closed(name: string, root: string, revision: string) {
 
 beforeEach(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), "cron-tree-")));
-  repo = join(base, "έργο με κενά");
-  mkdirSync(join(repo, "docs"), { recursive: true });
-  git(repo, "init", "-q", "-b", "main");
-  writeFileSync(join(repo, "docs", "a.md"), "πρώτη γραμμή\n");
-  writeFileSync(join(repo, ".gitignore"), "out/\n");
-  git(repo, "add", "-A");
-  git(repo, "commit", "-q", "-m", "first");
+  repo = makeRepo(base);
   worktrees = new Worktrees(join(base, "app", "worktrees"));
 });
 
