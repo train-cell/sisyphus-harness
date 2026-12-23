@@ -198,7 +198,7 @@ fn a_profile_is_staged_and_read_and_an_idea_is_added_and_resolved() {
 }
 
 #[test]
-fn a_method_with_no_ledger_function_yet_is_method_not_found() {
+fn the_listings_of_round_two_are_registered_and_no_longer_method_not_found() {
     let home = Home::new();
     let _kernel = start(&home);
     let mut owner = owner(&home);
@@ -212,7 +212,11 @@ fn a_method_with_no_ledger_function_yet_is_method_not_found() {
         "ideas.list",
     ] {
         let answer = owner.call(method, json!({}));
-        assert_eq!(answer["error"]["code"], json!(-32601), "{method}: {answer}");
+        assert_ne!(
+            answer["error"]["code"],
+            json!(-32601),
+            "{method} is registered: {answer}"
+        );
     }
 }
 

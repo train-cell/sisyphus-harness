@@ -32,6 +32,15 @@ impl Client {
         }
     }
 
+    /// Waits up to `limit` for each line. A test that waits for a timer of the kernel raises the default of 20
+    /// seconds with this.
+    pub fn wait_up_to(&mut self, limit: Duration) {
+        self.reader
+            .get_ref()
+            .set_read_timeout(Some(limit))
+            .expect("a read timeout");
+    }
+
     /// Sends one line as it is. The newline is added here.
     pub fn send_raw(&mut self, text: &str) {
         self.writer

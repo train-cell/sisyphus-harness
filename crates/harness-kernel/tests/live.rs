@@ -335,6 +335,7 @@ fn a_subscribed_connection_gets_a_keepalive_every_thirty_seconds() {
     let _kernel = start(&home);
     let _ledger = world(&home, &["run-keep"]);
     let mut client = owner(&home);
+    client.wait_up_to(Duration::from_secs(60));
     let answer = client.call(
         "run.events",
         json!({"run_id": "run-keep", "after_seq": 0, "follow": true}),

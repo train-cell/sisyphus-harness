@@ -12,10 +12,10 @@
 pub mod client;
 pub mod fake;
 
+use serde_json::Value;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use serde_json::Value;
 use std::time::{Duration, Instant};
 
 pub use client::Client;
