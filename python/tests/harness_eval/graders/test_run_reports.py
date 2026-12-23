@@ -5,6 +5,7 @@ from __future__ import annotations
 import builtins
 import json
 import os
+import runpy
 import shutil
 import sys
 import unittest
@@ -359,34 +360,41 @@ def _recorded(case: type[unittest.TestCase]) -> set[tuple[str, str]]:
     return {(name.split(".")[-1], status) for name, status, _ in recorder.outcomes}
 
 
-def test_the_recorder_says_what_each_test_did() -> None:
-    class Kinds(unittest.TestCase):
-        def test_good(self) -> None:
-            self.assertEqual(1, 1)
+# Text, and not a class of this file: a skipped test in it is the subject and no test of ours.
+KINDS = """
+import unittest
 
-        def test_wrong(self) -> None:
-            self.assertEqual(1, 2)
+class Kinds(unittest.TestCase):
+    def test_good(self):
+        self.assertEqual(1, 1)
 
-        def test_broken(self) -> None:
-            raise KeyError("a")
+    def test_wrong(self):
+        self.assertEqual(1, 2)
 
-        def test_left_out(self) -> None:
-            self.skipTest("later")
+    def test_broken(self):
+        raise KeyError("a")
 
-        @unittest.expectedFailure
-        def test_known(self) -> None:
-            self.assertEqual(1, 2)
+    def test_left_out(self):
+        self.skipTest("later")
 
-        @unittest.expectedFailure
-        def test_known_but_good(self) -> None:
-            self.assertEqual(1, 1)
+    @unittest.expectedFailure
+    def test_known(self):
+        self.assertEqual(1, 2)
 
-        def test_parts(self) -> None:
-            for number in (1, 2):
-                with self.subTest(number=number):
-                    self.assertEqual(number, 1)
+    @unittest.expectedFailure
+    def test_known_but_good(self):
+        self.assertEqual(1, 1)
 
-    assert _recorded(Kinds) == {
+    def test_parts(self):
+        for number in (1, 2):
+            with self.subTest(number=number):
+                self.assertEqual(number, 1)
+"""
+
+
+def test_the_recorder_says_what_each_test_did(tmp_path: Path) -> None:
+    (tmp_path / "kinds.py").write_text(KINDS, encoding="utf-8")
+    assert _recorded(runpy.run_path(str(tmp_path / "kinds.py"))["Kinds"]) == {
         ("test_good", "pass"),
         ("test_wrong", "fail"),
         ("test_broken", "fail"),
