@@ -55,7 +55,10 @@ pub fn point(name: &str) {
     let hit = HITS.fetch_add(1, Ordering::SeqCst) + 1;
     if hit == spec.nth {
         // Nothing after this line runs: the test wants a crash, not an error.
-        let _ = nix::sys::signal::raise(nix::sys::signal::Signal::SIGKILL);
+        if nix::sys::signal::raise(nix::sys::signal::Signal::SIGKILL).is_err() {
+            // The kill did not happen. Stop anyway, so the code never runs past the point.
+            std::process::abort();
+        }
     }
 }
 
