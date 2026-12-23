@@ -17,7 +17,8 @@ from harness_eval.graders.model import FAIL, PASS, CheckResult
 NAME = "answer"
 STATUS = "status"
 STATUS_WORDS = ("done", "question", "not_possible")
-FENCE = re.compile(r"\s*(?:`{3,}|~{3,})\s*\w*\s*")
+# The word stands with the space after it: two `\s*` side by side need minutes for a million spaces.
+FENCE = re.compile(r"\s*(?:`{3,}|~{3,})\s*(?:\w+\s*)?")
 
 
 def _object(line: str) -> dict[str, Any] | None:

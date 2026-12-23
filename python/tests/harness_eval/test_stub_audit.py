@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 from harness_eval.stub_audit import audit_source
 from harness_eval.stub_audit.__main__ import load_exclusions, main
+from harness_eval.stub_audit.tree import MAX_DEPTH
+from tests.harness_eval.hard_texts import HARD, within
 
 # Markers are put together here so that the audit does not report this test file.
 UNFINISHED = "TO" + "DO"
@@ -244,6 +246,84 @@ def test_honest_code_passes(name: str) -> None:
 def test_a_reason_does_not_excuse_the_next_function() -> None:
     source = "fn a() {} // intentionally empty: x is done elsewhere\nfn b() {}\n"
     assert [(item.line, item.rule) for item in audit_source("a.rs", source)] == [(2, "empty-body")]
+
+
+@pytest.mark.parametrize("name", HARD)
+def test_no_text_of_half_a_megabyte_holds_the_audit(name: str) -> None:
+    ending, make = HARD[name]
+    text = make(1 << 19)
+    with within(20):
+        found = audit_source(f"a{ending}", text)
+    assert "syntax" not in {item.rule for item in found}
+
+
+@pytest.mark.parametrize(
+    ("path", "opens", "closes"),
+    [("a.rs", "fn a() {", "}"), ("a.ts", "function a() {", "}"), ("a.ts", "f(() => {", "})")],
+)
+def test_code_that_is_nested_too_deeply_is_a_finding_and_no_silence(
+    path: str, opens: str, closes: str
+) -> None:
+    with within(20):
+        found = audit_source(path, opens * 20_000 + "b();" + closes * 20_000)
+    assert [(item.rule, str(MAX_DEPTH) in item.message) for item in found] == [("syntax", True)]
+    assert "syntax" not in {item.rule for item in audit_source(path, opens * 50 + closes * 50)}
+
+
+REASONS = {
+    "above": ("// intentionally empty: x\nfn a() {}\n", True),
+    "above, behind code": ("b(); // intentionally empty: x\nfn a() {}\n", False),
+    "two lines above": ("// intentionally empty: x\n\nfn a() {}\n", False),
+    "on the line": ("fn a() {} // intentionally empty: x\n", True),
+    "below": ("fn a() {}\n// intentionally empty: x\n", False),
+    "on the last line": ("fn a() {\n    // intentionally empty: x\n}\n", True),
+    "without a comment": ("intentionally empty: x // y\nfn a() {}\n", False),
+    "without a reason": ("// intentionally empty:\nfn a() {}\n", False),
+    "with a second comment in between": (
+        "/* a */ b(); // Intentionally Empty: x\nfn a() {}\n",
+        True,
+    ),
+    "the word twice": ("// intentionally empty: intentionally fixed: x\nfn a() {}\n", True),
+    "the first one is no comment": (
+        "fn a() { intentionally empty: #intentionally fixed: x\n}",
+        True,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", REASONS)
+def test_where_a_reason_counts(name: str) -> None:
+    source, counts = REASONS[name]
+    found = {item.rule for item in audit_source("a.rs", source)}
+    assert ("empty-body" not in found) is counts
+
+
+ATTRIBUTES = {
+    "a test module": ("#[cfg(test)]\nmod t { fn a(x: u8) {} }", False),
+    "a comment between": (
+        "#[cfg(test)]\n// b\n#[allow(x)]\nmod t { mod u { fn a(x: u8) {} } }",
+        False,
+    ),
+    "the attribute of the item before": (
+        "#[cfg(test)]\nfn b() { c(); }\nmod t { fn a(x: u8) {} }",
+        True,
+    ),
+    "a test in a test module": ("#[cfg(test)]\nmod t { #[test]\n// b\nfn a() {} }", True),
+    "the function after a test": (
+        "#[cfg(test)]\nmod t { #[test]\nfn b() { c(); }\nfn a() {} }",
+        False,
+    ),
+    "a module after a test module": ("#[cfg(test)]\nmod t {}\nmod u { fn a(x: u8) {} }", True),
+    "a block comment ends it": ("#[cfg(test)]\n/* b */\nmod t { fn a(x: u8) {} }", True),
+    "a function is no module": ("#[cfg(test)]\nfn b() { fn a(x: u8) {} }", True),
+}
+
+
+@pytest.mark.parametrize("name", ATTRIBUTES)
+def test_an_attribute_belongs_to_the_next_item_only(name: str) -> None:
+    source, is_judged = ATTRIBUTES[name]
+    found = [item for item in audit_source("a.rs", source) if "fn a " in item.message]
+    assert bool(found) is is_judged
 
 
 def test_finding_names_the_line() -> None:

@@ -13,8 +13,9 @@ from harness_eval.graders.checks import (
 )
 from harness_eval.graders.model import Change
 from harness_eval.graders.spec import load_task
-from harness_eval.graders.workspace import tree_entries
+from harness_eval.graders.workspace import CODE_FILE_LIMIT, CODE_LIMIT, tree_entries
 from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
+from tests.harness_eval.hard_texts import within
 
 
 def _changes(*items: tuple[str, str]) -> tuple[Change, ...]:
@@ -106,6 +107,40 @@ def test_no_stub_fails_on_a_code_file_that_is_not_utf8(tmp_path: Path) -> None:
     result = no_stub(task, work, _changes(("calc/add.py", "modified")))
     assert result.status == "fail"
     assert "UTF-8" in result.detail
+
+
+def test_more_code_than_the_limits_fails_with_the_reason_and_is_not_read(tmp_path: Path) -> None:
+    task = load_task(task_dir(tmp_path, code_draft()))
+    work = tmp_path / "w"
+    (work / "calc").mkdir(parents=True)
+    real = "def add(a, b):\n    return a + b\n"
+    names = ["calc/add.py", "calc/b.py", "calc/c.py"]
+    changes = _changes(*((name, "added") for name in names), ("calc/gone.py", "deleted"))
+
+    def verdict(*sizes: int) -> tuple[str, str]:
+        for name, size in zip(names, sizes, strict=True):
+            (work / name).write_text(real + "#" * (size - len(real)), encoding="utf-8")
+        result = no_stub(task, work, changes)
+        return result.status, result.detail
+
+    assert (CODE_FILE_LIMIT, CODE_LIMIT) == (128 << 10, 256 << 10)
+    half = CODE_FILE_LIMIT // 2
+    assert verdict(CODE_FILE_LIMIT, half, half) == ("pass", "3 code file(s) checked")
+    status, detail = verdict(half, CODE_FILE_LIMIT + 1, half)
+    assert (status, detail) == ("fail", "calc/b.py has more than 128 KiB of code")
+    status, detail = verdict(CODE_FILE_LIMIT, half, half + 1)
+    assert status == "fail"
+    assert detail == "the changed files have more than 256 KiB of code together"
+    # A file of another kind has no such limit: nobody reads it as code.
+    (work / "calc" / "rows.csv").write_text("1" * (CODE_LIMIT + 1), encoding="utf-8")
+    assert no_stub(task, work, _changes(("calc/rows.csv", "added"))).status == "pass"
+
+
+def test_a_folder_with_very_many_folders_is_listed_in_a_short_time(tmp_path: Path) -> None:
+    for number in range(20_000):
+        (tmp_path / str(number)).mkdir()
+    with within(20):
+        assert len(tree_entries(tmp_path)) == 0
 
 
 def test_new_files_in_the_test_folder_are_allowed_and_nothing_else_there(tmp_path: Path) -> None:

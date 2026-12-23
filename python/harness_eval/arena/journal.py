@@ -19,9 +19,12 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
+from harness_eval.arena.cleanup import make_way, remove_tree
 from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.rights import stands
+from harness_eval.graders.workspace import OF_THE_MACHINE
 
 JOURNAL = "attempts.jsonl"
 HEAD = "attempts.head"
@@ -36,9 +39,12 @@ def _hash(raw: bytes) -> str:
 
 
 def write_atomically(path: Path, text: str) -> None:
-    """Write a file so that a reader sees the old one or the new one, never a part."""
+    """Write a file so that a reader sees the old one or the new one, never a part. What an arm
+    put in its place or in the place of the part goes away and is not written through."""
     part = path.with_name(path.name + ".part")
-    with part.open("wb") as handle:
+    remove_tree(part)
+    make_way(path)
+    with part.open("xb") as handle:
         handle.write(text.encode("utf-8"))
         handle.flush()
         os.fsync(handle.fileno())
@@ -50,7 +56,7 @@ def locked(out: Path) -> Iterator[None]:
     """Hold the output folder for this runner. The system frees the lock when the runner ends,
     however it ends."""
     out.mkdir(parents=True, exist_ok=True)
-    with (out / LOCK).open("ab") as handle:
+    with _lock_file(out / LOCK) as handle:
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
@@ -58,6 +64,20 @@ def locked(out: Path) -> Iterator[None]:
                 "ERR_RUN_BUSY", "another runner is working in this output folder"
             ) from error
         yield
+
+
+def _lock_file(path: Path) -> IO[bytes]:
+    """The open lock. An arm of an earlier run may have locked it or put something in its place,
+    and then no run could ever begin in this folder again."""
+    try:
+        return open(path, "ab", opener=_plainly)
+    except OSError as error:
+        if error.errno in OF_THE_MACHINE:
+            raise
+    make_way(path)
+    if stands(path):
+        path.chmod(0o600)
+    return open(path, "ab", opener=_plainly)
 
 
 TOUCHED = "ERR_JOURNAL_TOUCHED: the journal was changed while the program ran; it was put back"
@@ -72,6 +92,7 @@ class Journal:
         self.lines: list[Line] = []
         self._raw = b""
         self._last = FIRST
+        self._was_replaced = False
 
     @property
     def own_files(self) -> tuple[Path, ...]:
@@ -128,10 +149,17 @@ class Journal:
         line: Line = {"event": event, **fields}
         text = json.dumps({**line, "prev": self._last}, ensure_ascii=False, sort_keys=True)
         body = text.encode("utf-8")
-        with self.path.open("ab") as handle:
-            handle.write(body + b"\n")
-            handle.flush()
-            os.fsync(handle.fileno())
+        try:
+            with open(self.path, "ab", opener=_plainly) as handle:
+                handle.write(body + b"\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+        except OSError as error:
+            if error.errno in OF_THE_MACHINE:
+                raise
+            # An arm locked the file or put something in its place. We know every byte of it.
+            write_atomically(self.path, (self._raw + body + b"\n").decode("utf-8"))
+            self._was_replaced = True
         self._raw += body + b"\n"
         self._last = _hash(body)
         self.lines.append(json.loads(text))
@@ -145,24 +173,29 @@ class Journal:
         """True when somebody else changed the journal since the last line. The bytes that this
         runner wrote are put back."""
         expected = json.dumps(self.head, sort_keys=True).encode("utf-8") + b"\n"
+        replaced, self._was_replaced = self._was_replaced, False
         if _content(self.path) == self._raw and _content(self.head_path) == expected:
-            return False
+            return replaced
         folder = self.path.parent
         if folder.is_symlink() or not folder.is_dir():  # the whole folder was replaced or removed
             folder.unlink(missing_ok=True)
             folder.mkdir(parents=True)
-        for path in self.own_files:
-            if path.is_symlink():
-                path.unlink()
         write_atomically(self.path, self._raw.decode("utf-8"))
         self._write_head()
         return True
 
 
+def _plainly(path: str, flags: int) -> int:
+    """Open a file, but no link and no pipe: a pipe would let the runner wait for ever."""
+    return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)
+
+
 def _content(path: Path) -> bytes | None:
-    if path.is_symlink() or not path.is_file():
+    """The bytes of a file, or None when it is no plain file or nobody may read it."""
+    try:
+        return None if path.is_symlink() or not path.is_file() else path.read_bytes()
+    except OSError:
         return None
-    return path.read_bytes()
 
 
 def _parsed(body: bytes, number: int) -> Line:

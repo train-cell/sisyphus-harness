@@ -26,7 +26,8 @@ from harness_eval.arena.evidence import (
 )
 from harness_eval.arena.isolate import MARK
 from harness_eval.arena.journal import Journal, Line
-from harness_eval.arena.processes import Identity, stop_recorded
+from harness_eval.arena.leftovers import stop_recorded
+from harness_eval.arena.processes import Identity
 from harness_eval.arena.record import Attempt, utc_now
 
 INTERRUPTED = "interrupted: the runner stopped during this attempt; the attempt is kept as crashed"
@@ -38,13 +39,22 @@ class OpenAttempt:
     number: int
     cell: CellKey
     mark: str
-    since: int
     groups: list[Identity] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Unstarted:
+    """An attempt that never started because of us. It is no result, and its number is free."""
+
+    number: int
+    cell: CellKey
+    reason: str
 
 
 @dataclass
 class State:
     attempts: dict[int, Attempt] = field(default_factory=dict)
+    unstarted: list[Unstarted] = field(default_factory=list)
     done: set[CellKey] = field(default_factory=set)
     open: OpenAttempt | None = None
     invalid: list[str] = field(default_factory=list)
@@ -100,7 +110,12 @@ def _apply(state: State, line: Line, cells: set[CellKey]) -> None:
             raise ValueError(f"attempt {number} is not one that this run has to make")
         if not isinstance(line["folder"], str) or not MARK.fullmatch(line["folder"]):
             raise ValueError("the attempt folder has no name of ours")
-        state.open = OpenAttempt(number, cell, line["folder"], _whole(line, "since"))
+        state.open = OpenAttempt(number, cell, line["folder"])
+    elif event == "unstarted":
+        if state.open is None or state.open.number != number or state.open.groups:
+            raise ValueError(f"attempt {number} did not start, but it is not the one that waits")
+        state.unstarted.append(Unstarted(number, state.open.cell, str(line["reason"])))
+        state.open = None
     elif event == "pid":
         if state.open is None or state.open.number != number:
             raise ValueError(f"a process of attempt {number}, which is not running")
@@ -147,7 +162,9 @@ def check_evidence(out: Path, state: State) -> None:
     """Every ended attempt has the evidence that its record names, and no other evidence exists."""
     expected = {str(number): item.record.evidence_sha256 for number, item in state.attempts.items()}
     expected.update(dict(state.grades.values()))
-    allowed = set(expected) | ({str(state.open.number)} if state.open is not None else set())
+    # An attempt that is open, or that did not start, may have a folder without a record.
+    begun = [] if state.open is None else [state.open.number]
+    allowed = {*expected, *map(str, [*begun, *(item.number for item in state.unstarted)])}
     base = out / EVIDENCE
     present = {path.name for path in base.iterdir()} if base.is_dir() else set()
     for name in sorted(present - allowed):
@@ -167,23 +184,18 @@ def check_evidence(out: Path, state: State) -> None:
 
 
 def close_open_attempt(
-    journal: Journal, out: Path, run_folder: Path, state: State, grace_s: float
+    journal: Journal, out: Path, mark: str, state: State, grace_s: float
 ) -> None:
-    """Stop what the open attempt left running, keep what it printed, and end it as crashed. Its
-    cell runs again under a new number."""
+    """Stop what the open attempt left running, and end it as crashed. What the arm printed until
+    then stands in the evidence already. Its cell runs again under a new number."""
     left = state.open
     if left is None:
         return
     # The random name of the run stands in the environment of the arm, of the grader and of every
     # program that the grader starts in a group of its own.
-    mark = run_folder.name
-    incidents = [INTERRUPTED, *stop_recorded(left.groups, mark, left.since, grace_s)]
+    incidents = [INTERRUPTED, *stop_recorded(left.groups, mark, grace_s)]
     folder = evidence_folder(out, str(left.number))
     folder.mkdir(parents=True, exist_ok=True)
-    for name in ("stdout", "stderr"):
-        log = run_folder / left.mark / "log" / name
-        if log.is_file() and not log.is_symlink() and not (folder / name).exists():
-            (folder / name).write_bytes(log.read_bytes())
     incidents = readable(incidents)
     write_incidents(folder, incidents)
     task, repetition, arm = left.cell
