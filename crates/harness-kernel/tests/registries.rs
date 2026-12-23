@@ -374,6 +374,39 @@ fn a_job_is_asked_for_now_by_the_owner_and_a_resume_brings_its_new_plan() {
     assert_eq!(code(&nobody), json!("ERR_NOT_FOUND"), "{nobody}");
 }
 
+/// The clock was an hour ahead, the job ran, and then the clock was set right. The next moment of the schedule is then one that has
+/// its run already. It gets no second one, and the job must not wait for it for ever.
+#[test]
+fn a_plan_that_comes_back_to_a_moment_with_a_run_goes_on_behind_it() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    seed_three_of_each(&home);
+    let mut system = system(&home);
+    let mut step = |more: Value| system.call("cron.record_execution", report(more));
+    let begin = json!({"status": "running", "next_run_utc": NEXT});
+    step(begin.clone());
+    let end = step(json!({"status": "succeeded", "lease_epoch": 0}));
+    assert_eq!(end["result"]["status"], json!("succeeded"), "{end}");
+    let resume = json!({"job_id": "job-a", "next_run_utc": MOMENT});
+    let resumed = owner(&home).call("cron.resume", resume.clone());
+    assert_eq!(resumed["result"]["next_run_utc"], json!(MOMENT));
+    for status in ["running", "skipped_missed"] {
+        let mut again = begin.clone();
+        again["status"] = json!(status);
+        let refused = step(again);
+        assert_eq!(code(&refused), json!("ERR_COMMAND_CONFLICT"), "{refused}");
+        let jobs = owner(&home).call("cron.list", json!({"limit": 10}));
+        assert_eq!(jobs["result"]["items"][0]["next_run_utc"], json!(NEXT));
+        owner(&home).call("cron.resume", resume.clone());
+    }
+    let mut begun = begin;
+    begun["scheduled_utc"] = json!(NEXT);
+    begun["at_utc"] = json!(NEXT);
+    begun["next_run_utc"] = json!(null);
+    let begun = step(begun);
+    assert_eq!(begun["result"]["scheduled_utc"], json!(NEXT), "{begun}");
+}
+
 #[test]
 fn probation_is_listed_for_the_owner_and_the_index_is_synced_by_the_system() {
     let home = Home::new();

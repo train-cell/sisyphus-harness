@@ -380,6 +380,25 @@ pub fn open_in(
     kept(tx, &id)
 }
 
+/// Moves the plan of a job behind a moment that has its execution already. A clock that was ahead and is set right can bring the plan
+/// back to such a moment, with a resume or after a run that somebody asked for. Nobody can begin it again ([`open_in`] refuses it), and
+/// without this the job would wait for it for ever.
+pub fn pass_decided_in(tx: &Transaction<'_>, moment: &Moment) -> Result<()> {
+    let scheduled = utc_input("/scheduled_utc", &moment.scheduled_utc)?;
+    let next = moment
+        .next_run_utc
+        .as_deref()
+        .map(|next| utc_input("/next_run_utc", next))
+        .transpose()?;
+    tx.execute(
+        "UPDATE cron_jobs SET next_run_utc = ?3
+         WHERE job_id = ?1 AND next_run_utc <= ?2
+             AND EXISTS (SELECT 1 FROM cron_executions WHERE job_id = ?1 AND scheduled_utc = ?2)",
+        params![moment.job_id, scheduled, next],
+    )?;
+    Ok(())
+}
+
 /// Takes a running execution over from a scheduler that is gone. Whoever had it can no longer end it.
 pub fn take_over_in(
     tx: &Transaction<'_>,

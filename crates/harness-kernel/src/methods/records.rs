@@ -605,7 +605,8 @@ impl ExecutionReport {
 /// - `running` with a lease takes the execution over from a scheduler that is gone;
 /// - `succeeded`, `failed` and `cancelled` with the lease end it.
 ///
-/// The answer is the stored `CronExecution`. A moment that was decided before is `ERR_COMMAND_CONFLICT`.
+/// The answer is the stored `CronExecution`. A moment that was decided before is `ERR_COMMAND_CONFLICT`, and a plan that has come back to
+/// it goes on behind it.
 pub fn cron_record_execution(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     // What has run is written down on a full disk too. A new run is not begun there.
     let space = if params.get("lease_epoch").is_some_and(Value::is_i64) {
@@ -613,7 +614,8 @@ pub fn cron_record_execution(context: &Context<'_>, params: &Value) -> Result<Va
     } else {
         Space::Normal
     };
-    write_with(
+    let mut decided = None;
+    let answer = write_with(
         space,
         context,
         "cron.record_execution",
@@ -622,12 +624,24 @@ pub fn cron_record_execution(context: &Context<'_>, params: &Value) -> Result<Va
             let (job_id, scheduled) = (report.job_id.clone(), report.scheduled_utc.clone());
             let status = report.status;
             let execution = match report.step()? {
-                Step::Open(moment) => cron::open_in(ledger, tx, &moment, status),
+                Step::Open(moment) => {
+                    let opened = cron::open_in(ledger, tx, &moment, status);
+                    if matches!(opened, Err(LedgerError::CommandConflict)) {
+                        decided = Some(moment);
+                    }
+                    opened
+                }
                 Step::TakeOver(lease) => cron::take_over_in(tx, &job_id, &scheduled, lease),
                 Step::End(ending) => cron::end_in(tx, &ending),
             }?;
             serde_json::to_value(execution)
                 .map_err(|_| LedgerError::Internal("an execution does not serialize".into()))
         },
-    )
+    );
+    // A refusal keeps nothing of its transaction, so the plan has one of its own.
+    if let Some(moment) = decided {
+        let ledger = &context.app.ledger;
+        ledger.write(|tx| cron::pass_decided_in(tx, &moment))?;
+    }
+    answer
 }

@@ -67,6 +67,8 @@ write and not the message.
 - **A job of every hour follows real time.** It runs whenever the clock shows its minute, so no hour is missed and none is crowded.
 - "In 12 hours" is real time. "In 1 day" is the same time on the clock on the wall.
 - A clock that is set back repeats nothing. A clock that is set forward has missed moments, as after sleep.
+  When a clock that was ahead is set right, the plan of a job that is resumed or run by hand can come back to a moment that has its run
+  already. That moment gets no second run, and the kernel moves the plan on to the next one.
 
 ## Missed moments
 

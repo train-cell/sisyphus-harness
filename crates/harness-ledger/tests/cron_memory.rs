@@ -189,6 +189,32 @@ fn a_job_without_a_plan_begins_nothing_and_a_plan_goes_forward() {
     assert_eq!(code(more), "ERR_COMMAND_CONFLICT", "a timer runs once");
 }
 
+/// Only a plan that stands at a moment with an execution, or before it, goes on. A second scheduler that comes late moves nothing.
+#[test]
+fn only_a_plan_that_stands_at_a_decided_moment_passes_it() {
+    let (_home, ledger) = fresh();
+    let registered = cron::register(&ledger, &job("daily")).unwrap();
+    let pass = |scheduled: &str, next: Option<&str>| {
+        let moment = moment(&registered, scheduled, next);
+        ledger
+            .write(|tx| cron::pass_decided_in(tx, &moment))
+            .unwrap();
+        cron::job(&ledger, &registered.job_id).unwrap().next_run_utc
+    };
+    let plan = pass(SCHEDULED, Some(AFTER));
+    assert_eq!(plan.as_deref(), Some(SCHEDULED), "nobody has decided it");
+    cron::begin(&ledger, &moment(&registered, SCHEDULED, Some(LATER))).unwrap();
+    let plan = pass(SCHEDULED, Some(AFTER));
+    assert_eq!(plan.as_deref(), Some(LATER), "the plan is behind it");
+    let other = cron::register(&ledger, &job("other")).unwrap();
+    ledger
+        .write(|tx| cron::resume_in(tx, &registered.job_id, None, Some(SCHEDULED)))
+        .unwrap();
+    assert_eq!(pass(SCHEDULED, None), None, "nothing comes after it");
+    let other = cron::job(&ledger, &other.job_id).unwrap();
+    assert_eq!(other.next_run_utc.as_deref(), Some(SCHEDULED));
+}
+
 #[test]
 fn a_job_runs_once_at_a_time() {
     let (_home, ledger) = fresh();
