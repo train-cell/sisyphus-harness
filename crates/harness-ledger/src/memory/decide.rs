@@ -195,6 +195,7 @@ fn check_sessions(tx: &Transaction<'_>, note: &NoteRecord, sessions: &[String]) 
                 None => break,
             }
         }
+        check_somebody_spoke(tx, session)?;
         roots.insert(id);
     }
     if roots.len() < ENOUGH_SESSIONS {
@@ -202,6 +203,19 @@ fn check_sessions(tx: &Transaction<'_>, note: &NoteRecord, sessions: &[String]) 
             "a claim needs {ENOUGH_SESSIONS} independent sessions, and here are {}",
             roots.len()
         )));
+    }
+    Ok(())
+}
+
+/// A session in which no person said anything may have been made only to have one more.
+fn check_somebody_spoke(tx: &Transaction<'_>, session: &str) -> Result<()> {
+    let is_empty: bool = tx.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM session_entries WHERE session_id = ?1 AND role IN ('user', 'steer'))",
+        [session],
+        |row| row.get(0),
+    )?;
+    if is_empty {
+        return Err(refuse(format!("nobody said anything in session {session}")));
     }
     Ok(())
 }

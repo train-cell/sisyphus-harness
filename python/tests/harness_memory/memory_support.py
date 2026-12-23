@@ -77,8 +77,8 @@ class Lab:
         stored = self.system.call("memory.get_note", {"note_id": note_id})
         self.vault.confirm(note_id, stored["content_sha256"])
 
-    def session(self, surface: str = "tui", project: str = PROJECT) -> str:
-        """A conversation of a person."""
+    def session(self, surface: str = "tui", project: str = PROJECT, says: str = "καλημέρα") -> str:
+        """A conversation, and the first words that a person says in it."""
         name = f"sess-{next(_numbers)}"
         self.system.call(
             "ledger.session_create",
@@ -90,6 +90,11 @@ class Lab:
                 "project_id": project,
             },
         )
+        if says:
+            self.system.call(
+                "ledger.append_entry",
+                {"session_id": name, "turn_index": 0, "role": "user", "body": says},
+            )
         return name
 
 

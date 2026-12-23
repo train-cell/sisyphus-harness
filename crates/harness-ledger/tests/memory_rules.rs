@@ -6,6 +6,7 @@ mod common;
 use common::notes::{PROJECT, confirmed, find, ids, note, put};
 use common::{START_MS, fresh, fresh_clocked};
 use harness_ledger::Ledger;
+use harness_ledger::entries::{self, NewEntry};
 use harness_ledger::memory::{self, By, NoteDraft, NoteRecord};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
@@ -309,6 +310,20 @@ fn session(ledger: &Ledger, id: &str, project: &str, surface: &str, parent: Opti
         .unwrap();
 }
 
+/// Something that is said in a conversation.
+fn said(ledger: &Ledger, session: &str, role: &str) {
+    let entry = NewEntry {
+        entry_id: None,
+        session_id: session.into(),
+        parent_entry_id: None,
+        turn_index: 0,
+        role: role.into(),
+        body: "Η θύρα είναι 4470.".into(),
+        project_id: None,
+    };
+    entries::append(ledger, &entry).unwrap();
+}
+
 fn with_sessions() -> (common::Home, Ledger, NoteRecord) {
     let (home, ledger) = fresh();
     session(&ledger, "sess-1", PROJECT, "tui", None);
@@ -318,6 +333,21 @@ fn with_sessions() -> (common::Home, Ledger, NoteRecord) {
     session(&ledger, "sess-cron", PROJECT, "cron", None);
     session(&ledger, "sess-eval", PROJECT, "eval", None);
     session(&ledger, "sess-foreign", "project-two", "tui", None);
+    for id in [
+        "sess-1",
+        "sess-fork",
+        "sess-fork-2",
+        "sess-cron",
+        "sess-eval",
+    ] {
+        said(&ledger, id, "user");
+    }
+    said(&ledger, "sess-2", "steer");
+    session(&ledger, "sess-empty", PROJECT, "tui", None);
+    session(&ledger, "sess-program", PROJECT, "tui", None);
+    for role in ["assistant", "tool", "summary"] {
+        said(&ledger, "sess-program", role);
+    }
     let stored = put(
         &ledger,
         &NoteDraft {
@@ -353,6 +383,9 @@ fn two_independent_sessions_confirm_a_claim_and_everything_less_does_not() {
         (&["sess-1", "sess-fork-2"], "ERR_APPROVAL_REQUIRED"),
         (&["sess-1", "sess-cron"], "ERR_APPROVAL_REQUIRED"),
         (&["sess-1", "sess-eval"], "ERR_APPROVAL_REQUIRED"),
+        // Made only for this: no person said anything there.
+        (&["sess-1", "sess-empty"], "ERR_APPROVAL_REQUIRED"),
+        (&["sess-1", "sess-program"], "ERR_APPROVAL_REQUIRED"),
         (&["sess-1", "sess-foreign"], "ERR_NOT_FOUND"),
         (&["sess-1", "sess-unknown"], "ERR_NOT_FOUND"),
     ] {
