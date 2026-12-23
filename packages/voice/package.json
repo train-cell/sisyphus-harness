@@ -1,0 +1,14 @@
+{
+  "name": "@harness/voice",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Voice notes as requests and answers as sound, with programs on this machine only; text whenever they are not there",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@harness/protocol": "workspace:*"
+  }
+}

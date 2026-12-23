@@ -52,7 +52,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M5.6 | Tokenizer growth | §11.5, H6 | not started | - |
 | M6.1 | Cron | §13, H9 | not started | - |
 | M6.2 | Channel interface | §13, C, H9 | not started | - |
-| M6.3 | Voice | §13, H9 | not started | - |
+| M6.3 | Voice | §13, H9 | done | 7fd53ff1fd22 |
 | M6.4 | WhatsApp plugin | §13 | not started | - |
 | M6.5 | Away mode | §13 | not started | - |
 | M7.1 | Full local API and replayable stream | C | not started | - |
@@ -83,8 +83,9 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 - Every agent runs on Opus 5.6 with extra high effort, builders and reviewers alike. No Haiku agent is
   started, and none of the earlier ones is resumed, because it would keep its model.
-- At most six agents run at once beside the orchestrator, reviewers included. At 50 % of the five-hour usage of the
-  owner's plan nothing changes; when the owner says that 75 % is reached there is one less, and after the reset six again.
+- At most two agents run at once beside the orchestrator, reviewers included (the owner's word at about 23:10, because the usage is high;
+  it was five before). It stays two until the owner says another number. The two places go first to what holds up the most: M1.2, then
+  the bench of M1.9 and the second look at M1.8.
 - The owner wants it faster: all places stay busy with chunks that do not depend on each other, what is ready
   lands before more is opened, and there are no review or mutation rounds beyond what the plan asks for.
 - Everything else in §19 stays: nobody reviews their own work, high-risk chunks and Ring 0 get two
@@ -92,27 +93,36 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-23, 20:55. Build gate M0 has passed (tag `m0-build`), 9 of 61 chunks are on main, M1.4 is the last one.
-The work stopped because the usage limit was reached. All agents were stopped in the middle of their work: what they wrote is in
-their worktrees, is not reviewed, and has to be read before it is used. The order of landing is M1.2, M1.5, M1.7, M1.6, then
-M3.1, M3.2, M3.4, M3.6, M1.8, M1.9, M6.1, M6.3.
+State of 2026-12-23, 23:10. Build gate M0 has passed (tag `m0-build`), 10 of 61 chunks are on main, M6.3 is the last one.
+The order of landing is M1.2, M1.5, M1.7, M1.6, then M1.8 and M1.9. M3.1, M3.2, M3.4 and M3.6 are ready apart from that and
+may land after M1.2 (decision D27).
 
-- M1.2 (`build/M1.2b`, trust and guards): all committed. A full check of 6fa5b43 had begun and its result was not seen. The repair
-  of the blocker gets one more look by the second reviewer, then it lands.
-- M1.5 (`build/M1.5`, tools): reviewed, ready; it lands after M1.2 with a new full check.
-- M1.6 (`build/M1.6`, edits and code intelligence): the findings of the second review are being repaired, 12 files are not committed.
-- M1.7 (`build/M1.7`, hooks): repaired; its last full check was red, and the same tests passed alone. It needs a green one after M1.2.
-- M1.8 (`build/M1.8`, interaction): committed at 0ae338d. Its full check was red in `live.rs` and three TypeScript files; the cause
-  was being looked for.
-- M1.9 (`build/M1.9`, entry points): `sisyphus run` works over the real kernel, 6158b17. 15 of 28 scenarios of
-  `packages/cli/test/run.test.ts` passed and 13 failed: three where another terminal answers ran into the limit of 20 s and are not
-  understood yet; the other ten begin with an empty cassette, which the test kit refuses. Still missing: `resume`, `explain`,
-  `inspect`, `fork`, `rollback`, `eval compare`, `jobs`, the demo on the real runtime, the interactive terminal, the guide.
-- The hardware bench of Appendix J (`build/M1.9-bench`): being built, 19 files are not committed.
-- M3.1, M3.2, M3.4 (`build/M3.4`, memory, session search, skills): reviewed twice; they need a full check after M1.2 is on main.
-- M3.6 (`build/M3.6`, distillation, one file not committed) and M6.3 (`build/M6.3`, voice): in review.
-- M6.1 (`build/M6.1`, scheduler): the second Ring 0 review found three important defects: a "run now" that never runs, a wrong clock
-  that silences a job for a year, and one unreadable row that stops every job. The repair has only just begun.
+- M1.2 (`build/M1.2b`, trust and guards): the last look of the second reviewer at f2b0646 found one blocker (a folder that is moved
+  into the project can bring its own `.git`) and more points, seven in all. They are being repaired, with the cause of the unreliable
+  test `away.rs::the_program_has_no_open_file_of_its_owner`. Then the same reviewer looks again.
+- M1.5 (`build/M1.5`) and M1.7 (`build/M1.7`): reviewed and merged with f2b0646. Each lands after M1.2, with its next head.
+- M1.6 (`build/M1.6`, edits and code intelligence): both reviews and all repairs are done (da0725c). Its full check failed only at the
+  unreliable test of M1.2, so it needs a green one with the next head of M1.2.
+- M1.8 (`build/M1.8`, interaction): the eight points of the second Ring 0 review are repaired (65f2d03); that reviewer still has to
+  look at the repairs (stopped at the start, because only two agents may run). Jobs, rewind and the renewal of a token are not built, see "Waits for the owner". Migration 4 has a new column.
+- M1.9 (`build/M1.9`, entry points): every command of H12 works over the real kernel, with the offline demo, `eval compare`, the guide
+  `docs/guides/CLI.md` and `docs/SPEED.md`; its review was stopped in the
+  middle and has unsaved repairs in the worktree. Beside it: the terminal interface (`build/M1.9-tui`, 30c8d8e, nearly done: trace
+  and full check are missing) and the hardware bench of Appendix J (`build/M1.9-bench`, first review repaired, second one running). Then: join both,
+  measure the speed on a quiet computer, full check, second review of its Ring 0 part.
+- M2.1 (`build/M2.1`, stacked on `build/M1.9`): the profile store, the facts of a model, the profile of a run and the requests with a key
+  through the kernel (`provider.*`) are there. Open: the probe suite and the model bench J2, which needs the bench branch, the trace,
+  the full check and two reviews.
+- M3.1, M3.2, M3.4 (`build/M3.4`) and M3.6 (`build/M3.6`): reviewed and repaired.
+- M6.1 (`build/M6.1`, scheduler): the findings of the second review are repaired (5bcacb2); that reviewer has to look at the repairs.
+
+## Waits for the owner
+
+The permission system of the build refused three steps of M1.8 on 2026-12-23, and nobody does them in another form before the
+owner has allowed them: (1) the change of `crates/harness-kernel/src/table.rs` for background jobs, with the stop of one command and the
+renewal of a run token; (2) the pick of commit 0b1fa28 and the new file `packages/runtime/src/interaction/rewind.ts`; (3) the snapshots of
+the work tree with their tests. The rows M1.8-R2, R3 and R15 stay open until then, so M1.8 and everything that depends on it cannot
+land. The unfinished text lies in `.cache/scratch/M1.8/`.
 
 ## Incident of 2026-12-23, 16:24
 
@@ -125,4 +135,5 @@ folder at a time. No branch without that commit may run a test that starts a san
 
 ## Open problems
 
-None.
+- The harness itself takes 51 ms of a turn in the middle and 79 ms at p95 on a computer that is busy with other work; the budget is
+  50 ms at p95 (`docs/SPEED.md` on `build/M1.9`). It has not been measured on a quiet computer yet.
