@@ -4,7 +4,16 @@ import { RuntimeError } from "../../src/errors.ts";
 import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
 import type { TaskContract, ToolGate } from "../../src/loop/ports.ts";
 import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
-import { contractOf, lines, payloads, READ, run, TestClock, World } from "../support/task.ts";
+import {
+  contractOf,
+  lines,
+  payloads,
+  READ,
+  run,
+  START,
+  TestClock,
+  World,
+} from "../support/task.ts";
 
 afterEach(closeReplays);
 
@@ -211,14 +220,38 @@ describe("a change", () => {
     expect(told).toBe(true);
   });
 
+  it("with many parts is looked at in the time of one look", async () => {
+    const { adapter } = await replay("openai", [calls(...edit("e1", "a.md")), done]);
+    const world = new World();
+    const clock = new TestClock();
+    const effects = ["a.md", "b.md", "c.md"].map((target) => ({ kind: "file_write", target }));
+    world.plan = async () => ({ summary: "edit", effects });
+    let looks = 0;
+    world.probe = () => {
+      looks += 1;
+      if (looks === effects.length) setImmediate(() => clock.pass(5_000));
+      return new Promise<never>(() => {});
+    };
+    world.acts.set("edit", () => ({ ok: false, text: "?", effect: "unknown" }));
+    const { receipt } = await run(adapter, { world, clock });
+    expect(receipt.state_reason).toBe("effect_unknown");
+    expect(receipt.outstanding_effects).toHaveLength(3);
+    expect(clock.now()).toBe(START + 5_000);
+  });
+
   it("that the tool refused by itself needs no look", async () => {
     const { adapter } = await replay("openai", [calls(...edit("e1", "a.md")), done]);
     const world = new World();
     const probe = vi.spyOn(world, "probe");
     world.acts.set("edit", () => ({ ok: false, code: "ERR_STALE", text: "παλιό", effect: "none" }));
-    const { store } = await run(adapter, { world });
-    expect(states(store)).toEqual(["confirmed"]);
+    const { store, receipt } = await run(adapter, { world });
     expect(probe).not.toHaveBeenCalled();
+    // "confirmed" would say that the file was written.
+    expect(states(store)).toEqual(["reconciled"]);
+    expect(payloads(store, "reconciled")).toMatchObject([
+      { effects: [{ effect_id: "effect-1", seen: "not_applied" }] },
+    ]);
+    expect(receipt.terminal_state).toBe("succeeded");
   });
 
   it("that names no effect still leaves one in the record", async () => {

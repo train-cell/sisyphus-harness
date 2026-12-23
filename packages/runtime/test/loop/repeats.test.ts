@@ -1,6 +1,6 @@
 /** Three identical failures end the loop (plan 7.1 step 7, H4 step 5). */
 import { afterEach, describe, expect, it } from "vitest";
-import { callKey, failureKey, Repeats, steady } from "../../src/loop/repeats.ts";
+import { callKey, failureKey, Repeats, refusedCallKey, steady } from "../../src/loop/repeats.ts";
 import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
 import { run, World } from "../support/task.ts";
 
@@ -72,6 +72,29 @@ describe("a run", () => {
     ]);
   });
 
+  it.each([
+    [
+      "arguments that do not fit",
+      ['{"path":"a","x":1}', '{ "path" : "a", "x": 1 }', '{"x":1,"path":"a"}'],
+    ],
+    ["broken arguments", ['{"path":"a",}', '{ "path": "a", }', '{"path":"a",\n}']],
+  ])("counts %s as the same, whatever the spaces and the order of the keys", async (_name, raw) => {
+    const other = read("g", "note.md");
+    const turns = raw.flatMap((value, n) => [calls(call(`x${n}`, "read"), args(value)), other]);
+    const { adapter, server } = await replay("openai", [...turns, done]);
+    const { receipt } = await run(adapter);
+    expect(receipt.state_reason).toBe("repeated_failure");
+    expect(server.player.requests).toHaveLength(5);
+  });
+
+  it("does not count refused calls together that say different things", async () => {
+    const other = read("g", "note.md");
+    const raw = ['{"path":"a b",}', '{"path":"ab",}', '{"path":"a","x":1}', '{"path":"a","x":2}'];
+    const turns = raw.flatMap((value, n) => [calls(call(`x${n}`, "read"), args(value)), other]);
+    const { adapter } = await replay("openai", [...turns, done]);
+    expect((await run(adapter)).receipt.terminal_state).toBe("succeeded");
+  });
+
   it("does not count the same call three times in one answer as three", async () => {
     const three = calls(...["a", "b", "c"].flatMap((id) => read(id).chunks));
     const { adapter } = await replay("openai", [three, done]);
@@ -86,6 +109,13 @@ describe("what is identical", () => {
     expect(callKey("read", composed)).toBe(callKey("read", decomposed));
     expect(callKey("read", composed)).not.toBe(callKey("edit", composed));
     expect(callKey("read", { path: "a" })).not.toBe(callKey("read", { path: "α" }));
+  });
+
+  it("is found in a moment, also for a broken call with a million spaces", () => {
+    const refused = (raw: string) => ({ id: "c", name: "read", raw, values: {}, defect: null });
+    const long = `{"path":${" ".repeat(1 << 20)}`;
+    expect(refusedCallKey(refused(long))).toBe(refusedCallKey(refused('{"path":')));
+    expect(refusedCallKey(refused(`${long}x`))).not.toBe(refusedCallKey(refused(long)));
   });
 
   it("does not depend on times, durations, addresses and process numbers", () => {

@@ -7,6 +7,9 @@ export interface Grace {
   readonly graceMs: number;
 }
 
+/** The work goes on somewhere, and nobody waits for it any more. */
+export const NOT_STOPPED = "ERR_NOT_STOPPED";
+
 /** The result of the work. After `signal` it has `graceMs` to end; then this throws `ERR_NOT_STOPPED`. */
 export async function withGrace<T>(
   work: (signal: AbortSignal) => Promise<T>,
@@ -18,7 +21,7 @@ export async function withGrace<T>(
   const onAbort = () => {
     stopTimer = clock.after(graceMs, () => {
       const text = "It did not stop in time after the run ended.";
-      late.reject(new RuntimeError("ERR_NOT_STOPPED", text));
+      late.reject(new RuntimeError(NOT_STOPPED, text));
     });
   };
   if (signal.aborted) onAbort();

@@ -154,7 +154,7 @@ class TaskRun {
 
   /** The time limit of the contract and its deadline, whichever comes first. */
   #limitTime(createdAt: string): (() => void) | null {
-    const first = endOfTime(this.#contract, createdAt);
+    const first = endOfTime(this.#contract, createdAt, this.#settings.graceMs);
     if (first === null) return null;
     const over = () => this.#control.end("budget_exhausted", first.reason);
     const left = first.at - this.#clock.now();

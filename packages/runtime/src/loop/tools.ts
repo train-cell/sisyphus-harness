@@ -8,8 +8,8 @@ import type { EffectIntent } from "@harness/protocol";
 import { type CheckedAnswer, type CheckedCall, correctionFor } from "../checks/answer.ts";
 import { codeOf, messageOf } from "../errors.ts";
 import type { RunControl } from "./control.ts";
-import { allKnown, type Fate, fateLines, type Looker, lookAtOpenEffects } from "./effects.ts";
-import { withGrace } from "./grace.ts";
+import { allKnown, closeUndone, fateLines, type Looker, lookAtOpenEffects } from "./effects.ts";
+import { NOT_STOPPED, withGrace } from "./grace.ts";
 import type { ToolResultNote } from "./journal.ts";
 import { CallOrder } from "./order.ts";
 import { shorten } from "./output.ts";
@@ -29,6 +29,7 @@ import {
   failureKey,
   MAX_IDENTICAL_FAILURES,
   type Repeats,
+  refusedCallKey,
 } from "./repeats.ts";
 
 export interface ToolRunnerOptions extends Looker {
@@ -97,7 +98,7 @@ export class ToolRunner {
       const call = calls[index];
       let text = correctionFor(call, defect);
       if (call !== undefined && call.defect !== null) {
-        const key = callKey(call.name, call.raw);
+        const key = refusedCallKey(call);
         text = this.#counted(key, failureKey(key, call.defect.code, ""), batch.turn, text);
       }
       texts.set(id, text);
@@ -112,7 +113,7 @@ export class ToolRunner {
     const index = batch.ids.indexOf(message.toolCallId);
     const call = batch.checked.calls[index];
     const code = call?.defect?.code ?? batch.checked.defect?.code ?? "ERR_RUN_STOPPED";
-    const key = callKey(call?.name ?? message.toolName, call?.raw ?? "");
+    const key = call === undefined ? callKey(message.toolName, "") : refusedCallKey(call);
     const own = call?.defect ?? null;
     batch.recorded.add(message.toolCallId);
     await this.#options.journal.result(message, {
@@ -194,8 +195,8 @@ export class ToolRunner {
     return this.#act(job, planned);
   }
 
-  async #act(job: Job, call: PlannedCall): Promise<ToolOutcome> {
-    const { journal, store } = this.#options;
+  async #act(job: Job, call: PlannedCall): Promise<ToolOutcome | null> {
+    const { control, journal, store } = this.#options;
     const { effectIds } = await journal.event({
       type: "tool_start",
       payload: {
@@ -208,12 +209,22 @@ export class ToolRunner {
       },
       ...(call.plan.effects.length === 0 ? {} : { effects: call.plan.effects }),
     });
-    for (const effectId of effectIds) await store.dispatch(effectId);
+    for (const effectId of effectIds) {
+      if (control.stop === null) await store.dispatch(effectId);
+    }
+    // The last point before the world changes. A run that ended during these writes does not begin the call.
+    if (control.stop !== null) {
+      await closeUndone(this.#options, effectIds);
+      return null;
+    }
     const outcome = await this.#run(call);
     if (effectIds.length === 0) return outcome;
     const fate = outcome.effect ?? (outcome.ok ? "done" : "unknown");
-    for (const id of effectIds)
-      await store.settle(id, fate === "unknown" ? "unknown" : "confirmed");
+    if (fate === "none") {
+      await closeUndone(this.#options, effectIds);
+      return outcome;
+    }
+    for (const id of effectIds) await store.settle(id, fate === "done" ? "confirmed" : "unknown");
     return fate === "unknown" ? this.#lookAfter(outcome) : outcome;
   }
 
@@ -228,7 +239,7 @@ export class ToolRunner {
   }
 
   async #lookAfter(outcome: ToolOutcome): Promise<ToolOutcome> {
-    const fates: readonly Fate[] = await lookAtOpenEffects(this.#options);
+    const fates = await lookAtOpenEffects(this.#options, outcome.code === NOT_STOPPED);
     if (!allKnown(fates)) this.#options.control.end("failed", "effect_unknown");
     const lead = "It was not certain what this call changed, so the runtime looked:";
     return { ...outcome, text: `${outcome.text}\n${lead}\n${fateLines(fates)}` };

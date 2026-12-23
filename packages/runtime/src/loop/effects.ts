@@ -21,26 +21,56 @@ export interface Looker {
   readonly graceMs: number;
 }
 
-/** Looks at every open effect of the run. The run moves on only when all of them are known. */
-export async function lookAtOpenEffects(looker: Looker): Promise<readonly Fate[]> {
+/**
+ * Looks at every open effect of the run, at all of them in the time of one look. The run moves on only when all of them are
+ * known. `mayStillHappen`: the tool was left behind and still works, so what has not happened yet is not known.
+ */
+export async function lookAtOpenEffects(
+  looker: Looker,
+  mayStillHappen = false,
+): Promise<readonly Fate[]> {
   const { openEffects } = await looker.store.account();
-  const fates: Fate[] = [];
-  for (const effect of openEffects) {
-    const seen = await look(looker, effect);
+  const fates = await Promise.all(
+    openEffects.map(async (effect): Promise<Fate> => {
+      const seen = await look(looker, effect);
+      return { effect, seen: mayStillHappen && seen === "not_applied" ? "unknown" : seen };
+    }),
+  );
+  for (const { effect, seen } of fates) {
     if (seen !== "unknown") await looker.store.reconcile(effect.effect_id);
-    fates.push({ effect, seen });
   }
   if (fates.length > 0 && allKnown(fates)) {
-    await looker.journal.event({
-      type: "status",
-      payload: {
-        phase: "reconciled",
-        effects: fates.map(({ effect, seen }) => ({ effect_id: effect.effect_id, seen })),
-      },
-      nextState: "running",
-    });
+    await reconciled(
+      looker,
+      fates.map(({ effect, seen }) => ({ effect_id: effect.effect_id, seen })),
+    );
   }
   return fates;
+}
+
+/**
+ * Closes effects that are known not to have happened: the tool was never called, or it says itself that it did nothing.
+ * There is no state for that in the record, so they take the way of every effect that turned out in another way.
+ */
+export async function closeUndone(looker: Looker, effectIds: readonly string[]): Promise<void> {
+  if (effectIds.length === 0) return;
+  for (const id of effectIds) await looker.store.settle(id, "unknown");
+  for (const id of effectIds) await looker.store.reconcile(id);
+  await reconciled(
+    looker,
+    effectIds.map((effect_id) => ({ effect_id, seen: "not_applied" })),
+  );
+}
+
+async function reconciled(
+  { journal }: Looker,
+  effects: readonly { readonly effect_id: string; readonly seen: Fate["seen"] }[],
+): Promise<void> {
+  await journal.event({
+    type: "status",
+    payload: { phase: "reconciled", effects },
+    nextState: "running",
+  });
 }
 
 export const allKnown = (fates: readonly Fate[]): boolean =>

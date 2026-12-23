@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { canonicalJson } from "@harness/protocol";
+import type { CheckedCall } from "../checks/answer.ts";
 
 export const MAX_IDENTICAL_FAILURES = 3;
 
@@ -13,6 +14,15 @@ export const DO_SOMETHING_ELSE =
 /** The call: tool and arguments, whatever the order of the keys or the form of an accent. */
 export function callKey(tool: string, values: unknown): string {
   return digest([tool, normalized(values)]);
+}
+
+/** The key of a call that was refused. When its arguments cannot be read, their text counts, without its spaces. */
+export function refusedCallKey({ name, raw, values }: CheckedCall): string {
+  const readable = Object.keys(values).length > 0;
+  if (readable) return callKey(name, values);
+  // Two steps, because one pattern for both would need very long for very many spaces.
+  const text = raw.replace(/\s+/g, " ").replace(/ ?([{}[\]:,]) ?/g, "$1");
+  return callKey(name, text.trim());
 }
 
 /** The failure: the call and its error, without what differs between two runs of the same thing. */

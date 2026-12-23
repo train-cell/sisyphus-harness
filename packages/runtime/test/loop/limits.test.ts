@@ -141,7 +141,7 @@ describe("a limit ends the run with its own reason", () => {
 
   it.each([
     [50_000, 120_000, 50_000, "time_limit"],
-    [120_000, 60_000, 55_000, "deadline"],
+    [120_000, 60_000, 48_000, "deadline"],
   ])(
     "of time: %i ms or a deadline after %i ms, whichever is first",
     async (max_wall_ms, deadline, at, reason) => {
@@ -162,6 +162,30 @@ describe("a limit ends the run with its own reason", () => {
       }
     },
   );
+
+  it("of time: the receipt comes before the deadline, also after a tool and a look that do not listen", async () => {
+    const edit = calls(call("e", "edit"), args({ path: "note.md", text: "νέο" }));
+    const { adapter } = await replay("openai", [edit, done]);
+    const clock = new TestClock();
+    const world = new World();
+    let over = false;
+    const tick = () => {
+      if (over) return;
+      clock.pass(100);
+      setImmediate(tick);
+    };
+    world.acts.set("edit", () => {
+      tick();
+      return new Promise<never>(() => {});
+    });
+    world.probe = () => new Promise<never>(() => {});
+    const deadline = START + 60_000;
+    const contract = { deadline_utc: new Date(deadline).toISOString() };
+    const { receipt } = await run(adapter, { contract, clock, world });
+    over = true;
+    expect(receipt.state_reason).toBe("deadline");
+    expect(Date.parse(receipt.finished_utc)).toBeLessThan(deadline);
+  });
 
   it("of time: counted from the submit, not from the start of a worker", async () => {
     const { adapter } = await replay("openai", [read("a"), done]);

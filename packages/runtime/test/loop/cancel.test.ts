@@ -1,5 +1,5 @@
 /** Cancel at every point, with a typed reason (plan H1, H4). A cancelled run has a receipt and leaves nothing unnamed. */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
 import type { NewEvent } from "../../src/kernel/run-store.ts";
 import { Cancelled } from "../../src/loop/control.ts";
@@ -162,6 +162,37 @@ describe("in a tool", () => {
     expect(lines(store).filter((line) => line.startsWith("tool_start"))).toEqual([]);
   });
 
+  it.each(["prepared", "dispatched"])(
+    "a change that was only %s when the cancel came does not begin, and the record says so",
+    async (point) => {
+      const { adapter } = await replay("openai", turns().slice(1));
+      const stop = new AbortController();
+      const store = new MemoryRunStore(contractOf());
+      const dispatch = store.dispatch.bind(store);
+      store.dispatch = async (id) => {
+        await dispatch(id);
+        if (point === "dispatched") stop.abort();
+      };
+      const observe: TaskOptions["observe"] = (written) => {
+        if (point !== "prepared" || written.kind !== "event") return;
+        if (written.event.type === "tool_start") stop.abort();
+      };
+      const world = new World();
+      const probe = vi.spyOn(world, "probe");
+      const { receipt } = await run(adapter, { signal: stop.signal, store, world, observe });
+      expectClean(store);
+      expect(world.log).toEqual([]);
+      // Nobody had to look: it is known that the tool was never called.
+      expect(probe).not.toHaveBeenCalled();
+      expect(receipt.outstanding_effects).toEqual([]);
+      expect([...store.effects.values()].map((effect) => effect.state)).toEqual(["reconciled"]);
+      expect(payloads(store, "reconciled")).toMatchObject([
+        { effects: [{ effect_id: "effect-1", seen: "not_applied" }] },
+      ]);
+      expect(payloads(store, "tool_result")[0]?.code).toBe("ERR_RUN_STOPPED");
+    },
+  );
+
   it("a change that was cut off is looked at, and the receipt is right about it", async () => {
     for (const seen of ["applied", "unknown"] as const) {
       const { adapter } = await replay("openai", turns().slice(1));
@@ -194,6 +225,28 @@ describe("in a tool", () => {
     const { store, receipt } = await run(adapter, { signal: stop.signal, world, clock });
     expectClean(store);
     expect(payloads(store, "tool_result")[0]?.code).toBe("ERR_NOT_STOPPED");
+    expect(receipt.outstanding_effects).toMatchObject([{ target: "note.md", state: "unknown" }]);
+  });
+
+  it("a change that was left behind stays unknown, because it may still happen after the look", async () => {
+    const { adapter } = await replay("openai", turns().slice(1));
+    const stop = new AbortController();
+    const world = new World();
+    const clock = new TestClock();
+    const late = Promise.withResolvers<void>();
+    world.acts.set("edit", async (planned) => {
+      stop.abort();
+      setImmediate(() => clock.pass(5_000));
+      await late.promise;
+      return world.act(planned);
+    });
+    // At the time of the look the file is still the old one.
+    const { store, receipt } = await run(adapter, { signal: stop.signal, world, clock });
+    expect(world.writes.size).toBe(0);
+    late.resolve();
+    await new Promise((next) => setImmediate(next));
+    expect(world.writes.get("note.md")).toBe(1);
+    expectClean(store);
     expect(receipt.outstanding_effects).toMatchObject([{ target: "note.md", state: "unknown" }]);
   });
 

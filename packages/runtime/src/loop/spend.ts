@@ -63,19 +63,23 @@ export class Sizes {
   }
 }
 
-/** The run token is good until the deadline, so the receipt must be written a little before it. */
-const BEFORE_DEADLINE_MS = 5_000;
+/**
+ * The run token is good until the deadline, so the receipt must be written before it. After the end of the time a tool may
+ * need its whole grace, then the look at what it changed needs the same again, and the last writes need a moment.
+ */
+const beforeDeadline = (graceMs: number): number => 2 * graceMs + 2_000;
 
 /** When the time of a run is over: its own limit, counted from the submit, or its deadline, whichever comes first. */
 export function endOfTime(
   { caps, deadline_utc }: TaskContract,
   createdAt: string,
+  graceMs: number,
 ): { readonly at: number; readonly reason: "time_limit" | "deadline" } | null {
   const limit = Date.parse(createdAt) + (caps.max_wall_ms ?? Number.POSITIVE_INFINITY);
   const deadline =
     deadline_utc === undefined
       ? Number.POSITIVE_INFINITY
-      : Date.parse(deadline_utc) - BEFORE_DEADLINE_MS;
+      : Date.parse(deadline_utc) - beforeDeadline(graceMs);
   if (Math.min(limit, deadline) === Number.POSITIVE_INFINITY) return null;
   return limit <= deadline
     ? { at: limit, reason: "time_limit" }
