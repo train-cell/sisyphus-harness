@@ -5,7 +5,7 @@ use super::{CommandLine, Decision, Engine, Ring};
 use crate::error::Code;
 use crate::paths::Access;
 use crate::rules::command::{Folders, Part, Script, Word, program, read_argv, read_shell};
-use crate::rules::{DELETERS, Verdict, hidden_ring3, ring3_reason};
+use crate::rules::{DELETERS, Verdict, hidden_ring3, ring3_reason, strictest as strictest_rule};
 use harness_protocol::contracts_generated::run_generated::RunMode;
 use std::path::{Path, PathBuf};
 
@@ -157,10 +157,13 @@ impl Judge<'_> {
                 "the manifest of the organ does not name this program",
             );
         }
-        let hit = strictest_hit(self.engine, part);
-        if let Some((decision, _)) = hit
+        let sets = self.engine.rules.iter();
+        let hit = strictest_rule(sets.filter_map(|set| set.judge_command(part)));
+        let reads_only = hit.as_ref().is_some_and(|hit| hit.reads_only);
+        let decision = hit.map(by_hit);
+        if let Some(decision) = decision
             .as_ref()
-            .filter(|(decision, _)| decision.verdict == Verdict::Deny)
+            .filter(|decision| decision.verdict == Verdict::Deny)
         {
             return decision.clone();
         }
@@ -173,8 +176,8 @@ impl Judge<'_> {
             }
             return Decision::ask_person("core:ring-3", why, Some(Ring::Ring3));
         }
-        match hit {
-            Some((decision, reads_only)) if decision.verdict == Verdict::Allow && !reads_only => {
+        match decision {
+            Some(decision) if decision.verdict == Verdict::Allow && !reads_only => {
                 match self.engine.rights.mode {
                     RunMode::Plan => Engine::plan_refusal(),
                     RunMode::Ask => Decision::ask(
@@ -184,10 +187,10 @@ impl Judge<'_> {
                     _ => decision,
                 }
             }
-            Some((decision, _)) if decision.verdict == Verdict::Ask && self.plans() => {
+            Some(decision) if decision.verdict == Verdict::Ask && self.plans() => {
                 Engine::plan_refusal()
             }
-            Some((decision, _)) => decision,
+            Some(decision) => decision,
             None if part.wrapper && is_plain(first) => {
                 Decision::allow("core:wrapper", "it only starts another command")
             }
@@ -404,22 +407,6 @@ impl Judge<'_> {
 
 fn whole_project() -> Decision {
     Decision::deny("core:whole-project", "it would delete the whole project")
-}
-
-fn strictest_hit(engine: &Engine, part: &Part) -> Option<(Decision, bool)> {
-    let hits = engine
-        .rules
-        .iter()
-        .filter_map(|set| set.judge_command(part));
-    hits.map(|hit| (hit.reads_only, by_hit(hit)))
-        .map(|(reads_only, decision)| (decision, reads_only))
-        .reduce(|best, next| {
-            if next.0.verdict > best.0.verdict {
-                next
-            } else {
-                best
-            }
-        })
 }
 
 /// The program of the system and not another one with its name.

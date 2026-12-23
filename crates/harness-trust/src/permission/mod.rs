@@ -116,7 +116,8 @@ impl Decision {
         }
     }
 
-    /// The decision after a hook spoke. A hook can only make it stricter.
+    /// The decision after a hook spoke. A hook can only make it stricter. When it asks about an action of a ring, only a person can
+    /// answer, also when a person has said yes to it before.
     #[must_use]
     pub fn narrowed(self, verdict: Verdict, hook: &str, reason: &str) -> Self {
         if verdict <= self.verdict {
@@ -125,6 +126,7 @@ impl Decision {
         let ring = self.ring;
         let by_hook = match verdict {
             Verdict::Deny => Self::deny(hook, reason),
+            _ if ring.is_some() => Self::ask_person(hook, reason, ring),
             _ => Self::ask(hook, reason),
         };
         Self { ring, ..by_hook }

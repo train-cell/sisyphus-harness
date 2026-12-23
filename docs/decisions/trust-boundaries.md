@@ -21,6 +21,13 @@ without it.
   answers the first question like a member.
 - **A command that hides what it runs is for a person.** An unknown launcher, a name made at run time or a text that another program
   reads as a command is judged as if it were Ring 3. The answer says how to write it plainly.
+- **Each rule counts as if it were alone, and the strictest answer wins**: deny, then a question for a person, then a question, then an
+  allowance that does not say `reads_only`, then one that does. The place of a rule says nothing. So a wide allowance of the user can
+  take a command away from a run that only plans. That is the safe side, and `reads_only` in that rule gives it back. Rejected: one
+  word of `reads_only` is enough, because then a rule could widen another one.
+- **The highest cost of a request is a sum of numbers that somebody named, or the request is refused.** Text counts by its bytes, a
+  picture by the number in the grant of the model, and the provider's own additions by fixed numbers with their source. A part of
+  an unknown kind, a file, a recording or a film has no such number and does not go out.
 - **Approvals: the crate owns the seal, the ledger owns the rows.** The seal covers every member of `ApprovalRecord`. A changed row is
   refused, named to the person, and does not block the others. The short code is made from the sealed content and only says which
   question is meant. `use` and `effect` are one step of the store.
@@ -36,6 +43,10 @@ without it.
   sandbox; whoever wants to bind the content puts the digest of the file into the payload.
 - Apple may change `sandbox_check` or `sandbox-exec`. Then the test of the wall before each run fails, and nothing runs
   (`ERR_SANDBOX_UNAVAILABLE`). It never falls back to running without a sandbox.
+- The highest cost rests on what providers document, and only 804 tokens for tools is a number of theirs. The cost that comes back with
+  the answer must be compared with it, and a higher one is an error of the grant.
+- A copy of a project has no link that leads out when a run begins. The run can make new ones, so whoever reads the copy afterwards from
+  outside must not follow links.
 - There is no limit for memory. Time, processor time, file size, open files, processes and output have one. macOS gives a normal
   program no way to limit the memory of a whole run; on Linux a cgroup could do it, and that is not built.
 - On Linux a project without `.git` could get one from a sandboxed command, because `bwrap` cannot refuse a name that does not exist.

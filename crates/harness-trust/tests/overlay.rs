@@ -77,6 +77,164 @@ fn a_copy_has_the_project_and_nothing_private() {
     assert!(!copy.exists());
 }
 
+/// A link that goes through another link moves differently than its words say.
+#[test]
+fn no_link_leads_out_of_a_copy() {
+    let (folder, root) = project();
+    fs::create_dir_all(root.join("d/e")).unwrap();
+    let kept = [
+        ("d/up", ".."),
+        ("d/e/top", "../up"),
+        ("d/through", "up/src/a.txt"),
+        ("d/missing", "../not/there"),
+        ("d/open", "e/top/not/../src/a.txt"),
+    ];
+    let away = [
+        ("d/above", "up/.."),
+        ("d/leak", "up/../outside"),
+        (
+            "d/far",
+            "up/../../../../../../../../../../../../../../etc/hosts",
+        ),
+        // Its words say that it ends deep inside.
+        ("d/zig", "up/../a/b/c/d/../../../../.."),
+        // It leaves the copy and comes back.
+        ("d/around", "up/../project/src/a.txt"),
+        ("d/deeper", "e/top/../outside"),
+        ("d/open-too", "e/top/not/../../src/a.txt"),
+        // Links to links that lead out.
+        ("d/second", "above/outside"),
+        ("a-first", "d/second"),
+        ("z-last", "d/above"),
+        ("d/root", "/"),
+        // What is missing can be made later, and then the way is open.
+        ("d/later", "../not/../../outside"),
+        // These have no end.
+        ("d/again", "again-too"),
+        ("d/again-too", "again"),
+        ("d/self", "self"),
+    ];
+    for (name, target) in kept.iter().chain(&away) {
+        symlink(target, root.join(name)).unwrap();
+    }
+    let overlay = Overlay::new(&root, &[], &[]).unwrap();
+    let copy = overlay.root().canonicalize().unwrap();
+    for (name, target) in kept {
+        assert_eq!(
+            fs::read_link(copy.join(name)).unwrap(),
+            Path::new(target),
+            "{name}"
+        );
+    }
+    for (name, _) in away {
+        assert!(
+            copy.join(name).symlink_metadata().is_err(),
+            "{name} is in the copy"
+        );
+        assert!(
+            overlay.left_out().contains(&PathBuf::from(name)),
+            "{name} is not named"
+        );
+    }
+    // The system itself agrees about every link that is left.
+    let mut folders = vec![copy.clone()];
+    let mut links = 0;
+    while let Some(place) = folders.pop() {
+        for entry in fs::read_dir(place).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                folders.push(entry.path());
+            } else if entry.file_type().unwrap().is_symlink() {
+                links += 1;
+                if let Ok(real) = entry.path().canonicalize() {
+                    assert!(real.starts_with(&copy), "{entry:?}");
+                }
+            }
+        }
+    }
+    assert_eq!(links, kept.len() + 2);
+    drop(folder);
+}
+
+/// The system follows so many links and no more, and another program can have another limit. So a longer way does not count.
+#[test]
+fn a_way_over_too_many_links_is_left_out() {
+    let (_folder, root) = project();
+    for number in 0..60 {
+        symlink(format!("c{}", number + 1), root.join(format!("c{number}"))).unwrap();
+    }
+    symlink("src/a.txt", root.join("c60")).unwrap();
+    let overlay = Overlay::new(&root, &[], &[]).unwrap();
+    for number in 0..=60 {
+        let name = format!("c{number}");
+        // From here to the end there are 61 - number links.
+        let is_left_out = 61 - number > 40;
+        assert_eq!(
+            overlay.root().join(&name).symlink_metadata().is_err(),
+            is_left_out,
+            "{name}"
+        );
+        assert_eq!(
+            overlay.left_out().contains(&PathBuf::from(&name)),
+            is_left_out,
+            "{name}"
+        );
+    }
+}
+
+/// Another program changes the project while it is copied: a file and a folder become links to something private and back. What
+/// the listing of a folder said about a name can be long over when the name is opened.
+#[test]
+fn a_link_that_takes_the_place_of_a_file_is_not_followed() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    const COPIES: usize = 60;
+    let folder = tempfile::tempdir().unwrap();
+    let base = folder.path().canonicalize().unwrap();
+    let (root, private) = (base.join("project"), base.join("private"));
+    for (place, text) in [(root.join("folder"), "own"), (private.clone(), "ιδιωτικό")] {
+        fs::create_dir_all(&place).unwrap();
+        fs::write(place.join("f"), text).unwrap();
+    }
+    for number in 0..200 {
+        fs::write(root.join(format!("n{number}")), "own").unwrap();
+    }
+    fs::write(root.join("file"), "own").unwrap();
+    symlink(&private, base.join("folder-link")).unwrap();
+    symlink(private.join("f"), base.join("file-link")).unwrap();
+    let is_over = AtomicBool::new(false);
+    let (mut wrong, mut good) = (0, 0);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !is_over.load(Ordering::SeqCst) {
+                for name in ["file", "folder"] {
+                    let own = root.join(name);
+                    let [link, aside] =
+                        ["link", "aside"].map(|end| base.join(format!("{name}-{end}")));
+                    fs::rename(&own, &aside).unwrap();
+                    fs::rename(&link, &own).unwrap();
+                    std::thread::sleep(Duration::from_micros(300));
+                    fs::rename(&own, &link).unwrap();
+                    fs::rename(&aside, &own).unwrap();
+                }
+            }
+        });
+        for _ in 0..COPIES {
+            // A copy of a project that changes can fail. It never has what is not in the project.
+            let Ok(overlay) = Overlay::new(&root, &[], &[]) else {
+                continue;
+            };
+            good += 1;
+            for name in ["file", "folder/f"] {
+                let place = overlay.root().join(name);
+                wrong += usize::from(fs::read(place).is_ok_and(|text| text != b"own"));
+            }
+        }
+        is_over.store(true, Ordering::SeqCst);
+    });
+    assert_eq!(wrong, 0, "private files in {good} copies");
+    assert!(good > 0, "no copy was made at all");
+}
+
 #[test]
 fn a_home_is_no_project_to_copy() {
     let home = PathBuf::from(std::env::var_os("HOME").unwrap());
