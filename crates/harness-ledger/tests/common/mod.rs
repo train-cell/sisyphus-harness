@@ -101,13 +101,13 @@ pub fn contract(run: &str, session: &str, goal: &str, checks: &[(&str, bool)]) -
     harness_protocol::decode::decode(&value).unwrap()
 }
 
-/// Inserts a session row directly, so that a run can name it. Sessions have their own module later.
+/// Inserts a session row of the project of `contract` directly, so that a run can name it.
 pub fn seed_session(home: &Home, session: &str) {
     let connection = rusqlite::Connection::open(home.ledger_path()).unwrap();
     connection
         .execute(
-            "INSERT INTO sessions (session_id, surface, mode, model_profile, status, created_at, updated_at)
-             VALUES (?1, 'tui', 'ask', 'profile-one', 'active', '2026-12-23T18:00:00.000Z', '2026-12-23T18:00:00.000Z')",
+            "INSERT INTO sessions (session_id, project_id, surface, mode, model_profile, status, created_at, updated_at)
+             VALUES (?1, 'project-one', 'tui', 'ask', 'profile-one', 'active', '2026-12-23T18:00:00.000Z', '2026-12-23T18:00:00.000Z')",
             [session],
         )
         .unwrap();

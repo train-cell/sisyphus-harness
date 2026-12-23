@@ -71,10 +71,23 @@ function endedBy(code: string): KernelError {
   });
 }
 
-/** The messages of one subscription, in order. An error is delivered after the messages that came before it. */
+/**
+ * The messages of one subscription, in order. An error is delivered after the messages that came before it. What comes
+ * live is held back until `begin`: it may arrive in the same piece as the answer, and is read before anybody who waits
+ * for the answer has it, but it belongs after the answer.
+ */
 class Mailbox {
   readonly #items: Item[] = [];
+  #held: Item[] | undefined = [];
   #waiting: ((item: Item) => void) | undefined;
+
+  /** Gives the messages of the answer, and then everything that came meanwhile. */
+  begin(answer: readonly LiveMessage[]): void {
+    const live = this.#held ?? [];
+    this.#held = undefined;
+    for (const message of answer) this.#push({ message });
+    for (const item of live) this.#push(item);
+  }
 
   put(message: LiveMessage): void {
     this.#push({ message });
@@ -85,6 +98,10 @@ class Mailbox {
   }
 
   #push(item: Item): void {
+    if (this.#held !== undefined) {
+      this.#held.push(item);
+      return;
+    }
     const waiting = this.#waiting;
     if (waiting === undefined) {
       this.#items.push(item);
@@ -181,11 +198,12 @@ export function liveSource(open: OpenWire, runId: string, options: LiveOptions):
             decode: (value) => METHODS["run.events"].result(value, ""),
           },
         );
+        const first: LiveMessage[] = [];
         if (answer.reset !== undefined) {
           const { cursor, snapshot } = answer.reset;
-          mailbox.put({ kind: "reset", reset: { run_id: runId, cursor, snapshot } });
+          first.push({ kind: "reset", reset: { run_id: runId, cursor, snapshot } });
         }
-        for (const event of answer.events) mailbox.put({ kind: "event", event });
+        for (const event of answer.events) first.push({ kind: "event", event });
         if (answer.reset === undefined && answer.events.length === 0) {
           // Nothing after the cursor. The kernel sends no message for a run that has ended, so ask whether it has.
           const run = await wire.request(
@@ -198,8 +216,9 @@ export function liveSource(open: OpenWire, runId: string, options: LiveOptions):
               decode: (value) => METHODS["run.get"].result(value, ""),
             },
           );
-          if (endedAt(run, afterSeq)) mailbox.put({ kind: "ended" });
+          if (endedAt(run, afterSeq)) first.push({ kind: "ended" });
         }
+        mailbox.begin(first);
       } catch (error) {
         wire.close();
         if (error instanceof KernelError && error.code === "ERR_STALE_LEASE")

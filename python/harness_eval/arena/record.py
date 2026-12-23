@@ -17,6 +17,7 @@ from harness_protocol.decode import decode, encode_named
 
 from harness_eval.arena.adapters import Arm
 from harness_eval.arena.adapters.base import NOT_MEASURED, PROMPT_SLOT
+from harness_eval.arena.limits import limits_of
 from harness_eval.arena.plan import RunLabels, RunSettings
 from harness_eval.arena.task import Suite
 from harness_eval.usage import PriceTable
@@ -142,6 +143,7 @@ def identity(
         "python_sha256": python_sha256,
         "arms": {arm.name: _arm_json(arm) for arm in arms},
         "settings": settings.as_json(),
+        "limits": limits_of(suite),
         "labels": labels.as_json(),
         "prices": _prices_json(prices),
         "hardware": hardware(),
@@ -180,7 +182,7 @@ def arena_runs(
                 **same["settings"],
                 "concurrency": 1,
                 "sampling": "not set by the runner",
-                "budgets": "time_limit_s and token_limit of each task",
+                "budgets": same["limits"],
                 "hardware": same["hardware"],
                 "arm": arm,
                 "prices": same["prices"],

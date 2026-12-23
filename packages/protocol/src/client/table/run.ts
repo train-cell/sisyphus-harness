@@ -55,7 +55,7 @@ export interface RunMethods {
   "run.reconcile": { params: { run_id: string; effect_id: string }; result: EffectRecord };
 }
 
-const effectRecord = object<EffectRecord>({
+export const effectRecord = object<EffectRecord>({
   effect_id: str,
   run_id: str,
   approval_id: nullable(str),

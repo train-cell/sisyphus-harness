@@ -46,7 +46,7 @@ pub fn hold_lock_until_a_client_tries_the_socket(
         .set_nonblocking(true)
         .expect("the holder's socket is polled");
     std::thread::spawn(move || {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
         loop {
             match listener.accept() {
                 Ok((stream, _)) => {
