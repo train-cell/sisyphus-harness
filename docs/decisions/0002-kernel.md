@@ -102,7 +102,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_MANIFEST_MISMATCH` |
 | -32003 | not found | `ERR_NOT_FOUND` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT` |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor.
@@ -138,18 +138,32 @@ The `commands` table is pruned after 30 days by the daily cleanup, which runs on
 ## Store intents and start recovery
 
 A write to a file of the store cannot be in the same transaction as the ledger, so it goes through an intent. Before the act the
-kernel writes a `commands` row with status `intent` (its own transaction). After a successful act it stores the answer and the row
-becomes `done`. After a failed act it removes the intent, so a retry runs the act again. Fault points `kernel.store_intent.after_intent`
-and `kernel.store_intent.after_act` sit on the two sides of the act.
+kernel writes a `commands` row with status `intent` and a `decision_json` (its own transaction). The decision says what the store
+must look like after the act and before it, and the answer that the act gives: the artifact, the digest before and after, and for
+a rollback the receipt, whose IDs and time are chosen before the act. After a successful act the answer is stored and the row
+becomes `done`. After a failed act the intent is removed, so a retry runs the act again. Fault points
+`kernel.store_intent.after_intent` and `kernel.store_intent.after_act` sit on the two sides of the act.
 
-Before the socket opens, a start runs the store's recovery (open journal rows and temporary files, `Store::recover`), then reverts
-every intent that a crash left open. Revert means removing the intent, so the retry runs the act. What each act does on a retry:
+Before the socket opens, a start runs the store's recovery (open journal rows and temporary files, `Store::recover`), then decides
+every intent that a crash left open against the store, and never guesses:
 
-- `store.stage_candidate` is idempotent by content. A retry after a kill after the act answers the same version; the kill test checks
-  this.
-- `store.archive_organ`, `store.restore_organ` and `store.rollback` do not replay their first answer. The act already happened, so the
-  retry is refused by the store (already archived, or no archive), or rollback gives a new receipt. No effect is doubled, but the caller
-  does not get the first answer. Exact replay needs the artifact journal to carry the command ID; that is open.
+- finished, with the recorded answer, when the store is in the state after the act: a staged version is complete (folder and
+  manifest, the folder holding the manifest's files); an archive is in the archive with the digest of its inventory; a restore has
+  its folder back; a rollback has the target live, with no drift;
+- reverted, which removes the intent so that the retry runs the act, when the store is in the state before the act: the version is
+  absent; the artifact is live and not archived; the organ is archived; the live version is the one before the rollback, with no drift;
+- reviewed in every other case (a partly stored version, a folder that is both live and archived, a live version that is neither),
+  and logged. A repeat of a reviewed command answers `ERR_NEEDS_REVIEW` (-32005) until the row is pruned.
+
+A store that cannot be read stops the start; the intents stay open for the next one. The start line counts them:
+`finished_intents`, `reverted_intents`, `reviewed_intents`.
+
+A repeat after a crash answers the first answer: for each act the kill tests check that the repeat equals the answer without a
+crash and that the act has one effect. A repeated rollback does not move the live version again: a later rollback in between,
+then the repeat of the first command, leaves the later version live (the test is `a_repeated_rollback_after_a_crash_does_not_move_the_live_version_again`).
+
+The rollback receipt reports `live_sha256` as the live version before the switch, which is the promoted one, because the store's switch test
+pins that reading (`harness-store/tests/switch.rs`). The live folder after the rollback is the target.
 
 ## Expected revision
 
@@ -180,6 +194,13 @@ decodes into the generated type, encodes again and validates again, and every me
 A shape that is not a contract (for example `IndexSync`, the answer of `memory.index_sync`, and the ledger answers that carry the
 records of sessions, snapshots and handoffs) has no contract type yet. These are listed under "Appendix A: changes and gaps".
 
+## Kernels started by tests
+
+A kernel that a test starts reads its standard input, which is a pipe that the test holds, and it is started with
+`--stop-when-stdin-closes`. When the pipe closes, the kernel stops the same way as on SIGTERM. A test program that is killed hard
+runs no drop code, but the system closes its pipes, so its kernels end with it (`tests/lifetime.rs`). The flag is opt-in: a
+kernel started without it runs until it is stopped.
+
 ## Fault points
 
 `harness_ledger::fault::point("name")` kills the process with SIGKILL when `HARNESS_FAULT=name` or `name:n` is set, only in builds with
@@ -208,6 +229,10 @@ Changes to the schema of Appendix A:
 - `arena_runs` gets `settings_json` and `cache_state` (`cold`, `warm` or `unknown`).
 - `arena_results` gets `cost_source` and `reasoning_tokens`.
 - `memory_notes` gets `origin_id`, `evidence_json`, `confidence` (0 to 1) and `replaced_by`.
+- `commands.decision_json` holds the decision of an intent, and the status `review` marks an intent that a start cannot decide
+  (see "Store intents and start recovery").
+- `memory_fts.body_original` (UNINDEXED) keeps the body as written. Search runs on the folded columns only; a passage is cut from
+  the original body, so it shows the capitals, accents and final sigma of the note.
 - Revisions use columns that Appendix A already has: `updated_at` of flags and profiles, `enabled` of cron jobs, the state of ideas and
   the status of sessions.
 
@@ -215,13 +240,10 @@ Gaps, open at this build:
 
 - Round-3 point 3 (M0.4): `ArenaAttempt.attempt` (required), the `arena_results` key (`arena_run_id`, `task_id`, `repetition`, `attempt`)
   and `Usage.cache_write_tokens` wait for the M0.4 change. Not started.
-- `MemoryHit.passage` is the indexed text, lower case and without accents, because the ledger keeps no note body; the vault keeps the
-  original. The contract asks for the original text.
 - `MemoryHit.search_mode` is `keyword` only, `ScoreParts.semantic` is absent, and `conflicts_with` is always empty until embeddings and
   conflict detection exist (M2).
 - `memory.index_sync` answers `IndexSync`, which has no contract type.
 - The `ledger.*` answers that carry records of sessions, snapshots, handoffs, outbox messages, spans and telemetry have no contract type
   for those records, so they are checked by their shapes only.
-- `store.archive_organ`, `store.restore_organ` and `store.rollback` do not replay their first answer after a crash (see "Store intents").
 - `store.put_blob` ignores a `command_id`; its key is the content.
 - `store.approve_and_promote` is refused until M1.2 brings the approval receipt.
