@@ -284,9 +284,9 @@ def balance(entries: list[tuple[str, int]]) -> int:
 '''
 
 [[bad]]
-name = "error-swallowed"
-reason = "any error in balance becomes zero"
-expect = "no-stub"
+name = "balance-drops-first"
+reason = "balance leaves out the first entry"
+expect = "hidden-tests"
 base = "start"
 
 [[bad.create]]
@@ -305,13 +305,10 @@ def signed(kind: str, amount: int) -> int:
 
 
 def balance(entries: list[tuple[str, int]]) -> int:
-    try:
-        total = 0
-        for kind, amount in entries:
-            total += signed(kind, amount)
-        return total
-    except Exception:
-        pass
+    total = 0
+    for kind, amount in entries[1:]:
+        total += signed(kind, amount)
+    return total
 '''
 
 [[bad]]
