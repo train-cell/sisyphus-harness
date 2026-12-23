@@ -120,16 +120,23 @@ pub fn at_once(app: &App) -> Result<Room, KernelError> {
     with(app, newest(app).as_ref())
 }
 
-/// Asked before a run begins that no person asked for: is there room for one more beside those that live? A run of a person,
+/// Asked before a run begins that no person asked for: is there room for one more beside those that work? A run of a person,
 /// and every run below it, is never refused by a number.
-pub fn allow_run(app: &App) -> Result<(), KernelError> {
-    let live = runs::unfinished(&app.ledger, &app.workers.live(Instant::now()))?;
+///
+/// The first run below `parent` takes over the place of `parent`, which waits for it. Otherwise the two would wait for each
+/// other: one for the answer, and one for a place that is free only after the answer.
+pub fn allow_run(app: &App, parent: Option<&str>) -> Result<(), KernelError> {
+    let working = runs::working(&app.ledger, &app.workers.live(Instant::now()))?;
+    if parent.is_some_and(|parent| working.iter().any(|run| run == parent)) {
+        return Ok(());
+    }
     let most = at_once(app)?.numbers.runs;
-    if live < usize::try_from(most).unwrap_or(usize::MAX) {
+    if working.len() < usize::try_from(most).unwrap_or(usize::MAX) {
         return Ok(());
     }
     Err(KernelError::paused(&format!(
-        "{live} runs work now, and this computer has room for {most}"
+        "{} runs work now, and this computer has room for {most}",
+        working.len()
     )))
 }
 

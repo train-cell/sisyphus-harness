@@ -23,7 +23,7 @@ pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition
 pub use list::{MAX_RUNS, RunQuery, RunSummary, list};
 pub use lost::{CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, close, take_over};
 pub use message::{EventMessage, RunEntry};
-pub use origins::{foreground, is_for_a_person, origins, origins_in, unfinished};
+pub use origins::{foreground, is_for_a_person, origins, origins_in, working};
 pub use transitions::{ALL_STATES, allowed, is_terminal};
 
 pub(crate) use commands::{fresh, lookup, request_digest, store};

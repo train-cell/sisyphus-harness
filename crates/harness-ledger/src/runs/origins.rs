@@ -9,6 +9,7 @@ use crate::runs::is_terminal;
 use harness_protocol::contracts_generated::run_generated::Surface;
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use std::collections::BTreeSet;
 
 /// Writes the origin of a new run. A run that says nothing comes from what its parent comes from, and without a parent from
 /// what its session is for.
@@ -132,18 +133,26 @@ pub fn is_for_a_person(
     })
 }
 
-/// How many of these runs have not ended.
-pub fn unfinished(ledger: &Ledger, run_ids: &[String]) -> Result<usize> {
+/// Which of these runs work: they have not ended, and none of the runs below them is among these. A run waits for the one below it.
+pub fn working(ledger: &Ledger, run_ids: &[String]) -> Result<Vec<String>> {
     let ids = serde_json::json!(run_ids).to_string();
-    let states: Vec<String> = ledger.read(|connection| {
-        let mut rows = connection
-            .prepare("SELECT state FROM runs WHERE run_id IN (SELECT value FROM json_each(?1))")?;
-        let states = rows.query_map([&ids], |row| row.get(0))?;
-        Ok(states.collect::<rusqlite::Result<_>>()?)
+    let rows: Vec<(String, Option<String>, String)> = ledger.read(|connection| {
+        let mut rows = connection.prepare(
+            "SELECT run_id, parent_run_id, state FROM runs WHERE run_id IN (SELECT value FROM json_each(?1))",
+        )?;
+        let rows = rows.query_map([&ids], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     })?;
-    let mut count = 0;
-    for state in states {
-        count += usize::from(!is_terminal(enum_of(&state)?));
+    let mut open = Vec::new();
+    for (run_id, parent, state) in rows {
+        if !is_terminal(enum_of(&state)?) {
+            open.push((run_id, parent));
+        }
     }
-    Ok(count)
+    let waiting: BTreeSet<String> = open
+        .iter()
+        .filter_map(|(_, parent)| parent.clone())
+        .collect();
+    let all = open.into_iter().map(|(run_id, _)| run_id);
+    Ok(all.filter(|run_id| !waiting.contains(run_id)).collect())
 }

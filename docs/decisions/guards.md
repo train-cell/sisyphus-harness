@@ -121,8 +121,10 @@ As many commands run in the sandbox at the same time as `at_once.sandboxes` says
 - When the number falls, nobody loses a place. One place is always there, however bad it is.
 - A program that answers questions about code (`codeidx.open_server`) takes no place. It lives as long as its run, so it would keep the place
   from the commands that the same run waits for.
-- **Runs.** A run that no person asked for (its origin, or one above it) does not begin while as many runs live as `at_once.runs` says:
-  `ERR_PAUSED`. A run of a person and the runs below it are never refused by a number. Whoever starts several of them asks `ability.hardware`.
+- **Runs.** A run that no person asked for (its origin, or one above it) does not begin while as many runs work as `at_once.runs` says:
+  `ERR_PAUSED`. A run that has a living run below it waits for that one and does not count, so the first run below another one always finds its
+  place, and the two never wait for each other. A run of a person and the runs below it are never refused by a number. Whoever starts several
+  of them asks `ability.hardware`.
 - `test_jobs` and `cron_jobs` have no user yet. The jobs of a run and the calendar (M6.1) ask the same function before they start something.
 
 ## Secrets and devices

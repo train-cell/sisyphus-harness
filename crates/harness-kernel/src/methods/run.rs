@@ -96,7 +96,7 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             origin,
         )?
     {
-        room::allow_run(context.app)?;
+        room::allow_run(context.app, parent_run_id.as_deref())?;
     }
     let answer = runs::submit_from(
         &context.app.ledger,

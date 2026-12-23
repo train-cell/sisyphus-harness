@@ -226,9 +226,6 @@ fn a_run_that_nobody_waits_for_begins_only_while_there_is_room_for_another() {
         refused(&mut system, "run.submit", third.clone()),
         "ERR_PAUSED"
     );
-    let child =
-        json!({"command_id": "cmd-c", "contract": of_eval("run-c"), "parent_run_id": "run-1"});
-    assert_eq!(refused(&mut system, "run.submit", child), "ERR_PAUSED");
     // The first answer comes again, however full it is.
     submit(&mut system, of_eval("run-2"), json!({}));
     person_with_run(&home, "run-person", json!({}));
@@ -237,4 +234,40 @@ fn a_run_that_nobody_waits_for_begins_only_while_there_is_room_for_another() {
         ok(&mut home.owner(), "run.cancel", cancel(run));
     }
     ok(&mut system, "run.submit", third);
+}
+
+/// A run that waits for the one below it does no work meanwhile. If its own place counted against that one, both would wait for
+/// ever, and with a single place no run of the background could ever ask for another.
+#[test]
+fn a_run_below_takes_over_the_place_of_the_run_that_waits_for_it() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    ok(
+        &mut system,
+        "ability.record_hardware",
+        measured([2, 1, 1, 1]),
+    );
+    session(&mut system, "sess-eval", "eval");
+    let ask = |id: &str, parent: Option<&str>| {
+        let contract = contract(id, "sess-eval", "/Users/example/p", json!({}));
+        let mut ask = json!({"command_id": format!("cmd-{id}"), "contract": contract});
+        if let Some(parent) = parent {
+            ask["parent_run_id"] = json!(parent);
+        }
+        ask
+    };
+    for run in ["run-1", "run-2"] {
+        ok(&mut system, "run.submit", ask(run, None));
+    }
+    // Both places are taken by runs that only wait now. Each of them gets one run below it, and no second one.
+    for run in ["run-1", "run-2"] {
+        let below = |number: u8| ask(&format!("{run}-{number}"), Some(run));
+        ok(&mut system, "run.submit", below(1));
+        assert_eq!(refused(&mut system, "run.submit", below(2)), "ERR_PAUSED");
+    }
+    assert_eq!(
+        refused(&mut system, "run.submit", ask("run-3", None)),
+        "ERR_PAUSED"
+    );
 }
