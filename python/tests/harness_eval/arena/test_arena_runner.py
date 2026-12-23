@@ -264,6 +264,10 @@ def test_alternation_changes_the_arm_order_and_is_repeatable(tmp_path: Path) -> 
 
     assert first == again
     assert ("ok", "fail") in first and ("fail", "ok") in first
+    firsts = [order[0] for order in first]
+    assert firsts.count("ok") == firsts.count("fail") == len(first) // 2, (
+        "each arm goes first equally"
+    )
 
 
 def test_a_different_suite_digest_is_refused_and_nothing_is_written(tmp_path: Path) -> None:

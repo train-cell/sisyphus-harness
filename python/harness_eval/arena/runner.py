@@ -1,7 +1,8 @@
 """The runner (plan §11.3, card M0.4 item 3).
 
-Each (task, repetition, arm) cell is one attempt. The arm order inside a repetition is shuffled by
-a seed fixed per (seed, task, repetition), so the same settings give the same order.
+Each (task, repetition, arm) cell is one attempt. The arms are shuffled once by the seed; each
+cell then starts the rotation at (task index + repetition) mod number of arms, so every arm takes
+every position equally often and the same settings give the same order.
 
 The journal `attempts.jsonl` is the record of the run. Its first line is a header: the suite
 digest, the arm versions and the settings. A later run with other values is refused. Each attempt
@@ -128,11 +129,13 @@ def check_gate(arms: list[Arm], allow_live: frozenset[str]) -> None:
 
 
 def plan_cells(tasks: tuple[Task, ...], arms: list[Arm], settings: RunSettings) -> list[Cell]:
+    base = list(arms)
+    random.Random(f"{settings.seed}").shuffle(base)
     cells: list[Cell] = []
-    for task in tasks:
+    for index, task in enumerate(tasks):
         for repetition in range(settings.repeat):
-            order = list(arms)
-            random.Random(f"{settings.seed}:{task.spec.id}:{repetition}").shuffle(order)
+            start = (index + repetition) % len(base)
+            order = base[start:] + base[:start]
             cells.append(Cell(task, repetition, tuple(order)))
     return cells
 
