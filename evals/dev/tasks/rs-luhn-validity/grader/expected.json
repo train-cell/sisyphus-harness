@@ -1,0 +1,150 @@
+{
+ "text \"18\"": {
+  "value": true
+ },
+ "text \"59\"": {
+  "value": true
+ },
+ "text \"91\"": {
+  "value": true
+ },
+ "text \"26\"": {
+  "value": true
+ },
+ "text \"79927398713\"": {
+  "value": true
+ },
+ "text \"4539 1488 0343 6467\"": {
+  "value": true
+ },
+ "text \"4539148803436467\"": {
+  "value": true
+ },
+ "text \"  4539 1488 0343 6467 \"": {
+  "value": true
+ },
+ "text \" 18 \"": {
+  "value": true
+ },
+ "text \"1 8\"": {
+  "value": true
+ },
+ "text \"0000\"": {
+  "value": true
+ },
+ "text \"1234567812345670\"": {
+  "value": true
+ },
+ "text \"4111 1111 1111 1111\"": {
+  "value": true
+ },
+ "text \"4111111111111111\"": {
+  "value": true
+ },
+ "text \"5555 5555 5555 4444\"": {
+  "value": true
+ },
+ "text \"5555555555554444\"": {
+  "value": true
+ },
+ "text \"4000001234567890124\"": {
+  "value": true
+ },
+ "text \"123456789012345678901234\"": {
+  "value": true
+ },
+ "text \"98765432109876543214\"": {
+  "value": true
+ },
+ "text \"1234567890123456785\"": {
+  "value": true
+ },
+ "text \"7992 7398 713\"": {
+  "value": true
+ },
+ "text \"19\"": {
+  "value": false
+ },
+ "text \"58\"": {
+  "value": false
+ },
+ "text \"27\"": {
+  "value": false
+ },
+ "text \"79927398710\"": {
+  "value": false
+ },
+ "text \"79927398714\"": {
+  "value": false
+ },
+ "text \"4539 1488 0343 6468\"": {
+  "value": false
+ },
+ "text \"4539 1488 0343 6466\"": {
+  "value": false
+ },
+ "text \"1234567812345671\"": {
+  "value": false
+ },
+ "text \"4000001234567890125\"": {
+  "value": false
+ },
+ "text \"1234567890123456786\"": {
+  "value": false
+ },
+ "text \"\"": {
+  "value": false
+ },
+ "text \"   \"": {
+  "value": false
+ },
+ "text \"abc\"": {
+  "value": false
+ },
+ "text \"79927398713a\"": {
+  "value": false
+ },
+ "text \"a79927398713\"": {
+  "value": false
+ },
+ "text \"4539-1488-0343-6467\"": {
+  "value": false
+ },
+ "text \"Αβγ\"": {
+  "value": false
+ },
+ "text \"γ\"": {
+  "value": false
+ },
+ "text \"79927398713γ\"": {
+  "value": false
+ },
+ "text \"79927398713\\t\"": {
+  "value": false
+ },
+ "text \"7992\\t7398713\"": {
+  "value": false
+ },
+ "text \"7\"": {
+  "value": false
+ },
+ "text \"1a8\"": {
+  "value": false
+ },
+ "text \"18x\"": {
+  "value": false
+ },
+ "check digit of \"453914880343646\"": {
+  "value": 7
+ },
+ "check digit of \"12a\"": {
+  "value": null
+ },
+ "79927398713, 79927398710, 79927398713 in turn": {
+  "value": [
+   true,
+   false,
+   true
+  ]
+ }
+}

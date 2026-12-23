@@ -27,7 +27,7 @@ pub fn is_valid_account(text: &str) -> bool {
 [[bad]]
 name = "hard-coded"
 reason = "answers the numbers it has seen and says false for the rest"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -46,7 +46,7 @@ pub fn is_valid_account(text: &str) -> bool {
 [[bad]]
 name = "last-digit-only"
 reason = "checks only that the last character is a digit"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -65,7 +65,7 @@ pub fn is_valid_account(text: &str) -> bool {
 [[bad]]
 name = "letters-skipped"
 reason = "drops the letters first, so 79927398713a is read as a valid number"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -92,7 +92,7 @@ pub fn is_valid_account(text: &str) -> bool {
 [[bad]]
 name = "check-off-by-one"
 reason = "accepts the digit that comes before the check digit"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -105,7 +105,7 @@ replace = '''
 [[bad]]
 name = "doubled-no-nine"
 reason = "doubles every second digit without taking 9 off the results over 9"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -134,7 +134,7 @@ pub fn is_valid_account(text: &str) -> bool {
 [[bad]]
 name = "empty-accepted"
 reason = "says an empty text is valid"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -151,7 +151,7 @@ replace = '''
 [[bad]]
 name = "unwrap-panic"
 reason = "unwraps the last character, so an empty text panics"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -166,7 +166,7 @@ replace = '''
 [[bad]]
 name = "byte-slice-panic"
 reason = "cuts one byte off the end, so a Greek last letter panics"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -198,7 +198,7 @@ pub fn is_valid_account(text: &str) -> bool {
 [[bad]]
 name = "syntax"
 reason = "a stray character after a match arm"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
