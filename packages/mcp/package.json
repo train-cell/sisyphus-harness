@@ -1,0 +1,21 @@
+{
+  "name": "@harness/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP servers as tools that are loaded when needed: stdio and Streamable HTTP, with deadlines, limits and a cancel that ends the program",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-mcp": "1.11.0",
+    "@harness/protocol": "workspace:*",
+    "@harness/runtime": "workspace:*",
+    "@harness/tools": "workspace:*"
+  },
+  "devDependencies": {
+    "@harness/testkit": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.3"
+  }
+}

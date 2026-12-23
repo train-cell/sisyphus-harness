@@ -1,0 +1,118 @@
+/** Servers over HTTP on this computer: sessions, deadlines, cancel, and answers that are none (plan H4). */
+import { setTimeout as pause } from "node:timers/promises";
+import { ALL_OFF } from "@harness/tools";
+import { afterEach, describe, expect, it } from "vitest";
+import { asks, denies } from "../../tools/test/support/world.ts";
+import { closeServers, overHttp, saysYes, stopWhenCalled, withServers } from "./support/servers.ts";
+
+afterEach(closeServers);
+const direct = { settings: ALL_OFF };
+
+describe("a server over HTTP", () => {
+  it("gives its tools, answers in Greek and with data, and says when they change", async () => {
+    const server = await overHttp({}, { headers: { "X-Region": "Attica" } });
+    const at = await withServers([server.settings]);
+    expect(at.servers.status()).toMatchObject([{ state: "ready", problem: null }]);
+    await at.call("tool_search", { load: ["mcp__demo__echo"] });
+    const said = await at.call("tool_search", {
+      call: "mcp__demo__echo",
+      arguments: { text: "γεια σου, world" },
+    });
+    expect(said.text).toBe("Είπες: γεια σου, world");
+    const script = "return (await tools.mcp__demo__add({ a: 1.5, b: 2 })).sum";
+    expect((await at.call("code", { script })).text).toBe("3.5");
+    expect(
+      server
+        .log()
+        .every(({ http, headers }) => http === undefined || headers?.["x-region"] === "Attica"),
+    ).toBe(true);
+    expect((await at.call("code", { script: "return await tools.mcp__demo__grow({})" })).text).toBe(
+      "grown",
+    );
+    const steering = at.tools.steering();
+    let heard: readonly string[] = [];
+    for (let tries = 0; heard.length === 0 && tries < 100; tries += 1) {
+      await pause(50);
+      heard = await steering();
+    }
+    expect(heard).toEqual(["[harness] The tools of mcp:demo have changed. New: mcp__demo__late."]);
+  });
+
+  it("asks the kernel about its host and port, for the start and for each call", async () => {
+    const server = await overHttp();
+    const at = await withServers([server.settings], direct);
+    const target = new URL(server.settings.url).host;
+    const request = { permission: "network_connect", tool_class: "mcp", target };
+    expect(at.kernel.asked).toEqual([request]);
+    await at.call("mcp__demo__echo", { text: "x" });
+    // Before anything is planned, and again right before the call.
+    expect(at.kernel.asked).toEqual([request, request, request]);
+    at.kernel.rule = () => denies();
+    expect((await at.call("mcp__demo__echo", { text: "x" })).code).toBe("ERR_DENIED");
+    const sent = server
+      .log()
+      .filter(({ http, method }) => http === "POST" && method === "tools/call");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("is not reached without a yes", async () => {
+    const server = await overHttp();
+    const at = await withServers([server.settings], { begin: false });
+    at.kernel.rule = () => asks();
+    const go = new AbortController().signal;
+    expect((await at.servers.start(go))[0]?.problem).toContain("ERR_APPROVAL_REQUIRED");
+    expect(server.log()).toEqual([]);
+    const other = await withServers([server.settings], { begin: false, approver: saysYes });
+    other.kernel.rule = () => asks();
+    expect((await other.servers.start(go))[0]?.state).toBe("ready");
+  });
+});
+
+describe("a call over HTTP that gets no result", () => {
+  it("is cancelled in the server too, and a change stays unknown, because the server is elsewhere", async () => {
+    const server = await overHttp();
+    const at = await withServers([server.settings], direct);
+    expect(await at.call("mcp__demo__slow", {}, stopWhenCalled(server))).toEqual({
+      ok: false,
+      code: "ERR_TOOL_STOPPED",
+      text: "demo was told to stop. It runs elsewhere, so nobody here knows whether it still works on this.",
+      effect: "unknown",
+    });
+    for (let tries = 0; tries < 100; tries += 1) {
+      if (server.log().some(({ method }) => method === "stopped by the client")) break;
+      await pause(20);
+    }
+    expect(server.log().map(({ method }) => method)).toEqual(
+      expect.arrayContaining(["notifications/cancelled", "stopped by the client"]),
+    );
+    // The session is still there for the next call.
+    expect((await at.call("mcp__demo__echo", { text: "x" })).ok).toBe(true);
+  });
+
+  it.each([
+    ["hang-call", "ERR_TOOL_TIMEOUT", "unknown", "did not answer within 0.5 seconds"],
+    ["status-500", "ERR_MCP_LOST", "unknown", "status 500: σφάλμα inside"],
+    ["status-401", "ERR_MCP_REFUSED", "none", "requires authentication"],
+    ["redirect", "ERR_MCP_LOST", "unknown", "leads to another address"],
+    ["cut-stream", "ERR_MCP_LOST", "unknown", "response stream failed"],
+    ["wrong-json", "ERR_MCP_LOST", "unknown", "JSON"],
+    ["flood-line", "ERR_MCP_LOST", "unknown", "exceeds 100000 bytes"],
+  ] as const)("%s", async (mode, code, effect, why) => {
+    // Only the one that hangs may run into its time, also on a busy computer.
+    const callMs = mode === "hang-call" ? 500 : 15_000;
+    const server = await overHttp({ mode }, { limits: { callMs, messageBytes: 100_000 } });
+    const at = await withServers([server.settings], direct);
+    const done = await at.call("mcp__demo__note", { text: "x" });
+    expect(done).toMatchObject({ ok: false, code, effect });
+    expect(done.text).toContain(why);
+    // Never a second time by itself.
+    expect(server.log().filter(({ method }) => method === "tools/call")).toHaveLength(1);
+  });
+
+  it("and one to a server that is not there", async () => {
+    const settings = { kind: "http", name: "demo", url: "http://127.0.0.1:1/mcp" } as const;
+    const at = await withServers([settings]);
+    expect(at.servers.status()[0]).toMatchObject({ state: "failed", tools: [] });
+    expect(at.servers.status()[0]?.problem).toContain("ERR_MCP_START");
+  });
+});

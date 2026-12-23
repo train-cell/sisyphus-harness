@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { checkSettings, requestFor, type ServerSettings, settingsFrom } from "../src/settings.ts";
+
+const base = { kind: "stdio", name: "demo", command: "server" } as const;
+const http = { kind: "http", name: "demo", url: "https://example.com/mcp" } as const;
+
+function said(settings: ServerSettings): string {
+  try {
+    checkSettings(settings);
+    return "fine";
+  } catch (error) {
+    const { code, message } = error as { code: string; message: string };
+    return `${code} ${message}`;
+  }
+}
+
+describe("the settings of a server", () => {
+  it("are taken when they are whole", () => {
+    expect([said(base), said(http)]).toEqual(["fine", "fine"]);
+    expect(said({ ...http, url: "http://localhost:3000/mcp" })).toBe("fine");
+    expect(said({ ...http, url: "http://[::1]:3000/mcp" })).toBe("fine");
+  });
+
+  it.each<[string, ServerSettings, string]>([
+    ["a name with a space", { ...base, name: "a b" }, "name that cannot be used"],
+    ["a name that ends one too early", { ...base, name: "a__b" }, "name that cannot be used"],
+    ["no command", { ...base, command: " " }, "no usable command"],
+    ["no address", { ...http, url: "example" }, "no usable address"],
+    ["another protocol", { ...http, url: "file:///etc/passwd" }, "no usable address"],
+    ["a password in the address", { ...http, url: "https://a:b@example.com" }, "password"],
+    ["a key in the address", { ...http, url: "https://example.com/mcp?api_key=x" }, "credential"],
+    ["plain HTTP to another computer", { ...http, url: "http://example.com" }, "needs https"],
+    [
+      "a name that only begins like this computer",
+      { ...http, url: "http://127.0.0.1.example.com" },
+      "needs https",
+    ],
+    ["a token in the environment", { ...base, env: { GITHUB_TOKEN: "x" } }, "credential"],
+    ["a credential in a header", { ...http, headers: { Authorization: "x" } }, "credential"],
+    ["a limit below zero", { ...base, limits: { callMs: -1 } }, "no usable limit callMs"],
+  ])("are refused with %s", (_what, settings, why) => {
+    expect(said(settings)).toMatch(new RegExp(`^ERR_MCP_SETTINGS .*${why}`));
+  });
+
+  it("never repeat a credential in the error", () => {
+    expect(said({ ...base, env: { API_KEY: "tiger" } })).not.toContain("tiger");
+  });
+
+  it("say what the kernel is asked", () => {
+    expect(requestFor({ ...base, args: ["--root", "."] })).toEqual({
+      permission: "process_exec",
+      tool_class: "mcp",
+      command: { argv: ["server", "--root", "."] },
+    });
+    const target = (url: string) => requestFor({ ...http, url }).target;
+    expect([target(http.url), target("http://127.0.0.1/x"), target("http://[::1]:81/")]).toEqual([
+      "example.com:443",
+      "127.0.0.1:80",
+      "[::1]:81",
+    ]);
+  });
+});
+
+describe("the shared form of settings", () => {
+  it("is read, and what this client cannot do is refused", () => {
+    expect(settingsFrom("files", { command: "npx", args: ["-y", "x"], timeout: 5_000 })).toEqual({
+      kind: "stdio",
+      name: "files",
+      command: "npx",
+      args: ["-y", "x"],
+      limits: { callMs: 5_000 },
+    });
+    expect(settingsFrom("docs", { url: "https://example.com/mcp" })).toEqual({
+      ...http,
+      name: "docs",
+    });
+    expect(settingsFrom("off", { command: "x", enabled: false })).toBeNull();
+    for (const entry of [
+      {},
+      { command: "x", cwd: "/" },
+      { url: "https://example.com", oauth: {} },
+      { command: "x", env: { SECRET: "a" } },
+      "text",
+    ])
+      expect(() => settingsFrom("bad", entry)).toThrow('the MCP server "bad"');
+  });
+});
