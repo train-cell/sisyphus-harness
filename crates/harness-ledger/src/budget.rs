@@ -4,7 +4,7 @@
 //! One entry is one attempt of one run. Its state changes in place, so a day boundary never creates a
 //! second entry. An unknown count or cost is `NULL`, and it is never counted as zero.
 
-use crate::clock::day_text;
+use crate::clock::{day_text, utc_text};
 use crate::codec::{enum_of, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::{Ledger, Space};
@@ -93,50 +93,110 @@ fn check_numbers(tokens: (&str, Option<i64>), cost: (&str, Option<f64>)) -> Resu
     Ok(())
 }
 
+/// A run and what its tree has used.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Level {
+    pub run: RunRecord,
+    pub used: Totals,
+}
+
+/// What stands against the limits at the moment when an attempt asks for budget.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Use {
+    /// The run that asks, then each run above it. The last one is the root.
+    pub tree: Vec<Level>,
+    /// Everything of the provider today.
+    pub provider_day: Totals,
+    /// Everything today.
+    pub day: Totals,
+    pub now_ms: i64,
+}
+
 /// Reserves budget for an attempt. Every limit of the run and of each parent must still hold, counted over
 /// the whole run tree (child runs count under their root). A run that has ended reserves nothing.
 pub fn reserve(ledger: &Ledger, request: &Reservation) -> Result<BudgetEntry> {
+    ledger.write(|tx| reserve_in(ledger, tx, request, |_| Ok(())))
+}
+
+/// `reserve` in the transaction of a command. `rule` adds limits that the ledger does not know, for example of a day. It is
+/// asked in the same transaction, so of two callers for the last unit one gets it.
+pub fn reserve_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    request: &Reservation,
+    rule: impl FnOnce(&Use) -> Result<()>,
+) -> Result<BudgetEntry> {
     check_numbers(
         ("/tokens_high", Some(request.tokens_high)),
         ("/cost_usd_high", request.cost_usd_high),
     )?;
-    let now = ledger.now();
-    let day = day_text(ledger.now_ms());
-    ledger.write(|tx| {
-        let run = runs::load(tx, &request.run_id)?;
-        if is_terminal(run.state) {
-            return Err(LedgerError::InvalidTransition {
-                from: text_of(&run.state)?,
-                to: "reserved".into(),
-            });
-        }
-        let duplicate: i64 = tx.query_row(
-            "SELECT count(*) FROM budget_entries WHERE run_id = ?1 AND attempt = ?2",
-            params![request.run_id, request.attempt],
-            |row| row.get(0),
-        )?;
-        if duplicate > 0 {
-            return Err(LedgerError::CommandConflict);
-        }
-        for ancestor in chain(tx, &run)? {
-            check_limits(tx, &ancestor, request)?;
-        }
-        let entry_id = ledger.new_id("budget");
-        tx.execute(
-            "INSERT INTO budget_entries (entry_id, run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8)",
-            params![
-                entry_id,
-                request.run_id,
-                request.attempt,
-                request.provider_id,
-                day,
-                request.tokens_high,
-                request.cost_usd_high,
-                now
-            ],
-        )?;
-        entry(tx, &entry_id)
+    let now_ms = ledger.now_ms();
+    let used = use_on(tx, &request.run_id, &request.provider_id, now_ms)?;
+    let run = &used.tree[0].run;
+    if is_terminal(run.state) {
+        return Err(LedgerError::InvalidTransition {
+            from: text_of(&run.state)?,
+            to: "reserved".into(),
+        });
+    }
+    let duplicate: i64 = tx.query_row(
+        "SELECT count(*) FROM budget_entries WHERE run_id = ?1 AND attempt = ?2",
+        params![request.run_id, request.attempt],
+        |row| row.get(0),
+    )?;
+    if duplicate > 0 {
+        return Err(LedgerError::CommandConflict);
+    }
+    for level in &used.tree {
+        check_limits(level, request)?;
+    }
+    rule(&used)?;
+    let entry_id = ledger.new_id("budget");
+    tx.execute(
+        "INSERT INTO budget_entries (entry_id, run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8)",
+        params![
+            entry_id,
+            request.run_id,
+            request.attempt,
+            request.provider_id,
+            day_text(now_ms),
+            request.tokens_high,
+            request.cost_usd_high,
+            utc_text(now_ms)
+        ],
+    )?;
+    entry(tx, &entry_id)
+}
+
+/// What stands against the limits now, for a question that reserves nothing.
+pub fn use_of(ledger: &Ledger, run_id: &str, provider_id: &str) -> Result<Use> {
+    let now_ms = ledger.now_ms();
+    ledger.read(|connection| use_on(connection, run_id, provider_id, now_ms))
+}
+
+fn use_on(connection: &Connection, run_id: &str, provider_id: &str, now_ms: i64) -> Result<Use> {
+    let run = runs::load(connection, run_id)?;
+    let tree = chain(connection, run)?
+        .into_iter()
+        .map(|run| {
+            let used = totals_on(connection, &run.run_id)?;
+            Ok(Level { run, used })
+        })
+        .collect::<Result<_>>()?;
+    // Later days count too: when the clock was set back, what they used is used all the same.
+    let today = day_text(now_ms);
+    let mut statement = connection.prepare(
+        "SELECT kind, tokens, cost_usd FROM budget_entries
+         WHERE day_utc >= ?1 AND (?2 IS NULL OR provider_id = ?2)",
+    )?;
+    let provider_day = totals_of(&mut statement, params![today, provider_id])?;
+    let day = totals_of(&mut statement, params![today, None::<&str>])?;
+    Ok(Use {
+        tree,
+        provider_day,
+        day,
+        now_ms,
     })
 }
 
@@ -151,9 +211,23 @@ pub fn settle(
     tokens: Option<i64>,
     cost_usd: Option<f64>,
 ) -> Result<BudgetEntry> {
+    // The call was made before this, so it may use the reserve on low disk. Here and in the next two.
+    ledger.write_with(Space::Reserve, |tx| {
+        settle_in(tx, entry_id, lease_epoch, tokens, cost_usd)
+    })
+}
+
+/// `settle` in the transaction of a command.
+pub fn settle_in(
+    tx: &Transaction<'_>,
+    entry_id: &str,
+    lease_epoch: i64,
+    tokens: Option<i64>,
+    cost_usd: Option<f64>,
+) -> Result<BudgetEntry> {
     check_numbers(("/tokens", tokens), ("/cost_usd", cost_usd))?;
     change(
-        ledger,
+        tx,
         entry_id,
         lease_epoch,
         &[BudgetEntryKind::Reserved, BudgetEntryKind::Uncertain],
@@ -188,8 +262,13 @@ pub(crate) fn abandon_reservations(tx: &Transaction<'_>, run_id: Option<&str>) -
 
 /// Releases a reservation that was not used at all. Only the lease holder of its run may release it.
 pub fn refund(ledger: &Ledger, entry_id: &str, lease_epoch: i64) -> Result<BudgetEntry> {
+    ledger.write_with(Space::Reserve, |tx| refund_in(tx, entry_id, lease_epoch))
+}
+
+/// `refund` in the transaction of a command.
+pub fn refund_in(tx: &Transaction<'_>, entry_id: &str, lease_epoch: i64) -> Result<BudgetEntry> {
     change(
-        ledger,
+        tx,
         entry_id,
         lease_epoch,
         &[BudgetEntryKind::Reserved],
@@ -200,8 +279,19 @@ pub fn refund(ledger: &Ledger, entry_id: &str, lease_epoch: i64) -> Result<Budge
 
 /// Keeps a charge as uncertain, for example after a timeout. It stays counted until it is settled.
 pub fn mark_uncertain(ledger: &Ledger, entry_id: &str, lease_epoch: i64) -> Result<BudgetEntry> {
+    ledger.write_with(Space::Reserve, |tx| {
+        mark_uncertain_in(tx, entry_id, lease_epoch)
+    })
+}
+
+/// `mark_uncertain` in the transaction of a command.
+pub fn mark_uncertain_in(
+    tx: &Transaction<'_>,
+    entry_id: &str,
+    lease_epoch: i64,
+) -> Result<BudgetEntry> {
     change(
-        ledger,
+        tx,
         entry_id,
         lease_epoch,
         &[BudgetEntryKind::Reserved],
@@ -244,42 +334,55 @@ pub fn get(ledger: &Ledger, entry_id: &str) -> Result<BudgetEntry> {
 }
 
 /// The runs above `run`, from the run itself to its root: each one has its own limits.
-fn chain(tx: &Transaction<'_>, run: &RunRecord) -> Result<Vec<RunRecord>> {
-    let mut found = vec![run.clone()];
+fn chain(connection: &Connection, run: RunRecord) -> Result<Vec<RunRecord>> {
     let mut parent = run.parent_run_id.clone();
+    let mut found = vec![run];
     while let Some(id) = parent {
-        let record = runs::load(tx, &id)?;
+        let record = runs::load(connection, &id)?;
         parent = record.parent_run_id.clone();
         found.push(record);
     }
     Ok(found)
 }
 
-/// Refuses the reservation when the tree of this run, with it added, would pass a limit of the run.
-fn check_limits(tx: &Transaction<'_>, ancestor: &RunRecord, request: &Reservation) -> Result<()> {
-    let caps = &ancestor.contract.caps;
-    if caps.max_tokens.is_none() && caps.max_cost_usd.is_none() {
-        return Ok(());
+/// A thousandth of a millionth of a dollar. Sums of decimal fractions are off by far less, and no price is that small.
+const COST_STEP_USD: f64 = 1e-9;
+
+/// True when a sum of costs is above a limit, and not only because a computer cannot write 0.1 exactly: three times 0.1 is
+/// 0.30000000000000004 for it, and the third call of a limit of 0.3 is allowed.
+#[must_use]
+pub fn cost_is_over(limit: f64, needed: f64) -> bool {
+    needed > limit + COST_STEP_USD
+}
+
+impl Totals {
+    /// Every token that counts: reserved, measured and uncertain.
+    #[must_use]
+    pub const fn tokens(&self) -> i64 {
+        self.reserved_tokens
+            .saturating_add(self.settled_tokens)
+            .saturating_add(self.uncertain_tokens)
     }
-    let used = totals_on(tx, &ancestor.run_id)?;
+}
+
+/// Refuses the reservation when the tree of this run, with it added, would pass a limit of the run.
+fn check_limits(level: &Level, request: &Reservation) -> Result<()> {
+    let caps = &level.run.contract.caps;
     if let Some(limit) = caps.max_tokens {
-        let needed = used.reserved_tokens
-            + used.settled_tokens
-            + used.uncertain_tokens
-            + request.tokens_high;
+        let needed = level.used.tokens().saturating_add(request.tokens_high);
         if needed > limit {
             return Err(LedgerError::BudgetExhausted(format!(
                 "run {} allows {limit} tokens, {needed} would be used",
-                ancestor.run_id
+                level.run.run_id
             )));
         }
     }
     if let (Some(limit), Some(cost)) = (caps.max_cost_usd, request.cost_usd_high) {
-        let needed = used.cost_known_usd + cost;
-        if needed > limit {
+        let needed = level.used.cost_known_usd + cost;
+        if cost_is_over(limit, needed) {
             return Err(LedgerError::BudgetExhausted(format!(
                 "run {} allows {limit} US dollars, {needed} would be used",
-                ancestor.run_id
+                level.run.run_id
             )));
         }
     }
@@ -331,34 +434,31 @@ fn totals_of<P: rusqlite::Params>(
     Ok(totals)
 }
 
-/// Moves an entry to the state that `decide` gives, if its current state is one of the allowed ones. The call was made
-/// before this, so the change may use the reserve on low disk.
+/// Moves an entry to the state that `decide` gives, if its current state is one of the allowed ones.
 fn change(
-    ledger: &Ledger,
+    tx: &Transaction<'_>,
     entry_id: &str,
     lease_epoch: i64,
     from: &[BudgetEntryKind],
     wanted: &str,
     decide: impl FnOnce(&Transaction<'_>, &BudgetEntry) -> Result<BudgetEntryKind>,
 ) -> Result<BudgetEntry> {
-    ledger.write_with(Space::Reserve, |tx| {
-        let current = entry(tx, entry_id)?;
-        if runs::load(tx, &current.run_id)?.lease_epoch != lease_epoch {
-            return Err(LedgerError::StaleLease);
-        }
-        if !from.contains(&current.kind) {
-            return Err(LedgerError::InvalidTransition {
-                from: text_of(&current.kind)?,
-                to: wanted.into(),
-            });
-        }
-        let to = decide(tx, &current)?;
-        tx.execute(
-            "UPDATE budget_entries SET kind = ?2 WHERE entry_id = ?1",
-            params![entry_id, text_of(&to)?],
-        )?;
-        entry(tx, entry_id)
-    })
+    let current = entry(tx, entry_id)?;
+    if runs::load(tx, &current.run_id)?.lease_epoch != lease_epoch {
+        return Err(LedgerError::StaleLease);
+    }
+    if !from.contains(&current.kind) {
+        return Err(LedgerError::InvalidTransition {
+            from: text_of(&current.kind)?,
+            to: wanted.into(),
+        });
+    }
+    let to = decide(tx, &current)?;
+    tx.execute(
+        "UPDATE budget_entries SET kind = ?2 WHERE entry_id = ?1",
+        params![entry_id, text_of(&to)?],
+    )?;
+    entry(tx, entry_id)
 }
 
 fn entry(tx: &Transaction<'_>, entry_id: &str) -> Result<BudgetEntry> {

@@ -1,0 +1,148 @@
+//! Rules of the caller about budget are asked in the transaction that reserves it (M1.2 part B): nobody can slip in between,
+//! and a refused reservation leaves nothing behind.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
+
+mod common;
+
+use common::{Home, contract, fresh_clocked, runs::key, seed_session_on};
+use harness_ledger::budget::{self, Reservation};
+use harness_ledger::runs::{self, SubmitRun};
+use harness_ledger::{FixedClock, Ledger, LedgerError};
+use std::sync::Arc;
+
+const DAY: i64 = 24 * 3600 * 1000;
+
+fn world(runs: &[(&str, Option<&str>, Option<f64>)]) -> (Home, Ledger, Arc<FixedClock>) {
+    let (home, ledger, clock) = fresh_clocked();
+    seed_session_on(&ledger, "session-one");
+    for (run, parent, cost) in runs {
+        let mut contract = contract(run, "session-one", "Διόρθωσε", &[("tests", true)]);
+        contract.caps.max_cost_usd = *cost;
+        contract.caps.max_tokens = None;
+        let request = SubmitRun {
+            key: key(&format!("cmd-{run}")),
+            contract,
+            parent_run_id: parent.map(str::to_owned),
+        };
+        runs::submit(&ledger, request).unwrap();
+    }
+    (home, ledger, clock)
+}
+
+fn wish(run: &str, attempt: i64, provider: &str, cost: Option<f64>) -> Reservation {
+    Reservation {
+        run_id: run.into(),
+        attempt,
+        provider_id: provider.into(),
+        tokens_high: 10,
+        cost_usd_high: cost,
+    }
+}
+
+/// Three times ten cents are thirty cents, also for a computer that counts 0.30000000000000004.
+#[test]
+fn the_last_cent_of_a_limit_can_be_used_and_no_more() {
+    let (_home, ledger, _clock) = world(&[("run-one", None, Some(0.3))]);
+    for attempt in 1..=3 {
+        budget::reserve(&ledger, &wish("run-one", attempt, "p", Some(0.1))).unwrap();
+    }
+    for more in [0.1, 0.000_001] {
+        assert_eq!(
+            budget::reserve(&ledger, &wish("run-one", 4, "p", Some(more)))
+                .unwrap_err()
+                .code(),
+            "ERR_BUDGET_EXHAUSTED"
+        );
+    }
+}
+
+#[test]
+fn a_rule_sees_the_whole_tree_the_provider_and_the_day() {
+    let (_home, ledger, _clock) = world(&[
+        ("root", None, None),
+        ("child", Some("root"), None),
+        ("other", None, None),
+    ]);
+    budget::reserve(&ledger, &wish("root", 1, "p", Some(1.0))).unwrap();
+    budget::reserve(&ledger, &wish("child", 1, "q", Some(2.0))).unwrap();
+    budget::reserve(&ledger, &wish("other", 1, "p", None)).unwrap();
+    let request = wish("child", 2, "p", Some(4.0));
+    ledger
+        .write(|tx| {
+            budget::reserve_in(&ledger, tx, &request, |used| {
+                let seen: Vec<_> = used
+                    .tree
+                    .iter()
+                    .map(|level| (level.run.run_id.as_str(), level.used.cost_known_usd))
+                    .collect();
+                // The child counts under its root, and the root is the last one.
+                assert_eq!(seen, [("child", 2.0), ("root", 3.0)]);
+                assert_eq!(used.provider_day.cost_known_usd, 1.0);
+                assert_eq!(used.provider_day.unknown_cost_entries, 1);
+                assert_eq!(used.day.cost_known_usd, 3.0);
+                assert_eq!(used.day.reserved_tokens, 30);
+                Ok(())
+            })
+        })
+        .unwrap();
+    let after = budget::use_of(&ledger, "child", "p").unwrap();
+    assert_eq!(after.provider_day.cost_known_usd, 5.0);
+    assert_eq!(after.tree[1].used.cost_known_usd, 7.0);
+}
+
+#[test]
+fn a_refusal_of_a_rule_leaves_nothing() {
+    let (_home, ledger, _clock) = world(&[("run-one", None, None)]);
+    let refused = ledger.write(|tx| {
+        budget::reserve_in(&ledger, tx, &wish("run-one", 1, "p", None), |_| {
+            Err(LedgerError::Refused {
+                code: "ERR_PRICE_UNKNOWN",
+                rpc: -32004,
+                message: "no limit of tokens or time".into(),
+            })
+        })
+    });
+    let error = refused.unwrap_err();
+    assert_eq!(
+        (error.code(), error.rpc_code()),
+        ("ERR_PRICE_UNKNOWN", -32004)
+    );
+    assert_eq!(
+        budget::use_of(&ledger, "run-one", "p").unwrap().day,
+        budget::Totals::default()
+    );
+}
+
+/// A day has its own sum. A clock that is set back does not give back what a later day has used already.
+#[test]
+fn a_clock_that_goes_back_frees_no_budget() {
+    let (_home, ledger, clock) = world(&[("run-one", None, None)]);
+    let day = || budget::use_of(&ledger, "run-one", "p").unwrap();
+    budget::reserve(&ledger, &wish("run-one", 1, "p", Some(1.0))).unwrap();
+    assert_eq!(day().day.cost_known_usd, 1.0);
+    clock.advance(DAY);
+    assert_eq!(day().day.cost_known_usd, 0.0);
+    // The day before the first one: both are later, so both count.
+    budget::reserve(&ledger, &wish("run-one", 2, "p", Some(2.0))).unwrap();
+    clock.advance(-2 * DAY);
+    assert_eq!(day().day.cost_known_usd, 3.0);
+    assert_eq!(day().provider_day.cost_known_usd, 3.0);
+    // The tree has no days.
+    assert_eq!(day().tree[0].used.cost_known_usd, 3.0);
+}
+
+#[test]
+fn a_charge_keeps_its_day_when_it_is_settled_after_midnight() {
+    let (_home, ledger, clock) = world(&[("run-one", None, None)]);
+    let entry = budget::reserve(&ledger, &wish("run-one", 1, "p", Some(1.0))).unwrap();
+    clock.advance(DAY);
+    ledger
+        .write(|tx| budget::settle_in(tx, &entry.entry_id, 0, Some(7), Some(0.5)))
+        .unwrap();
+    assert_eq!(
+        budget::use_of(&ledger, "run-one", "p").unwrap().day,
+        budget::Totals::default()
+    );
+    let settled = budget::get(&ledger, &entry.entry_id).unwrap();
+    assert_eq!((settled.day_utc, settled.tokens), (entry.day_utc, 7));
+}

@@ -62,6 +62,13 @@ pub enum LedgerError {
         path: String,
         message: String,
     },
+    /// A rule of the caller, asked inside the transaction, refused the write. The caller names the code and its family.
+    #[error("{message}")]
+    Refused {
+        code: &'static str,
+        rpc: i32,
+        message: String,
+    },
     /// Something unexpected in the database or the process.
     #[error("internal ledger error: {0}")]
     Internal(String),
@@ -90,7 +97,7 @@ impl LedgerError {
             Self::ContractRule { .. } => "ERR_CONTRACT_RULE",
             Self::SchemaTooNew { .. } => "ERR_SCHEMA_TOO_NEW",
             Self::Corrupt(_) => "ERR_LEDGER_CORRUPT",
-            Self::Schema { code, .. } => code,
+            Self::Schema { code, .. } | Self::Refused { code, .. } => code,
             Self::Internal(_) => "ERR_INTERNAL",
         }
     }
@@ -112,6 +119,7 @@ impl LedgerError {
             | Self::SchemaTooNew { .. }
             | Self::Corrupt(_) => -32005,
             Self::ContractRule { .. } | Self::Schema { .. } => -32602,
+            Self::Refused { rpc, .. } => *rpc,
             Self::Internal(_) => -32603,
         }
     }
