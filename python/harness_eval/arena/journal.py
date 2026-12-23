@@ -1,0 +1,170 @@
+"""The journal of a run: one line for each event, and nothing in it can change unnoticed.
+
+Each line names the SHA-256 of the line before it, so a changed, removed or inserted line breaks
+the chain. `attempts.head` keeps the number of lines and the hash of the last one, so a cut end is
+noticed too. A lock on the folder keeps a second runner out. While a run goes on, the runner knows
+every byte it wrote: when an arm changes the journal, the runner notices and writes its own bytes
+back.
+
+Somebody who rewrites the journal and its head together is not noticed by this file alone. The
+report prints the hash of the last line; compare it with a copy that was kept elsewhere.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from harness_eval.arena.errors import ArenaError
+
+JOURNAL = "attempts.jsonl"
+HEAD = "attempts.head"
+LOCK = "run.lock"
+FIRST = "0" * 64
+
+Line = dict[str, Any]
+
+
+def _hash(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def write_atomically(path: Path, text: str) -> None:
+    """Write a file so that a reader sees the old one or the new one, never a part."""
+    part = path.with_name(path.name + ".part")
+    with part.open("wb") as handle:
+        handle.write(text.encode("utf-8"))
+        handle.flush()
+        os.fsync(handle.fileno())
+    part.replace(path)
+
+
+@contextmanager
+def locked(out: Path) -> Iterator[None]:
+    """Hold the output folder for this runner. The system frees the lock when the runner ends,
+    however it ends."""
+    out.mkdir(parents=True, exist_ok=True)
+    with (out / LOCK).open("ab") as handle:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ArenaError(
+                "ERR_RUN_BUSY", "another runner is working in this output folder"
+            ) from error
+        yield
+
+
+class Journal:
+    """The lines of one run. Open it only while the folder is locked."""
+
+    def __init__(self, out: Path) -> None:
+        self.path = out / JOURNAL
+        self.head_path = out / HEAD
+        self.lines: list[Line] = []
+        self._raw = b""
+        self._last = FIRST
+
+    @property
+    def own_files(self) -> tuple[Path, ...]:
+        """What the runner writes while an arm runs; `restore` watches over these."""
+        return (self.path, self.head_path, self.head_path.with_name(HEAD + ".part"))
+
+    @property
+    def head(self) -> dict[str, Any]:
+        return {"lines": len(self.lines), "sha256": self._last}
+
+    def load(self) -> None:
+        """Read and check the journal of an earlier run. Nothing is written when it is refused."""
+        raw = self.path.read_bytes() if self.path.exists() else b""
+        # A runner that was killed while it wrote leaves a part of a line. It was never complete.
+        whole = raw[: raw.rfind(b"\n") + 1]
+        hashes = [FIRST]
+        for number, body in enumerate(whole.split(b"\n")[:-1], start=1):
+            line = _parsed(body, number)
+            if line.pop("prev", None) != hashes[-1]:
+                raise ArenaError(
+                    "ERR_JOURNAL_CHANGED",
+                    f"line {number} of the journal does not follow from the line before it: a line "
+                    "was changed, removed or added; the results of this folder cannot be used",
+                )
+            self.lines.append(line)
+            hashes.append(_hash(body))
+        self._check_head(hashes)
+        self._raw = whole
+        self._last = hashes[-1]
+        if len(whole) != len(raw):
+            with self.path.open("r+b") as handle:
+                handle.truncate(len(whole))
+
+    def _check_head(self, hashes: list[str]) -> None:
+        """The head may be behind by the lines written after it, never ahead of the journal."""
+        if not self.head_path.exists():
+            if len(hashes) <= 2:  # killed between the first line and the first head
+                return
+            raise ArenaError("ERR_JOURNAL_CHANGED", f"{HEAD} is missing")
+        try:
+            head = json.loads(self.head_path.read_bytes())
+            lines, last = int(head["lines"]), head["sha256"]
+        except (ValueError, KeyError, TypeError) as error:
+            raise ArenaError("ERR_JOURNAL_CHANGED", f"{HEAD} is not readable") from error
+        if not 0 <= lines < len(hashes) or hashes[lines] != last:
+            raise ArenaError(
+                "ERR_JOURNAL_CHANGED",
+                "the journal is shorter than it was, or its last line was changed; the results of "
+                "this folder cannot be used",
+            )
+
+    def append(self, event: str, **fields: Any) -> None:
+        """Add one line and make sure that it is on the disk."""
+        line: Line = {"event": event, **fields}
+        text = json.dumps({**line, "prev": self._last}, ensure_ascii=False, sort_keys=True)
+        body = text.encode("utf-8")
+        with self.path.open("ab") as handle:
+            handle.write(body + b"\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        self._raw += body + b"\n"
+        self._last = _hash(body)
+        self.lines.append(json.loads(text))
+        self.lines[-1].pop("prev")
+        self._write_head()
+
+    def _write_head(self) -> None:
+        write_atomically(self.head_path, json.dumps(self.head, sort_keys=True) + "\n")
+
+    def restore(self) -> bool:
+        """True when somebody else changed the journal since the last line. The bytes that this
+        runner wrote are put back."""
+        expected = json.dumps(self.head, sort_keys=True).encode("utf-8") + b"\n"
+        if _content(self.path) == self._raw and _content(self.head_path) == expected:
+            return False
+        for path in self.own_files:
+            if path.is_symlink():
+                path.unlink()
+        write_atomically(self.path, self._raw.decode("utf-8"))
+        self._write_head()
+        return True
+
+
+def _content(path: Path) -> bytes | None:
+    if path.is_symlink() or not path.is_file():
+        return None
+    return path.read_bytes()
+
+
+def _parsed(body: bytes, number: int) -> Line:
+    try:
+        value = json.loads(body)
+    except (ValueError, RecursionError) as error:
+        raise ArenaError(
+            "ERR_JOURNAL_CORRUPT", f"line {number} of the journal is not JSON"
+        ) from error
+    if not isinstance(value, dict):
+        raise ArenaError("ERR_JOURNAL_CORRUPT", f"line {number} of the journal is not an object")
+    return value
