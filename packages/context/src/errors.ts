@@ -8,3 +8,9 @@ export class ContextError extends Error {
     this.code = code;
   }
 }
+
+/** The stable code of any error of this project (kernel client, contracts, this package), else a general one. */
+export function codeOf(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && code.startsWith("ERR_") ? code : "ERR_INTERNAL";
+}
