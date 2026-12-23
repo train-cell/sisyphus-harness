@@ -1,0 +1,218 @@
+/**
+ * Asks the hooks of an event, one after the other in their fixed order, and joins their answers (plan H5): a refusal beats a
+ * question, a question beats an allowance, and a change is judged again before the next hook sees it. An allowance of a hook
+ * says only that this hook has nothing against it. It never beats a rule, a mode or a ring.
+ */
+import { canonicalJson, canonicalSha256, decode } from "@harness/protocol";
+import type { Values } from "@harness/runtime";
+import { failed, type Heard, readAnswer } from "./answer.ts";
+import { codeOf, HookError, messageOf } from "./errors.ts";
+import { type HookEvent, isSecurity } from "./events.ts";
+import type { HookLog, HookRecord } from "./log.ts";
+import { type HookInput, needsMore, type Recheck, type Right } from "./rights.ts";
+import type { HookRunner } from "./runner.ts";
+import type { ActiveHook, HookSet } from "./set.ts";
+
+export interface Answer {
+  readonly verdict: "allow" | "ask" | "deny";
+  /** Why it is refused, or why somebody has to be asked. Empty for an allowance. */
+  readonly reason: string;
+  /** The arguments to go on with. */
+  readonly values: Values;
+  readonly changed: boolean;
+}
+
+/** For the person at a surface: a hook that is blocked, failed or refused. */
+export interface HookProblem {
+  /** Null when it is not about one hook, for example when the record cannot be written. */
+  readonly hook_id: string | null;
+  readonly event: HookEvent;
+  readonly text: string;
+}
+
+export interface RunHooksOptions {
+  readonly set: Pick<HookSet, "of">;
+  readonly runner: HookRunner;
+  readonly log: HookLog;
+  /** Judges changed arguments again. Without it no hook can change anything. */
+  readonly recheck?: Recheck;
+  readonly onProblem?: (problem: HookProblem) => void;
+}
+
+/** What one hook did to the call. */
+interface Effect {
+  readonly verdict: Answer["verdict"];
+  readonly reason: string;
+  readonly values: Values;
+}
+
+export class RunHooks {
+  readonly #options: RunHooksOptions;
+  /** The turn that a hook belongs to when its caller does not say. */
+  turn = 0;
+
+  constructor(options: RunHooksOptions) {
+    this.#options = options;
+  }
+
+  get log(): HookLog {
+    return this.#options.log;
+  }
+
+  /**
+   * One event. It throws only when nobody may go on: the input is wrong, the signal came, or the record cannot be written.
+   * Whoever asks before something happens takes that as a refusal.
+   */
+  async dispatch(given: HookInput, signal: AbortSignal, turn = this.turn): Promise<Answer> {
+    const hooks = await this.#options.set.of(given.event, given.tool_name);
+    const first = given.arguments as Values;
+    // Without a hook nothing is looked at, also not a request that no hook could read.
+    if (hooks.length === 0) return { verdict: "allow", reason: "", values: first, changed: false };
+    const input = decode("HookInput", given);
+    let values = first;
+    const questions: string[] = [];
+    for (const hook of hooks) {
+      if (signal.aborted) throw new HookError("ERR_HOOK_STOPPED", "the run was stopped");
+      const now = { ...input, arguments: values };
+      const { heard, durationMs, outputBytes } = await this.#ask(hook, now, signal);
+      const { heard: judged, effect } = await this.#judge(hook, input, now, heard, signal);
+      await this.#write({
+        input: now,
+        execution: {
+          hook_id: hook.manifest.hook_id,
+          event: input.event,
+          status: judged.status,
+          ...(judged.decision === null ? {} : { decision: judged.decision }),
+          duration_ms: durationMs,
+          output_bytes: outputBytes,
+        },
+        security: isSecurity(hook.manifest),
+        beforeSha256: canonicalSha256(values),
+        afterSha256: canonicalSha256(effect.values),
+        verdict: effect.verdict,
+        problem: judged.problem,
+        turn,
+      });
+      if (effect.verdict === "deny") {
+        // Nothing beats a refusal, so no later hook is asked.
+        return { verdict: "deny", reason: effect.reason, values: first, changed: false };
+      }
+      if (effect.verdict === "ask") questions.push(effect.reason);
+      values = effect.values;
+    }
+    return {
+      verdict: questions.length > 0 ? "ask" : "allow",
+      reason: questions.join("; "),
+      values,
+      changed: values !== first,
+    };
+  }
+
+  /**
+   * An event that only tells what has happened. Whatever goes wrong is told to the surface, and it changes nothing: what has
+   * happened does not become undone by a hook.
+   */
+  async tell(input: HookInput, signal: AbortSignal, turn = this.turn): Promise<void> {
+    if (signal.aborted) return;
+    try {
+      await this.dispatch(input, signal, turn);
+    } catch (error) {
+      const text = `${codeOf(error)}: ${messageOf(error)}`;
+      this.report({ hook_id: null, event: input.event, text });
+    }
+  }
+
+  report(problem: HookProblem): void {
+    this.#options.onProblem?.(problem);
+  }
+
+  async #write(record: HookRecord): Promise<void> {
+    const { execution, problem, verdict } = record;
+    const { hook_id, event, decision } = execution;
+    const text = problem ?? (verdict === "deny" ? `it refused: ${decision?.reason ?? ""}` : null);
+    if (text !== null) this.report({ hook_id, event, text });
+    await this.#options.log.add(record);
+  }
+
+  /** Runs one hook. Whatever goes wrong with it is an answer too. */
+  async #ask(
+    { manifest, words, problem }: ActiveHook,
+    input: HookInput,
+    signal: AbortSignal,
+  ): Promise<{ heard: Heard; durationMs: number; outputBytes: number }> {
+    if (words === null) {
+      const text = `it does not run, because ${problem}`;
+      return { heard: failed("invalid", text), durationMs: 0, outputBytes: 0 };
+    }
+    try {
+      const end = await this.#options.runner.run(
+        { words, input: canonicalJson(input), timeoutMs: manifest.timeout_ms },
+        signal,
+      );
+      const heard = readAnswer(manifest.event, end);
+      return { heard, durationMs: end.durationMs, outputBytes: end.outputBytes };
+    } catch (error) {
+      if (signal.aborted) throw new HookError("ERR_HOOK_STOPPED", "the run was stopped");
+      const text = `it could not run: ${codeOf(error)}: ${messageOf(error)}`;
+      return { heard: failed("crash", text), durationMs: 0, outputBytes: 0 };
+    }
+  }
+
+  /** What the answer of one hook means. `first` is the call of the model, `now` the one that this hook saw. */
+  async #judge(
+    { manifest }: ActiveHook,
+    first: HookInput,
+    now: HookInput,
+    heard: Heard,
+    signal: AbortSignal,
+  ): Promise<{ heard: Heard; effect: Effect }> {
+    const values = now.arguments as Values;
+    const name = manifest.hook_id;
+    const effect = (verdict: Effect["verdict"], reason = "", next = values): Effect => ({
+      verdict,
+      reason: reason === "" ? "" : `the hook ${name}: ${reason}`,
+      values: next,
+    });
+    const after = (one: Heard): { heard: Heard; effect: Effect } => {
+      const closes = isSecurity(manifest);
+      return { heard: one, effect: closes ? effect("deny", one.problem ?? "") : effect("allow") };
+    };
+    const { decision } = heard;
+    if (heard.status !== "ok" || decision === null) return after(heard);
+    if (decision.action === "deny" || decision.action === "ask") {
+      return { heard, effect: effect(decision.action, decision.reason) };
+    }
+    if (decision.action !== "modify") return { heard, effect: effect("allow") };
+    const next = decision.changed_arguments as Values;
+    if (canonicalJson(next) === canonicalJson(values)) return { heard, effect: effect("allow") };
+    const { recheck } = this.#options;
+    const changed = { ...first, arguments: next };
+    const misfit = recheck === undefined ? "nobody here can judge it" : recheck.misfit(changed);
+    if (recheck === undefined || misfit !== null) {
+      const problem = `its change of the arguments is refused: ${misfit}`;
+      return after({ status: "invalid", decision, problem });
+    }
+    let before: Right;
+    let needs: Right;
+    try {
+      // Always against the call of the model, never against the last change. So small steps lead nowhere.
+      before = await recheck.right(first, signal);
+      needs = await recheck.right(changed, signal);
+    } catch (error) {
+      if (signal.aborted) throw new HookError("ERR_HOOK_STOPPED", "the run was stopped");
+      const problem = `nobody could judge its change: ${codeOf(error)}: ${messageOf(error)}`;
+      return after({ status: "invalid", decision, problem });
+    }
+    if (before.verdict === "deny") {
+      return { heard, effect: effect("deny", `the call was refused before it: ${before.reason}`) };
+    }
+    if (needs.verdict === "deny") {
+      return { heard, effect: effect("deny", `its change is not allowed: ${needs.reason}`) };
+    }
+    if (needsMore(needs, before)) {
+      const why = `its change needs more than the call of the model did: ${needs.reason}`;
+      return { heard, effect: effect("ask", why, next) };
+    }
+    return { heard, effect: effect("allow", "", next) };
+  }
+}
