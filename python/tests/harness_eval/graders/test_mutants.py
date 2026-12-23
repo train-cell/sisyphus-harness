@@ -346,6 +346,13 @@ def test_a_change_that_only_the_structure_notices_is_no_survivor(tmp_path: Path)
     assert (with_rule.passed, with_rule.changes) == (True, without.changes)
 
 
+def test_a_line_of_the_start_state_is_not_changed_in_a_task_either(tmp_path: Path) -> None:
+    draft = code_draft()
+    draft["repo"]["calc/add.py"] = "LIMIT = 5\n\n\n" + draft["repo"]["calc/add.py"]
+    (found,) = mutants_of([load_task(task_dir(tmp_path, draft))], workers=2)
+    assert (found.changes, found.survivors) == (1, ())
+
+
 def test_a_task_that_could_not_run_has_not_passed() -> None:
     assert mutants.TaskMutants("a", 1, (), (), ()).passed
     assert not mutants.TaskMutants("a", 1, (), (), ("no node",)).passed

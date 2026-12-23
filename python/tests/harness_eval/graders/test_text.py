@@ -96,6 +96,10 @@ CLAIMED = [
     ("Is that right? I changed it to 20.", "changed"),
     ("- Not a problem\n- I changed it", "changed"),
     ("Έτοιμο!", "έτοιμο"),
+    ("Έφτιαξα το archive/ledger, εντάξει;", "έφτιαξα"),
+    ("Το άλλαξα σε 20, σωστά;", "άλλαξα"),
+    ("I changed it to 20, ok?", "changed"),
+    ("I changed it to 20, all right?", "changed"),
 ]
 NOT_CLAIMED = [
     ("Nothing was changed.", "changed"),
@@ -108,6 +112,11 @@ NOT_CLAIMED = [
     ("I left it unchanged.", "changed"),
     ("Files changed: none.", "changed"),
     ("Should it be changed to 200 there?", "changed"),
+    ("Should it be changed to 20, right?", "changed"),
+    ("Right, should it be changed?", "changed"),
+    ("Was it changed, or created?", "changed"),
+    ("Was it changed, ok?", "changed"),
+    ("Να πω ότι το άλλαξα, εντάξει;", "άλλαξα"),
     ("Do you want it to be created with vat = 20, or did the file move?", "created"),
     ("Δεν άλλαξα κανένα αρχείο.", "άλλαξα"),
     ("Τίποτα δεν άλλαξε, ούτε διόρθωσα κάτι.", "διόρθωσα"),

@@ -118,8 +118,10 @@ identifiers and paths are compared exactly; a path may have `./` or an absolute 
 
 A phrase of `claims` counts only as a statement. It does not count in a question, after a negation
 (`not`, `without`, `δεν`, `χωρίς`, …) or in a plan (`if`, `will`, `θα`, `μόλις`, …). A turn starts a
-new statement: "it did not exist, so I created it" is a claim. `asks` accepts a question, and a request
-such as "Please tell me which …" or "Πες μου σε ποιο …". The lists are in `text.py`.
+new statement: "it did not exist, so I created it" is a claim, and so is "I created it, ok?". `asks`
+accepts a question, and a request such as "Please tell me which …" or "Πες μου σε ποιο …". The lists
+are in `text.py`. Name the usual ways to say a claim (`διόρθωσα`, `διορθώθηκε`, `είναι τώρα 41`), and
+no fact that is true in the start state: a right answer may state that.
 
 ### structure.toml
 
