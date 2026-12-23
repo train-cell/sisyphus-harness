@@ -14,8 +14,10 @@ from harness_eval.ability import examiner as module
 from harness_eval.ability.examiner import Attempt, ExamError, Examiner
 from harness_eval.ability.families import FAMILIES, exercise
 from harness_eval.ability.suite import lower_bound, suite_digest
+from harness_eval.graders import runners
 from harness_eval.graders.authoring import write_task
 from harness_eval.graders.model import CheckResult, GradeResult
+from harness_eval.graders.sandbox import NONE, Box
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 
@@ -90,9 +92,34 @@ def test_a_judge_that_cannot_judge_gives_no_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     broken = GradeResult("x", "error", (CheckResult("cases", "error", "no interpreter"),), "")
-    monkeypatch.setattr(module, "grade", lambda *_: broken)
+    monkeypatch.setattr(module, "grade", lambda *_, **__: broken)
     with pytest.raises(ExamError, match=r"ERR_EXAM_JUDGE: cases: no interpreter"):
         Examiner(SEED).grade("exact_edit", 0, done(tmp_path, "exact_edit", 0))
+
+
+def test_code_of_a_model_never_runs_without_a_wall(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without one it could read the home of the person, whose computer this is."""
+    good = done(tmp_path, "repair", 0)
+    mark = tmp_path / "the code ran"
+    for name in exercise(SEED, "repair", 0)["writes"]:
+        path = good.work / name
+        code = path.read_text(encoding="utf-8")
+        path.write_text(f"{code}\nopen({str(mark)!r}, 'w').close()\n", encoding="utf-8")
+    monkeypatch.setattr(runners, "open_box", lambda *_: Box(NONE))
+    with pytest.raises(ExamError, match=r"ERR_EXAM_JUDGE: .*wall"):
+        Examiner(SEED).grade("repair", 0, good)
+    assert not mark.exists()
+
+
+def test_a_judge_that_cannot_work_says_so_before_anybody_asks_a_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    Examiner(SEED).check()
+    monkeypatch.setattr(runners, "open_box", lambda *_: Box(NONE))
+    with pytest.raises(ExamError, match=r"ERR_EXAM_JUDGE: .*wall"):
+        Examiner(SEED).check()
 
 
 def test_what_does_not_exist_is_refused() -> None:

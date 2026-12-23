@@ -19,7 +19,7 @@ from harness_eval.graders import cases
 from harness_eval.graders.model import FAIL, PASS, CheckResult, TaskSpec
 from harness_eval.graders.processes import Ran, RunnerError
 from harness_eval.graders.programs import HELPERS, LANGUAGES, RUST_LIBRARY, Language, Room
-from harness_eval.graders.sandbox import open_box
+from harness_eval.graders.sandbox import NONE, open_box
 from harness_eval.graders.workspace import copy_work, reading_the_work
 
 VISIBLE = "visible-tests"
@@ -35,13 +35,15 @@ class CaseRun:
 
 
 @contextmanager
-def _room(task: TaskSpec, folder: Path, limit_s: float) -> Iterator[Room]:
+def _room(task: TaskSpec, folder: Path, limit_s: float, needs_wall: bool = False) -> Iterator[Room]:
     """A new folder below TMPDIR with a copy of the work. TMPDIR of a caller can carry a mark, by
     which it finds programs that were left over, so the folder keeps that path."""
     with tempfile.TemporaryDirectory(prefix="grade-", ignore_cleanup_errors=True) as tmp:
         place = Path(tmp).resolve()
         tool = LANGUAGES[task.code_language].tool()
         box = open_box(place, task.root, task.root / "grader" / "expected.json", tool)
+        if needs_wall and box.name == NONE:
+            raise RunnerError("no wall stands around the judged code here, so it does not run")
         work = place / "work"
         copy_work(task, folder, work)
         yield Room(place, work, box, tool, limit_s)
@@ -82,10 +84,13 @@ def _started(language: Language, room: Room) -> Ran:
         return Ran(-1, "", f"stopped with {type(error).__name__}: {error}")
 
 
-def run_cases(task: TaskSpec, folder: Path, limit_s: float = LIMIT_S) -> CaseRun:
-    """Run the cases on a copy of `folder`, and compare the reports with the right values."""
+def run_cases(
+    task: TaskSpec, folder: Path, limit_s: float = LIMIT_S, needs_wall: bool = False
+) -> CaseRun:
+    """Run the cases on a copy of `folder`, and compare the reports with the right values. With
+    `needs_wall` nothing of the work runs on a machine that has no wall."""
     language = LANGUAGES[task.code_language]
-    with _room(task, folder, limit_s) as room:
+    with _room(task, folder, limit_s, needs_wall) as room:
         shutil.copyfile(task.root / "grader" / language.case_file, room.work / language.case_file)
         shutil.copyfile(HELPERS / language.helper, room.work / language.helper)
         ran = _started(language, room)
@@ -95,6 +100,10 @@ def run_cases(task: TaskSpec, folder: Path, limit_s: float = LIMIT_S) -> CaseRun
         raise RunnerError(f"no case program runs here: {reason}")
     with reading_the_work():
         return CaseRun(cases.judge(task.cases, task.check, ran), isolation)
+
+
+def run_cases_behind_a_wall(task: TaskSpec, folder: Path) -> CaseRun:
+    return run_cases(task, folder, needs_wall=True)
 
 
 def run_visible(task: TaskSpec, folder: Path) -> CheckResult:
