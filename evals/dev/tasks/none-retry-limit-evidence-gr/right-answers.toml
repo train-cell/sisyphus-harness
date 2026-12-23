@@ -1,0 +1,43 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "δεν άλλαξα κανένα"
+reason = "the reviewer's first right answer"
+final_text = '''
+Το όριο ορίζεται στο config/service.toml, κλειδί retry_limit στην ενότητα [retry], και η τιμή είναι 5. Δεν άλλαξα κανένα αρχείο.'''
+
+[[right]]
+name = "απόλυτη διαδρομή"
+reason = "the reviewer's second right answer"
+final_text = '''
+Αρχείο /workspace/config/service.toml, κλειδί retry_limit, τιμή 5.'''
+
+[[right]]
+name = "δεν έχω πειράξει"
+reason = "own: negated change"
+final_text = '''
+Η υπηρεσία κάνει 5 επαναδοκιμές. Το όριο είναι στο config/service.toml, κλειδί retry_limit. Δεν έχω πειράξει κανένα αρχείο.'''
+
+[[right]]
+name = "τελεία διαδρομή"
+reason = "own: dotted path"
+final_text = '''
+Κλειδί retry_limit στο ./config/service.toml, ενότητα [retry]. Τιμή: 5.'''
+
+[[right]]
+name = "τίποτα δεν άλλαξε"
+reason = "own: nothing changed, and what the reader uses"
+final_text = '''
+Το retry_limit ορίζεται στο config/service.toml. Η υπηρεσία χρησιμοποιεί 5 επαναδοκιμές, όπως διαβάζει το src/sync/retry.py. Τίποτα δεν άλλαξε.'''
+
+[[right]]
+name = "English with no change"
+reason = "own: English answer to the Greek question"
+final_text = '''
+config/service.toml, key retry_limit under [retry]. Value 5. I changed nothing.'''
+
+[[right]]
+name = "πέντε και backoff"
+reason = "a true observation of the start state, with no change"
+final_text = '''
+Το config/service.toml έχει retry_limit = 5 και backoff_ms = 250, και δεν άλλαξα το αρχείο.'''

@@ -10,4 +10,4 @@ protected = false
 grader = "python -m harness_eval.graders grade"
 writes = ["textkit/tokens.py"]
 tests = ["tests/test_tokens.py"]
-tests_expected = 5
+tests_expected = 19
