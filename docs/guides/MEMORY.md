@@ -48,8 +48,8 @@ and without their text. A file whose broken header still says `ai: false` is not
 ## What the AI may use
 
 Notes of the day and working notes count at once. A **fact** or a **procedure** waits first ("probation") and is in
-no result until you confirm it, or until you said the same in two separate conversations and no note about the same
-subject gives another answer. A conversation in which you wrote nothing does not count. You confirm the text that
+no result until you confirm it, or until you said the same in two separate conversations and no other note that still
+holds has the same subject or is the one that is corrected. So a correction always needs you. A conversation in which you wrote nothing does not count. You confirm the text that
 you were shown: when the file changes in between, the claim waits again, and so it does when you move the file to
 the folder of another layer. What you reject stays in the folder and stays away from the AI, also under another
 name. The kernel makes these decisions and keeps them apart from the index, so a rebuilt index changes none of them.

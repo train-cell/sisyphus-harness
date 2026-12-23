@@ -173,6 +173,18 @@ def test_a_lost_kernel_is_an_error_and_never_a_success(lab: Lab, after: bool) ->
 # Correct
 
 
+@pytest.mark.parametrize("about", ["", "θύρα"])
+def test_two_sessions_do_not_correct_what_the_person_confirmed(lab: Lab, about: str) -> None:
+    old = lab.vault.remember(claim("Η θύρα είναι 4400.", about=about)).note["note_id"]
+    lab.yes(old)
+    program = Vault(lab.home, Index(lab.system))
+    correction = claim("Η θύρα είναι 4470.")
+    assert program.correct(old, correction, session=lab.session()).waits
+    done = program.correct(old, correction, session=lab.session())
+    assert "a person decides" in done.waits
+    assert lab.found("θύρα") == [old.removeprefix("note-")]
+
+
 def test_a_correction_ends_the_old_claim_and_what_was_made_from_it(lab: Lab) -> None:
     old = lab.vault.remember(claim("Η θύρα είναι 4400.", about="θύρα")).note
     lab.yes(old["note_id"])

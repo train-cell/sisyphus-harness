@@ -433,6 +433,39 @@ fn sessions_do_not_settle_a_contradiction_and_a_person_does() {
 }
 
 #[test]
+fn sessions_do_not_correct_what_holds_and_a_person_does() {
+    // The claims have no subject, so only the correction itself names the other answer.
+    let (_home, ledger, _) = with_sessions();
+    confirmed(&ledger, &fact("old", "Η θύρα είναι 4400."));
+    let correction = put(
+        &ledger,
+        &NoteDraft {
+            replaces: vec!["note-old".into()],
+            ..fact("new", "Η θύρα είναι 4471.")
+        },
+    );
+    let both = ["sess-1", "sess-2"];
+    assert_eq!(
+        by_sessions(&ledger, &correction, &both),
+        Err("ERR_APPROVAL_REQUIRED")
+    );
+    assert_eq!(seen_by_the_ai(&ledger), ["note-old"]);
+    memory::approve(&ledger, "note-new", &correction.content_sha256, By::Owner).unwrap();
+    assert_eq!(seen_by_the_ai(&ledger), ["note-new"]);
+    // What has ended is no other answer any more, and neither is a note that left the vault.
+    for (name, corrects) in [("next", "note-old"), ("other", "note-gone")] {
+        let next = put(
+            &ledger,
+            &NoteDraft {
+                replaces: vec![corrects.into()],
+                ..fact(name, name)
+            },
+        );
+        assert!(by_sessions(&ledger, &next, &both).is_ok(), "{corrects}");
+    }
+}
+
+#[test]
 fn sessions_confirm_only_what_a_person_said() {
     let (_home, ledger, _) = with_sessions();
     for origin in [

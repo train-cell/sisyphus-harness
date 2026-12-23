@@ -220,12 +220,14 @@ fn check_somebody_spoke(tx: &Transaction<'_>, session: &str) -> Result<()> {
     Ok(())
 }
 
-/// Sessions do not settle a question that has another answer already. A person does.
+/// Sessions do not settle a question that has another answer already. A person does. Another answer has the same subject, or this
+/// note names it as the one that it corrects.
 fn check_no_contradiction(ledger: &Ledger, tx: &Transaction<'_>, note: &NoteRecord) -> Result<()> {
     let other: Option<String> = tx
         .query_row(
             "SELECT o.note_id FROM memory_notes n JOIN memory_notes o
-               ON o.project_id = n.project_id AND o.about_key = n.about_key AND o.note_id <> n.note_id
+               ON o.project_id = n.project_id AND o.note_id <> n.note_id
+                 AND (o.about_key = n.about_key OR o.note_id IN (SELECT value FROM json_each(n.replaces_json)))
              WHERE n.note_id = ?1 AND o.content_sha256 <> n.content_sha256
                AND (o.valid_to IS NULL OR o.valid_to > ?2)
              ORDER BY o.note_id LIMIT 1",

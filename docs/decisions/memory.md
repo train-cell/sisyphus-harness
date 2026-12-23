@@ -19,7 +19,8 @@ forms are handled.
 - **Decisions are a table of their own** (`memory_decisions`, append only), not columns of the index. So the index can
   be emptied without losing a yes or a no.
 - **Two conversations confirm only what a person said**: separate conversations of a person, in the same project, each with words of
-  the person in it, the origin `user`, and no note about the same subject with other text. Everything else needs the person.
+  the person in it, the origin `user`, and no note that still holds with other text about the same subject or named as the one that is
+  corrected. Everything else needs the person.
 - **A correction works when it is confirmed.** A proposal ends nothing.
 - **Search text is folded in one place, by one version** (`fold` in the ledger). Notes that were folded by older rules are
   asked for again.
