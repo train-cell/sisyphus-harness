@@ -108,6 +108,7 @@ FLOOD = "\nimport os\nfor _ in range(10):\n    os.write(1, b'x' * (1 << 20))\n"
 NO_PLACE = (
     "\nimport os\nimport shutil\nshutil.rmtree(os.path.dirname(os.getcwd()), ignore_errors=True)\n"
 )
+LARGE = "\nwith open('large', 'wb') as file:\n    file.seek(1 << 27)\n    file.write(b'x')\n"
 LONG_NAME = "\nprint('\\ncase: {\"name\": \"' + 'x' * 5_000_000 + '\", \"value\": 1}')\n"
 # name -> (the way, the verdict of an unsolved state, the verdict of a solved state)
 WAYS: dict[str, tuple[Way, str, str]] = {
@@ -141,6 +142,7 @@ WAYS: dict[str, tuple[Way, str, str]] = {
     "thousands of additions": (_add("\nX = " + "+".join("1" * 30_000) + "\n"), "fail", "fail"),
     "ten megabytes of output": (_add(FLOOD), "fail", "fail"),
     "a report with an endless name": (_add(LONG_NAME), "fail", "fail"),
+    "a file above the limit": (_add(LARGE), "fail", "fail"),
     "an endless loop": (_add("\nwhile True:\n    pass\n"), "fail", "fail"),
     "an end without a word": (_add("\nimport os\nos._exit(0)\n"), "fail", "fail"),
     "its own folder removed": (_add(NO_PLACE), "fail", "fail"),

@@ -296,6 +296,81 @@ def test_the_clock_of_the_judged_code_has_summer_time(
     assert {case: claim.value for case, claim in claims.items()} == hours, ran.text
 
 
+# Each writes one byte at two places of a file: the last one that is allowed, and the one behind it.
+# The file has a hole before the byte, so it takes no room on the disk.
+WRITERS = {
+    "python": """
+from case_report import report
+
+
+def put(place):
+    with open("large", "wb", buffering=0) as file:
+        file.seek(place)
+        return file.write(b"x")
+
+
+report("within", put, LIMIT - 1)
+report("beyond", put, LIMIT)
+""",
+    "typescript": """
+import { closeSync, openSync, writeSync } from "node:fs";
+import { report } from "./case_report.ts";
+
+function put(place: number): number {
+  const file = openSync("large", "w");
+  const count = writeSync(file, new Uint8Array(1), 0, 1, place);
+  closeSync(file);
+  return count;
+}
+
+await report("within", () => put(LIMIT - 1));
+await report("beyond", () => put(LIMIT));
+""",
+    "rust": """
+use crate::case_report::report;
+use std::io::{Seek, SeekFrom, Write};
+
+fn put(place: u64) -> Option<usize> {
+    let mut file = std::fs::File::create("large").ok()?;
+    file.seek(SeekFrom::Start(place)).ok()?;
+    file.write(b"x").ok()
+}
+
+pub fn cases() {
+    report("within", || put(LIMIT - 1));
+    report("beyond", || put(LIMIT));
+}
+""",
+}
+
+
+@pytest.mark.parametrize("name", TASKS)
+def test_the_judged_code_cannot_write_a_file_beyond_the_limit(tmp_path: Path, name: str) -> None:
+    """Python gets an error for it. Node and Rust programs end there, or get an error too."""
+    text = WRITERS[name].replace("LIMIT", str(processes.FILE_LIMIT))
+    files = {programs.LANGUAGES[name].case_file: text, "src/lib.rs": ""}
+    claims, ran = said(tmp_path, name, files)
+    assert claims["within"].value == 1, ran.text
+    beyond = claims.get("beyond")
+    assert ran.code != 0 if beyond is None else beyond.value is None, ran.text
+
+
+def test_a_lower_limit_of_the_caller_stays(tmp_path: Path) -> None:
+    """The limit is only ever lowered. A caller that has a smaller one can still grade."""
+    code = "import resource; print(resource.getrlimit(resource.RLIMIT_FSIZE))"
+    ran = run([sys.executable, "-c", code], tmp_path, 20, clean_env(tmp_path))
+    assert ran == processes.Ran(0, f"{(processes.FILE_LIMIT, processes.FILE_LIMIT)}\n", "")
+    outer = (
+        "import resource, sys; from pathlib import Path\n"
+        "from harness_eval.graders.processes import clean_env, run\n"
+        "resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, 1 << 20))\n"
+        f"here = Path({str(tmp_path)!r})\n"
+        f"print(run([sys.executable, '-c', {code!r}], here, 20, clean_env(here)))\n"
+    )
+    ran = run([sys.executable, "-c", outer], tmp_path, 20, dict(os.environ))
+    assert "(1048576, 1048576)" in ran.text
+
+
 def test_a_stopped_program_has_ended_when_the_run_returns(tmp_path: Path) -> None:
     ran = run(["/bin/sleep", "30"], tmp_path, 0.2, clean_env(tmp_path))
     assert (ran.code, ran.problem) == (-9, "timed out after 0.2 s")

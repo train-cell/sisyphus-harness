@@ -6,12 +6,27 @@ import os
 import selectors
 import signal
 import subprocess
+import sys
 import time
 from contextlib import suppress
 from pathlib import Path
 from typing import NamedTuple
 
 OUTPUT_LIMIT = 8 << 20
+FILE_LIMIT = 64 << 20
+# Sets the limit for the size of one file, and then becomes the program. This is a program of its
+# own because code between fork and exec is not safe with threads, and because the shells do not
+# agree on the unit of `ulimit`. A lower limit of the caller stays. The two signals are the ones that
+# Python ignores, which the next program would inherit.
+START = """import os, resource, signal, sys
+size = int(sys.argv[1])
+hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
+size = hard if hard != resource.RLIM_INFINITY and hard < size else size
+resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+os.execv(sys.argv[2], sys.argv[2:])
+"""
 CHUNK = 1 << 16
 # With summer time: in UTC an answer that counts the seconds of a day looks right. It is a name,
 # because Node takes no other form (`EET-2EEST,M3.5.0/3,M10.5.0/4`) and then uses the zone of the
@@ -45,9 +60,10 @@ def clean_env(workdir: Path) -> dict[str, str]:
 
 
 def run(args: list[str], cwd: Path, limit_s: float, env: dict[str, str]) -> Ran:
-    """Run a program in a process group of its own. The whole group ends with its time."""
+    """Run a program in a process group of its own, with a limit for its time, its output and the
+    size of a file. The whole group ends with its time."""
     child = subprocess.Popen(
-        args,
+        [str(Path(sys.executable).resolve()), "-I", "-S", "-c", START, str(FILE_LIMIT), *args],
         cwd=cwd,
         env=env,
         stdin=subprocess.DEVNULL,

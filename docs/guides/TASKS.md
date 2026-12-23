@@ -267,7 +267,8 @@ that is not solved cannot leave the count of failures by being unreadable.
 | a file or a folder that its owner cannot read or list, a path that is too long | `fail` |
 | code that is no UTF-8, does not parse or is nested too deeply | `fail` |
 | a link, a pipe or a file above 16 MiB in place of a file | `fail` |
-| a program that prints more than 8 MiB, does not end, removes its folder or reports nothing | `fail` |
+| a program that prints more than 8 MiB or writes a file above 64 MiB | `fail` |
+| a program that does not end, removes its folder or reports nothing | `fail` |
 | read-only files or folders around right work | `pass` |
 | a transcript with bytes that are no text; they are read as `\ufffd` | what its last line says |
 | the task does not load, or `node`, `rustc` or Python is missing or broken | `error` |
@@ -413,6 +414,13 @@ of JSON that the prompt asks for in its own language.
   more cases help, and the private tasks.
 - **No sandbox.** With `isolation: "none"` the right values can be found on the disk, and Linux is not
   tested (see *Two programs and a wall*).
+- **Memory and the disk as a whole.** A judged program has a limit for its time (60 seconds), its
+  output (8 MiB) and the size of one file (64 MiB). It has none for its memory, because macOS refuses
+  a useful one (`RLIMIT_AS`, `RLIMIT_DATA`, `RLIMIT_RSS`), and none for the number of its files. Code that takes all the memory slows the machine
+  until its time is over. The product sandbox of M1.2 has to close this.
+- **A helper that is called for nothing.** `structure.toml` sees that the caller calls the helper, not
+  that it uses the result. In Python a case can put another helper into the module and look whether the
+  result follows (`py-report-refactor` does). In TypeScript and Rust no case can do that.
 - **Prose.** Of a text answer only the last line is judged.
 
 The blank-return check exists only for Python. For TypeScript and Rust the shared stub audit applies,
