@@ -111,6 +111,12 @@ def test_an_unchanged_part_may_differ_only_in_comments_and_layout(
     assert _check(tmp_path, language, rules, answer)[0] == status
 
 
+def test_a_caller_that_is_gone_is_named(tmp_path: Path) -> None:
+    rules = CALLS.format(file="calc/add.py", n=1)
+    found = _check(tmp_path, "py", rules, "def one(r): return r\n")
+    assert found == ("fail", "calc/add.py has no total")
+
+
 def test_a_method_is_named_with_its_class(tmp_path: Path) -> None:
     rules = UNCHANGED.format(file="src/lib.rs", name="Row::none")
     status, detail = _check(tmp_path, "rs", rules, STARTS["rs"])
@@ -163,6 +169,9 @@ KINDS = [
     ("rs", "// one\n#[derive(Debug)]\n// two\npub struct part(u8);", "Debug", "Clone"),
     ("py", "part = 1", "1", "2"),
     ("py", "part: int = 1", "1", "2"),
+    ("py", "class Box:\n    part: int", "int", "str"),
+    ("ts", "export const part = [1, , 2];", ", ,", ","),
+    ("rs", "macro_rules! part { () => { f(); }; }", "f();", "f()"),
     ("py", "class Box:\n    def part(self): return 1", "1", "2"),
 ]
 
@@ -190,7 +199,13 @@ def test_every_kind_of_definition_can_be_named(
         ("ts", "export const part = [1, 2];", "export const part = [\n  1,\n  2,\n];"),
         ("ts", "export const part = { a: 1 };", "export const part = { a: 1, };"),
         ("ts", "export type part = Map<string, 1>;", "export type part = Map<string, 1,>;"),
+        ("ts", "export function part() { return 1; }", "export function part() { return 1 }"),
         ("rs", "pub fn part(a: u8) {}", "pub fn part(a: u8,) {}"),
+        (
+            "rs",
+            "#[derive(Debug)]\npub struct Other(u8);\npub struct part(u8);",
+            "pub struct Other(u8);\npub struct part(u8);",
+        ),
         ("rs", "pub struct part { a: u8 }", "/// More.\npub struct part { a: u8, }"),
     ],
 )
