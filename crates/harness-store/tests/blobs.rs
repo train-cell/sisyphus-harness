@@ -317,7 +317,7 @@ fn put_as(env: &Env, bytes: &'static [u8], project: &str, retention: RetentionCl
 #[test]
 fn same_content_from_two_projects_keeps_the_longer_retention() {
     let env = Env::new();
-    let digest = put_as(&env, b"shared", "home", RetentionClass::Diagnostic);
+    let digest = put_as(&env, b"shared", "home", RetentionClass::Temporary);
     let second = put_as(&env, b"shared", "other", RetentionClass::Evidence);
     assert_eq!(second, digest);
     let row = env.index.get_blob(&digest).expect("index").expect("row");
@@ -328,7 +328,7 @@ fn same_content_from_two_projects_keeps_the_longer_retention() {
     );
     assert_eq!(row.project_id, "home", "the row keeps the first project");
 
-    put_as(&env, b"shared", "third", RetentionClass::Diagnostic);
+    put_as(&env, b"shared", "third", RetentionClass::Temporary);
     let row = env.index.get_blob(&digest).expect("index").expect("row");
     assert_eq!(
         row.retention,
@@ -340,8 +340,8 @@ fn same_content_from_two_projects_keeps_the_longer_retention() {
 #[test]
 fn dropping_one_projects_references_keeps_the_blob_for_another() {
     let env = Env::new();
-    let digest = put_as(&env, b"shared by two", "home", RetentionClass::Artifact);
-    put_as(&env, b"shared by two", "other", RetentionClass::Artifact);
+    let digest = put_as(&env, b"shared by two", "home", RetentionClass::Session);
+    put_as(&env, b"shared by two", "other", RetentionClass::Session);
     let reference = |owner: &str| BlobRef {
         sha256: DigestText(digest.clone()),
         owner_kind: BlobOwnerKind::Run,
@@ -411,4 +411,99 @@ fn a_file_without_a_row_is_removed_after_grace_and_a_young_one_stays() {
         "the orphan is gone from the disk"
     );
     assert!(blobs.join(&young).exists(), "the young file stays");
+}
+
+const DAY: i64 = 24 * 60 * 60;
+/// The grace period the kernel uses for blobs: two weeks.
+const GRACE: i64 = 14 * DAY;
+
+#[test]
+fn stored_again_after_thirty_days_is_not_taken_and_an_unstored_one_is() {
+    let env = Env::new();
+    let stored_again = put_as(
+        &env,
+        b"stored again on day thirty",
+        "home",
+        RetentionClass::Session,
+    );
+    let not_again = put_as(&env, b"never stored again", "home", RetentionClass::Session);
+    env.clock.advance(30 * DAY).expect("clock");
+    // Storing the same content again renews the time of the last store.
+    put_as(
+        &env,
+        b"stored again on day thirty",
+        "home",
+        RetentionClass::Session,
+    );
+
+    let taken = env.store().blobs.reclaim(GRACE).expect("reclaim");
+    assert!(
+        !taken.contains(&stored_again),
+        "stored a moment ago, so its grace period restarted: {taken:?}"
+    );
+    assert_eq!(
+        taken,
+        vec![not_again],
+        "only the blob nobody stored again is taken"
+    );
+    assert_eq!(
+        env.store()
+            .blobs
+            .get(&stored_again, "home")
+            .expect("still there"),
+        b"stored again on day thirty"
+    );
+}
+
+#[test]
+fn permanent_is_never_taken() {
+    let env = Env::new();
+    let digest = put_as(
+        &env,
+        b"a version of an artifact",
+        "home",
+        RetentionClass::Permanent,
+    );
+    env.clock.advance(30 * DAY).expect("clock");
+    let taken = env.store().blobs.reclaim(GRACE).expect("reclaim");
+    assert!(
+        !taken.contains(&digest),
+        "a permanent blob is never taken: {taken:?}"
+    );
+    assert!(env.store().blobs.get(&digest, "home").is_ok());
+}
+
+#[test]
+fn take_unreferenced_removes_rows_and_rights_together_and_returns_their_digests() {
+    let env = Env::new();
+    let digest = put_as(&env, b"to be taken", "home", RetentionClass::Temporary);
+    let referenced = put_as(&env, b"referenced", "home", RetentionClass::Temporary);
+    let reference = BlobRef {
+        sha256: DigestText(referenced.clone()),
+        owner_kind: BlobOwnerKind::Run,
+        owner_id: Id("run-1".to_string()),
+    };
+    env.store()
+        .blobs
+        .add_reference(&referenced, &reference)
+        .expect("reference");
+    env.clock.advance(30 * DAY).expect("clock");
+
+    let taken = env
+        .index
+        .take_unreferenced(env.clock.now_unix() - GRACE)
+        .expect("take");
+    assert_eq!(taken, vec![digest.clone()]);
+    assert!(
+        env.index.get_blob(&digest).expect("index").is_none(),
+        "the row is gone"
+    );
+    assert!(
+        !env.index.has_access(&digest, "home").expect("access"),
+        "the rights go with the row"
+    );
+    assert!(
+        env.index.get_blob(&referenced).expect("index").is_some(),
+        "a referenced row stays"
+    );
 }

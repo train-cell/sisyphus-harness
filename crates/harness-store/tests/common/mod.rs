@@ -296,7 +296,7 @@ pub fn canonical(value: &Value) -> String {
 pub fn options(project: &str, limit: u64) -> harness_store::PutOptions<'_> {
     harness_store::PutOptions {
         project,
-        retention: harness_store::RetentionClass::Artifact,
+        retention: harness_store::RetentionClass::Session,
         limit,
     }
 }

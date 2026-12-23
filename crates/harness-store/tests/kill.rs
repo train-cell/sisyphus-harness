@@ -243,3 +243,90 @@ fn kill_at_every_store_fault_point_recovers_to_one_outcome() {
         }
     }
 }
+
+/// The grace period the kernel uses for blobs: two weeks.
+const GRACE_SECONDS: i64 = 14 * 24 * 60 * 60;
+
+/// Stores `content`, then runs a cleanup past the grace period in a probe that dies after the rows
+/// are taken and before the files are deleted. Returns the digest.
+fn crash_after_the_rows_are_taken(env: &mut Env, content: &[u8]) -> String {
+    let input = env.scratch("cleanup-input").join("input.bin");
+    fs::write(&input, content).expect("input");
+    let grace = GRACE_SECONDS.to_string();
+    env.close();
+    let killed = run_probe(
+        &env.root,
+        "store.blob.after_take",
+        &[
+            "put-then-reclaim",
+            "home",
+            input.to_str().expect("utf-8 path"),
+            grace.as_str(),
+        ],
+    );
+    assert_eq!(
+        killed,
+        Some(SIGKILL),
+        "the probe dies after the rows are taken"
+    );
+    env.reopen();
+    let digest = sha256_hex(content);
+    assert_eq!(
+        blob_names(&env.root),
+        vec![digest.clone()],
+        "the file is left on the disk"
+    );
+    digest
+}
+
+/// Makes the file look as old as a file whose last store is past the grace period.
+fn age_file(env: &Env, digest: &str) {
+    set_mtime(
+        &env.root.join("blobs").join(digest),
+        env.clock.now_unix() - 2 * GRACE_SECONDS,
+    );
+}
+
+#[test]
+fn a_crash_after_the_rows_are_taken_is_cleared_by_the_next_cleanup() {
+    let mut env = Env::new();
+    let digest = crash_after_the_rows_are_taken(&mut env, b"taken, file not yet deleted");
+    age_file(&env, &digest);
+    let removed = env
+        .store()
+        .blobs
+        .reclaim(GRACE_SECONDS)
+        .expect("the next cleanup");
+    assert!(
+        removed.contains(&digest),
+        "the next cleanup removes the file: {removed:?}"
+    );
+    assert!(blob_names(&env.root).is_empty(), "no file is left behind");
+}
+
+#[test]
+fn storing_the_same_content_between_the_crash_and_the_next_cleanup_keeps_it() {
+    let mut env = Env::new();
+    let content: &[u8] = b"taken, then stored again before the next cleanup";
+    let digest = crash_after_the_rows_are_taken(&mut env, content);
+    age_file(&env, &digest);
+    let again = env
+        .store()
+        .blobs
+        .put(content, &options("home", 1 << 20))
+        .expect("store again");
+    assert_eq!(again, digest);
+    let removed = env
+        .store()
+        .blobs
+        .reclaim(GRACE_SECONDS)
+        .expect("the next cleanup");
+    assert!(
+        !removed.contains(&digest),
+        "stored a moment ago, so it stays: {removed:?}"
+    );
+    assert_eq!(
+        env.store().blobs.get(&digest, "home").expect("readable"),
+        content
+    );
+}
