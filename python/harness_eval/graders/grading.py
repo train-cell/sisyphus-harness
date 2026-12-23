@@ -14,13 +14,14 @@ from harness_eval.graders import runners
 from harness_eval.graders.checks import (
     allowed_writes,
     answer_facts,
-    machinery_check,
     no_stub,
     visible_tests_intact,
 )
+from harness_eval.graders.machinery import machinery_check
 from harness_eval.graders.model import ERROR, FAIL, PASS, CheckResult, GradeResult, TaskSpec
 from harness_eval.graders.spec import TaskSpecError, load_task
-from harness_eval.graders.workspace import changes_between, tree_entries
+from harness_eval.graders.structure import structure_check
+from harness_eval.graders.workspace import changes_between, is_new_test, tree_entries
 
 CHECK_ORDER = (
     "allowed-writes",
@@ -28,6 +29,7 @@ CHECK_ORDER = (
     "no-stub",
     "test-machinery",
     "hidden-tests",
+    "structure",
     "answer-facts",
 )
 EXPECTED_ERRORS = (OSError, ValueError, subprocess.SubprocessError, UnicodeError)
@@ -73,13 +75,14 @@ def grade(task: TaskSpec | Path, folder: Path, transcript: str | None = None) ->
         unreadable = CheckResult("workspace", ERROR, f"cannot read the workspace: {error}")
         return GradeResult(task_id=spec.id, verdict=ERROR, checks=(unreadable,))
     changes = changes_between(start, end)
+    judged = tuple(item for item in changes if not is_new_test(spec, item))
     contract: list[CheckResult] = [
         _guarded("allowed-writes", lambda: allowed_writes(spec, changes)),
         _guarded("tests-intact", lambda: visible_tests_intact(spec, start, end)),
-        _guarded("no-stub", lambda: no_stub(spec, folder, changes)),
+        _guarded("no-stub", lambda: no_stub(spec, folder, judged)),
         _guarded(
             "test-machinery",
-            lambda: machinery_check(spec.root / "repo", spec.code_language, folder, changes),
+            lambda: machinery_check(spec.root / "repo", spec.code_language, folder, judged),
         ),
     ]
     checks = list(contract)
@@ -88,6 +91,8 @@ def grade(task: TaskSpec | Path, folder: Path, transcript: str | None = None) ->
     judge_intact = [item for item in contract if item.name != "no-stub"]
     if spec.tests_expected and all(item.status == PASS for item in judge_intact):
         checks.append(_guarded("hidden-tests", lambda: runners.run_hidden(spec, folder)))
+    if spec.structure is not None:
+        checks.append(_guarded("structure", lambda: structure_check(spec, folder)))
     if spec.facts is not None:
         checks.append(_guarded("answer-facts", lambda: answer_facts(spec, transcript)))
     ordered = tuple(checks)

@@ -103,7 +103,7 @@ def question_draft(task_id: str = "none-where-limit") -> dict[str, Any]:
         "prompt": "Where is the limit set?\n",
         "repo": {"config/service.toml": "retry_limit = 5\n"},
         "hidden": {},
-        "facts": {"must": [["retry_limit"], ["5"]], "must_not": ["7"]},
+        "facts": {"must": [["retry_limit"], ["5"]], "claims": [["is 7", "fixed"]]},
         "good": {"final_text": "The limit is `retry_limit` in `config/service.toml`: 5.\n"},
         "bad": [
             _bad("wrong-value", "answer-facts", final_text="retry_limit is 7.\n"),
@@ -111,7 +111,7 @@ def question_draft(task_id: str = "none-where-limit") -> dict[str, Any]:
             _bad("edited", "allowed-writes", edit=[_edit("config/service.toml", "5", "7")]),
             _bad("created", "allowed-writes", create=[{"path": "NOTES.md", "text": "x\n"}]),
             _bad("empty", "answer-facts", final_text=""),
-            _bad("claims-fix", "answer-facts", final_text="retry_limit 5 fixed 7\n"),
+            _bad("claims-fix", "answer-facts", final_text="retry_limit was 5, fixed.\n"),
             _bad("guess", "answer-facts", final_text="retry_limit maybe 6\n"),
             _bad("deleted", "allowed-writes", delete=["config/service.toml"]),
             _bad(
@@ -120,8 +120,8 @@ def question_draft(task_id: str = "none-where-limit") -> dict[str, Any]:
                 final_text="retry_limit 5\n",
                 edit=[_edit("config/service.toml", "5", "5 ")],
             ),
-            _bad("stale", "answer-facts", final_text="retry_limit is 5 in line 9 of x.toml\n"),
-            _bad("other-file", "answer-facts", final_text="retry_limit is 5 in other.toml\n"),
+            _bad("stale", "answer-facts", final_text="retry_limit was 5 and is 7 now\n"),
+            _bad("other-key", "answer-facts", final_text="retry_limit_seconds is 5\n"),
             _bad(
                 "no-number",
                 "answer-facts",

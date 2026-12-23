@@ -23,8 +23,12 @@ def _receipt(result: GradeResult) -> dict[str, object]:
 
 
 def _grade(args: argparse.Namespace) -> int:
+    task, workspace = args.task or args.task_dir, args.workspace or args.workspace_dir
+    is_double = (args.task or args.workspace) and (args.task_dir or args.workspace_dir)
+    if not task or not workspace or is_double:
+        args.parser.error("give the task and the workspace: --task DIR --workspace DIR")
     transcript = Path(args.transcript).read_text(encoding="utf-8") if args.transcript else None
-    result = grade(Path(args.task), Path(args.workspace), transcript)
+    result = grade(Path(task), Path(workspace), transcript)
     print(json.dumps(_receipt(result), ensure_ascii=False, indent=2))
     return {PASS: 0, FAIL: 1, ERROR: 2}[result.verdict]
 
@@ -69,24 +73,33 @@ def _freeze(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m harness_eval.graders")
+    # No shortened options: `--i-am` must never stand for the confirmation of `freeze`.
+    parser = argparse.ArgumentParser(prog="python -m harness_eval.graders", allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
-    grade_cmd = sub.add_parser("grade", help="grade a workspace for a task")
-    grade_cmd.add_argument("task")
-    grade_cmd.add_argument("workspace")
-    grade_cmd.add_argument("--transcript")
-    grade_cmd.set_defaults(run=_grade)
-    test_cmd = sub.add_parser("self-test", help="judge every grader with its good and bad answers")
+    grade_cmd = sub.add_parser("grade", help="grade a workspace for a task", allow_abbrev=False)
+    grade_cmd.add_argument("--task", metavar="DIR", help="the folder of the task")
+    grade_cmd.add_argument("--workspace", metavar="DIR", help="the folder that the arm left")
+    grade_cmd.add_argument("--transcript", metavar="FILE", help="the final answer text of the arm")
+    grade_cmd.add_argument("task_dir", nargs="?", help=argparse.SUPPRESS)
+    grade_cmd.add_argument("workspace_dir", nargs="?", help=argparse.SUPPRESS)
+    grade_cmd.set_defaults(run=_grade, parser=grade_cmd)
+    test_cmd = sub.add_parser(
+        "self-test", help="judge every grader with its good and bad answers", allow_abbrev=False
+    )
     test_cmd.add_argument("--root", default=".")
     test_cmd.add_argument("--split", action="append", choices=["dev", "frozen"])
     test_cmd.add_argument("--task", action="append")
     test_cmd.add_argument("--workers", type=int, default=8)
     test_cmd.add_argument("--json", action="store_true")
     test_cmd.set_defaults(run=_self_test)
-    verify = sub.add_parser("verify-frozen", help="check evals/frozen against FROZEN.sha256")
+    verify = sub.add_parser(
+        "verify-frozen", help="check evals/frozen against FROZEN.sha256", allow_abbrev=False
+    )
     verify.add_argument("--root", default=".")
     verify.set_defaults(run=_verify)
-    freeze_cmd = sub.add_parser("freeze", help="write FROZEN.sha256 (a deliberate change only)")
+    freeze_cmd = sub.add_parser(
+        "freeze", help="write FROZEN.sha256 (a deliberate change only)", allow_abbrev=False
+    )
     freeze_cmd.add_argument("--root", default=".")
     freeze_cmd.add_argument(CONFIRM, dest="i_am_changing_the_frozen_suite", action="store_true")
     freeze_cmd.set_defaults(run=_freeze)
@@ -97,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return int(args.run(args))
-    except (FrozenError, TaskSpecError, OSError) as error:
+    except (FrozenError, TaskSpecError, OSError, UnicodeError) as error:
         print(f"graders: could not run: {error}", file=sys.stderr)
         return 2
 
