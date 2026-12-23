@@ -88,7 +88,7 @@ holds the blob's digest and size, and `store.get_blob` reads it in ranges. So a 
 the same user), a run token → worker for one run, a device token (M1.2) → device. No token → only `kernel.ping`, `kernel.version`.
 The peer's user ID must be ours. Another protocol major is refused before anything else.
 
-**Run token:** `v1.<payload>.<mac>`; the payload names run, project, lease epoch, scopes and expiry; HMAC-SHA-256 with a secret that is
+**Run token:** `v1.<payload>.<mac>`; the payload names run, project, lease epoch and expiry (scopes come with the grants); HMAC-SHA-256 with a secret that is
 created at each kernel start and lives only in memory. A new lease epoch or a restart makes old tokens useless. `run.submit` returns the first
 token of a run once. `run.resume` by the owner or the system starts a new lease epoch and returns a new token, so a dead worker can be replaced.
 
@@ -143,7 +143,9 @@ A client may send a write again, for example after a lost connection. The method
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. The same ID with another method, or with other content, is
   `ERR_COMMAND_CONFLICT`. A refused first call keeps no command, so the next call with that ID runs. A write that creates a record
-  without an ID gets a new ID each time it runs; with a command ID, a repeat gives the same new ID back.
+  without an ID gets a new ID each time it runs; with a command ID, a repeat gives the same new ID back. A run token is never
+  stored: a repeat of `run.submit` or `run.resume` makes it again from the stored run. After a restart the secret is new, so
+  `run_token` is the one member of a repeated answer that differs, and it is the one that works.
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
   same digest. The method takes no command ID; a `command_id` sent with it is ignored.
 - `not_safe` (`kernel.shutdown` only): a repeat is not safe, and the table gives the reason.

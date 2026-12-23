@@ -497,3 +497,28 @@ fn a_resume_gives_a_new_token_and_the_old_token_is_refused_at_once() {
         "the new token reads its run: {read}"
     );
 }
+
+#[test]
+fn a_submit_repeated_after_a_restart_answers_the_same_run_with_a_token_that_works() {
+    let home = Home::new();
+    let mut kernel = start(&home);
+    let mut first = setup(&home);
+    let body = contract("run-again", "proj-alpha", "Διόρθωσε το τεστ", None);
+    let answered = submit(&mut first, "cmd-again", body.clone())["result"].clone();
+    let old_token = answered["run_token"].as_str().unwrap().to_owned();
+    drop(first);
+    assert_eq!(kernel.stop(), Some(0));
+    let _restarted = start(&home);
+    let mut refused = Client::connect(&home.socket());
+    assert_eq!(
+        code_of(&refused.handshake(Some(&old_token))),
+        "ERR_UNAUTHENTICATED",
+        "the token of the start before"
+    );
+    let repeated = submit(&mut owner(&home), "cmd-again", body)["result"].clone();
+    assert_eq!(repeated["run"], answered["run"], "one run, the same answer");
+    let mut worker = Client::connect(&home.socket());
+    worker.handshake(repeated["run_token"].as_str());
+    let run = worker.call("run.get", json!({"run_id": "run-again"}));
+    assert_eq!(run["result"]["run_id"], "run-again", "{run}");
+}
