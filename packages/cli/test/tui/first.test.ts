@@ -3,47 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Facts, KernelFacts } from "../../src/tui/facts.ts";
 import { answersOf, vitalsOf } from "../../src/tui/first.ts";
 import { DEFAULTS, preferencesOf, readTerminalSettings } from "../../src/tui/settings.ts";
 import { receipt } from "./support/events.ts";
+import { facts, quiet } from "./support/facts.ts";
 
 const NOW = Date.parse("2026-01-01T12:10:09.000Z");
-const project = {
-  ref: { project_id: "p", root: "/Users/example/έργο", display_name: "έργο" },
-  base: "0".repeat(40),
-  branch: "main",
-  isGit: true,
-  changed: ["a.txt"],
-};
-const model = { name: "local/qwen", isLocal: true, info: { contextWindow: 128_000 } };
-const quiet: KernelFacts = {
-  version: "0.1.0",
-  unsealed: null,
-  isEvolving: false,
-  isGrowing: false,
-  questions: [],
-  open: [],
-  last: null,
-  countingError: null,
-};
-const facts = (more: object = {}): Facts =>
-  ({
-    project,
-    projectProblem: null,
-    model,
-    modelProblem: null,
-    mode: "ask",
-    caps: { max_tokens: 1_000_000, max_turns: 60, max_wall_ms: 2_700_000, max_cost_usd: 1 },
-    skills: 2,
-    commands: 1,
-    hooks: { approved: 1, all: 2 },
-    persona: null,
-    isBackground: false,
-    demo: null,
-    kernel: quiet,
-    ...more,
-  }) as unknown as Facts;
 const text = (rows: ReturnType<typeof answersOf>, name: string) =>
   rows.find((row) => row.name === name)?.text ?? "";
 const run = (more: object = {}) => ({

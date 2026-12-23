@@ -1,0 +1,500 @@
+/** The interface on a terminal in memory: what a person sees at each width, and what their keys do (plan §14, H13, H15). */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Row } from "../../src/art/card.ts";
+import type { Shown } from "../../src/tui/question.ts";
+import { Screen, type ScreenDesk } from "../../src/tui/screen/screen.ts";
+import type { Colors } from "../../src/tui/theme.ts";
+import { View } from "../../src/tui/view.ts";
+import { columnsOf } from "./support/emulator.ts";
+import { receipt, told, usage } from "./support/events.ts";
+import { facts } from "./support/facts.ts";
+import { KEY, VirtualTerminal } from "./support/virtual.ts";
+
+const START = Date.parse("2026-01-01T12:10:09.000Z");
+const CAPS = { max_tokens: 1_000_000, max_turns: 60, max_wall_ms: 2_700_000, max_cost_usd: 1 };
+const HERE = { how: "here", isStopping: false } as const;
+const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const width = (line: string) =>
+  [...letters.segment(line)].reduce((sum, { segment }) => sum + columnsOf(segment), 0);
+
+type FakeDesk = Omit<ScreenDesk, "task"> & { task: ScreenDesk["task"] };
+
+/** Records what the keys ask for. The real desk has its own tests. */
+function fakeDesk(said: string[]) {
+  const desk = {
+    facts: facts(),
+    task: null as ScreenDesk["task"],
+    caps: CAPS,
+    place: {
+      project: "έργο",
+      branch: "main",
+      mode: "ask",
+      model: "local/qwen",
+      isLocal: true,
+      isBackground: false,
+    },
+    stops: ["stops", "leave"],
+    submit: async (text: string) => void said.push(`submit ${text}`),
+    queue: async (text: string) => void said.push(`queue ${text}`),
+    stop: () => {
+      if (desk.task === null) return "nothing";
+      const next = desk.stops.shift() ?? "leave";
+      said.push(`stop: ${next}`);
+      return next;
+    },
+    completions: async () => [
+      { name: "review", takes: "[RUN]", summary: "what a run may do" },
+      { name: "models find", takes: "[URL]", summary: "look for models" },
+      { name: "models", takes: "", summary: "the models" },
+      { name: "έκδοση", takes: "", summary: "a text of the project" },
+    ],
+  };
+  return desk as unknown as FakeDesk;
+}
+
+interface Opened {
+  readonly terminal: VirtualTerminal;
+  readonly screen: Screen;
+  readonly view: View;
+  readonly desk: FakeDesk;
+  readonly said: string[];
+}
+const open: Screen[] = [];
+
+async function opened(
+  columns = 80,
+  rows = 24,
+  given: { colors?: Colors; hasArt?: boolean; isStill?: boolean } = {},
+): Promise<Opened> {
+  const { colors = "none", hasArt = false, isStill = true } = given;
+  const terminal = new VirtualTerminal(columns, rows);
+  const said: string[] = [];
+  const view = new View();
+  const desk = fakeDesk(said);
+  const screen = new Screen({
+    terminal,
+    view,
+    colors,
+    preferences: { hasArt, isStill, mouse: false },
+    onLeave: () => said.push("leave"),
+    onCrash: (error) => said.push(`crash ${(error as Error).message}`),
+  });
+  open.push(screen);
+  screen.attach(desk);
+  screen.start();
+  await screen.offer("/Users/example/project");
+  await settle(100);
+  return { terminal, screen, view, desk, said };
+}
+const settle = (ms = 100) => vi.advanceTimersByTimeAsync(ms);
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: START });
+});
+afterEach(() => {
+  for (const screen of open.splice(0)) screen.stop();
+  vi.useRealTimers();
+});
+
+const shown = (rows: Row[], more: Partial<Shown> = {}): Shown => ({
+  runId: "run-1",
+  rows: (_now, isClose) => (isClose ? [...rows, { name: "digest", text: "abc123" }] : rows),
+  change: null,
+  text: null,
+  ...more,
+});
+const COMMAND = [{ name: "command", text: "rm -rf δοκιμή" }];
+const never = new AbortController().signal;
+
+describe("the first screen", () => {
+  it.each([
+    [40, 24],
+    [60, 24],
+    [80, 24],
+    [120, 40],
+  ])("answers the four questions at %i columns", async (columns, rows) => {
+    const { terminal } = await opened(columns, rows, { hasArt: true });
+    const { lines, text } = terminal.screen;
+    for (const word of ["έργο", "main", "ask", "nothing works", "no run yet"])
+      expect(text).toContain(word);
+    for (const line of lines) expect(width(line)).toBeLessThanOrEqual(columns);
+    expect(terminal.screen.isCursorOn).toBe(true);
+    expect(terminal.screen.isAlternate).toBe(true);
+  });
+
+  it("draws the picture only for those who want it, and moves it only for those who want that", async () => {
+    const drawn = /[▀▄█░▒▓]/;
+    const with_ = await opened(80, 30, { hasArt: true, isStill: false });
+    const first = with_.terminal.screen.text;
+    expect(first).toMatch(drawn);
+    await settle(400);
+    expect(with_.terminal.screen.text).not.toBe(first);
+    await settle(3_000);
+    const { frames } = with_.terminal;
+    await settle(3_000);
+    // It has come to rest, and nothing is drawn for nobody.
+    expect(with_.terminal.frames).toBe(frames);
+    const without = await opened(80, 30, { hasArt: false, isStill: false });
+    expect(without.terminal.screen.text).not.toMatch(drawn);
+    const still = await opened(80, 30, { hasArt: true });
+    const before = still.terminal.frames;
+    await settle(3_000);
+    expect(still.terminal.frames).toBe(before);
+  });
+
+  it("says the same with and without colors", async () => {
+    const plain = await opened(80, 24, { hasArt: true });
+    const colored = await opened(80, 24, { hasArt: true, colors: "full" });
+    const words = (one: Opened) =>
+      one.terminal.screen.text.replace(/[▀▄█░▒▓#%@*.:]/g, "").replace(/\s+/g, " ");
+    expect(words(colored)).toBe(words(plain));
+  });
+});
+
+describe("the line for words", () => {
+  it("counts the columns of Greek with accents and of wide signs", async () => {
+    const { terminal } = await opened();
+    const before = terminal.screen.cursor.column;
+    terminal.types("άΐ");
+    await settle();
+    expect(terminal.screen.cursor.column).toBe(before + 2);
+    terminal.type("漢", "🙂", "α", "\u0301");
+    await settle();
+    expect(terminal.screen.cursor.column).toBe(before + 2 + 4 + 1);
+  });
+
+  it("sends with Enter, and while a task works the next key keeps the words for later", async () => {
+    const { terminal, desk, said } = await opened();
+    terminal.types("Φτιάξε το");
+    terminal.type(KEY.enter);
+    desk.task = HERE;
+    terminal.types("όχι έτσι");
+    terminal.type(KEY.enter);
+    terminal.types("μετά αυτό");
+    terminal.type(KEY.tab);
+    expect(said).toEqual(["submit Φτιάξε το", "submit όχι έτσι", "queue μετά αυτό"]);
+    await settle();
+    expect(terminal.screen.text).not.toContain("μετά αυτό");
+  });
+
+  it("completes the names of commands with Tab, also two words and Greek ones", async () => {
+    const { terminal, said } = await opened();
+    terminal.types("/rev");
+    await settle(300);
+    expect(terminal.screen.text).toContain("what a run may do");
+    terminal.type(KEY.tab);
+    await settle(300);
+    terminal.type(KEY.enter);
+    await settle(300);
+    expect(said.at(-1)?.trim()).toBe("submit /review");
+    terminal.types("/models f");
+    await settle(300);
+    terminal.type(KEY.tab);
+    await settle(300);
+    terminal.type(KEY.enter);
+    await settle(300);
+    expect(said.at(-1)?.trim()).toBe("submit /models find");
+    terminal.types("/έκ");
+    await settle(300);
+    terminal.type(KEY.tab, KEY.enter);
+    await settle(300);
+    expect(said.at(-1)?.trim()).toBe("submit /έκδοση");
+  });
+
+  it("gets back words that could not be sent, before what is typed already", async () => {
+    const { terminal, screen, said } = await opened();
+    terminal.types("νέο");
+    screen.putBack("παλιό");
+    terminal.type(KEY.enter);
+    expect(said).toEqual(["submit παλιό\nνέο"]);
+  });
+});
+
+describe("a stop", () => {
+  it("is asked for by Esc or Ctrl-C, and the same once more leaves", async () => {
+    for (const key of [KEY.esc, KEY.ctrlC]) {
+      const { terminal, desk, said } = await opened();
+      desk.task = HERE;
+      terminal.type(key);
+      await settle(400);
+      terminal.type(key);
+      expect(said).toEqual(["stop: stops", "stop: leave", "leave"]);
+    }
+  });
+
+  it("does not leave when one long key press comes twice", async () => {
+    const { terminal, desk, said } = await opened();
+    desk.task = HERE;
+    terminal.type(KEY.esc, KEY.esc);
+    expect(said).toEqual(["stop: stops"]);
+  });
+
+  it("leaves without a task only after a second Ctrl-C, and clears the words before", async () => {
+    const { terminal, said } = await opened();
+    terminal.types("κάτι");
+    terminal.type(KEY.ctrlC);
+    await settle(400);
+    expect(terminal.screen.text).not.toContain("κάτι");
+    expect(said).toEqual([]);
+    terminal.type(KEY.ctrlC);
+    await settle(400);
+    expect(terminal.screen.text).toContain("Ctrl-C again leaves");
+    terminal.type(KEY.ctrlC);
+    expect(said).toEqual(["leave"]);
+  });
+
+  it("is also Ctrl-D on an empty line", async () => {
+    const { terminal, said } = await opened();
+    terminal.type("α", KEY.ctrlD);
+    expect(said).toEqual([]);
+    terminal.type(KEY.backspace, KEY.ctrlD);
+    expect(said).toEqual(["leave"]);
+  });
+});
+
+describe("a question on the screen", () => {
+  const ask = (at: Opened, question = shown(COMMAND), signal = never) => {
+    const answers: (boolean | null)[] = [];
+    void at.screen.ask(question, signal).then((yes) => answers.push(yes));
+    return answers;
+  };
+
+  it("takes a yes only when it was there long enough to be read, and nothing follows the key", async () => {
+    const at = await opened();
+    const answers = ask(at);
+    await settle(50);
+    expect(at.terminal.screen.text).toContain("rm -rf δοκιμή");
+    expect(at.terminal.screen.text).toMatch(/y yes.*n no.*l look closer/);
+    at.terminal.type("y");
+    await settle(200);
+    expect(answers).toEqual([]);
+    await settle(3_000);
+    at.terminal.type("y");
+    await settle(200);
+    expect(answers).toEqual([true]);
+    expect(at.terminal.screen.text).not.toContain("look closer");
+  });
+
+  it("takes no Enter, no pasted text and no word for a yes", async () => {
+    const at = await opened();
+    const answers = ask(at);
+    await settle(3_000);
+    at.terminal.type(KEY.enter);
+    await settle(200);
+    at.terminal.pastes("y\n");
+    await settle(200);
+    expect(answers).toEqual([]);
+    expect(at.said).toEqual([]);
+    at.terminal.type(KEY.backspace, KEY.backspace);
+    await settle(3_000);
+    at.terminal.types("yes");
+    await settle(3_000);
+    expect(answers).toEqual([]);
+    // All three letters are in the line below.
+    at.terminal.type(KEY.enter);
+    expect(at.said).toEqual(["submit yes"]);
+  });
+
+  it("waits behind words that are half written until Tab brings it to the front", async () => {
+    const at = await opened();
+    at.terminal.types("μισ");
+    const answers = ask(at);
+    await settle(3_000);
+    at.terminal.type("n");
+    await settle(3_000);
+    expect(answers).toEqual([]);
+    expect(at.terminal.screen.text).toContain("Tab");
+    at.terminal.type(KEY.tab);
+    await settle(3_000);
+    at.terminal.type("n");
+    await settle(200);
+    expect(answers).toEqual([false]);
+    at.terminal.type(KEY.enter);
+    expect(at.said).toEqual(["submit μισn"]);
+  });
+
+  it("knows the same keys of a Greek keyboard, and asks again where two could be meant", async () => {
+    const at = await opened();
+    const answers = ask(at);
+    await settle(3_000);
+    at.terminal.type("ν");
+    await settle(3_000);
+    expect(answers).toEqual([]);
+    at.terminal.type("λ");
+    await settle(200);
+    expect(at.terminal.screen.text).toContain("abc123");
+    await settle(3_000);
+    at.terminal.type("υ");
+    await settle(200);
+    expect(answers).toEqual([true]);
+  });
+
+  it.each([40, 80])(
+    "scrolls a long command at %i columns, and a yes waits until all of it was seen",
+    async (columns) => {
+      const at = await opened(columns, 24);
+      const long = Array.from({ length: 60 }, (_, line) => `echo ${line} && \\`).join("\n");
+      const answers = ask(at, shown([{ name: "command", text: `${long}\nrm τέλος` }]));
+      await settle(3_000);
+      expect(at.terminal.screen.text).toContain("echo 0");
+      expect(at.terminal.screen.text).not.toContain("rm τέλος");
+      at.terminal.type("y");
+      await settle(3_000);
+      expect(answers).toEqual([]);
+      expect(at.terminal.screen.text).toContain("read all of it first");
+      for (let page = 0; page < 12; page += 1) at.terminal.type(KEY.pageDown);
+      await settle(3_000);
+      expect(at.terminal.screen.text).toContain("rm τέλος");
+      at.terminal.type("y");
+      await settle(200);
+      expect(answers).toEqual([true]);
+    },
+  );
+
+  it("shows the lines that a file would get", async () => {
+    const at = await opened();
+    const lines = [{ sign: "+" as const, old: null, now: 1, text: "νέα γραμμή" }];
+    const change = { path: "a.txt", how: "new" as const, added: 1, removed: 0, lines, why: null };
+    ask(at, shown([{ name: "what", text: "write" }], { change }));
+    await settle(100);
+    expect(at.terminal.screen.text).toContain("1 + νέα γραμμή");
+  });
+
+  it("goes when somebody else has answered, and a stop answers nothing", async () => {
+    const at = await opened();
+    const over = new AbortController();
+    const answers = ask(at, shown(COMMAND), over.signal);
+    await settle(1_000);
+    over.abort();
+    await settle(100);
+    expect(answers).toEqual([null]);
+    expect(at.terminal.screen.text).not.toContain("rm -rf");
+    at.desk.task = HERE;
+    const others = ask(at);
+    await settle(1_000);
+    at.terminal.type(KEY.esc);
+    expect([others, at.said]).toEqual([[], ["stop: stops"]]);
+  });
+
+  it("stays whole when the terminal gets another size", async () => {
+    const at = await opened(120, 40);
+    ask(at);
+    await settle(100);
+    for (const [columns, rows] of [
+      [40, 20],
+      [60, 24],
+      [80, 24],
+    ] as const) {
+      at.terminal.resize(columns, rows);
+      await settle(200);
+      const { lines, text } = at.terminal.screen;
+      expect(text).toContain("rm -rf δοκιμή");
+      expect(text).toMatch(/y yes/);
+      for (const line of lines) expect(width(line)).toBeLessThanOrEqual(columns);
+    }
+  });
+});
+
+describe("a task on the screen", () => {
+  function work(at: Opened) {
+    const say = told();
+    at.desk.task = HERE;
+    at.view.begins({ runId: "run-1", goal: "Φτιάξε το", contextWindow: 128_000 });
+    at.view.show(say("status", { phase: "request", turn: 1 }));
+    return say;
+  }
+
+  it("shows the words as they come, and does not draw for each of them", async () => {
+    const at = await opened();
+    const say = work(at);
+    await settle(200);
+    const { frames } = at.terminal;
+    for (let word = 0; word < 500; word += 1)
+      at.view.show(say("token_delta", { text: `λ${word} ` }));
+    await settle(100);
+    expect(at.terminal.screen.text).toContain("λ499");
+    expect(at.terminal.frames - frames).toBeLessThan(20);
+  });
+
+  it("has the calls, the tokens with what is left, and what waits", async () => {
+    const at = await opened();
+    const say = work(at);
+    at.view.show(say("status", { phase: "answer", turn: 1, calls: 1, use: usage(1_200, 34) }));
+    at.view.show(say("tool_start", { turn: 1, call: 0, tool: "bash", summary: "bash: npm test" }));
+    at.view.waits("m1", "και γρήγορα", "steer");
+    at.view.waits("m2", "μετά το άλλο", "queue");
+    await settle(200);
+    const { text } = at.terminal.screen;
+    expect(text).toContain("… bash: npm test");
+    expect(text).toMatch(/1\.23k tokens, 999k left/);
+    expect(text).toContain("turn 1 of 60");
+    expect(text).toMatch(/after this step.*και γρήγορα/);
+    expect(text).toMatch(/after this task.*μετά το άλλο/);
+    expect(text).toContain("Esc stops it");
+  });
+
+  it("opens and closes what was changed", async () => {
+    const at = await opened();
+    work(at);
+    const lines = [{ sign: "+" as const, old: null, now: 1, text: "νέα γραμμή" }];
+    at.view.changed([{ path: "a.txt", how: "new", added: 1, removed: 0, lines, why: null }]);
+    at.view.ends(receipt());
+    at.desk.task = null;
+    await settle(200);
+    expect(at.terminal.screen.text).toContain("▸ a.txt");
+    at.terminal.type(KEY.ctrlO);
+    await settle(200);
+    expect(at.terminal.screen.text).toContain("1 + νέα γραμμή");
+    at.terminal.type(KEY.ctrlO);
+    await settle(200);
+    expect(at.terminal.screen.text).not.toContain("νέα γραμμή");
+    at.screen.toggleChanges("a.txt");
+    await settle(200);
+    expect(at.terminal.screen.text).toContain("1 + νέα γραμμή");
+  });
+
+  it("lets nothing of the model obey the terminal", async () => {
+    const at = await opened();
+    const say = work(at);
+    const evil = "\u001b[2J\u001b]0;evil\u0007\u001b[?1049l";
+    at.view.show(say("token_delta", { text: `πριν${evil}μετά` }));
+    at.view.show(
+      say("tool_start", { turn: 1, call: 0, tool: "bash", summary: `bash: echo ${evil}` }),
+    );
+    at.view.page("page", `σελίδα${evil}`);
+    await settle(200);
+    expect(at.terminal.screen.title).not.toContain("evil");
+    expect(at.terminal.screen.isAlternate).toBe(true);
+    expect(at.terminal.screen.text).toContain("έργο");
+  });
+});
+
+describe("the terminal", () => {
+  it("is given back as it was", async () => {
+    const terminal = new VirtualTerminal(80, 24);
+    terminal.write("$ sisyphus\r\n");
+    const at = await opened(80, 24, { hasArt: true });
+    at.screen.stop();
+    const { screen } = at.terminal;
+    expect([screen.isAlternate, screen.isCursorOn, [...screen.modes]]).toEqual([false, true, []]);
+    expect(screen.mainText.trim()).toBe("");
+    // A second end does nothing more.
+    const { raw } = screen;
+    at.screen.stop();
+    expect(screen.raw).toBe(raw);
+  });
+
+  it("is told when the drawing itself breaks, once", async () => {
+    const at = await opened();
+    Object.defineProperty(at.desk, "place", {
+      get: () => {
+        throw new Error("broken picture");
+      },
+    });
+    at.view.note("κάτι");
+    await settle(300);
+    at.view.note("κι άλλο");
+    await settle(300);
+    expect(at.said).toEqual(["crash broken picture"]);
+  });
+});

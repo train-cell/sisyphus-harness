@@ -86,6 +86,7 @@ export class View {
   };
   runId: string | null = null;
   startedAt = 0;
+  #endedAt: number | null = null;
   isWorking = false;
   #activity = "";
   #calls = new Map<string, Call>();
@@ -104,6 +105,7 @@ export class View {
   begins({ runId, goal, contextWindow, startedAt }: NewRunInView): void {
     this.runId = runId;
     this.startedAt = startedAt ?? this.#now();
+    this.#endedAt = null;
     this.spent = nothingYet();
     this.context = { used: this.context.used, window: contextWindow };
     this.isWorking = true;
@@ -113,8 +115,14 @@ export class View {
     this.onChange();
   }
 
+  /** How long the run has worked. */
+  elapsedMs(now: number): number {
+    return Math.max(0, (this.#endedAt ?? now) - this.startedAt);
+  }
+
   ends(receipt: Receipt | null): void {
     this.isWorking = false;
+    this.#endedAt = receipt === null ? this.#now() : Date.parse(receipt.finished_utc);
     this.#closeText();
     if (receipt !== null) {
       this.#dropLastChecks();
@@ -154,6 +162,9 @@ export class View {
 
   clear(): void {
     this.blocks.length = 0;
+    this.runId = null;
+    this.spent = nothingYet();
+    this.context = { used: null, window: null };
     this.onChange();
   }
 
