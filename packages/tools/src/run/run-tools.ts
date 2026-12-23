@@ -16,9 +16,9 @@ import type {
   ToolSpec,
 } from "@harness/runtime";
 import { bashTool } from "../core/bash-tool.ts";
-import { codeTool, SCRIPT_LIMITS, type ScriptLimits } from "../core/code-tool.ts";
+import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS, type ScriptLimits } from "../core/code-tool.ts";
 import { editTool, readTool, writeTool } from "../core/file-tools.ts";
-import { CODE, CORE, TOOL_SEARCH } from "../core/names.ts";
+import { CORE, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
 import { toolSearchTool } from "../core/tool-search.ts";
 import { ToolError } from "../errors.ts";
@@ -135,7 +135,8 @@ export class RunTools implements ToolHost, ToolGate {
       },
     );
     await inside.settled();
-    const { broken } = inside;
+    const { broken, recordFailure } = inside;
+    if (recordFailure !== null) throw recordFailure.error;
     if (broken === null) return outcome;
     const code = broken.code ?? "ERR_TOOL_FAILED";
     const text = `A change inside this call had no certain outcome, so the call ended there. ${code}: ${broken.text}`;
@@ -145,8 +146,8 @@ export class RunTools implements ToolHost, ToolGate {
   async probe(effect: EffectRef, signal: AbortSignal): Promise<Seen> {
     if (this.#undone.has(effect.effect_id)) return "not_applied";
     // A script ends with the program that ran it, and each change that it made is an effect of its own.
-    if (effect.kind === "tool_call" && [CODE, TOOL_SEARCH].includes(effect.target))
-      return "applied";
+    const callers = [SCRIPT_EFFECT.target, TOOL_SEARCH];
+    if (effect.kind === SCRIPT_EFFECT.kind && callers.includes(effect.target)) return "applied";
     for (const tool of this.#registry.all()) {
       const seen = await tool.probe?.(effect, this.#contract, signal);
       if (seen !== undefined && seen !== "unknown") return seen;

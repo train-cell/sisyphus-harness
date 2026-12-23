@@ -209,7 +209,7 @@ describe("a whole task", () => {
       expect.arrayContaining([
         ["file_write", "src/sum.js", "confirmed"],
         ["file_write", "σημείωση.md", "confirmed"],
-        ["tool_call", "code", "confirmed"],
+        ["tool_call", "code, as far as the script came", "confirmed"],
       ]),
     );
   });

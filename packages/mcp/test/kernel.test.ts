@@ -97,7 +97,7 @@ describe("servers under the real kernel", () => {
       expect.arrayContaining([
         ["mcp_call", "local/note", "confirmed"],
         ["mcp_call", "remote/add", "confirmed"],
-        ["tool_call", "code", "confirmed"],
+        ["tool_call", "code, as far as the script came", "confirmed"],
       ]),
     );
     expect(made).toHaveLength(3);

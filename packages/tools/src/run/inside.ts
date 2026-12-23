@@ -42,6 +42,7 @@ export class InsideCalls {
   readonly #open = new Set<Promise<unknown>>();
   #count = 0;
   #broken: Outcome | null = null;
+  #recordFailure: { readonly error: unknown } | null = null;
 
   constructor(deps: InsideDeps) {
     this.#deps = deps;
@@ -59,6 +60,11 @@ export class InsideCalls {
    */
   get broken(): Outcome | null {
     return this.#broken;
+  }
+
+  /** Why the record could not be written. Then nobody may say anything about these calls, and the run stops. */
+  get recordFailure(): { readonly error: unknown } | null {
+    return this.#recordFailure;
   }
 
   /** Waits for every call that was begun, also for one whose answer nobody took. */
@@ -105,7 +111,10 @@ export class InsideCalls {
         // Only refusals come here: `act` turns every failure into an outcome. A failure of the record ends the whole call.
         if (error instanceof ToolError)
           await this.#ended(number, name, began, { ok: false, code: error.code });
-        else this.#stop.abort();
+        else {
+          this.#recordFailure ??= { error };
+          this.#stop.abort();
+        }
         throw error;
       }
     });

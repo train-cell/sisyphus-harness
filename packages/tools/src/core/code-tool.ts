@@ -26,6 +26,9 @@ export interface ScriptLimits {
 
 export const SCRIPT_LIMITS: ScriptLimits = { timeoutMs: 120_000, memoryBytes: 64 << 20 };
 
+/** For the record, and for the model when the worker was lost: a script that stopped in the middle has done a part. */
+export const SCRIPT_EFFECT = { kind: "tool_call", target: "code, as far as the script came" };
+
 const MAX_SCRIPT_BYTES = 256 << 10;
 /** For the end of the script and of the calls that it had begun. */
 const AROUND_MS = 15_000;
@@ -53,7 +56,7 @@ export function codeTool(shelf: Shelf, changes: boolean, limits = SCRIPT_LIMITS)
       const script = String(values.script);
       return {
         summary: `code: ${script}`,
-        effects: [],
+        effects: changes ? [SCRIPT_EFFECT] : [],
         run: (context) => runScript(script, shelf, limits, context),
       };
     },
