@@ -140,7 +140,9 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         run_id,
     )
     .map_err(KernelError::from)?;
-    Ok(json!({"run": to_value(&answer.value)?}))
+    // The resume started a new lease epoch, so the reply carries the token of that epoch.
+    let token = context.app.runs.mint(&claims_of(&answer.value)?);
+    Ok(json!({"run": to_value(&answer.value)?, "run_token": token}))
 }
 
 /// `run.receipt`: the receipt of an ended run, or `null` while the run is still going.

@@ -346,7 +346,10 @@ impl Session {
                 close: true,
             };
         }
-        let message = match self.check(method, params, claims, &principal) {
+        let checked = self
+            .check_lease_first(&principal)
+            .and_then(|()| self.check(method, params, claims, &principal));
+        let message = match checked {
             Err(error) => failure(Some(id), &error),
             Ok(handler) => {
                 let context = Context {
@@ -422,6 +425,20 @@ impl Session {
             self.check_run(params, claims, principal)?;
         }
         Ok(handler)
+    }
+
+    /// A worker's token is refused first, for every method, once its run has moved to a later lease epoch
+    /// (decision 0002). This runs before the method's permission check, so a stale token gets the same answer
+    /// from every method.
+    fn check_lease_first(&self, principal: &Principal) -> Result<(), KernelError> {
+        let Principal::Worker(token) = principal else {
+            return Ok(());
+        };
+        let record = runs::get(&self.app.ledger, &token.run_id).map_err(KernelError::from)?;
+        if record.lease_epoch != token.lease_epoch {
+            return Err(KernelError::stale_lease());
+        }
+        Ok(())
     }
 
     /// The run of a run method: a worker may touch only its own run, in its own project, at its lease epoch.
