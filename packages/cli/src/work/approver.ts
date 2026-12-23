@@ -122,13 +122,19 @@ export class RunApprover implements Approver {
   }
 
   /** The new question, or the ID of a yes for exactly this action that a worker before this one could not use. */
-  async #create({ request }: Question): Promise<ApprovalQuestion | string> {
+  async #create({ request, wallMs }: Question): Promise<ApprovalQuestion | string> {
     const { system, run, sitting, patienceMs } = this.#options;
     if (request === null) throw new Error("the kernel is asked about a command only");
     try {
       const { run_id, lease_epoch } = run;
       const life_ms = Math.max(1_000, sitting === null ? patienceMs : SITTING_MS);
-      return await system.call("trust.approval_create", { run_id, lease_epoch, request, life_ms });
+      return await system.call("trust.approval_create", {
+        run_id,
+        lease_epoch,
+        request,
+        ...(wallMs === undefined ? {} : { wall_ms: wallMs }),
+        life_ms,
+      });
     } catch (error) {
       if ((error as { code?: unknown }).code !== "ERR_COMMAND_CONFLICT") throw error;
       const { approvals } = await system.call("run.review", { run_id: run.run_id });

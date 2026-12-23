@@ -15,6 +15,7 @@ import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
 import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
+import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { watch } from "./commands/watch.ts";
 
 export const COMMANDS: readonly Command[] = [
@@ -37,6 +38,9 @@ export const COMMANDS: readonly Command[] = [
   hooksWithdraw,
   flags,
   flagsSet,
+  sandbox,
+  sandboxOpen,
+  sandboxClose,
   models,
   modelsFind,
   modelsUse,

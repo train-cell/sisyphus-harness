@@ -192,7 +192,7 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 49 reads, 51 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 54 reads, 51 writes with a
 `command_id`, one same-key write and five `not_safe` methods.
 
 - `command_id` (51 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write

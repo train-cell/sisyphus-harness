@@ -31,6 +31,7 @@ export interface OpenQuestion {
   readonly request: ActionRequest | null;
   readonly answer: PermissionAnswer | null;
   readonly hookAsk: string | null;
+  readonly wallMs?: number | undefined;
 }
 
 /**
@@ -39,7 +40,7 @@ export interface OpenQuestion {
  */
 export async function askSomebody(
   { contract, approver }: Omit<Judges, "kernel">,
-  { tool, summary, request, answer, hookAsk }: OpenQuestion,
+  { tool, summary, request, answer, hookAsk, wallMs }: OpenQuestion,
   inKernel: boolean,
   signal: AbortSignal,
   whom?: "person",
@@ -61,6 +62,7 @@ export async function askSomebody(
       answeredBy: whom ?? answeredBy,
       ring,
       inKernel: isCommand,
+      ...(wallMs === undefined ? {} : { wallMs }),
     },
     signal,
   );

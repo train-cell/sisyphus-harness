@@ -35,6 +35,8 @@ export interface Action {
   readonly summary: string;
   /** Everything outside that will change, with digests where there are any. Empty for a tool that only reads. */
   readonly effects: readonly EffectIntent[];
+  /** How long the command of its request may take. A yes of a person is for a command with this time and no other. */
+  readonly wallMs?: number;
   run(context: ActContext): Promise<Outcome>;
 }
 

@@ -4,6 +4,7 @@
  */
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { BRAND } from "@harness/protocol";
 import type { AcceptanceCheck, CheckResult, CheckRunner, TaskContract } from "@harness/runtime";
 import type { Approver, CommandEnd, KernelAccess } from "@harness/tools";
 
@@ -157,6 +158,7 @@ export class CommandChecks implements CheckRunner {
         answeredBy: answer.answered_by ?? "review",
         ring: answer.ring,
         inKernel: true,
+        wallMs: WALL_MS,
       } as const;
       const given = await approver.ask(question, signal);
       if (!given.yes)
@@ -180,6 +182,9 @@ export class CommandChecks implements CheckRunner {
     const how = end.end === "exited" ? `exit ${end.code}` : end.end.replaceAll("_", " ");
     const first = `${how} after ${(end.duration_ms / 1000).toFixed(1)} s`;
     if (end.end === "exited" && end.code === 0) return first;
+    // The shell has found no program of this name.
+    if (end.end === "exited" && end.code === 127)
+      return `${first}: a program was not found. ${BRAND.command} doctor says which ones a command can use`;
     const stream = end.stderr.bytes > 0 ? end.stderr : end.stdout;
     if (stream.bytes === 0) return first;
     const from = Math.max(0, stream.bytes - TAIL_BYTES);

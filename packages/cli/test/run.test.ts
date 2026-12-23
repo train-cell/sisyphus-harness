@@ -1,9 +1,10 @@
 /** `run` from the goal to the receipt: the real kernel, sandbox, runtime and tools, with a scripted model (plan H12, 7.1). */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import type { ContractTypes } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import type { Around } from "./support/terminal.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
@@ -143,6 +144,21 @@ describe("a question of a run", () => {
     expect(done.exit).toBe(3);
     expect(done.json()).toMatchObject({ terminal_state: "failed", state_reason: "check_failed" });
     expect((await shop.at.owner.call("trust.approval_list", {})).questions).toEqual([]);
+  });
+
+  it("runs a command with a time of its own after a yes, as its question has shown it", async () => {
+    const slow = calls(call("c1", "bash"), args({ command: "touch x", seconds: 7 }));
+    await shop.scene([slow, says(text("Ναι."))]);
+    // Neither the time of this command nor that of the check is the one that the kernel would take by itself.
+    const done = await run(["Φτιάξε το x", "--check", "touch y && test -f x"], {
+      isTerminal: true,
+      replies: [
+        ["Allow this once?", "y"],
+        ["Allow this once?", "y"],
+      ],
+    });
+    expect([done.exit, existsSync(shop.inProject("y"))]).toEqual([0, true]);
+    expect(stripVTControlCharacters(done.err)).toMatch(/at most {2}7\.0 s.*at most {2}15 min/s);
   });
 
   it("asks before each change of a file without --mode", async () => {
