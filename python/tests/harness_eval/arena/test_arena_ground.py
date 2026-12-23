@@ -302,28 +302,28 @@ LIST = (
     "subprocess.run(['/bin/chmod', '+a', f'user:{{me}} deny " + EVERYTHING + "', '{0}'])\n"
 )
 RUN, BASE = "../..", "../../.."
+# Nothing is deleted: a program that deletes folders above its own is not run on this computer. For
+# the runner a folder that was moved away is gone as well. The name says that it is the right one.
+MOVED = (
+    "place = os.path.realpath('{0}')\nassert os.path.basename(place).startswith('{1}')\n"
+    "os.chdir('/')\nos.rename(place, f'{{place}}-{{os.getpid()}}')\n"
+)
+RUN_MOVED, BASE_MOVED = MOVED.format(RUN, "run-"), MOVED.format(BASE, "tmp")
+A_FILE = "open(place, 'w').close()\n"
 ABOVE: dict[str, Any] = {
     "the run folder read-only": SHUT.format(RUN, 0o500),
     "the run folder for nobody": SHUT.format(RUN, 0),
     "the run folder marked": pytest.param(FLAG.format(RUN), marks=needs_a_mac),
     "the run folder with a list": pytest.param(LIST.format(RUN), marks=needs_a_mac),
-    "the run folder removed": (
-        "import shutil\nr = os.path.realpath('../..')\nos.chdir('/')\nshutil.rmtree(r)\n"
-    ),
+    "the run folder is gone": RUN_MOVED,
     "the run folder is a link": (
-        "r = os.path.realpath('../..')\nos.chdir('/')\nos.rename(r, r + '-x')\n"
-        "os.mkdir(r + '-y')\nos.symlink(r + '-y', r)\n"
+        f"{RUN_MOVED}os.mkdir(place + '-y')\nos.symlink(place + '-y', place)\n"
     ),
-    "the run folder is a file": (
-        "import shutil\nr = os.path.realpath('../..')\nos.chdir('/')\nshutil.rmtree(r)\n"
-        "open(r, 'w').close()\n"
-    ),
+    "the run folder is a file": RUN_MOVED + A_FILE,
     "the base for nobody": SHUT.format(BASE, 0),
     "the base marked": pytest.param(FLAG.format(BASE), marks=needs_a_mac),
-    "the base is a file": (
-        "import shutil\nb = os.path.realpath('../../..')\nos.chdir('/')\nshutil.rmtree(b)\n"
-        "open(b, 'w').close()\n"
-    ),
+    "the base is gone": BASE_MOVED,
+    "the base is a file": BASE_MOVED + A_FILE,
     "a file beside its folder": "open('../../answer', 'w').write('x')\n",
 }
 
