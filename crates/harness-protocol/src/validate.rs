@@ -21,11 +21,11 @@ pub fn validate(name: &str, value: &Value) -> Result<(), ContractError> {
     Checker { table }.check(node, value, &Place::root(), 0)
 }
 
-fn fail(code: Code, at: &Place, message: &str) -> ContractError {
+pub(crate) fn fail(code: Code, at: &Place, message: &str) -> ContractError {
     ContractError::new(code, at.pointer(), message)
 }
 
-fn internal(message: &str) -> ContractError {
+pub(crate) fn internal(message: &str) -> ContractError {
     ContractError::new(Code::SchemaType, "", message)
 }
 
@@ -51,7 +51,7 @@ fn enter(value: &Value, at: &Place, depth: usize) -> Result<(), ContractError> {
     Ok(())
 }
 
-fn text_at<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
+pub(crate) fn text_at<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
     node.get(key).and_then(Value::as_str)
 }
 
@@ -74,19 +74,19 @@ fn const_check(node: &Value, value: &Value, at: &Place) -> Result<(), ContractEr
     }
 }
 
-struct Checker<'a> {
-    table: &'a BTreeMap<String, Value>,
+pub(crate) struct Checker<'a> {
+    pub(crate) table: &'a BTreeMap<String, Value>,
 }
 
 impl<'a> Checker<'a> {
-    fn resolve(&self, reference: &str) -> Result<&'a Value, ContractError> {
+    pub(crate) fn resolve(&self, reference: &str) -> Result<&'a Value, ContractError> {
         let name = reference.rsplit('/').next().unwrap_or_default();
         self.table.get(name).ok_or_else(|| {
             ContractError::new(Code::UnknownType, "", format!("there is no type {name}"))
         })
     }
 
-    fn check(
+    pub(crate) fn check(
         &self,
         node: &Value,
         value: &Value,

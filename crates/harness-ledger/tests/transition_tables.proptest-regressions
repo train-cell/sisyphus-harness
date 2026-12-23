@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f70039715dfc127b8963620b69d6fdef3a6c4001c2a0fb130a0fc9d8be4b3cf1 # shrinks to from = NeedsReview, to = NeedsReview
