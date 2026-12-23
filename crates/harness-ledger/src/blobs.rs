@@ -225,18 +225,13 @@ pub fn reclaim(ledger: &Ledger, cutoff: &str) -> Result<Vec<String>> {
             message: "the cutoff is a UTC time".into(),
         });
     }
+    // Nothing to take means nothing to write: a start or a daily pass with no garbage makes no commit, so the
+    // ledger file is not touched. The write below asks the same question again, under its own lock.
+    if candidates(ledger, cutoff)?.is_empty() {
+        return Ok(Vec::new());
+    }
     ledger.write(|tx| {
-        let digests: Vec<String> = {
-            let mut statement = tx.prepare(
-                "SELECT sha256 FROM blobs b WHERE b.retention_class <> 'permanent'
-                   AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256 = b.sha256)
-                   AND NOT EXISTS (SELECT 1 FROM blob_access a WHERE a.sha256 = b.sha256 AND a.stored_at >= ?1)
-                 ORDER BY sha256",
-            )?;
-            statement
-                .query_map([cutoff], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?
-        };
+        let digests = candidates_on(tx, cutoff)?;
         for digest in &digests {
             // Access rows reference the blob, so they go first.
             tx.execute("DELETE FROM blob_access WHERE sha256 = ?1", [digest])?;
@@ -244,6 +239,24 @@ pub fn reclaim(ledger: &Ledger, cutoff: &str) -> Result<Vec<String>> {
         }
         Ok(digests)
     })
+}
+
+/// The digests that a cleanup may take at `cutoff`, read without a write.
+fn candidates(ledger: &Ledger, cutoff: &str) -> Result<Vec<String>> {
+    ledger.read(|connection| candidates_on(connection, cutoff))
+}
+
+fn candidates_on(connection: &rusqlite::Connection, cutoff: &str) -> Result<Vec<String>> {
+    let mut statement = connection.prepare(
+        "SELECT sha256 FROM blobs b WHERE b.retention_class <> 'permanent'
+           AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256 = b.sha256)
+           AND NOT EXISTS (SELECT 1 FROM blob_access a WHERE a.sha256 = b.sha256 AND a.stored_at >= ?1)
+         ORDER BY sha256",
+    )?;
+    let digests = statement
+        .query_map([cutoff], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(digests)
 }
 
 fn check_inputs(sha256: &str, project_id: &str, bytes: i64) -> Result<()> {
