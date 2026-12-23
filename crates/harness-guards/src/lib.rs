@@ -7,6 +7,7 @@ pub mod autopromote;
 mod error;
 mod file;
 pub mod killswitch;
+pub mod locks;
 pub mod seal;
 
 pub use error::{Code, GuardError, Result};
