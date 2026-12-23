@@ -1,13 +1,28 @@
 /** The parts of a measurement: the climb, the wait, and the private folder with its programs. */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { HardwareProfile } from "../src/bench/hardware/numbers.ts";
 import { climb, levelsFor, SLOWER } from "../src/bench/hardware/ramp.ts";
 import { waitForRoom } from "../src/bench/hardware/wait.ts";
+import { profileText } from "../src/bench/hardware/words.ts";
 import { Workshop } from "../src/bench/hardware/workshop.ts";
+import { cells } from "../src/show/look.ts";
 
+const EXAMPLE = join(
+  import.meta.dirname,
+  "../../../schemas/examples/ability/good/profile-small-linux-greek.json",
+);
 const folders: string[] = [];
 const open: Workshop[] = [];
 afterEach(async () => {
@@ -91,6 +106,18 @@ describe("the wait for room", () => {
       everyMs: 60_000,
     });
     await expect(waits).rejects.toThrow(/abort/i);
+  });
+});
+
+describe("the words for a person", () => {
+  it.each([40, 80])("in %i columns a reading without a value has its whole reason", (width) => {
+    const { value } = JSON.parse(readFileSync(EXAMPLE, "utf8")) as { value: HardwareProfile };
+    const same = (text: string) => text;
+    const paints = { strong: same, quiet: same, good: same, bad: same, warn: same, amber: same };
+    const said = profileText(value, { width, ...paints });
+    const why = value.reasons.find(({ reading_id: id }) => id === "disk_read")?.text;
+    expect(said.replaceAll(/\s+/g, " ")).toContain(`Disk, read: ${why}`);
+    for (const line of said.split("\n")) expect(cells(line)).toBeLessThanOrEqual(width);
   });
 });
 

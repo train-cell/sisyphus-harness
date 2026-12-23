@@ -74,15 +74,14 @@ export function profileText(profile: HardwareProfile, screen: Screen): string {
   ]);
   const rows = readings.map(({ reading_id: id, value, unit, spread }) => {
     const name = NAMES[id] ?? id;
-    if (value === null) {
-      const reason = reasons.find((one) => one.limit === null && one.reading_id === id);
-      return [name, "–", reason?.text ?? ""];
-    }
+    if (value === null) return [name, "–", ""];
     return [name, amount(value, unit), spread ? `spread ${amount(spread, unit)}` : ""];
   });
-  const others = reasons.filter(({ limit, reading_id: id }) => {
-    const reading = readings.find((one) => one.reading_id === id);
-    return limit === null && (reading === undefined || reading.value !== null);
+  // Below the table, because a line of it would cut them. A reading without a value is named again.
+  const others = reasons.flatMap(({ limit, reading_id: id, text }) => {
+    if (limit !== null) return [];
+    const isMissing = readings.some((one) => one.reading_id === id && one.value === null);
+    return [isMissing ? `${NAMES[id ?? ""] ?? id}: ${text}` : text];
   });
   return [
     "This computer has room for, at once:",
@@ -101,7 +100,7 @@ export function profileText(profile: HardwareProfile, screen: Screen): string {
     "",
     table(rows, screen.width),
     `Heat: ${heat_after ?? "not known"}. Power: ${POWER[power]}.`,
-    ...others.map(({ text }) => wrapped(text, screen.width)),
+    ...others.map((text) => wrapped(text, screen.width)),
   ].join("\n");
 }
 
