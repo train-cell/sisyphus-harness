@@ -73,7 +73,7 @@ describe("KernelClient calls", () => {
     expect(fake.seen.get("run.get") ?? 0).toBe(0);
   });
 
-  it("accepts an answer with an extra field, as a later minor version may add one, and returns its declared shape", async () => {
+  it("refuses an answer with a field the table does not have, as it refuses such a parameter", async () => {
     const { client } = await connected("plain", (hook) => {
       if (hook.request.method !== "kernel.ping") return false;
       hook.write(
@@ -81,7 +81,9 @@ describe("KernelClient calls", () => {
       );
       return true;
     });
-    await expect(client.call("kernel.ping", {})).resolves.toEqual({ pong: true });
+    await expect(client.call("kernel.ping", {})).rejects.toMatchObject({
+      code: "ERR_ANSWER_INVALID",
+    });
   });
 
   it("gives an abort before the call is sent, and sends nothing", async () => {

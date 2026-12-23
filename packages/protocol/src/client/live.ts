@@ -29,7 +29,7 @@ type RunEvent = ContractTypes["RunEvent"];
 type Item = { readonly message: LiveMessage } | { readonly error: KernelError };
 
 const eventCheck = contract("RunEvent");
-const resetCheck = object({ run_id: str, cursor: int, snapshot: contract("Run") }, true);
+const resetCheck = object({ run_id: str, cursor: int, snapshot: contract("Run") });
 
 /** A notification as a message of the subscription. Undefined for a method that a follow does not use. */
 function messageOf(method: string, params: JsonValue): LiveMessage | undefined | "invalid" {
@@ -171,7 +171,7 @@ export function liveSource(open: OpenWire, runId: string, options: LiveOptions):
           {
             deadlineMs: options.deadlineMs,
             signal,
-            writes: false,
+            repeat: "same_key",
             decode: (value) => METHODS["run.events"].result(value, ""),
           },
         );

@@ -1,9 +1,9 @@
 /**
- * The method table of the client against the kernel's own table. `harness-kernel --methods` prints every registered
- * method as JSON: method, principals, writes, command_id, params and result. The client's table must name the same
- * methods, in both directions, with the same principals, write flag and command_id, and must type the parameters and
- * the result of each. The output is compared as it is: a row whose params or result is missing fails. This test stays
- * red until the kernel prints that output.
+ * The method table of the client against the kernel's own table. `harness-kernel --methods` prints one JSON object:
+ * `methods` (one row per registered method: principals, writes, command_id, repeat, params, result), `notifications`
+ * and the envelopes and untyped answers. The client's table must name the same methods, in both directions, with the
+ * same principals, write flags, command_id flags and repeat behaviour, and each row must carry its parameter and answer
+ * types. These tests stay red until the kernel prints what they compare.
  */
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
@@ -16,71 +16,85 @@ interface KernelRow {
   readonly principals: readonly string[];
   readonly writes: boolean;
   readonly command_id: boolean;
+  readonly repeat?: string;
   readonly params: unknown;
   readonly result: unknown;
 }
 
-function kernelRows(): KernelRow[] {
-  const text = execFileSync(kernelBinary(), ["--methods"], { encoding: "utf8" });
-  const rows = JSON.parse(text) as unknown;
-  if (!Array.isArray(rows)) throw new Error("harness-kernel --methods does not print a JSON list");
-  return rows as KernelRow[];
+interface KernelTable {
+  readonly methods: KernelRow[];
+  readonly notifications: { readonly method: string }[];
 }
 
-/** Read when a test runs, so that a kernel without the flag fails each test, not the file. */
-function tableNamesOf(): MethodName[] {
-  return (Object.keys(METHODS) as MethodName[]).sort();
+function kernelTable(): KernelTable {
+  const text = execFileSync(kernelBinary(), ["--methods"], { encoding: "utf8" });
+  const table = JSON.parse(text) as unknown;
+  if (typeof table !== "object" || table === null || !("methods" in table)) {
+    throw new Error("harness-kernel --methods does not print an object with methods");
+  }
+  return table as KernelTable;
 }
+
+const ours = (name: string) => METHODS[name as MethodName];
 
 describe("the client's method table against the kernel's", () => {
   it("names the same methods, in both directions", () => {
-    const rows = kernelRows();
-    const kernelNames = rows.map((row) => row.method).sort();
-    const tableNames = tableNamesOf();
+    const kernelNames = kernelTable()
+      .methods.map((row) => row.method)
+      .sort();
+    const tableNames = (Object.keys(METHODS) as MethodName[]).sort();
     const onlyKernel = kernelNames.filter((name) => !tableNames.includes(name as MethodName));
     const onlyTable = tableNames.filter((name) => !kernelNames.includes(name));
     expect({ onlyKernel, onlyTable }).toEqual({ onlyKernel: [], onlyTable: [] });
   });
 
   it("has the same principals and write flag for every method", () => {
-    const rows = kernelRows();
-    const mismatched = rows
-      .filter((row) => (METHODS as Record<string, unknown>)[row.method] !== undefined)
-      .map((row) => {
-        const ours = METHODS[row.method as MethodName];
-        return {
-          method: row.method,
-          principals: [...ours.principals].sort(),
-          writes: ours.writes,
-          kernel: { principals: [...row.principals].sort(), writes: row.writes },
-        };
+    const mismatched = kernelTable()
+      .methods.filter((row) => ours(row.method) !== undefined)
+      .filter((row) => {
+        const mine = ours(row.method);
+        return (
+          JSON.stringify([...mine.principals].sort()) !==
+            JSON.stringify([...row.principals].sort()) || mine.writes !== row.writes
+        );
       })
-      .filter(
-        (row) =>
-          JSON.stringify(row.principals) !== JSON.stringify(row.kernel.principals) ||
-          row.writes !== row.kernel.writes,
-      );
+      .map((row) => row.method);
     expect(mismatched).toEqual([]);
   });
 
   it("takes a command_id exactly where the kernel says so", () => {
-    const rows = kernelRows();
-    const mismatched = rows
-      .filter((row) => (METHODS as Record<string, unknown>)[row.method] !== undefined)
-      .filter((row) => METHODS[row.method as MethodName].commandId !== row.command_id)
+    const mismatched = kernelTable()
+      .methods.filter((row) => ours(row.method) !== undefined)
+      .filter((row) => ours(row.method).commandId !== row.command_id)
       .map((row) => row.method);
     expect(mismatched).toEqual([]);
   });
 
-  it("describes the parameters and the result of every method, and the table types both", () => {
-    const rows = kernelRows();
-    const undescribed = rows
-      .filter((row) => row.params === undefined || row.result === undefined)
+  it("repeats a method exactly as the kernel says it repeats: command_id, same_key or not_safe", () => {
+    const mismatched = kernelTable()
+      .methods.filter((row) => ours(row.method) !== undefined)
+      .filter((row) => ours(row.method).repeat !== row.repeat)
+      .map(
+        (row) => `${row.method}: kernel ${String(row.repeat)}, table ${ours(row.method).repeat}`,
+      );
+    expect(mismatched).toEqual([]);
+  });
+
+  it("gives every method a parameter type and an answer type, and the table types both", () => {
+    const untyped = kernelTable()
+      .methods.filter((row) => row.params === null || row.result === null)
       .map((row) => row.method);
-    expect(undescribed).toEqual([]);
-    for (const name of tableNamesOf()) {
-      expect(typeof METHODS[name].params, name).toBe("function");
-      expect(typeof METHODS[name].result, name).toBe("function");
+    expect(untyped).toEqual([]);
+    for (const name of Object.keys(METHODS)) {
+      expect(typeof ours(name).params, name).toBe("function");
+      expect(typeof ours(name).result, name).toBe("function");
     }
+  });
+
+  it("names the notifications the client reads, and no others", () => {
+    const names = kernelTable()
+      .notifications.map((note) => note.method)
+      .sort();
+    expect(names).toEqual(["kernel.keepalive", "run.event", "run.reset"]);
   });
 });

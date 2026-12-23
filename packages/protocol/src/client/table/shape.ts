@@ -14,10 +14,18 @@ export const OWNER_SYSTEM: readonly Who[] = ["owner", "system"];
 export const SYSTEM: readonly Who[] = ["system"];
 export const WORKER_READ: readonly Who[] = ["owner", "system", "worker"];
 
+/**
+ * How a repeat of the call behaves, as the kernel's table says (`--methods`): `command_id` answers the first answer
+ * again for the same command id; `same_key` changes nothing new when repeated with the same key; `not_safe` changes
+ * something again and must not be repeated after a lost connection.
+ */
+export type Repeat = "command_id" | "same_key" | "not_safe";
+
 export interface Spec<P, R> {
   readonly principals: readonly Who[];
   readonly writes: boolean;
   readonly commandId: boolean;
+  readonly repeat: Repeat;
   readonly params: Check<P>;
   readonly result: Check<R>;
 }

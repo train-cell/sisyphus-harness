@@ -28,56 +28,55 @@ type Version = KernelMethods["kernel.version"]["result"];
 type Health = KernelMethods["kernel.health"]["result"];
 type Resources = KernelMethods["kernel.resource_status"]["result"];
 
-const none = object<NoParams>({}, true);
+const none = object<NoParams>({});
 
 export const kernelSpecs: Specs<KernelMethods> = {
   "kernel.ping": {
     principals: ANY,
     writes: false,
     commandId: false,
+    repeat: "same_key",
     params: none,
-    result: object<KernelMethods["kernel.ping"]["result"]>({ pong: literal(true) }, false),
+    result: object<KernelMethods["kernel.ping"]["result"]>({ pong: literal(true) }),
   },
   "kernel.version": {
     principals: ANY,
     writes: false,
     commandId: false,
+    repeat: "same_key",
     params: none,
-    result: object<Version>(
-      {
-        server_version: str,
-        protocol: object<Version["protocol"]>({ major: int, minor: int }, false),
-      },
-      false,
-    ),
+    result: object<Version>({
+      server_version: str,
+      protocol: object<Version["protocol"]>({ major: int, minor: int }),
+    }),
   },
   "kernel.health": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
+    repeat: "same_key",
     params: none,
-    result: object<Health>(
-      {
-        status: oneOf("ok", "stopping"),
-        instance_id: str,
-        server_version: str,
-        clients: int,
-      },
-      false,
-    ),
+    result: object<Health>({
+      status: oneOf("ok", "stopping"),
+      instance_id: str,
+      server_version: str,
+      clients: int,
+    }),
   },
   "kernel.shutdown": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
+    repeat: "same_key",
     params: none,
-    result: object<KernelMethods["kernel.shutdown"]["result"]>({ stopping: literal(true) }, false),
+    result: object<KernelMethods["kernel.shutdown"]["result"]>({ stopping: literal(true) }),
   },
   "kernel.resource_status": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
+    repeat: "same_key",
     params: none,
-    result: object<Resources>({ clients: int, max_clients: int, free_bytes: nullable(int) }, false),
+    result: object<Resources>({ clients: int, max_clients: int, free_bytes: nullable(int) }),
   },
 };

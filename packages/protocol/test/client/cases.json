@@ -330,7 +330,7 @@
                 "error": {
                   "code": "ERR_CONNECTION_LOST",
                   "outcome": "unknown_outcome",
-                  "retry": "after_reconcile"
+                  "retry": "safe"
                 }
               }
             }
@@ -339,6 +339,41 @@
         {
           "expect_fake_seen": {
             "run.submit": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "fake-not-safe-write-is-never-repeated-by-the-client",
+      "server": "fake",
+      "script": "drop_write",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "ideas.add",
+              "params": {
+                "source_url": "https://example.com/x",
+                "summary": "s"
+              },
+              "expect": {
+                "error": {
+                  "code": "ERR_CONNECTION_LOST",
+                  "outcome": "unknown_outcome",
+                  "retry": "never"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "expect_fake_seen": {
+            "ideas.add": 1
           }
         }
       ]

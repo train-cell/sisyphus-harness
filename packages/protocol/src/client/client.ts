@@ -80,7 +80,7 @@ async function openHandshaken(
     };
     const handshake = await wire.request("kernel.handshake", params, {
       deadlineMs,
-      writes: false,
+      repeat: "same_key",
       decode: (value) => handshakeCheck(value, ""),
     });
     if (handshake.protocol.major !== PROTOCOL_VERSION.major) {
@@ -190,7 +190,7 @@ export class KernelClient {
       return await this.#wire.request(method, checked, {
         deadlineMs: options.deadlineMs ?? DEFAULT_CALL_DEADLINE_MS,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
-        writes: spec.writes,
+        repeat: spec.repeat,
         decode: (value) => spec.result(value, "") as ResultOf<M>,
       });
     } catch (error) {

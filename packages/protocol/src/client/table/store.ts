@@ -3,14 +3,13 @@
  * contract `Id`, the same rule as the store's `is_id`. A digest is the contract `Sha256`.
  */
 import type { ContractTypes } from "../../contracts.generated.ts";
-import { ContractError } from "../../errors.ts";
-import type { Check } from "../checks.ts";
 import {
   bool,
   contract,
   int,
   list,
   literal,
+  never,
   nullable,
   object,
   oneOf,
@@ -86,96 +85,83 @@ export interface StoreMethods {
 
 const RETENTION = ["temporary", "session", "evidence", "permanent"] as const;
 const retention = oneOf<RetentionClass>(...RETENTION);
-export const listing = object<Listing>(
-  { limit: optional(int), cursor: optional(nullable(str)) },
-  true,
-);
-const artifactRef = object<{ artifact_id: string; sha256: string }>(
-  { artifact_id: contract("Id"), sha256: contract("Sha256") },
-  true,
-);
-const artifactOnly = object<{ artifact_id: string }>({ artifact_id: contract("Id") }, true);
-/** A method that never answers with a result: any answer it sends is refused. */
-const never: Check<never> = (_value, path) => {
-  throw new ContractError("ERR_SCHEMA_TYPE", path, "this method never answers with a result");
-};
+export const listing = object<Listing>({ limit: optional(int), cursor: optional(nullable(str)) });
+const artifactRef = object<{ artifact_id: string; sha256: string }>({
+  artifact_id: contract("Id"),
+  sha256: contract("Sha256"),
+});
+const artifactOnly = object<{ artifact_id: string }>({ artifact_id: contract("Id") });
 
 export const storeSpecs: Specs<StoreMethods> = {
   "store.put_blob": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
-    params: object<StoreMethods["store.put_blob"]["params"]>(
-      { project_id: contract("Id"), retention_class: retention, data_hex: str },
-      true,
-    ),
-    result: object<StoreMethods["store.put_blob"]["result"]>(
-      {
-        sha256: contract("Sha256"),
-        bytes: int,
-        project_id: str,
-        retention_class: retention,
-      },
-      false,
-    ),
+    repeat: "same_key",
+    params: object<StoreMethods["store.put_blob"]["params"]>({
+      project_id: contract("Id"),
+      retention_class: retention,
+      data_hex: str,
+    }),
+    result: object<StoreMethods["store.put_blob"]["result"]>({
+      sha256: contract("Sha256"),
+      bytes: int,
+      project_id: str,
+      retention_class: retention,
+    }),
   },
   "store.get_blob": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
-    params: object<StoreMethods["store.get_blob"]["params"]>(
-      {
-        sha256: contract("Sha256"),
-        project_id: contract("Id"),
-        offset: optional(int),
-        length: optional(int),
-      },
-      true,
-    ),
-    result: object<StoreMethods["store.get_blob"]["result"]>(
-      {
-        sha256: contract("Sha256"),
-        project_id: str,
-        total: int,
-        offset: int,
-        length: int,
-        data_hex: str,
-      },
-      false,
-    ),
+    repeat: "same_key",
+    params: object<StoreMethods["store.get_blob"]["params"]>({
+      sha256: contract("Sha256"),
+      project_id: contract("Id"),
+      offset: optional(int),
+      length: optional(int),
+    }),
+    result: object<StoreMethods["store.get_blob"]["result"]>({
+      sha256: contract("Sha256"),
+      project_id: str,
+      total: int,
+      offset: int,
+      length: int,
+      data_hex: str,
+    }),
   },
   "store.list_artifacts": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
+    repeat: "same_key",
     params: listing,
-    result: object<StoreMethods["store.list_artifacts"]["result"]>(
-      {
-        items: list(
-          object<{ artifact_id: string; current_sha256: string | null }>(
-            { artifact_id: contract("Id"), current_sha256: nullable(contract("Sha256")) },
-            false,
-          ),
-        ),
-        next_cursor: nullable(str),
-      },
-      false,
-    ),
+    result: object<StoreMethods["store.list_artifacts"]["result"]>({
+      items: list(
+        object<{ artifact_id: string; current_sha256: string | null }>({
+          artifact_id: contract("Id"),
+          current_sha256: nullable(contract("Sha256")),
+        }),
+      ),
+      next_cursor: nullable(str),
+    }),
   },
   "store.list_organs": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
+    repeat: "same_key",
     params: listing,
-    result: object<StoreMethods["store.list_organs"]["result"]>(
-      { items: list(contract("Id")), next_cursor: nullable(str) },
-      false,
-    ),
+    result: object<StoreMethods["store.list_organs"]["result"]>({
+      items: list(contract("Id")),
+      next_cursor: nullable(str),
+    }),
   },
   "store.get_manifest": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
+    repeat: "same_key",
     params: artifactRef,
     result: contract("ArtifactManifest"),
   },
@@ -183,19 +169,21 @@ export const storeSpecs: Specs<StoreMethods> = {
     principals: SYSTEM,
     writes: true,
     commandId: false,
-    params: object<StoreMethods["store.stage_candidate"]["params"]>(
-      { candidate: str, manifest: contract("ArtifactManifest") },
-      true,
-    ),
-    result: object<StoreMethods["store.stage_candidate"]["result"]>(
-      { artifact_id: contract("Id"), sha256: contract("Sha256") },
-      false,
-    ),
+    repeat: "not_safe",
+    params: object<StoreMethods["store.stage_candidate"]["params"]>({
+      candidate: str,
+      manifest: contract("ArtifactManifest"),
+    }),
+    result: object<StoreMethods["store.stage_candidate"]["result"]>({
+      artifact_id: contract("Id"),
+      sha256: contract("Sha256"),
+    }),
   },
   "store.approve_and_promote": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
+    repeat: "not_safe",
     params: artifactRef,
     result: never,
   },
@@ -203,6 +191,7 @@ export const storeSpecs: Specs<StoreMethods> = {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
+    repeat: "same_key",
     params: artifactRef,
     result: contract("RollbackReceipt"),
   },
@@ -210,36 +199,36 @@ export const storeSpecs: Specs<StoreMethods> = {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
+    repeat: "same_key",
     params: artifactOnly,
-    result: object<StoreMethods["store.check_drift"]["result"]>(
-      {
-        artifact_id: contract("Id"),
-        promoted: nullable(str),
-        live: nullable(str),
-        drifted: bool,
-        detail: nullable(str),
-      },
-      false,
-    ),
+    result: object<StoreMethods["store.check_drift"]["result"]>({
+      artifact_id: contract("Id"),
+      promoted: nullable(str),
+      live: nullable(str),
+      drifted: bool,
+      detail: nullable(str),
+    }),
   },
   "store.archive_organ": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
+    repeat: "same_key",
     params: artifactOnly,
-    result: object<StoreMethods["store.archive_organ"]["result"]>(
-      { artifact_id: contract("Id"), archived_sha256: contract("Sha256") },
-      false,
-    ),
+    result: object<StoreMethods["store.archive_organ"]["result"]>({
+      artifact_id: contract("Id"),
+      archived_sha256: contract("Sha256"),
+    }),
   },
   "store.restore_organ": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
+    repeat: "same_key",
     params: artifactOnly,
-    result: object<StoreMethods["store.restore_organ"]["result"]>(
-      { artifact_id: contract("Id"), restored: literal(true) },
-      false,
-    ),
+    result: object<StoreMethods["store.restore_organ"]["result"]>({
+      artifact_id: contract("Id"),
+      restored: literal(true),
+    }),
   },
 };

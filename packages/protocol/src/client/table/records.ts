@@ -3,12 +3,11 @@
  * ledger's own serde types. A page is `{items, next_cursor}`; a list without a page is a plain array.
  */
 
-import { ContractError } from "../../errors.ts";
 import type { JsonValue } from "../../reader.ts";
-import type { Check } from "../checks.ts";
 import {
   anyJson,
   bool,
+  type Check,
   int,
   list,
   literal,
@@ -18,6 +17,7 @@ import {
   oneOf,
   optional,
   str,
+  tuple,
 } from "../checks.ts";
 import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 import { type Listing, listing } from "./store.ts";
@@ -237,11 +237,11 @@ const json = anyJson;
 
 /** A page of records: the records, and the cursor of the next page. */
 function page<T>(item: Check<T>): Check<Page<T>> {
-  return object<Page<T>>({ items: list(item), next_cursor: nullable(str) }, false);
+  return object<Page<T>>({ items: list(item), next_cursor: nullable(str) });
 }
 /** A record the ledger writes: no extra keys, and every nullable field present (null when empty). */
 function record<T extends object>(shape: Parameters<typeof object<T>>[0]): Check<T> {
-  return object<T>(shape, false);
+  return object<T>(shape);
 }
 
 const jobRecord = record<JobRecord>({
@@ -304,19 +304,12 @@ const ideaCard = record<IdeaCard>({
   created_at: str,
 });
 
-/** One `arena.report` row: `[outcome, class, count]`. */
-const outcomeCount: Check<OutcomeCount> = (value, path) => {
-  if (!Array.isArray(value) || value.length !== 3) {
-    throw new ContractError("ERR_SCHEMA_TYPE", path, "must be a three-part outcome count");
-  }
-  return [str(value[0], `${path}/0`), str(value[1], `${path}/1`), int(value[2], `${path}/2`)];
-};
-
 export const recordSpecs: Specs<RecordMethods> = {
   "cron.list": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
+    repeat: "same_key",
     params: listing,
     result: page(jobRecord),
   },
@@ -324,105 +317,109 @@ export const recordSpecs: Specs<RecordMethods> = {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
-    params: object<RecordMethods["cron.register"]["params"]>(
-      {
-        job_id: optional(nullable(str)),
-        name: str,
-        schedule_expr: str,
-        timezone: str,
-        origin,
-        blueprint_sha256: str,
-        delivery_channel: optional(nullable(str)),
-        quiet_hours: optional(nullable(json)),
-        next_run_utc: optional(nullable(str)),
-      },
-      true,
-    ),
+    repeat: "not_safe",
+    params: object<RecordMethods["cron.register"]["params"]>({
+      job_id: optional(nullable(str)),
+      name: str,
+      schedule_expr: str,
+      timezone: str,
+      origin,
+      blueprint_sha256: str,
+      delivery_channel: optional(nullable(str)),
+      quiet_hours: optional(nullable(json)),
+      next_run_utc: optional(nullable(str)),
+    }),
     result: jobRecord,
   },
   "cron.pause": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
-    params: object<{ job_id: string }>({ job_id: str }, true),
+    repeat: "same_key",
+    params: object<{ job_id: string }>({ job_id: str }),
     result: jobRecord,
   },
   "cron.resume": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
-    params: object<{ job_id: string }>({ job_id: str }, true),
+    repeat: "same_key",
+    params: object<{ job_id: string }>({ job_id: str }),
     result: jobRecord,
   },
   "cron.record_execution": {
     principals: SYSTEM,
     writes: true,
     commandId: false,
-    params: object<RecordMethods["cron.record_execution"]["params"]>(
-      {
-        job_id: str,
-        scheduled_utc: str,
-        started_utc: str,
-        finished_utc: str,
-        ok: bool,
-        tokens_used: int,
-      },
-      true,
-    ),
+    repeat: "not_safe",
+    params: object<RecordMethods["cron.record_execution"]["params"]>({
+      job_id: str,
+      scheduled_utc: str,
+      started_utc: str,
+      finished_utc: str,
+      ok: bool,
+      tokens_used: int,
+    }),
     result: executionRecord,
   },
   "cron.history": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
-    params: object<{ job_id: string }>({ job_id: str }, true),
+    repeat: "same_key",
+    params: object<{ job_id: string }>({ job_id: str }),
     result: list(executionRecord),
   },
   "memory.index_sync": {
     principals: SYSTEM,
     writes: true,
     commandId: false,
-    params: object<{ project_id: string }>({ project_id: str }, true),
-    result: object<RecordMethods["memory.index_sync"]["result"]>(
-      { indexed: int, removed: int, unindexed: list(str) },
-      false,
-    ),
+    repeat: "same_key",
+    params: object<{ project_id: string }>({ project_id: str }),
+    result: object<RecordMethods["memory.index_sync"]["result"]>({
+      indexed: int,
+      removed: int,
+      unindexed: list(str),
+    }),
   },
   "memory.fts_search": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
-    params: object<RecordMethods["memory.fts_search"]["params"]>(
-      { project_id: str, query: str, for_ai: bool, limit: int },
-      true,
-    ),
+    repeat: "same_key",
+    params: object<RecordMethods["memory.fts_search"]["params"]>({
+      project_id: str,
+      query: str,
+      for_ai: bool,
+      limit: int,
+    }),
     result: list(noteRecord),
   },
   "memory.get_note": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
-    params: object<{ note_id: string }>({ note_id: str }, true),
+    repeat: "same_key",
+    params: object<{ note_id: string }>({ note_id: str }),
     result: noteRecord,
   },
   "memory.list_probation": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
-    params: object<RecordMethods["memory.list_probation"]["params"]>(
-      {
-        project_id: str,
-        limit: optional(int),
-        cursor: optional(nullable(str)),
-      },
-      true,
-    ),
+    repeat: "same_key",
+    params: object<RecordMethods["memory.list_probation"]["params"]>({
+      project_id: str,
+      limit: optional(int),
+      cursor: optional(nullable(str)),
+    }),
     result: page(noteRecord),
   },
   "flags.list": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
+    repeat: "same_key",
     params: listing,
     result: page(flagRow),
   },
@@ -430,32 +427,29 @@ export const recordSpecs: Specs<RecordMethods> = {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
-    params: object<RecordMethods["flags.get"]["params"]>({ flag_id: str, model_id: str }, true),
-    result: object<RecordMethods["flags.get"]["result"]>(
-      { enabled: bool, times_fired: int },
-      false,
-    ),
+    repeat: "same_key",
+    params: object<RecordMethods["flags.get"]["params"]>({ flag_id: str, model_id: str }),
+    result: object<RecordMethods["flags.get"]["result"]>({ enabled: bool, times_fired: int }),
   },
   "flags.set": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
-    params: object<RecordMethods["flags.set"]["params"]>(
-      {
-        flag_id: str,
-        model_id: str,
-        enabled: bool,
-        proven_benefit: bool,
-        evidence_run_id: optional(nullable(str)),
-      },
-      true,
-    ),
-    result: object<{ saved: true }>({ saved: literal(true) }, false),
+    repeat: "same_key",
+    params: object<RecordMethods["flags.set"]["params"]>({
+      flag_id: str,
+      model_id: str,
+      enabled: bool,
+      proven_benefit: bool,
+      evidence_run_id: optional(nullable(str)),
+    }),
+    result: object<{ saved: true }>({ saved: literal(true) }),
   },
   "profiles.list": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
+    repeat: "same_key",
     params: listing,
     result: page(profileRecord),
   },
@@ -463,96 +457,95 @@ export const recordSpecs: Specs<RecordMethods> = {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
-    params: object<{ profile_id: string }>({ profile_id: str }, true),
+    repeat: "same_key",
+    params: object<{ profile_id: string }>({ profile_id: str }),
     result: profileRecord,
   },
   "profiles.stage": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
-    params: object<RecordMethods["profiles.stage"]["params"]>(
-      { profile_id: str, model_id: str, model_version: str, settings: json },
-      true,
-    ),
+    repeat: "same_key",
+    params: object<RecordMethods["profiles.stage"]["params"]>({
+      profile_id: str,
+      model_id: str,
+      model_version: str,
+      settings: json,
+    }),
     result: profileRecord,
   },
   "arena.register_experiment": {
     principals: SYSTEM,
     writes: true,
     commandId: false,
-    params: object<RecordMethods["arena.register_experiment"]["params"]>(
-      {
-        experiment_id: str,
-        hypothesis: str,
-        primary_outcome: str,
-        margin: num,
-        max_attempts: int,
-        stopping_rule: str,
-        scorer_sha256: str,
-        registered_utc: str,
-      },
-      true,
-    ),
-    result: object<{ registered: true }>({ registered: literal(true) }, false),
+    repeat: "not_safe",
+    params: object<RecordMethods["arena.register_experiment"]["params"]>({
+      experiment_id: str,
+      hypothesis: str,
+      primary_outcome: str,
+      margin: num,
+      max_attempts: int,
+      stopping_rule: str,
+      scorer_sha256: str,
+      registered_utc: str,
+    }),
+    result: object<{ registered: true }>({ registered: literal(true) }),
   },
   "arena.record_run": {
     principals: SYSTEM,
     writes: true,
     commandId: false,
-    params: object<RecordMethods["arena.record_run"]["params"]>(
-      {
-        arena_run_id: str,
-        experiment_id: optional(nullable(str)),
-        purpose: oneOf<ArenaPurpose>(...ARENA_PURPOSES),
-        arm: str,
-        model_id: str,
-        suite_id: str,
-        suite_sha256: str,
-        started_utc: str,
-      },
-      true,
-    ),
-    result: object<{ started: true }>({ started: literal(true) }, false),
+    repeat: "not_safe",
+    params: object<RecordMethods["arena.record_run"]["params"]>({
+      arena_run_id: str,
+      experiment_id: optional(nullable(str)),
+      purpose: oneOf<ArenaPurpose>(...ARENA_PURPOSES),
+      arm: str,
+      model_id: str,
+      suite_id: str,
+      suite_sha256: str,
+      started_utc: str,
+    }),
+    result: object<{ started: true }>({ started: literal(true) }),
   },
   "arena.record_result": {
     principals: SYSTEM,
     writes: true,
     commandId: false,
-    params: object<RecordMethods["arena.record_result"]["params"]>(
-      {
-        arena_run_id: str,
-        result: object<RecordMethods["arena.record_result"]["params"]["result"]>(
-          {
-            task_id: str,
-            repetition: int,
-            outcome: oneOf<ArenaOutcome>(...ARENA_OUTCOMES),
-            cost_usd: optional(nullable(num)),
-            input_uncached_tokens: optional(nullable(int)),
-            input_cached_tokens: optional(nullable(int)),
-            output_tokens: optional(nullable(int)),
-            turns: optional(nullable(int)),
-            tool_errors: optional(nullable(int)),
-            wall_ms: optional(nullable(int)),
-            evidence_sha256: str,
-          },
-          true,
-        ),
-      },
-      true,
-    ),
-    result: object<{ recorded: true }>({ recorded: literal(true) }, false),
+    repeat: "not_safe",
+    params: object<RecordMethods["arena.record_result"]["params"]>({
+      arena_run_id: str,
+      result: object<RecordMethods["arena.record_result"]["params"]["result"]>({
+        task_id: str,
+        repetition: int,
+        outcome: oneOf<ArenaOutcome>(...ARENA_OUTCOMES),
+        cost_usd: optional(nullable(num)),
+        input_uncached_tokens: optional(nullable(int)),
+        input_cached_tokens: optional(nullable(int)),
+        output_tokens: optional(nullable(int)),
+        turns: optional(nullable(int)),
+        tool_errors: optional(nullable(int)),
+        wall_ms: optional(nullable(int)),
+        evidence_sha256: str,
+      }),
+    }),
+    result: object<{ recorded: true }>({ recorded: literal(true) }),
   },
   "arena.report": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
-    params: object<{ experiment_id: string }>({ experiment_id: str }, true),
-    result: object<{ counts: OutcomeCount[] }>({ counts: list(outcomeCount) }, false),
+    repeat: "same_key",
+    params: object<{ experiment_id: string }>({ experiment_id: str }),
+    result: object<{ counts: OutcomeCount[] }>({
+      counts: list(tuple<OutcomeCount>(str, str, int)),
+    }),
   },
   "ideas.list": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
+    repeat: "same_key",
     params: listing,
     result: page(ideaCard),
   },
@@ -560,25 +553,25 @@ export const recordSpecs: Specs<RecordMethods> = {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
-    params: object<RecordMethods["ideas.add"]["params"]>(
-      {
-        source_url: str,
-        source_version: optional(nullable(str)),
-        license: optional(nullable(str)),
-        summary: str,
-      },
-      true,
-    ),
+    repeat: "not_safe",
+    params: object<RecordMethods["ideas.add"]["params"]>({
+      source_url: str,
+      source_version: optional(nullable(str)),
+      license: optional(nullable(str)),
+      summary: str,
+    }),
     result: ideaCard,
   },
   "ideas.resolve": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
-    params: object<RecordMethods["ideas.resolve"]["params"]>(
-      { idea_id: str, to: ideaState, reason: optional(nullable(str)) },
-      true,
-    ),
+    repeat: "same_key",
+    params: object<RecordMethods["ideas.resolve"]["params"]>({
+      idea_id: str,
+      to: ideaState,
+      reason: optional(nullable(str)),
+    }),
     result: ideaCard,
   },
 };

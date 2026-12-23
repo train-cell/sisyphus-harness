@@ -14,6 +14,7 @@ import { type JsonValue, parseStrict } from "../reader.ts";
 import { validate } from "../validate.ts";
 import { KernelError, type Retry } from "./errors.ts";
 import { LineSplitter, MAX_LINE_BYTES } from "./framing.ts";
+import type { Repeat } from "./table/shape.ts";
 
 /** A socket path is at most 103 bytes; the system needs one byte more for its terminating zero. */
 export const SOCKET_PATH_LIMIT = 103;
@@ -39,7 +40,7 @@ type Outcome =
 
 interface Entry {
   readonly method: string;
-  readonly writes: boolean;
+  readonly repeat: Repeat;
   /** pending: waiting for its answer. abandoned: its deadline or abort passed. answered: finished, or late. */
   state: "pending" | "abandoned" | "answered";
   readonly finish: (outcome: Outcome) => void;
@@ -50,7 +51,7 @@ interface Entry {
 export interface RequestOptions<T> {
   readonly deadlineMs: number;
   readonly signal?: AbortSignal;
-  readonly writes: boolean;
+  readonly repeat: Repeat;
   /** Checks the answer. A ContractError from it becomes ERR_ANSWER_INVALID. */
   readonly decode: (value: unknown) => T;
 }
@@ -71,14 +72,15 @@ interface Envelope {
 function lost(
   code: string,
   message: string,
-  writes: boolean,
+  repeat: Repeat,
   details: Record<string, JsonValue> = {},
 ): KernelError {
   return new KernelError({
     code,
     message,
     outcome: "unknown_outcome",
-    retry: writes ? "after_reconcile" : "safe",
+    // A call that repeats as not_safe may have changed something; the client never repeats it by itself.
+    retry: repeat === "not_safe" ? "never" : "safe",
     details,
   });
 }
@@ -194,7 +196,7 @@ export class Wire {
     return new Promise<T>((resolve, reject) => {
       const entry: Entry = {
         method,
-        writes: options.writes,
+        repeat: options.repeat,
         state: "pending",
         finish: (outcome) => {
           if (!outcome.ok) {
@@ -214,7 +216,7 @@ export class Wire {
           lost(
             "ERR_DEADLINE",
             `the kernel did not answer ${method} in ${options.deadlineMs} ms`,
-            options.writes,
+            options.repeat,
             { waited_ms: options.deadlineMs },
           ),
         );
@@ -223,7 +225,7 @@ export class Wire {
         const signal = options.signal;
         const onAbort = (): void => {
           this.#abandon(id, () =>
-            lost("ERR_ABORTED", `the call ${method} was aborted`, options.writes),
+            lost("ERR_ABORTED", `the call ${method} was aborted`, options.repeat),
           );
         };
         signal.addEventListener("abort", onAbort, { once: true });
@@ -411,5 +413,5 @@ function failing(
   message: string,
   details: Record<string, JsonValue> = {},
 ): (entry: Entry) => KernelError {
-  return (entry) => lost(code, message, entry.writes, details);
+  return (entry) => lost(code, message, entry.repeat, details);
 }

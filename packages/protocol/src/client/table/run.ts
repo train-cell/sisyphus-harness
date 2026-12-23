@@ -55,119 +55,109 @@ export interface RunMethods {
   "run.reconcile": { params: { run_id: string; effect_id: string }; result: EffectRecord };
 }
 
-const effectRecord = object<EffectRecord>(
-  {
-    effect_id: str,
-    run_id: str,
-    approval_id: nullable(str),
-    kind: str,
-    target: str,
-    before_sha256: nullable(str),
-    after_sha256: nullable(str),
-    state: contract("EffectState"),
-    updated_at: str,
-  },
-  false,
-);
+const effectRecord = object<EffectRecord>({
+  effect_id: str,
+  run_id: str,
+  approval_id: nullable(str),
+  kind: str,
+  target: str,
+  before_sha256: nullable(str),
+  after_sha256: nullable(str),
+  state: contract("EffectState"),
+  updated_at: str,
+});
 
 export const runSpecs: Specs<RunMethods> = {
   "run.submit": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: true,
-    params: object<RunMethods["run.submit"]["params"]>(
-      { command_id: contract("Id"), contract: contract("TaskContract") },
-      true,
-    ),
-    result: object<RunMethods["run.submit"]["result"]>(
-      { run: contract("Run"), run_token: str },
-      false,
-    ),
+    repeat: "command_id",
+    params: object<RunMethods["run.submit"]["params"]>({
+      command_id: contract("Id"),
+      contract: contract("TaskContract"),
+    }),
+    result: object<RunMethods["run.submit"]["result"]>({ run: contract("Run"), run_token: str }),
   },
   "run.get": {
     principals: WORKER_READ,
     writes: false,
     commandId: false,
-    params: object<RunMethods["run.get"]["params"]>({ run_id: contract("Id") }, true),
+    repeat: "same_key",
+    params: object<RunMethods["run.get"]["params"]>({ run_id: contract("Id") }),
     result: contract("Run"),
   },
   "run.events": {
     principals: WORKER_READ,
     writes: false,
     commandId: false,
-    params: object<RunMethods["run.events"]["params"]>(
-      {
-        run_id: contract("Id"),
-        after_seq: optional(int),
-        limit: optional(int),
-        follow: optional(bool),
-      },
-      true,
-    ),
-    result: object<RunMethods["run.events"]["result"]>(
-      {
-        run_id: str,
-        events: list(contract("RunEvent")),
-        last_seq: int,
-        head_seq: optional(int),
-        reset: optional(
-          object<{ cursor: number; snapshot: Run }>(
-            { cursor: int, snapshot: contract("Run") },
-            true,
-          ),
-        ),
-      },
-      false,
-    ),
+    repeat: "same_key",
+    params: object<RunMethods["run.events"]["params"]>({
+      run_id: contract("Id"),
+      after_seq: optional(int),
+      limit: optional(int),
+      follow: optional(bool),
+    }),
+    result: object<RunMethods["run.events"]["result"]>({
+      run_id: str,
+      events: list(contract("RunEvent")),
+      last_seq: int,
+      head_seq: optional(int),
+      reset: optional(
+        object<{ cursor: number; snapshot: Run }>({ cursor: int, snapshot: contract("Run") }),
+      ),
+    }),
   },
   "run.cancel": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: true,
+    repeat: "command_id",
     params: contract("CancelRequest"),
-    result: object<{ run: Run }>({ run: contract("Run") }, false),
+    result: object<{ run: Run }>({ run: contract("Run") }),
   },
   "run.resume": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: true,
-    params: object<RunMethods["run.resume"]["params"]>(
-      { command_id: contract("Id"), run_id: contract("Id") },
-      true,
-    ),
-    result: object<RunMethods["run.resume"]["result"]>(
-      { run: contract("Run"), run_token: str },
-      false,
-    ),
+    repeat: "command_id",
+    params: object<RunMethods["run.resume"]["params"]>({
+      command_id: contract("Id"),
+      run_id: contract("Id"),
+    }),
+    result: object<RunMethods["run.resume"]["result"]>({ run: contract("Run"), run_token: str }),
   },
   "run.review": {
     principals: OWNER_SYSTEM,
     writes: false,
     commandId: false,
-    params: object<RunMethods["run.review"]["params"]>({ run_id: contract("Id") }, true),
-    result: object<RunMethods["run.review"]["result"]>(
-      { run: contract("Run"), effects: list(effectRecord) },
-      false,
-    ),
+    repeat: "same_key",
+    params: object<RunMethods["run.review"]["params"]>({ run_id: contract("Id") }),
+    result: object<RunMethods["run.review"]["result"]>({
+      run: contract("Run"),
+      effects: list(effectRecord),
+    }),
   },
   "run.receipt": {
     principals: WORKER_READ,
     writes: false,
     commandId: false,
-    params: object<RunMethods["run.receipt"]["params"]>({ run_id: contract("Id") }, true),
-    result: object<RunMethods["run.receipt"]["result"]>(
-      { run_id: str, receipt: nullable(contract("ResultReceipt")) },
-      false,
-    ),
+    repeat: "same_key",
+    params: object<RunMethods["run.receipt"]["params"]>({ run_id: contract("Id") }),
+    result: object<RunMethods["run.receipt"]["result"]>({
+      run_id: str,
+      receipt: nullable(contract("ResultReceipt")),
+    }),
   },
   "run.reconcile": {
     principals: OWNER_SYSTEM,
     writes: true,
     commandId: false,
-    params: object<RunMethods["run.reconcile"]["params"]>(
-      { run_id: contract("Id"), effect_id: contract("Id") },
-      true,
-    ),
+    repeat: "same_key",
+    params: object<RunMethods["run.reconcile"]["params"]>({
+      run_id: contract("Id"),
+      effect_id: contract("Id"),
+    }),
     result: effectRecord,
   },
 };

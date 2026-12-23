@@ -133,7 +133,7 @@ export async function startFakeKernel(
         socket.write("this is not json\n");
         return;
       case "drop_write":
-        if (request.method === "run.submit") socket.destroy();
+        if (request.method === "run.submit" || request.method === "ideas.add") socket.destroy();
         return;
       case "too_large":
         if (ping) {
