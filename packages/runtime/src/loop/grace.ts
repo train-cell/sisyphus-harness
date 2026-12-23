@@ -13,21 +13,20 @@ export async function withGrace<T>(
   signal: AbortSignal,
   { clock, graceMs }: Grace,
 ): Promise<T> {
-  let stopTimer = () => {};
-  let onAbort = () => {};
-  const late = new Promise<never>((_, reject) => {
-    onAbort = () => {
-      stopTimer = clock.after(graceMs, () => {
-        reject(new RuntimeError("ERR_NOT_STOPPED", "It did not stop in time after the run ended."));
-      });
-    };
-    if (signal.aborted) onAbort();
-    else signal.addEventListener("abort", onAbort, { once: true });
-  });
+  const late = Promise.withResolvers<never>();
+  let stopTimer: (() => void) | undefined;
+  const onAbort = () => {
+    stopTimer = clock.after(graceMs, () => {
+      const text = "It did not stop in time after the run ended.";
+      late.reject(new RuntimeError("ERR_NOT_STOPPED", text));
+    });
+  };
+  if (signal.aborted) onAbort();
+  else signal.addEventListener("abort", onAbort, { once: true });
   try {
-    return await Promise.race([work(signal), late]);
+    return await Promise.race([work(signal), late.promise]);
   } finally {
-    stopTimer();
+    stopTimer?.();
     signal.removeEventListener("abort", onAbort);
   }
 }

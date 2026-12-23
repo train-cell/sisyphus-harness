@@ -61,15 +61,13 @@ async function look(looker: Looker, effect: EffectRef): Promise<Fate["seen"]> {
   const { host, clock, graceMs } = looker;
   if (host.probe === undefined) return "unknown";
   const limit = new AbortController();
-  let stopTimer = () => {};
-  const late = new Promise<Fate["seen"]>((done) => {
-    stopTimer = clock.after(graceMs, () => {
-      limit.abort();
-      done("unknown");
-    });
+  const late = Promise.withResolvers<Fate["seen"]>();
+  const stopTimer = clock.after(graceMs, () => {
+    limit.abort();
+    late.resolve("unknown");
   });
   try {
-    return await Promise.race([host.probe(effect, limit.signal), late]);
+    return await Promise.race([host.probe(effect, limit.signal), late.promise]);
   } catch {
     // A look that failed has seen nothing.
     return "unknown";

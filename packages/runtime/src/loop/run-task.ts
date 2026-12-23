@@ -113,7 +113,7 @@ class TaskRun {
     this.#settings = { ...DEFAULT_SETTINGS, ...deps.settings };
     this.#clock = deps.clock ?? systemClock;
     this.#flags = deps.flags ?? FlagSet.allOff();
-    this.#journal = new Journal(deps.store, deps.observe ?? (() => {}));
+    this.#journal = new Journal(deps.store, deps.observe);
     this.#shared = new SharedRetries(this.#settings.sharedRetries);
     this.#offered = offeredTools(contract, deps.host.tools);
     this.#shapes = new Map(this.#offered.map((tool) => [tool.name, tool]));
@@ -139,11 +139,11 @@ class TaskRun {
       const why = store.interrupted.reason as Interruption | undefined;
       if (why?.kind === "lost" || codeOf(error) === "ERR_STALE_LEASE") throw error;
       // Whoever ended the run from outside wrote a receipt, and then every write of this worker is refused.
-      const stands = await store.receipt().catch(() => null);
+      const stands = await store.receipt().catch(() => null); // intentionally ignored: the first error is thrown
       if (stands !== null) return this.#resultOf(stands);
       throw error;
     } finally {
-      stopTimer();
+      stopTimer?.();
       this.#control.dispose();
     }
   }
@@ -153,14 +153,14 @@ class TaskRun {
   }
 
   /** The time limit of the contract and its deadline, whichever comes first. */
-  #limitTime(createdAt: string): () => void {
+  #limitTime(createdAt: string): (() => void) | null {
     const first = endOfTime(this.#contract, createdAt);
-    if (first === null) return () => {};
+    if (first === null) return null;
     const over = () => this.#control.end("budget_exhausted", first.reason);
     const left = first.at - this.#clock.now();
     if (left <= 0) {
       over();
-      return () => {};
+      return null;
     }
     return this.#clock.after(left, over);
   }

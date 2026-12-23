@@ -35,7 +35,7 @@ export async function isFolder(root: string): Promise<boolean> {
   try {
     return (await stat(root)).isDirectory();
   } catch {
-    // Not there and not readable are the same for a run that has to work in it.
+    // intentionally ignored: not there and not readable are the same for a run that has to work in it
     return false;
   }
 }

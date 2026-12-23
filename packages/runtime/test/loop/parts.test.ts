@@ -205,7 +205,7 @@ describe("the journal", () => {
     store.text = async () => {
       throw new Error("disk");
     };
-    const journal = new Journal(store, () => {});
+    const journal = new Journal(store);
     journal.text("α");
     await new Promise((next) => setImmediate(next));
     await expect(journal.event({ type: "status", payload: {} })).rejects.toThrow("disk");

@@ -33,13 +33,13 @@ export interface ToolResultNote {
 
 export class Journal {
   readonly #store: RunStore;
-  readonly #observe: Observer;
+  readonly #observe: Observer | undefined;
   #pending = "";
   #writing: Promise<void> | null = null;
   #failure: { readonly error: unknown } | null = null;
   #last: Promise<void> = Promise.resolve();
 
-  constructor(store: RunStore, observe: Observer) {
+  constructor(store: RunStore, observe?: Observer) {
     this.#store = store;
     this.#observe = observe;
   }
@@ -48,7 +48,7 @@ export class Journal {
     // Text that came before the event must also stand before it.
     await this.flush();
     const written = await this.#store.append(event);
-    this.#observe({ kind: "event", seq: written.seq, event });
+    this.#observe?.({ kind: "event", seq: written.seq, event });
     return written;
   }
 
@@ -172,7 +172,7 @@ export class Journal {
         this.#failure ??= { error };
         throw error;
       }
-      this.#observe({ kind: "text", text });
+      this.#observe?.({ kind: "text", text });
     }
   }
 }
