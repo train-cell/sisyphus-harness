@@ -104,7 +104,12 @@ fn every_record_method_answers_a_valid_call_with_its_type() {
     ok(
         &mut system,
         "ledger.session_search",
-        json!({"session_id": "sess-7", "query": "γεια", "limit": 10}),
+        json!({"project_id": "proj-alpha", "session_id": "sess-7", "query": "γεια", "limit": 10}),
+    );
+    ok(
+        &mut system,
+        "ledger.get_entry",
+        json!({"entry_id": second["entry_id"], "project_id": "proj-alpha"}),
     );
     ok(
         &mut system,
@@ -210,10 +215,17 @@ fn every_record_method_answers_a_valid_call_with_its_type() {
     let note = memory::upsert(
         &app.ledger,
         &NoteDraft {
-            rel_path: "notes/answers.md".into(),
+            note_id: "note-answers".into(),
+            rel_path: "20_semantic/answers.md".into(),
+            source_sha256: "ab".repeat(32),
             project_id: "proj-alpha".into(),
             layer: Layer::Semantic,
             title: "Σημείωση".into(),
+            about: Some("δοκιμή".into()),
+            valid_to: None,
+            expired_reason: None,
+            replaces: vec![],
+            derived_from: vec![],
             body: "κείμενο της σημείωσης".into(),
             tags: vec!["test".into()],
             valid_from: "2026-12-23T10:00:00.000Z".into(),
@@ -236,4 +248,9 @@ fn every_record_method_answers_a_valid_call_with_its_type() {
         "memory.fts_search",
         json!({"project_id": "proj-alpha", "query": "κείμενο", "for_ai": false, "limit": 10}),
     );
+    let named = json!({"note_id": note.note_id, "content_sha256": note.content_sha256});
+    ok(&mut owner, "memory.approve_probation", named.clone());
+    let mut refusal = named;
+    refusal["reason"] = json!("δεν ισχύει πια");
+    ok(&mut owner, "memory.reject_probation", refusal);
 }

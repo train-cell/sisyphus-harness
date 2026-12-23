@@ -10,12 +10,18 @@
 import { withCommandId } from "./checks.ts";
 import type { CodeMethods } from "./table/code.ts";
 import { codeSpecs } from "./table/code.ts";
+import type { EntryMethods } from "./table/entries.ts";
+import { entrySpecs } from "./table/entries.ts";
 import type { GuardMethods } from "./table/guards.ts";
 import { guardSpecs } from "./table/guards.ts";
 import type { KernelMethods } from "./table/kernel.ts";
 import { kernelSpecs } from "./table/kernel.ts";
 import type { LedgerMethods } from "./table/ledger.ts";
 import { ledgerSpecs } from "./table/ledger.ts";
+import type { MemoryMethods } from "./table/memory.ts";
+import { memorySpecs } from "./table/memory.ts";
+import type { OrganMethods } from "./table/organs.ts";
+import { organSpecs } from "./table/organs.ts";
 import type { RecordMethods } from "./table/records.ts";
 import { recordSpecs } from "./table/records.ts";
 import type { RunMethods } from "./table/run.ts";
@@ -37,7 +43,10 @@ export interface MethodTable
     WorkMethods,
     StoreMethods,
     LedgerMethods,
+    EntryMethods,
     RecordMethods,
+    MemoryMethods,
+    OrganMethods,
     TokenMethods,
     TrustMethods,
     GuardMethods,
@@ -60,7 +69,10 @@ const JOINED = {
   ...workSpecs,
   ...storeSpecs,
   ...ledgerSpecs,
+  ...entrySpecs,
   ...recordSpecs,
+  ...memorySpecs,
+  ...organSpecs,
   ...tokenSpecs,
   ...trustSpecs,
   ...guardSpecs,

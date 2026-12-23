@@ -577,9 +577,44 @@ pub const METHODS: &[Spec] = &[
     row("ledger.get_branch", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("BranchRequest"))
         .answers(Answer::Shape("[EntryRecord]")),
-    row("ledger.session_search", SYSTEM, Global, false, Registered)
-        .takes(Params::Shape("EntrySearch"))
-        .answers(Answer::Shape("[EntryHit]")),
+    row("ledger.get_entry", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("EntryRequest"))
+        .answers(Answer::Shape("EntryPlace")),
+    row(
+        "ledger.session_search",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("EntrySearch"))
+    .answers(Answer::Shape("EntryPage")),
+    row("ledger.record_organ", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("OrganReport"))
+        .answers(Answer::Shape("OrganMetrics"))
+        .repeats(Repeat::CommandId),
+    row(
+        "ledger.organ_accounts",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("Listing"))
+    .answers(Answer::Shape("OrganAccounts")),
+    row("ledger.pin_organ", OWNER, Global, true, Registered)
+        .takes(Params::Shape("OrganPin"))
+        .answers(Answer::Shape("OrganMetrics"))
+        .repeats(Repeat::CommandId),
+    row(
+        "ledger.organ_usage",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("OrganUsageSince"))
+    .answers(Answer::Shape("[OrganUse]")),
     row("cron.list", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("Listing"))
         .answers(Answer::Shape("CronPage")),
@@ -612,7 +647,7 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("JobRef"))
         .answers(Answer::Shape("[CronExecution]")),
     row("memory.index_sync", SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("ProjectRef"))
+        .takes(Params::Shape("SyncRequest"))
         .answers(Answer::Shape("IndexSync"))
         .repeats(Repeat::CommandId),
     row("memory.fts_search", OWNER_SYSTEM, Global, false, Registered)
@@ -635,18 +670,20 @@ pub const METHODS: &[Spec] = &[
         OWNER_SYSTEM,
         Global,
         true,
-        Missing("M3.1"),
+        Registered,
     )
-    .answers(Answer::Unset)
+    .takes(Params::Shape("NoteApproval"))
+    .answers(Answer::Shape("ApprovedNote"))
     .repeats(Repeat::CommandId),
     row(
         "memory.reject_probation",
         OWNER_SYSTEM,
         Global,
         true,
-        Missing("M3.1"),
+        Registered,
     )
-    .answers(Answer::Unset)
+    .takes(Params::Shape("NoteRejection"))
+    .answers(Answer::Shape("NoteHeader"))
     .repeats(Repeat::CommandId),
     // The index lives in the code program and an edit is only a proposal, so these keep nothing and are reads.
     row("codeidx.build_graph", SYSTEM, Run, false, Registered)
@@ -704,9 +741,10 @@ pub const METHODS: &[Spec] = &[
         SYSTEM,
         Global,
         false,
-        Missing("M3.4"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("SearchTexts"))
+    .answers(Answer::Shape("SearchWords")),
     row(
         "tokenizer.compress_tool_output",
         SYSTEM,
@@ -883,6 +921,10 @@ pub const SHAPES: &[Shape] = &[
             ("short_code", "string"),
             ("owner_devices", "[string]"),
         ],
+    },
+    Shape {
+        name: "ApprovedNote",
+        fields: &[("note", "NoteHeader"), ("still_in_force", "[string]")],
     },
     Shape {
         name: "ArenaResultRequest",
@@ -1223,11 +1265,42 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "EntryCopy",
+        fields: &[("entry_id", "string"), ("session_id", "string")],
+    },
+    Shape {
         name: "EntryHit",
         fields: &[
             ("entry_id", "string"),
             ("session_id", "string"),
-            ("exact", "boolean"),
+            ("project_id", "string"),
+            ("git_branch", "string|null"),
+            ("surface", "Surface"),
+            ("turn_index", "integer"),
+            ("role", "SessionRole"),
+            ("created_at", "string"),
+            ("passage", "string"),
+            ("start", "integer"),
+            ("end", "integer"),
+            ("score", "ScoreParts"),
+            ("also_in", "[EntryCopy]"),
+        ],
+    },
+    Shape {
+        name: "EntryPage",
+        fields: &[("items", "[EntryHit]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "EntryPlace",
+        fields: &[
+            ("entry_id", "string"),
+            ("session_id", "string"),
+            ("project_id", "string"),
+            ("surface", "Surface"),
+            ("turn_index", "integer"),
+            ("role", "SessionRole"),
+            ("content_sha256", "string"),
+            ("created_at", "string"),
         ],
     },
     Shape {
@@ -1243,11 +1316,28 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "EntryRequest",
+        fields: &[
+            ("entry_id", "string"),
+            ("project_id", "?string|null"),
+            ("all_projects", "?boolean"),
+        ],
+    },
+    Shape {
         name: "EntrySearch",
         fields: &[
-            ("session_id", "string"),
+            ("project_id", "?string|null"),
+            ("all_projects", "?boolean"),
             ("query", "string"),
             ("limit", "integer"),
+            ("session_id", "?string|null"),
+            ("roles", "?[SessionRole]|null"),
+            ("git_branch", "?string|null"),
+            ("since", "?string|null"),
+            ("until", "?string|null"),
+            ("outcome", "?TerminalState|null"),
+            ("cursor", "?string|null"),
+            ("rules", "?SearchRules|null"),
         ],
     },
     Shape {
@@ -1399,7 +1489,9 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("indexed", "integer"),
             ("removed", "integer"),
-            ("unindexed", "[string]"),
+            ("wanted", "[string]"),
+            ("refused", "[RefusedNote]"),
+            ("projects", "[string]"),
         ],
     },
     Shape {
@@ -1606,6 +1698,39 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "NoteApproval",
+        fields: &[
+            ("note_id", "string"),
+            ("content_sha256", "string"),
+            ("sessions", "?[string]|null"),
+        ],
+    },
+    Shape {
+        name: "NoteDraft",
+        fields: &[
+            ("note_id", "string"),
+            ("rel_path", "string"),
+            ("source_sha256", "string"),
+            ("project_id", "string"),
+            ("layer", "MemoryLayer"),
+            ("title", "string"),
+            ("about", "?string|null"),
+            ("body", "string"),
+            ("tags", "[string]"),
+            ("valid_from", "string"),
+            ("valid_to", "?string|null"),
+            ("expired_reason", "?string|null"),
+            ("replaces", "[string]"),
+            ("derived_from", "[string]"),
+            ("pinned", "boolean"),
+            ("ai_visible", "boolean"),
+            ("probation", "boolean"),
+            ("origin_id", "string"),
+            ("evidence", "[EvidenceHandle]"),
+            ("confidence", "number"),
+        ],
+    },
+    Shape {
         name: "NoteRef",
         fields: &[("note_id", "string")],
     },
@@ -1616,19 +1741,80 @@ pub const SHAPES: &[Shape] = &[
             ("query", "string"),
             ("for_ai", "boolean"),
             ("limit", "integer"),
+            ("among", "?[string]|null"),
+            ("rules", "?SearchRules|null"),
         ],
+    },
+    Shape {
+        name: "NoteRejection",
+        fields: &[
+            ("note_id", "string"),
+            ("content_sha256", "string"),
+            ("reason", "string"),
+        ],
+    },
+    Shape {
+        name: "NoteStamp",
+        fields: &[("note_id", "string"), ("source_sha256", "string")],
     },
     Shape {
         name: "OrganArchived",
         fields: &[("artifact_id", "string"), ("archived_sha256", "string")],
     },
     Shape {
+        name: "OrganAccounts",
+        fields: &[("items", "[OrganMetrics]"), ("next_cursor", "string|null")],
+    },
+    Shape {
         name: "OrganPage",
         fields: &[("items", "[string]"), ("next_cursor", "string|null")],
     },
     Shape {
+        name: "OrganPin",
+        fields: &[
+            ("command_id", "?string"),
+            ("organ_id", "string"),
+            ("pinned", "boolean"),
+        ],
+    },
+    Shape {
+        name: "OrganReport",
+        fields: &[
+            ("command_id", "?string"),
+            ("organ_id", "string"),
+            ("organ_kind", "string"),
+            ("provenance", "string"),
+            ("state", "string"),
+            ("state_since_utc", "string"),
+            ("invocations_30d", "integer"),
+            ("errors_30d", "integer"),
+            ("avg_prompt_tokens", "integer"),
+            ("avg_wall_ms", "integer"),
+            ("last_used_utc", "?string|null"),
+            ("installed_sha256", "string"),
+        ],
+    },
+    Shape {
         name: "OrganRestored",
         fields: &[("artifact_id", "string"), ("restored", "boolean")],
+    },
+    Shape {
+        name: "OrganUsageSince",
+        fields: &[("since_utc", "string")],
+    },
+    Shape {
+        name: "OrganUse",
+        fields: &[
+            ("organ_id", "string"),
+            ("uses", "integer"),
+            ("errors", "integer"),
+            ("wrong", "integer"),
+            ("missed", "integer"),
+            ("avg_prompt_tokens", "integer|null"),
+            ("avg_wall_ms", "integer|null"),
+            ("last_used_utc", "string|null"),
+            ("last_used_by_cron_utc", "string|null"),
+        ],
     },
     Shape {
         name: "OutboxAck",
@@ -1783,6 +1969,15 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("recorded", "boolean")],
     },
     Shape {
+        name: "RefusedNote",
+        fields: &[
+            ("note_id", "string"),
+            ("rel_path", "string"),
+            ("code", "string"),
+            ("message", "string"),
+        ],
+    },
+    Shape {
         name: "Registered",
         fields: &[("registered", "boolean")],
     },
@@ -1851,6 +2046,22 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "RunWithToken",
         fields: &[("run", "Run"), ("run_token", "string")],
+    },
+    Shape {
+        name: "SearchTexts",
+        fields: &[("texts", "[string]"), ("rules", "?SearchRules|null")],
+    },
+    Shape {
+        name: "SearchWord",
+        fields: &[
+            ("word", "string"),
+            ("others", "[string]"),
+            ("is_filler", "boolean"),
+        ],
+    },
+    Shape {
+        name: "SearchWords",
+        fields: &[("texts", "[[SearchWord]]")],
     },
     Shape {
         name: "SandboxEnd",
@@ -2066,6 +2277,15 @@ pub const SHAPES: &[Shape] = &[
             ("growth_enabled", "boolean"),
             ("fault", "string|null"),
             ("autopromote", "AutoPromoteState"),
+        ],
+    },
+    Shape {
+        name: "SyncRequest",
+        fields: &[
+            ("project_id", "string"),
+            ("present", "?[NoteStamp]|null"),
+            ("notes", "?[NoteDraft]|null"),
+            ("forget", "?[string]|null"),
         ],
     },
     Shape {

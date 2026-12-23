@@ -192,10 +192,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 50 reads, 51 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 54 reads, 55 writes with a
 `command_id`, one same-key write and five `not_safe` methods.
 
-- `command_id` (51 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (55 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -314,6 +314,55 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
 - The price, measured with a debug build and `HARNESS_FULL_FLUSH=1` on the development machine under other load: about 5 ms for each
   commit that waits. One client adds about 80 session entries per second (110 before; each one also flushes its blob) and about 2,000 calls with token text. Reads have a
   connection of their own that cannot write, so a permission check does not wait with a commit: p95 0.51 ms beside four busy writers.
+
+## Past conversations (M3.2)
+
+Two methods read what was said in past conversations (plan §9.1 "Session search", H7).
+
+- **`ledger.session_search`** (owner, system) answers a question with places: entry, session, project, branch, turn, role, time, the
+  original passage and its first and last character in the entry, counted in Unicode code points. It asks the index step by step: the words,
+  then their other forms, then a part of the words when nothing has them all. The words as they were typed come first. An answer is a page of
+  at most 50 places with a cursor.
+- **`ledger.get_entry`** (owner, system) gives one entry with its place, so that a link opens exactly that turn. Appendix B has no method for
+  this: `ledger.get_branch` gives a whole path and knows no project.
+
+Rules of both:
+
+- A call names one project, or it says `all_projects: true`. Only the owner may say that. Entries of other projects are left out by the query
+  itself, and an entry of another project gives the same answer as one that never was. What has no project belongs to `home`.
+- A fork takes the turns before it along. The same entry in several conversations is one hit, the oldest one, and `also_in` names the others.
+- Conversations of the surface `eval` are trials of the harness and are not searched.
+- The role says who wrote an entry. What a tool or a file wrote has the role `tool` and is never shown as the word of the person. The surface
+  says where the conversation was held: in one of a schedule (`cron`) the turn of the "user" is the goal of the job, and nobody typed it there.
+- When the original text is gone, the place stays, without a passage.
+
+The owner may call them as well, because a person may read their own conversations. The entry and its search row have one number, so a fork
+copies the rows of its turns without reading the whole index.
+
+## Skills and other organs (M3.4)
+
+Appendix A has the table `organ_metrics`, and Appendix B no method that reads or writes it. These four do (plan §9.3, §10.7):
+
+- **`ledger.record_organ`** (system) writes the account of one organ: its state and since when, its use, errors and cost over 30 days,
+  the last use, and the version that is installed. A curator calls it.
+- **`ledger.organ_accounts`** (owner, system) lists the accounts, a page at a time.
+- **`ledger.pin_organ`** (owner) pins an organ or lets it go. `record_organ` has no member for it, so no curator can take a pin away.
+- **`ledger.organ_usage`** (owner, system) counts what real work did with each organ since a moment.
+
+Rules:
+
+- **A pin is kept by the kernel.** `store.archive_organ` and an account with the state `archived` or `disabled` are refused for a pinned
+  organ, whoever asks. Without a pin the kernel archives for the owner and for the system. The system has to follow the gate of the ring:
+  a curator puts away by itself only what is declarative, and only while automatic promotion is on (`docs/guides/SKILLS.md`).
+- **What counts as use.** The last event of a run (`task_done` or `task_fail`) says in `metadata.organs.used` which organs it used and how
+  many tokens each added to the prompt. A correction of the person (`user_correction`) names in `wrong` what should not have been used and
+  in `missed` what should have been. Only the origins `user` and `cron_run` count. A trial, a replay or a test would keep alive what nobody
+  needs. A report in another form counts for nothing.
+- **An organ that was never used** is old only from the moment on that its state began (`state_since_utc`, migration 5).
+
+`tokenizer.tokenize_search` (system, Appendix B) gives the words of up to 1000 texts as the search reads them: without accents and capitals,
+each with its other forms and aliases, and a mark for a word that says little. A program that compares words of its own uses this, so Greek
+is handled at one place.
 
 ## Not in this build
 
@@ -504,8 +553,8 @@ Changes to the schema of Appendix A:
 
 Gaps, open at this build:
 
-- `MemoryHit.search_mode` is `keyword` only, `ScoreParts.semantic` is absent, and `conflicts_with` is always empty until embeddings and
-  conflict detection exist (M2).
+- The index answers `MemoryHit.search_mode` `keyword` only, without `ScoreParts.semantic`. The search by meaning is outside the kernel
+  (decision D23, memory.md) and asks the index which of its hits may be shown.
 - `memory.index_sync` answers `IndexSync`, which has no contract type.
 - The `ledger.*` answers that carry records of sessions, snapshots, handoffs, outbox messages, spans and telemetry have no contract type
   for those records, so they are checked by their shapes only.

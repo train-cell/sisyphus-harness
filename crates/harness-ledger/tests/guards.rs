@@ -11,7 +11,7 @@ use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::evolution::canary;
 use harness_ledger::evolution::candidates::{self, Mode, NewCandidate, TrustRing};
 use harness_ledger::evolution::economics::{self, Economics};
-use harness_ledger::memory::{self, Layer, NoteDraft};
+use harness_ledger::memory::{self, NoteDraft};
 use harness_ledger::outbox;
 use harness_ledger::profiles::{self, ProfileStatus, Staging};
 use harness_ledger::routes::{self, NewDecision};
@@ -337,19 +337,8 @@ fn a_candidate_is_proposed_once_and_its_records_need_it() {
 fn a_note_has_a_confidence_from_zero_to_one() {
     let (_home, ledger) = common::fresh();
     let draft = |confidence: f64| NoteDraft {
-        rel_path: "Notes/σημείωση.md".into(),
-        project_id: "project-one".into(),
-        layer: Layer::Semantic,
-        title: "Σημείωση".into(),
-        body: "Η αναζήτηση".into(),
-        tags: vec![],
-        valid_from: NOW.into(),
-        pinned: false,
-        ai_visible: true,
-        probation: false,
         confidence,
-        origin_id: "user".into(),
-        evidence: vec![],
+        ..common::notes::note("20_semantic/σημείωση.md", "Σημείωση", "Η αναζήτηση")
     };
     assert_eq!(
         refused_member(memory::upsert(&ledger, &draft(1.5))),

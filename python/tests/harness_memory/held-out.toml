@@ -1,0 +1,137 @@
+# The second set. It was written after the last change of the search rules and before anybody saw its result, so
+# it shows how the rules do on questions that they were not made for. Do not change a rule because of it: write a
+# new set first. One family of endings (γεγονός, γεγονότα) was added later for other reasons; it changed no answer here.
+
+[[note]]
+id = "login"
+el = "Μετά από πέντε λάθος κωδικούς ο λογαριασμός κλειδώνει για δεκαπέντε λεπτά."
+en = "After five wrong passwords the account is locked for fifteen minutes."
+[[note.question]]
+el = "πόσο κλειδώνεται ένας λογαριασμός"
+en = "how long is an account locked"
+[[note.question]]
+el = "λαθος κωδικος"
+en = "wrong password"
+
+[[note]]
+id = "logs"
+el = "Τα αρχεία καταγραφής διαγράφονται αυτόματα όταν περάσουν δεκατέσσερις ημέρες."
+en = "Log files are deleted automatically after fourteen days."
+[[note.question]]
+el = "διαγραφή αρχείων καταγραφής"
+en = "deleting log files"
+[[note.question]]
+el = "ΠΟΤΕ ΔΙΑΓΡΑΦΕΤΑΙ ΤΟ ΑΡΧΕΙΟ"
+en = "WHEN IS THE FILE DELETED"
+
+[[note]]
+id = "fonts"
+el = "Στις παρουσιάσεις χρησιμοποιούμε μεγάλα γράμματα και το πολύ τρία χρώματα."
+en = "In presentations we use large letters and at most three colors."
+[[note.question]]
+el = "χρώμα παρουσίασης"
+en = "presentation color"
+[[note.question]]
+el = "ποσα χρωματα χρησιμοποιουνται"
+en = "how many colors are used"
+
+[[note]]
+id = "meeting"
+el = "Η εβδομαδιαία σύσκεψη ξεκινά στις δέκα και τα πρακτικά γράφονται από τη Μαρίνα."
+en = "The weekly meeting starts at ten and the minutes are written by Marina."
+[[note.question]]
+el = "ποιος γράφει τα πρακτικά"
+en = "who writes the minutes"
+[[note.question]]
+el = "τι ωρα ξεκιναει η συσκεψη"
+en = "what time does the meeting start"
+
+[[note]]
+id = "heating"
+el = "Η θέρμανση ανάβει μόνη της όταν η θερμοκρασία πέσει κάτω από δεκαοκτώ βαθμούς."
+en = "The heating turns on by itself when the temperature falls below eighteen degrees."
+[[note.question]]
+el = "θερμοκρασίες θέρμανσης"
+en = "heating temperatures"
+[[note.question]]
+el = "σε ποσους βαθμους αναβει η θερμανση"
+en = "at how many degrees does the heating turn on"
+
+[[note]]
+id = "contract"
+el = "Το συμβόλαιο με τον προμηθευτή λήγει τον Μάρτιο και ανανεώνεται γραπτώς."
+en = "The contract with the supplier ends in March and is renewed in writing."
+[[note.question]]
+el = "πότε λήγουν τα συμβόλαια"
+en = "when do the contracts end"
+[[note.question]]
+el = "ανανεωση συμβολαιου"
+en = "renewing the contract"
+
+[[note]]
+id = "search"
+el = "Η αναζήτηση διαβάζει πρώτα τον δείκτη src/index/reader.rs και μετά τον δίσκο."
+en = "The search reads the index src/index/reader.rs first and the disk afterwards."
+[[note.question]]
+el = "reader.rs δείκτης"
+en = "reader.rs index"
+[[note.question]]
+el = "τι αναζητούμε πρώτα"
+en = "what is searched first"
+
+[[note]]
+id = "allergy"
+el = "Η Ελένη έχει αλλεργία στους ξηρούς καρπούς και αποφεύγει το σουσάμι."
+en = "Eleni is allergic to nuts and avoids sesame."
+[[note.question]]
+el = "αλλεργίες της Ελένης"
+en = "Eleni allergic"
+[[note.question]]
+el = "ποιος δεν τρωει σουσαμι"
+en = "who does not eat sesame"
+
+[[note]]
+id = "language"
+el = "Οι νέες λειτουργίες γράφονται σε Rust, εκτός αν χρειάζονται γρήγορα πρωτότυπα."
+en = "New features are written in Rust unless a quick prototype is needed."
+[[note.question]]
+el = "σε ποια γλωσσα γραφουμε τη νεα λειτουργια"
+en = "in which language do we write a new feature"
+[[note.question]]
+el = "πρωτότυπο"
+en = "prototypes"
+
+[[note]]
+id = "travel"
+el = "Για τα ταξίδια κλείνουμε εισιτήρια με δυνατότητα ακύρωσης ως την παραμονή."
+en = "For trips we book tickets that can be cancelled until the day before."
+[[note.question]]
+el = "ακυρωνεται το εισιτηριο"
+en = "can a ticket be cancelled"
+[[note.question]]
+meaning = true
+el = "αεροπορική κράτηση"
+en = "flight reservation"
+
+[[note]]
+id = "printer"
+el = "Ο εκτυπωτής του ορόφου τυπώνει μόνο ασπρόμαυρα και θέλει χαρτί Α4."
+en = "The printer on this floor prints only black and white and needs A4 paper."
+[[note.question]]
+el = "εκτυπωτές χαρτιά"
+en = "printers papers"
+[[note.question]]
+el = "εκτύπωση ασπρόμαυρη"
+en = "printing in black and white"
+
+[[note]]
+id = "budget"
+el = "Κάθε εργασία ξοδεύει το πολύ δύο ευρώ και μετά ζητά έγκριση."
+en = "Each task spends at most two euros and then asks for approval."
+[[note.question]]
+el = "πόσα ξοδεύουν οι εργασίες"
+en = "how much do tasks spend"
+[[note.question]]
+meaning = true
+el = "όριο κόστους"
+en = "cost limit"

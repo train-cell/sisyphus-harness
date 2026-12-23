@@ -18,7 +18,7 @@ use harness_ledger::evolution::candidates::{
 };
 use harness_ledger::evolution::contracts::{self, NewContract};
 use harness_ledger::handoffs::{self, NewHandoff};
-use harness_ledger::memory::{self, Layer, NoteDraft};
+use harness_ledger::memory::{self, NoteDraft};
 use harness_ledger::runs::{self, EventDraft, RunEventRequest};
 use harness_ledger::snapshots::{self, NewSnapshot};
 use harness_ledger::{FixedClock, Ledger, outbox, sessions};
@@ -386,18 +386,7 @@ fn candidate() -> NewCandidate {
 
 fn note(evidence: &str) -> NoteDraft {
     NoteDraft {
-        rel_path: "Notes/σημείωση.md".into(),
-        project_id: "project-one".into(),
-        layer: Layer::Semantic,
-        title: "Σημείωση".into(),
-        body: "Η αναζήτηση".into(),
-        tags: vec![],
-        valid_from: "2026-12-23T18:00:00.000Z".into(),
-        pinned: false,
-        ai_visible: true,
-        probation: false,
-        confidence: 1.0,
-        origin_id: "user".into(),
         evidence: vec![json!(format!("evidence://{evidence}"))],
+        ..common::notes::note("20_semantic/σημείωση.md", "Σημείωση", "Η αναζήτηση")
     }
 }

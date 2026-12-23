@@ -121,7 +121,9 @@ def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes
         stderr=subprocess.DEVNULL,
     )
     socket_path = home / "run" / "kernel.sock"
-    deadline = time.monotonic() + 10
+    # Only a test that fails waits this long: other full checks can make this computer many times
+    # slower.
+    deadline = time.monotonic() + 120
     while True:
         if child.poll() is not None:
             raise RuntimeError(f"the kernel stopped at start with code {child.returncode}")
@@ -130,7 +132,7 @@ def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes
         if time.monotonic() > deadline:
             child.kill()
             child.wait()
-            raise RuntimeError("the kernel did not open its socket within 10 seconds")
+            raise RuntimeError("the kernel did not open its socket within two minutes")
         time.sleep(0.025)
 
 

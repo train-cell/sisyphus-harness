@@ -163,11 +163,12 @@ describe("the session", () => {
       content: contract.goal,
     });
     const hits = await at.system.call("ledger.session_search", {
+      project_id: contract.project.project_id,
       session_id: contract.session_id,
       query: "κοιταζω",
       limit: 5,
     });
-    expect(hits).toHaveLength(1);
+    expect(hits.items).toHaveLength(1);
   });
 });
 
@@ -207,7 +208,7 @@ describe("the writes of a turn", () => {
   });
 
   it("keep a message of any length, and none of it when the event is refused", async () => {
-    const { grant } = await submit(at.system, "long");
+    const { contract, grant } = await submit(at.system, "long");
     const store = await connect(grant);
     const said = (content: string) => ({
       type: "status" as const,
@@ -235,8 +236,13 @@ describe("the writes of a turn", () => {
     expect(seq).toEqual(seq.map((_, index) => (seq[0] ?? 0) + index));
     const wrong = { ...said("nobody gets this"), nextState: "succeeded" as const };
     await expect(store.append(wrong)).rejects.toMatchObject({ code: "ERR_CONTRACT_RULE" });
-    const hits = { session_id: grant.run.session_id, query: "nobody", limit: 5 };
-    expect(await at.system.call("ledger.session_search", hits)).toEqual([]);
+    const hits = await at.system.call("ledger.session_search", {
+      project_id: contract.project.project_id,
+      session_id: contract.session_id,
+      query: "nobody",
+      limit: 5,
+    });
+    expect(hits.items).toEqual([]);
   });
 });
 

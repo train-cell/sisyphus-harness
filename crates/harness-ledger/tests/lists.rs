@@ -1,16 +1,16 @@
 //! Lists of the registries, with a limit and a cursor: cron jobs, feature flags, model profiles, idea cards,
-//! probationary notes. Also the memory index sync: orphaned index rows are removed and unindexed notes are
-//! reported, since the ledger keeps no note bodies.
+//! notes that wait for a decision.
 #![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
 mod common;
 
 use common::fresh;
+use common::notes::{confirmed, note, put};
 use harness_ledger::cron::{self, MissedRunPolicy, NewJob, OriginKind};
 use harness_ledger::evolution::ideas;
 use harness_ledger::flags::{self, FlagSetting};
 use harness_ledger::lists;
-use harness_ledger::memory::{self, Layer, NoteDraft};
+use harness_ledger::memory::NoteDraft;
 use harness_ledger::profiles;
 
 fn job(name: &str) -> NewJob {
@@ -26,24 +26,6 @@ fn job(name: &str) -> NewJob {
         missed_run_policy: MissedRunPolicy::Skip,
         permissions: serde_json::json!([]),
         next_run_utc: None,
-    }
-}
-
-fn note(path: &str, probation: bool) -> NoteDraft {
-    NoteDraft {
-        rel_path: path.into(),
-        project_id: "project-one".into(),
-        layer: Layer::Semantic,
-        title: "Σημείωση".into(),
-        body: "κείμενο της σημείωσης".into(),
-        tags: vec![],
-        valid_from: "2026-12-23T18:00:00.000Z".into(),
-        pinned: false,
-        ai_visible: true,
-        probation,
-        origin_id: "user".into(),
-        evidence: vec![],
-        confidence: 0.8,
     }
 }
 
@@ -142,53 +124,17 @@ fn model_profiles_and_idea_cards_are_listed_in_pages() {
 }
 
 #[test]
-fn only_the_probationary_notes_of_the_project_are_listed() {
+fn only_the_notes_of_the_project_that_wait_are_listed() {
     let (_home, ledger) = fresh();
-    memory::upsert(&ledger, &note("notes/kept.md", false)).unwrap();
-    let waiting = memory::upsert(&ledger, &note("notes/waiting.md", true)).unwrap();
-    let mut other = note("notes/other.md", true);
-    other.project_id = "project-two".into();
-    memory::upsert(&ledger, &other).unwrap();
+    confirmed(&ledger, &note("20_semantic/kept.md", "Τίτλος", "σώμα"));
+    let waiting = put(&ledger, &note("20_semantic/waiting.md", "Τίτλος", "άλλο"));
+    let other = NoteDraft {
+        project_id: "project-two".into(),
+        ..note("20_semantic/other.md", "Τίτλος", "σώμα")
+    };
+    put(&ledger, &other);
     let page = lists::probation(&ledger, "project-one", 10, None).unwrap();
-    assert_eq!(
-        page.items
-            .iter()
-            .map(|n| n.note_id.clone())
-            .collect::<Vec<_>>(),
-        vec![waiting.note_id]
-    );
-}
-
-#[test]
-fn the_index_sync_removes_an_orphaned_row_and_reports_an_unindexed_note() {
-    let (home, ledger) = fresh();
-    let kept = memory::upsert(&ledger, &note("notes/a.md", false)).unwrap();
-    let gone = memory::upsert(&ledger, &note("notes/b.md", false)).unwrap();
-    let synced = memory::index_sync(&ledger, "project-one").unwrap();
-    assert_eq!(
-        (synced.indexed, synced.removed, synced.unindexed.len()),
-        (2, 0, 0)
-    );
-    drop(ledger);
-    let connection = rusqlite::Connection::open(home.ledger_path()).unwrap();
-    connection
-        .execute(
-            "DELETE FROM memory_notes WHERE note_id = ?1",
-            [&gone.note_id],
-        )
-        .unwrap();
-    connection
-        .execute("DELETE FROM memory_fts WHERE note_id = ?1", [&kept.note_id])
-        .unwrap();
-    drop(connection);
-    let ledger = common::open_at(&home.ledger_path());
-    let after = memory::index_sync(&ledger, "project-one").unwrap();
-    assert_eq!(after.removed, 1, "the row of the deleted note is removed");
-    assert_eq!(
-        after.unindexed,
-        vec![kept.note_id],
-        "the note without an index row is reported"
-    );
+    assert_eq!(page.items, [waiting]);
 }
 
 fn staging(id: &str, settings: &serde_json::Value, expected: Option<&str>) -> profiles::Staging {
