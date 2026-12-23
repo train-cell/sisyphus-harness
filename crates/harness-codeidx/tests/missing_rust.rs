@@ -8,7 +8,7 @@ use common::{Case, open};
 
 const LIB: (&str, &str) = ("Cargo.toml", "[package]\nname = \"shop\"\n");
 
-const RUST: [Case; 18] = [
+const RUST: [Case; 21] = [
     (
         "make",
         "src/lib.rs",
@@ -245,6 +245,54 @@ const RUST: [Case; 18] = [
             (
                 "src/b.rs",
                 "pub fn x(y: i64) -> i64 { match y { 1 if crate::a::tag() => 1, _ => 2 } }\n",
+            ),
+        ],
+    ),
+    (
+        "Money",
+        "src/b.rs",
+        &[
+            LIB,
+            ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+            (
+                "src/a.rs",
+                "pub struct Money;\npub trait Tag { fn tag(); }\nimpl Tag for Money { fn tag() {} }\n",
+            ),
+            (
+                "src/b.rs",
+                "use crate::a::Money;\npub fn x() { drop(Vec::<Money>::new()); }\n",
+            ),
+        ],
+    ),
+    (
+        "Money",
+        "src/b.rs",
+        &[
+            LIB,
+            ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+            (
+                "src/a.rs",
+                "pub struct Money;\npub trait Tag { fn tag(); }\nimpl Tag for Money { fn tag() {} }\n",
+            ),
+            (
+                "src/b.rs",
+                "use crate::a::{Money, Tag};\npub fn x() { <Money as Tag>::tag(); }\n",
+            ),
+        ],
+    ),
+    (
+        "Money.tag",
+        "src/b.rs",
+        &[
+            LIB,
+            ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+            (
+                "src/a.rs",
+                "pub struct Money;\npub trait Tag { fn tag(); }\nimpl Tag for Money { fn tag() {} }\n",
+            ),
+            (
+                "src/b.rs",
+                "use crate::a::{Money, Tag};\npub fn y<T: Tag>() { T::tag(); }\npub fn x() { y::<Money>(); }\n",
             ),
         ],
     ),

@@ -64,7 +64,7 @@ pub struct Graph<'a> {
     users: HashMap<Id, Vec<Edge>>,
     importers: HashMap<usize, BTreeSet<usize>>,
     gaps: Vec<Gap>,
-    /// Names that so many symbols have that no use of them was followed, with the first such use.
+    /// Names that so many symbols or fields have that not every use of them was followed, with the first such use.
     common: HashMap<(Language, &'a str), Gap>,
 }
 
@@ -93,7 +93,7 @@ impl<'a> Graph<'a> {
             }
             for one in &file.facts.uses {
                 let meant = self.meaning.meant(at, one);
-                if meant.is_too_common {
+                if meant.is_open {
                     let name = (file.language, one.name.as_str());
                     self.common.entry(name).or_insert_with(|| Gap {
                         path: file.path.to_owned(),
@@ -296,9 +296,14 @@ impl<'a> Graph<'a> {
         let gaps: Vec<&Gap> = more.iter().chain(gaps).collect();
         done.gap_count = gaps.len();
         done.is_complete = gaps.is_empty() && !done.is_cut;
-        // A file that nobody could read says less than a call that nobody could follow, so those come first.
+        // What is about the question itself comes first. A file that nobody could read says less than a call that nobody could follow.
+        let rank = |kind| match kind {
+            GapKind::ImplicitUse | GapKind::CommonName => 0,
+            GapKind::DynamicCall => 2,
+            _ => 1,
+        };
         let mut gaps: Vec<Gap> = gaps.into_iter().cloned().collect();
-        gaps.sort_by_key(|gap| (gap.kind == GapKind::DynamicCall, gap.path.clone(), gap.line));
+        gaps.sort_by_key(|gap| (rank(gap.kind), gap.path.clone(), gap.line));
         gaps.truncate(MOST_GAPS);
         done.gaps = gaps;
     }

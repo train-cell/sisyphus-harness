@@ -93,7 +93,8 @@ pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             if !reader.is_called() {
                 scoped(reader, node, node, false);
             }
-            false
+            // `Vec::<Money>::new` has names between the signs.
+            reader.text(node).contains('<')
         }
         "field_expression" => true,
         "identifier" | "type_identifier" | "self" | "crate" | "super" | "metavariable" => {
@@ -228,14 +229,32 @@ fn import(reader: &mut Reader<'_>, what: Node<'_>) {
     }
 }
 
+/// `Vec::<Money>` without what stands between the signs. `<Money as Tag>` is a value that nobody knows here.
+fn without_types(path: &str) -> String {
+    if path.starts_with('<') {
+        return "?".to_owned();
+    }
+    let mut depth = 0_usize;
+    let mut left = String::new();
+    for one in path.chars() {
+        match one {
+            '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => left.push(one),
+            _ => {}
+        }
+    }
+    left.trim_end_matches(':').replace("::::", "::")
+}
+
 fn scoped(reader: &mut Reader<'_>, place: Node<'_>, node: Node<'_>, is_call: bool) {
-    let before = reader.field(node, "path").unwrap_or_default();
+    let path = reader.field(node, "path").unwrap_or_default();
+    let path = without_types(path);
     let name = reader.field(node, "name").unwrap_or_default();
-    reader.uses(place, name, before, is_call);
+    reader.uses(place, name, &path, is_call);
     // `Type::new` also uses `Type`.
-    if let Some(path) = node.child_by_field_name("path") {
-        let text = reader.text(path);
-        let (before, name) = text.rsplit_once("::").unwrap_or(("", text));
+    let (before, name) = path.rsplit_once("::").unwrap_or(("", &path));
+    if is_word(name) {
         reader.uses(place, name, before, false);
     }
 }

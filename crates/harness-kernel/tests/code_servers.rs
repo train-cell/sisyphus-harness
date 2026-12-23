@@ -436,3 +436,49 @@ fn what_the_rules_close_is_missing_in_the_graph_and_the_graph_says_so() {
         assert_eq!(ok(&mut system, "codeidx.search", wish)["found"], json!([]));
     }
 }
+
+#[test]
+fn the_list_of_changes_names_nothing_closed_and_no_secret_and_ends_with_the_rules() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = code_project(&home);
+    let value = format!("{}{}", "sk-example-", "q8".repeat(12));
+    let wish = json!({"name": "a.key", "value": value});
+    ok(&mut home.owner(), "trust.secret_set", wish);
+    write(&root, ".env", "A=1\n");
+    write(&root, "src/plan.md", "σχέδιο");
+    run_in(&mut system, RUN, &root, "ask");
+    let since = |client: &mut Client, mark: &Value| {
+        let wish = json!({"run_id": RUN, "since": mark});
+        ok(client, "codeidx.changes", wish)
+    };
+    let first = ok(&mut system, "codeidx.changes", json!({"run_id": RUN}));
+    write(&root, ".env", "A=1234\n");
+    write(&root, "src/.env.local", "B=1\n");
+    write(&root, &format!("src/{value}.py"), "x = 1\n");
+    write(&root, "src/plan.md", "άλλο σχέδιο");
+    let second = since(&mut system, &first["mark"]);
+    assert_eq!(second["is_known"], json!(true));
+    let names = second["files"].to_string();
+    assert!(names.contains("src/plan.md"), "{names}");
+    assert!(
+        !names.contains(".env") && !names.contains(&value),
+        "{names}"
+    );
+    assert_eq!(second["files"].as_array().unwrap().len(), 2, "{names}");
+    // A file that the owner closes now is named no more, and nobody takes the short list for all that has changed.
+    home.config(
+        "rules.toml",
+        "version = 1\npolicy_version = \"1.0.0\"\n[[path]]\nid = \"plans\"\ndecision = \"deny\"\nglobs = [\"**/plan.md\"]\n\
+         reason = \"r\"\nmatch = [\"src/plan.md\"]\nnot_match = [\"src/a.md\"]\n",
+    );
+    write(&root, "src/plan.md", "μυστικό σχέδιο");
+    let third = since(&mut system, &second["mark"]);
+    assert_eq!(
+        (&third["is_known"], &third["files"]),
+        (&json!(false), &json!([]))
+    );
+    write(&root, "src/plan.md", "σχέδιο που δεν βλέπει κανείς");
+    assert_eq!(since(&mut system, &third["mark"])["files"], json!([]));
+}

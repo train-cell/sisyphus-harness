@@ -6,7 +6,7 @@ mod common;
 
 use common::{Case, open};
 
-const PYTHON: [Case; 19] = [
+const PYTHON: [Case; 21] = [
     (
         "run",
         "b.py",
@@ -201,10 +201,32 @@ const PYTHON: [Case; 19] = [
             ),
         ],
     ),
+    (
+        "RATES",
+        "b.py",
+        &[
+            ("a.py", "RATES = {}\n"),
+            (
+                "b.py",
+                "from tools import load\n\nmodule = load('a')\n\ndef x():\n    return module.RATES\n",
+            ),
+        ],
+    ),
+    (
+        "rates",
+        "b.py",
+        &[
+            ("a.py", "rates = {}\n"),
+            (
+                "b.py",
+                "from tools import load\n\nmodule = load('a')\n\ndef x():\n    return module.rates\n",
+            ),
+        ],
+    ),
 ];
 
 #[test]
 fn a_caller_in_python_is_found_or_the_answer_is_open() {
-    // An operator, and two names that are looked up in a table.
-    assert_eq!(open(&PYTHON), [1, 3, 6]);
+    // An operator, two names that are looked up in a table, and a variable that a value could have as well.
+    assert_eq!(open(&PYTHON), [1, 3, 6, 20]);
 }

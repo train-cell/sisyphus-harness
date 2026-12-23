@@ -74,8 +74,8 @@ pub(crate) struct File<'a> {
 pub(crate) struct Meant {
     pub(crate) sure: Vec<Id>,
     pub(crate) guesses: Vec<Id>,
-    /// So many have this name that none of them was taken.
-    pub(crate) is_too_common: bool,
+    /// It can mean something that is not named here, because too many have this name.
+    pub(crate) is_open: bool,
 }
 
 /// How far the imports of a file have led.
@@ -223,9 +223,9 @@ impl<'a> Meaning<'a> {
             all.dedup();
         }
         done.guesses.retain(|id| !done.sure.contains(id));
-        done.is_too_common = done.guesses.len() > MOST_GUESSES;
-        if done.is_too_common {
+        if done.guesses.len() > MOST_GUESSES {
             done.guesses.clear();
+            done.is_open = true;
         }
         done
     }
@@ -413,16 +413,20 @@ impl<'a> Meaning<'a> {
         if is_module || (one.via == Via::Name && self.is_from_outside(at, before)) {
             return done;
         }
-        let can_be = |(_, symbol): &(Id, &Symbol)| match symbol.kind {
-            Kind::Method => true,
-            // In Rust the field of a value is no function that others know by this name.
-            _ if one.via == Via::Value => false,
-            Kind::Variable => one.is_call,
-            Kind::Macro | Kind::Test => false,
-            _ => true,
-        };
-        let named = self.named(language, name).filter(can_be);
-        done.guesses = named.map(|(id, _)| id).collect();
+        // `value.name` is a field as a rule, and only a constant is written like one.
+        let is_constant = !name.chars().any(char::is_lowercase);
+        for (id, symbol) in self.named(language, name) {
+            match symbol.kind {
+                Kind::Method => done.guesses.push(id),
+                // In Rust the field of a value is no function that others know by this name.
+                _ if one.via == Via::Value => {}
+                Kind::Macro | Kind::Test => {}
+                Kind::Variable if !one.is_call && !is_constant => {
+                    done.is_open |= symbol.container.is_empty();
+                }
+                _ => done.guesses.push(id),
+            }
+        }
         done
     }
 

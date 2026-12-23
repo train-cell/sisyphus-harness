@@ -121,7 +121,7 @@ pub enum GapKind {
     Unreadable,
     /// What was asked about is used by the language itself: an operator, a conversion, the end of a value.
     ImplicitUse,
-    /// So many symbols have this name that `value.name` says nothing.
+    /// So many symbols or fields have this name that `value.name` says nothing.
     CommonName,
 }
 

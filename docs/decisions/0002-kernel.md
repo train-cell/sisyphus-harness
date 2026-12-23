@@ -337,6 +337,11 @@ project in the sandbox, one program for each run. It changes nothing, reaches no
   stopped, and the answer is the refusal that a start would get, or `ERR_CODE_STOPPED`.
 - **What is closed is missing, and the answer says so.** A code file or a folder that the program may not look at is a gap, so `is_complete`
   is false.
+- **`is_complete` is a promise.** The graph follows names, not values. Every use of a name is led to a symbol, is a guess by its name, or
+  comes surely from outside of the project (`std`, a dependency in `package.json` or `Cargo.toml`, a Python module that no file has).
+  What is left makes the answer open: a name that is made at run time (`dynamic_call`), a method that the language or a type of others calls
+  without its name (`implicit_use`), a name that too many have (`common_name`), a file with code that is not read (`unreadable`). It cannot
+  see a caller outside of the project, code that a build makes, or a Python package that is installed under a name that no file has.
 - **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file. It reaches
   from the first changed place to the last one, so a secret between them that the edit itself does not name refuses the edit. An answer that no
   line holds goes into the store without secrets too, also without those in hexadecimal. In what a language server says each byte of a secret becomes a `*`, because its protocol counts bytes. That holds for the secrets that were stored
