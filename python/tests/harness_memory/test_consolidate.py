@@ -105,6 +105,10 @@ def test_what_the_person_refused_is_not_proposed_again(lab: Lab) -> None:
         ("The port is 4470.", "The port is 4471."),
         ("The nightly job is enabled on the build machine", "The nightly job is disabled on the"
          " build machine"),
+        ("Η βάση δεδομένων του έργου είναι η Postgres στο ίδιο μηχάνημα", "Η βάση δεδομένων του"
+         " έργου είναι η MySQL στο ίδιο μηχάνημα"),
+        ("Every file of the code in this project uses tabs for the indentation", "Every file of the"
+         " code in this project uses spaces for the indentation"),
     ],
 )  # fmt: skip
 def test_notes_that_contradict_each_other_are_shown_and_never_merged(
@@ -156,6 +160,27 @@ def test_code_and_lists_of_the_older_note_come_along_whole(lab: Lab) -> None:
     assert body == f"{DEPLOY}\n{last}\n{code}\n- [ ] ρώτα τη Μαρία"
 
 
+def test_what_both_notes_say_is_no_contradiction_and_no_word_is_lost(lab: Lab) -> None:
+    both = "Ο parser είναι στο src/parser.rs.\nΟ writer είναι στο src/writer.rs."
+    more = "Το πακέτο βγαίνει κάθε Τρίτη από το main με το script release.sh"
+    two_notes(lab, one=f"{both}\n{more} εκτός Αυγούστου.", other=f"{both}\n{more}.")
+    _, _, body = proposal(lab, tidy(lab))
+    assert body == f"{both}\n{more}.\n{more} εκτός Αυγούστου."
+
+
+def test_an_end_is_not_lost(lab: Lab) -> None:
+    for name, start in (("one", "2026-11-01"), ("two", "2026-11-20")):
+        body = f"{DEPLOY} {name}"
+        confirmed(lab, f"20_semantic/{name}.md", body, valid_from=start, valid_to="2099-01-15")
+    note, _, _ = proposal(lab, tidy(lab))
+    assert note["valid_to"] == "2099-01-16T00:00:00.000Z"
+    lab.vault.reject(note["note_id"], note["content_sha256"], "όχι")
+    # One that ends earlier than the other is left alone.
+    confirmed(lab, "20_semantic/one.md", DEPLOY + " Νέο.", valid_to="2098-01-15")
+    done = tidy(lab)
+    assert (done.proposed, done.contradictions) == ([], [])
+
+
 def test_notes_about_different_things_stay_apart(lab: Lab) -> None:
     two_notes(lab, other="Τα τιμολόγια βγαίνουν στο τέλος του μήνα από το λογιστήριο.")
     confirmed(lab, "30_procedural/same.md", DEPLOY)
@@ -194,6 +219,8 @@ def test_what_two_conversations_noted_becomes_a_proposal_for_a_fact(lab: Lab) ->
         # The same moment.
         ({}, {"valid_from": "2026-11-02"}),
         ({}, {"probation": "true"}),
+        # What was only true for a while.
+        ({"valid_to": "2099-01-01"}, {}),
     ],
 )
 def test_one_observation_is_no_fact(
@@ -207,9 +234,11 @@ def test_one_observation_is_no_fact(
 
 def test_short_or_opposite_sentences_teach_nothing(lab: Lab) -> None:
     lab.file("10_episodic/mon.md", valid_from="2026-11-02",
-             body="- Όλα καλά.\n- Ο worker της ουράς ξεκινά μόνος του κάθε πρωί.")  # fmt: skip
+             body="- Όλα καλά.\n- Ο worker της ουράς ξεκινά μόνος του κάθε πρωί.\n"
+             "- Every release of this project goes from main to the staging server.")  # fmt: skip
     lab.file("10_episodic/tue.md", valid_from="2026-11-03",
-             body="- Όλα καλά.\n- Ο worker της ουράς δεν ξεκινά μόνος του κάθε πρωί.")  # fmt: skip
+             body="- Όλα καλά.\n- Ο worker της ουράς δεν ξεκινά μόνος του κάθε πρωί.\n"
+             "- Every release of this project goes from main to the live server.")  # fmt: skip
     assert tidy(lab).proposed == []
 
 

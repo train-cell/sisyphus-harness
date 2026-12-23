@@ -3,8 +3,9 @@
 Two confirmed notes that say nearly the same become one proposal, and what several dated notes say
 becomes a proposal for a fact. A proposal is a new claim that waits for the person, and names what
 it would replace or where it comes from. Nothing is changed or deleted here, and what the person
-pinned is not looked at. Two notes that differ in a number or in a "not" do not say the same: they
-are shown to the person as a contradiction and never merged.
+pinned is not looked at. Two notes that differ in a number, in a "not" or in a word that stands in
+the place of another one do not say the same: they are shown to the person as a contradiction and
+never merged.
 """
 
 from __future__ import annotations
@@ -72,6 +73,9 @@ class _Sentence:
     marks: frozenset[str]
     # The numbers and the words that turn the meaning.
     turns: frozenset[str]
+    # The forms of each of the other words. Only a sentence that was read closely has them: for all
+    # sentences of a large vault they would be too much.
+    forms: tuple[frozenset[str], ...] = ()
 
 
 class _Needed(Exception):
@@ -138,6 +142,9 @@ class Consolidator:
                 both = [ours[pair.one], ours[pair.other]]
                 if used & {note.note_id for note in both} or not all(map(self._counts, both)):
                     continue
+                if both[0].draft()["valid_to"] != both[1].draft()["valid_to"]:
+                    # One of them ends earlier, and what is made of both would hide that.
+                    continue
                 used |= {note.note_id for note in both}
                 older, newer = sorted(both, key=lambda note: (note.one("valid_from"), note.note_id))
                 merged = self._merged(older, newer)
@@ -160,14 +167,22 @@ class Consolidator:
     def _merged(self, older: Note, newer: Note) -> Claim | None:
         """The newer note, with the lines that only the older one has. None when they contradict
         each other."""
-        there, here = self._sentences([older]), self._sentences([newer])
-        titles = self._read([(older, older.title, ""), (newer, newer.title, "")])
+        there, here = (self._sentences([note], closely=True) for note in (older, newer))
+        titles = self._read([(note, note.title, "") for note in (older, newer)], closely=True)
+        # What both of them say is no contradiction, whatever else is near it.
+        news = [titles[1]]
+        for it in here:
+            self._look()
+            if not any(_is_same(one, it) for one in there):
+                news.append(it)
         only_there: dict[str, None] = {}
         for one in [titles[0], *there]:
             self._look()
-            if any(_contradict(one, it) for it in [titles[1], *here]):
+            if any(_is_same(one, it) and not _is_more(one, it) for it in here):
+                continue
+            if any(_contradict(one, it) for it in news):
                 return None
-            if one.place and not any(_is_same(one, it) for it in here):
+            if one.place:
                 only_there[one.place] = None
         return Claim(
             project=newer.project,
@@ -179,6 +194,7 @@ class Consolidator:
             origin=ORIGIN,
             evidence=tuple(dict.fromkeys([*newer.many("evidence"), *older.many("evidence")])),
             replaces=(newer.note_id, older.note_id),
+            valid_to=newer.one("valid_to"),
         )
 
     def _learn(self, notes: list[Note], done: Consolidation) -> None:
@@ -192,10 +208,13 @@ class Consolidator:
             self._look()
             if len(done.proposed) >= PROPOSALS:
                 return
-            one, other = said[pair.one], said[pair.other]
+            pair_of = one, other = said[pair.one], said[pair.other]
             if used & {pair.one, pair.other} or not _are_apart(one.note, other.note):
                 continue
-            if one.turns != other.turns:
+            if one.turns != other.turns or one.note.one("valid_to") or other.note.one("valid_to"):
+                continue
+            one, other = self._read([(it.note, it.text, it.place) for it in pair_of], closely=True)
+            if _is_replaced(one, other):
                 continue
             used |= {pair.one, pair.other}
             if any(_is_same(one, it) or _is_same(other, it) for it in known):
@@ -213,23 +232,29 @@ class Consolidator:
             )
             self._propose(claim, done)
 
-    def _sentences(self, notes: list[Note]) -> list[_Sentence]:
+    def _sentences(self, notes: list[Note], *, closely: bool = False) -> list[_Sentence]:
         return self._read(
             [
                 (note, text, place)
                 for note in notes
                 for place in _places(note.body)
                 for text in _split(place)
-            ]
+            ],
+            closely=closely,
         )
 
-    def _read(self, found: list[tuple[Note, str, str]]) -> list[_Sentence]:
+    def _read(
+        self, found: list[tuple[Note, str, str]], *, closely: bool = False
+    ) -> list[_Sentence]:
         read = []
         texts = self._words.of([text for _, text, _ in found])
         for (note, text, place), words in zip(found, texts, strict=True):
             turns = frozenset(word.text for word in words if _turns(word.text))
             marks = frozenset(word.text for word in words if not word.is_filler)
-            read.append(_Sentence(note, text, place, marks, turns))
+            forms = {
+                word.text: word.forms for word in words if closely and word.text in marks - turns
+            }
+            read.append(_Sentence(note, text, place, marks, turns, tuple(forms.values())))
         return read
 
     def _propose(self, claim: Claim, done: Consolidation) -> None:
@@ -287,16 +312,34 @@ def _share(one: frozenset[str], other: frozenset[str]) -> float:
     return both / (len(one) + len(other) - both) if both else 0.0
 
 
+def _is_more(one: _Sentence, other: _Sentence) -> bool:
+    """Whether the first has a word that the other one lacks in every form."""
+    return any(not forms & other.marks for forms in one.forms)
+
+
+def _is_replaced(one: _Sentence, other: _Sentence) -> bool:
+    """Whether each has a word that the other one lacks, so that one may stand for the other:
+    "with Postgres" and "with MySQL". The first one was read closely."""
+    known = frozenset[str]().union(*one.forms)
+    return _is_more(one, other) and not other.marks - other.turns <= known
+
+
 def _is_same(one: _Sentence, other: _Sentence) -> bool:
     if not one.marks or not other.marks:
         return one.text == other.text
-    return one.turns == other.turns and _share(one.marks, other.marks) >= SENTENCES_ALIKE
+    return (
+        one.turns == other.turns
+        and _share(one.marks, other.marks) >= SENTENCES_ALIKE
+        and not _is_replaced(one, other)
+    )
 
 
 def _contradict(one: _Sentence, other: _Sentence) -> bool:
-    """Whether they speak of the same thing and differ in a number or a word that turns it."""
+    """Whether they speak of the same thing and differ in a number, in a word that turns it, or in a
+    word that stands in the place of another one."""
     about, other_about = one.marks - one.turns, other.marks - other.turns
-    return one.turns != other.turns and _share(about, other_about) >= SAME_THING
+    differs = one.turns != other.turns or _is_replaced(one, other)
+    return differs and _share(about, other_about) >= SAME_THING
 
 
 def _turns(word: str) -> bool:
