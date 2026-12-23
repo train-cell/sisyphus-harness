@@ -73,6 +73,7 @@ fn no_command_makes_the_judge_slow() {
     let mut texts: Vec<String> = [
         "find . -exec ",
         "find . -exec a ; ",
+        "find . -exec a {} + ",
         "env ",
         "rm ",
         "> a ",

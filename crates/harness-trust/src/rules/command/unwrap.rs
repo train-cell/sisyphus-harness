@@ -476,11 +476,18 @@ fn open_text(mut part: Part, name: &str, depth: usize, script: &mut Script) {
     }
 }
 
+/// So many commands of one `find` are read. Each is kept with the folders and the variables of the whole command.
+const MAX_OF_FIND: usize = 64;
+
 /// `find ... -exec command ;` starts a command for the files that it finds.
 fn open_find(part: Part, depth: usize, script: &mut Script) {
     let mut found = Vec::new();
     let mut words = part.words.iter();
     while let Some(word) = words.next() {
+        if found.len() > MAX_OF_FIND {
+            script.doubt("the command is too long or too deeply nested to be read");
+            break;
+        }
         if matches!(word.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir") {
             let command: Vec<Word> = words
                 .by_ref()
@@ -490,14 +497,18 @@ fn open_find(part: Part, depth: usize, script: &mut Script) {
             found.push(command);
         }
     }
-    let template = part.clone();
+    let template = Part {
+        words: Vec::new(),
+        folders: part.folders.clone(),
+        environment: part.environment.clone(),
+        settings: part.settings.clone(),
+        ..Part::default()
+    };
     script.parts.push(part);
     for words in found.into_iter().filter(|words| !words.is_empty()) {
         let inner = Part {
             words,
-            files: Vec::new(),
             more_words: true,
-            input: None,
             ..template.clone()
         };
         unwrap(inner, depth + 1, script);

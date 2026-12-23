@@ -1,5 +1,9 @@
 //! What only the system knows about a process: which sandbox it is in, when it began, and who is there. These calls change nothing.
+//! And one call sends a signal to exactly the process that was asked about.
 
+use super::Moment;
+use nix::errno::Errno;
+use nix::sys::signal::Signal;
 use nix::unistd::{Pid, Uid};
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::os::unix::ffi::OsStrExt;
@@ -15,6 +19,9 @@ unsafe extern "C" {
         buffer: *mut c_void,
         bytes: c_int,
     ) -> c_int;
+    fn proc_pid_rusage(pid: c_int, kind: c_int, buffer: *mut c_void) -> c_int;
+    fn proc_signal_with_audittoken(token: *mut u32, signal: c_int) -> c_int;
+    safe fn mach_absolute_time() -> u64;
 }
 /// `SANDBOX_FILTER_NONE` with `SANDBOX_CHECK_NO_REPORT`: about the process alone.
 const QUIETLY: c_int = 0x4000_0000;
@@ -22,10 +29,12 @@ const QUIETLY: c_int = 0x4000_0000;
 const PATH_QUIETLY: c_int = 1 | 0x4000_0000;
 /// `PROC_UID_ONLY`.
 const OF_USER: u32 = 4;
-/// `PROC_PIDTBSDINFO`.
-const FACTS: c_int = 3;
-/// `struct proc_bsdinfo` as numbers of eight bytes. The last two are the seconds and the microseconds of its begin.
-const FACTS_WORDS: usize = 17;
+/// `PROC_PIDUNIQIDENTIFIERINFO`, and its struct as numbers of eight bytes. The low half of the fifth is the version.
+const IDENTITY: c_int = 17;
+const IDENTITY_WORDS: usize = 7;
+/// `RUSAGE_INFO_V0`, and its struct as numbers of eight bytes. The last two are the begin and the end.
+const USAGE: c_int = 0;
+const USAGE_WORDS: usize = 12;
 
 /// Whether a process is in a sandbox at all, whichever it is. No file is part of this question.
 pub(super) fn is_in_a_sandbox(pid: Pid) -> Option<bool> {
@@ -36,13 +45,40 @@ pub(super) fn is_in_a_sandbox(pid: Pid) -> Option<bool> {
     }
 }
 
-/// When a process began, in microseconds of the clock of the system. Nothing for one that has ended.
-pub(super) fn began(pid: Pid) -> Option<super::Moment> {
-    let mut facts = [0_u64; FACTS_WORDS];
+/// This moment, on the clock by which `began` answers. Nobody can set it.
+pub(super) fn now() -> Moment {
+    mach_absolute_time()
+}
+
+/// When a process began. A new program in it changes nothing. Nothing for a process that was collected.
+pub(super) fn began(pid: Pid) -> Option<Moment> {
+    let mut facts = [0_u64; USAGE_WORDS];
+    let result = unsafe { proc_pid_rusage(pid.as_raw(), USAGE, facts.as_mut_ptr().cast()) };
+    let [.., begin, _] = facts;
+    (result == 0 && begin > 0).then_some(begin)
+}
+
+/// The number that the system counts up for each new process and for each program that starts in one. So the same number later
+/// means the same process with the same program, and not another one that got its process id.
+pub(super) fn version(pid: Pid) -> Option<u32> {
+    let mut facts = [0_u64; IDENTITY_WORDS];
     let bytes = c_int::try_from(size_of_val(&facts)).ok()?;
-    let filled = unsafe { proc_pidinfo(pid.as_raw(), FACTS, 0, facts.as_mut_ptr().cast(), bytes) };
-    let [.., seconds, micros] = facts;
-    (filled == bytes && seconds > 0).then(|| seconds * 1_000_000 + micros)
+    let filled =
+        unsafe { proc_pidinfo(pid.as_raw(), IDENTITY, 0, facts.as_mut_ptr().cast(), bytes) };
+    let low = u32::try_from(facts[4] & u64::from(u32::MAX)).ok()?;
+    (filled == bytes).then_some(low)
+}
+
+/// Sends a signal to the process that had this version. When it has ended or runs another program, nobody gets it (`ESRCH`).
+pub(super) fn signal(pid: Pid, version: u32, signal: Signal) -> nix::Result<()> {
+    // An audit token names a process by its sixth and its last number. The system reads no other one here.
+    let mut token = [0; 8];
+    token[5] = pid.as_raw().cast_unsigned();
+    token[7] = version;
+    match unsafe { proc_signal_with_audittoken(token.as_mut_ptr(), signal as c_int) } {
+        0 => Ok(()),
+        error => Err(Errno::from_raw(error)),
+    }
 }
 
 /// Whether a process may write a file that exists. Nothing when the system has no answer, and `false` about everybody when

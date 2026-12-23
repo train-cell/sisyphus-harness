@@ -5,6 +5,7 @@
 mod common;
 
 use common::devices::{answer_of, connect, pair};
+use common::in_process::{World, call};
 use common::machine::{
     ask, assert_unchanged, decision, ok, project, refused, run_in, shell, start_calm, state,
 };
@@ -182,9 +183,10 @@ fn a_removed_device_is_gone_at_once_with_everything_it_said() {
         gone,
         "a repeat"
     );
-    // Its open connection ends with the next call, and its token opens no new one.
-    let late = device.call("trust.approval_resolve", answer_of(&phone, &waiting));
-    assert_eq!(late["error"]["data"]["code"], json!("ERR_UNAUTHENTICATED"));
+    // Its open connection is told why and ends, without a call. Its token opens no new one.
+    let last = device.next_answer();
+    assert_eq!(last["error"]["data"]["code"], json!("ERR_UNAUTHENTICATED"));
+    assert_eq!(last["id"], Value::Null);
     assert!(device.read_raw().is_none(), "the connection is closed");
     let answer = Client::connect(&home.socket()).handshake(Some(&token));
     assert_eq!(
@@ -211,6 +213,28 @@ fn a_removed_device_is_gone_at_once_with_everything_it_said() {
         refused(&mut system, "trust.approval_create", again),
         "ERR_NOT_FOUND"
     );
+}
+
+/// A call can come before the kernel has looked at the connection again. Without a socket nothing else looks.
+#[test]
+fn a_call_of_a_removed_device_changes_nothing_and_ends_its_connection() {
+    let world = World::new();
+    let (mut owner, mut system) = (world.session("owner.token"), world.session("system.token"));
+    let invited = call(&mut owner, "trust.device_pair", json!({}));
+    let paired = call(
+        &mut system,
+        "trust.device_pair",
+        json!({"invitation": invited["invitation"]["code"], "name": "Κινητό"}),
+    );
+    let mut device = world.with_token(paired["device_token"].as_str().unwrap());
+    call(&mut device, "kernel.ping", json!({}));
+    let id = &paired["device"]["device_id"];
+    call(&mut owner, "trust.device_revoke", json!({"device_id": id}));
+    let line = json!({"jsonrpc": "2.0", "id": "late", "method": "kernel.ping", "params": {}});
+    let late = device.handle(line.to_string().as_bytes());
+    let code = &late.message["error"]["data"]["code"];
+    assert_eq!(code, &json!("ERR_UNAUTHENTICATED"));
+    assert!(late.close);
 }
 
 #[test]
