@@ -11,7 +11,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M0.2 | Contracts | H1, H2 | done | a35b09cf5808 |
 | M0.3 | Test kit | §1.3, §11, H4 | done | 17027ce85982 |
 | M0.4 | Arena runner | §11.1 to §11.4, H11 | not started | - |
-| M0.5 | Tasks and graders | §11.2, §11.5 | not started | - |
+| M0.5 | Tasks and graders | §11.2, §11.5 | done | 06ad820a909b |
 | M0.6 | Baseline | §11.4 | not started | - |
 | M1.1 | State and recovery | A, B, H1 | not started | - |
 | M1.2 | Trust | §6, B | not started | - |
