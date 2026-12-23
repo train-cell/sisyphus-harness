@@ -43,6 +43,9 @@ fn a_copy_has_the_project_and_nothing_private() {
     let unreadable = [("**/.env".to_owned(), Vec::new())];
     let overlay = Overlay::new(&root, &[root.join("sealed")], &unreadable).unwrap();
     let copy = overlay.root().to_path_buf();
+    // Where the folder for temporary files is shared, nobody else may look at the project.
+    let above = fs::metadata(copy.parent().unwrap()).unwrap().permissions();
+    assert_eq!(above.mode() & 0o777, 0o700);
     for name in ["src/a.txt", "src/βάθος/β.txt", "run.sh", "near", "src/up"] {
         assert_eq!(
             fs::read_to_string(copy.join(name)).unwrap(),

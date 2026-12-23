@@ -4,9 +4,11 @@
 use super::members;
 use super::wall::unavailable;
 use crate::error::{Code, Result, TrustError, io_error};
-use std::fs::{self, File};
+use nix::fcntl::OFlag;
+use nix::unistd::getuid;
+use std::fs::{self, File, OpenOptions};
 use std::io::Read;
-use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -43,7 +45,7 @@ impl Marks {
     fn of(top: &Path) -> std::io::Result<Self> {
         let of_file = |name: &str| {
             // Opened, because a file that nobody can read any more is as good as none.
-            let meta = File::open(top.join(name))?.metadata()?;
+            let meta = own_file(top, name)?.metadata()?;
             Ok::<_, std::io::Error>((meta.dev(), meta.ino()))
         };
         Ok(Self {
@@ -51,6 +53,22 @@ impl Marks {
             canary: of_file("canary")?,
             member: of_file("member")?,
         })
+    }
+}
+
+/// One of the files that a kernel has made beside the part of the run: an ordinary file of this user with one name. A link would
+/// let somebody choose another file, and with it who may write it, and so who is taken for a program of the run.
+fn own_file(top: &Path, name: &str) -> std::io::Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        // A pipe with this name must not keep anybody waiting.
+        .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits())
+        .open(top.join(name))?;
+    let meta = file.metadata()?;
+    if meta.is_file() && meta.nlink() == 1 && meta.uid() == getuid().as_raw() {
+        Ok(file)
+    } else {
+        Err(std::io::ErrorKind::InvalidData.into())
     }
 }
 
@@ -71,6 +89,8 @@ impl PrivateFolder {
         let since = members::now().ok_or_else(|| unavailable("the system has no clock"))?;
         let folder = tempfile::Builder::new()
             .prefix(PREFIX)
+            // Without this others could look into it where the folder for temporary files is shared.
+            .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
             .map_err(|error| failed(&error))?;
         let top = folder
@@ -104,7 +124,7 @@ impl PrivateFolder {
     }
 
     /// The folder that a kernel has made for a run, for the warden. The warden removes the folder, so it must be one: its name
-    /// and its pipe say so, and it belongs to this user. Only one program at a time has it: while a warden works, the next
+    /// and its pipe say so, and nobody but this user can change it. Only one program at a time has it: while a warden works, the next
     /// kernel is refused here.
     pub(super) fn adopt(top: &Path) -> Result<Self> {
         let is_named = top
@@ -112,14 +132,16 @@ impl PrivateFolder {
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.starts_with(PREFIX));
         let is_real = top.canonicalize().is_ok_and(|real| real == top);
-        let is_pipe = fs::symlink_metadata(top.join("life")).is_ok_and(|meta| {
-            meta.file_type().is_fifo() && meta.uid() == nix::unistd::getuid().as_raw()
-        });
+        let is_own = |meta: &fs::Metadata| meta.uid() == getuid().as_raw();
+        let is_private = fs::symlink_metadata(top)
+            .is_ok_and(|meta| meta.is_dir() && is_own(&meta) && meta.mode() & 0o077 == 0);
+        let is_pipe = fs::symlink_metadata(top.join("life"))
+            .is_ok_and(|meta| meta.file_type().is_fifo() && is_own(&meta));
         let wrong = || TrustError::new(Code::SandboxSpec, "this is no private folder of a run");
-        if !(is_named && is_real && is_pipe) {
+        if !(is_named && is_real && is_private && is_pipe) {
             return Err(wrong());
         }
-        let mut held = File::open(top.join("held")).map_err(|_| wrong())?;
+        let mut held = own_file(top, "held").map_err(|_| wrong())?;
         held.try_lock().map_err(|_| {
             TrustError::new(Code::SandboxSpec, "somebody else looks after this run")
         })?;
@@ -224,7 +246,7 @@ impl Drop for PrivateFolder {
         }
         // Whoever looks after the run in place of this program removes the folder when nobody looks any more.
         let held = self.held.take().or_else(|| {
-            let file = File::open(self.top.join("held")).ok()?;
+            let file = own_file(&self.top, "held").ok()?;
             file.try_lock().is_ok().then_some(file)
         });
         if held.is_none() {
@@ -254,3 +276,7 @@ pub(super) fn open_folders(top: &Path) {
         );
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+mod tests;
