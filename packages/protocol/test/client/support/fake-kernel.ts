@@ -30,6 +30,8 @@ export interface Hook {
   /** The count of earlier requests of this method on any connection. */
   readonly count: number;
   write(text: string): void;
+  /** Writes a notification on this connection at any time, for a live subscription. */
+  notify(method: string, params: object): void;
   /** Closes the connection after the pending writes. */
   close(): void;
 }
@@ -55,7 +57,7 @@ const BLOB_TEXT_BYTES = 5 << 20;
 const reply = (id: string, result: unknown): string =>
   `${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`;
 
-const failure = (id: string | null, code: number, data: string, details?: unknown): string =>
+export const failure = (id: string | null, code: number, data: string, details?: unknown): string =>
   `${JSON.stringify({
     jsonrpc: "2.0",
     id,
@@ -243,6 +245,9 @@ export async function startFakeKernel(
           connection,
           count,
           write,
+          notify: (method, params) => {
+            if (socket.writable) socket.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+          },
           close: () => socket.end(),
         });
         if (!handshaken) {
