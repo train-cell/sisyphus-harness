@@ -17,6 +17,7 @@ clap.workspace = true
 harness-ledger.workspace = true
 harness-protocol.workspace = true
 harness-store.workspace = true
+harness-tokenizer = { path = "../harness-tokenizer" }
 hmac.workspace = true
 nix.workspace = true
 rand.workspace = true
