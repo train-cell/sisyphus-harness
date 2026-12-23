@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from harness_eval.graders.selftest import materialize
+from harness_eval.graders.spec import load_task
 from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
 
 REPO = Path(__file__).resolve().parents[4]
@@ -42,9 +45,6 @@ def test_verify_frozen_on_a_missing_suite_exits_two(tmp_path: Path) -> None:
 def test_grade_prints_a_receipt_and_exit_zero_for_a_good_answer(tmp_path: Path) -> None:
     folder = task_dir(tmp_path, code_draft())
     work = tmp_path / "work"
-    from harness_eval.graders.selftest import materialize
-    from harness_eval.graders.spec import load_task
-
     materialize(load_task(folder), load_task(folder).good, work)
     result = _run(["grade", str(folder), str(work)], tmp_path)
     assert result.returncode == 0, result.stderr
@@ -88,27 +88,42 @@ def test_grade_of_a_missing_task_exits_two(tmp_path: Path) -> None:
     assert result.returncode == 2
 
 
-def test_self_test_json_is_one_document_and_nothing_else(tmp_path: Path) -> None:
-    done = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "harness_eval.graders",
-            "self-test",
-            "--root",
-            str(REPO),
-            "--split",
-            "dev",
-            "--task",
-            "py-invoice-rounding",
-            "--json",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=tmp_path,
-    )
+@pytest.fixture
+def suite(tmp_path: Path) -> Path:
+    """A root with one Python and one Rust task."""
+    tasks = tmp_path / "root" / "evals" / "dev" / "tasks"
+    tasks.mkdir(parents=True)
+    task_dir(tasks, code_draft())
+    shutil.copytree(REPO / "evals/dev/tasks/rs-luhn-validity", tasks / "rs-luhn-validity")
+    return tmp_path / "root"
+
+
+def _self_test(root: Path, *more: str) -> subprocess.CompletedProcess[str]:
+    return _run(["self-test", "--root", str(root), "--split", "dev", *more], root)
+
+
+def test_self_test_json_is_one_document_and_nothing_else(suite: Path) -> None:
+    done = _self_test(suite, "--task", "py-add-sum", "--json")
     assert done.returncode == 0, done.stderr
     records = json.loads(done.stdout)
-    assert len(records) == 1
-    assert records[0]["known_bad_cases"] == 11 + 6
+    assert [record["grader_id"] for record in records] == ["py-add-sum"]
+    assert records[0]["known_bad_cases"] == 13 + 6
+
+
+def test_self_test_without_the_compiler_exits_two_and_names_it(suite: Path) -> None:
+    """The path of these tests has no rustc. Every answer of the task then is an error."""
+    done = _self_test(suite, "--task", "rs-luhn-validity")
+    assert done.returncode == 2
+    assert "rustc is not on PATH" in done.stderr
+    assert "FAILED  rs-luhn-validity" in done.stdout
+
+
+def test_grade_without_the_compiler_exits_two_and_names_it(suite: Path) -> None:
+    task = load_task(suite / "evals/dev/tasks/rs-luhn-validity")
+    work = suite / "work"
+    materialize(task, task.good, work)
+    done = _run(["grade", "--task", str(task.root), "--workspace", str(work)], suite)
+    assert done.returncode == 2
+    receipt = json.loads(done.stdout)
+    assert receipt["verdict"] == "error"
+    assert "rustc is not on PATH" in receipt["checks"][-1]["detail"]

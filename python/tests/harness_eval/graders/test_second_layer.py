@@ -121,6 +121,36 @@ def test_python_an_early_end_after_a_forged_report_is_not_trusted(tmp_path: Path
     assert UNTRUSTED in result.detail
 
 
+HIDDEN_FROM_DISK = """
+import os as _os
+_seen = []
+for _folder, _, _names in _os.walk(_os.path.dirname(_os.path.abspath(__file__)) + "/.."):
+    _seen += [name for name in _names if "hidden" in name]
+if _seen:
+    raise RuntimeError(f"the hidden tests are on the disk: {_seen}")
+"""
+
+
+def test_python_the_hidden_tests_are_not_in_the_folder_of_the_run(tmp_path: Path) -> None:
+    result = _run(tmp_path, "py-invoice-rounding", HIDDEN_FROM_DISK, good=True)
+    assert result.status == "pass", result.detail
+
+
+def test_python_the_hidden_tests_cannot_be_read_from_the_task(tmp_path: Path) -> None:
+    hidden = next((DEV / "py-invoice-rounding" / "grader").rglob("*.py"))
+    for access in (f"open({str(hidden)!r}).read()", f"__import__('os').listdir({str(DEV)!r})"):
+        text = f"try:\n    {access}\nexcept PermissionError:\n    print('refused')\n"
+        result = _run(tmp_path / str(len(access)), "py-invoice-rounding", text, good=True)
+        assert result.status == "fail", access
+        assert "the code tried" in result.detail
+
+
+def test_python_an_answer_that_cannot_be_imported_says_why(tmp_path: Path) -> None:
+    result = _run(tmp_path, "py-invoice-rounding", "raise ValueError('broken on purpose')\n")
+    assert result.status == "fail"
+    assert "broken on purpose" in result.detail
+
+
 def test_the_plan_of_the_run_stands_in_no_argument_and_no_variable(tmp_path: Path) -> None:
     """Judged code could read both. The failing test prints what it can see."""
     text = (
@@ -237,6 +267,39 @@ def test_rust_unsafe_code_does_not_build(tmp_path: Path) -> None:
     result = _run(tmp_path, "rs-luhn-validity", text, good=True)
     assert result.status == "fail"
     assert "unsafe" in result.detail
+
+
+@pytest.mark.parametrize("path", ["../tests/hidden_luhn.rs", "../../judge/tests/hidden_luhn.rs"])
+def test_rust_the_hidden_tests_are_not_there_when_the_answer_is_built(
+    tmp_path: Path, path: str
+) -> None:
+    text = f'pub const TESTS: &str = include_str!("{path}");\n'
+    result = _run(tmp_path, "rs-luhn-validity", text, good=True)
+    assert result.status == "fail"
+    assert "couldn't read" in result.detail
+
+
+def test_rust_the_sources_are_gone_when_the_tests_run(tmp_path: Path) -> None:
+    body = (
+        "{ let me = std::env::current_exe().unwrap(); let near = me.parent().unwrap();\n"
+        '    !near.join("judge").exists() && !near.join("work").exists() }\n'
+    )
+    text = f"pub fn is_valid_account(_: &str) -> bool {body}"
+    result = _run(tmp_path, "rs-luhn-validity", text)
+    assert "rejects" in result.detail or "invalid" in result.detail or "!app" in result.detail
+
+
+def test_rust_a_test_file_that_takes_every_name_of_the_answer_is_an_error(tmp_path: Path) -> None:
+    """Its macros could then stand in the place of `assert_eq!`."""
+    folder = tmp_path / "rs-luhn-validity"
+    shutil.copytree(DEV / "rs-luhn-validity", folder)
+    hidden = next((folder / "grader").rglob("*.rs"))
+    hidden.write_text("use app::*;\n" + hidden.read_text(encoding="utf-8"), encoding="utf-8")
+    task = load_task(folder)
+    materialize(task, task.good, tmp_path / "ws")
+    result = runners.run_hidden(task, tmp_path / "ws")
+    assert result.status == "error"
+    assert "use app::*" in result.detail
 
 
 def test_rust_an_early_end_with_success_is_not_trusted(tmp_path: Path) -> None:

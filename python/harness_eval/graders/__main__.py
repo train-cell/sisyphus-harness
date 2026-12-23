@@ -4,22 +4,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 
 from harness_eval.graders.frozen import CONFIRM, FrozenError, freeze, verify_frozen
 from harness_eval.graders.grading import grade
-from harness_eval.graders.model import ERROR, FAIL, PASS, GradeResult
-from harness_eval.graders.selftest import self_test
+from harness_eval.graders.model import ERROR, FAIL, PASS
+from harness_eval.graders.receipt import receipt_of
+from harness_eval.graders.selftest import report, self_test
 from harness_eval.graders.spec import TaskSpecError, discover_tasks, load_task
-
-
-def _receipt(result: GradeResult) -> dict[str, object]:
-    return {
-        "task_id": result.task_id,
-        "verdict": result.verdict,
-        "checks": [{"name": c.name, "status": c.status, "detail": c.detail} for c in result.checks],
-    }
 
 
 def _grade(args: argparse.Namespace) -> int:
@@ -29,7 +23,7 @@ def _grade(args: argparse.Namespace) -> int:
         args.parser.error("give the task and the workspace: --task DIR --workspace DIR")
     transcript = Path(args.transcript).read_text(encoding="utf-8") if args.transcript else None
     result = grade(Path(task), Path(workspace), transcript)
-    print(json.dumps(_receipt(result), ensure_ascii=False, indent=2))
+    print(json.dumps(receipt_of(result).model_dump(mode="json"), ensure_ascii=False, indent=2))
     return {PASS: 0, FAIL: 1, ERROR: 2}[result.verdict]
 
 
@@ -50,11 +44,11 @@ def _self_test(args: argparse.Namespace) -> int:
         )
     else:
         for trial in trials:
-            print(
-                f"{'passed' if trial.passed else 'FAILED':<8}{trial.task_id:<36}"
-                f"good {trial.trials[0].verdict:<6} "
-                f"bad rejected {trial.record.rejected_bad}/{trial.record.known_bad_cases}"
-            )
+            print(report(trial))
+    reasons = dict.fromkeys(reason for trial in trials for reason in trial.could_not_run)
+    if reasons:
+        print("graders: could not run: " + "\n  ".join(reasons), file=sys.stderr)
+        return 2
     return 0 if all(trial.passed for trial in trials) else 1
 
 
@@ -112,6 +106,10 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.run(args))
     except (FrozenError, TaskSpecError, OSError, UnicodeError) as error:
         print(f"graders: could not run: {error}", file=sys.stderr)
+        return 2
+    except Exception:
+        # Python ends a crash with 1, and here 1 means a failed answer.
+        logging.getLogger("graders").exception("ERR_GRADER_CRASH: could not run")
         return 2
 
 

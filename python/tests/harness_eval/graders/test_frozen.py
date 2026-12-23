@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import stat
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -154,3 +156,48 @@ def test_a_missing_list_is_seen(frozen: Path) -> None:
 def test_the_real_frozen_suite_verifies() -> None:
     repo = Path(__file__).resolve().parents[4]
     assert verify_frozen(repo) == []
+
+
+def test_a_file_that_others_may_write_is_seen(frozen: Path) -> None:
+    (_suite(frozen) / "tasks/a/repo/x.txt").chmod(0o666)
+    assert any("writable by others: tasks/a/repo/x.txt" in item for item in verify_frozen(frozen))
+
+
+def test_an_empty_folder_is_seen_and_not_frozen(frozen: Path) -> None:
+    (_suite(frozen) / "tasks" / "c").mkdir()
+    assert any("empty folder: tasks/c" in item for item in verify_frozen(frozen))
+    with pytest.raises(FrozenError, match="ERR_FROZEN_KIND"):
+        freeze(frozen, confirm=True)
+
+
+@pytest.mark.parametrize("part", ["evals/frozen", "evals"])
+def test_a_suite_that_is_reached_through_a_link_is_refused(frozen: Path, part: str) -> None:
+    real = frozen / part
+    real.rename(frozen / "elsewhere")
+    real.symlink_to(frozen / "elsewhere")
+    with pytest.raises(FrozenError, match="ERR_FROZEN_LINK"):
+        verify_frozen(frozen)
+    with pytest.raises(FrozenError, match="ERR_FROZEN_LINK"):
+        freeze(frozen, confirm=True)
+
+
+def test_a_list_that_is_a_link_is_refused(frozen: Path, tmp_path: Path) -> None:
+    listing = _suite(frozen) / "FROZEN.sha256"
+    listing.rename(tmp_path / "list")
+    listing.symlink_to(tmp_path / "list")
+    with pytest.raises(FrozenError, match="ERR_FROZEN_LINK"):
+        verify_frozen(frozen)
+
+
+def test_a_pipe_is_seen_and_never_opened(frozen: Path) -> None:
+    os.mkfifo(_suite(frozen) / "tasks" / "pipe")
+    assert any("not a plain file: tasks/pipe" in item for item in verify_frozen(frozen))
+
+
+def test_a_name_in_another_unicode_form_is_seen(frozen: Path) -> None:
+    named = _suite(frozen) / "tasks" / "a" / "ά.txt"
+    named.write_text("x", encoding="utf-8")
+    freeze(frozen, confirm=True)
+    named.rename(named.with_name("other"))
+    named.with_name("other").rename(named.with_name(unicodedata.normalize("NFD", "ά.txt")))
+    assert len(verify_frozen(frozen)) == 2

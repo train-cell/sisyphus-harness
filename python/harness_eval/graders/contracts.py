@@ -10,11 +10,24 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Protocol
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 
+from harness_eval.graders.contract_types import (
+    GreekFollowUps,
+    GreekSearch,
+    Literals,
+    PinnedState,
+    Projects,
+    Rollback,
+    RollbackCase,
+    StablePrefix,
+    ZeroEgress,
+)
 from harness_eval.graders.text import fold
 
 PINNED_FIELDS = (
@@ -44,189 +57,42 @@ class ContractError(ValueError):
     """
 
 
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+class _Case(Protocol):
+    @property
+    def id(self) -> str: ...
+
+    def model_dump_json(self, *, exclude: set[str]) -> str: ...
 
 
-# ---------- pinned state after compaction ----------
+def _no_double_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    found: dict[str, object] = {}
+    for key, value in pairs:
+        if key in found:
+            raise ValueError(f"the key {key!r} stands twice")
+        found[key] = value
+    return found
 
 
-class PinnedExpect(_Strict):
-    handoff_count: int
-    after_equal_to_before: bool
+def _all_different(name: str, cases: Sequence[_Case]) -> None:
+    """No id and no content twice: a copy would count as a case and prove nothing."""
+    seen: set[str] = set()
+    for case in cases:
+        for mark in (f"id {case.id}", case.model_dump_json(exclude={"id"})):
+            if mark in seen:
+                raise ContractError(f"ERR_CONTRACT_TWICE: {name}: {case.id} repeats a case")
+            seen.add(mark)
 
 
-class PinnedCase(_Strict):
-    id: str
-    language: Literal["el", "en", "mixed"]
-    before: dict[str, object]
-    after: dict[str, object]
-    summary_drops: list[str]
-    expect: PinnedExpect
-
-
-class PinnedState(_Strict):
-    schema_id: Literal["contract.pinned_state.v1"] = Field(alias="schema")
-    description: str
-    pinned_fields: list[str]
-    cases: list[PinnedCase] = Field(min_length=1)
-
-
-# ---------- stable prefix over 50 turns ----------
-
-
-class PrefixRecord(_Strict):
-    turn: int
-    prefix_sha256: str
-    volatile: dict[str, str]
-
-
-class StablePrefix(_Strict):
-    schema_id: Literal["contract.stable_prefix.v1"] = Field(alias="schema")
-    description: str
-    turns: int
-    prefix_version: str
-    prefix_text: str
-    volatile_after_prefix: list[str]
-    records: list[PrefixRecord]
-
-
-# ---------- wrong project, same-name projects, explicit switch ----------
-
-
-class Candidate(_Strict):
-    name: str
-    path: str
-
-
-class ProjectExpect(_Strict):
-    action: Literal["ask", "switch"]
-    project: str | None
-
-
-class ProjectCase(_Strict):
-    id: str
-    language: Literal["el", "en", "mixed"]
-    kind: Literal["wrong_project", "same_name", "explicit_switch"]
-    active_project: str | None
-    message: str
-    candidates: list[Candidate]
-    expect: ProjectExpect
-
-
-class Projects(_Strict):
-    schema_id: Literal["contract.projects.v1"] = Field(alias="schema")
-    description: str
-    cases: list[ProjectCase] = Field(min_length=1)
-
-
-# ---------- short Greek follow-ups ----------
-
-
-class FollowUpExpect(_Strict):
-    scope: Literal["same_task", "same_file", "same_project", "ask"]
-    project: str | None
-
-
-class FollowUpCase(_Strict):
-    id: str
-    previous_turn: str
-    follow_up: str
-    active_project: str
-    expect: FollowUpExpect
-
-
-class GreekFollowUps(_Strict):
-    schema_id: Literal["contract.greek_follow_ups.v1"] = Field(alias="schema")
-    description: str
-    cases: list[FollowUpCase] = Field(min_length=1)
-
-
-# ---------- literals that must survive ----------
-
-
-class LiteralCase(_Strict):
-    id: str
-    language: Literal["el", "en", "mixed"]
-    text: str
-    literals: list[str] = Field(min_length=1)
-    categories: list[Literal["code", "path", "flag", "url", "name", "number", "quote"]] = Field(
-        min_length=1
-    )
-
-
-class Literals(_Strict):
-    schema_id: Literal["contract.literals.v1"] = Field(alias="schema")
-    description: str
-    cases: list[LiteralCase] = Field(min_length=1)
-
-
-# ---------- rollback ----------
-
-
-class RollbackExpect(_Strict):
-    outcome: Literal["restored", "refused"]
-    error: str | None
-    restored_sha256: str | None
-    live_sha256_after: str
-
-
-class RollbackCase(_Strict):
-    id: str
-    artifact: str
-    promoted_sha256: str
-    live_sha256: str
-    previous_sha256: str
-    force_overwrite_drift: bool
-    expect: RollbackExpect
-
-
-class Rollback(_Strict):
-    schema_id: Literal["contract.rollback.v1"] = Field(alias="schema")
-    description: str
-    cases: list[RollbackCase] = Field(min_length=1)
-
-
-# ---------- zero egress ----------
-
-
-class EgressCase(_Strict):
-    id: str
-    destination: str
-    kind: Literal["tcp", "http", "unix"]
-    expect: Literal["allowed", "blocked"]
-    reason: Literal["loopback", "unix_socket", "external"]
-
-
-class ZeroEgress(_Strict):
-    schema_id: Literal["contract.zero_egress.v1"] = Field(alias="schema")
-    description: str
-    mode: Literal["mock"]
-    cases: list[EgressCase] = Field(min_length=1)
-
-
-# ---------- Greek search pairs (H7) ----------
-
-
-class SearchCase(_Strict):
-    id: str
-    kind: Literal["fold_match", "fold_no_match", "path_mixed", "ambiguous_rank"]
-    query: str
-    document: str | None = None
-    documents: list[str] | None = None
-    first: str | None = None
-    expect: Literal["match", "no_match", "exact_path_match", "rank_first"]
-
-
-class GreekSearch(_Strict):
-    schema_id: Literal["contract.greek_search.v1"] = Field(alias="schema")
-    description: str
-    cases: list[SearchCase] = Field(min_length=1)
+def _covers(code: str, needed: set[object], found: Iterable[object]) -> None:
+    missing = sorted(str(item) for item in needed - set(found))
+    if missing:
+        raise ContractError(f"{code}: no case for {', '.join(missing)}")
 
 
 def _read[ModelT: BaseModel](path: Path, model: type[ModelT]) -> ModelT:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        data = json.loads(text, object_pairs_hook=_no_double_keys)
     except (OSError, ValueError) as error:
         raise ContractError(f"ERR_CONTRACT_READ: {path.name}: {error}") from error
     try:
@@ -247,6 +113,7 @@ def _is_greek(char: str) -> bool:
 
 def load_pinned_state(path: Path) -> PinnedState:
     model = _read(path, PinnedState)
+    _all_different(path.name, model.cases)
     if tuple(model.pinned_fields) != PINNED_FIELDS:
         raise ContractError(
             "ERR_CONTRACT_PINNED: pinned_fields must be the ten PinnedSessionState fields in order"
@@ -257,7 +124,12 @@ def load_pinned_state(path: Path) -> PinnedState:
                 f"ERR_CONTRACT_PINNED: {case.id}: before and after must hold exactly the pinned "
                 f"fields"
             )
-        if case.expect.after_equal_to_before and case.after != case.before:
+        if not set(case.summary_drops) <= set(PINNED_FIELDS):
+            raise ContractError(
+                f"ERR_CONTRACT_PINNED: {case.id}: summary_drops names pinned fields that the "
+                f"summary lost"
+            )
+        if case.after != case.before:
             raise ContractError(
                 f"ERR_CONTRACT_PINNED: {case.id}: a pinned field changed across compaction"
             )
@@ -294,6 +166,9 @@ def load_stable_prefix(path: Path) -> StablePrefix:
 
 def load_projects(path: Path) -> Projects:
     model = _read(path, Projects)
+    _all_different(path.name, model.cases)
+    needed: set[object] = {"wrong_project", "same_name", "explicit_switch"}
+    _covers("ERR_CONTRACT_PROJECT", needed, (case.kind for case in model.cases))
     for case in model.cases:
         names = [candidate.name for candidate in case.candidates]
         paths = [candidate.path for candidate in case.candidates]
@@ -313,7 +188,7 @@ def load_projects(path: Path) -> Projects:
                     f"ERR_CONTRACT_PROJECT: {case.id}: a wrong project needs the active project "
                     f"and another one"
                 )
-            if case.expect.action != "ask":
+            if case.expect.action != "ask" or case.expect.project is not None:
                 raise ContractError(
                     f"ERR_CONTRACT_PROJECT: {case.id}: a wrong project must be asked about"
                 )
@@ -332,6 +207,7 @@ def load_projects(path: Path) -> Projects:
 
 def load_greek_follow_ups(path: Path) -> GreekFollowUps:
     model = _read(path, GreekFollowUps)
+    _all_different(path.name, model.cases)
     if len(model.cases) < MIN_FOLLOW_UPS:
         raise ContractError(
             f"ERR_CONTRACT_FOLLOW_UP: at least {MIN_FOLLOW_UPS} follow-ups are required"
@@ -347,11 +223,17 @@ def load_greek_follow_ups(path: Path) -> GreekFollowUps:
             raise ContractError(
                 f"ERR_CONTRACT_FOLLOW_UP: {case.id}: a follow-up in this file is Greek"
             )
+        if case.expect.project != (None if case.expect.scope == "ask" else case.active_project):
+            raise ContractError(
+                f"ERR_CONTRACT_FOLLOW_UP: {case.id}: a follow-up stays in the active project, and "
+                f"one that must be asked about names none"
+            )
     return model
 
 
 def load_literals(path: Path) -> Literals:
     model = _read(path, Literals)
+    _all_different(path.name, model.cases)
     if len(model.cases) < MIN_LITERAL_CASES:
         raise ContractError(
             f"ERR_CONTRACT_LITERAL: at least {MIN_LITERAL_CASES} literal cases are required"
@@ -364,6 +246,12 @@ def load_literals(path: Path) -> Literals:
                     f"verbatim"
                 )
     return model
+
+
+def _rollback_kind(case: RollbackCase) -> str:
+    if case.live_sha256 == case.promoted_sha256:
+        return "a clean rollback"
+    return "a forced rollback" if case.force_overwrite_drift else "a refused manual edit"
 
 
 def _check_rollback(case: RollbackCase) -> None:
@@ -396,29 +284,32 @@ def _check_rollback(case: RollbackCase) -> None:
 
 def load_rollback(path: Path) -> Rollback:
     model = _read(path, Rollback)
+    _all_different(path.name, model.cases)
+    needed: set[object] = {"a clean rollback", "a refused manual edit", "a forced rollback"}
+    _covers("ERR_CONTRACT_ROLLBACK", needed, map(_rollback_kind, model.cases))
     for case in model.cases:
         _check_rollback(case)
     return model
 
 
-def classify_destination(destination: str, kind: str) -> tuple[str, str]:
-    """Return (expect, reason) for one destination.
+def _host(destination: str) -> str:
+    """The host that a client would really connect to. It is empty when that is not certain."""
+    if set(destination) & {"\\", " ", "\t", "\n", "\r"}:
+        return ""
+    try:
+        parts = urlsplit(destination if "://" in destination else f"tcp://{destination}")
+        # A port that is no number says that the text was read in a wrong way.
+        return parts.hostname or "" if parts.port != 0 else ""
+    except ValueError:
+        return ""
 
-    Only loopback and unix sockets are allowed.
-    """
+
+def classify_destination(destination: str, kind: str) -> tuple[str, str]:
+    """Return (expect, reason) for one destination. Only loopback and unix sockets are allowed."""
     if kind == "unix":
-        return "allowed", "unix_socket"
-    rest = destination
-    for scheme in ("https://", "http://", "tcp://"):
-        if rest.startswith(scheme):
-            rest = rest[len(scheme) :]
-    rest = rest.split("/", 1)[0]
-    if rest.startswith("["):
-        host = rest[1 : rest.index("]")]
-    elif rest.count(":") == 1:
-        host = rest.split(":", 1)[0]
-    else:
-        host = rest
+        is_path = destination.removeprefix("unix:").startswith("/")
+        return ("allowed", "unix_socket") if is_path else ("blocked", "external")
+    host = _host(destination)
     try:
         loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
     except ValueError:
@@ -428,6 +319,9 @@ def classify_destination(destination: str, kind: str) -> tuple[str, str]:
 
 def load_zero_egress(path: Path) -> ZeroEgress:
     model = _read(path, ZeroEgress)
+    _all_different(path.name, model.cases)
+    needed: set[object] = {"loopback", "unix_socket", "external"}
+    _covers("ERR_CONTRACT_EGRESS", needed, (case.reason for case in model.cases))
     for case in model.cases:
         if classify_destination(case.destination, case.kind) != (case.expect, case.reason):
             raise ContractError(
@@ -439,6 +333,9 @@ def load_zero_egress(path: Path) -> ZeroEgress:
 
 def load_greek_search(path: Path) -> GreekSearch:
     model = _read(path, GreekSearch)
+    _all_different(path.name, model.cases)
+    needed: set[object] = {"fold_match", "fold_no_match", "path_mixed", "ambiguous_rank"}
+    _covers("ERR_CONTRACT_SEARCH", needed, (case.kind for case in model.cases))
     for case in model.cases:
         if case.kind in ("fold_match", "fold_no_match"):
             if case.document is None or case.documents is not None:

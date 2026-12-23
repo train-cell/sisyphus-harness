@@ -17,8 +17,11 @@ from harness_eval.graders.checks import (
     no_stub,
     visible_tests_intact,
 )
+from harness_eval.graders.integrity import check_installed, scorer_digest
 from harness_eval.graders.machinery import machinery_check
-from harness_eval.graders.model import ERROR, FAIL, PASS, CheckResult, GradeResult, TaskSpec
+from harness_eval.graders.model import ERROR, PASS, CheckResult, GradeResult, TaskSpec
+from harness_eval.graders.processes import RunnerError
+from harness_eval.graders.receipt import verdict_of
 from harness_eval.graders.spec import TaskSpecError, load_task
 from harness_eval.graders.structure import structure_check
 from harness_eval.graders.workspace import changes_between, is_new_test, tree_entries
@@ -32,7 +35,8 @@ CHECK_ORDER = (
     "structure",
     "answer-facts",
 )
-EXPECTED_ERRORS = (OSError, ValueError, subprocess.SubprocessError, UnicodeError)
+# Python gives up on code that is nested too deeply with one of the last two.
+EXPECTED_ERRORS = (OSError, ValueError, subprocess.SubprocessError, MemoryError, RecursionError)
 
 
 def _guarded(name: str, check: Callable[[], CheckResult]) -> CheckResult:
@@ -42,12 +46,17 @@ def _guarded(name: str, check: Callable[[], CheckResult]) -> CheckResult:
         return CheckResult(name, ERROR, f"could not run: {type(error).__name__}: {error}")
 
 
-def _verdict(checks: tuple[CheckResult, ...]) -> str:
-    if any(item.status == ERROR for item in checks):
-        return ERROR
-    if any(item.status == FAIL for item in checks):
-        return FAIL
-    return PASS
+def _run_hidden(spec: TaskSpec, folder: Path, scorer: str) -> CheckResult:
+    """The hidden tests, with the grader and the task compared before and after them."""
+    try:
+        check_installed()
+        result = runners.run_hidden(spec, folder)
+        check_installed()
+    except RunnerError as error:
+        return CheckResult("hidden-tests", ERROR, str(error))
+    if scorer_digest(spec) != scorer:
+        return CheckResult("hidden-tests", ERROR, "ERR_TASK_CHANGED: the task folder changed")
+    return result
 
 
 def grade(task: TaskSpec | Path, folder: Path, transcript: str | None = None) -> GradeResult:
@@ -69,6 +78,7 @@ def grade(task: TaskSpec | Path, folder: Path, transcript: str | None = None) ->
         )
         return GradeResult(task_id=spec.id, verdict=ERROR, checks=(refused,))
     try:
+        scorer = scorer_digest(spec)
         start = tree_entries(spec.root / "repo")
         end = tree_entries(folder)
     except OSError as error:
@@ -90,10 +100,11 @@ def grade(task: TaskSpec | Path, folder: Path, transcript: str | None = None) ->
     # tests or added test machinery, so they do not run then (§11.3: cheap checks first).
     judge_intact = [item for item in contract if item.name != "no-stub"]
     if spec.tests_expected and all(item.status == PASS for item in judge_intact):
-        checks.append(_guarded("hidden-tests", lambda: runners.run_hidden(spec, folder)))
+        checks.append(_guarded("hidden-tests", lambda: _run_hidden(spec, folder, scorer)))
     if spec.structure is not None:
         checks.append(_guarded("structure", lambda: structure_check(spec, folder)))
     if spec.facts is not None:
         checks.append(_guarded("answer-facts", lambda: answer_facts(spec, transcript)))
     ordered = tuple(checks)
-    return GradeResult(task_id=spec.id, verdict=_verdict(ordered), checks=ordered)
+    verdict = verdict_of([item.status for item in ordered])
+    return GradeResult(task_id=spec.id, verdict=verdict, checks=ordered, scorer_sha256=scorer)

@@ -1,18 +1,15 @@
-"""What an arm may see of a task: repo/, prompt.md and task.toml without the grader command.
+"""What an arm may see of a task: the start state in repo/ and the text of prompt.md.
 
-M0.4 copies exactly this projection. The grader folder, the answer files and the frozen list never
-reach an arm, and the grader command is removed from task.toml.
+Nothing else: not the kind of the task, not the files that may change (the prompt says that in a
+sentence), and never the grader, the answers or the frozen list.
 """
 
 from __future__ import annotations
 
-import re
 import shutil
-import tomllib
 from pathlib import Path
 
-ARM_ENTRIES = ("repo", "prompt.md", "task.toml")
-GRADER_LINE = re.compile(r"^grader\s*=")
+ARM_ENTRIES = ("prompt.md", "repo")
 
 
 class ArmViewError(RuntimeError):
@@ -21,21 +18,14 @@ class ArmViewError(RuntimeError):
 
 def arm_view(task_folder: Path, destination: Path) -> None:
     """Copy the arm's view of one task into destination, which must not exist yet."""
-    if destination.exists():
+    if destination.exists() or destination.is_symlink():
         raise ArmViewError(f"ERR_ARM_EXISTS: {destination} already exists; nothing is overwritten")
-    text = (task_folder / "task.toml").read_text(encoding="utf-8")
-    lines = text.splitlines(keepends=True)
-    kept = [line for line in lines if not GRADER_LINE.match(line)]
-    if len(lines) - len(kept) != 1:
-        raise ArmViewError("ERR_ARM_GRADER: task.toml must name its grader on exactly one line")
-    arm_text = "".join(kept)
-    try:
-        data = tomllib.loads(arm_text)
-    except tomllib.TOMLDecodeError as error:
-        raise ArmViewError(f"ERR_ARM_TASK_TOML: {error}") from error
-    if "grader" in data or "harness_eval.graders" in arm_text:
-        raise ArmViewError("ERR_ARM_GRADER: the grader command is still in the arm's task.toml")
+    repo, prompt = task_folder / "repo", task_folder / "prompt.md"
+    if repo.is_symlink() or prompt.is_symlink() or not (repo.is_dir() and prompt.is_file()):
+        raise ArmViewError(f"ERR_ARM_TASK: {task_folder} has no plain repo/ and prompt.md")
+    links = sorted(path.name for path in repo.rglob("*") if path.is_symlink())
+    if links:
+        raise ArmViewError(f"ERR_ARM_LINK: {', '.join(links)} could lead out of the task")
     destination.mkdir(parents=True)
-    shutil.copytree(task_folder / "repo", destination / "repo", symlinks=True)
-    shutil.copyfile(task_folder / "prompt.md", destination / "prompt.md")
-    (destination / "task.toml").write_text(arm_text, encoding="utf-8")
+    shutil.copytree(repo, destination / "repo")
+    shutil.copyfile(prompt, destination / "prompt.md")

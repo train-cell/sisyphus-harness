@@ -33,7 +33,7 @@ def test_good_answer_passes_every_check_in_order(tmp_path: Path) -> None:
     ]
 
 
-@pytest.mark.parametrize("index", range(11))
+@pytest.mark.parametrize("index", range(13))
 def test_each_bad_answer_fails_its_named_check(tmp_path: Path, index: int) -> None:
     folder = task_dir(tmp_path, code_draft())
     task = load_task(folder)
