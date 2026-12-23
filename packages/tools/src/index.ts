@@ -24,6 +24,7 @@ export { skillsIn } from "./prompt/skill-files.ts";
 export { corePrompt, type PromptParts, systemPrompt } from "./prompt/system.ts";
 export { type ToolChange, ToolRegistry } from "./registry.ts";
 export type { Answer, Approver, PermissionAnswer, Question } from "./run/approver.ts";
+export { type Decision, type Judges, mayHappen } from "./run/ask.ts";
 export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
 export type { Redact } from "./run/redact.ts";

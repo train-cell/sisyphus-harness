@@ -38,6 +38,12 @@ export async function kernelWorld(
   options: Partial<Omit<RunToolsOptions, "contract" | "record">> & {
     /** Around the store that the tools write to. */
     readonly record?: (store: KernelRunStore) => RunToolsOptions["record"];
+    /** Fills the registry before the run begins, as a surface does with its servers. */
+    readonly fill?: (parts: {
+      readonly registry: ToolRegistry;
+      readonly kernel: KernelTools;
+      readonly contract: TaskContract;
+    }) => Promise<void>;
   } = {},
 ): Promise<KernelWorld> {
   const at: KernelHome = await kernelHome();
@@ -59,10 +65,12 @@ export async function kernelWorld(
   open.push(() => store.close());
   const kernel = await KernelTools.connect({ appHome: at.home, run: grant.run });
   open.push(async () => kernel.close());
-  const { record, ...rest } = options;
+  const { record, fill, ...rest } = options;
+  const registry = new ToolRegistry();
+  await fill?.({ registry, kernel, contract });
   const tools = new RunTools({
     kernel,
-    registry: new ToolRegistry(),
+    registry,
     settings: { ...ALL_OFF, codeMode: true, deferral: true },
     ...rest,
     contract,

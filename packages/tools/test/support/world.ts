@@ -150,16 +150,25 @@ export interface WorldOptions extends Partial<Omit<RunToolsOptions, "contract">>
   readonly files?: Readonly<Record<string, string>>;
   readonly contract?: Partial<TaskContract>;
   readonly more?: readonly Tool[];
+  /** Fills the registry before the run begins, as a surface does with its servers. */
+  readonly fill?: (parts: Filling) => Promise<void>;
+}
+
+export interface Filling {
+  readonly registry: ToolRegistry;
+  readonly kernel: ListKernel;
+  readonly contract: TaskContract;
 }
 
 export async function world(options: WorldOptions = {}): Promise<World> {
-  const { files, contract: extra, more, ...rest } = options;
+  const { files, contract: extra, more, fill, ...rest } = options;
   const root = folderWith(files);
   const contract = contractFor(root, extra);
   const kernel = (options.kernel as ListKernel | undefined) ?? new ListKernel();
   const store = new MemoryRunStore(contract);
   await store.append({ type: "status", payload: { phase: "started" }, nextState: "running" });
   const registry = options.registry ?? new ToolRegistry(more);
+  await fill?.({ registry, kernel, contract });
   const tools = new RunTools({
     settings: { ...ALL_OFF, codeMode: true, deferral: true },
     record: store,

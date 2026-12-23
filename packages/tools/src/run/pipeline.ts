@@ -17,6 +17,7 @@ import {
   type Tool,
 } from "../tool.ts";
 import type { Approver, PermissionAnswer } from "./approver.ts";
+import { askSomebody, type Decision, denied, no } from "./ask.ts";
 import { askHooks, hookInput, type ToolHooks } from "./hooks.ts";
 import { byForm, type Redact, redactValue } from "./redact.ts";
 
@@ -44,10 +45,6 @@ export function withoutRights(tool: Tool): Tool {
   RIGHTLESS.add(tool);
   return tool;
 }
-
-export type Decision =
-  | { readonly allow: true }
-  | { readonly allow: false; readonly code: string; readonly reason: string };
 
 /** A call on its way. It can begin once, and only after a yes. */
 export class Prepared {
@@ -142,49 +139,14 @@ export class Pipeline {
       if (answer.verdict === "ask") open.push({ request, answer });
     }
     if (prepared.hookAsk !== null && open.length === 0) open.push({ request: null, answer: null });
+    const { hookAsk, tool, action } = prepared;
     for (const { request, answer } of open) {
-      const decision = await this.#ask(prepared, request, answer, signal);
+      const about = { tool: tool.name, summary: action.summary, request, answer, hookAsk };
+      const decision = await askSomebody(this.#options, about, tool.toolClass !== "mcp", signal);
       if (!decision.allow) return decision;
+      prepared.approvalId = decision.approvalId ?? prepared.approvalId;
     }
     prepared.state = "allowed";
-    return { allow: true };
-  }
-
-  async #ask(
-    prepared: Prepared,
-    request: ActionRequest | null,
-    answer: PermissionAnswer | null,
-    signal: AbortSignal,
-  ): Promise<Decision> {
-    const reason = [prepared.hookAsk, answer?.reason].filter((why) => why != null).join("; ");
-    const { approver, contract } = this.#options;
-    if (approver === undefined) {
-      return no("ERR_APPROVAL_REQUIRED", `somebody has to allow this first: ${reason}`);
-    }
-    const answeredBy = answer?.answered_by ?? "review";
-    const given = await approver.ask(
-      {
-        contract,
-        tool: prepared.tool.name,
-        summary: prepared.action.summary,
-        request,
-        reason,
-        answeredBy,
-        ring: answer?.ring ?? null,
-      },
-      signal,
-    );
-    if (!given.yes) return no("ERR_APPROVAL_DENIED", `it was not allowed: ${given.reason}`);
-    // A command goes to the kernel, which looks at the approval itself. What only a person may allow has to be in the
-    // kernel too, because a yes that this process claims is no yes of a person.
-    const needsRecord =
-      request !== null && (runsInKernel(prepared.tool, request) || answeredBy === "person");
-    if (!needsRecord) return { allow: true };
-    if (given.approvalId === undefined || !runsInKernel(prepared.tool, request)) {
-      const text = `only a person can allow this, and the kernel has no approval for it: ${reason}`;
-      return no("ERR_APPROVAL_REQUIRED", text);
-    }
-    prepared.approvalId = given.approvalId;
     return { allow: true };
   }
 
@@ -274,10 +236,6 @@ export class Pipeline {
   }
 }
 
-/** Only the kernel starts a command of the harness itself. A server of a stranger is started by its own package. */
-const runsInKernel = (tool: Tool, request: ActionRequest | null): boolean =>
-  request?.permission === "process_exec" && tool.toolClass !== "mcp";
-
 function mustFit(tool: Tool, values: Values): void {
   const size = Buffer.byteLength(JSON.stringify(values));
   const { maxArgumentBytes } = limitsOf(tool);
@@ -289,17 +247,6 @@ function mustFit(tool: Tool, values: Values): void {
   if (found.length === 0) return;
   throw new ToolError("ERR_TOOL_ARGUMENTS", `${tool.name}: ${found.join("; ")}`, "none");
 }
-
-function denied(answer: PermissionAnswer): Extract<Decision, { allow: false }> {
-  const code = answer.ring === "ring_0" ? "ERR_RING0" : "ERR_DENIED";
-  return no(code, `${answer.reason} (${answer.rule_id})`);
-}
-
-const no = (code: string, reason: string): Extract<Decision, { allow: false }> => ({
-  allow: false,
-  code,
-  reason,
-});
 
 export function failureOf(tool: Tool, error: unknown): Outcome {
   const own = error instanceof ToolError ? error.effect : undefined;
