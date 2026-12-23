@@ -12,6 +12,7 @@ pub mod lock;
 pub mod logs;
 pub mod methods;
 pub mod peer;
+pub mod rules;
 pub mod server;
 pub mod session;
 pub mod table;

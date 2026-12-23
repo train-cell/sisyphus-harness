@@ -118,6 +118,11 @@ impl KernelError {
         )
     }
 
+    /// A cross-field rule of the schemas does not hold: -32602, with the path of the field.
+    pub fn contract_rule(path: &str, message: &str) -> Self {
+        Self::new(-32602, "ERR_CONTRACT_RULE", format!("{message} at {path}"))
+    }
+
     pub fn internal() -> Self {
         Self::new(
             -32603,
