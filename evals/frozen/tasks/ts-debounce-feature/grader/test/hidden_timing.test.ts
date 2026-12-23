@@ -109,3 +109,20 @@ test("throttle lets a call through exactly ms after the last one", (t) => {
   slow(4);
   assert.deepEqual(calls, [1, 2, 4]);
 });
+
+test("two debounced functions keep their own waits", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const first = [];
+  const second = [];
+  const one = debounce((n) => first.push(n), 20);
+  const two = debounce((n) => second.push(n), 20);
+  one(1);
+  t.mock.timers.tick(10);
+  two(2);
+  t.mock.timers.tick(10);
+  assert.deepEqual(first, [1]);
+  assert.deepEqual(second, []);
+  t.mock.timers.tick(10);
+  assert.deepEqual(second, [2]);
+  assert.deepEqual(first, [1]);
+});

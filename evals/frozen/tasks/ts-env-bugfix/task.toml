@@ -10,4 +10,4 @@ protected = false
 grader = "python -m harness_eval.graders grade"
 writes = ["src/env.ts"]
 tests = ["test/env.test.ts"]
-tests_expected = 11
+tests_expected = 15

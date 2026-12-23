@@ -72,3 +72,25 @@ test("a table of values gives exact answers", () => {
     assert.equal(readFlag({ F: value }, "F"), want, `value ${JSON.stringify(value)}`);
   }
 });
+
+test("one letter or a part of a listed word is on", () => {
+  for (const value of ["n", "N", "f", "F", " f ", "o", "of", "fal", "y", "t"]) {
+    assert.equal(readFlag({ F: value }, "F"), true, value);
+  }
+});
+
+test("a sign or a suffix on a listed word is on", () => {
+  assert.equal(readFlag({ F: "-0" }, "F"), true);
+  assert.equal(readFlag({ F: "+0" }, "F"), true);
+  assert.equal(readFlag({ F: "false0" }, "F"), true);
+  assert.equal(readFlag({ F: "0 0" }, "F"), true);
+});
+
+test("a word the prompt does not list is on", () => {
+  assert.equal(readFlag({ F: "disabled" }, "F"), true);
+});
+
+test("the name is read exactly as given", () => {
+  assert.equal(readFlag({ f: "0", F: "1" }, "f"), false);
+  assert.equal(readFlag({ f: "1", F: "0" }, "f"), true);
+});

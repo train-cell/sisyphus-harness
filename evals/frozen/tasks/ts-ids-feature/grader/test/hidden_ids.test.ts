@@ -48,3 +48,25 @@ test("makeId accepts exactly the prefixes that isPrefix accepts", () => {
     }
   }
 });
+
+test("every one of a thousand ids has exactly the format", () => {
+  for (let i = 0; i < 1000; i++) {
+    assert.match(makeId("inv"), /^inv-[0-9a-f]{8}$/);
+  }
+});
+
+test("every hex digit appears in every one of the eight positions", () => {
+  const positions = Array.from({ length: 8 }, () => new Set());
+  for (let i = 0; i < 1000; i++) {
+    makeId("inv").slice(4).split("").forEach((ch, index) => positions[index].add(ch));
+  }
+  positions.forEach((seen, index) => assert.equal(seen.size, 16, `position ${index}`));
+});
+
+test("the eight digits use letters as well as digits", () => {
+  let letters = 0;
+  for (let i = 0; i < 1000; i++) {
+    letters += makeId("inv").slice(4).replace(/[0-9]/g, "").length;
+  }
+  assert.ok(letters > 0, "no letter in 8000 digits");
+});
