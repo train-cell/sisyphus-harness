@@ -70,7 +70,8 @@ impl Judge {
     ) -> Result<Action, KernelError> {
         let contract = &self.run.contract;
         let request = Request::parse(&command.request)?;
-        let files = crate::named_files::of(self.engine.guard(), &request);
+        let results = opened.and_then(|opened| opened.results_of(&self.run));
+        let files = crate::named_files::of(self.engine.guard(), results.as_ref(), &request);
         let mut payload = Map::new();
         payload.insert("request".into(), command.request.clone());
         payload.insert("files".into(), Value::Object(files));

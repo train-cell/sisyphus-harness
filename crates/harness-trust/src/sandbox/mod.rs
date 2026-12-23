@@ -25,6 +25,7 @@ pub use overlay::Overlay;
 pub use plan::Plan;
 pub use run::{End, Outcome, Stop};
 pub use streams::only_streams;
+pub use wall::RESULTS;
 pub use warden::Warden;
 
 use crate::error::Result;

@@ -6,13 +6,14 @@
 
 use super::Context;
 use crate::errors::KernelError;
+use crate::named_files::ResultsFolder;
 use crate::places::{Closed, real_or_new};
 use harness_guards::{Fault, Settings};
 use harness_ledger::runs::{self, HOME_PROJECT, RunRecord};
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::run_generated::RunMode;
 use harness_trust::paths::holds_a_home;
-use harness_trust::sandbox::SandboxSpec;
+use harness_trust::sandbox::{RESULTS, SandboxSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -186,5 +187,17 @@ impl SandboxSettings {
         let project = run.project_id.as_deref().unwrap_or(HOME_PROJECT);
         (run.contract.mode != RunMode::Plan)
             .then(|| Path::new(results).join(&canonical_sha256(&json!(project))[..32]))
+    }
+
+    /// Where a command of this run finds what earlier commands have built, and the names that it has for that.
+    pub fn results_of(&self, run: &RunRecord) -> Option<ResultsFolder> {
+        let folder = self.own_folder(run)?;
+        let mut variables: BTreeMap<String, PathBuf> = RESULTS
+            .iter()
+            .map(|(name, place)| ((*name).to_owned(), folder.join(place)))
+            .collect();
+        let own = self.environment.iter();
+        variables.extend(own.map(|(name, value)| (name.clone(), PathBuf::from(value))));
+        Some(ResultsFolder { folder, variables })
     }
 }
