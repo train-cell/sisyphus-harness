@@ -39,8 +39,10 @@ export async function proposed(given: ProposalOf): Promise<Proposal> {
   const { root, keep, tool, paths, done } = given;
   for (const call of (given.calls as readonly Call[]).filter(isCall)) {
     if (call.name !== tool || done.has(call.id)) continue;
+    // intentionally ignored: a path that is none belongs to another call than the one that is asked about
     const place = await placeOf(root, String(call.arguments.path ?? "")).catch(() => null);
     if (place === null || !paths.includes(place.absolute)) continue;
+    // intentionally ignored: what cannot be shown as lines is shown in the words of the call
     const change = await changeOf(tool, place, call.arguments, keep).catch(() => null);
     const text = change === null ? asSigns(JSON.stringify(call.arguments, null, 2)) : null;
     return { change, text };

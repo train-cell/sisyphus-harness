@@ -4,7 +4,7 @@
  * person had changed before is then not taken for the work of the run.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, type Stats } from "node:fs";
 import { copyFile, lstat, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -106,7 +106,7 @@ export class Before {
   async #changeOf(path: string, at: number): Promise<FileChange | null> {
     const was = this.#dirty.get(path);
     const place = join(this.#root, path);
-    const stat = await lstat(place).catch(() => null);
+    const stat = await statAt(place);
     if (stat?.isDirectory() === true) return null;
     if (was !== undefined && "why" in was)
       return was.sha256 === (await digestOf(place)) ? null : only(path, was.why);
@@ -194,7 +194,7 @@ const only = (path: string, why: string): FileChange => ({
 
 async function kept(place: string, path: string, copy: string, at: number): Promise<Was> {
   if (isPrivateFile(path)) return { why: PRIVATE, sha256: await digestOf(place) };
-  const stat = await lstat(place).catch(() => null);
+  const stat = await statAt(place);
   if (stat === null) return { copy: null };
   if (!stat.isFile()) return { why: "it is no plain file", sha256: null };
   if (stat.size > MOST_BYTES || at >= MOST_COPIES)
@@ -203,9 +203,19 @@ async function kept(place: string, path: string, copy: string, at: number): Prom
   return { copy };
 }
 
+/** Null when nothing is there. Every other failure is said, because "deleted" would be wrong then. */
+async function statAt(place: string): Promise<Stats | null> {
+  try {
+    return await lstat(place);
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return null;
+    throw error;
+  }
+}
+
 /** Null for what is not there, and for what is no plain file. */
 async function digestOf(place: string): Promise<string | null> {
-  const stat = await lstat(place).catch(() => null);
+  const stat = await statAt(place);
   if (stat?.isFile() !== true) return null;
   const hash = createHash("sha256");
   await pipeline(createReadStream(place), hash);

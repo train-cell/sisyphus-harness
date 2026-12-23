@@ -328,7 +328,7 @@ export class Desk {
       .system()
       .then((system) => system.call("kernel.ping", {}))
       .then(() => true)
-      .catch(() => false);
+      .catch(() => false); // intentionally ignored: the first error is told below, and this one only says where it is from
     if (isThere) return this.tell(error);
     // The next action finds a kernel again, or starts one.
     await this.kernel.close();

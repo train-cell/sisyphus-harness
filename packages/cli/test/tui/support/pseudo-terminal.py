@@ -1,7 +1,8 @@
 """Runs one program in a pseudo terminal, for tests that type and look.
 
-Orders come as lines of JSON on standard input. What the program writes goes to standard output as it is. When the program has ended,
-the last line on standard error says how, and whether the terminal is as it was before. A line before it says when the program began.
+Orders come as lines of JSON on standard input. What the program writes goes to standard output
+as it is. A line on standard error says when the program began. The last one says how it has ended,
+and whether the terminal is as it was before.
 """
 
 import base64
