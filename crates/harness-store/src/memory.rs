@@ -18,7 +18,7 @@ pub struct MemoryJournal {
 
 impl Journal for MemoryJournal {
     fn prepare(&self, row: &PromotionJournal) -> Result<(), StoreError> {
-        let mut rows = lock(&self.rows)?;
+        let mut rows = lock(&self.rows);
         if row.state != PromotionState::Prepared {
             return Err(StoreError::new(
                 ErrorCode::InvalidTransition,
@@ -36,7 +36,7 @@ impl Journal for MemoryJournal {
     }
 
     fn move_to(&self, journal_id: &str, to: PromotionState, at: &str) -> Result<(), StoreError> {
-        let mut rows = lock(&self.rows)?;
+        let mut rows = lock(&self.rows);
         let row = rows
             .get_mut(journal_id)
             .ok_or_else(|| StoreError::new(ErrorCode::NotFound, "no such journal row"))?;
@@ -48,7 +48,7 @@ impl Journal for MemoryJournal {
     }
 
     fn list_open(&self) -> Result<Vec<PromotionJournal>, StoreError> {
-        let rows = lock(&self.rows)?;
+        let rows = lock(&self.rows);
         Ok(rows
             .values()
             .filter(|row| {
@@ -86,7 +86,7 @@ pub struct MemoryBlobIndex {
 
 impl BlobIndex for MemoryBlobIndex {
     fn insert_blob(&self, row: &BlobRow) -> Result<(), StoreError> {
-        let mut state = lock(&self.state)?;
+        let mut state = lock(&self.state);
         if state.rows.contains_key(&row.sha256) {
             return Err(StoreError::new(
                 ErrorCode::InvalidTransition,
@@ -101,11 +101,11 @@ impl BlobIndex for MemoryBlobIndex {
     }
 
     fn get_blob(&self, sha256: &str) -> Result<Option<BlobRow>, StoreError> {
-        Ok(lock(&self.state)?.rows.get(sha256).cloned())
+        Ok(lock(&self.state).rows.get(sha256).cloned())
     }
 
     fn grant_access(&self, sha256: &str, project: &str, at: i64) -> Result<(), StoreError> {
-        let mut state = lock(&self.state)?;
+        let mut state = lock(&self.state);
         if !state.rows.contains_key(sha256) {
             return Err(no_row());
         }
@@ -114,20 +114,20 @@ impl BlobIndex for MemoryBlobIndex {
     }
 
     fn has_access(&self, sha256: &str, project: &str) -> Result<bool, StoreError> {
-        Ok(lock(&self.state)?
+        Ok(lock(&self.state)
             .access
             .contains_key(&access_key(sha256, project)))
     }
 
     fn raise_retention(&self, sha256: &str, retention: RetentionClass) -> Result<(), StoreError> {
-        let mut state = lock(&self.state)?;
+        let mut state = lock(&self.state);
         let row = state.rows.get_mut(sha256).ok_or_else(no_row)?;
         row.retention = row.retention.longer(retention);
         Ok(())
     }
 
     fn add_reference(&self, sha256: &str, reference: &BlobRef) -> Result<(), StoreError> {
-        let mut state = lock(&self.state)?;
+        let mut state = lock(&self.state);
         if !state.rows.contains_key(sha256) {
             return Err(no_row());
         }
@@ -140,7 +140,7 @@ impl BlobIndex for MemoryBlobIndex {
     }
 
     fn drop_reference(&self, sha256: &str, reference: &BlobRef) -> Result<(), StoreError> {
-        let mut state = lock(&self.state)?;
+        let mut state = lock(&self.state);
         state.references.remove(&(
             sha256.to_string(),
             format!("{:?}", reference.owner_kind),
@@ -150,7 +150,7 @@ impl BlobIndex for MemoryBlobIndex {
     }
 
     fn take_unreferenced(&self, cutoff: i64) -> Result<Vec<String>, StoreError> {
-        let mut state = lock(&self.state)?;
+        let mut state = lock(&self.state);
         let taken: Vec<String> = state
             .rows
             .values()

@@ -41,7 +41,7 @@ impl FixedClock {
 
     /// Moves the clock forward (or back) by `seconds`.
     pub fn advance(&self, seconds: i64) -> Result<(), StoreError> {
-        let mut now = lock(&self.now)?;
+        let mut now = lock(&self.now);
         *now += seconds;
         Ok(())
     }

@@ -10,7 +10,6 @@ use crate::table::{self, Repeat, Scope, State, Who};
 use crate::tokens::{RunClaims, TokenError};
 use harness_ledger::runs;
 use harness_protocol::contracts_generated::rpc_generated::Handshake;
-use harness_protocol::contracts_generated::run_generated::RunEventType;
 use harness_protocol::decode::decode;
 use harness_protocol::error::{Code, ContractError};
 use harness_protocol::version::{ProtocolVersion, negotiate};
@@ -151,10 +150,26 @@ impl Session {
     /// committed mark, is sent `run.reset` instead: the committed mark, and the run record of the same commit
     /// as a snapshot. It then continues from that mark. A worker whose lease has moved on is refused with
     /// `ERR_STALE_LEASE`, and the caller closes the connection.
+    ///
+    /// A notification that no line can hold is kept as a blob, and the caller is told where, as for an answer.
     pub fn pump(&mut self) -> Result<Vec<Value>, KernelError> {
-        if let Some(principal) = &self.principal {
-            self.check_lease_first(principal)?;
+        let Some(principal) = self.principal.clone() else {
+            return Ok(Vec::new());
+        };
+        check_expiry(&principal)?;
+        self.check_lease_first(&principal)?;
+        let notes = self.due()?;
+        for note in &notes {
+            let bytes = serde_json::to_vec(note).map_err(|_| KernelError::internal())?;
+            if bytes.len() > MAX_LINE {
+                return Err(self.keep_too_large(&bytes, &project_of(&principal)));
+            }
         }
+        Ok(notes)
+    }
+
+    /// The notifications of the subscription.
+    fn due(&mut self) -> Result<Vec<Value>, KernelError> {
         let Some(subscription) = self.subscription.as_mut() else {
             return Ok(Vec::new());
         };
@@ -181,20 +196,16 @@ impl Session {
             )]);
         }
         let mut sent = Vec::new();
-        let mut ended = false;
         for event in feed.events {
             subscription.cursor = event.run_seq;
-            ended = ends_the_run(&event.event_type);
             let value = serde_json::to_value(&event).map_err(|_| KernelError::internal())?;
             let value = answer::notification("run.event", "RunEvent", value)?;
             sent.push(notification("run.event", value));
-            if ended {
-                break;
-            }
         }
-        // The terminal event is the last one of a run: the subscription ends with it, so the connection sends
-        // nothing more for the run (no keepalive either).
-        if ended {
+        // A run that has ended writes no more events. Its subscription ends with the last one, so the connection
+        // sends nothing more for the run (no keepalive either). The state tells it, because a run that goes on may
+        // have an `error` event too.
+        if runs::is_terminal(feed.record.state) && subscription.cursor >= head {
             self.subscription = None;
         }
         Ok(sent)
@@ -265,29 +276,30 @@ impl Session {
         if bytes.len() <= MAX_LINE {
             return reply;
         }
+        Reply {
+            message: failure(Some(id), &self.keep_too_large(&bytes, project)),
+            close: reply.close,
+        }
+    }
+
+    /// Keeps a message that is too large for a line as a blob of `project`. The error names its digest and size.
+    fn keep_too_large(&self, bytes: &[u8], project: &str) -> KernelError {
         let stored = self.app.store.blobs.put(
-            std::io::Cursor::new(&bytes),
+            std::io::Cursor::new(bytes),
             &harness_store::PutOptions {
                 project,
                 retention: harness_store::ports::RetentionClass::Session,
                 limit: MAX_KEPT_ANSWER,
             },
         );
-        let message = match stored {
-            Ok(digest) => failure(
-                Some(id),
-                &KernelError::new(
-                    -32004,
-                    "ERR_REPLY_TOO_LARGE",
-                    "the answer is larger than 4 MiB and is kept as a blob",
-                )
-                .with_details(json!({"sha256": digest, "size": bytes.len()})),
-            ),
-            Err(error) => failure(Some(id), &KernelError::from(error)),
-        };
-        Reply {
-            message,
-            close: reply.close,
+        match stored {
+            Ok(digest) => KernelError::new(
+                -32004,
+                "ERR_REPLY_TOO_LARGE",
+                "the answer is larger than 4 MiB and is kept as a blob",
+            )
+            .with_details(json!({"sha256": digest, "size": bytes.len()})),
+            Err(error) => KernelError::from(error),
         }
     }
 
@@ -378,14 +390,9 @@ impl Session {
         claims: &Claims,
         principal: Principal,
     ) -> Reply {
-        if let Principal::Worker(run) = &principal
-            && unix_now() >= run.expires_at
-        {
+        if let Err(error) = check_expiry(&principal) {
             return Reply {
-                message: failure(
-                    Some(id),
-                    &KernelError::unauthenticated("the token has expired"),
-                ),
+                message: failure(Some(id), &error),
                 close: true,
             };
         }
@@ -423,20 +430,10 @@ impl Session {
     }
 
     /// A `run.events` call with `follow: true` makes the connection a subscriber from the last sequence number
-    /// that the answer names. A later call replaces the subscription.
+    /// that the answer names. A later call replaces the subscription. The subscription of a run that has ended goes
+    /// at the next pump, which knows the state of the run.
     fn subscribe_if_asked(&mut self, method: &str, params: &Value, answer: &Value) {
         if method != "run.events" || params.get("follow") != Some(&Value::Bool(true)) {
-            return;
-        }
-        // A run whose last event in the answer is its terminal event has ended: there is nothing to follow.
-        let ended = answer
-            .get("events")
-            .and_then(Value::as_array)
-            .and_then(|events| events.last())
-            .and_then(|event| event.get("event_type"))
-            .and_then(Value::as_str)
-            .is_some_and(|kind| matches!(kind, "done" | "error"));
-        if ended {
             return;
         }
         let run_id = answer.get("run_id").and_then(Value::as_str);
@@ -576,9 +573,14 @@ fn project_of(principal: &Principal) -> String {
     }
 }
 
-/// True for the event that ends a run: `done` for a run that succeeded, `error` for every other end.
-fn ends_the_run(kind: &RunEventType) -> bool {
-    matches!(kind, RunEventType::Done | RunEventType::Error)
+/// Refuses a worker whose token has expired, for a call and for what a subscriber is sent.
+fn check_expiry(principal: &Principal) -> Result<(), KernelError> {
+    match principal {
+        Principal::Worker(run) if unix_now() >= run.expires_at => {
+            Err(KernelError::unauthenticated("the token has expired"))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The optional `command_id` of a writing method, taken out of its parameters (decision 0002, "Repeats"). A read has

@@ -30,7 +30,7 @@ run/kernel.lock · run/kernel.sock · run/owner.token · run/system.token     fo
 config/ · secrets/ · logs/
 ```
 
-All folders are 0700. The kernel refuses a folder that belongs to another user or is writable by others.
+All folders are 0700. The kernel refuses a folder that belongs to another user or is writable by others, and makes one that others may read private.
 
 ## Durable changes
 
@@ -96,7 +96,9 @@ token of a run once. `run.resume` by the owner or the system starts a new lease 
 (`user_cancelled`, `system_cancelled`, `worker_cancelled`) and keeps the text in the event.
 
 **Idle connections.** A connection with a subscription is never closed for being idle; the kernel sends an empty keep-alive notification every
-30 seconds. Other connections close after 5 minutes without a request, and a client opens them again when it needs them.
+30 seconds. Other connections close after 5 minutes without a request, and a client opens them again when it needs them. The subscription
+of a run ends with the last event of a run that has ended. A subscriber whose token expires is refused like any other caller, and a
+notification that no line can hold is kept as a blob and named in `ERR_REPLY_TOO_LARGE`; both end the connection.
 
 **Values that the ledger refuses** by a rule of its schema (CHECK, foreign key, length) are answered with `ERR_CONTRACT_RULE` and the name of the field, never
 with `ERR_INTERNAL` and never with SQL text.

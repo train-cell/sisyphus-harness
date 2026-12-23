@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Home, fake, kernel_binary, mode_of, spawn, start, wait_for_socket};
+use common::{Client, Home, fake, kernel_binary, mode_of, spawn, start, wait_for_socket};
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -53,6 +53,22 @@ fn a_fresh_home_gets_private_folders_token_files_and_a_private_socket() {
     assert_eq!(mode_of(&home.socket()), 0o600);
     assert!(home.path().join("state").join("ledger.sqlite").is_file());
     assert_eq!(kernel.stop(), Some(0));
+}
+
+/// A home that a person made with `mkdir` is readable by others. The ledger, the store and the logs live in it.
+#[test]
+fn folders_that_others_may_read_become_private_at_the_start() {
+    let home = Home::new();
+    for folder in ["", "state", "logs"] {
+        let path = home.path().join(folder);
+        std::fs::create_dir_all(&path).expect("a folder");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("the mode");
+    }
+    let _kernel = start(&home);
+    for folder in ["", "state", "logs"] {
+        let path = home.path().join(folder);
+        assert_eq!(mode_of(&path), 0o700, "mode of {}", path.display());
+    }
 }
 
 #[test]
@@ -154,6 +170,37 @@ fn an_idle_kernel_exits_by_itself_when_asked_to() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(!home.socket().exists());
+}
+
+/// The idle time counts from the end of the last connection, not from its beginning: a client that worked for an hour
+/// and opens a new connection a moment later still finds its kernel.
+#[test]
+fn the_idle_time_starts_when_the_last_client_has_gone() {
+    let home = Home::new();
+    let mut child = Command::new(kernel_binary())
+        .arg("--app-home")
+        .arg(home.path())
+        .args(["--idle-exit", "2", "--stop-when-stdin-closes"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("the kernel starts");
+    let _lifeline = child.stdin.take();
+    wait_for_socket(&home.socket());
+    let mut client = Client::connect(&home.socket());
+    client.handshake(None);
+    std::thread::sleep(Duration::from_millis(2500));
+    client.call("kernel.ping", serde_json::json!({}));
+    drop(client);
+    std::thread::sleep(Duration::from_millis(1000));
+    assert!(
+        matches!(child.try_wait(), Ok(None)),
+        "the kernel waits for the idle time"
+    );
+    let ended = Instant::now() + Duration::from_secs(15);
+    while matches!(child.try_wait(), Ok(None)) {
+        assert!(Instant::now() < ended, "the idle kernel did not exit");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]

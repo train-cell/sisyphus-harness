@@ -11,6 +11,7 @@
 
 pub mod client;
 pub mod fake;
+pub mod in_process;
 pub mod kills;
 
 use serde_json::Value;

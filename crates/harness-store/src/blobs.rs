@@ -182,7 +182,7 @@ impl BlobStore {
 
         // The guard covers the rename and the row, so a reclaim never sees a finished file without
         // its row while this put is still running.
-        let _guard = lock(&self.guard)?;
+        let _guard = lock(&self.guard);
         let row = self.index.get_blob(&digest)?;
         let target = self.root.join(&digest);
         if self.is_intact(&target, &digest, bytes)? {
@@ -196,13 +196,20 @@ impl BlobStore {
         let now = self.clock.now_unix();
         match row {
             // A new row also gives its project the right to read it.
-            None => self.index.insert_blob(&BlobRow {
-                sha256: digest.clone(),
-                project_id: options.project.to_string(),
-                bytes,
-                retention: options.retention,
-                created_at: now,
-            })?,
+            None => {
+                let row = BlobRow {
+                    sha256: digest.clone(),
+                    project_id: options.project.to_string(),
+                    bytes,
+                    retention: options.retention,
+                    created_at: now,
+                };
+                if let Err(error) = self.index.insert_blob(&row) {
+                    // Nothing knows the file. On a low disk every refused try would leave one more.
+                    fsx::remove_file_if_exists(&target)?;
+                    return Err(error);
+                }
+            }
             Some(_) => {
                 // Another project stores the same bytes: it may read them, and the longer class wins.
                 self.index.raise_retention(&digest, options.retention)?;
@@ -316,14 +323,14 @@ impl BlobStore {
     /// Adds a reference from an owner (a run, an artifact version and so on) to a blob.
     pub fn add_reference(&self, digest: &str, reference: &BlobRef) -> Result<(), StoreError> {
         check_digest(digest)?;
-        let _guard = lock(&self.guard)?;
+        let _guard = lock(&self.guard);
         self.index.add_reference(digest, reference)
     }
 
     /// Removes a reference. The blob stays until [`reclaim`](Self::reclaim) finds it unreferenced.
     pub fn drop_reference(&self, digest: &str, reference: &BlobRef) -> Result<(), StoreError> {
         check_digest(digest)?;
-        let _guard = lock(&self.guard)?;
+        let _guard = lock(&self.guard);
         self.index.drop_reference(digest, reference)
     }
 
@@ -332,7 +339,7 @@ impl BlobStore {
     /// files that have no row and are that old. A crash after the first step leaves files with no row,
     /// which a later cleanup removes. Returns the digests removed.
     pub fn reclaim(&self, grace_seconds: i64) -> Result<Vec<String>, StoreError> {
-        let _guard = lock(&self.guard)?;
+        let _guard = lock(&self.guard);
         let cutoff = self.clock.now_unix().saturating_sub(grace_seconds);
         let taken = self.index.take_unreferenced(cutoff)?;
         fault::point("store.blob.after_take");
@@ -368,7 +375,7 @@ impl BlobStore {
 
     /// Removes temporary files that a crash left behind. Returns how many were removed.
     pub fn sweep_temp(&self) -> Result<usize, StoreError> {
-        let _guard = lock(&self.guard)?;
+        let _guard = lock(&self.guard);
         let mut removed = 0;
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;

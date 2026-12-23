@@ -180,14 +180,14 @@ impl ArtifactStore {
         check_id(id)?;
         self.refuse_twin(id)?;
         let thread_lock = {
-            let mut locks = lock(&self.locks)?;
+            let mut locks = lock(&self.locks);
             Arc::clone(
                 locks
                     .entry(id.to_string())
                     .or_insert_with(|| Arc::new(Mutex::new(()))),
             )
         };
-        let _in_process = lock(&thread_lock)?;
+        let _in_process = lock(&thread_lock);
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)

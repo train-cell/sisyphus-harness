@@ -1,10 +1,10 @@
-//! The app home and its folders (decision 0002, "$APP_HOME"). Every folder is 0700, owned by this user, and
-//! not writable by others. The kernel refuses a home that does not meet this, before anything starts.
+//! The app home and its folders (decision 0002, "$APP_HOME"). Every folder is 0700 and owned by this user. The kernel
+//! refuses a folder of another user or one that others may write, before anything starts.
 
 use harness_store::fsx;
 use std::fmt;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// The folders below the home, created at the first start.
@@ -94,7 +94,8 @@ fn io_of(error: harness_store::StoreError) -> std::io::Error {
     std::io::Error::other(error.message().to_owned())
 }
 
-/// A folder must belong to this user and must not be writable by its group or by others.
+/// A folder must belong to this user and must not be writable by its group or by others: what is in it may not be ours.
+/// One that others may only read becomes private.
 fn check(path: &Path) -> Result<(), HomeError> {
     let meta = fs::metadata(path).map_err(|error| HomeError::Io(path.to_path_buf(), error))?;
     if meta.uid() != nix::unistd::geteuid().as_raw() {
@@ -102,6 +103,10 @@ fn check(path: &Path) -> Result<(), HomeError> {
     }
     if meta.mode() & 0o022 != 0 {
         return Err(HomeError::WritableByOthers(path.to_path_buf()));
+    }
+    if meta.mode() & 0o077 != 0 {
+        fs::set_permissions(path, fs::Permissions::from_mode(fsx::PRIVATE_DIR))
+            .map_err(|error| HomeError::Io(path.to_path_buf(), error))?;
     }
     Ok(())
 }

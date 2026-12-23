@@ -8,7 +8,7 @@ use crate::ids::IdSource;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Free space that the ledger keeps for receipts when nothing else is set: 64 MiB.
 pub const DEFAULT_MIN_FREE_BYTES: u64 = 64 * 1024 * 1024;
@@ -97,7 +97,7 @@ impl Ledger {
     /// Sets the largest number of pages the database may have (`PRAGMA max_page_count`). A write that
     /// would grow past it fails with `ERR_LOW_DISK`, and nothing of that write is kept.
     pub fn set_page_quota(&self, pages: u32) -> Result<()> {
-        let connection = self.lock()?;
+        let connection = self.lock();
         connection.pragma_update(None, "max_page_count", pages)?;
         Ok(())
     }
@@ -134,7 +134,7 @@ impl Ledger {
                 "free disk space is below the ledger's minimum".into(),
             ));
         }
-        let mut connection = self.lock()?;
+        let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let value = work(&transaction)?;
         fault::point("ledger.tx.before_commit");
@@ -145,7 +145,7 @@ impl Ledger {
 
     /// Runs `read` on the connection. Reads never change anything.
     pub(crate) fn read<T>(&self, read: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let connection = self.lock()?;
+        let connection = self.lock();
         read(&connection)
     }
 
@@ -183,10 +183,12 @@ impl Ledger {
         })
     }
 
-    fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
+    /// The connection. A panic in the work of another caller does not take the ledger from everybody else: its
+    /// transaction was rolled back when the panic dropped it, so the connection is as it was before.
+    fn lock(&self) -> MutexGuard<'_, Connection> {
         self.connection
             .lock()
-            .map_err(|_| LedgerError::Internal("the ledger lock was poisoned by a panic".into()))
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -197,28 +199,50 @@ mod tests {
     use crate::ids::FixedIds;
     use std::sync::Arc;
 
-    #[test]
-    fn a_failed_write_leaves_no_row() {
+    const INSERT: &str =
+        "INSERT INTO sessions (session_id, surface, mode, model_profile, status, created_at,
+        updated_at) VALUES ('s1', 'tui', 'ask', 'p', 'active', 'now', 'now')";
+
+    fn fresh() -> (tempfile::TempDir, Ledger) {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("state").join("ledger.sqlite");
         let ledger = Ledger::open(
-            &path,
+            &folder.path().join("state").join("ledger.sqlite"),
             Arc::new(FixedClock::new(1_798_048_800_000)),
             Arc::new(FixedIds::new()),
         )
         .unwrap();
+        (folder, ledger)
+    }
+
+    fn sessions(ledger: &Ledger) -> i64 {
+        ledger
+            .read(|conn| Ok(conn.query_row("SELECT count(*) FROM sessions", [], |row| row.get(0))?))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_failed_write_leaves_no_row() {
+        let (_folder, ledger) = fresh();
         let result: crate::error::Result<()> = ledger.write(|tx| {
-            tx.execute(
-                "INSERT INTO sessions (session_id, surface, mode, model_profile, status, created_at, updated_at)
-                 VALUES ('s1', 'tui', 'ask', 'p', 'active', 'now', 'now')",
-                [],
-            )?;
+            tx.execute(INSERT, [])?;
             Err(crate::error::LedgerError::Internal("stop".into()))
         });
         assert!(result.is_err());
-        let count: i64 = ledger
-            .read(|conn| Ok(conn.query_row("SELECT count(*) FROM sessions", [], |row| row.get(0))?))
-            .unwrap();
-        assert_eq!(count, 0);
+        assert_eq!(sessions(&ledger), 0);
+    }
+
+    #[test]
+    fn a_panic_in_one_write_leaves_no_row_and_the_ledger_goes_on() {
+        let (_folder, ledger) = fresh();
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _: crate::error::Result<()> = ledger.write(|tx| {
+                tx.execute(INSERT, [])?;
+                panic!("a mistake in one handler");
+            });
+        }));
+        assert!(panicked.is_err());
+        assert_eq!(sessions(&ledger), 0);
+        ledger.write(|tx| Ok(tx.execute(INSERT, [])?)).unwrap();
+        assert_eq!(sessions(&ledger), 1);
     }
 }

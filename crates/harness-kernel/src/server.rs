@@ -81,8 +81,10 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
             crate::maintenance::reclaim(app);
             cleanup.ran(now);
         }
+        if app.clients.load(Ordering::SeqCst) > 0 {
+            last_activity = now;
+        }
         if let Some(limit) = idle
-            && app.clients.load(Ordering::SeqCst) == 0
             && last_activity.elapsed() >= limit
         {
             logs::line(&app.home, "idle limit reached");
@@ -127,11 +129,17 @@ fn accept(app: &Arc<App>, stream: UnixStream) {
         return;
     }
     app.clients.fetch_add(1, Ordering::SeqCst);
-    let app = Arc::clone(app);
-    std::thread::spawn(move || {
-        let _guard = ClientGuard(Arc::clone(&app));
-        run_connection(&app, stream);
+    let guard = ClientGuard(Arc::clone(app));
+    // A system without a free thread refuses this one client: the guard goes with the closure, and the socket closes.
+    let started = std::thread::Builder::new().spawn(move || {
+        run_connection(&guard.0, stream);
     });
+    if let Err(error) = started {
+        logs::line(
+            &app.home,
+            &format!("no thread for a client: {}", error.kind()),
+        );
+    }
 }
 
 /// Decrements the client count when the connection ends, however it ends.

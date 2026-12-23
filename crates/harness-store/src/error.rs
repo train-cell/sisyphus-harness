@@ -1,7 +1,7 @@
 //! Stable refusal codes of the store (plan H1, Appendix B) and the error that carries them.
 
 use std::io;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Every refusal the store gives. `as_str` is the code the kernel sends as `data.code`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -90,9 +90,8 @@ impl From<io::Error> for StoreError {
     }
 }
 
-/// Takes a lock. A poisoned lock means an earlier call panicked, so the store refuses.
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>, StoreError> {
-    mutex
-        .lock()
-        .map_err(|_| StoreError::new(ErrorCode::Internal, "a store lock was poisoned"))
+/// Takes a lock. The locks of the store only order the work: the state is on the disk, where recovery decides it. So a
+/// panic in an earlier call does not take the store from everybody else.
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

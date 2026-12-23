@@ -1,7 +1,7 @@
 //! `ledger.*` handlers: thin functions over the ledger's sessions (plan Appendix B). Only the system
 //! principal may call them (table), so a caller of another kind never reaches this code.
 
-use super::{Context, id_param, ledger_call, only_keys, write, write_with};
+use super::{Context, command_key, id_param, ledger_call, only_keys, write, write_with};
 use crate::errors::KernelError;
 use harness_ledger::entries::NewEntry;
 use harness_ledger::error::LedgerError;
@@ -209,14 +209,10 @@ struct AppendText {
 }
 
 pub fn append_stream_event(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    // Token frames are shed on low disk, before the write that would be refused: nothing is stored or counted.
-    if context
-        .app
-        .ledger
-        .disk_is_low()
-        .map_err(KernelError::from)?
-    {
-        return Ok(json!({"written": 0, "replayed": false}));
+    // Token frames are shed on low disk: nothing is stored or counted.
+    let none = json!({"written": 0, "replayed": false});
+    if let Some(answer) = shed(context, "ledger.append_stream_event", params, none)? {
+        return Ok(answer);
     }
     write(
         context,
@@ -341,15 +337,30 @@ pub fn prune_expired(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     )
 }
 
+/// On low disk a diagnostic is shed before the write that would be refused, and the answer is `nothing`. A repeat of
+/// one that was stored before still gets its stored answer. `None` when there is space, so the write goes on.
+fn shed(
+    context: &Context<'_>,
+    method: &str,
+    params: &Value,
+    nothing: Value,
+) -> Result<Option<Value>, KernelError> {
+    let ledger = context.app.ledger.as_ref();
+    if !ledger.disk_is_low().map_err(KernelError::from)? {
+        return Ok(None);
+    }
+    let stored = match context.command_id.as_deref() {
+        Some(id) => ledger
+            .command_replay(&command_key(context, method, params, id), params)
+            .map_err(KernelError::from)?,
+        None => None,
+    };
+    Ok(Some(stored.unwrap_or(nothing)))
+}
+
 pub fn record_telemetry(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    // Diagnostics are shed on low disk, before the write that would be refused: the answer is null, as for a shed one.
-    if context
-        .app
-        .ledger
-        .disk_is_low()
-        .map_err(KernelError::from)?
-    {
-        return Ok(Value::Null);
+    if let Some(answer) = shed(context, "ledger.record_telemetry", params, Value::Null)? {
+        return Ok(answer);
     }
     write(
         context,
@@ -360,14 +371,8 @@ pub fn record_telemetry(context: &Context<'_>, params: &Value) -> Result<Value, 
 }
 
 pub fn write_span(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    // Diagnostics are shed on low disk, before the write that would be refused: the answer is null, as for a shed one.
-    if context
-        .app
-        .ledger
-        .disk_is_low()
-        .map_err(KernelError::from)?
-    {
-        return Ok(Value::Null);
+    if let Some(answer) = shed(context, "ledger.write_span", params, Value::Null)? {
+        return Ok(answer);
     }
     write(
         context,
