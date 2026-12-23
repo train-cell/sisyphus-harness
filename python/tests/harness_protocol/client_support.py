@@ -189,7 +189,8 @@ def _line(value: dict[str, object]) -> bytes:
     return (json.dumps(value, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def _reply(request_id: object, result: object) -> bytes:
+def reply_line(request_id: object, result: object) -> bytes:
+    """The line of an answer with a result."""
     return _line({"jsonrpc": "2.0", "id": request_id, "result": result})
 
 
@@ -215,7 +216,9 @@ def _big_answer() -> bytes:
         "event_type": "status",
         "payload": {"text": "x" * BLOB_TEXT_BYTES},
     }
-    return _reply("blob", {"run_id": "run-big", "events": [event], "last_seq": 1, "head_seq": 1})
+    return reply_line(
+        "blob", {"run_id": "run-big", "events": [event], "last_seq": 1, "head_seq": 1}
+    )
 
 
 class FakeKernel:
@@ -286,7 +289,7 @@ class FakeKernel:
             conn.sendall(_failure(request["id"], -32001, "ERR_UNAUTHENTICATED"))
             return False
         conn.sendall(
-            _reply(
+            reply_line(
                 request["id"],
                 {
                     "protocol": {"major": 1, "minor": 0},
@@ -351,7 +354,7 @@ class FakeKernel:
                 if command_id != self.lost_command_id:
                     conn.sendall(_failure(request_id, -32602, "ERR_TEST_OTHER_COMMAND"))
                     return
-                conn.sendall(_reply(request_id, sample({"t": "contract", "name": "IdeaCard"})))
+                conn.sendall(reply_line(request_id, sample({"t": "contract", "name": "IdeaCard"})))
                 return
         elif script == "drop_shutdown":
             if method == "kernel.shutdown":
@@ -368,7 +371,7 @@ class FakeKernel:
                 return
         elif script == "bad_answer":
             if ping:
-                conn.sendall(_reply(request_id, {"pong": "yes"}))
+                conn.sendall(reply_line(request_id, {"pong": "yes"}))
                 return
         elif script == "two_answers":
             # The first ping is answered twice once the second is on the wire,
@@ -377,7 +380,7 @@ class FakeKernel:
                 if count == 0:
                     self._held_id = request_id
                 elif self._held_id is not None:
-                    line = _reply(self._held_id, {"pong": True})
+                    line = reply_line(self._held_id, {"pong": True})
                     conn.sendall(line + line)
                     self._held_id = None
                 return
@@ -387,14 +390,14 @@ class FakeKernel:
             return
         elif script == "unknown_id":
             if ping and count == 0:
-                conn.sendall(_reply("never-sent", {"pong": True}))
-                conn.sendall(_reply(request_id, {"pong": True}))
+                conn.sendall(reply_line("never-sent", {"pong": True}))
+                conn.sendall(reply_line(request_id, {"pong": True}))
                 return
         elif script == "slow_first":
             if ping and not self._slow_used:
                 self._slow_used = True
                 threading.Timer(
-                    0.8, self._late, args=(conn, _reply(request_id, {"pong": True}))
+                    0.8, self._late, args=(conn, reply_line(request_id, {"pong": True}))
                 ).start()
                 return
         elif script == "reply_too_large":
@@ -422,7 +425,7 @@ class FakeKernel:
             "length": len(chunk),
             "data_hex": chunk.hex(),
         }
-        conn.sendall(_reply(request_id, result))
+        conn.sendall(reply_line(request_id, result))
 
     def _late(self, conn: socket.socket, line: bytes) -> None:
         try:
@@ -451,9 +454,9 @@ def _command_id(request: dict[str, object]) -> object:
 
 def _answer_plain(conn: socket.socket, request_id: object, method: str) -> None:
     if method == "kernel.ping":
-        conn.sendall(_reply(request_id, {"pong": True}))
+        conn.sendall(reply_line(request_id, {"pong": True}))
     elif method == "store.put_blob":
-        conn.sendall(_reply(request_id, {"sha256": "0" * 64, "bytes": 0}))
+        conn.sendall(reply_line(request_id, {"sha256": "0" * 64, "bytes": 0}))
     else:
         conn.sendall(_failure(request_id, -32601, "ERR_UNKNOWN_METHOD"))
 

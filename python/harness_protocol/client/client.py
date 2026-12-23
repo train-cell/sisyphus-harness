@@ -15,7 +15,7 @@ import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from harness_protocol.client.common import (
     BLOB_RANGE_BYTES,
@@ -208,10 +208,12 @@ class KernelClient:
         *,
         deadline_ms: int = DEFAULT_CALL_MS,
         resolve_large_answer_project: str | None = None,
-    ) -> JsonObject:
-        """Calls a method of the table. Parameters are checked first; the answer is checked before
-        it is returned. A write that takes a command_id gets one when the caller gives none; a lost
-        connection sends the same command with the same ID again, until the deadline."""
+    ) -> Any:
+        """Calls a method of the table and returns the JSON value of its answer type: an object for
+        most methods, a list, text or None for the others. Parameters are checked first; the answer
+        is checked before it is returned. A write that takes a command_id gets one when the caller
+        gives none; a lost connection sends the same command with the same ID again, until the
+        deadline."""
         self._refuse_if_stopped()
         spec = METHODS.get(method)
         if spec is None:
@@ -239,7 +241,7 @@ class KernelClient:
         body: JsonObject,
         deadline_ms: int,
         resolve_project: str | None,
-    ) -> JsonObject:
+    ) -> JsonValue:
         """Sends a call until it is answered, or until it may not be sent again. Only a write that
         repeats (command_id or same_key) is sent again, after a lost connection and while the
         deadline has time left. A failure after an attempt that may have reached the kernel keeps
@@ -329,7 +331,7 @@ class KernelClient:
         finally:
             self._reconnect_lock.release()
 
-    def _checked(self, method: str, spec: Method, raw: JsonValue) -> JsonObject:
+    def _checked(self, method: str, spec: Method, raw: JsonValue) -> JsonValue:
         try:
             spec.result(raw)
         except ContractError as problem:
@@ -338,13 +340,9 @@ class KernelClient:
                 f"the answer of {method} does not have its contract type ({problem.code.value})",
                 outcome="answered",
             ) from None
-        if not isinstance(raw, dict):
-            raise KernelError(
-                "ERR_ANSWER_INVALID", f"the answer of {method} is not an object", outcome="answered"
-            )
         return raw
 
-    def _read_large(self, method: str, failure: KernelError, project_id: str) -> JsonObject:
+    def _read_large(self, method: str, failure: KernelError, project_id: str) -> JsonValue:
         """Reads an answer too large for one line from its blob, in ranges, and checks the whole
         against its digest."""
         digest = failure.details.get("sha256")
