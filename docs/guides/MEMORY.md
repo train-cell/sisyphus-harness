@@ -158,6 +158,7 @@ input closes or when nobody asks for five minutes.
 | `problems`, `rebuild` | |
 | `search_sessions` | `project`, `query`, `session`, `roles`, `branch`, `since`, `until`, `outcome`, `limit`, `cursor` |
 | `open_turn` | `project`, `link` |
+| `skills`, `choose_skill`, `open_skill`, `review_skills`, `consolidate` and what a person decides about skills | See [SKILLS.md](SKILLS.md#for-programs) |
 | `confirm`, `reject`, `forget`, `adopt`, `search_everywhere` | Only with `--as-owner`, which a program gives when a person sits in front of it |
 
 `--embedding-url http://127.0.0.1:<port>` and `--embedding-model <name>` turn the search by meaning on. The

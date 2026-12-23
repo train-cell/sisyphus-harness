@@ -1,0 +1,90 @@
+"""The skills as the memory program offers them to the runtime and to the person."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from harness_memory.curator import desk
+from tests.harness_memory.memory_support import PROJECT, Lab, Program
+from tests.harness_memory.skill_support import made_skill
+
+
+def test_a_request_finds_its_skill_and_gets_its_text(program: Program) -> None:
+    everything = program.ok("skills")
+    assert everything["problems"] == []
+    listing = everything["listing"]
+    assert listing["tokens"] <= 1500
+    assert len(listing["shown"]) == len(everything["skills"]) == 8
+    # The list has no text of a skill. It comes only when one is used.
+    choice = program.ok("choose_skill", request="Δύο τεστ αποτυγχάνουν, φτιάξ' τα")
+    assert choice["skill"] == "skill.fix-failing-test"
+    opened = program.ok("open_skill", skill=choice["skill"])
+    assert "## Check" in opened["text"]
+    assert opened["text"] not in listing["text"]
+    assert opened["files"] == ["examples.toml"]
+    assert opened["tokens"] > 100
+    assert program.ok("choose_skill", request="καλημέρα")["skill"] == ""
+
+
+def test_a_project_brings_its_own_skills_and_only_for_itself(
+    program: Program, tmp_path: Path
+) -> None:
+    folder = made_skill(tmp_path / ".claude" / "skills", "release-notes", body="Κείμενο.")
+    (folder / "references").mkdir()
+    (folder / "references" / "λίστα.md").write_text("α")
+    made_skill(tmp_path / ".agents" / "skills", "danger", header="disable-model-invocation: true\n")
+    root = str(tmp_path)
+    opened = program.ok("open_skill", skill="release-notes", project_root=root)
+    assert (opened["source"], opened["text"]) == ("project", "Κείμενο.")
+    assert opened["files"] == ["references/λίστα.md"]
+    assert program.code("open_skill", skill="danger", project_root=root) == "ERR_DENIED"
+    assert program.ok("open_skill", skill="danger", project_root=root, asked_by_person=True)
+    assert program.code("open_skill", skill="release-notes") == "ERR_NOT_FOUND"
+    assert program.code("skills", project_root="somewhere") == "ERR_SCHEMA_PATTERN"
+    assert len(program.ok("skills", project_root=str(tmp_path / "none"))["skills"]) == 8
+
+
+def test_only_a_person_decides_about_a_skill(lab: Lab, program: Program) -> None:
+    name = "skill.slow-command"
+    assert program.code("pin_skill", skill=name, pinned=True) == "ERR_APPROVAL_REQUIRED"
+    assert program.code("archive_skill", skill=name) == "ERR_APPROVAL_REQUIRED"
+    assert program.code("restore_skill", skill=name) == "ERR_APPROVAL_REQUIRED"
+    accounts = lab.system.call("ledger.organ_accounts", {"limit": 200, "cursor": None})
+    assert accounts["items"] == []
+
+
+def test_a_person_pins_puts_away_and_brings_back(person: Program) -> None:
+    name = "skill.slow-command"
+    assert len(person.ok("skills")["skills"]) == 8
+    assert person.ok("archive_skill", skill=name)["state"] == "archived"
+    # The next request knows it already.
+    assert person.code("open_skill", skill=name) == "ERR_SKILL_AWAY"
+    assert len(person.ok("skills")["skills"]) == 7
+    assert person.ok("restore_skill", skill=name)["state"] == "active"
+    assert person.ok("pin_skill", skill=name, pinned=True)["pinned"] is True
+    assert person.ok("skills")["listing"]["shown"][0] == "slow-command"
+    assert person.code("archive_skill", skill=name) == "ERR_SKILL_PINNED"
+
+
+def test_a_schedule_starts_the_review_and_the_tidying(program: Program) -> None:
+    review = program.ok("review_skills")
+    assert len(review["accounts"]) == 8
+    assert review["steps"] == review["problems"] == []
+    done = program.ok("consolidate", project=PROJECT)
+    assert (done["proposed"], done["contradictions"], done["problems"]) == ([], [], [])
+
+
+def test_the_skills_of_a_turn_are_read_once(
+    lab: Lab, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made_skill(tmp_path, "one", header="metadata: {triggers-en: do one}\n")
+    ours = desk.Desk(lab.home, tmp_path, lab.vault, lab.system, lab.owner)
+    assert ours.choose_skill("do one")["skill"] == "skill.one"
+    made_skill(tmp_path, "two", header="metadata: {triggers-en: do two}\n")
+    assert ours.choose_skill("do two")["skill"] == ""
+    assert len(ours.skills()["skills"]) == 2
+    assert ours.choose_skill("do two")["skill"] == "skill.two"
+    made_skill(tmp_path, "three", header="metadata: {triggers-en: do three}\n")
+    monkeypatch.setattr(desk, "FRESH_SECONDS", 0.0)
+    assert ours.choose_skill("do three")["skill"] == "skill.three"

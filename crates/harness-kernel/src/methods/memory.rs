@@ -8,9 +8,11 @@ use crate::session::Principal;
 use harness_ledger::error::LedgerError;
 use harness_ledger::memory::{self, By, Search, SyncRequest, Word};
 use harness_ledger::{lists, search_text};
-use harness_tokenizer::search::Rules;
+use harness_tokenizer::search::{Rules, RulesError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::borrow::Cow;
+use std::sync::LazyLock;
 
 #[derive(Serialize, Deserialize)]
 struct NoteRef {
@@ -54,29 +56,40 @@ pub fn fts_search(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
     })
 }
 
+/// The rules that come with the harness. They are read once, because reading them takes longer than a search.
+static BUILT_IN: LazyLock<Result<Rules, RulesError>> =
+    LazyLock::new(|| Rules::built_in(search_text::fold));
+
 /// The words of a question with their other forms, by the rules of the call or by the ones of the harness.
 pub(super) fn widened(query: &str, given: Option<&Value>) -> Result<Vec<Word>, LedgerError> {
     let rules = rules(given)?;
-    Ok(search_text::words(query)
+    Ok(words_of(query, &rules))
+}
+
+/// The words of one text with their other forms.
+pub(super) fn words_of(text: &str, rules: &Rules) -> Vec<Word> {
+    search_text::words(text)
         .into_iter()
         .map(|text| Word {
             others: rules.others(&text),
             is_filler: rules.is_filler(&text),
             text,
         })
-        .collect())
+        .collect()
 }
 
 /// The search rules of a call, or the ones that come with the harness.
-fn rules(given: Option<&Value>) -> Result<Rules, LedgerError> {
+pub(super) fn rules(given: Option<&Value>) -> Result<Cow<'static, Rules>, LedgerError> {
     match given {
-        Some(value) => {
-            Rules::read(value, search_text::fold).map_err(|error| LedgerError::ContractRule {
+        Some(value) => Rules::read(value, search_text::fold)
+            .map(Cow::Owned)
+            .map_err(|error| LedgerError::ContractRule {
                 path: "/rules".into(),
                 message: error.to_string(),
-            })
-        }
-        None => Rules::built_in(search_text::fold)
+            }),
+        None => BUILT_IN
+            .as_ref()
+            .map(Cow::Borrowed)
             .map_err(|error| LedgerError::Internal(error.to_string())),
     }
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -357,12 +358,10 @@ def test_only_a_person_pins_and_puts_away_and_a_wrong_name_changes_nothing(
     made_skill(tmp_path, "one")
     bench = Bench(lab, tmp_path)
     alone = Curator(bench.sources, bench.system)
-    with pytest.raises(MemoryFailure) as caught:
-        alone.pin("skill.one", True, START)
-    assert caught.value.code == "ERR_APPROVAL_REQUIRED"
-    with pytest.raises(MemoryFailure) as caught:
-        alone.archive("skill.one", START)
-    assert caught.value.code == "ERR_APPROVAL_REQUIRED"
+    for alone_act in (partial(alone.pin, pinned=True), alone.archive, alone.restore):
+        with pytest.raises(MemoryFailure) as caught:
+            alone_act("skill.one", now=START)
+        assert caught.value.code == "ERR_APPROVAL_REQUIRED"
     for act in (bench.curator.archive, bench.curator.restore):
         with pytest.raises(MemoryFailure) as caught:
             act("skill.none", START)

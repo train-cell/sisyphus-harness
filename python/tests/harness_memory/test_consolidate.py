@@ -3,6 +3,8 @@ way."""
 
 from __future__ import annotations
 
+import time
+from itertools import pairwise
 from typing import Any
 
 import pytest
@@ -235,12 +237,38 @@ def test_it_stops_at_once_when_somebody_begins(lab: Lab, monkeypatch: pytest.Mon
     for after in range(1, 9):
         machine = Machine(lab, "foreground", after=after)
         done = Consolidator(lab.vault, machine).run(PROJECT)
-        assert done.skipped == "stopped: foreground"
+        assert done.skipped == "foreground"
         # It asked once more, was told, and never asked again.
         assert machine.looks == after + 1
         assert done.proposed == []
         assert bodies(lab) == before
     assert len(tidy(lab).proposed) == 1
+
+
+def test_with_many_notes_it_looks_up_all_the_time(lab: Lab) -> None:
+    """It ends at the first look that finds somebody (above), so what counts is the longest time
+    between two looks. Processor time, because other programs of the machine are not its fault."""
+    for number in range(1000):
+        lines = "\n".join(
+            f"- λέξη{number * line % 97} αλλαγή{line} του worker{number % 7} σε φάκελο{number % 11}"
+            for line in range(12)
+        )
+        lab.file(f"10_episodic/n-{number}.md", body=lines, valid_from="2026-11-02")
+    lab.vault.refresh()
+
+    class Watched(Machine):
+        def call(self, method: str, params: Json | None = None, **more: Any) -> Any:
+            if method == "kernel.resource_status":
+                looks.append(time.process_time())
+            return super().call(method, params, **more)
+
+    looks: list[float] = []
+    assert Consolidator(lab.vault, Watched(lab)).run(PROJECT).looked_at == 1000
+    looks.append(time.process_time())
+    longest = max(later - earlier for earlier, later in pairwise(looks))
+    print(f"{looks[-1] - looks[0]:.1f} s of work, longest without a look {longest:.2f} s")
+    assert len(looks) > 5
+    assert longest < 1
 
 
 def test_the_kernel_says_what_the_machine_is_needed_for(lab: Lab) -> None:
@@ -249,7 +277,7 @@ def test_the_kernel_says_what_the_machine_is_needed_for(lab: Lab) -> None:
     known = {"foreground", "memory", "memory_unknown", "load", "load_unknown", "gpu", "battery",
              "battery_unknown", "heat"}  # fmt: skip
     if done.skipped:
-        assert set(done.skipped.removeprefix("stopped: ").split(", ")) <= known
+        assert set(done.skipped.split(", ")) <= known
     else:
         assert len(done.proposed) == 1
 

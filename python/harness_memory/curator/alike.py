@@ -36,18 +36,17 @@ def marks(words: Sequence[Word]) -> frozenset[Hashable]:
 def pairs(
     texts: Sequence[frozenset[Hashable]],
     least: float,
-    goes_on: Callable[[], bool] = lambda: True,
+    look: Callable[[], None] = lambda: None,
 ) -> list[Pair]:
     """Every pair that is at least so alike, the most alike first. Only texts with a common mark are
-    compared. When `goes_on` says no, what was found until then is given."""
+    compared. `look` is called again and again meanwhile, and may raise to end it."""
     owners: dict[Hashable, list[int]] = defaultdict(list)
     for number, text in enumerate(texts):
         for mark in text:
             owners[mark].append(number)
     found = []
     for number, text in enumerate(texts):
-        if not goes_on():
-            break
+        look()
         common = Counter(
             other
             for mark in text

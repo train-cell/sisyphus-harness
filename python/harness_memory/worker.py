@@ -32,6 +32,7 @@ from harness_protocol.client import KernelClient, KernelError
 from harness_protocol.errors import ContractError
 from harness_protocol.reader import JsonValue, parse_strict
 
+from harness_memory.curator import desk
 from harness_memory.errors import MemoryFailure
 from harness_memory.search import Embedder, LocalEmbedder, Retriever, Vectors
 from harness_memory.sessions import Question, Sessions
@@ -43,7 +44,12 @@ LINE_LIMIT: Final = 1 << 20
 IDLE_SECONDS: Final = 300.0
 # What only a person decides or may look at. The kernel refuses these to a program as well, except
 # for the files of `forget` and `adopt`.
-OF_A_PERSON: Final = frozenset({"confirm", "reject", "forget", "adopt", "search_everywhere"})
+OF_A_PERSON: Final = frozenset(
+    {
+        *("confirm", "reject", "forget", "adopt", "search_everywhere"),
+        *("pin_skill", "archive_skill", "restore_skill"),
+    }
+)
 
 
 def _is_words(value: Any) -> bool:
@@ -102,6 +108,7 @@ class Memory:
         system: KernelClient,
         owner: KernelClient | None = None,
         embedder: Embedder | None = None,
+        skills: Path = desk.DEFAULTS,
     ) -> None:
         self._has_person = owner is not None
         self._vault = Vault(app_home, Index(system, owner))
@@ -109,16 +116,15 @@ class Memory:
         self._sessions = Sessions(system, owner)
         self._forgetter = Forgetter(self._vault, self._vectors.drop)
         self._retriever = Retriever(self._vault, self._vectors, embedder)
-        self._operations: dict[str, Callable[..., Any]] = {
-            operation.__name__: operation
-            for operation in (
-                self.search, self.still_there, self.learn,
-                self.remember, self.correct,
-                self.waiting, self.inspect, self.problems, self.rebuild,
-                self.confirm, self.reject, self.forget, self.adopt,
-                self.search_sessions, self.search_everywhere, self.open_turn,
-            )
-        }  # fmt: skip
+        operations: list[Callable[..., Any]] = [
+            self.search, self.still_there, self.learn,
+            self.remember, self.correct,
+            self.waiting, self.inspect, self.problems, self.rebuild,
+            self.confirm, self.reject, self.forget, self.adopt,
+            self.search_sessions, self.search_everywhere, self.open_turn,
+            *desk.Desk(app_home, skills, self._vault, system, owner).operations,
+        ]  # fmt: skip
+        self._operations = {operation.__name__: operation for operation in operations}
         self._forgetter.finish_open()
 
     def close(self) -> None:
@@ -276,6 +282,9 @@ def main(arguments: list[str] | None = None) -> int:
     options.add_argument("--idle-seconds", type=float, default=IDLE_SECONDS)
     options.add_argument("--embedding-url", default="", help="turns the search by meaning on")
     options.add_argument("--embedding-model", default="")
+    options.add_argument(
+        "--skills", type=Path, default=desk.DEFAULTS, help="the skills that come with the harness"
+    )
     given = options.parse_args(arguments)
     try:
         with ExitStack() as open_things:
@@ -288,7 +297,7 @@ def main(arguments: list[str] | None = None) -> int:
                 if given.as_owner
                 else None
             )
-            memory = Memory(given.app_home, system, owner, embedder)
+            memory = Memory(given.app_home, system, owner, embedder, given.skills)
             open_things.callback(memory.close)
             serve(memory, sys.stdin.fileno(), sys.stdout.fileno(), given.idle_seconds)
     except (MemoryFailure, KernelError) as failure:

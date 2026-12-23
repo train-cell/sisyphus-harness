@@ -279,10 +279,13 @@ class Curator:
         return self._record(old, "archived", now)
 
     def restore(self, skill_id: str, now: datetime) -> Json:
-        """Brings a skill back with the same bytes. Its account begins again today."""
+        """Brings a skill back with the same bytes. Its account begins again today. Somebody may
+        have put it away because of what it says, so only a person brings it back."""
+        if self._owner is None:
+            raise MemoryFailure("ERR_APPROVAL_REQUIRED", "a person decides this, and none is here")
         old = self._account(skill_id)
         if skill_id in self.put_away():
-            self._system.call("store.restore_organ", {"artifact_id": skill_id})
+            self._owner.call("store.restore_organ", {"artifact_id": skill_id})
         elif old["state"] not in ("archived", "disabled"):
             raise MemoryFailure("ERR_INVALID_TRANSITION", f"{skill_id} is not put away")
         return self._record(old, "active", now)

@@ -13,14 +13,14 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Final
+from typing import Any, Final
 
 from harness_memory.curator import alike
 from harness_memory.curator.shelf import Problem
 from harness_memory.curator.words import Words
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault import Claim, Vault, times
-from harness_memory.vault.index import Caller
+from harness_memory.vault.index import Caller, Json
 from harness_memory.vault.note import YES, Note
 
 ORIGIN: Final = "curator_job"
@@ -74,50 +74,54 @@ class _Sentence:
     turns: frozenset[str]
 
 
+class _Needed(Exception):
+    """Somebody needs the machine."""
+
+
 class Consolidator:
     def __init__(self, vault: Vault, system: Caller) -> None:
         self._vault = vault
         self._system = system
-        self._words = Words(system)
+        # The words of a large vault take a while, so each part of them asks first.
+        self._words = Words(self)
         self._looked = 0.0
-        self._wall = ""
 
     def run(self, project: str) -> Consolidation:
-        done = Consolidation(skipped=self._wall_now())
-        if done.skipped:
-            return done
-        waiting = len(self._vault.waiting(project))
-        if waiting >= WAITING:
-            done.skipped = f"{waiting} claims wait for a decision already"
-            return done
-        notes = []
-        with self._vault.fresh():
-            for _, note in self._vault.notes(project):
-                notes.append(note)
-                if not self._goes_on():
-                    break
-        done.looked_at = len(notes)
-        if not self._wall:
+        done = Consolidation()
+        try:
+            self._ask()
+            waiting = len(self._vault.waiting(project))
+            if waiting >= WAITING:
+                done.skipped = f"{waiting} claims wait for a decision already"
+                return done
+            notes = []
+            with self._vault.fresh():
+                for _, note in self._vault.notes(project):
+                    self._look()
+                    notes.append(note)
+            done.looked_at = len(notes)
             self._merge(notes, done)
-        if not self._wall:
             self._learn(notes, done)
-        if self._wall:
-            done.skipped = f"stopped: {self._wall}"
+        except _Needed as needed:
+            done.skipped = str(needed)
         return done
 
     # When
 
-    def _wall_now(self) -> str:
-        """What the machine is needed for, or "" when nobody needs it."""
+    def _ask(self) -> None:
+        """Ends the work when the machine is needed for something else."""
         self._looked = time.monotonic()
         machine = self._system.call("kernel.resource_status")["machine"]
-        self._wall = ", ".join(machine["background_waits_for"])
-        return self._wall
+        if machine["background_waits_for"]:
+            raise _Needed(", ".join(machine["background_waits_for"]))
 
-    def _goes_on(self) -> bool:
-        if not self._wall and time.monotonic() - self._looked >= LOOK_SECONDS:
-            self._wall_now()
-        return not self._wall
+    def _look(self) -> None:
+        if time.monotonic() - self._looked >= LOOK_SECONDS:
+            self._ask()
+
+    def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 30_000) -> Any:
+        self._look()
+        return self._system.call(method, params, deadline_ms=deadline_ms)
 
     # What
 
@@ -127,8 +131,9 @@ class Consolidator:
             words = self._words.of([f"{note.title}\n{note.body}" for note in ours])
             used: set[str] = set()
             marks = [frozenset(word.text for word in text if not word.is_filler) for text in words]
-            for pair in alike.pairs(marks, NOTES_ALIKE, self._goes_on):
-                if len(done.proposed) >= PROPOSALS or not self._goes_on():
+            for pair in alike.pairs(marks, NOTES_ALIKE, self._look):
+                self._look()
+                if len(done.proposed) >= PROPOSALS:
                     return
                 both = [ours[pair.one], ours[pair.other]]
                 if used & {note.note_id for note in both} or not all(map(self._counts, both)):
@@ -136,8 +141,6 @@ class Consolidator:
                 used |= {note.note_id for note in both}
                 older, newer = sorted(both, key=lambda note: (note.one("valid_from"), note.note_id))
                 merged = self._merged(older, newer)
-                if self._wall:
-                    return
                 if merged is None:
                     done.contradictions.append([older.note_id, newer.note_id])
                 else:
@@ -156,12 +159,13 @@ class Consolidator:
 
     def _merged(self, older: Note, newer: Note) -> Claim | None:
         """The newer note, with the lines that only the older one has. None when they contradict
-        each other, or when somebody needs the machine."""
+        each other."""
         there, here = self._sentences([older]), self._sentences([newer])
         titles = self._read([(older, older.title, ""), (newer, newer.title, "")])
         only_there: dict[str, None] = {}
         for one in [titles[0], *there]:
-            if not self._goes_on() or any(_contradict(one, it) for it in [titles[1], *here]):
+            self._look()
+            if any(_contradict(one, it) for it in [titles[1], *here]):
                 return None
             if one.place and not any(_is_same(one, it) for it in here):
                 only_there[one.place] = None
@@ -184,8 +188,9 @@ class Consolidator:
         known = self._sentences(facts)
         said = [it for it in self._sentences(dated) if len(it.marks) >= WORDS_OF_A_FACT]
         used: set[int] = set()
-        for pair in alike.pairs([it.marks for it in said], SENTENCES_ALIKE, self._goes_on):
-            if len(done.proposed) >= PROPOSALS or not self._goes_on():
+        for pair in alike.pairs([it.marks for it in said], SENTENCES_ALIKE, self._look):
+            self._look()
+            if len(done.proposed) >= PROPOSALS:
                 return
             one, other = said[pair.one], said[pair.other]
             if used & {pair.one, pair.other} or not _are_apart(one.note, other.note):

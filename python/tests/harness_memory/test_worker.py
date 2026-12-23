@@ -3,68 +3,13 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 import time
-from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 from harness_memory.vault import Vault
 from harness_memory.worker import LINE_LIMIT, Memory
-from tests.harness_memory.memory_support import PROJECT, Lab
-
-REPO = Path(__file__).resolve().parents[3]
-
-
-class Program:
-    def __init__(self, home: Path, *options: str) -> None:
-        self.process = subprocess.Popen(
-            [sys.executable, "-m", "harness_memory", "--app-home", str(home), *options],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=REPO / "python",
-        )
-
-    def send(self, line: bytes) -> Any:
-        assert self.process.stdin is not None and self.process.stdout is not None
-        self.process.stdin.write(line + b"\n")
-        self.process.stdin.flush()
-        return json.loads(self.process.stdout.readline())
-
-    def ask(self, op: str, **members: Any) -> Any:
-        answer = self.send(json.dumps({"id": op, "op": op, **members}).encode())
-        assert answer["id"] == op
-        return answer
-
-    def ok(self, op: str, **members: Any) -> Any:
-        answer = self.ask(op, **members)
-        assert "ok" in answer, answer
-        return answer["ok"]
-
-    def code(self, op: str, **members: Any) -> str:
-        return str(self.ask(op, **members)["error"]["code"])
-
-    def end(self) -> tuple[int, str]:
-        _, errors = self.process.communicate(timeout=20)
-        return self.process.returncode, errors.decode()
-
-
-@pytest.fixture
-def person(lab: Lab) -> Iterator[Program]:
-    program = Program(lab.home, "--as-owner")
-    yield program
-    assert program.end() == (0, "")
-
-
-@pytest.fixture
-def program(lab: Lab) -> Iterator[Program]:
-    program = Program(lab.home)
-    yield program
-    assert program.end() == (0, "")
-
+from tests.harness_memory.memory_support import PROJECT, Lab, Program
 
 CLAIM = {"project": PROJECT, "layer": "semantic", "title": "Θύρα", "body": "Η θύρα είναι 4470."}
 

@@ -1,6 +1,6 @@
 //! `tokenizer.tokenize_search`: the words of texts as the search reads them, for programs that compare words of their own.
 
-use super::memory::widened;
+use super::memory::{rules, words_of};
 use super::{Context, decode};
 use crate::errors::KernelError;
 use harness_ledger::question::Word;
@@ -29,14 +29,12 @@ pub fn tokenize_search(_: &Context<'_>, params: &Value) -> Result<Value, KernelE
             "at most 1000 texts and 512 KiB in one call",
         )));
     }
-    let texts = request
+    let rules = rules(request.rules.as_ref())?;
+    let texts: Vec<Vec<Value>> = request
         .texts
         .iter()
-        .map(|text| {
-            let words = widened(text, request.rules.as_ref())?;
-            Ok(words.iter().map(shown).collect())
-        })
-        .collect::<Result<Vec<Vec<Value>>, KernelError>>()?;
+        .map(|text| words_of(text, &rules).iter().map(shown).collect())
+        .collect();
     Ok(json!({ "texts": texts }))
 }
 

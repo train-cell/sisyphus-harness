@@ -4,12 +4,15 @@ one, and notes as a person would write them."""
 from __future__ import annotations
 
 import itertools
+import json
 import subprocess
+import sys
 import textwrap
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 from harness_memory.vault import Claim, Index, Vault
@@ -112,4 +115,53 @@ def a_lab() -> Iterator[Lab]:
         remove_homes()
 
 
+class Program:
+    def __init__(self, home: Path, *options: str) -> None:
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "harness_memory", "--app-home", str(home), *options],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=Path(__file__).resolve().parents[2],
+        )
+
+    def send(self, line: bytes) -> Any:
+        assert self.process.stdin is not None and self.process.stdout is not None
+        self.process.stdin.write(line + b"\n")
+        self.process.stdin.flush()
+        return json.loads(self.process.stdout.readline())
+
+    def ask(self, op: str, **members: Any) -> Any:
+        answer = self.send(json.dumps({"id": op, "op": op, **members}).encode())
+        assert answer["id"] == op
+        return answer
+
+    def ok(self, op: str, **members: Any) -> Any:
+        answer = self.ask(op, **members)
+        assert "ok" in answer, answer
+        return answer["ok"]
+
+    def code(self, op: str, **members: Any) -> str:
+        return str(self.ask(op, **members)["error"]["code"])
+
+    def end(self) -> tuple[int, str]:
+        _, errors = self.process.communicate(timeout=20)
+        return self.process.returncode, errors.decode()
+
+
 lab = pytest.fixture(a_lab)
+
+
+@pytest.fixture
+def person(lab: Lab) -> Iterator[Program]:
+    """The program as it runs when a person sits in front of it."""
+    program = Program(lab.home, "--as-owner")
+    yield program
+    assert program.end() == (0, "")
+
+
+@pytest.fixture
+def program(lab: Lab) -> Iterator[Program]:
+    program = Program(lab.home)
+    yield program
+    assert program.end() == (0, "")
