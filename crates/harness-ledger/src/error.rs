@@ -1,8 +1,8 @@
 //! One error type with a stable code for each case (decision 0002, "Socket protocol").
 //!
-//! The codes are the `data.code` values of the kernel answers. `ERR_STALE_BASE` and
-//! `ERR_APPROVAL_EXPIRED` are ledger cases that the decision record does not list yet; the kernel maps
-//! them to the state-conflict family (-32002) like the other conflicts.
+//! The codes are the `data.code` values of the kernel answers, and each code's JSON-RPC family is the row
+//! of the error table in decision 0002 ("Error codes") that lists it. A test reads that table
+//! (`tests/error_codes.rs`), so a code or a family cannot drift from the decision unnoticed.
 
 use harness_protocol::error::ContractError;
 use thiserror::Error;
@@ -98,13 +98,16 @@ impl LedgerError {
             Self::CommandConflict
             | Self::StaleLease
             | Self::InvalidTransition { .. }
-            | Self::StaleBase
-            | Self::ApprovalExpired => -32002,
+            | Self::StaleBase => -32002,
             Self::NotFound(_) => -32003,
             Self::BudgetExhausted(_) | Self::LowDisk(_) | Self::Locked => -32004,
-            Self::ApprovalRequired(_) | Self::ReconcileRequired(_) => -32005,
+            Self::ApprovalRequired(_)
+            | Self::ApprovalExpired
+            | Self::ReconcileRequired(_)
+            | Self::SchemaTooNew { .. }
+            | Self::Corrupt(_) => -32005,
             Self::ContractRule { .. } | Self::Schema { .. } => -32602,
-            Self::SchemaTooNew { .. } | Self::Corrupt(_) | Self::Internal(_) => -32603,
+            Self::Internal(_) => -32603,
         }
     }
 }
@@ -154,6 +157,8 @@ mod tests {
                 "ERR_INVALID_TRANSITION",
                 -32002,
             ),
+            (LedgerError::StaleBase, "ERR_STALE_BASE", -32002),
+            (LedgerError::ApprovalExpired, "ERR_APPROVAL_EXPIRED", -32005),
             (LedgerError::NotFound("run".into()), "ERR_NOT_FOUND", -32003),
             (LedgerError::LowDisk("full".into()), "ERR_LOW_DISK", -32004),
             (LedgerError::Locked, "ERR_LOCKED", -32004),
@@ -165,12 +170,12 @@ mod tests {
             (
                 LedgerError::Corrupt("x".into()),
                 "ERR_LEDGER_CORRUPT",
-                -32603,
+                -32005,
             ),
             (
                 LedgerError::SchemaTooNew { found: 3, known: 1 },
                 "ERR_SCHEMA_TOO_NEW",
-                -32603,
+                -32005,
             ),
         ];
         for (error, code, rpc) in cases {
