@@ -1053,6 +1053,18 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "ChangesRequest",
+        fields: &[("run_id", "string"), ("since", "?string")],
+    },
+    Shape {
+        name: "CodeChanges",
+        fields: &[
+            ("mark", "string"),
+            ("is_known", "boolean"),
+            ("files", "[MovedFile]"),
+        ],
+    },
+    Shape {
         name: "CodeFound",
         fields: &[("found", "[CodeSymbol]")],
     },
@@ -1458,6 +1470,10 @@ pub const SHAPES: &[Shape] = &[
             ("background_waits_for", "[string]"),
             ("away", "AwayMode"),
         ],
+    },
+    Shape {
+        name: "MovedFile",
+        fields: &[("path", "string"), ("fate", "string")],
     },
     Shape {
         name: "NewEntry",
