@@ -130,6 +130,8 @@ fn a_start_that_leaves_an_effect_unknown_ends_the_lease_of_its_run() {
     effect_of("run-works");
     let second = effect_of("run-looks");
     effects::mark_unknown(&ledger, &effect_of("run-looks"), 0).unwrap();
+    // Its worker may still live, and comes back to its run.
+    effects::confirm(&ledger, &effect_of("run-idle"), 0).unwrap();
     effect_of("run-ended");
     runs::cancel(
         &ledger,
