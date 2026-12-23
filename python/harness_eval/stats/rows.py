@@ -28,7 +28,8 @@ class AttemptRow:
     `attempt` is its number in its run, and a run has one suite. `tokens` are fresh input, cached
     input and output together. `isolation` is the wall around the judged code; None means that no
     judged code ran. `incident` means that the fault was ours: the attempt was interrupted or could
-    not be graded, so its outcome says nothing about the arm.
+    not be graded, so its outcome says nothing about the arm. The list `incidents` of the runner is
+    something else: it holds notes, also about an ordinary failure, and must not set this flag.
     """
 
     task: str

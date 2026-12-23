@@ -23,7 +23,9 @@ worst world loses 10 points in whole families, or has a few families that cost 2
     36              3.0%          23%                22%               22%
     125             2.2%          10%                10%               10%
 
-`python/tests/harness_eval/stats/error_rates.py` makes the table. The price is power: few families
+Counting every outcome of families that are lost, equal or won as a whole gives a worst case of 4.3%
+for ours and 59% for the normal approximation. `python/tests/harness_eval/stats/error_rates.py`
+makes both, and the trace of M0.6 has them in full. The price is power: few families
 support only large effects. With 36 families a saving of 15% is found in about 20% of the
 experiments and one of 30% in 84% or more; with 125 families they are found in 86% and 100%.
 
