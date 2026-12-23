@@ -182,7 +182,7 @@ export async function measure(around: Around): Promise<Look[]> {
       const [sandbox, commit]: [number[], number[]] = [[], []];
       for (let start = 0; start < starts; start += 1) {
         sandbox.push(await kernel.command("nothing", 0, end));
-        commit.push(await kernel.commit());
+        commit.push(await kernel.commit(end));
       }
       return [
         readingOf("sandbox_start", "milliseconds", sandbox),
@@ -196,7 +196,7 @@ export async function measure(around: Around): Promise<Look[]> {
       const run = (atOnce: number) =>
         allOf(Array.from({ length: atOnce }, (_, index) => inside.command("reading", index, end)));
       const goesOn = async (level: number) => {
-        const places = await inside.places();
+        const places = await inside.places(end);
         if (places < level) room = places;
         return hasTime() && places >= level;
       };

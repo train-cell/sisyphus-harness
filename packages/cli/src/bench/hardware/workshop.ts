@@ -43,8 +43,13 @@ export class Workshop {
   static open(env: Env): Workshop {
     // On Linux /tmp often lies in the memory, and then nothing here would measure the disk.
     const base = env.TMPDIR || (process.platform === "linux" ? "/var/tmp" : tmpdir());
-    if (removeLeft(base)) throw anotherWorks();
-    return new Workshop(mkdtempSync(join(base, `hbench-${process.pid}-`)));
+    const folder = mkdtempSync(join(base, `hbench-${process.pid}-`));
+    // Only now, so that of two that begin at the same moment at least one sees the other.
+    if (removeLeft(base)) {
+      rmSync(folder, { recursive: true, force: true });
+      throw anotherWorks();
+    }
+    return new Workshop(folder);
   }
 
   /** Starts a program that ends with this workshop. It gets nothing of the environment but the places of programs. */

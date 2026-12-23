@@ -200,9 +200,11 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
     {
         return;
     }
-    let (Ok(writer), Ok(other_end)) = (stream.try_clone(), stream.try_clone()) else {
+    let Ok(writer) = stream.try_clone().map(Arc::new) else {
         return;
     };
+    // The same handle again: a third one for each client leaves too few open files for the commands in the sandbox.
+    let other_end = Arc::clone(&writer);
     let mut reader = LineReader::new(stream);
     let mut session = Session::new(Arc::clone(app));
     session.ask_whether_gone(Box::new(move || has_left(&other_end)));

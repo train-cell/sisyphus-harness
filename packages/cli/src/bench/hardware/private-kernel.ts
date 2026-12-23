@@ -32,6 +32,10 @@ class BenchFailed extends Error {
   }
 }
 
+/**
+ * Each call to it hears the stop of the measurement. Ctrl-C in a terminal goes to this kernel too, and a call that was lost with it
+ * would be sent again and again until its deadline.
+ */
 export class PrivateKernel {
   readonly #home: string;
   readonly #child: ChildProcess;
@@ -73,7 +77,7 @@ export class PrivateKernel {
     const kernel = new PrivateKernel(home, child);
     try {
       await kernel.#ready(signal);
-      await kernel.#prepare(machine, project);
+      await kernel.#prepare(machine, project, signal);
     } catch (error) {
       await kernel.stop();
       throw error;
@@ -99,11 +103,15 @@ export class PrivateKernel {
   }
 
   /** A run whose commands are measured. And a profile without a bound, or the careful numbers would be the result. */
-  async #prepare(machine: HardwareProfile["machine"], project: string): Promise<void> {
+  async #prepare(
+    machine: HardwareProfile["machine"],
+    project: string,
+    signal: AbortSignal,
+  ): Promise<void> {
     const system = await this.#client(0);
     const { cores } = machine;
     const names = ["runs", "sandboxes", "test_jobs", "cron_jobs", "local_model_bytes"] as const;
-    await system.call("ability.record_hardware", {
+    const profile: HardwareProfile = {
       format: "hardware_profile/1",
       machine,
       measured_utc: new Date().toISOString(),
@@ -116,8 +124,9 @@ export class PrivateKernel {
       heat_before: null,
       heat_after: null,
       power: "unknown",
-    });
-    const session = await system.call("ledger.session_create", { ...SESSION, project_id: PROJECT });
+    };
+    await system.call("ability.record_hardware", profile, { signal });
+    const session = await system.call("ledger.session_create", SESSION, { signal });
     const contract: Contract = {
       run_id: RUN,
       session_id: session.session_id,
@@ -134,7 +143,7 @@ export class PrivateKernel {
       privacy: { local_only: true, allowed_providers: [] },
       caps: {},
     };
-    this.#lease = (await system.call("run.submit", { contract })).run.lease_epoch;
+    this.#lease = (await system.call("run.submit", { contract }, { signal })).run.lease_epoch;
   }
 
   /** Each connection has its own thread in the kernel, so commands at the same time need one each. */
@@ -147,15 +156,16 @@ export class PrivateKernel {
   }
 
   /** How many commands this kernel lets run at the same time now. */
-  async places(): Promise<number> {
-    return (await (await this.#client(0)).call("ability.hardware", {})).at_once.sandboxes;
+  async places(signal: AbortSignal): Promise<number> {
+    const client = await this.#client(0);
+    return (await client.call("ability.hardware", {}, { signal })).at_once.sandboxes;
   }
 
   /** Milliseconds of a write that waits until it is on the disk. */
-  async commit(): Promise<number> {
+  async commit(signal: AbortSignal): Promise<number> {
     const client = await this.#client(0);
     const began = performance.now();
-    await client.call("ledger.session_create", { ...SESSION, project_id: PROJECT });
+    await client.call("ledger.session_create", SESSION, { signal });
     return performance.now() - began;
   }
 
@@ -197,4 +207,9 @@ export class PrivateKernel {
   }
 }
 
-const SESSION = { surface: "tui", mode: "ask", model_profile: "none" } as const;
+const SESSION = {
+  surface: "tui",
+  mode: "ask",
+  model_profile: "none",
+  project_id: PROJECT,
+} as const;
