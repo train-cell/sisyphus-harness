@@ -76,9 +76,10 @@ pub fn put(
                 )?;
             }
         }
+        // Storing again renews this project's grace period.
         tx.execute(
-            "INSERT INTO blob_access (sha256, project_id, created_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(sha256, project_id) DO NOTHING",
+            "INSERT INTO blob_access (sha256, project_id, stored_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(sha256, project_id) DO UPDATE SET stored_at = excluded.stored_at",
             params![sha256, project_id, now],
         )?;
         load(tx, sha256)
@@ -115,15 +116,16 @@ pub fn grant_access(
     project_id: &str,
 ) -> Result<()> {
     check_project(project_id)?;
-    let now = ledger.now();
     ledger.write(|tx| {
         if !access_exists(tx, sha256, granting_project)? {
             return Err(not_found());
         }
+        // A grant is not a store: the new row takes the time of the first store, so it extends nothing.
         tx.execute(
-            "INSERT INTO blob_access (sha256, project_id, created_at) VALUES (?1, ?2, ?3)
+            "INSERT INTO blob_access (sha256, project_id, stored_at)
+             SELECT sha256, ?2, created_at FROM blobs WHERE sha256 = ?1
              ON CONFLICT(sha256, project_id) DO NOTHING",
-            params![sha256, project_id, now],
+            params![sha256, project_id],
         )?;
         Ok(())
     })
@@ -162,23 +164,33 @@ pub fn remove_ref(ledger: &Ledger, sha256: &str, owner_kind: &str, owner_id: &st
     })
 }
 
-/// Deletes the rows of unreferenced blobs that are older than the grace period, with their access rows in the
-/// same transaction. Returns their digests, so that the store can delete the files. A blob in the `permanent`
-/// class is never reclaimed here, and a blob that a fork or snapshot still references is kept.
-pub fn reclaim(ledger: &Ledger, grace_seconds: i64) -> Result<Vec<String>> {
-    let cutoff = utc_before(ledger.now_ms(), grace_seconds);
-    if !is_utc_text(&cutoff) {
-        return Err(LedgerError::Internal("the cutoff is not a UTC time".into()));
+/// The cutoff for `reclaim`: the instant that is the grace period before now.
+#[must_use]
+pub fn grace_cutoff(ledger: &Ledger) -> String {
+    utc_before(ledger.now_ms(), GRACE_SECONDS)
+}
+
+/// Deletes the rows of blobs that no project has stored since `cutoff` (a UTC text, see `grace_cutoff`), with
+/// their access rows in the same transaction. A blob is taken only when it has no reference, is not `permanent`,
+/// and no access row of it is at or after the cutoff. Returns the digests, so that the store can delete the files.
+/// The store calls this while it holds its own lock, so that a store and a cleanup cannot interleave.
+pub fn reclaim(ledger: &Ledger, cutoff: &str) -> Result<Vec<String>> {
+    if !is_utc_text(cutoff) {
+        return Err(LedgerError::ContractRule {
+            path: "/cutoff".into(),
+            message: "the cutoff is a UTC time".into(),
+        });
     }
     ledger.write(|tx| {
         let digests: Vec<String> = {
             let mut statement = tx.prepare(
-                "SELECT sha256 FROM blobs b WHERE b.created_at < ?1 AND b.retention_class <> 'permanent'
+                "SELECT sha256 FROM blobs b WHERE b.retention_class <> 'permanent'
                    AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256 = b.sha256)
+                   AND NOT EXISTS (SELECT 1 FROM blob_access a WHERE a.sha256 = b.sha256 AND a.stored_at >= ?1)
                  ORDER BY sha256",
             )?;
             statement
-                .query_map([&cutoff], |row| row.get(0))?
+                .query_map([cutoff], |row| row.get(0))?
                 .collect::<rusqlite::Result<_>>()?
         };
         for digest in &digests {

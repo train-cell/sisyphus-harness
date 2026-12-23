@@ -481,7 +481,7 @@ CREATE TABLE blob_refs (
 CREATE TABLE blob_access (
  sha256 TEXT NOT NULL REFERENCES blobs(sha256),
  project_id TEXT NOT NULL,
- created_at TEXT NOT NULL,
+ stored_at TEXT NOT NULL,         -- the last time this project stored the content; a grant does not renew it
  PRIMARY KEY (sha256, project_id)
 );
 -- 17. Indexes for the lookups of the ledger modules (added to Appendix A).

@@ -1,6 +1,12 @@
-//! Retention: one pass that prunes what the plan says expires. Completed stream frames older than 7 days
-//! lose their text (the rows stay, so the run sequence has no gaps). Unreferenced blobs past the grace period
-//! are reclaimed. Span pruning is not here: it needs a roll-up into telemetry, and no telemetry kind fits yet.
+//! Retention: the pass that prunes what the plan says expires. Completed stream frames older than 7 days lose
+//! their text; the rows stay, so the run sequence has no gap. Blobs are not pruned here: the kernel starts their
+//! cleanup through the store, which asks the ledger for the unreferenced ones (`blobs::reclaim`) while it holds
+//! its own lock.
+//!
+//! Span detail is not pruned yet. The plan asks for 30 days of raw `otel_spans` with a daily roll-up into
+//! `telemetry_events` first. That roll-up does not fit the contract: `telemetry_events.event_kind` is a CHECK
+//! over nine values that have no span roll-up, and `telemetry_events.session_hash` is NOT NULL, while a daily
+//! roll-up has no session. The gap is open until one of those is decided.
 
 use crate::clock::utc_before;
 use crate::error::Result;
@@ -15,17 +21,11 @@ pub const FRAME_SECONDS: i64 = 7 * 24 * 60 * 60;
 pub struct PruneReport {
     /// Frames whose text was removed.
     pub frames_pruned: usize,
-    /// Digests of blob rows removed. The store deletes their files.
-    pub blobs_reclaimed: Vec<String>,
 }
 
-/// Runs one retention pass.
+/// Runs one retention pass over the stream frames.
 pub fn prune_expired(ledger: &Ledger) -> Result<PruneReport> {
     let before = utc_before(ledger.now_ms(), FRAME_SECONDS);
     let frames_pruned = crate::stream::prune_frames(ledger, &before)?;
-    let blobs_reclaimed = crate::blobs::reclaim(ledger, crate::blobs::GRACE_SECONDS)?;
-    Ok(PruneReport {
-        frames_pruned,
-        blobs_reclaimed,
-    })
+    Ok(PruneReport { frames_pruned })
 }

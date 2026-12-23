@@ -6,6 +6,7 @@ mod common;
 
 use common::{fresh_clocked, hash_of};
 use harness_ledger::blobs::{self, GRACE_SECONDS};
+use harness_ledger::retention;
 
 const ONE_DAY: i64 = 24 * 60 * 60;
 
@@ -124,7 +125,7 @@ fn an_unreferenced_blob_is_reclaimed_after_the_grace_period_with_its_access_rows
     blobs::put(&ledger, &kept, "project-one", 9, "session").unwrap();
     blobs::add_ref(&ledger, &kept, "run", "run-one").unwrap();
     clock.advance((GRACE_SECONDS + ONE_DAY) * 1000);
-    let reclaimed = blobs::reclaim(&ledger, GRACE_SECONDS).unwrap();
+    let reclaimed = blobs::reclaim(&ledger, &blobs::grace_cutoff(&ledger)).unwrap();
     assert_eq!(reclaimed, vec![old.clone()]);
     let connection = rusqlite::Connection::open(home.ledger_path()).unwrap();
     let access_left: i64 = connection
@@ -150,7 +151,11 @@ fn a_blob_in_the_permanent_class_is_never_reclaimed() {
     let digest = hash_of("μόνιμο");
     blobs::put(&ledger, &digest, "project-one", 6, "permanent").unwrap();
     clock.advance((GRACE_SECONDS + ONE_DAY) * 1000);
-    assert!(blobs::reclaim(&ledger, GRACE_SECONDS).unwrap().is_empty());
+    assert!(
+        blobs::reclaim(&ledger, &blobs::grace_cutoff(&ledger))
+            .unwrap()
+            .is_empty()
+    );
     assert!(blobs::get(&ledger, &digest, "project-one").is_ok());
 }
 
@@ -175,5 +180,71 @@ fn a_reference_from_an_unknown_owner_or_to_missing_content_is_refused() {
     assert_eq!(
         blobs::remove_ref(&ledger, &digest, "fork", "session-fork").unwrap(),
         0
+    );
+}
+
+#[test]
+fn storing_the_same_content_again_renews_the_grace_period_of_that_project() {
+    let (_home, ledger, clock) = fresh_clocked();
+    let digest = hash_of("ξανά αποθηκευμένο");
+    blobs::put(&ledger, &digest, "project-one", 9, "session").unwrap();
+    clock.advance((GRACE_SECONDS + ONE_DAY) * 1000);
+    blobs::put(&ledger, &digest, "project-one", 9, "session").unwrap();
+    assert!(
+        blobs::reclaim(&ledger, &blobs::grace_cutoff(&ledger))
+            .unwrap()
+            .is_empty(),
+        "stored again today, so it is inside its grace period"
+    );
+    assert!(blobs::get(&ledger, &digest, "project-one").is_ok());
+}
+
+#[test]
+fn pruning_expired_frames_leaves_blob_rows_to_the_store() {
+    let (_home, ledger, clock) = fresh_clocked();
+    let digest = hash_of("χωρίς αναφορά");
+    blobs::put(&ledger, &digest, "project-one", 12, "session").unwrap();
+    clock.advance((GRACE_SECONDS + ONE_DAY) * 1000);
+    let report = retention::prune_expired(&ledger).unwrap();
+    assert_eq!(report.frames_pruned, 0);
+    assert!(
+        blobs::get(&ledger, &digest, "project-one").is_ok(),
+        "the store starts the blob cleanup, not the retention pass"
+    );
+}
+
+#[test]
+fn a_grant_does_not_renew_the_grace_period_of_the_content() {
+    let (_home, ledger, clock) = fresh_clocked();
+    let digest = hash_of("δωρεά πρόσβασης");
+    blobs::put(&ledger, &digest, "project-one", 14, "session").unwrap();
+    clock.advance((GRACE_SECONDS + ONE_DAY) * 1000);
+    blobs::grant_access(&ledger, &digest, "project-one", "project-two").unwrap();
+    assert_eq!(
+        blobs::reclaim(&ledger, &blobs::grace_cutoff(&ledger)).unwrap(),
+        vec![digest],
+        "no project stored the content inside the grace period, so the grant does not keep it"
+    );
+}
+
+#[test]
+fn reclaim_keeps_a_blob_while_any_project_stored_it_after_the_cutoff() {
+    let (_home, ledger, clock) = fresh_clocked();
+    let digest = hash_of("δύο έργα");
+    blobs::put(&ledger, &digest, "project-one", 8, "session").unwrap();
+    clock.advance(2 * ONE_DAY * 1000);
+    blobs::put(&ledger, &digest, "project-two", 8, "session").unwrap();
+    // The cutoff is between the two stores: project-one is old, project-two is recent.
+    let cutoff = harness_ledger::clock::utc_before(ledger.now_ms(), ONE_DAY);
+    assert!(blobs::reclaim(&ledger, &cutoff).unwrap().is_empty());
+    assert!(blobs::get(&ledger, &digest, "project-one").is_ok());
+}
+
+#[test]
+fn reclaim_refuses_a_cutoff_that_is_not_utc_text() {
+    let (_home, ledger, _clock) = fresh_clocked();
+    assert_eq!(
+        blobs::reclaim(&ledger, "χθες").unwrap_err().code(),
+        "ERR_CONTRACT_RULE"
     );
 }
