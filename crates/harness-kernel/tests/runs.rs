@@ -365,11 +365,7 @@ fn an_unknown_or_unregistered_method_is_method_not_found_and_changes_nothing() {
     let home = Home::new();
     let _kernel = start(&home);
     let mut client = setup(&home);
-    for method in [
-        "run.nonsense",
-        "trust.check_permission",
-        "ledger.session_search",
-    ] {
+    for method in ["run.nonsense", "trust.check_permission", "cron.trigger_now"] {
         let answer = client.call(method, json!({}));
         assert_eq!(answer["error"]["code"], json!(-32601), "{method}: {answer}");
     }

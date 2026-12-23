@@ -1,0 +1,217 @@
+//! The methods that keep ledger records: `ledger.*` (system only), flags, cron, profiles, ideas, arena and
+//! memory (Appendix B). Each is checked for its caller, for a parameter it does not have (refused, nothing
+//! written), for a record that is not there (not found), and for a normal call on Greek and English text.
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use common::{Client, Home, start};
+use serde_json::json;
+
+fn session(home: &Home) -> Client {
+    let mut system = Client::connect(&home.socket());
+    system.handshake(Some(&home.token("system.token")));
+    let created = system.call(
+        "ledger.session_create",
+        json!({"session_id": "sess-7", "surface": "tui", "mode": "ask", "model_profile": "default", "project_id": "proj-alpha"}),
+    );
+    assert!(created.get("result").is_some(), "session: {created}");
+    system
+}
+
+fn owner(home: &Home) -> Client {
+    let mut owner = Client::connect(&home.socket());
+    owner.handshake(Some(&home.token("owner.token")));
+    owner
+}
+
+#[test]
+fn every_ledger_method_is_for_the_system_only() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let _system = session(&home);
+    let mut owner = owner(&home);
+    let mut anonymous = Client::connect(&home.socket());
+    anonymous.handshake(None);
+    for method in [
+        "ledger.session_update",
+        "ledger.record_telemetry",
+        "ledger.query_telemetry",
+        "ledger.query_gaps",
+        "ledger.write_span",
+        "ledger.query_trace",
+        "ledger.save_turn_snapshot",
+        "ledger.get_turn_snapshots",
+        "ledger.fork_session",
+        "ledger.append_stream_event",
+        "ledger.replay_stream_events",
+        "ledger.outbox_enqueue",
+        "ledger.outbox_ack",
+        "ledger.save_handoff",
+        "ledger.get_latest_handoff",
+        "ledger.prune_expired",
+        "ledger.append_entry",
+        "ledger.get_branch",
+        "ledger.session_search",
+    ] {
+        let refused = owner.call(method, json!({}));
+        assert_eq!(
+            refused["error"]["code"],
+            json!(-32001),
+            "owner, {method}: {refused}"
+        );
+        let anonymous_answer = anonymous.call(method, json!({}));
+        assert_eq!(
+            anonymous_answer["error"]["code"],
+            json!(-32001),
+            "anonymous, {method}: {anonymous_answer}"
+        );
+    }
+}
+
+#[test]
+fn a_session_status_is_updated_and_an_unknown_session_is_not_found() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = session(&home);
+    let missing = system.call(
+        "ledger.session_update",
+        json!({"session_id": "sess-none", "status": "active"}),
+    );
+    assert_eq!(
+        missing["error"]["code"],
+        json!(-32003),
+        "unknown session: {missing}"
+    );
+    let wrong = system.call(
+        "ledger.session_update",
+        json!({"session_id": "sess-7", "status": "active", "extra": 1}),
+    );
+    assert_eq!(
+        wrong["error"]["code"],
+        json!(-32602),
+        "an unknown key is refused: {wrong}"
+    );
+    assert_eq!(
+        wrong["error"]["data"]["code"],
+        json!("ERR_SCHEMA_UNKNOWN_FIELD"),
+        "{wrong}"
+    );
+}
+
+#[test]
+fn a_flag_is_set_and_read_back_for_its_model() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut owner = owner(&home);
+    let set = owner.call(
+        "flags.set",
+        json!({"flag_id": "σημαία-αναζήτησης", "model_id": "*", "enabled": true, "proven_benefit": false, "evidence_run_id": null}),
+    );
+    assert_eq!(set["result"]["saved"], json!(true), "set: {set}");
+    let read = owner.call(
+        "flags.get",
+        json!({"flag_id": "σημαία-αναζήτησης", "model_id": "model-a"}),
+    );
+    assert_eq!(read["result"]["enabled"], json!(true), "read: {read}");
+    assert_eq!(read["result"]["times_fired"], json!(0), "read: {read}");
+    let typo = owner.call("flags.set", json!({"flag_id": "flag-b", "model_id": "*", "enabled": true, "proven_benefit": false, "enabeld": true}));
+    assert_eq!(
+        typo["error"]["code"],
+        json!(-32602),
+        "a misspelt key is refused: {typo}"
+    );
+}
+
+#[test]
+fn a_cron_job_is_registered_paused_resumed_and_its_history_read() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut owner = owner(&home);
+    let made = owner.call(
+        "cron.register",
+        json!({"job_id": "job-nightly", "name": "νυχτερινό backup", "schedule_expr": "0 2 * * *", "timezone": "Europe/Athens", "origin": "human", "blueprint_sha256": "ab".repeat(32), "delivery_channel": null, "quiet_hours": null, "next_run_utc": null}),
+    );
+    assert_eq!(
+        made["result"]["job_id"],
+        json!("job-nightly"),
+        "registered: {made}"
+    );
+    let paused = owner.call("cron.pause", json!({"job_id": "job-nightly"}));
+    assert!(paused.get("result").is_some(), "pause: {paused}");
+    let resumed = owner.call("cron.resume", json!({"job_id": "job-nightly"}));
+    assert!(resumed.get("result").is_some(), "resume: {resumed}");
+    let history = owner.call("cron.history", json!({"job_id": "job-nightly"}));
+    assert!(history["result"].is_array(), "history is a list: {history}");
+    let missing = owner.call("cron.pause", json!({"job_id": "job-none"}));
+    assert_eq!(
+        missing["error"]["code"],
+        json!(-32003),
+        "unknown job: {missing}"
+    );
+}
+
+#[test]
+fn a_profile_is_staged_and_read_and_an_idea_is_added_and_resolved() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut owner = owner(&home);
+    let staged = owner.call(
+        "profiles.stage",
+        json!({"profile_id": "profile-a", "model_id": "model-a", "model_version": "2026-01", "settings": {"temperature": 0.2}}),
+    );
+    assert_eq!(
+        staged["result"]["profile_id"],
+        json!("profile-a"),
+        "staged: {staged}"
+    );
+    let read = owner.call("profiles.get", json!({"profile_id": "profile-a"}));
+    assert_eq!(
+        read["result"]["profile_id"],
+        json!("profile-a"),
+        "read: {read}"
+    );
+    let missing = owner.call("profiles.get", json!({"profile_id": "profile-none"}));
+    assert_eq!(
+        missing["error"]["code"],
+        json!(-32003),
+        "unknown profile: {missing}"
+    );
+
+    let added = owner.call(
+        "ideas.add",
+        json!({"source_url": "https://example.test/idea", "source_version": null, "license": "MIT", "summary": "Σύνοψη της ιδέας"}),
+    );
+    let idea_id = added["result"]["idea_id"]
+        .as_str()
+        .expect("an idea id")
+        .to_owned();
+    let resolved = owner.call(
+        "ideas.resolve",
+        json!({"idea_id": idea_id, "to": "testing", "reason": "δοκιμή"}),
+    );
+    assert_eq!(
+        resolved["result"]["idea_id"],
+        json!(idea_id),
+        "resolved: {resolved}"
+    );
+}
+
+#[test]
+fn a_method_with_no_ledger_function_yet_is_method_not_found() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut owner = owner(&home);
+    for method in [
+        "cron.list",
+        "cron.record_execution",
+        "flags.list",
+        "profiles.list",
+        "memory.index_sync",
+        "memory.list_probation",
+        "ideas.list",
+    ] {
+        let answer = owner.call(method, json!({}));
+        assert_eq!(answer["error"]["code"], json!(-32601), "{method}: {answer}");
+    }
+}

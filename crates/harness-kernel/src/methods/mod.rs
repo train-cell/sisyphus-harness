@@ -4,14 +4,18 @@
 
 pub mod kernel;
 pub mod ledger;
+pub mod records;
 pub mod run;
 pub mod store;
 
 use crate::app::App;
 use crate::errors::KernelError;
 use crate::session::{Claims, Principal};
+use harness_ledger::Ledger;
 use harness_protocol::error::{Code, ContractError};
 use harness_protocol::validate;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 /// What a handler may use: the app, the caller that the token named, and the claims that it made.
@@ -37,6 +41,41 @@ pub type Handler = fn(&Context<'_>, &Value) -> Result<Value, KernelError>;
 /// The handler of a registered method. `None` for a method that this build does not register.
 pub fn handler(name: &str) -> Option<Handler> {
     match name {
+        "ledger.session_update" => Some(ledger::session_update),
+        "ledger.record_telemetry" => Some(ledger::record_telemetry),
+        "ledger.query_telemetry" => Some(ledger::query_telemetry),
+        "ledger.query_gaps" => Some(ledger::query_gaps),
+        "ledger.write_span" => Some(ledger::write_span),
+        "ledger.query_trace" => Some(ledger::query_trace),
+        "ledger.save_turn_snapshot" => Some(ledger::save_turn_snapshot),
+        "ledger.get_turn_snapshots" => Some(ledger::get_turn_snapshots),
+        "ledger.fork_session" => Some(ledger::fork_session),
+        "ledger.append_stream_event" => Some(ledger::append_stream_event),
+        "ledger.replay_stream_events" => Some(ledger::replay_stream_events),
+        "ledger.outbox_enqueue" => Some(ledger::outbox_enqueue),
+        "ledger.outbox_ack" => Some(ledger::outbox_ack),
+        "ledger.save_handoff" => Some(ledger::save_handoff),
+        "ledger.get_latest_handoff" => Some(ledger::get_latest_handoff),
+        "ledger.prune_expired" => Some(ledger::prune_expired),
+        "ledger.append_entry" => Some(ledger::append_entry),
+        "ledger.get_branch" => Some(ledger::get_branch),
+        "ledger.session_search" => Some(ledger::session_search),
+        "flags.set" => Some(records::flags_set),
+        "flags.get" => Some(records::flags_get),
+        "cron.register" => Some(records::cron_register),
+        "cron.pause" => Some(records::cron_pause),
+        "cron.resume" => Some(records::cron_resume),
+        "cron.history" => Some(records::cron_history),
+        "profiles.get" => Some(records::profiles_get),
+        "profiles.stage" => Some(records::profiles_stage),
+        "memory.get_note" => Some(records::memory_get_note),
+        "memory.fts_search" => Some(records::memory_fts_search),
+        "arena.register_experiment" => Some(records::arena_register_experiment),
+        "arena.record_run" => Some(records::arena_record_run),
+        "arena.record_result" => Some(records::arena_record_result),
+        "arena.report" => Some(records::arena_report),
+        "ideas.add" => Some(records::ideas_add),
+        "ideas.resolve" => Some(records::ideas_resolve),
         "kernel.ping" => Some(kernel::ping),
         "kernel.version" => Some(kernel::version),
         "kernel.health" => Some(kernel::health),
@@ -91,4 +130,42 @@ pub fn only_keys(params: &Value, allowed: &[&str]) -> Result<(), KernelError> {
         }
     }
     Ok(())
+}
+
+/// Decodes the parameters of a method into the ledger's own input type. A key that the type does not have
+/// is refused, as `only_keys` refuses it, so that a misspelt field never does nothing silently.
+pub fn decode<T: DeserializeOwned + Serialize>(params: &Value) -> Result<T, KernelError> {
+    let request: T = serde_json::from_value(params.clone()).map_err(|_| {
+        KernelError::params(&ContractError::new(
+            Code::SchemaType,
+            "",
+            "the parameters do not have the shape of this method",
+        ))
+    })?;
+    let shape = serde_json::to_value(&request).map_err(|_| KernelError::internal())?;
+    if let (Some(given), Some(known)) = (params.as_object(), shape.as_object())
+        && let Some(key) = given.keys().find(|key| !known.contains_key(key.as_str()))
+    {
+        return Err(KernelError::params(&ContractError::new(
+            Code::SchemaUnknownField,
+            format!("/{key}"),
+            format!("{key} is not a parameter of this method"),
+        )));
+    }
+    Ok(request)
+}
+
+/// Decodes the parameters, runs one ledger call on them, and answers with what the ledger returns.
+pub fn ledger_call<T, R>(
+    context: &Context<'_>,
+    params: &Value,
+    call: impl FnOnce(&Ledger, T) -> harness_ledger::Result<R>,
+) -> Result<Value, KernelError>
+where
+    T: DeserializeOwned + Serialize,
+    R: Serialize,
+{
+    let request: T = decode(params)?;
+    let answer = call(context.app.ledger.as_ref(), request).map_err(KernelError::from)?;
+    serde_json::to_value(&answer).map_err(|_| KernelError::internal())
 }

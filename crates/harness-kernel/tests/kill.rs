@@ -29,6 +29,7 @@ const DRIVEN: &[&str] = &[
     "kernel.reply.before_send",
     "store.blob.after_write",
     "store.blob.after_rename",
+    "ledger.spans.before_delete",
 ];
 
 /// The points that no registered method reaches yet, with the reason.
@@ -36,10 +37,6 @@ const NOT_REACHABLE: &[(&str, &str)] = &[
     (
         "ledger.migrate.after_backup",
         "a migration makes a backup only when an older schema exists; the first start creates the current one",
-    ),
-    (
-        "ledger.spans.before_delete",
-        "ledger.prune_expired is not registered yet (M1.1c, after the ledger functions are wired)",
     ),
     (
         "store.blob.after_take",
@@ -293,5 +290,44 @@ fn a_kill_at_the_first_migration_is_recovered_by_the_next_start() {
         ledger.is_ok(),
         "the ledger opens after the killed migration: {:?}",
         ledger.err()
+    );
+}
+
+#[test]
+fn a_kill_during_the_retention_roll_up_loses_nothing_and_the_retry_finishes_it() {
+    let home = Home::new();
+    let mut first = start(&home);
+    session(&home);
+    first.stop();
+    let mut doomed = spawn_with_env(&home, &[("HARNESS_FAULT", "ledger.spans.before_delete:1")]);
+    wait_for_socket(&home.socket());
+    let mut system = Client::connect(&home.socket());
+    system.handshake(Some(&home.token("system.token")));
+    system.send_raw(
+        &json!({"jsonrpc": "2.0", "id": "prune-1", "method": "ledger.prune_expired", "params": {}})
+            .to_string(),
+    );
+    assert!(
+        system.read_raw().is_none(),
+        "no answer from a killed kernel"
+    );
+    assert!(
+        killed_at_a_fault_point(wait_death(&mut doomed)),
+        "the roll-up was killed at its point"
+    );
+
+    let _restarted = start(&home);
+    let mut after = Client::connect(&home.socket());
+    after.handshake(Some(&home.token("system.token")));
+    let retry = after.call("ledger.prune_expired", json!({}));
+    assert!(
+        retry.get("result").is_some(),
+        "the retry is answered: {retry}"
+    );
+    let session_still = after.call("ledger.session_get", json!({"session_id": "sess-7"}));
+    assert_eq!(
+        session_still["result"]["session_id"],
+        json!("sess-7"),
+        "the session survives the kill"
     );
 }
