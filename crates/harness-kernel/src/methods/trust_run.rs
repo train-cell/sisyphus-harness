@@ -114,6 +114,7 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     let key = command_key(context, METHOD, params, command_id);
     let entry = app.guards.enter(
         &ask.command.run_id,
+        ask.command.lease_epoch,
         &format!("{}/{}", key.principal, key.command_id),
     )?;
     // No other call with this key runs now, so an open intent is one whose outcome could not be written down.
