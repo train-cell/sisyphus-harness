@@ -1,0 +1,115 @@
+//! Time for the ledger. Tests use a fixed clock, so their times and days never change.
+
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+use time::OffsetDateTime;
+use time::macros::format_description;
+
+/// Source of the current time, in milliseconds since the Unix epoch.
+pub trait Clock: Send + Sync {
+    /// The current time in UTC milliseconds.
+    fn now_ms(&self) -> i64;
+}
+
+/// The operating system clock.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now_ms(&self) -> i64 {
+        // A clock before 1970 or after the year 292 million is not a real case; the ledger
+        // would then store 0 or the largest value, and both sort before real times.
+        let elapsed = SystemTime::now().duration_since(UNIX_EPOCH);
+        elapsed.map_or(0, |span| i64::try_from(span.as_millis()).unwrap_or(i64::MAX))
+    }
+}
+
+/// A clock that stands still until a test moves it.
+#[derive(Debug)]
+pub struct FixedClock {
+    millis: AtomicI64,
+}
+
+impl FixedClock {
+    /// A clock that shows `millis` until it is moved.
+    #[must_use]
+    pub const fn new(millis: i64) -> Self {
+        Self {
+            millis: AtomicI64::new(millis),
+        }
+    }
+
+    /// Sets the time to `millis`.
+    pub fn set(&self, millis: i64) {
+        self.millis.store(millis, Ordering::SeqCst);
+    }
+
+    /// Moves the time forward by `millis`.
+    pub fn advance(&self, millis: i64) {
+        self.millis.fetch_add(millis, Ordering::SeqCst);
+    }
+}
+
+impl Clock for FixedClock {
+    fn now_ms(&self) -> i64 {
+        self.millis.load(Ordering::SeqCst)
+    }
+}
+
+/// Formats milliseconds as `YYYY-MM-DDTHH:MM:SS.mmmZ`, the UTC form of the protocol.
+#[must_use]
+pub fn utc_text(millis: i64) -> String {
+    let format = format_description!(
+        "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]"
+    );
+    let text = to_datetime(millis).and_then(|moment| moment.format(&format).ok());
+    // The clock never produces a time that cannot be formatted; the fallback keeps the text valid.
+    text.map_or_else(|| "1970-01-01T00:00:00.000".to_owned(), |body| format!("{body}Z"))
+}
+
+/// The UTC day of the milliseconds, as `YYYY-MM-DD`.
+#[must_use]
+pub fn day_text(millis: i64) -> String {
+    let format = format_description!("[year]-[month]-[day]");
+    to_datetime(millis)
+        .and_then(|moment| moment.format(&format).ok())
+        .unwrap_or_else(|| "1970-01-01".to_owned())
+}
+
+fn to_datetime(millis: i64) -> Option<OffsetDateTime> {
+    OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis) * 1_000_000).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utc_text_has_milliseconds_and_the_z_suffix() {
+        // 2026-12-23T18:00:00.250Z
+        assert_eq!(utc_text(1_798_048_800_250), "2026-12-23T18:00:00.250Z");
+    }
+
+    #[test]
+    fn day_text_is_the_utc_day_even_just_before_midnight() {
+        assert_eq!(day_text(1_798_048_800_250), "2026-12-23");
+        // One millisecond before midnight UTC is still the old day.
+        assert_eq!(day_text(1_798_761_599_999), "2026-12-31");
+        assert_eq!(day_text(1_798_761_600_000), "2027-01-01");
+    }
+
+    #[test]
+    fn fixed_clock_moves_only_when_told() {
+        let clock = FixedClock::new(1_000);
+        assert_eq!(clock.now_ms(), 1_000);
+        clock.advance(250);
+        assert_eq!(clock.now_ms(), 1_250);
+        clock.set(5);
+        assert_eq!(clock.now_ms(), 5);
+    }
+
+    #[test]
+    fn system_clock_is_after_2020() {
+        assert!(SystemClock.now_ms() > 1_577_836_800_000);
+    }
+}

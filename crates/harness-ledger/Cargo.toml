@@ -7,6 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 authors.workspace = true
+# Targets are listed by hand: the fault probe is built only for tests, as an example.
+autobins = false
+
+[[example]]
+name = "ledger-fault-probe"
+path = "src/bin/ledger-fault-probe.rs"
 
 [dependencies]
 harness-protocol.workspace = true
