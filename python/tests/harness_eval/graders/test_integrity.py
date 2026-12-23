@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
-from harness_eval.graders import integrity, run_model, runners
+from harness_eval.graders import grading, integrity, run_model, runners
 from harness_eval.graders.__main__ import main
 from harness_eval.graders.grading import grade
-from harness_eval.graders.model import TaskSpec
+from harness_eval.graders.model import CheckResult, TaskSpec
 from harness_eval.graders.processes import RunnerError
 from harness_eval.graders.receipt import GradeReceipt, receipt_of
 from harness_eval.graders.selftest import materialize
@@ -85,19 +86,6 @@ def test_a_report_of_the_wrong_shape_is_an_error(tmp_path: Path, text: str) -> N
         run_model.read_report(target)
 
 
-@pytest.mark.parametrize("error", [MemoryError("too deep"), RecursionError("too deep")])
-def test_running_out_of_memory_is_an_error_and_never_a_pass(
-    solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch, error: Exception
-) -> None:
-    def fails(*_args: object, **_more: object) -> None:
-        raise error
-
-    monkeypatch.setattr(runners, "run_hidden", fails)
-    result = grade(*solved)
-    assert result.verdict == "error"
-    assert "too deep" in result.checks[-1].detail
-
-
 def test_code_that_the_python_parser_cannot_hold_is_an_error(tmp_path: Path) -> None:
     task = load_task(task_dir(tmp_path, code_draft()))
     work = tmp_path / "ws"
@@ -110,9 +98,6 @@ def test_code_that_the_python_parser_cannot_hold_is_an_error(tmp_path: Path) -> 
 def test_an_error_next_to_a_failed_check_is_still_an_error(
     solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from harness_eval.graders import grading
-    from harness_eval.graders.model import CheckResult
-
     monkeypatch.setattr(grading, "no_stub", lambda *_: CheckResult("no-stub", "fail", "x"))
     monkeypatch.setattr(
         runners, "run_hidden", lambda *_: CheckResult("hidden-tests", "error", "no tool")
@@ -174,3 +159,61 @@ def test_a_crash_of_the_grader_ends_with_two_and_never_with_one(
 def test_a_question_task_without_a_text_file_is_a_failed_answer(tmp_path: Path) -> None:
     folder = task_dir(tmp_path, question_draft())
     assert main(["grade", "--task", str(folder), "--workspace", str(folder / "repo")]) == 1
+
+
+ERRORS = [
+    MemoryError("too deep"),
+    RecursionError("too deep"),
+    OSError("too deep"),
+    ValueError("too deep"),
+    subprocess.SubprocessError("too deep"),
+]
+
+
+@pytest.mark.parametrize("error", ERRORS)
+@pytest.mark.parametrize("check", ["allowed_writes", "no_stub", "machinery_check"])
+def test_a_check_that_cannot_run_is_an_error_and_never_a_pass(
+    solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch, check: str, error: Exception
+) -> None:
+    def fails(*_args: object, **_more: object) -> None:
+        raise error
+
+    monkeypatch.setattr(grading, check, fails)
+    result = grade(*solved)
+    assert result.verdict == "error"
+    assert "too deep" in next(item.detail for item in result.checks if item.status == "error")
+
+
+def test_the_grader_is_compared_before_and_after_the_hidden_tests(
+    solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    copy = tmp_path / "copy.py"
+    calls = []
+    for changes_when in ("before", "after"):
+        copy.write_text("a = 1\n", encoding="utf-8")
+        monkeypatch.setattr(integrity, "INSTALLED", integrity.digests([copy]))
+
+        def judged(*_: object, when: str = changes_when) -> CheckResult:
+            calls.append(when)
+            copy.unlink()
+            return CheckResult("hidden-tests", "pass", "")
+
+        monkeypatch.setattr(runners, "run_hidden", judged)
+        if changes_when == "before":
+            copy.write_text("a = 2\n", encoding="utf-8")
+        result = grade(*solved)
+        assert "ERR_GRADER_CHANGED: copy.py" in result.checks[-1].detail
+    assert calls == ["after"]
+
+
+def test_the_digest_of_the_judge_names_each_file(
+    solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, _ = solved
+    seen = {integrity.scorer_digest(task)}
+    some = dict(list(integrity.INSTALLED.items())[1:])
+    monkeypatch.setattr(integrity, "INSTALLED", some)
+    seen.add(integrity.scorer_digest(task))
+    (task.root / "grader" / "notes.txt").write_text("a", encoding="utf-8")
+    seen.add(integrity.scorer_digest(task))
+    assert len(seen) == 3

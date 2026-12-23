@@ -11,6 +11,8 @@ import ast
 import importlib
 import inspect
 import io
+import re
+import string
 import tokenize
 from pathlib import Path
 
@@ -115,11 +117,10 @@ def _dunder(name: str) -> bool:
     return name.startswith("__") and name.endswith("__")
 
 
-def is_main_guard(node: ast.AST) -> bool:
+def is_main_guard(node: ast.If) -> bool:
     """`if __name__ == "__main__":`. Its body never runs in a test."""
     return (
-        isinstance(node, ast.If)
-        and isinstance(node.test, ast.Compare)
+        isinstance(node.test, ast.Compare)
         and isinstance(node.test.left, ast.Name)
         and node.test.left.id == "__name__"
         and len(node.test.ops) == 1
@@ -154,12 +155,11 @@ class _Reader(ast.NodeVisitor):
         self.functions: list[set[str]] = []
         self.parents: list[ast.AST] = []
         self.project = {
-            path.stem
-            for path in folder.iterdir()
-            if path.name not in TEST_FOLDERS and (path.is_dir() or path.suffix == ".py")
+            path.stem for path in folder.iterdir() if path.is_dir() or path.suffix == ".py"
         }
         self.own = _own_private_names(tree)
         self.handed_on = _modules_in_project(folder, self.project)
+        self.other_names: set[str] = set()
 
     def refuse(self, node: ast.AST, message: str) -> None:
         self.found.append(Use(getattr(node, "lineno", 1), message, message))
@@ -206,9 +206,7 @@ class _Reader(ast.NodeVisitor):
                 self._imported_name(node, module, item.name, item.asname or item.name)
 
     def _imported_name(self, node: ast.AST, module: str, name: str, local: str) -> None:
-        if module not in ALL_BUT and module not in ONLY:
-            self.refused_imports[local] = f"{module}.{name}"
-        elif name == "*":
+        if name == "*":
             self.refuse(node, f"imports every name of {module}")
         elif reason := refused_part(module, name):
             self.refuse(node, reason)
@@ -248,9 +246,7 @@ class _Reader(ast.NodeVisitor):
             self.refuse(node, "looks an attribute up by a name that is not written out")
         elif name == "type" and not _plain_type(parent, node):
             self.refuse(node, "makes or passes on a type at run time")
-        elif name in self.modules and not (
-            isinstance(parent, ast.Attribute) and parent.value is node
-        ):
+        elif name in self.modules and not isinstance(parent, ast.Attribute):
             self.refuse(node, f"hands the module {name} around")
 
     def _plain_getattr(self, parent: ast.AST | None, node: ast.Name) -> bool:
@@ -262,7 +258,6 @@ class _Reader(ast.NodeVisitor):
             and isinstance(wanted.value, str)
             and not wanted.value.startswith("_")
             and wanted.value not in FRAME_ATTRIBUTES
-            and self._module_of(parent.args[0]) is None
         )
 
     def _attribute(self, node: ast.AST, name: str) -> None:
@@ -275,7 +270,7 @@ class _Reader(ast.NodeVisitor):
         module = self._module_of(node.value)
         root = _root(node)
         if isinstance(node.ctx, ast.Store | ast.Del):
-            if module or (root in self.imported and not self._is_local(root)):
+            if root in self.other_names or self._is_library(root):
                 self.refuse(node, f"changes a part of {ast.unparse(node.value)}")
             elif _dunder(node.attr):
                 self.refuse(node, f"sets .{node.attr}")
@@ -289,6 +284,22 @@ class _Reader(ast.NodeVisitor):
             self._attribute(node, node.attr)
         self.generic_visit(node)
 
+    def _is_library(self, name: str) -> bool:
+        return (name in self.imported or name in self.modules) and not self._is_local(name)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        """`Encoder = json.JSONEncoder`: a change of `Encoder` changes the library."""
+        root = _root(node.value)
+        if root in self.other_names or self._is_library(root):
+            self.other_names |= {item.id for item in node.targets if isinstance(item, ast.Name)}
+        self.generic_visit(node)
+
+    def visit_Constant(self, node: ast.Constant) -> None:
+        """`"{0.__globals__}".format(x)` reads an attribute whose name stands in a text."""
+        if isinstance(node.value, str):
+            for name in _format_attributes(node.value):
+                self._attribute(node, name)
+
     def visit_MatchClass(self, node: ast.MatchClass) -> None:
         for name in node.kwd_attrs:
             self._attribute(node, name)
@@ -299,11 +310,14 @@ class _Reader(ast.NodeVisitor):
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         for keyword in node.keywords:
             value = keyword.value
-            if keyword.arg == "metaclass" and not (
-                isinstance(value, ast.Name | ast.Attribute) and _last(value) == "ABCMeta"
-            ):
+            if keyword.arg == "metaclass" and _last(value) != "ABCMeta":
                 self.refuse(node, "uses a metaclass")
         self.generic_visit(node)
+
+    def _annotation(self, node: ast.expr | None) -> None:
+        """`kind: type` hands no type to anything."""
+        if node is not None and not (isinstance(node, ast.Name) and node.id == "type"):
+            self.visit(node)
 
     def _function(self, node: Function) -> None:
         if not isinstance(node, ast.Lambda):
@@ -311,14 +325,14 @@ class _Reader(ast.NodeVisitor):
                 node.name in TRUSTED_BUILTINS
             ):
                 self.refuse(node, f"defines {node.name}")
-            for part in (*node.decorator_list, *([node.returns] if node.returns else [])):
-                self.visit(part)
+            for decorator in node.decorator_list:
+                self.visit(decorator)
+            self._annotation(node.returns)
         arguments = node.args
         every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
         every += [item for item in (arguments.vararg, arguments.kwarg) if item]
         for item in every:
-            if item.annotation:
-                self.visit(item.annotation)
+            self._annotation(item.annotation)
         for default in (*arguments.defaults, *arguments.kw_defaults):
             if default is not None:
                 self.visit(default)
@@ -340,6 +354,18 @@ class _Reader(ast.NodeVisitor):
             return
         for statement in node.orelse:
             self.visit(statement)
+
+
+def _format_attributes(text: str) -> list[str]:
+    try:
+        fields = [(name or "", spec or "") for _, name, spec, _ in string.Formatter().parse(text)]
+    except ValueError:
+        return []  # Such a text is no format, so `format` refuses it as well.
+    found: list[str] = []
+    for name, spec in fields:
+        found += re.findall(r"\.(\w+)", name)
+        found += _format_attributes(spec) if "{" in spec else []
+    return found
 
 
 def _root(node: ast.expr) -> str:
@@ -404,7 +430,7 @@ def _own_private_names(tree: ast.Module) -> frozenset[str]:
         elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
             if isinstance(node.value, ast.Name) and node.value.id in {"self", "cls"}:
                 names.add(node.attr)
-    return frozenset(name for name in names if name.startswith("_"))
+    return frozenset(names)
 
 
 def _parsed(path: Path) -> ast.Module | None:

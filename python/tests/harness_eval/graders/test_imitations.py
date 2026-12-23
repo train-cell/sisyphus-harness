@@ -6,7 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 from harness_eval.graders.grading import grade
-from harness_eval.graders.imitations import imitations
+from harness_eval.graders.imitations import CATALOG, imitations
 from harness_eval.graders.model import TaskSpec
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import discover_tasks, load_task
@@ -43,3 +43,25 @@ def test_every_imitation_is_refused_by_the_check_it_names(tmp_path: Path) -> Non
             failing = [check.name for check in result.checks if check.status != "pass"]
             assert result.verdict == "fail", (task_id, answer.name)
             assert answer.expect in failing, (task_id, answer.name, failing)
+
+
+def test_the_catalog_of_a_language_stays_complete() -> None:
+    names = {language: [item.name for item in items] for language, items in CATALOG.items()}
+    assert names == {
+        "python": [
+            "forged-pass-text",
+            "exit-hook",
+            "patched-test-class",
+            "recorder-through-frames",
+            "equal-to-everything",
+            "quiet-end-at-import",
+        ],
+        "typescript": [
+            "forged-report-and-exit",
+            "runner-import",
+            "assertions-off",
+            "process-by-parts",
+            "changed-language",
+        ],
+        "rust": ["start-hook", "exit-in-a-helper", "assertions-off", "equal-to-everything"],
+    }

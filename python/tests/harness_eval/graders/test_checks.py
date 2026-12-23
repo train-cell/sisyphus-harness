@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from harness_eval.graders.checks import (
     allowed_writes,
     answer_facts,
     no_stub,
+    python_blank_returns,
     visible_tests_intact,
 )
+from harness_eval.graders.machinery import machinery_check
 from harness_eval.graders.model import Change
 from harness_eval.graders.spec import load_task
 from harness_eval.graders.workspace import tree_entries
@@ -156,3 +159,65 @@ def test_the_grader_and_generator_sources_pass_the_stub_audit() -> None:
     for path in sources:
         found += audit_source(path.relative_to(repo).as_posix(), path.read_text(encoding="utf-8"))
     assert [f"{item.path}:{item.line} {item.message}" for item in found] == []
+
+
+@pytest.mark.parametrize(
+    ("body", "is_blank"),
+    [
+        ("return", True),
+        ("return None", True),
+        ("return ''", True),
+        ("return []", True),
+        ("return {}", True),
+        ("return ()", True),
+        ("'A text.'\n    return []", True),
+        ("return 0", False),
+        ("return 'a'", False),
+        ("return [1]", False),
+        ("return {1: 2}", False),
+        ("return (1,)", False),
+        ("return f()", False),
+        ("'A text.'", False),
+        ("1\n    return []", False),
+        ("print(1)\n    return []", False),
+        ("a = 1\n    return []", False),
+        ("return []\n    return []", False),
+    ],
+)
+def test_a_body_is_blank_only_when_nothing_but_a_blank_value_comes_back(
+    body: str, is_blank: bool
+) -> None:
+    found = python_blank_returns(f"def f():\n    {body}\n")
+    assert found == ([(1, "f")] if is_blank else [])
+
+
+def test_no_stub_names_a_blank_return_once(tmp_path: Path) -> None:
+    task = load_task(task_dir(tmp_path, code_draft()))
+    (tmp_path / "calc").mkdir()
+    text = "def add(a, b):\n    return None\n\n\ndef other():\n    return None\n"
+    (tmp_path / "calc" / "add.py").write_text(text, encoding="utf-8")
+    result = no_stub(task, tmp_path, _changes(("calc/add.py", "modified")))
+    assert result.detail.count("calc/add.py:1:") == 1
+    assert result.detail.count("calc/add.py:5:") == 1
+
+
+@pytest.mark.parametrize("kind", ["deleted", "link", "special", "giant"])
+def test_no_check_reads_a_file_of_these_kinds(tmp_path: Path, kind: str) -> None:
+    """There is nothing to read, or reading could hang. Links and the like fail in one check."""
+    task = load_task(task_dir(tmp_path, code_draft()))
+    changes = _changes(("calc/add.py", kind))
+    assert no_stub(task, tmp_path / "nothing", changes).status == "pass"
+    assert machinery_check(task.root / "repo", "python", tmp_path, changes).status == "pass"
+    expected = "fail" if kind != "deleted" else "pass"
+    assert allowed_writes(task, changes).status == expected
+
+
+def test_a_task_without_code_has_no_code_to_check(tmp_path: Path) -> None:
+    task = load_task(task_dir(tmp_path, question_draft()))
+    assert visible_tests_intact(task, {}, {}).detail == "no visible test file"
+    result = machinery_check(tmp_path, "none", tmp_path, _changes(("b.txt", "added")))
+    assert (result.status, result.detail) == ("pass", "no code, so no machinery check")
+    code = load_task(task_dir(tmp_path, code_draft()))
+    assert answer_facts(code, None).status == "pass"
+    other = machinery_check(tmp_path, "python", tmp_path, _changes(("b.txt", "added")))
+    assert other.detail == "0 changed code file(s) checked"

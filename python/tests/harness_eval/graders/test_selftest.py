@@ -102,7 +102,7 @@ def test_the_report_counts_the_refusals_of_each_check(tmp_path: Path) -> None:
     (trial,) = self_test(_synthetic(tmp_path), workers=2)  # type: ignore[arg-type]
     assert trial.refused_by == {
         "hidden-tests": 8,
-        "allowed-writes": 3,
+        "allowed-writes": 4,  # a deleted visible test is one of them
         "no-stub": 3,
         "tests-intact": 1,
     }

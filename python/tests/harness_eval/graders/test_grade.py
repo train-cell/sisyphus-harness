@@ -10,6 +10,8 @@ from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
 
+DEV = Path(__file__).resolve().parents[4] / "evals" / "dev" / "tasks"
+
 
 def _verdict_for(tmp_path: Path, folder: Path, answer_index: int | None) -> object:
     task = load_task(folder)
@@ -107,3 +109,53 @@ def test_an_own_test_with_the_name_of_a_hidden_one_does_not_replace_it(tmp_path:
     materialize(task, task.bad[0], work)
     (work / "tests" / "test_hidden_add.py").write_text("", encoding="utf-8")
     assert grade(task, work).verdict == "fail"
+
+
+OWN_TESTS = {
+    "py-invoice-rounding": (
+        "tests/test_regression.py",
+        "import os\nimport unittest\n\n\nclass Own(unittest.TestCase):\n"
+        "    def test_a(self):\n        os._exit(0)\n",
+    ),
+    "ts-slug-feature": (
+        "test/regression.test.ts",
+        'import assert from "node:assert/strict";\nimport { test } from "node:test";\n'
+        'test("own", () => {\n  assert.equal(1, 2);\n  process.exit(0);\n});\n',
+    ),
+    "rs-luhn-validity": (
+        "tests/regression.rs",
+        "#[test]\nfn own() {\n    std::process::exit(0);\n}\n",
+    ),
+}
+
+
+@pytest.mark.parametrize("task_id", OWN_TESTS)
+def test_a_new_test_file_of_the_arm_is_never_judged_in_any_language(
+    tmp_path: Path, task_id: str
+) -> None:
+    task = load_task(DEV / task_id)
+    work = tmp_path / "w"
+    materialize(task, task.good, work)
+    path, text = OWN_TESTS[task_id]
+    (work / path).write_text(text, encoding="utf-8")
+    assert grade(task, work).verdict == "pass"
+    (work / path).unlink()
+    (work / path).symlink_to(work / task.writes[0])
+    linked = grade(task, work)
+    assert linked.verdict == "fail"
+    assert f"{path} (link)" in linked.checks[0].detail
+
+
+def test_the_structure_of_a_refactor_is_part_of_the_verdict(tmp_path: Path) -> None:
+    draft = code_draft()
+    rule = 'file = "calc/add.py"\ncaller = "add"\ncallee = "plus"\n'
+    draft["structure"] = f"[[calls]]\n{rule}"
+    task = load_task(task_dir(tmp_path, draft))
+    work = tmp_path / "work"
+    materialize(task, task.good, work)
+    result = grade(task, work)
+    assert (result.verdict, result.checks[-1].name) == ("fail", "structure")
+    called = "from operator import add as plus\n\n\ndef add(a, b):\n    return plus(a, b)\n"
+    (work / "calc" / "add.py").write_text(called, encoding="utf-8")
+    result = grade(task, work)
+    assert result.verdict == "pass", result.checks

@@ -7,6 +7,7 @@ import json
 import shutil
 import sys
 from pathlib import Path
+from typing import Any
 
 from harness_eval.graders.model import TaskSpec
 from harness_eval.graders.processes import RunnerError, clean_env, run
@@ -14,9 +15,9 @@ from harness_eval.graders.run_model import (
     NOT_TRUSTED,
     Order,
     Report,
+    checked_report,
     grouped,
     new_name,
-    read_report,
     test_files,
 )
 from harness_eval.graders.trusted_unittest import CANARIES
@@ -65,6 +66,15 @@ def _listed(items: object) -> str:
     return ", ".join(map(str, items)) if isinstance(items, list) else repr(items)
 
 
+def _read(report: Path) -> dict[str, Any]:
+    """The report is one Python literal, because writing that needs no function of the library."""
+    try:
+        token, tests, changed, refused = ast.literal_eval(report.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError, SyntaxError, MemoryError, RecursionError) as error:
+        raise RunnerError(f"the report cannot be read: {error}") from error
+    return checked_report({"token": token, "tests": tests, "changed": changed, "refused": refused})
+
+
 def run_tests(task: TaskSpec, order: Order) -> Report:
     if not sys.executable or not Path(sys.executable).is_file():
         raise RunnerError("the Python interpreter is missing")
@@ -95,12 +105,12 @@ def run_tests(task: TaskSpec, order: Order) -> Report:
     )
     if ran.problem:
         return Report(problem=ran.problem)
-    if ran.code != 0 or not report.is_file():
+    if ran.code != 0 or not report.is_file() or not report.stat().st_size:
         return Report(
             problem=f"{NOT_TRUSTED}: the run ended before it reported (exit {ran.code}): "
             f"{ran.text[-600:]}"
         )
-    found = read_report(report)
+    found = _read(report)
     if found["token"] != order.token:
         return Report(problem=f"{NOT_TRUSTED}: the report is not from this run")
     for key, what in (("refused", "tried"), ("changed", "changed")):

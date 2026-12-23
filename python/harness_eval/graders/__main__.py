@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import logging
 import sys
 from pathlib import Path
 
+from harness_eval.graders import mutants
 from harness_eval.graders.frozen import CONFIRM, FrozenError, freeze, verify_frozen
 from harness_eval.graders.grading import grade
-from harness_eval.graders.model import ERROR, FAIL, PASS
+from harness_eval.graders.model import ERROR, FAIL, PASS, TaskSpec
 from harness_eval.graders.receipt import receipt_of
 from harness_eval.graders.selftest import report, self_test
 from harness_eval.graders.spec import TaskSpecError, discover_tasks, load_task
@@ -27,7 +29,7 @@ def _grade(args: argparse.Namespace) -> int:
     return {PASS: 0, FAIL: 1, ERROR: 2}[result.verdict]
 
 
-def _self_test(args: argparse.Namespace) -> int:
+def _chosen(args: argparse.Namespace) -> list[TaskSpec]:
     root = Path(args.root).resolve()
     splits = tuple(args.split) if args.split else ("dev", "frozen")
     tasks = [load_task(folder) for folder in discover_tasks(root, splits)]
@@ -35,6 +37,30 @@ def _self_test(args: argparse.Namespace) -> int:
         tasks = [task for task in tasks if task.id in set(args.task)]
         if not tasks:
             raise TaskSpecError(f"ERR_TASK_SPEC_MISSING: no task named {args.task}")
+    return tasks
+
+
+def _mutants(args: argparse.Namespace) -> int:
+    found = mutants.mutants_of(_chosen(args), workers=args.workers)
+    if args.json:
+        shown = [{**dataclasses.asdict(item), "passed": item.passed} for item in found]
+        print(json.dumps(shown, ensure_ascii=False, indent=2))
+    else:
+        for item in found:
+            print(mutants.report(item))
+    return _exit_code([item.passed for item in found], [item.could_not_run for item in found])
+
+
+def _exit_code(passed: list[bool], could_not_run: list[tuple[str, ...]]) -> int:
+    reasons = dict.fromkeys(reason for item in could_not_run for reason in item)
+    if reasons:
+        print("graders: could not run: " + "\n  ".join(reasons), file=sys.stderr)
+        return 2
+    return 0 if all(passed) else 1
+
+
+def _self_test(args: argparse.Namespace) -> int:
+    tasks = _chosen(args)
     trials = self_test(tasks, workers=args.workers)
     if args.json:
         print(
@@ -45,11 +71,7 @@ def _self_test(args: argparse.Namespace) -> int:
     else:
         for trial in trials:
             print(report(trial))
-    reasons = dict.fromkeys(reason for trial in trials for reason in trial.could_not_run)
-    if reasons:
-        print("graders: could not run: " + "\n  ".join(reasons), file=sys.stderr)
-        return 2
-    return 0 if all(trial.passed for trial in trials) else 1
+    return _exit_code([item.passed for item in trials], [item.could_not_run for item in trials])
 
 
 def _verify(args: argparse.Namespace) -> int:
@@ -77,15 +99,18 @@ def build_parser() -> argparse.ArgumentParser:
     grade_cmd.add_argument("task_dir", nargs="?", help=argparse.SUPPRESS)
     grade_cmd.add_argument("workspace_dir", nargs="?", help=argparse.SUPPRESS)
     grade_cmd.set_defaults(run=_grade, parser=grade_cmd)
-    test_cmd = sub.add_parser(
-        "self-test", help="judge every grader with its good and bad answers", allow_abbrev=False
-    )
-    test_cmd.add_argument("--root", default=".")
-    test_cmd.add_argument("--split", action="append", choices=["dev", "frozen"])
-    test_cmd.add_argument("--task", action="append")
-    test_cmd.add_argument("--workers", type=int, default=8)
-    test_cmd.add_argument("--json", action="store_true")
-    test_cmd.set_defaults(run=_self_test)
+    help_mutants = "change each good answer in one place at a time and list what no test notices"
+    for name, run, help_text in (
+        ("self-test", _self_test, "judge every grader with its good and bad answers"),
+        ("mutants", _mutants, help_mutants),
+    ):
+        cmd = sub.add_parser(name, help=help_text, allow_abbrev=False)
+        cmd.add_argument("--root", default=".")
+        cmd.add_argument("--split", action="append", choices=["dev", "frozen"])
+        cmd.add_argument("--task", action="append", metavar="ID")
+        cmd.add_argument("--workers", type=int, default=8)
+        cmd.add_argument("--json", action="store_true")
+        cmd.set_defaults(run=run)
     verify = sub.add_parser(
         "verify-frozen", help="check evals/frozen against FROZEN.sha256", allow_abbrev=False
     )

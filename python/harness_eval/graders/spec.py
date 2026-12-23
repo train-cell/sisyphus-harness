@@ -25,6 +25,7 @@ from harness_eval.graders.spec_read import (
 from harness_eval.graders.spec_read import (
     check_keys,
     fail,
+    read_equivalent,
     read_facts,
     read_structure,
     read_text,
@@ -54,7 +55,7 @@ ANSWER_KEYS = ("name", "reason", "expect", "base", "edit", "create", "delete", "
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{1,63}")
 MIN_BAD_ANSWERS = 10
 GRADER = "python -m harness_eval.graders grade"
-FACTS, STRUCTURE = "facts.toml", "structure.toml"
+FACTS, STRUCTURE, EQUIVALENT = "facts.toml", "structure.toml", "equivalent.toml"
 
 
 def _answer(raw: dict[str, Any], name: str, is_bad: bool) -> Answer:
@@ -197,6 +198,8 @@ def load_task(folder: Path) -> TaskSpec:
         raise fail("ERR_TASK_SPEC_READ_ONLY", f"a {kind} task may not list writes")
     if kind in CODE_KINDS and not writes:
         raise fail("ERR_TASK_SPEC_WRITES", f"a {kind} task must list the files it may change")
+    if kind in CODE_KINDS and not any((folder / "repo" / rel).is_file() for rel in writes):
+        raise fail("ERR_TASK_SPEC_WRITES", "a code task changes at least one file that is there")
     if not code and (tests or meta["tests_expected"]):
         raise fail("ERR_TASK_SPEC_TESTS", "a task without code has no tests")
     if kind in CODE_KINDS and (not tests or meta["tests_expected"] < 1):
@@ -211,6 +214,9 @@ def load_task(folder: Path) -> TaskSpec:
         read_structure(grader / STRUCTURE, folder / "repo", writes)
         if (grader / STRUCTURE).is_file()
         else None
+    )
+    equivalent = (
+        read_equivalent(grader / EQUIVALENT, writes) if (grader / EQUIVALENT).is_file() else ()
     )
     present = {"hidden-tests": bool(tests), "structure": structure, "answer-facts": facts}
     good, bad = _answers(folder, {name for name, value in present.items() if not value})
@@ -239,6 +245,7 @@ def load_task(folder: Path) -> TaskSpec:
         bad=bad,
         facts=facts,
         structure=structure,
+        equivalent=equivalent,
     )
 
 

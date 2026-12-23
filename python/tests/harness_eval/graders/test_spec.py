@@ -160,6 +160,8 @@ def test_a_missing_prompt_is_an_error_of_the_task(tmp_path: Path) -> None:
         ("tests_expected = 3", 'tests_expected = "3"'),
         ("tests_expected = 3", "tests_expected = true"),
         ('writes = ["calc/add.py"]', 'writes = ["calc/add.py", "tests/test_add.py"]'),
+        ('writes = ["calc/add.py"]', 'writes = ["calc/new.py"]'),
+        ('writes = ["calc/add.py"]', "writes = []"),
         ('grader = "python -m harness_eval.graders grade"', 'grader = "true"'),
         ('kind = "bug_fix"', "kind = []"),
         ("protected = false", 'protected = "no"'),
