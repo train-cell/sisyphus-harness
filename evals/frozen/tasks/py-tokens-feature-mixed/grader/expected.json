@@ -1,0 +1,140 @@
+{
+ "two spaces around three words": {
+  "value": 3
+ },
+ "empty text": {
+  "value": 0
+ },
+ "two Greek words": {
+  "value": 2
+ },
+ "line break between two words": {
+  "value": 2
+ },
+ "tabs, blank line and carriage return": {
+  "value": 5
+ },
+ "a tab, a word, a tab": {
+  "value": 1
+ },
+ "Greek word with a comma and a full stop": {
+  "value": 2
+ },
+ "apostrophe inside a word": {
+  "value": 2
+ },
+ "hyphenated word and a word": {
+  "value": 2
+ },
+ "a dash between two words": {
+  "value": 3
+ },
+ "numbers and symbols": {
+  "value": 3
+ },
+ "Latin, digits and Greek": {
+  "value": 3
+ },
+ "decomposed accents in two words": {
+  "value": 2
+ },
+ "decomposed accent with a second mark": {
+  "value": 2
+ },
+ "emoji and a letter outside the basic plane": {
+  "value": 3
+ },
+ "only spaces, tabs and line breaks": {
+  "value": 0
+ },
+ "one Greek word": {
+  "value": 1
+ },
+ "one letter": {
+  "value": 1
+ },
+ "one letter with spaces around it": {
+  "value": 1
+ },
+ "ten thousand lambdas": {
+  "value": 10000
+ },
+ "five thousand lines": {
+  "value": 5000
+ },
+ "forty texts with mixed separators": {
+  "value": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23,
+   24,
+   25,
+   26,
+   27,
+   28,
+   29,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   36,
+   37,
+   38,
+   39
+  ]
+ },
+ "counts match the normalised text": {
+  "value": [
+   3,
+   0,
+   0,
+   3,
+   2
+  ]
+ },
+ "normalise of mixed spacing": {
+  "value": "α β γ"
+ },
+ "normalise of empty text": {
+  "value": ""
+ },
+ "normalise of spaces only": {
+  "value": ""
+ },
+ "type of the result": {
+  "value": "int"
+ },
+ "repeated calls": {
+  "value": [
+   2,
+   0,
+   2,
+   0,
+   2,
+   0
+  ]
+ }
+}
