@@ -26,7 +26,8 @@ out → a short result. The runtime keeps the whole result behind an `evidence:/
   all: they can do nothing but call other tools, and each of those calls takes the whole way.
 - Nothing is read for a call that the kernel refuses.
 - A question of the kernel goes to the `approver`. Without one it is a refusal. A command, and whatever only a person may
-  allow, needs an approval in the kernel too.
+  allow, needs an approval in the kernel too. After the answer the kernel is asked again, because its rules may have changed.
+- `prepare` gets what the kernel was asked. An action is about that, and a path is never looked up again.
 - A hook can refuse, ask, or change the arguments, which are checked again. It can never allow.
 
 ## Six direct tools
@@ -35,7 +36,7 @@ out → a short result. The runtime keeps the whole result behind an `evidence:/
 |---|---|
 | `read` | Lines with numbers and the digest of the file, in pages. Also stored output behind a handle |
 | `edit` | Lines by number, with the digest. A digest of another content writes nothing. `EditFormat` is the place for anchors |
-| `write` | A new file, or a whole one with its digest. The new version takes its place in one step |
+| `write` | A new file, or a whole one with its digest. The new version takes its place in one step and keeps the line ends |
 | `bash` | One command in the sandbox of the kernel. Exit code and time come first |
 | `code` | A script that calls the other tools. It has no file, network, module, timer or environment |
 | `tool_search` | Finds, loads and calls the tools on the shelf. A definition is an answer, so the prefix stays as it is |
@@ -49,7 +50,7 @@ the request lists, and that list is part of the prefix.
 ## Calls inside a call
 
 They are events of the run (`inside_call` with the effects before a change, `inside_result` after every call). Reads run side
-by side, each change alone. When nobody knows what became of a change, the script ends there and the runtime looks.
+by side, each change alone. A script that goes on calling after its last allowed call is ended. When nobody knows what became of a change, the script ends there and the runtime looks.
 
 ## Limits of this build
 
@@ -57,6 +58,10 @@ by side, each change alone. When nobody knows what became of a change, the scrip
   servers are read here, and here credentials are found by their form.
 - The kernel judges the real path of a file, and this process opens it afterwards. In between, a program that works in the
   project at the same time could change a folder. The path is looked at again after the file is open and before it is replaced.
+- Two changes of one file in this process wait for each other. Another program can still write in the moment between the look
+  at the digest and the new name, and that change is then lost.
+- The rules for paths look at names. A second name (hard link) of a protected file that the user made is read like any other
+  file. A command in the sandbox can neither read it nor make such a name.
 - The kernel holds approvals for commands only. A write that only a person may allow is therefore refused.
 
 To see it over a real kernel: `node packages/tools/test/show-tools.ts`. The size of the prompt:
