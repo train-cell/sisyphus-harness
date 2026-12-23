@@ -11,7 +11,7 @@ import type { Call } from "./kernel.ts";
 import { noteText } from "./propose/explain.ts";
 import { readSchedule } from "./propose/read.ts";
 import { scheduleText } from "./propose/schedule-text.ts";
-import { type Language, languageOf, stateText, statusText } from "./say.ts";
+import { type Language, languageOf, permissionsText, stateText, statusText } from "./say.ts";
 import { parseExpression } from "./schedule/expression.ts";
 import { momentsAfter, nextMoment, type Trigger } from "./schedule/moments.ts";
 import { checkQuietHours, type QuietHours, quietUntil } from "./schedule/quiet.ts";
@@ -70,6 +70,8 @@ export interface JobLine {
   readonly schedule: string | null;
   readonly state: string;
   readonly next: string | null;
+  /** What a person should know about it, for example that its permissions do not limit it yet. */
+  readonly notes: readonly string[];
   readonly problem: string | null;
 }
 
@@ -110,6 +112,9 @@ export class CronService {
     const quiet = wish.quiet_hours ?? null;
     if (quiet !== null) checkQuietHours(quiet);
     const { moments, note } = shownMoments(trigger, zone, quiet, now, language);
+    const permissions = wish.permissions ?? [];
+    if (note !== null) notes.push(note);
+    if (permissions.length > 0) notes.push(permissionsText(language));
     return {
       job: {
         name: checkName(wish.name),
@@ -119,12 +124,12 @@ export class CronService {
         quiet_hours: quiet,
         missed_run_policy: wish.missed_run_policy ?? "run_once",
         delivery_channel: wish.delivery_channel ?? null,
-        permissions: wish.permissions ?? [],
+        permissions,
       },
       schedule: scheduleText(trigger, zone, language),
       next: moments.map((moment) => localText(moment, zone)),
       next_utc: moments.map((moment) => new Date(moment).toISOString()),
-      notes: note === null ? notes : [...notes, note],
+      notes,
     };
   }
 
@@ -170,6 +175,7 @@ export class CronService {
       const zone = zoneOf(job.timezone);
       const language = languageOf(job.name);
       const isPlanned = job.enabled && job.next_run_utc !== null;
+      const isOpen = job.permissions.length > 0 && job.permissions_applied !== true;
       return {
         job_id: job.job_id,
         name: job.name,
@@ -177,12 +183,13 @@ export class CronService {
         schedule: scheduleText(job.trigger, zone, language),
         state: stateText(job.enabled, true, language),
         next: isPlanned ? localText(Date.parse(job.next_run_utc ?? ""), zone) : null,
+        notes: isOpen ? [permissionsText(language)] : [],
         problem: null,
       };
     });
     const others = unreadable.map(({ job_id, name, enabled, problem }): JobLine => {
       const state = stateText(enabled, false, languageOf(name));
-      return { job_id, name, job: null, schedule: null, state, next: null, problem };
+      return { job_id, name, job: null, schedule: null, state, next: null, notes: [], problem };
     });
     return [...lines, ...others].sort((a, b) => a.name.localeCompare(b.name));
   }

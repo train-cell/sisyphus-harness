@@ -28,6 +28,7 @@
     "last_run_utc": null,
     "next_run_utc": "2026-12-24T06:00:00Z",
     "consecutive_failures": 0,
-    "asked_utc": "2026-12-23T18:00:00.000Z"
+    "asked_utc": "2026-12-23T18:00:00.000Z",
+    "permissions_applied": false
   }
 }

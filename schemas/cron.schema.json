@@ -168,13 +168,17 @@
         },
         "permissions": {
           "type": "array",
-          "description": "Permissions that the job may use.",
+          "description": "Permissions that are stored with the job. Whether they limit its runs is said by permissions_applied.",
           "items": {
             "$ref": "organ.schema.json#/$defs/PermissionGrant"
           },
           "minItems": 0,
           "maxItems": 32,
           "uniqueItems": true
+        },
+        "permissions_applied": {
+          "type": "boolean",
+          "description": "False: the permissions are only stored, and a run may do what its task contract allows. The kernel says this in every answer."
         },
         "enabled": {
           "type": "boolean",

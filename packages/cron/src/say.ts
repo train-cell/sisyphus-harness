@@ -177,3 +177,9 @@ export function stateText(isEnabled: boolean, isReadable: boolean, language: Lan
   const unreadable = isGreek ? "δεν διαβάζεται" : "unreadable";
   return isEnabled ? unreadable : `${paused}, ${unreadable}`;
 }
+
+/** Permissions that a person gave are kept, and until something applies them nobody may think that they protect. */
+export const permissionsText = (language: Language): string =>
+  language === "el"
+    ? "Τα δικαιώματα αποθηκεύονται, αλλά δεν περιορίζουν ακόμα την εργασία. Ισχύει ό,τι επιτρέπει η περιγραφή της."
+    : "The permissions are stored, but they do not limit the job yet. What its description allows counts.";

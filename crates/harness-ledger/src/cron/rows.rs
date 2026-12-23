@@ -1,6 +1,6 @@
 //! The rows of the jobs. A row that cannot be read is trouble of its own job only: the list names it, and nothing starts it.
 
-use super::{JobRecord, rule};
+use super::{JobRecord, PERMISSIONS_APPLIED, rule};
 use crate::codec::{check_contract, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -82,6 +82,7 @@ fn decode(row: &Row<'_>) -> std::result::Result<JobRecord, String> {
             serde_json::from_value(word(8, "missed_run_policy")?),
         )?,
         permissions: json(&column::<String>(row, 9, "permissions")?, "permissions")?,
+        permissions_applied: PERMISSIONS_APPLIED,
         enabled: column::<i64>(row, 10, "enabled")? == 1,
         last_run_utc: column(row, 11, "last_run_utc")?,
         next_run_utc: column(row, 12, "next_run_utc")?,

@@ -55,6 +55,25 @@ describe("a proposal", () => {
     expect(changes).toBe(0);
   });
 
+  it("says of permissions that nothing applies them yet, before the yes and in the list", async () => {
+    const asked: Partial<JobWish> = { permissions: [{ permission: "fs_read", scopes: ["docs"] }] };
+    const greek = service.propose(wish(asked));
+    const note =
+      "Τα δικαιώματα αποθηκεύονται, αλλά δεν περιορίζουν ακόμα την εργασία. Ισχύει ό,τι επιτρέπει η περιγραφή της.";
+    expect(greek.notes).toEqual([note]);
+    const job = await service.save(greek);
+    expect(job).toMatchObject({ ...asked, permissions_applied: false });
+    await service.save(service.propose(wish({ name: "pills", text: "every day at 9" })));
+    const english = service.propose(wish({ ...asked, name: "other", text: "every day at 9" }));
+    expect(english.notes).toEqual([
+      "The permissions are stored, but they do not limit the job yet. What its description allows counts.",
+    ]);
+    expect(await service.list()).toMatchObject([
+      { name: "pills", notes: [] },
+      { name: "χάπια", notes: [note] },
+    ]);
+  });
+
   it("in English answers in English, and says what it guessed", () => {
     const proposal = service.propose(wish({ name: "pills", text: "every evening" }));
     expect(proposal.schedule).toBe("every day at 20:00");

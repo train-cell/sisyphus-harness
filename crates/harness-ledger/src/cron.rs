@@ -33,6 +33,10 @@ pub(crate) use rows::page;
 pub use rows::{JobPage, UnreadableJob};
 use rows::{decoded, is_enabled, load_job, try_job};
 
+/// Nothing limits the runs of a job to its permissions yet, and every answer about a job says so. Whoever applies them changes this
+/// (`docs/trace/M6.1.md` names the chunk). Until then a run may do what its task contract allows.
+pub const PERMISSIONS_APPLIED: bool = false;
+
 /// Where a job came from. A job grown by the harness carries its blueprint digest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -76,7 +80,7 @@ pub struct NewJob {
     pub quiet_hours: Option<Value>,
     /// What it does with missed moments.
     pub missed_run_policy: MissedRunPolicy,
-    /// The `PermissionGrant`s it may use.
+    /// The `PermissionGrant`s to store with it.
     pub permissions: Value,
     /// The first scheduled moment.
     pub next_run_utc: Option<String>,
@@ -103,8 +107,10 @@ pub struct JobRecord {
     pub quiet_hours: Option<Value>,
     /// What it does with missed moments.
     pub missed_run_policy: MissedRunPolicy,
-    /// The permissions it may use.
+    /// The permissions that are stored with it.
     pub permissions: Value,
+    /// Whether they limit its runs: [`PERMISSIONS_APPLIED`].
+    pub permissions_applied: bool,
     /// Whether it runs.
     pub enabled: bool,
     /// The last scheduled moment that ran.

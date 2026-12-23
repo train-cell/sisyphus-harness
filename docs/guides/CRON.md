@@ -36,6 +36,11 @@ There are two kinds of work:
 A task runs in mode `plan` (it reads and changes nothing) or `worktree` (it works in a copy of the last commit). Its changes come back
 as a patch that waits for a person. A job never merges anything, and it never starts or changes other jobs.
 
+What a task may do is said by its task contract: the mode, the kinds of tools, the folders and the limits. **The `permissions` of a job are
+stored and not applied yet.** They add nothing to the contract, and they take nothing away from it. Every answer of the kernel about a job
+says so with `permissions_applied: false`, and the proposal and the list have a note when a job has any. The Plugin SDK (M5.1) will apply
+them, as a limit that can only make the contract narrower.
+
 ## Say when
 
 | Greek | English | Stored |
