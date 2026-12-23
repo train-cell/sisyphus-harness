@@ -13,7 +13,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M0.4 | Arena runner | §11.1 to §11.4, H11 | done | a18303f66ccd |
 | M0.5 | Tasks and graders | §11.2, §11.5 | done | 06ad820a909b |
 | M0.6 | Baseline | §11.4 | not started | - |
-| M1.1 | State and recovery | A, B, H1 | not started | - |
+| M1.1 | State and recovery | A, B, H1 | done | dd2b2bf26526 |
 | M1.2 | Trust | §6, B | not started | - |
 | M1.3 | Runtime | §7.1, H4 | not started | - |
 | M1.4 | Context | §7.3, H6 | not started | - |
