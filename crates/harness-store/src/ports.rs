@@ -56,45 +56,35 @@ pub fn transition(from: PromotionState, to: PromotionState) -> Result<(), StoreE
     }
 }
 
-/// What a retention class means for the blob. The kernel decides how long each class is kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// How long a blob is kept, from the shortest to the longest. The ledger uses the same four words.
+/// A blob keeps the longest class that any project gave it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RetentionClass {
-    /// Diagnostics: shed first on low disk.
-    Diagnostic,
-    /// Evidence: kept until the user removes it.
+    /// Diagnostics: the first to go on low disk.
+    Temporary,
+    /// Kept for one session.
+    Session,
+    /// Evidence: kept until a person removes it.
     Evidence,
-    /// Versions of artifacts and their inputs.
-    Artifact,
+    /// Versions of artifacts: never taken by a cleanup.
+    Permanent,
 }
 
 impl RetentionClass {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Diagnostic => "diagnostic",
+            Self::Temporary => "temporary",
+            Self::Session => "session",
             Self::Evidence => "evidence",
-            Self::Artifact => "artifact",
+            Self::Permanent => "permanent",
         }
     }
 
-    /// How long a class keeps its blob, as a rank: diagnostics first, then artifact versions, then
-    /// evidence, which is kept until a person removes it.
-    const fn rank(self) -> u8 {
-        match self {
-            Self::Diagnostic => 0,
-            Self::Artifact => 1,
-            Self::Evidence => 2,
-        }
-    }
-
-    /// The longer of two classes. A blob stored twice by several projects keeps the longer one.
+    /// The longer of two classes. A blob stored by several projects keeps the longer one.
     #[must_use]
-    pub const fn longer(self, other: Self) -> Self {
-        if other.rank() > self.rank() {
-            other
-        } else {
-            self
-        }
+    pub fn longer(self, other: Self) -> Self {
+        self.max(other)
     }
 }
 
@@ -111,15 +101,17 @@ pub struct BlobRow {
 /// The blob rows, the rights of projects to read them, and their references (plan Appendix A:
 /// `blobs`, `blob_access` and `blob_refs`).
 pub trait BlobIndex: Send + Sync {
-    /// Stores a new row and gives the row's project the right to read it, in one step. Fails when the
-    /// digest already has a row.
+    /// Stores a new row. The row's project gets the right to read it, with the row's creation time as
+    /// its last store, in the same step. Fails when the digest already has a row.
     fn insert_blob(&self, row: &BlobRow) -> Result<(), StoreError>;
 
     /// The row of a digest, whatever its project. Callers that serve the bytes check
     /// [`has_access`](Self::has_access) first.
     fn get_blob(&self, sha256: &str) -> Result<Option<BlobRow>, StoreError>;
 
-    /// Gives a project the right to read a blob. Granting it again keeps the first time.
+    /// Records that a project stored the blob at `at` (Unix seconds). A project that had no right to
+    /// read the blob gets one. A project that stored it before has its last store time moved to `at`,
+    /// which starts a new grace period.
     fn grant_access(&self, sha256: &str, project: &str, at: i64) -> Result<(), StoreError>;
 
     /// True when the project may read the blob.
@@ -134,9 +126,8 @@ pub trait BlobIndex: Send + Sync {
     /// Removes a reference. Removing a missing reference changes nothing.
     fn drop_reference(&self, sha256: &str, reference: &BlobRef) -> Result<(), StoreError>;
 
-    /// Rows with no reference at all that were created before `cutoff` (Unix seconds).
-    fn list_unreferenced_older_than(&self, cutoff: i64) -> Result<Vec<BlobRow>, StoreError>;
-
-    /// Removes a row and every right to read it. Removing a missing row changes nothing.
-    fn delete_blob(&self, sha256: &str) -> Result<(), StoreError>;
+    /// In one atomic step: finds the rows that have no reference, that are not `permanent`, and that
+    /// no project has stored at or after `cutoff` (Unix seconds). Deletes those rows and their rights
+    /// to read, and returns their digests. The files are the store's job, and come after this call.
+    fn take_unreferenced(&self, cutoff: i64) -> Result<Vec<String>, StoreError>;
 }

@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256 as Hasher};
 use tempfile::TempDir;
 
+pub mod file_index;
 pub mod file_journal;
 
 /// One store in one temporary folder, with a durable journal file and a fixed clock. The store is

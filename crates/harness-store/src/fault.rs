@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub const POINTS: &[&str] = &[
     "store.blob.after_write",
     "store.blob.after_rename",
+    "store.blob.after_take",
     "store.switch.after_prepare",
     "store.switch.after_replace",
     "store.switch.after_switched",

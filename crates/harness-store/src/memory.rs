@@ -109,10 +109,7 @@ impl BlobIndex for MemoryBlobIndex {
         if !state.rows.contains_key(sha256) {
             return Err(no_row());
         }
-        state
-            .access
-            .entry(access_key(sha256, project))
-            .or_insert(at);
+        state.access.insert(access_key(sha256, project), at);
         Ok(())
     }
 
@@ -152,26 +149,31 @@ impl BlobIndex for MemoryBlobIndex {
         Ok(())
     }
 
-    fn list_unreferenced_older_than(&self, cutoff: i64) -> Result<Vec<BlobRow>, StoreError> {
-        let state = lock(&self.state)?;
-        Ok(state
+    fn take_unreferenced(&self, cutoff: i64) -> Result<Vec<String>, StoreError> {
+        let mut state = lock(&self.state)?;
+        let taken: Vec<String> = state
             .rows
             .values()
-            .filter(|row| row.created_at < cutoff)
+            .filter(|row| row.retention != RetentionClass::Permanent)
             .filter(|row| {
                 !state
                     .references
                     .iter()
                     .any(|(sha, _, _)| sha == &row.sha256)
             })
-            .cloned()
-            .collect())
-    }
-
-    fn delete_blob(&self, sha256: &str) -> Result<(), StoreError> {
-        let mut state = lock(&self.state)?;
-        state.rows.remove(sha256);
-        state.access.retain(|(digest, _), _| digest != sha256);
-        Ok(())
+            .filter(|row| {
+                state
+                    .access
+                    .iter()
+                    .filter(|((digest, _), _)| digest == &row.sha256)
+                    .all(|(_, stored_at)| *stored_at < cutoff)
+            })
+            .map(|row| row.sha256.clone())
+            .collect();
+        for digest in &taken {
+            state.rows.remove(digest);
+            state.access.retain(|(sha, _), _| sha != digest);
+        }
+        Ok(taken)
     }
 }

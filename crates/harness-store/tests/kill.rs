@@ -245,88 +245,101 @@ fn kill_at_every_store_fault_point_recovers_to_one_outcome() {
 }
 
 /// The grace period the kernel uses for blobs: two weeks.
-const GRACE_SECONDS: i64 = 14 * 24 * 60 * 60;
+const GRACE: i64 = 14 * 24 * 60 * 60;
+/// The time of the first store in these tests (Unix seconds).
+const STORED_AT: i64 = 1_700_000_000;
 
-/// Stores `content`, then runs a cleanup past the grace period in a probe that dies after the rows
-/// are taken and before the files are deleted. Returns the digest.
-fn crash_after_the_rows_are_taken(env: &mut Env, content: &[u8]) -> String {
-    let input = env.scratch("cleanup-input").join("input.bin");
-    fs::write(&input, content).expect("input");
-    let grace = GRACE_SECONDS.to_string();
-    env.close();
+/// Opens the store in this process with the log index, so that the rows of a killed probe survive.
+fn open_logged(root: &std::path::Path, index: &std::path::Path, now: i64) -> harness_store::Store {
+    std::fs::create_dir_all(root).expect("the store root");
+    let deps = harness_store::Deps {
+        clock: std::sync::Arc::new(harness_store::FixedClock::new(now)),
+        ids: std::sync::Arc::new(harness_store::RandomIds),
+        journal: std::sync::Arc::new(
+            common::file_journal::FileJournal::open(root.join("journal.jsonl"))
+                .expect("the journal"),
+        ),
+        blob_index: std::sync::Arc::new(
+            common::file_index::FileBlobIndex::open(index.to_path_buf()).expect("the index"),
+        ),
+    };
+    harness_store::Store::open(root, deps).expect("the store")
+}
+
+/// Stores `content` at `STORED_AT`, then runs a cleanup two grace periods later in a probe that is
+/// killed right after the rows are taken. Returns the digest and the time of the cleanup.
+fn crash_after_the_rows_are_taken(dir: &std::path::Path, content: &[u8]) -> (String, i64) {
+    let root = dir.join("store");
+    let index = dir.join("index.log");
+    let store = open_logged(&root, &index, STORED_AT);
+    let digest = store
+        .blobs
+        .put(content, &common::options("home", 1 << 20))
+        .expect("the store");
+    drop(store);
+    let later = STORED_AT + 2 * GRACE;
     let killed = run_probe(
-        &env.root,
+        &root,
         "store.blob.after_take",
         &[
-            "put-then-reclaim",
-            "home",
-            input.to_str().expect("utf-8 path"),
-            grace.as_str(),
+            "reclaim",
+            index.to_str().expect("utf-8 path"),
+            &later.to_string(),
+            &GRACE.to_string(),
         ],
     );
     assert_eq!(
         killed,
         Some(SIGKILL),
-        "the probe dies after the rows are taken"
+        "the cleanup dies after the rows are taken"
     );
-    env.reopen();
-    let digest = sha256_hex(content);
     assert_eq!(
-        blob_names(&env.root),
+        blob_names(&root),
         vec![digest.clone()],
         "the file is left on the disk"
     );
-    digest
-}
-
-/// Makes the file look as old as a file whose last store is past the grace period.
-fn age_file(env: &Env, digest: &str) {
-    set_mtime(
-        &env.root.join("blobs").join(digest),
-        env.clock.now_unix() - 2 * GRACE_SECONDS,
-    );
+    (digest, later)
 }
 
 #[test]
 fn a_crash_after_the_rows_are_taken_is_cleared_by_the_next_cleanup() {
-    let mut env = Env::new();
-    let digest = crash_after_the_rows_are_taken(&mut env, b"taken, file not yet deleted");
-    age_file(&env, &digest);
-    let removed = env
-        .store()
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let (digest, later) =
+        crash_after_the_rows_are_taken(dir.path(), b"taken, file not yet deleted");
+    let root = dir.path().join("store");
+    let store = open_logged(&root, &dir.path().join("index.log"), later);
+    let missing = store
         .blobs
-        .reclaim(GRACE_SECONDS)
-        .expect("the next cleanup");
+        .get(&digest, "home")
+        .expect_err("the crash took the rows");
+    assert_eq!(missing.code().as_str(), "ERR_NOT_FOUND");
+    // The file has no row now. Its time is as old as the store, so the next cleanup may remove it.
+    common::set_mtime(&root.join("blobs").join(&digest), STORED_AT);
+    let removed = store.blobs.reclaim(GRACE).expect("the next cleanup");
     assert!(
         removed.contains(&digest),
-        "the next cleanup removes the file: {removed:?}"
+        "the file with no row is removed: {removed:?}"
     );
-    assert!(blob_names(&env.root).is_empty(), "no file is left behind");
+    assert!(blob_names(&root).is_empty(), "no file is left behind");
 }
 
 #[test]
 fn storing_the_same_content_between_the_crash_and_the_next_cleanup_keeps_it() {
-    let mut env = Env::new();
+    let dir = tempfile::tempdir().expect("a temp dir");
     let content: &[u8] = b"taken, then stored again before the next cleanup";
-    let digest = crash_after_the_rows_are_taken(&mut env, content);
-    age_file(&env, &digest);
-    let again = env
-        .store()
+    let (digest, later) = crash_after_the_rows_are_taken(dir.path(), content);
+    let root = dir.path().join("store");
+    common::set_mtime(&root.join("blobs").join(&digest), STORED_AT);
+    let store = open_logged(&root, &dir.path().join("index.log"), later);
+    let again = store
         .blobs
-        .put(content, &options("home", 1 << 20))
+        .put(content, &common::options("home", 1 << 20))
         .expect("store again");
     assert_eq!(again, digest);
-    let removed = env
-        .store()
-        .blobs
-        .reclaim(GRACE_SECONDS)
-        .expect("the next cleanup");
+    let removed = store.blobs.reclaim(GRACE).expect("the next cleanup");
     assert!(
         !removed.contains(&digest),
         "stored a moment ago, so it stays: {removed:?}"
     );
-    assert_eq!(
-        env.store().blobs.get(&digest, "home").expect("readable"),
-        content
-    );
+    assert_eq!(store.blobs.get(&digest, "home").expect("readable"), content);
 }

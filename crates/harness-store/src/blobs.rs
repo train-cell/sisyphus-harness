@@ -12,13 +12,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use harness_protocol::contracts_generated::artifact_generated::BlobRef;
+use nix::errno::Errno;
+use nix::fcntl::OFlag;
 use sha2::{Digest, Sha256};
 
 use crate::clock::Clock;
 use crate::error::{ErrorCode, StoreError, lock};
 use crate::fault;
 use crate::fsx::{self, PRIVATE_FILE};
-use crate::hash::{is_digest, sha256_file, to_hex};
+use crate::hash::{is_digest, sha256_file, sha256_stream, to_hex};
 use crate::names::is_id;
 use crate::ports::{BlobIndex, BlobRow, RetentionClass};
 
@@ -243,39 +245,33 @@ impl BlobStore {
         }
     }
 
-    /// Verifies the whole file against its digest and length. Missing or changed files are damage.
-    fn verify_file(&self, digest: &str, row: &BlobRow) -> Result<(), StoreError> {
-        let path = self.root.join(digest);
-        match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.is_file() => {}
-            Ok(_) => return Err(corrupt("an indexed blob is not a regular file")),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Err(corrupt("an indexed blob is missing from the disk"));
-            }
-            Err(error) => return Err(error.into()),
+    /// Opens a blob file for reading. The link is not followed, and what is opened must be a regular
+    /// file. A missing file or a link is damage.
+    fn open_blob(&self, digest: &str) -> Result<File, StoreError> {
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(OFlag::O_NOFOLLOW.bits())
+            .open(self.root.join(digest))
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::NotFound => corrupt("an indexed blob is missing from the disk"),
+                _ if error.raw_os_error() == Some(Errno::ELOOP as i32) => {
+                    corrupt("an indexed blob is a link")
+                }
+                _ => error.into(),
+            })?;
+        if !file.metadata()?.is_file() {
+            return Err(corrupt("an indexed blob is not a regular file"));
         }
-        let (actual, length) = sha256_file(&path)?;
-        if actual != digest || length != row.bytes {
-            return Err(corrupt("a blob does not match its digest or its size"));
-        }
-        Ok(())
+        Ok(file)
     }
 
-    /// The bytes of a blob. The file is read once, and the digest and the size are checked on exactly
-    /// the bytes that are returned.
+    /// The bytes of a blob. The file is read once through one open handle, and the digest and the size
+    /// are checked on exactly the bytes that are returned.
     pub fn get(&self, digest: &str, project: &str) -> Result<Vec<u8>, StoreError> {
         let row = self.visible_row(digest, project)?;
-        let path = self.root.join(digest);
-        match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.is_file() => {}
-            Ok(_) => return Err(corrupt("an indexed blob is not a regular file")),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Err(corrupt("an indexed blob is missing from the disk"));
-            }
-            Err(error) => return Err(error.into()),
-        }
+        let mut file = self.open_blob(digest)?;
         let mut bytes = Vec::new();
-        File::open(&path)?.read_to_end(&mut bytes)?;
+        file.read_to_end(&mut bytes)?;
         let actual = to_hex(&Sha256::digest(&bytes));
         if actual != digest || bytes.len() as u64 != row.bytes {
             return Err(corrupt("a blob does not match its digest or its size"));
@@ -283,7 +279,9 @@ impl BlobStore {
         Ok(bytes)
     }
 
-    /// A range of a blob, at most [`MAX_RANGE_BYTES`] long. The whole blob is verified first.
+    /// A range of a blob, at most [`MAX_RANGE_BYTES`] long. One open handle serves both steps: the whole
+    /// blob is hashed through it, then the range is read from the same handle. A file swapped on the
+    /// disk after the open cannot be served.
     pub fn read_range(
         &self,
         digest: &str,
@@ -292,7 +290,11 @@ impl BlobStore {
         length: u64,
     ) -> Result<RangeRead, StoreError> {
         let row = self.visible_row(digest, project)?;
-        self.verify_file(digest, &row)?;
+        let mut file = self.open_blob(digest)?;
+        let (actual, size) = sha256_stream(&mut file)?;
+        if actual != digest || size != row.bytes {
+            return Err(corrupt("a blob does not match its digest or its size"));
+        }
         if offset > row.bytes {
             return Err(StoreError::new(
                 ErrorCode::InvalidInput,
@@ -300,9 +302,10 @@ impl BlobStore {
             ));
         }
         let wanted = length.min(MAX_RANGE_BYTES).min(row.bytes - offset);
-        let mut file = File::open(self.root.join(digest))?;
+        let size = usize::try_from(wanted)
+            .map_err(|_| StoreError::new(ErrorCode::Internal, "a range does not fit in memory"))?;
+        let mut bytes = vec![0u8; size];
         file.seek(SeekFrom::Start(offset))?;
-        let mut bytes = vec![0u8; usize::try_from(wanted).unwrap_or(0)];
         file.read_exact(&mut bytes)?;
         Ok(RangeRead {
             total: row.bytes,
@@ -324,18 +327,19 @@ impl BlobStore {
         self.index.drop_reference(digest, reference)
     }
 
-    /// Removes blobs that have no reference and are older than `grace_seconds`. Also removes files
-    /// named by a digest that have no row and are that old: a crash between the rename and the row
-    /// leaves one. Returns the digests removed.
+    /// Takes the blobs that nobody references and nobody stored since the grace period began. The index
+    /// deletes their rows and their rights in one step. Then their files are deleted, and so are the
+    /// files that have no row and are that old. A crash after the first step leaves files with no row,
+    /// which a later cleanup removes. Returns the digests removed.
     pub fn reclaim(&self, grace_seconds: i64) -> Result<Vec<String>, StoreError> {
         let _guard = lock(&self.guard)?;
         let cutoff = self.clock.now_unix().saturating_sub(grace_seconds);
-        let mut reclaimed = Vec::new();
-        for row in self.index.list_unreferenced_older_than(cutoff)? {
-            fsx::remove_file_if_exists(&self.root.join(&row.sha256))?;
-            self.index.delete_blob(&row.sha256)?;
-            reclaimed.push(row.sha256);
+        let taken = self.index.take_unreferenced(cutoff)?;
+        fault::point("store.blob.after_take");
+        for digest in &taken {
+            fsx::remove_file_if_exists(&self.root.join(digest))?;
         }
+        let mut reclaimed = taken;
         for digest in self.orphan_files(cutoff)? {
             fsx::remove_file_if_exists(&self.root.join(&digest))?;
             reclaimed.push(digest);
