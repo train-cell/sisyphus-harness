@@ -4,7 +4,7 @@ use super::folder::PrivateFolder;
 use super::pattern::closed_in;
 use super::plan::{Plan, refuse};
 use crate::error::Result;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Programs and libraries of the system, bound when they exist. Of `/etc` only what a program needs to start and to check a
 /// certificate.
@@ -62,11 +62,20 @@ pub fn arguments(plan: &Plan, folder: &PrivateFolder) -> Result<Vec<String>> {
     for path in plan.tools.iter().chain(&plan.project) {
         bind("--ro-bind", path)?;
     }
-    for path in &plan.writable {
+    // Nothing can be bound over a name that is not there yet, so a new file of the scope stays closed for commands here.
+    for path in plan.writable.iter().filter(|path| path.exists()) {
         bind("--bind", path)?;
     }
     bind("--bind", folder.inside())?;
-    for root in &plan.writable {
+    let folders = |places: &[PathBuf]| {
+        places
+            .iter()
+            .filter(|path| path.is_dir())
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let writable = folders(&plan.writable);
+    for root in &writable {
         bind("--ro-bind-try", &root.join(".git"))?;
     }
     for path in &plan.protected {
@@ -78,7 +87,7 @@ pub fn arguments(plan: &Plan, folder: &PrivateFolder) -> Result<Vec<String>> {
             .iter()
             .map(|pattern| (ring0_form(pattern), Vec::new()))
             .collect();
-        for root in &plan.writable {
+        for root in &writable {
             for path in closed_in(root, &patterns)
                 .ok_or_else(|| refuse("the project is too large to be searched"))?
             {
@@ -89,7 +98,7 @@ pub fn arguments(plan: &Plan, folder: &PrivateFolder) -> Result<Vec<String>> {
     let mut hidden = plan.hidden.clone();
     hidden.extend(plan.keys.iter().cloned());
     if !plan.unreadable.is_empty() {
-        for root in plan.project.iter().chain(&plan.writable) {
+        for root in folders(&plan.project).iter().chain(&writable) {
             let names = closed_in(root, &plan.unreadable)
                 .ok_or_else(|| refuse("the project is too large to be searched"))?;
             hidden.extend(names);
@@ -131,7 +140,6 @@ mod tests {
     use super::*;
     use crate::sandbox::SandboxSpec;
     use std::fs;
-    use std::path::PathBuf;
 
     fn case(change: impl FnOnce(&mut SandboxSpec)) -> (Vec<String>, PathBuf, PathBuf) {
         let temporary = tempfile::tempdir().unwrap();
@@ -245,5 +253,40 @@ mod tests {
         let trust = trust.to_str().unwrap();
         assert!(at(&found, &["--bind", whole, whole]) < at(&found, &["--ro-bind", trust, trust]));
         assert!(!found.contains(&project.join("crates/other").to_str().unwrap().to_owned()));
+    }
+
+    /// A scope can name one file, or a file that is not there yet.
+    #[test]
+    fn a_scope_of_single_files_is_bound_file_by_file() {
+        let (found, project, inside) = case(|spec| {
+            fs::write(spec.folder.join("README.md"), "x").unwrap();
+            fs::hard_link(
+                spec.folder.join("README.md"),
+                spec.folder.join("crates/two.md"),
+            )
+            .unwrap();
+            fs::write(spec.folder.join("crates/b.md"), "x").unwrap();
+            spec.writable = ["README.md", "crates/b.md", "new.md"]
+                .map(|name| spec.folder.join(name))
+                .to_vec();
+            spec.unreadable = vec![("**/.env".to_owned(), vec![])];
+        });
+        let name = |name: &str| project.join(name).to_str().unwrap().to_owned();
+        let after = |how: &str| {
+            let pairs = found
+                .windows(3)
+                .filter(|part| part[0] == how && part[1] == part[2]);
+            pairs
+                .map(|part| part[1].clone())
+                .filter(|path| path.starts_with(project.to_str().unwrap()))
+                .collect::<Vec<_>>()
+        };
+        let whole = project.to_str().unwrap().to_owned();
+        assert_eq!(after("--bind"), [name("README.md"), name("crates/b.md")]);
+        assert_eq!(after("--ro-bind"), [whole]);
+        // This file has another name that is not in the scope, so it is closed again.
+        assert_eq!(after("--ro-bind-try"), [name("README.md")]);
+        at(&found, &["--ro-bind", "/dev/null", &name(".env")]);
+        at(&found, &["--bind", inside.to_str().unwrap()]);
     }
 }

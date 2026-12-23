@@ -122,8 +122,11 @@ pub struct Ring0Verdict {
     pub checkout: Option<PathBuf>,
 }
 
-/// Whether a path is protected as Ring 0 of any checkout of this product that contains it. Links are resolved
-/// first, and a path that cannot be resolved is protected.
+/// Whether a path is protected as Ring 0 of any checkout of this product that contains it. Links are resolved first.
+///
+/// An error means that nobody can say where the path leads: a loop of links, a folder that cannot be opened, a name that is
+/// no text. The caller must treat an error like `ring0: true` and refuse the change. It must never go on, ask the automatic
+/// review, or try again with another spelling.
 pub fn check_ring0_path(path: &Path) -> Result<Ring0Verdict> {
     let resolved = resolve(path)?;
     Ok(verdict(&resolved.path(), false))

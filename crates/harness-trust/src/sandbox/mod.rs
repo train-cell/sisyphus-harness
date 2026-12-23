@@ -9,6 +9,7 @@ pub mod bwrap;
 mod folder;
 mod git;
 mod members;
+mod names;
 mod overlay;
 mod pattern;
 mod plan;
@@ -70,8 +71,11 @@ pub struct SandboxSpec {
     pub project: Vec<PathBuf>,
     /// Tool chains and shared git data: readable, and no pattern of `unreadable` applies there.
     pub tools: Vec<PathBuf>,
-    /// Folders that it may change: a worktree, an overlay, a place for its results.
+    /// Places that it may change: a worktree, an overlay, the editable scope of a contract. A folder stays where it is.
     pub writable: Vec<PathBuf>,
+    /// Where build tools keep their results and caches from one run to the next: a folder outside the project, made for this
+    /// project alone. Without it they write into the private folder of the run, and nothing is left of it.
+    pub results: Option<PathBuf>,
     /// Parts of `writable` that stay as they are: tests, the baseline. Git data and Ring 0 are added by themselves.
     pub protected: Vec<PathBuf>,
     /// Parts that it can neither read nor change: private and sealed inputs.
@@ -96,6 +100,7 @@ impl SandboxSpec {
             project: vec![folder.to_path_buf()],
             tools: Vec::new(),
             writable: Vec::new(),
+            results: None,
             protected: Vec::new(),
             hidden: Vec::new(),
             unreadable: Vec::new(),

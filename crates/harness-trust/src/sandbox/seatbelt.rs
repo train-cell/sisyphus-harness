@@ -3,7 +3,7 @@
 
 use super::folder::PrivateFolder;
 use super::pattern::{Reach, folders_of, regex};
-use super::plan::Plan;
+use super::plan::{Plan, anywhere};
 use crate::text::Star;
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -263,11 +263,7 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
         .flat_map(|(pattern, _)| folders_of(pattern))
         .collect();
     // The top of a checkout can lie deeper than the folder that is writable.
-    let ring0: Vec<String> = plan
-        .ring0
-        .iter()
-        .map(|pattern| format!("**/{}", pattern.trim_start_matches("**/")))
-        .collect();
+    let ring0: Vec<String> = plan.ring0.iter().map(|pattern| anywhere(pattern)).collect();
     let ring0_folders: Vec<String> = ring0
         .iter()
         .flat_map(|pattern| folders_of(pattern))
@@ -311,7 +307,11 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
         // Only a flag or a special bit, never the content. No tool needs it, and the owner could not remove the file.
         deny(&EVERYWHERE, vec![]),
         // The folder itself stays where it is, and so does every folder above a protected part.
-        deny(&[MOVE], exactly(writable.iter().copied())),
+        // A file of the scope may be replaced.
+        deny(
+            &[MOVE],
+            exactly(writable.iter().copied().filter(|path| path.is_dir())),
+        ),
         deny(&[MOVE], exactly(pinned(plan))),
     ];
     lines.push(deny(

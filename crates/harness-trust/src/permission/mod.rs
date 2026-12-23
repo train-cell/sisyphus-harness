@@ -5,6 +5,7 @@
 
 mod command;
 mod engine;
+mod sandbox;
 mod target;
 
 pub use engine::Engine;

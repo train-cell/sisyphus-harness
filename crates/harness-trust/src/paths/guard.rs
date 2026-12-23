@@ -14,7 +14,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
 
-/// More entries than this are not searched for the other names of a hard link.
+/// More entries than this are not searched for the other names of a hard link, and then the file is refused. The worst case,
+/// measured on an M-series Mac with a debug build: 0.35 seconds for one file with two names among 200,000. A file with one
+/// name needs no search.
 const MAX_LINK_SEARCH: usize = 200_000;
 
 /// What the agent wants to do with a path.
@@ -60,6 +62,9 @@ pub struct PathGuard {
     folder: File,
     read_only: Vec<String>,
     hidden: Vec<String>,
+    /// The same places as real paths, for the sandbox.
+    read_only_places: Vec<PathBuf>,
+    hidden_places: Vec<PathBuf>,
 }
 
 fn outside() -> TrustError {
@@ -105,13 +110,17 @@ impl PathGuard {
             folder,
             read_only: Vec::new(),
             hidden: Vec::new(),
+            read_only_places: Vec::new(),
+            hidden_places: Vec::new(),
         })
     }
 
     /// Paths of the project that the agent may read and not change: tests, a baseline, other protected files.
     pub fn read_only(mut self, names: &[&str]) -> Result<Self> {
         for name in names {
-            self.read_only.push(self.place_of(name)?);
+            let (place, folded) = self.place_of(name)?;
+            self.read_only_places.push(place);
+            self.read_only.push(folded);
         }
         Ok(self)
     }
@@ -119,15 +128,28 @@ impl PathGuard {
     /// Paths of the project that the agent may not see: private and sealed inputs.
     pub fn hidden(mut self, names: &[&str]) -> Result<Self> {
         for name in names {
-            self.hidden.push(self.place_of(name)?);
+            let (place, folded) = self.place_of(name)?;
+            self.hidden_places.push(place);
+            self.hidden.push(folded);
         }
         Ok(self)
     }
 
-    fn place_of(&self, name: &str) -> Result<String> {
+    #[must_use]
+    pub(crate) fn read_only_places(&self) -> Vec<PathBuf> {
+        self.read_only_places.clone()
+    }
+
+    #[must_use]
+    pub(crate) fn hidden_places(&self) -> Vec<PathBuf> {
+        self.hidden_places.clone()
+    }
+
+    fn place_of(&self, name: &str) -> Result<(PathBuf, String)> {
         let place = resolve(&self.root.join(name))?.path();
         let relative = place.strip_prefix(&self.root).map_err(|_| outside())?;
-        Ok(fold(&relative_name(relative)?))
+        let folded = fold(&relative_name(relative)?);
+        Ok((place, folded))
     }
 
     /// The real folder of the project.
@@ -308,23 +330,24 @@ impl PathGuard {
                 if seen > MAX_LINK_SEARCH {
                     return 0;
                 }
-                let path = entry.path();
-                let Ok(relative) = path.strip_prefix(&self.root) else {
+                // `DirEntry::metadata` does not follow links. Nearly every file is another one, so its name is judged last.
+                let Ok(meta) = entry.metadata() else {
                     continue;
                 };
-                if self.judge_name(relative, access).is_err() {
+                if !meta.is_dir() && !is_same(&meta, wanted) {
                     continue;
                 }
-                // `DirEntry::metadata` does not follow links.
-                match entry.metadata() {
-                    Ok(meta) if meta.is_dir() => folders.push(path),
-                    Ok(meta)
-                        if is_same(&meta, wanted)
-                            && (access == Access::Read || !ring0::verdict(&path, false).ring0) =>
-                    {
-                        found += 1;
-                    }
-                    _ => {}
+                let path = entry.path();
+                let is_allowed = path
+                    .strip_prefix(&self.root)
+                    .is_ok_and(|relative| self.judge_name(relative, access).is_ok());
+                if !is_allowed {
+                    continue;
+                }
+                if meta.is_dir() {
+                    folders.push(path);
+                } else if access == Access::Read || !ring0::verdict(&path, false).ring0 {
+                    found += 1;
                 }
             }
         }

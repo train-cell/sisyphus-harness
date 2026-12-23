@@ -35,7 +35,7 @@ impl PrivateFolder {
             .canonicalize()
             .map_err(|error| failed(&error))?;
         let inside = real.join("in");
-        for name in ["in", "in/home", "in/tmp"] {
+        for name in ["in", "in/home", "in/tmp", "in/results"] {
             fs::create_dir(real.join(name)).map_err(|error| failed(&error))?;
         }
         fs::write(inside.join("sign"), SIGN).map_err(|error| failed(&error))?;
@@ -55,6 +55,11 @@ impl PrivateFolder {
 
     pub(super) fn temporary(&self) -> PathBuf {
         self.inside.join("tmp")
+    }
+
+    /// For what build tools make, when the run has no other place for it.
+    pub(super) fn results(&self) -> PathBuf {
+        self.inside.join("results")
     }
 
     /// A file that every program of the run can reach.

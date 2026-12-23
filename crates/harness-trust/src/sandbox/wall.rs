@@ -29,6 +29,14 @@ pub(super) fn find_program() -> Result<PathBuf> {
     found.ok_or_else(|| unavailable("this system has no sandbox that is supported"))
 }
 
+/// Where build tools put what they make, instead of next to the sources. A caller can name another place.
+const RESULTS: [(&str, &str); 4] = [
+    ("CARGO_TARGET_DIR", "target"),
+    ("PYTHONPYCACHEPREFIX", "pycache"),
+    ("GOCACHE", "go-build"),
+    ("XDG_CACHE_HOME", "cache"),
+];
+
 /// Everything that stands before the command of one run.
 #[derive(Debug)]
 pub(super) struct Wall {
@@ -49,6 +57,17 @@ pub(super) struct Ready {
 impl Wall {
     pub(super) fn new(program: &Path, plan: &Plan, folder: &PrivateFolder) -> Result<Self> {
         let mut environment = plan.environment.clone();
+        let private = folder.results();
+        let results = plan.results.as_deref().unwrap_or(&private);
+        for (name, place) in RESULTS {
+            let place = results.join(place);
+            let place = place
+                .to_str()
+                .ok_or_else(|| unavailable("the folder for results has no readable name"))?;
+            environment
+                .entry(name.to_owned())
+                .or_insert_with(|| place.to_owned());
+        }
         for (name, place) in [("HOME", folder.home()), ("TMPDIR", folder.temporary())] {
             let place = place
                 .to_str()

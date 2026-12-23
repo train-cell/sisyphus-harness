@@ -530,14 +530,23 @@ fn the_environment_is_built_from_a_list() {
     assert!(found.contains("LANG=el_GR.UTF-8"));
     for name in &names {
         let known = [
+            "CARGO_TARGET_DIR",
+            "GIT_CONFIG_COUNT",
+            "GIT_CONFIG_KEY_0",
+            "GIT_CONFIG_KEY_1",
+            "GIT_CONFIG_VALUE_0",
+            "GIT_CONFIG_VALUE_1",
             "GIT_OPTIONAL_LOCKS",
+            "GOCACHE",
             "HOME",
             "LANG",
             "OLDPWD",
             "PATH",
             "PWD",
+            "PYTHONPYCACHEPREFIX",
             "SHLVL",
             "TMPDIR",
+            "XDG_CACHE_HOME",
             "_",
         ];
         assert!(known.contains(name) || name.starts_with("__CF"), "{name}");
@@ -551,12 +560,43 @@ fn the_environment_is_built_from_a_list() {
         !line.starts_with(text(&place.home)) && !Path::new(line).exists(),
         "{line}"
     );
+    // So are the places for results. This machine may have the same variables, and they do not come through.
+    let own = Path::new(line).parent().unwrap();
+    for name in [
+        "TMPDIR",
+        "CARGO_TARGET_DIR",
+        "GOCACHE",
+        "PYTHONPYCACHEPREFIX",
+        "XDG_CACHE_HOME",
+    ] {
+        let value = found
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{name}=")))
+            .unwrap();
+        assert!(Path::new(value).starts_with(own), "{name}={value}");
+    }
+    for line in [
+        "COUNT=2",
+        "KEY_0=safe.bareRepository",
+        "VALUE_0=explicit",
+        "KEY_1=core.fsmonitor",
+        "VALUE_1=false",
+    ] {
+        assert!(
+            found
+                .lines()
+                .any(|found| found == format!("GIT_CONFIG_{line}")),
+            "{line}"
+        );
+    }
     for name in [
         "AWS_SECRET_ACCESS_KEY",
         "DYLD_INSERT_LIBRARIES",
         "HOME",
         "SSH_AUTH_SOCK",
         "BASH_ENV",
+        "GIT_CONFIG_COUNT",
+        "GIT_SSH_COMMAND",
         "a=b",
     ] {
         let mut spec = place.spec(&["/usr/bin/env"]);

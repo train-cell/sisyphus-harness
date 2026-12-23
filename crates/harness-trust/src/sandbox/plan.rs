@@ -1,8 +1,11 @@
 //! Checks the settings of a run and turns them into real paths. What asks for too much is refused here, before anything runs.
 
+use super::names::{Reach, second_names};
+use super::pattern::is_closed;
 use super::{Limits, SandboxSpec};
 use crate::error::{Code, Result, TrustError};
 use crate::paths::ring0_patterns;
+use crate::text::fold;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
@@ -103,6 +106,7 @@ pub struct Plan {
     pub(super) project: Vec<PathBuf>,
     pub(super) tools: Vec<PathBuf>,
     pub(super) writable: Vec<PathBuf>,
+    pub(super) results: Option<PathBuf>,
     pub(super) protected: Vec<PathBuf>,
     pub(super) hidden: Vec<PathBuf>,
     pub(super) unreadable: Vec<(String, Vec<String>)>,
@@ -182,17 +186,23 @@ fn readable(path: PathBuf) -> Result<PathBuf> {
     }
 }
 
-/// The real path of something that may not be there yet: its folder is real, and its name is plain.
+/// The real path of something that may not be there yet: the part that exists is real, and the names after it are plain.
 fn real_or_new(path: &Path) -> Result<PathBuf> {
-    if let Ok(found) = path.canonicalize() {
-        return real(&found);
+    let mut missing = Vec::new();
+    let mut at = path;
+    // A link that leads nowhere exists as a name, so it is no new name.
+    while at.symlink_metadata().is_err() {
+        let (Some(folder), Some(Component::Normal(name))) =
+            (at.parent(), at.components().next_back())
+        else {
+            return Err(refuse("a path of the sandbox has no name"));
+        };
+        missing.push(name);
+        at = folder;
     }
-    let (Some(folder), Some(Component::Normal(name))) =
-        (path.parent(), path.components().next_back())
-    else {
-        return Err(refuse("a path of the sandbox has no name"));
-    };
-    readable(real(folder)?.join(name))
+    let mut found = real(at)?;
+    found.extend(missing.into_iter().rev());
+    readable(found)
 }
 
 fn overlaps(one: &Path, other: &Path) -> bool {
@@ -220,7 +230,8 @@ impl Plan {
             folder: real_folder(&spec.folder)?,
             project: all(&spec.project, real_folder)?,
             tools: all(&spec.tools, real)?,
-            writable: all(&spec.writable, real_folder)?,
+            writable: all(&spec.writable, real_or_new)?,
+            results: spec.results.as_deref().map(real_folder).transpose()?,
             protected: all(&spec.protected, real_or_new)?,
             hidden: all(&spec.hidden, real_or_new)?,
             unreadable: spec.unreadable.clone(),
@@ -232,6 +243,19 @@ impl Plan {
             closed: closed.to_vec(),
             keys,
         };
+        if let Some(results) = &plan.results {
+            if plan
+                .project
+                .iter()
+                .chain(&plan.writable)
+                .any(|place| overlaps(place, results))
+            {
+                return Err(refuse(
+                    "the folder for results must lie outside the project",
+                ));
+            }
+            plan.writable.push(results.clone());
+        }
         for path in plan.project.iter().chain(&plan.tools).chain(&plan.writable) {
             // The place itself or a folder above it would open all of it.
             if closed.iter().any(|place| place.starts_with(path))
@@ -262,13 +286,57 @@ impl Plan {
         {
             return Err(refuse("the command must start in the project"));
         }
+        let mut roots: Vec<PathBuf> = plan.project.iter().chain(&plan.writable).cloned().collect();
+        // Nobody but build tools writes there, and no link leads from there into the project.
+        roots.retain(|root| Some(root) != plan.results.as_ref());
+        let names = second_names(&roots, |path| plan.reach(path, &roots))?;
+        plan.hidden.extend(names.hidden);
+        plan.protected.extend(names.protected);
         Ok(plan)
+    }
+
+    /// What the run may do with a file under this name, before its other names are looked at.
+    fn reach(&self, path: &Path, roots: &[PathBuf]) -> Reach {
+        let is_below = |places: &[PathBuf]| places.iter().any(|place| path.starts_with(place));
+        let fits = |patterns: &[(String, Vec<String>)]| {
+            roots
+                .iter()
+                .filter_map(|root| path.strip_prefix(root).ok())
+                .any(|relative| {
+                    // A name that cannot be read as text cannot be compared.
+                    relative
+                        .to_str()
+                        .is_none_or(|name| is_closed(patterns, name))
+                })
+        };
+        if is_below(&self.hidden) || is_below(&self.keys) || fits(&self.unreadable) {
+            return Reach::Closed;
+        }
+        let is_git = path.components().any(|part| {
+            part.as_os_str()
+                .to_str()
+                .is_some_and(|name| fold(name) == ".git")
+        });
+        let ring0: Vec<(String, Vec<String>)> = self
+            .ring0
+            .iter()
+            .map(|pattern| (anywhere(pattern), Vec::new()))
+            .collect();
+        if is_git || !is_below(&self.writable) || is_below(&self.protected) || fits(&ring0) {
+            return Reach::Read;
+        }
+        Reach::Write
     }
 
     /// Every folder that the command can read by name.
     pub(super) fn opened(&self) -> impl Iterator<Item = &PathBuf> {
         self.project.iter().chain(&self.tools).chain(&self.writable)
     }
+}
+
+/// A pattern of Ring 0 in a form that finds it at any depth: the top of a checkout can lie deeper than the project.
+pub(super) fn anywhere(pattern: &str) -> String {
+    format!("**/{}", pattern.trim_start_matches("**/"))
 }
 
 fn limits(limits: &Limits) -> Result<Limits> {
@@ -294,6 +362,16 @@ fn environment(spec: &SandboxSpec) -> Result<BTreeMap<String, String>> {
         // Reading commands of git would try to write their index, which is read-only here.
         ("GIT_OPTIONAL_LOCKS".to_owned(), "0".to_owned()),
     ]);
+    // A folder of the project that looks like git data can name a program that git starts. These win over such a file.
+    let settings = [
+        ("safe.bareRepository", "explicit"),
+        ("core.fsmonitor", "false"),
+    ];
+    found.insert("GIT_CONFIG_COUNT".to_owned(), settings.len().to_string());
+    for (at, (key, value)) in settings.into_iter().enumerate() {
+        found.insert(format!("GIT_CONFIG_KEY_{at}"), key.to_owned());
+        found.insert(format!("GIT_CONFIG_VALUE_{at}"), value.to_owned());
+    }
     for (name, value) in &spec.environment {
         if !(VARIABLES.contains(&name.as_str()) || name.starts_with("LC_"))
             || value.contains('\0')
