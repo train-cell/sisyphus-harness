@@ -2,7 +2,7 @@
 
 use crate::home::Home;
 use crate::logs;
-use crate::tokens::Tokens;
+use crate::tokens::{RunSecret, Tokens};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
 use harness_protocol::version::PROTOCOL_VERSION;
 use rand::random;
@@ -17,6 +17,8 @@ pub struct App {
     pub ledger: Ledger,
     pub instance_id: String,
     pub tokens: Tokens,
+    /// Signs the run tokens of this start. Lost at exit, so a restart makes every run token useless.
+    pub runs: RunSecret,
     /// Set by SIGTERM, by `kernel.shutdown` or by the idle limit. Every loop stops when it is set.
     pub stop: Arc<AtomicBool>,
     /// Connections that are open now.
@@ -39,6 +41,7 @@ impl App {
             ledger,
             instance_id,
             tokens,
+            runs: RunSecret::new(),
             stop: Arc::new(AtomicBool::new(false)),
             clients: AtomicUsize::new(0),
         };

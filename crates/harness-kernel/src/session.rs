@@ -5,8 +5,9 @@ use crate::app::App;
 use crate::envelope::{failure, id_of, success};
 use crate::errors::KernelError;
 use crate::methods::{self, Context, Handler};
-use crate::table::Who;
-use crate::table::{self, State};
+use crate::table::{self, Scope, State, Who};
+use crate::tokens::{RunClaims, TokenError};
+use harness_ledger::runs;
 use harness_protocol::contracts_generated::rpc_generated::Handshake;
 use harness_protocol::decode::decode;
 use harness_protocol::version::{ProtocolVersion, negotiate};
@@ -17,21 +18,75 @@ use std::sync::Arc;
 /// The largest line in either direction (decision 0002): 4 MiB.
 pub const MAX_LINE: usize = 4 << 20;
 
-/// Who is calling, as the token of the handshake says. A caller without a token is `Anonymous`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Who is calling, as the token of the handshake says. A caller without a token is `Anonymous`. A worker
+/// carries the claims of its run token: the run, the project and the lease epoch it was made for.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Principal {
     Anonymous,
     Owner,
     System,
+    Worker(RunClaims),
 }
 
 impl Principal {
     /// The kind that the method table uses.
-    pub const fn who(self) -> Who {
+    pub fn who(&self) -> Who {
         match self {
             Self::Anonymous => Who::Anonymous,
             Self::Owner => Who::Owner,
             Self::System => Who::System,
+            Self::Worker(_) => Who::Worker,
+        }
+    }
+
+    /// The kind as a caller names it in `caller.principal.kind`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Anonymous => "anonymous",
+            Self::Owner => "owner",
+            Self::System => "system",
+            Self::Worker(_) => "worker",
+        }
+    }
+
+    /// The principal as the ledger stores it in a command key. It is decided here, never by a caller.
+    pub fn ledger_name(&self) -> String {
+        match self {
+            Self::Worker(claims) => format!("worker:{}", claims.run_id),
+            other => other.kind().to_owned(),
+        }
+    }
+}
+
+/// The claims that a caller makes about itself (`caller`, decision 0002). The token decides; a claim that
+/// differs from it is refused with `ERR_DENIED`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Claims {
+    pub kind: Option<String>,
+    pub run_id: Option<String>,
+    pub project_id: Option<String>,
+    pub grant_id: Option<String>,
+}
+
+impl Claims {
+    /// The claims of a request envelope. A request without `caller` makes no claims.
+    pub fn of(envelope: &Value) -> Self {
+        let caller = envelope.get("caller");
+        let text = |key: &str| {
+            caller
+                .and_then(|c| c.get(key))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
+        Self {
+            kind: caller
+                .and_then(|c| c.get("principal"))
+                .and_then(|p| p.get("kind"))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            run_id: text("run_id"),
+            project_id: text("project_id"),
+            grant_id: text("grant_id"),
         }
     }
 }
@@ -97,7 +152,7 @@ impl Session {
             .unwrap_or_default()
             .to_owned();
         let params = value.get("params").cloned().unwrap_or_else(|| json!({}));
-        match self.principal {
+        match self.principal.clone() {
             None if method == "kernel.handshake" => self.handshake(&id, &params),
             None => Reply {
                 message: failure(
@@ -106,7 +161,10 @@ impl Session {
                 ),
                 close: true,
             },
-            Some(principal) => self.call(&id, &method, &params, principal),
+            Some(principal) => {
+                let claims = Claims::of(&value);
+                self.call(&id, &method, &params, &claims, principal)
+            }
         }
     }
 
@@ -146,14 +204,11 @@ impl Session {
         }
         let principal = match request.session_token.as_deref() {
             None => Principal::Anonymous,
-            Some(token) => match self.app.tokens.resolve(token) {
-                Some(principal) => principal,
-                None => {
+            Some(token) => match self.resolve_token(token) {
+                Ok(principal) => principal,
+                Err(message) => {
                     return Reply {
-                        message: failure(
-                            Some(id),
-                            &KernelError::unauthenticated("the token is not known to this kernel"),
-                        ),
+                        message: failure(Some(id), &KernelError::unauthenticated(message)),
                         close: true,
                     };
                 }
@@ -163,6 +218,20 @@ impl Session {
         Reply {
             message: success(id, self.handshake_reply()),
             close: false,
+        }
+    }
+
+    /// The principal of a presented token: the owner or system file, or a run token of this start.
+    fn resolve_token(&self, token: &str) -> Result<Principal, &'static str> {
+        if let Some(principal) = self.app.tokens.resolve(token) {
+            return Ok(principal);
+        }
+        match self.app.runs.verify(token, unix_now()) {
+            Ok(claims) => Ok(Principal::Worker(claims)),
+            Err(TokenError::Expired) => Err("the token has expired"),
+            Err(TokenError::Malformed | TokenError::BadMac) => {
+                Err("the token is not known to this kernel")
+            }
         }
     }
 
@@ -178,13 +247,32 @@ impl Session {
         })
     }
 
-    fn call(&mut self, id: &str, method: &str, params: &Value, principal: Principal) -> Reply {
-        let message = match self.check(method, principal) {
+    fn call(
+        &mut self,
+        id: &str,
+        method: &str,
+        params: &Value,
+        claims: &Claims,
+        principal: Principal,
+    ) -> Reply {
+        if let Principal::Worker(run) = &principal
+            && unix_now() >= run.expires_at
+        {
+            return Reply {
+                message: failure(
+                    Some(id),
+                    &KernelError::unauthenticated("the token has expired"),
+                ),
+                close: true,
+            };
+        }
+        let message = match self.check(method, params, claims, &principal) {
             Err(error) => failure(Some(id), &error),
             Ok(handler) => {
                 let context = Context {
                     app: &self.app,
-                    principal,
+                    principal: &principal,
+                    caller: claims,
                 };
                 match handler(&context, params) {
                     Ok(value) => success(id, value),
@@ -198,20 +286,107 @@ impl Session {
         }
     }
 
-    /// The table's checks, in order: the method is registered, the caller's kind may use it. Nothing else runs
-    /// before these pass, so a refused call has no side effect.
-    fn check(&self, method: &str, principal: Principal) -> Result<Handler, KernelError> {
+    /// The checks before any parameter is used, in this order: the method is registered; the kind of the
+    /// caller may use it; the caller's claims agree with its token; for a run method, the run is the one
+    /// the token names (for a worker), its project agrees and its lease epoch is current. A refused call
+    /// has no side effect.
+    fn check(
+        &self,
+        method: &str,
+        params: &Value,
+        claims: &Claims,
+        principal: &Principal,
+    ) -> Result<Handler, KernelError> {
         let spec = table::find(method).ok_or_else(KernelError::unknown_method)?;
         let handler = match (spec.state, methods::handler(method)) {
             (State::Registered, Some(handler)) => handler,
             _ => return Err(KernelError::unknown_method()),
         };
-        if spec.who.contains(&principal.who()) {
-            Ok(handler)
-        } else if principal == Principal::Anonymous {
-            Err(KernelError::unauthenticated("this method needs a token"))
-        } else {
-            Err(KernelError::denied())
+        if !spec.who.contains(&principal.who()) {
+            return Err(if *principal == Principal::Anonymous {
+                KernelError::unauthenticated("this method needs a token")
+            } else {
+                KernelError::denied()
+            });
         }
+        if claims
+            .kind
+            .as_deref()
+            .is_some_and(|kind| kind != principal.kind())
+        {
+            return Err(KernelError::denied());
+        }
+        if claims.grant_id.is_some() {
+            return Err(KernelError::denied());
+        }
+        if spec.scope == Scope::Run {
+            self.check_run(params, claims, principal)?;
+        }
+        Ok(handler)
     }
+
+    /// The run of a run method: a worker may touch only its own run, in its own project, at its lease epoch.
+    /// Every caller's run and project claims must agree with the run.
+    fn check_run(
+        &self,
+        params: &Value,
+        claims: &Claims,
+        principal: &Principal,
+    ) -> Result<(), KernelError> {
+        let run_id = params.get("run_id").and_then(Value::as_str);
+        if let Principal::Worker(token) = principal
+            && run_id != Some(token.run_id.as_str())
+        {
+            return Err(KernelError::denied());
+        }
+        let Some(run_id) = run_id else {
+            return Ok(());
+        };
+        if claims
+            .run_id
+            .as_deref()
+            .is_some_and(|claimed| claimed != run_id)
+        {
+            return Err(KernelError::denied());
+        }
+        // Without a claim or a worker token there is nothing to compare, so the handler checks the
+        // parameters first and reports a missing run after them.
+        let worker = matches!(principal, Principal::Worker(_));
+        if !worker && claims.project_id.is_none() {
+            return Ok(());
+        }
+        let record = runs::get(&self.app.ledger, run_id).map_err(KernelError::from)?;
+        let project = record
+            .project_id
+            .clone()
+            .unwrap_or_else(|| HOME_PROJECT.to_owned());
+        if claims
+            .project_id
+            .as_deref()
+            .is_some_and(|claimed| claimed != project)
+        {
+            return Err(KernelError::denied());
+        }
+        if let Principal::Worker(token) = principal {
+            if project != token.project_id {
+                return Err(KernelError::denied());
+            }
+            if record.lease_epoch != token.lease_epoch {
+                return Err(KernelError::stale_lease());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The reserved project of a session that belongs to no project (decision 0002, "No project").
+pub const HOME_PROJECT: &str = "home";
+
+/// The current time in unix seconds.
+pub fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
+        })
 }

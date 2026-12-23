@@ -4,6 +4,9 @@
 
 use crate::session::Principal;
 use harness_store::fsx;
+use hmac::{Hmac, KeyInit, Mac};
+use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 use std::fmt;
 use std::io;
 use std::path::Path;
@@ -65,4 +68,119 @@ pub fn matches_token(presented: &str, expected: &str) -> bool {
 fn write_token(path: &Path, token: &str) -> io::Result<()> {
     fsx::atomic_write(path, token.as_bytes(), fsx::PRIVATE_FILE)
         .map_err(|error| io::Error::other(error.message().to_owned()))
+}
+
+/// The claims of a run token: the run it is for, the project of the run, the lease epoch it was made for, and
+/// the time after which it is refused. Nothing in it is secret; the MAC makes it unforgeable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunClaims {
+    pub run_id: String,
+    pub project_id: String,
+    pub lease_epoch: i64,
+    /// Unix seconds, UTC.
+    pub expires_at: i64,
+}
+
+/// Why a run token is refused. The message that a caller sees is the same for every reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenError {
+    Malformed,
+    BadMac,
+    Expired,
+}
+
+/// The secret of run tokens. It is made at each start and lives only in memory, so a restart makes every
+/// run token useless. Debug output never shows it.
+pub struct RunSecret {
+    key: [u8; 32],
+}
+
+impl fmt::Debug for RunSecret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("RunSecret(<redacted>)")
+    }
+}
+
+/// The longest run token that is read. A longer one is malformed without any further work.
+const MAX_TOKEN: usize = 4096;
+const PREFIX: &str = "v1";
+
+impl RunSecret {
+    pub fn new() -> Self {
+        Self {
+            key: rand::random(),
+        }
+    }
+
+    /// The token of some claims: `v1.<payload in hex>.<HMAC-SHA-256 in hex>`.
+    pub fn mint(&self, claims: &RunClaims) -> String {
+        let payload = serde_json::to_vec(claims).unwrap_or_default();
+        let body = format!("{PREFIX}.{}", hex_of(&payload));
+        let mac = self.mac_of(body.as_bytes());
+        format!("{body}.{}", hex_of(&mac))
+    }
+
+    /// The claims of a token that this secret made and that has not expired at `now` (unix seconds).
+    pub fn verify(&self, token: &str, now: i64) -> Result<RunClaims, TokenError> {
+        if token.len() > MAX_TOKEN {
+            return Err(TokenError::Malformed);
+        }
+        let mut parts = token.split('.');
+        let (Some(prefix), Some(payload), Some(mac), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(TokenError::Malformed);
+        };
+        if prefix != PREFIX {
+            return Err(TokenError::Malformed);
+        }
+        let body = format!("{prefix}.{payload}");
+        let presented = unhex(mac).ok_or(TokenError::Malformed)?;
+        let expected = self.mac_of(body.as_bytes());
+        if !bool::from(presented.as_slice().ct_eq(expected.as_slice())) {
+            return Err(TokenError::BadMac);
+        }
+        let bytes = unhex(payload).ok_or(TokenError::Malformed)?;
+        let claims: RunClaims =
+            serde_json::from_slice(&bytes).map_err(|_| TokenError::Malformed)?;
+        if now >= claims.expires_at {
+            return Err(TokenError::Expired);
+        }
+        Ok(claims)
+    }
+
+    fn mac_of(&self, message: &[u8]) -> Vec<u8> {
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&self.key)
+            .unwrap_or_else(|_| unreachable_key());
+        mac.update(message);
+        mac.finalize().into_bytes().to_vec()
+    }
+}
+
+impl Default for RunSecret {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn unreachable_key() -> ! {
+    // HMAC accepts a key of any length, so this is never reached; the function keeps the code free of unwrap.
+    panic!("HMAC-SHA-256 accepts every key length")
+}
+
+fn hex_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if text.is_empty()
+        || !text.len().is_multiple_of(2)
+        || !text.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok())
+        .collect()
 }

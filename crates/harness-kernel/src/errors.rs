@@ -109,6 +109,15 @@ impl KernelError {
     }
 
     /// A failure inside the kernel that the caller cannot fix: -32603. The message never shows internals.
+    /// The run has a newer lease than the token: -32002.
+    pub fn stale_lease() -> Self {
+        Self::new(
+            -32002,
+            "ERR_STALE_LEASE",
+            "the run has a newer lease; this token belongs to an older one",
+        )
+    }
+
     pub fn internal() -> Self {
         Self::new(
             -32603,

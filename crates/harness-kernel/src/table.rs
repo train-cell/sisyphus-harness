@@ -195,8 +195,8 @@ pub const METHODS: &[Spec] = &[
         Missing("M1.2"),
     ),
     // run.*
-    row("run.submit", OWNER_SYSTEM, Global, true, Missing("M1.1c")),
-    row("run.get", WORKER_READ, Run, false, Missing("M1.1c")),
+    row("run.submit", OWNER_SYSTEM, Global, true, Registered),
+    row("run.get", WORKER_READ, Run, false, Registered),
     row("run.events", WORKER_READ, Run, false, Missing("M1.1c")),
     row("run.cancel", OWNER_SYSTEM, Run, true, Missing("M1.1c")),
     row("run.resume", OWNER_SYSTEM, Run, true, Missing("M1.1c")),
@@ -282,27 +282,9 @@ pub const METHODS: &[Spec] = &[
         Missing("M1.1c"),
     ),
     // ledger.* (system only)
-    row(
-        "ledger.session_create",
-        SYSTEM,
-        Global,
-        true,
-        Missing("M1.1c"),
-    ),
-    row(
-        "ledger.session_list",
-        SYSTEM,
-        Global,
-        false,
-        Missing("M1.1c"),
-    ),
-    row(
-        "ledger.session_get",
-        SYSTEM,
-        Global,
-        false,
-        Missing("M1.1c"),
-    ),
+    row("ledger.session_create", SYSTEM, Global, true, Registered),
+    row("ledger.session_list", SYSTEM, Global, false, Registered),
+    row("ledger.session_get", SYSTEM, Global, false, Registered),
     row(
         "ledger.session_update",
         SYSTEM,
