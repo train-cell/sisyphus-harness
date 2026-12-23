@@ -28,6 +28,8 @@ const IDLE_SECONDS = 60;
 const STOP_MS = 10_000;
 
 export interface Scene {
+  /** The surroundings of a program in this world. */
+  readonly env: Record<string, string>;
   readonly world: SyntheticWorld;
   readonly server: ReplayServer;
   readonly system: KernelClient;
@@ -41,6 +43,7 @@ export async function openScene(
   binary: string,
   cassette: Cassette,
   interrupted: AbortSignal,
+  window = WINDOW,
 ): Promise<Scene> {
   const world = await createSyntheticWorld();
   const ends: (() => Promise<void> | void)[] = [() => world.cleanup()];
@@ -67,7 +70,7 @@ export async function openScene(
       reportFile: join(world.root, "outgoing.jsonl"),
     });
     ends.push(() => guard.uninstall());
-    writeFileSync(join(appHome, "config", "models.json"), modelsFile(server, cassette), {
+    writeFileSync(join(appHome, "config", "models.json"), modelsFile(server, cassette, window), {
       mode: 0o600,
     });
     const play = (words: readonly string[], around: Around = {}) =>
@@ -79,14 +82,14 @@ export async function openScene(
       const { exit, err } = await play(words);
       if (exit !== 0) throw new Error(`the demo could not be prepared: ${err}`);
     }
-    return { world, server, system: kernel.system, guard, play, close };
+    return { env, world, server, system: kernel.system, guard, play, close };
   } catch (error) {
     await close();
     throw error;
   }
 }
 
-const modelsFile = ({ url }: ReplayServer, { model }: Cassette): string =>
+const modelsFile = ({ url }: ReplayServer, { model }: Cassette, window: number): string =>
   JSON.stringify({
     default: `replay/${model.id}`,
     providers: [
@@ -94,7 +97,7 @@ const modelsFile = ({ url }: ReplayServer, { model }: Cassette): string =>
         id: "replay",
         dialect: "openai",
         base_url: `${url}/v1`,
-        models: [{ id: model.id, context_window: WINDOW, max_output_tokens: ANSWER }],
+        models: [{ id: model.id, context_window: window, max_output_tokens: ANSWER }],
       },
     ],
   });
