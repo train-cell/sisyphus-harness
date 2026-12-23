@@ -247,9 +247,9 @@ fn a_run_with_as_many_open_effects_as_allowed_gets_no_more_and_can_end() {
     runs::close(&ledger, &key("c"), RUN, |_| true).unwrap();
 }
 
-/// A cancel does not undo what was sent. Its worker still says what it knows, and the run stays as it ended.
+/// A cancel lets nothing more go out, and does not undo what was sent. Its worker still says what it knows, and the run stays as it ended.
 #[test]
-fn the_outcome_of_an_effect_is_kept_after_the_end_and_does_not_open_the_run_again() {
+fn a_run_that_ended_sends_nothing_more_and_the_outcome_of_what_it_sent_is_kept() {
     let (home, ledger) = setup();
     running(&ledger);
     let sent = ["unknown", "confirmed"].map(|_| {
@@ -257,6 +257,7 @@ fn the_outcome_of_an_effect_is_kept_after_the_end_and_does_not_open_the_run_agai
         effects::dispatch(&ledger, &effect.effect_id, 0).unwrap();
         effect.effect_id
     });
+    let not_sent = effects::prepare(&ledger, RUN, 0, &write_effect()).unwrap();
     let cancel = runs::CancelRun {
         key: key("cancel"),
         run_id: RUN.into(),
@@ -265,6 +266,11 @@ fn the_outcome_of_an_effect_is_kept_after_the_end_and_does_not_open_the_run_agai
     };
     let ended = runs::cancel(&ledger, &cancel).unwrap().value;
     let events = count(&home, "stream_events");
+    // The worker may not have heard of the end yet: nothing goes out any more.
+    let sends = effects::dispatch(&ledger, &not_sent.effect_id, 0);
+    assert_eq!(code(sends), "ERR_INVALID_TRANSITION");
+    let prepares = effects::prepare(&ledger, RUN, 0, &write_effect());
+    assert_eq!(code(prepares), "ERR_INVALID_TRANSITION");
     let nobody_knows = effects::mark_unknown(&ledger, &sent[0], 0).unwrap();
     let it_happened = effects::confirm(&ledger, &sent[1], 0).unwrap();
     assert_eq!(
