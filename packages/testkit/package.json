@@ -1,0 +1,15 @@
+{
+  "name": "@harness/testkit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline test kit: replay provider, egress guard, mock gateway, fault points, synthetic world and the P0 demo",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.11.0",
+    "@harness/protocol": "workspace:*"
+  }
+}

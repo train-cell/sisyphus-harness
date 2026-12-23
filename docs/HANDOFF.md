@@ -9,7 +9,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 |---|---|---|---|---|
 | M0.1 | Repository | §3.2, §16, §17, §19 | done | 65ff4744988c |
 | M0.2 | Contracts | H1, H2 | done | a35b09cf5808 |
-| M0.3 | Test kit | §1.3, §11, H4 | not started | - |
+| M0.3 | Test kit | §1.3, §11, H4 | done | 17027ce85982 |
 | M0.4 | Arena runner | §11.1 to §11.4, H11 | not started | - |
 | M0.5 | Tasks and graders | §11.2, §11.5 | not started | - |
 | M0.6 | Baseline | §11.4 | not started | - |
