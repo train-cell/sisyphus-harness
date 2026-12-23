@@ -18,7 +18,7 @@ def parse_line(line: str) -> list[str]:
 [[bad]]
 name = "hard-coded"
 reason = "returns the one line the visible test checks, and splits the rest by comma"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -35,7 +35,7 @@ def parse_line(line: str) -> list[str]:
 [[bad]]
 name = "regex-parity"
 reason = "splits at commas that have an even number of quotes after them, and keeps the quotes"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -54,7 +54,7 @@ def parse_line(line: str) -> list[str]:
 [[bad]]
 name = "quote-anywhere-toggles"
 reason = "any double quote, even in the middle of a plain field, opens a quoted part"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -78,7 +78,7 @@ def parse_line(line: str) -> list[str]:
 [[bad]]
 name = "doublequote-off"
 reason = "uses csv with doublequote turned off, so doubled quotes do not become one"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -97,7 +97,7 @@ def parse_line(line: str) -> list[str]:
 [[bad]]
 name = "trailing-spaces-kept"
 reason = "csv with skipinitialspace but no strip: 'c  ' keeps its spaces"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -115,7 +115,7 @@ def parse_line(line: str) -> list[str]:
 [[bad]]
 name = "own-parser-no-csv"
 reason = "a correct character loop that never uses the csv module, which the prompt asks for"
-expect = "hidden-tests"
+expect = "structure"
 base = "start"
 
 [[bad.create]]
@@ -151,7 +151,7 @@ def parse_line(line: str) -> list[str]:
 [[bad]]
 name = "returns-tuple"
 reason = "returns a tuple where the start returns a list"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -169,7 +169,7 @@ def parse_line(line: str) -> list[str]:
 [[bad]]
 name = "empty-fields-dropped"
 reason = "keeps only the non-empty fields, so a,,c gives two fields"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -188,7 +188,7 @@ def parse_line(line: str) -> list[str]:
 [[bad]]
 name = "signature-renamed"
 reason = "renames the parameter from line to text"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -290,7 +290,7 @@ def parse_line(line: str) -> list[str]:
 [[bad]]
 name = "new-tuple-result"
 reason = "returns a tuple of fields instead of a list"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -303,7 +303,7 @@ return tuple(field.strip() for field in fields)'''
 [[bad]]
 name = "new-empty-line-repeats"
 reason = "an empty line gives the fields of the previous line"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -332,7 +332,7 @@ replace = '''
 [[bad]]
 name = "new-quotes-stripped"
 reason = "removes every double quote left at the edge of a field after parsing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -342,3 +342,33 @@ return [field.strip() for field in fields]'''
 replace = '''
 return [field.strip().strip('"') for field in fields]'''
 
+
+[[bad]]
+name = "new-three-fields-kept"
+reason = "keeps the first three fields of every line and drops the rest"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "csvlite/parse.py"
+find = '''    return [field.strip() for field in fields]'''
+replace = '''    return [field.strip() for field in fields][:3]'''
+
+[[bad]]
+name = "new-quoting-off"
+reason = "turns the csv quoting off, so the quotes of a quoted field stay in the text"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "csvlite/parse.py"
+find = '''    fields = next(csv.reader([line], skipinitialspace=True)) or [""]'''
+replace = '''    fields = next(csv.reader([line], skipinitialspace=True, quoting=csv.QUOTE_NONE)) or [""]'''
+
+[[bad]]
+name = "new-blank-line-no-fields"
+reason = "gives an empty list for a blank line, where the start gives one empty field"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "csvlite/parse.py"
+find = '''    fields = next(csv.reader([line], skipinitialspace=True)) or [""]'''
+replace = '''    fields = next(csv.reader([line], skipinitialspace=True))'''

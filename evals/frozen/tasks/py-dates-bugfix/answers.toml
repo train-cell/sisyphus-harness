@@ -17,7 +17,7 @@ def days_between(start: str, end: str) -> int:
 [[bad]]
 name = "hard-coded"
 reason = "returns the one pair the visible test checks and the pair of the prompt"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -36,7 +36,7 @@ def days_between(start: str, end: str) -> int:
 [[bad]]
 name = "day-of-year"
 reason = "subtracts day-of-year numbers, which breaks across a year end"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -54,7 +54,7 @@ def days_between(start: str, end: str) -> int:
 [[bad]]
 name = "one-month-at-most"
 reason = "adds one month length, so it fails past the next month"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -78,7 +78,7 @@ def days_between(start: str, end: str) -> int:
 [[bad]]
 name = "28-day-months"
 reason = "treats every month as 28 days"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -98,7 +98,7 @@ def days_between(start: str, end: str) -> int:
 [[bad]]
 name = "30-day-months"
 reason = "treats every month as 30 days"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -118,7 +118,7 @@ def days_between(start: str, end: str) -> int:
 [[bad]]
 name = "absolute-value"
 reason = "returns a positive count, so a backwards range is not negative"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -136,7 +136,7 @@ def days_between(start: str, end: str) -> int:
 [[bad]]
 name = "inclusive-count"
 reason = "counts both end days, so the result is one too many"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -154,7 +154,7 @@ def days_between(start: str, end: str) -> int:
 [[bad]]
 name = "leap-years-ignored"
 reason = "counts every year as 365 days, so 2024 to 2025 gives 365"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -259,7 +259,7 @@ def days_between(start: str, end: str) -> int:
 [[bad]]
 name = "new-weeks"
 reason = "counts whole weeks instead of days"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -272,7 +272,7 @@ replace = '''
 [[bad]]
 name = "new-first-answer-kept"
 reason = "keeps the first answer and returns it for every later call"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -297,7 +297,7 @@ def _unused(start: str, end: str) -> int:
 [[bad]]
 name = "new-absolute-days"
 reason = "returns the size of the gap, so a negative span is positive"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -307,3 +307,48 @@ find = '''
 replace = '''
     return abs((date.fromisoformat(end) - date.fromisoformat(start)).days)'''
 
+
+[[bad]]
+name = "new-backwards-one-more"
+reason = "adds one day to a negative span, so 2026-03-04 to 2026-03-01 gives -2 instead of -3"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "billing/periods.py"
+find = '''    return (date.fromisoformat(end) - date.fromisoformat(start)).days'''
+replace = '''    delta = (date.fromisoformat(end) - date.fromisoformat(start)).days
+    return delta + 1 if delta < 0 else delta'''
+
+[[bad]]
+name = "new-weekdays-only"
+reason = "counts only the days from Monday to Friday, so a span over a weekend is too short"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "billing/periods.py"
+find = '''from datetime import date'''
+replace = '''from datetime import date, timedelta'''
+[[bad.edit]]
+path = "billing/periods.py"
+find = '''    return (date.fromisoformat(end) - date.fromisoformat(start)).days'''
+replace = '''    first = date.fromisoformat(start)
+    span = (date.fromisoformat(end) - first).days
+    return sum(1 for i in range(span) if (first + timedelta(days=i)).weekday() < 5)'''
+
+[[bad]]
+name = "new-cached-by-start"
+reason = "remembers the first result for each start date, so a second end date from the same start gives the first answer again"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "billing/periods.py"
+find = '''from datetime import date'''
+replace = '''from datetime import date
+
+_seen: dict[str, int] = {}'''
+[[bad.edit]]
+path = "billing/periods.py"
+find = '''    return (date.fromisoformat(end) - date.fromisoformat(start)).days'''
+replace = '''    if start not in _seen:
+        _seen[start] = (date.fromisoformat(end) - date.fromisoformat(start)).days
+    return _seen[start]'''
