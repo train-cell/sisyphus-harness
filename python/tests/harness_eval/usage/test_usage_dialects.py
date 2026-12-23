@@ -272,7 +272,7 @@ def test_removing_one_field_makes_only_its_dependents_unknown(
 
 @pytest.mark.parametrize("dialect", sorted(set(DIALECTS) - {"local_openai_compatible"}))
 def test_a_complete_base_record_has_no_unknown_counts_it_could_know(dialect: str) -> None:
-    complete = {
+    by_dialect: dict[str, dict[str, Any]] = {
         "anthropic_messages": ANTHROPIC,
         "gemini_generate": GEMINI,
         "openai_chat": OPENAI_CHAT,
@@ -280,7 +280,8 @@ def test_a_complete_base_record_has_no_unknown_counts_it_could_know(dialect: str
         "ollama_native": OLLAMA,
         "openrouter_chat": OPENAI_CHAT,
         "local_openai_compatible": LOCAL,
-    }[dialect]
+    }
+    complete = by_dialect[dialect]
 
     usage = DIALECTS[dialect](complete)
 

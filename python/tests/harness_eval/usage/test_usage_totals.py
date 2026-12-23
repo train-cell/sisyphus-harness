@@ -158,7 +158,7 @@ def test_a_greek_model_name_is_priced_like_any_other() -> None:
     ],
 )
 def test_a_price_table_needs_a_source_and_a_date(source: str, as_of: object, code: str) -> None:
-    from harness_eval.usage.prices import UsageError
+    from harness_eval.usage.common import UsageError
 
     with pytest.raises(UsageError) as refused:
         PriceTable(source=source, as_of=as_of, prices={"model-a": PRICES})  # type: ignore[arg-type]

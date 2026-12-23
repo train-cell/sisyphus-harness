@@ -1,4 +1,4 @@
-"""Our own harness as an arm (plan H12, PLAN line ~2279): `sisyphus run --mode worktree --json -`.
+"""Our own harness as an arm (plan H12): the product command, run with `--mode worktree --json -`.
 
 The plan says `--json -` prints one ResultReceipt. The prompt is passed on the input. The plan does
 not say how the prompt reaches the command, so that is an assumption (see docs/guides/ARENA.md).
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 
+from harness_protocol.brand_generated import COMMAND
 from harness_protocol.decode import decode
 from harness_protocol.errors import ContractError
 from harness_protocol.run_generated import ResultReceipt
@@ -17,20 +18,18 @@ from harness_eval.arena.adapters.base import Adapter, AdapterReport, incomplete
 # The plan names the all-off benchmark (§11.1, §10.2) but not the flag that switches everything
 # off. This name is an assumption, to be replaced by the real flag before any measured run.
 ALL_OFF_FLAG = "--all-off"
-OURS_ARGV = ["sisyphus", "run", "--mode", "worktree", "--project", ".", "--json", "-"]
+OURS_ARGV = [COMMAND, "run", "--mode", "worktree", "--project", ".", "--json", "-"]
 
 
 class OursAdapter(Adapter):
     name = "ours"
+    prompts_on_input = True
 
     def command(self, prompt: str) -> list[str]:
         return list(OURS_ARGV)
 
-    def stdin_text(self, prompt: str) -> str | None:
-        return prompt
-
     def version_command(self) -> list[str] | None:
-        return ["sisyphus", "--version"]
+        return [COMMAND, "--version"]
 
     def parse(self, stdout: str, stderr: str, exit_code: int | None) -> AdapterReport:
         try:

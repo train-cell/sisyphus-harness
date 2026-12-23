@@ -11,26 +11,49 @@
   "cases": [
     {
       "name": "cache-hit",
-      "raw": {"input_tokens": 50, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 100000, "output_tokens": 300},
-      "expected": {"input_uncached_tokens": 50, "input_cached_tokens": 100000, "output_tokens": 300},
+      "raw": {
+        "input_tokens": 50,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 100000,
+        "output_tokens": 300
+      },
+      "expected": {
+        "input_uncached_tokens": 50,
+        "input_cached_tokens": 100000,
+        "output_tokens": 300
+      },
       "hand_calculation": "uncached = 50 + 0 writes = 50; cached = 100000 reads; total input 100050"
     },
     {
       "name": "official-example-with-write",
-      "raw": {"input_tokens": 2048, "cache_read_input_tokens": 1800, "cache_creation_input_tokens": 248, "output_tokens": 503},
-      "expected": {"input_uncached_tokens": 2296, "input_cached_tokens": 1800, "output_tokens": 503},
+      "raw": {
+        "input_tokens": 2048,
+        "cache_read_input_tokens": 1800,
+        "cache_creation_input_tokens": 248,
+        "output_tokens": 503
+      },
+      "expected": {
+        "input_uncached_tokens": 2296,
+        "input_cached_tokens": 1800,
+        "output_tokens": 503
+      },
       "hand_calculation": "uncached = 2048 + 248 = 2296; cached = 1800; check: 2296 + 1800 = 4096 = 2048 + 1800 + 248"
     },
     {
       "name": "first-call-is-all-writes",
-      "raw": {"input_tokens": 8, "cache_creation_input_tokens": 5120, "cache_read_input_tokens": 0, "output_tokens": 3},
-      "expected": {"input_uncached_tokens": 5128, "input_cached_tokens": 0, "output_tokens": 3},
+      "raw": {
+        "input_tokens": 8,
+        "cache_creation_input_tokens": 5120,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 3
+      },
+      "expected": { "input_uncached_tokens": 5128, "input_cached_tokens": 0, "output_tokens": 3 },
       "hand_calculation": "uncached = 8 + 5120 = 5128; a write is not a hit, so cached is a real 0"
     },
     {
       "name": "missing-cache-read-keeps-the-uncached-count",
-      "raw": {"input_tokens": 8, "cache_creation_input_tokens": 0, "output_tokens": 3},
-      "expected": {"input_uncached_tokens": 8, "input_cached_tokens": null, "output_tokens": 3},
+      "raw": { "input_tokens": 8, "cache_creation_input_tokens": 0, "output_tokens": 3 },
+      "expected": { "input_uncached_tokens": 8, "input_cached_tokens": null, "output_tokens": 3 },
       "hand_calculation": "without cache_read the cached count is unknown; uncached does not depend on it, so 8 + 0 = 8"
     }
   ]

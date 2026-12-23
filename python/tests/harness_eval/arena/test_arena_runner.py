@@ -298,11 +298,22 @@ def test_other_settings_are_refused(tmp_path: Path, change: dict[str, Any]) -> N
     arms = write_arms(tmp_path / "arms.json", [arm_entry("ok", OK)])
     out = tmp_path / "out"
     run(suite, arms, out, tmp_path / "tmp")
-    values = {"seed": 7, "repeat": 1, "grace_s": 0.5, "output_limit": 1 << 20}
+    values: dict[str, Any] = {"seed": 7, "repeat": 1, "grace_s": 0.5, "output_limit": 1 << 20}
     values.update(change)
 
     with pytest.raises(ArenaError) as refused:
-        run(suite, arms, out, tmp_path / "tmp", settings=RunSettings(**values))
+        run(
+            suite,
+            arms,
+            out,
+            tmp_path / "tmp",
+            settings=RunSettings(
+                seed=values["seed"],
+                repeat=values["repeat"],
+                grace_s=values["grace_s"],
+                output_limit=values["output_limit"],
+            ),
+        )
 
     assert refused.value.code == "ERR_RUN_MISMATCH"
 

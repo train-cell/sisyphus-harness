@@ -27,6 +27,7 @@ from harness_eval.arena.adapters.foreign import (
     PiAdapter,
 )
 from harness_eval.arena.adapters.ours import ALL_OFF_FLAG, OursAdapter, OursAllOffAdapter
+from harness_protocol.brand_generated import COMMAND
 from harness_protocol.decode import encode_named
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -121,7 +122,7 @@ def test_each_command_is_the_documented_argument_list_with_the_greek_prompt_whol
     ]
     assert AntigravityAdapter().command(GREEK) == ["agy", "-p", GREEK, "--output-format", "json"]
     assert OursAdapter().command(GREEK) == [
-        "sisyphus",
+        COMMAND,
         "run",
         "--mode",
         "worktree",
@@ -163,14 +164,14 @@ def test_a_generic_arm_fills_the_prompt_slot_and_knows_when_it_starts_another_ag
 def test_program_names_are_recognized_whatever_their_path() -> None:
     assert is_foreign_program("/usr/local/bin/claude") is True
     assert is_foreign_program("agy") is True
-    assert is_foreign_program("sisyphus") is False
+    assert is_foreign_program(COMMAND) is False
 
 
 def test_the_version_command_is_recorded_for_each_real_adapter_and_not_run() -> None:
     for name in ADAPTERS:
         command = ADAPTERS[name]().version_command()
         assert command is not None
-        assert command[0] in {"sisyphus", "codex", "claude", "pi", "hermes", "agy"}
+        assert command[0] in {COMMAND, "codex", "claude", "pi", "hermes", "agy"}
         assert command[-1] in {"--version"}
 
 

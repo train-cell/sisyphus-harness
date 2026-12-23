@@ -11,20 +11,28 @@
   "cases": [
     {
       "name": "generate-with-cache-count",
-      "raw": {"prompt_eval_count": 26, "prompt_eval_cached_count": 10, "eval_count": 298},
-      "expected": {"input_uncached_tokens": 16, "input_cached_tokens": 10, "output_tokens": 298},
+      "raw": { "prompt_eval_count": 26, "prompt_eval_cached_count": 10, "eval_count": 298 },
+      "expected": { "input_uncached_tokens": 16, "input_cached_tokens": 10, "output_tokens": 298 },
       "hand_calculation": "fresh = 26 - 10 = 16 under the implied inside convention; cached 10; output 298"
     },
     {
       "name": "chat-counts-without-cache",
-      "raw": {"prompt_eval_count": 26, "eval_count": 298},
-      "expected": {"input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": 298},
+      "raw": { "prompt_eval_count": 26, "eval_count": 298 },
+      "expected": {
+        "input_uncached_tokens": null,
+        "input_cached_tokens": null,
+        "output_tokens": 298
+      },
       "hand_calculation": "no cache count: both input counts unknown; output 298 is known"
     },
     {
       "name": "missing-eval-count",
-      "raw": {"prompt_eval_count": 26},
-      "expected": {"input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null},
+      "raw": { "prompt_eval_count": 26 },
+      "expected": {
+        "input_uncached_tokens": null,
+        "input_cached_tokens": null,
+        "output_tokens": null
+      },
       "hand_calculation": "nothing usable: every count is unknown, none is zero"
     }
   ]

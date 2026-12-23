@@ -51,14 +51,15 @@ def incomplete(reason: str) -> AdapterReport:
 class Adapter(ABC):
     name: str
     foreign: bool = False
+    prompts_on_input: bool = False
 
     @abstractmethod
     def command(self, prompt: str) -> list[str]:
         """The exact argument list of one headless run."""
 
     def stdin_text(self, prompt: str) -> str | None:
-        """What is written to the arm's input, or None when the prompt is in the arguments."""
-        return None
+        """What is written to the arm's input: the prompt, or None when it is in the arguments."""
+        return prompt if self.prompts_on_input else None
 
     def version_command(self) -> list[str] | None:
         """The command that prints the version. It is recorded, never run by the runner."""

@@ -2,9 +2,7 @@
   "header": {
     "synthetic": true,
     "dialect": "gemini_generate",
-    "sources": [
-      "https://aistudio.google.com/docs/caching"
-    ],
+    "sources": ["https://aistudio.google.com/docs/caching"],
     "read_on": "2026-12-23",
     "convention": "implied, not stated: the page's example computes uncached as total input minus cached, so cachedContentTokenCount is inside promptTokenCount",
     "convention_verified": false,

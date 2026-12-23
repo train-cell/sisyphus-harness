@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 from harness_eval.arena.task import ArenaError, load_suite, load_task, suite_digest
@@ -108,7 +109,7 @@ def test_accepts_each_request_language_and_reads_the_text_as_utf8(
         ({"id": "Not A Valid Id"}, "ERR_TASK_INVALID"),
     ],
 )
-def test_refuses_wrong_input(tmp_path: Path, override: dict[str, object], code: str) -> None:
+def test_refuses_wrong_input(tmp_path: Path, override: dict[str, Any], code: str) -> None:
     folder = make_task(tmp_path, "task-bad", **override)
 
     with pytest.raises(ArenaError) as refused:

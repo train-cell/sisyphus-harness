@@ -2,7 +2,10 @@
   "header": {
     "synthetic": true,
     "dialect": "openai_responses",
-    "sources": ["https://developers.openai.com/api/reference/resources/responses", "https://learn.chatgpt.com/docs/non-interactive-mode.md (Codex sample stream numbers)"],
+    "sources": [
+      "https://developers.openai.com/api/reference/resources/responses",
+      "https://learn.chatgpt.com/docs/non-interactive-mode.md (Codex sample stream numbers)"
+    ],
     "read_on": "2026-12-23",
     "convention": "unknown: the Responses reference page was too long to reach the usage section, and the Codex page does not state it",
     "convention_verified": false,
@@ -11,22 +14,39 @@
   "cases": [
     {
       "name": "codex-sample-cache-hit",
-      "raw": {"input_tokens": 24763, "output_tokens": 122, "total_tokens": 24885,
-              "input_tokens_details": {"cached_tokens": 24448},
-              "output_tokens_details": {"reasoning_tokens": 0}},
-      "expected": {"input_uncached_tokens": null, "input_cached_tokens": 24448, "output_tokens": 122, "reasoning_tokens": 0},
+      "raw": {
+        "input_tokens": 24763,
+        "output_tokens": 122,
+        "total_tokens": 24885,
+        "input_tokens_details": { "cached_tokens": 24448 },
+        "output_tokens_details": { "reasoning_tokens": 0 }
+      },
+      "expected": {
+        "input_uncached_tokens": null,
+        "input_cached_tokens": 24448,
+        "output_tokens": 122,
+        "reasoning_tokens": 0
+      },
       "hand_calculation": "cached 24448 kept; fresh needs the convention so it is null; output 122; reasoning 0 is a known zero"
     },
     {
       "name": "no-details-means-unknown",
-      "raw": {"input_tokens": 500, "output_tokens": 9},
-      "expected": {"input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": 9},
+      "raw": { "input_tokens": 500, "output_tokens": 9 },
+      "expected": {
+        "input_uncached_tokens": null,
+        "input_cached_tokens": null,
+        "output_tokens": 9
+      },
       "hand_calculation": "no cached count: split unknown; output 9"
     },
     {
       "name": "output-missing-stays-null",
-      "raw": {"input_tokens": 500, "input_tokens_details": {"cached_tokens": 100}},
-      "expected": {"input_uncached_tokens": null, "input_cached_tokens": 100, "output_tokens": null},
+      "raw": { "input_tokens": 500, "input_tokens_details": { "cached_tokens": 100 } },
+      "expected": {
+        "input_uncached_tokens": null,
+        "input_cached_tokens": 100,
+        "output_tokens": null
+      },
       "hand_calculation": "cached 100 kept; output missing, so null"
     }
   ]
