@@ -83,24 +83,36 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 - Every agent runs on Opus 5.6 with extra high effort, builders and reviewers alike. No Haiku agent is
   started, and none of the earlier ones is resumed, because it would keep its model.
-- At most four agents run at once beside the orchestrator, reviewers included.
+- At most five agents run at once beside the orchestrator, reviewers included. When the five-hour usage of the
+  owner's plan reaches 50 % there is one less, at 75 % one less again, and after its reset five again.
+- The owner wants it faster: all places stay busy with chunks that do not depend on each other, what is ready
+  lands before more is opened, and there are no review or mutation rounds beyond what the plan asks for.
 - Everything else in §19 stays: nobody reviews their own work, high-risk chunks and Ring 0 get two
   independent reviews, and agents start no other agents.
 
 ## Work in progress
 
-State of 2026-12-23, 13:20. The order of landing is M0.4, M1.1, M0.6, gate M0, M1.2, M1.3.
+State of 2026-12-23, 17:40. The order of landing is M0.4, M1.1, M0.6, gate M0, M1.2, M1.3, then M3.1, M3.2, M3.4, M6.1.
 
-- M0.4 (`build/M0.4`): built, reviewed twice. The independent review found three faults that block it: one
-  arm can spoil the attempts of the others, one absurd number stops a run, and unsolved work can count as
-  an incident. An Opus agent repairs them and four smaller points.
-- M1.1 (`build/M1.1`): ready. The full check is green with 3,955 tests. It holds M0.4, so it lands after it.
-- M1.2 part A (`build/M1.2a`, crate `harness-trust`): built; five findings of the orchestrator are being
-  repaired. Part B (`build/M1.2b`, crate `harness-guards` and the kernel methods) is being built. Then two
-  independent reviews of the whole.
-- M1.3 (`build/M1.3`): the runtime is being built.
-- M0.6 (`build/M0.6`): the independent review found that the statistics can say "better" when it is not
-  true. The second round waits for a free place. The report follows when M0.4 is on main.
+- M0.4 (`build/M0.4`): the last points of its third round are being finished, then it lands.
+- M1.1 (`build/M1.1`): ready. It holds M0.4, so it lands after it.
+- M0.6 (`build/M0.6`): statistics reviewed twice; the report is being built.
+- Gate M0 (`build/gate-M0`): the independent review found five gaps in the tools, which are being closed.
+- M1.2 (`build/M1.2b`, trust and guards): built. It holds the repair of the incident below. Its two independent
+  reviews are running or next.
+- M1.3 (`build/M1.3`, runtime): ready, reviewed twice, full check green. It lands after M1.1.
+- M1.4 (`build/M1.4`, context): being built on top of M1.3.
+- M3.1, M3.2 and M3.4 (`build/M3.x`, memory, session search, skills): built, their full checks and reviews are next.
+- M6.1 (`build/M6.1`, scheduler): built; one of two reviews of its Ring 0 part is done.
+
+## Incident of 2026-12-23, 16:24
+
+A test of M1.2 sent SIGKILL to the owner's Terminal and to four programs of macOS (WiFiAgent, icdd,
+AuthenticationServicesAgent and a netfs service). The warden, which ends a command after its kernel has died, asked
+macOS what each process may not do. About a file that is not there macOS says "no" for everybody, and the
+folder of the run was being removed at that moment. Since commit fc263f9 a signal goes only to a process with positive
+proof (it began after the run, it is in a sandbox, the files of the run are whole), and only one program looks after a
+folder at a time. No branch without that commit may run a test that starts a sandbox.
 
 ## Open problems
 
