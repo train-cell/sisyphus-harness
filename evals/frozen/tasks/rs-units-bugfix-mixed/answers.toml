@@ -158,3 +158,17 @@ text = '''
 // Unit names. to_bytes lives in src/lib.rs.
 pub const UNITS: [&str; 3] = ["B", "KB", "MB"];
 '''
+
+[[bad]]
+name = "unit-prefix-accepted"
+reason = "a unit that starts with KB or MB is accepted, so 2KBX gives 2048 (found by the audit)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    match unit {'''
+replace = '''
+    let unit = if unit.starts_with("KB") { "KB" } else if unit.starts_with("MB") { "MB" } else { unit };
+    match unit {'''

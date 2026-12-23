@@ -27,6 +27,7 @@ await report("one two three", () => titleCase("one two three"));
 await report("tHE end", () => titleCase("tHE end"));
 await report("a-b c", () => titleCase("a-b c"));
 await report("a tab between two letters", () => titleCase("a\tb"));
+await report("a line break between two letters", () => titleCase("a\nb"));
 await report("hELLO, then a b, then hELLO again", () => [
   titleCase("hELLO"),
   titleCase("a b"),

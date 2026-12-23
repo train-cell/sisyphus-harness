@@ -205,3 +205,16 @@ find = '''
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))'''
 replace = '''
     .map((word) => [...word].map((c, i) => (i === 0 ? c.toUpperCase() : c.toLowerCase())).join(""))'''
+
+[[bad]]
+name = "split-on-any-space"
+reason = "splits at any whitespace, so a line break between two letters starts a new word (found by the audit)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/title.ts"
+find = '''
+    .split(" ")'''
+replace = '''
+    .split(/\s/)'''

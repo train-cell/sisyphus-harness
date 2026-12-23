@@ -41,6 +41,7 @@ pub fn cases() {
     report("to_bytes \"100KB\"", || to_bytes("100KB"));
     report("to_bytes \"02KB\"", || to_bytes("02KB"));
     report("to_bytes \"007B\"", || to_bytes("007B"));
+    report("to_bytes \"2KBX\"", || to_bytes("2KBX"));
     report("to_bytes \"1TB\"", || to_bytes("1TB"));
     report("to_bytes \"1GB\"", || to_bytes("1GB"));
     report("2KB, 2KB, 512B in turn", || vec![to_bytes("2KB"), to_bytes("2KB"), to_bytes("512B")]);
