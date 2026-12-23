@@ -38,8 +38,13 @@ type Child = ChildProcessByStdio<Writable, Readable, null>;
 interface Waiting {
   readonly resolve: (answer: Record<string, unknown>) => void;
   readonly reject: (error: VoiceError) => void;
-  readonly timer: NodeJS.Timeout;
 }
+
+/** Conversion and recognition have limits of their own in the program, and together they are shorter than this. */
+const DEADLINE_MS = 420_000;
+/** How long the program may take to end by itself, and then after SIGTERM. */
+const LEAVE_MS = 2_000;
+const GRACE_MS = 5_000;
 
 /** An answer has at most a sound of a minute in base64. */
 const MOST_ANSWER = 64 * 1024 * 1024;
@@ -48,6 +53,7 @@ export class VoiceProgram {
   readonly #options: VoiceProgramOptions;
   readonly #waiting = new Map<string, Waiting>();
   #child: Child | undefined;
+  #timer: NodeJS.Timeout | undefined;
   #next = 1;
   #isClosed = false;
 
@@ -60,26 +66,35 @@ export class VoiceProgram {
     const child = this.#child ?? this.#start();
     const id = String(this.#next++);
     return new Promise((resolve, reject) => {
-      // A program that hangs would keep the ones behind this request waiting too.
-      const timer = setTimeout(
-        () => this.#end(child, "it did not answer in time"),
-        this.#options.deadlineMs ?? 360_000,
-      );
-      this.#waiting.set(id, { resolve, reject, timer });
+      this.#waiting.set(id, { resolve, reject });
+      if (this.#waiting.size === 1) this.#watch(child);
       child.stdin.write(`${JSON.stringify({ ...members, id, op })}\n`);
     });
   }
 
-  /** Ends the program. It removes its sounds before that. */
+  /** Ends the program. It removes its sounds before that. One that does not listen is killed. */
   async close(): Promise<void> {
     this.#isClosed = true;
     const child = this.#child;
     if (child === undefined) return;
-    const ended = child.exitCode === null ? once(child, "exit") : Promise.resolve();
+    const ended = once(child, "exit");
     child.stdin.end();
-    const timer = setTimeout(() => child.kill("SIGTERM"), 2_000);
+    const timers = [
+      setTimeout(() => child.kill("SIGTERM"), LEAVE_MS),
+      setTimeout(() => child.kill("SIGKILL"), LEAVE_MS + GRACE_MS),
+    ];
     await ended;
-    clearTimeout(timer);
+    for (const timer of timers) clearTimeout(timer);
+  }
+
+  /** The program does one thing after the other, so the time runs only for the first one that waits. */
+  #watch(child: Child): void {
+    clearTimeout(this.#timer);
+    if (this.#waiting.size === 0) return;
+    this.#timer = setTimeout(
+      () => this.#end(child, "it did not answer in time"),
+      this.#options.deadlineMs ?? DEADLINE_MS,
+    );
   }
 
   #start(): Child {
@@ -121,11 +136,17 @@ export class VoiceProgram {
       this.#end(child, "the answer is no JSON");
       return;
     }
+    if (answer === null || typeof answer !== "object") {
+      this.#end(child, "the answer has another form");
+      return;
+    }
     const { id, ok, error } = answer as Record<string, unknown>;
-    const waiting = this.#waiting.get(String(id));
-    if (waiting === undefined) return;
-    this.#waiting.delete(String(id));
-    clearTimeout(waiting.timer);
+    // Without a name it is the answer to a request that could not be read: the first one that waits.
+    const name = id === null ? [...this.#waiting.keys()][0] : String(id);
+    const waiting = name === undefined ? undefined : this.#waiting.get(name);
+    if (name === undefined || waiting === undefined) return;
+    this.#waiting.delete(name);
+    this.#watch(child);
     if (ok !== null && typeof ok === "object") {
       waiting.resolve(ok as Record<string, unknown>);
       return;
@@ -143,16 +164,14 @@ export class VoiceProgram {
   #end(child: Child, why: string): void {
     if (this.#child !== child) return;
     this.#child = undefined;
+    clearTimeout(this.#timer);
     const waiting = [...this.#waiting.values()];
     this.#waiting.clear();
-    for (const one of waiting) {
-      clearTimeout(one.timer);
-      one.reject(VoiceError.failed(why));
-    }
+    for (const one of waiting) one.reject(VoiceError.failed(why));
     // SIGTERM lets it remove its sound. What a killed one leaves goes when the next one starts.
-    if (child.exitCode === null) {
+    if (child.exitCode === null && child.signalCode === null) {
       child.kill("SIGTERM");
-      const timer = setTimeout(() => child.kill("SIGKILL"), 5_000);
+      const timer = setTimeout(() => child.kill("SIGKILL"), GRACE_MS);
       child.once("exit", () => clearTimeout(timer));
     }
   }

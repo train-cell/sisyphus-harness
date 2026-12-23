@@ -11,14 +11,26 @@ export type Language = "el" | "en";
 type ToolClass = ContractTypes["ToolClass"];
 const ONLY_READS: ReadonlySet<ToolClass> = new Set(["read", "search"]);
 
-/** What was heard. The words are the ones of the speaker, as well as a program understood them. */
+/**
+ * What was heard. The words are the ones of the speaker, as well as a program understood them. They are a request like a typed one and
+ * nothing more: whoever takes them never reads them as a command like `approve`, or as the answer to a question of the kernel.
+ */
 export interface Heard {
   readonly kind: "heard";
   readonly text: string;
   readonly language: Language;
   readonly seconds: number;
-  /** Shown to the person at once, so that they see what was understood. */
+  /** The program that listened. */
+  readonly by: string;
+  /** Shown to the person at once, so that they see what was understood, and which program was not there. */
   readonly echo: string;
+}
+
+/** How the person said yes to the words that they were shown. */
+export interface Yes {
+  readonly how: "typed" | "button" | "voice";
+  /** The words that they said yes to. */
+  readonly text: string;
 }
 
 /** Nothing was heard. `reason` is for the person, in both languages when nobody knows theirs. */
@@ -36,7 +48,7 @@ export interface Spoken {
 export interface Reply {
   readonly text: string;
   readonly sound?: Spoken;
-  /** Why there is no sound although one was wanted. */
+  /** Why there is no sound although one was wanted, or that it is not the voice that was wanted first. */
   readonly note?: string;
 }
 
@@ -44,6 +56,20 @@ export interface VoiceOptions {
   readonly program: VoiceProgram;
   readonly flags: VoiceFlags;
 }
+
+/** As much as the program takes (`python/harness_voice/sound.py`). */
+const MOST_BYTES = 25 * 1024 * 1024;
+const isGreek = (text: string): boolean => /\p{Script=Greek}/u.test(text);
+
+/** The owner has named programs in an order. When the first one is not there, that is said. */
+const passedOver = (answer: Record<string, unknown>, inGreek: boolean): string => {
+  const { by, passed_over: names } = answer;
+  if (!Array.isArray(names) || names.length === 0) return "";
+  const list = names.map(String).join(", ");
+  return inGreek
+    ? `Από: ${String(by)}. Δεν υπάρχει: ${list}.`
+    : `This is ${String(by)}. Not there: ${list}.`;
+};
 
 const isLanguage = (value: unknown): value is Language => value === "el" || value === "en";
 
@@ -66,15 +92,29 @@ export class Voice {
           "Τα ηχητικά μηνύματα είναι κλειστά. Γράψε το μήνυμα.\nVoice notes are off. Please write the message.",
       };
     }
+    if (sound.length > MOST_BYTES) {
+      return {
+        kind: "write",
+        code: "ERR_VOICE_LONG",
+        reason:
+          "Το ηχητικό μήνυμα είναι πολύ μεγάλο. Στείλε ένα μικρότερο ή γράψε το μήνυμα.\nThe voice message is too long. Send a shorter one or write the message.",
+      };
+    }
     try {
       const data = Buffer.from(sound).toString("base64");
       const answer = await this.#program.ask("hear", { data, from_channel: fromChannel });
-      const { text, language, seconds } = answer;
-      if (typeof text !== "string" || !isLanguage(language) || typeof seconds !== "number") {
+      const { text, language, seconds, by } = answer;
+      if (
+        typeof text !== "string" ||
+        !isLanguage(language) ||
+        typeof seconds !== "number" ||
+        typeof by !== "string"
+      ) {
         throw VoiceError.failed("the answer has another form");
       }
-      const echo = language === "el" ? `Άκουσα: «${text}»` : `I heard: “${text}”`;
-      return { kind: "heard", text, language, seconds, echo };
+      const words = language === "el" ? `Άκουσα: «${text}»` : `I heard: “${text}”`;
+      const echo = [words, passedOver(answer, language === "el")].filter(Boolean).join("\n");
+      return { kind: "heard", text, language, seconds, by, echo };
     } catch (error) {
       const { code, el, en } = asVoiceError(error);
       return { kind: "write", code, reason: `${el}\n${en}` };
@@ -85,25 +125,37 @@ export class Voice {
   async reply(text: string, mode: VoiceMode, cameAsVoice: boolean): Promise<Reply> {
     if (answerMode(mode, cameAsVoice) === "text" || !this.#flags.isOn("speak")) return { text };
     try {
-      const { data, form } = await this.#program.ask("say", { text });
+      const answer = await this.#program.ask("say", { text });
+      const { data, form } = answer;
       if (typeof data !== "string" || (form !== "ogg" && form !== "wav")) {
         throw VoiceError.failed("the answer has another form");
       }
-      return { text, sound: { form, data: new Uint8Array(Buffer.from(data, "base64")) } };
+      const note = passedOver(answer, isGreek(text));
+      const sound = { form, data: new Uint8Array(Buffer.from(data, "base64")) };
+      return note === "" ? { text, sound } : { text, sound, note };
     } catch (error) {
-      const { el, en } = asVoiceError(error);
-      return { text, note: /\p{Script=Greek}/u.test(text) ? el : en };
+      const { code, el, en } = asVoiceError(error);
+      // Nobody has to write anything here: the answer is there as text.
+      if (code === "ERR_VOICE_FAILED") return { text, note: isGreek(text) ? STAYS.el : STAYS.en };
+      return { text, note: isGreek(text) ? el : en };
     }
   }
 
   /**
    * A program can mishear "do not delete". So a request that came as voice may only read until the person has seen the words and
-   * said yes, or has written them. `toolClass` is the class of the tool that the run wants to use next.
+   * said yes to these very words, with a key or a button: a spoken yes can be misheard too. `toolClass` is the class of the tool that
+   * the run wants to use next.
    */
-  static mustShowFirst(heard: Heard | null, isConfirmed: boolean, toolClass: ToolClass): boolean {
-    return heard !== null && !isConfirmed && !ONLY_READS.has(toolClass);
+  static mustShowFirst(heard: Heard | null, yes: Yes | null, toolClass: ToolClass): boolean {
+    if (heard === null || ONLY_READS.has(toolClass)) return false;
+    return yes === null || yes.how === "voice" || yes.text !== heard.text;
   }
 }
+
+const STAYS = {
+  el: "Η φωνή δεν δουλεύει τώρα. Η απάντηση μένει κείμενο.",
+  en: "The voice does not work now. The answer stays text.",
+};
 
 const asVoiceError = (error: unknown): VoiceError =>
   error instanceof VoiceError ? error : VoiceError.failed("an unknown fault");

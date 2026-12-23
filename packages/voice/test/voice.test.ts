@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,7 +83,6 @@ describe("a voice note", () => {
   it("becomes a request in the words of the speaker, which are shown before anything is changed", async () => {
     const { home, program } = real({ hearing: [] });
     const stand = join(root, "python/tests/harness_voice/stand_in.py");
-    chmodSync(stand, 0o755);
     writeFileSync(
       join(home, "model.json"),
       JSON.stringify({ say: "Μην σβήσεις το αρχείο config.toml" }),
@@ -106,17 +105,28 @@ describe("a voice note", () => {
       text: "Μην σβήσεις το αρχείο config.toml",
       language: "el",
       seconds: 1,
+      by: "whisper.cpp",
       echo: "Άκουσα: «Μην σβήσεις το αρχείο config.toml»",
     });
     if (heard.kind !== "heard") return;
+    const yes = { how: "button", text: heard.text } as const;
     for (const toolClass of ["read", "search"] as const) {
-      expect(Voice.mustShowFirst(heard, false, toolClass)).toBe(false);
+      expect(Voice.mustShowFirst(heard, null, toolClass)).toBe(false);
     }
-    for (const toolClass of ["edit", "shell", "network", "mcp", "memory"] as const) {
-      expect(Voice.mustShowFirst(heard, false, toolClass)).toBe(true);
-      expect(Voice.mustShowFirst(heard, true, toolClass)).toBe(false);
-      expect(Voice.mustShowFirst(null, false, toolClass)).toBe(false);
+    for (const toolClass of ["edit", "shell", "test", "network", "mcp", "memory"] as const) {
+      expect(Voice.mustShowFirst(heard, null, toolClass)).toBe(true);
+      expect(Voice.mustShowFirst(heard, yes, toolClass)).toBe(false);
+      expect(Voice.mustShowFirst(null, null, toolClass)).toBe(false);
+      // A yes that was heard can be misheard too, and a yes to other words is none to these.
+      expect(Voice.mustShowFirst(heard, { ...yes, how: "voice" }, toolClass)).toBe(true);
+      expect(Voice.mustShowFirst(heard, { ...yes, text: "Σβήσε το αρχείο" }, toolClass)).toBe(true);
     }
+  });
+
+  it("that is too large is refused at once, and no program starts", async () => {
+    const voice = new Voice({ program: start(["/nowhere/at/all"]), flags: flags("hear") });
+    const answer = await voice.hear(new Uint8Array(25 * 1024 * 1024 + 1), true);
+    expect(answer).toMatchObject({ kind: "write", code: "ERR_VOICE_LONG" });
   });
 });
 
@@ -140,18 +150,42 @@ describe("an answer", () => {
   });
 
   it("stays text when the program fails, and the next answer has a new program", async () => {
-    const voice = speaking(700);
-    for (const fault of ["crash", "hang", "garbage", "empty", "bare"]) {
+    const voice = speaking(3_000);
+    // `null` is JSON too, and it must not take the host with it.
+    for (const fault of ["crash", "hang", "garbage", "null", "empty", "bare"]) {
       const reply = await voice.reply(fault, "audio", false);
       expect(reply).toEqual({
         text: fault,
-        note: "The voice does not work now. Please write the message.",
+        note: "The voice does not work now. The answer stays text.",
       });
       expect((await voice.reply("ok", "audio", false)).sound?.form).toBe("ogg");
     }
     expect((await voice.reply("stranger", "audio", false)).sound?.data).toEqual(
       new Uint8Array([1, 2]),
     );
+    // A request that the program could not read gets its answer without a name, and at once.
+    expect(await voice.reply("nameless", "audio", false)).toEqual({ text: "nameless", note: "no" });
+  });
+
+  it("says when another voice speaks than the one that was wanted first", async () => {
+    const reply = await speaking().reply("other", "audio", false);
+    expect(reply.sound?.form).toBe("wav");
+    expect(reply.note).toBe("This is system voice. Not there: piper.");
+  });
+
+  it("has its whole time, also when others were asked for before it", async () => {
+    const voice = speaking(3_000);
+    const replies = await Promise.all(
+      ["slow 1", "slow 2", "slow 3"].map((text) => voice.reply(text, "audio", false)),
+    );
+    expect(replies.map(({ note }) => note)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("does not keep the host waiting when the program is deaf", async () => {
+    const program = start([process.execPath, fake]);
+    expect((await program.ask("say", { text: "deaf" })).form).toBe("wav");
+    await program.close();
+    await program.close();
   });
 
   it("stays text when the program is not there or was closed", async () => {
@@ -159,7 +193,7 @@ describe("an answer", () => {
     const voice = new Voice({ program, flags: flags("speak") });
     expect(await voice.reply("Έτοιμο", "audio", false)).toEqual({
       text: "Έτοιμο",
-      note: "Η φωνή δεν δουλεύει τώρα. Γράψε το μήνυμα.",
+      note: "Η φωνή δεν δουλεύει τώρα. Η απάντηση μένει κείμενο.",
     });
     await program.close();
     expect((await voice.reply("x", "audio", false)).note).toBeDefined();
