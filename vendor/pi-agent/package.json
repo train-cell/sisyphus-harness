@@ -1,0 +1,14 @@
+{
+  "name": "@harness/pi-agent",
+  "version": "1.11.0",
+  "private": true,
+  "description": "The agent loop of Pi, vendored. See CHANGES.md",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.11.0"
+  }
+}
