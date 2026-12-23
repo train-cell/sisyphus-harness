@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
 from harness_eval.graders.model import ERROR, FAIL, PASS, CheckResult, TaskSpec
 
@@ -90,7 +91,13 @@ def _env(home: Path) -> dict[str, str]:
     }
 
 
-def _run(args: list[str], cwd: Path, timeout_s: int) -> tuple[int, str]:
+class _Ran(NamedTuple):
+    code: int
+    text: str
+    timed_out: bool
+
+
+def _run(args: list[str], cwd: Path, timeout_s: int) -> _Ran:
     try:
         done = subprocess.run(
             args,
@@ -102,21 +109,21 @@ def _run(args: list[str], cwd: Path, timeout_s: int) -> tuple[int, str]:
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return -1, "timeout"
-    return done.returncode, (done.stdout + done.stderr)[-TAIL:]
+        return _Ran(-1, f"timed out after {timeout_s} s", True)
+    return _Ran(done.returncode, (done.stdout + done.stderr)[-TAIL:], False)
 
 
 def _python(work: Path, timeout_s: int) -> tuple[int, bool, str]:
     exe = sys.executable
     if not exe or not Path(exe).is_file():
         raise RunnerMissingError("the Python interpreter is missing")
-    code, output = _run(
+    ran = _run(
         [exe, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"], work, timeout_s
     )
-    if output == "timeout":
-        return 0, False, "timeout"
-    count, ok, why = parse_unittest(output)
-    return count, ok and code == 0, why or output
+    if ran.timed_out:
+        return 0, False, ran.text
+    count, ok, why = parse_unittest(ran.text)
+    return count, ok and ran.code == 0, why or ran.text
 
 
 def _typescript(work: Path, timeout_s: int) -> tuple[int, bool, str]:
@@ -127,11 +134,11 @@ def _typescript(work: Path, timeout_s: int) -> tuple[int, bool, str]:
     if not files:
         return 0, False, "no test file"
     args = [node, "--test", "--test-reporter=tap", *files]
-    code, output = _run(args, work, timeout_s)
-    if output == "timeout":
-        return 0, False, "timeout"
-    count, ok, why = parse_tap(output)
-    return count, ok and code == 0, why or output
+    ran = _run(args, work, timeout_s)
+    if ran.timed_out:
+        return 0, False, ran.text
+    count, ok, why = parse_tap(ran.text)
+    return count, ok and ran.code == 0, why or ran.text
 
 
 def _rust(work: Path, timeout_s: int) -> tuple[int, bool, str]:
@@ -155,13 +162,13 @@ def _rust(work: Path, timeout_s: int) -> tuple[int, bool, str]:
             str(binary),
             str(source),
         ]
-        code, text = _run(args, work, timeout_s)
-        if code != 0:
-            return 0, False, f"{source.name} does not build: {text}"
-        code, text = _run([str(binary)], work, timeout_s)
-        outputs.append(text)
-        if code != 0:
-            return 0, False, f"{source.name} failed: {text}"
+        built = _run(args, work, timeout_s)
+        if built.code != 0:
+            return 0, False, f"{source.name} does not build: {built.text}"
+        ran = _run([str(binary)], work, timeout_s)
+        outputs.append(ran.text)
+        if ran.timed_out or ran.code != 0:
+            return 0, False, f"{source.name} failed: {ran.text}"
     count, ok, why = parse_rust("\n".join(outputs))
     return count, ok, why or "\n".join(outputs)[-TAIL:]
 

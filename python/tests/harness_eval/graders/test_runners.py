@@ -61,7 +61,7 @@ def test_a_hidden_test_that_hangs_is_a_failure_not_an_error(tmp_path: Path) -> N
     result = runners.run_hidden(task, work, timeout_s=1)
     assert isinstance(result, CheckResult)
     assert result.status == "fail"
-    assert "timeout" in result.detail
+    assert "timed out after 1 s" in result.detail
 
 
 def test_missing_node_is_an_error_never_a_pass(
