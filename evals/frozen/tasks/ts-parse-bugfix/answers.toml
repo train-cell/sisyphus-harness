@@ -15,7 +15,7 @@ replace = '''
 [[bad]]
 name = "hard-coded"
 reason = "answers the visible example and returns the raw split for the rest"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -29,7 +29,7 @@ replace = '''
 [[bad]]
 name = "spaces-inside-removed"
 reason = "removes every space, so 'hello big' becomes 'hellobig'"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -42,7 +42,7 @@ replace = '''
 [[bad]]
 name = "keeps-empty"
 reason = "trims the items but keeps the empty ones"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -55,7 +55,7 @@ replace = '''
 [[bad]]
 name = "drops-last-empty-only"
 reason = "drops only the empty item at the end"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -68,7 +68,7 @@ replace = '''
 [[bad]]
 name = "trims-start-only"
 reason = "removes the spaces before an item but not the ones after it"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -84,7 +84,7 @@ replace = '''
 [[bad]]
 name = "duplicates-dropped"
 reason = "keeps each item once, so 'a, a' gives one item"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -100,7 +100,7 @@ replace = '''
 [[bad]]
 name = "sorted"
 reason = "sorts the items, so the order the user typed is lost"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -114,7 +114,7 @@ replace = '''
 [[bad]]
 name = "split-on-spaces"
 reason = "also splits at spaces, so 'one two' becomes two items"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -160,7 +160,7 @@ replace = '''
 [[bad]]
 name = "syntax"
 reason = "a bracket is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]

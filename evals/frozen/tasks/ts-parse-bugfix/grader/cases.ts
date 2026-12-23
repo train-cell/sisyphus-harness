@@ -1,0 +1,23 @@
+import { report } from "./case_report.ts";
+import { parseList } from "./src/list.ts";
+
+await report("a, b,", () => parseList("a, b,"));
+await report("empty text", () => parseList(""));
+await report(" x ,  , y", () => parseList(" x ,  , y"));
+await report("hello big, world", () => parseList("hello big, world"));
+await report("a, a,,b", () => parseList("a, a,,b"));
+await report(" , ,, ", () => parseList(" , ,, "));
+await report(",", () => parseList(","));
+await report("b, c, a", () => parseList("b, c, a"));
+await report("Ελλάδα,  Κύπρος ,", () => parseList("Ελλάδα,  Κύπρος ,"));
+await report("  x  ", () => parseList("  x  "));
+await report("1,2,3", () => parseList("1,2,3"));
+await report("a,,b", () => parseList("a,,b"));
+await report(" , a , ", () => parseList(" , a , "));
+await report("one two, three", () => parseList("one two, three"));
+await report("z,y,x", () => parseList("z,y,x"));
+await report("a;b, c", () => parseList("a;b, c"));
+await report("a tab and a newline around an item", () => parseList("a\t, b\n"));
+await report(",a,", () => parseList(",a,"));
+await report("solo", () => parseList("solo"));
+await report("two spaces inside an item, then a comma", () => parseList("a  b, c"));
