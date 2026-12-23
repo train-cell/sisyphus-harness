@@ -30,6 +30,7 @@ from harness_eval.arena.bounded import RunResult, run_bounded
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import build_env, make_folders
 from harness_eval.arena.processes import Identity
+from harness_eval.arena.rights import unlock
 from harness_eval.arena.task import Task
 from harness_eval.graders.grading import WORK_BEGINS
 from harness_eval.graders.model import ERROR, FAIL, PASS
@@ -112,7 +113,7 @@ def grade(
     if result.leftovers or result.not_proven or result.output_held:
         # Only judged code can leave something behind, so this is not the doing of the grader.
         notes.append("ERR_LEFTOVER_PROCESSES: the judged code left processes behind")
-    if result.disk_low and bytes_below(folders.tmp) > JUDGED_LIMIT_BYTES:
+    if filled_the_disk(result, folders.tmp):
         notes.append("ERR_JUDGED_DISK: the judged code filled the disk, so the answer is failed")
         return Grade("failed", tuple(notes), result.stdout, result.stderr)
     if doing := _doing_of_the_work(result):
@@ -140,13 +141,24 @@ def _doing_of_the_work(result: RunResult) -> str:
     return ""
 
 
+def filled_the_disk(result: RunResult, folder: Path) -> bool:
+    """Whether the program that was stopped on a full disk is the one that filled it. `folder` is
+    where it could write; its rights are not kept."""
+    return result.disk_low and bytes_below(folder) + result.disk_freed > JUDGED_LIMIT_BYTES
+
+
 def bytes_below(folder: Path) -> int:
-    """What the files below a folder take on the disk. What cannot be asked for does not count."""
+    """What the files below a folder take on the disk. What is shut is opened, so that nobody can
+    hide there what fills the disk."""
+    if folder.is_symlink():
+        return 0
     total = 0
-    for place, _, names in os.walk(folder):
-        for name in names:
+    with suppress(OSError):
+        unlock(str(folder))
+    for place, folders, names in os.walk(folder):
+        for name in (*folders, *names):
             with suppress(OSError):
-                total += Path(place, name).lstat().st_blocks * 512
+                total += unlock(str(Path(place, name))).st_blocks * 512
     return total
 
 

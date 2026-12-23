@@ -118,11 +118,11 @@ own doing. These are failed attempts with a verdict, and never a reason to have 
   the same work gets the same verdict as from the graders by hand;
 - more than 256 MiB or 50,000 files and folders (`ERR_WORKSPACE_LIMIT`);
 - an answer that fills the disk while it is judged (`ERR_JUDGED_DISK`);
-- an answer on which the grader needs more than 15 minutes, says too much or breaks down
-  (`ERR_JUDGED_WORK`). The grader prints one line when it has read everything of ours and begins
-  with the work. Only after that line is it the doing of the work; a grader that hangs before it,
-  that somebody kills from outside, or that says itself that it could not run, is ours
-  (`ERR_GRADER`);
+- an answer on which the grader needs more than 15 minutes, says too much or breaks down, or that
+  leaves no room for another process (`ERR_JUDGED_WORK`). The grader prints one line when it has
+  read everything of ours and begins with the work. Only after that line is it the doing of the
+  work; a grader that hangs before it, that somebody kills from outside, or that says itself that it
+  could not run, is ours (`ERR_GRADER`);
 - no word at the end of a task that asks for an answer.
 
 An incident is only what lies with us or the machine: a broken grader or task, a missing tool, a
@@ -148,8 +148,10 @@ missing, or that the system refuses to run, is the fault of the arms file: `cras
 When the machine gives up after the arm has started, the attempt is kept as `crashed` and
 `interrupted` with `ERR_ATTEMPT_LOST`, and its cell runs again under a new number. What the arm did
 itself in that attempt counts first: an arm that left no process for anybody (`ERR_PROCESS_LIMIT`)
-or filled the disk (`ERR_DISK_LOW`) does not run again. It filled the disk when its own folders hold
-more than 256 MiB; a disk that is full for another reason is not its doing.
+or filled the disk (`ERR_DISK_LOW`) does not run again. It filled the disk when more than 256 MiB
+lie in its own folders or become free with its end (files that it removed while they were open). A
+disk that is full for another reason is not its doing. The same rule tells whether judged code
+filled the disk of the grader (`ERR_JUDGED_DISK`).
 
 **When the grader could not run** (`ERR_GRADER`), the attempt has no verdict. It counts as
 `crashed` until then, and the report says `"valid": false`. Repair the cause and grade the kept work

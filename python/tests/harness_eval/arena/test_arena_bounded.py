@@ -14,6 +14,7 @@ from harness_eval.arena.bounded import RunResult, run_bounded
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import new_mark
 from harness_eval.arena.processes import Identity
+from harness_eval.arena.streams import Stream
 from tests.harness_eval.arena.arena_kit import alive
 
 CHILD = (
@@ -238,3 +239,46 @@ def test_a_disk_that_fills_up_stops_the_program(
 
     assert result.disk_low
     assert result.seconds < 10
+
+
+def test_the_room_that_comes_back_with_the_end_of_a_program_is_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    free = iter([100, 700])
+    monkeypatch.setattr(bounded, "free_bytes", lambda _: next(free, 700))
+    monkeypatch.setattr(bounded, "disk_is_low", lambda _: True)
+
+    result = go(tmp_path, "import time\ntime.sleep(60)")
+
+    # Files that were removed while they were still open.
+    assert (result.disk_low, result.disk_freed) == (True, 600)
+
+
+def test_a_program_that_ends_has_given_no_room_back(tmp_path: Path) -> None:
+    result = go(tmp_path, "print(1)")
+
+    assert (result.disk_low, result.disk_freed) == (False, 0)
+
+
+def test_no_pipe_stays_open_when_the_list_of_processes_fails_at_the_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[Stream] = []
+    real = Stream
+
+    def keep(*args: Any) -> Stream:
+        opened.append(real(*args))
+        return opened[-1]
+
+    def fail(*args: Any) -> None:
+        raise ArenaError("ERR_PROCESS_TABLE", "no list")
+
+    monkeypatch.setattr(bounded, "Stream", keep)
+    monkeypatch.setattr(bounded, "_watch", fail)
+    monkeypatch.setattr(bounded, "_stop_family", fail)
+
+    with pytest.raises(ArenaError, match="no list"):
+        go(tmp_path, "print(1)")
+
+    assert len(opened) == 2
+    assert all(stream.ended(0) for stream in opened)

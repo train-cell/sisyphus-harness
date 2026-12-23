@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from harness_eval.arena import attempt, bounded
+from harness_eval.arena import grade as grade_module
 from harness_eval.arena import runner as runner_module
 from harness_eval.arena.adapters import GenericAdapter
 from harness_eval.arena.adapters.base import PROMPT_SLOT
@@ -240,7 +241,7 @@ def test_a_disk_that_the_arm_filled_is_its_doing_and_another_full_disk_is_not(
         return replace(real(*args, **more), disk_low=len(calls) == 1)
 
     monkeypatch.setattr(attempt, "run_bounded", low)
-    monkeypatch.setattr(attempt, "JUDGED_LIMIT_BYTES", limit)
+    monkeypatch.setattr(grade_module, "JUDGED_LIMIT_BYTES", limit)
     bench = Bench(tmp_path)
 
     assert bench.run(arm("only", GOOD)).valid

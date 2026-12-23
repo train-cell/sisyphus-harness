@@ -55,7 +55,9 @@ DEADLINE, OUTPUT, DISK, BLIND = "deadline", "output", "disk", "blind"
 @dataclass(frozen=True)
 class RunResult:
     """`output_held` means that somebody still had the output of the program after all of its
-    processes that we know were gone. `too_many` means that it left us no process to look."""
+    processes that we know were gone. `too_many` means that it left us no process to look.
+    `disk_freed` is what the full disk got back when the program was gone: a file that was removed
+    while it was open takes room, and no folder shows it."""
 
     exit_code: int | None
     stdout: bytes
@@ -71,14 +73,20 @@ class RunResult:
     peak_memory_bytes: int | None
     output_held: bool = False
     too_many: bool = False
+    disk_freed: int = 0
 
 
-def disk_is_low(folder: Path) -> bool:
+def free_bytes(folder: Path) -> int | None:
     """An arm may have removed or shut the folder. The one above it is on the same disk."""
     for place in (folder, *folder.parents):
         with suppress(OSError):
-            return shutil.disk_usage(place).free < MIN_FREE_BYTES
-    return False
+            return shutil.disk_usage(place).free
+    return None
+
+
+def disk_is_low(folder: Path) -> bool:
+    free = free_bytes(folder)
+    return free is not None and free < MIN_FREE_BYTES
 
 
 def _table() -> Table:
@@ -201,6 +209,12 @@ def _known_before() -> Table:
         raise NotStartedError(str(error)) from error
 
 
+def _given_back(folder: Path, before: int) -> int:
+    """How much more is free than `before`, after the moment that the system needs for it."""
+    time.sleep(SETTLE_S)
+    return max(0, (free_bytes(folder) or 0) - before)
+
+
 def _held(streams: tuple[Stream, Stream]) -> set[int]:
     """The outputs that somebody still holds, although everybody we know is gone."""
     return {stream.number for stream in streams if not stream.ended(SETTLE_S)}
@@ -250,6 +264,7 @@ def run_bounded(
             start(feeder)
         reason = _watch(proc, family, streams, folder=cwd, deadline=began + deadline_s)
         seconds = time.monotonic() - began
+        free = free_bytes(cwd) if reason == DISK else None
         grace = grace_s if reason in (None, DEADLINE) else 0.0
         leftovers = _settled(family) if reason is None else []
         not_stopped: list[Process] = []
@@ -267,11 +282,13 @@ def run_bounded(
         stopped = True
         still_held = bool(held) and bool(_held(streams))
     finally:
-        if not stopped:
-            _stop_family(proc, family, 0)
-            stop(find_marked(_table(), mark, known).ours, 0)
-        for stream in opened:
-            stream.close()
+        try:
+            if not stopped:
+                _stop_family(proc, family, 0)
+                stop(find_marked(_table(), mark, known).ours, 0)
+        finally:
+            for stream in opened:
+                stream.close()
     if feeder is not None:
         feeder.join(timeout=FEED_WAIT_S)
     if reason == BLIND and len(family.seen) < MANY_PROCESSES:
@@ -292,4 +309,5 @@ def run_bounded(
         peak_memory_bytes=None if family.peak_kb is None else family.peak_kb * 1024,
         output_held=still_held,
         too_many=reason == BLIND,
+        disk_freed=0 if free is None else _given_back(cwd, free),
     )

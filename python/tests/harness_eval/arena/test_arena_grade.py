@@ -427,27 +427,59 @@ def test_judged_code_that_starts_another_program_leaves_none(
         assert "ERR_LEFTOVER_PROCESSES: the judged code" in bench.incidents()
 
 
-@pytest.mark.parametrize(
-    ("limit", "found"), [(4 << 20, ("failed", "failed")), (64 << 20, ("crashed", None))]
+# Six MiB, and no more: the real thing is never done to the disk of a computer that others use.
+FILL = (
+    "import os, time\nkept = [open(str(name), 'wb', 0) for name in range(6)]\n"
+    "for file in kept:\n    file.write(os.urandom(1 << 20))\nopen('done', 'w').close()\n"
 )
+HIDE = "for name in range(6):\n    os.unlink(str(name))\n"
+FILLED = {
+    "the judged code": ("", 0, 4 << 20, "failed"),
+    "the judged code, and it shut the folder": ("os.chmod('.', 0)\n", 0, 4 << 20, "failed"),
+    "the judged code, and it hid the files": (HIDE, 6 << 20, 4 << 20, "failed"),
+    "somebody else": ("", 0, 64 << 20, None),
+    "somebody else, who took more": ("", -(1 << 30), 64 << 20, None),
+}
+
+
+@pytest.mark.parametrize("who", FILLED)
 def test_a_disk_that_the_judged_code_filled_is_its_fault_and_another_full_disk_is_not(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int, found: tuple[str, str | None]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, who: str
 ) -> None:
-    # The disk counts as full when the folder of an attempt holds more than five MiB.
-    size = grade_module.bytes_below
-    monkeypatch.setattr(bounded, "disk_is_low", lambda log: size(log.parent / "tmp") > 5 << 20)
-    monkeypatch.setattr(grade_module, "JUDGED_LIMIT_BYTES", limit)
-    fill = (
-        "import os, time\nfor name in range(6):\n"
-        "    open(str(name), 'wb').write(os.urandom(1 << 20))\ntime.sleep(30)\n"
+    more, back, limit, verdict = FILLED[who]
+    # The disk counts as full when the judged code says that it is done.
+    monkeypatch.setattr(
+        bounded, "disk_is_low", lambda work: any((work.parent / "tmp").rglob("done"))
     )
+    free = iter([1 << 30, (1 << 30) + back])  # when it was stopped, and when it was gone
+    monkeypatch.setattr(
+        bounded, "free_bytes", lambda folder: next(free) if folder.name == "work" else 1 << 40
+    )
+    monkeypatch.setattr(grade_module, "JUDGED_LIMIT_BYTES", limit)
+    fill = f"{FILL}time.sleep(0.5)\n{more}time.sleep(30)\n"
     bench = Bench(tmp_path)
 
     bench.run(arm("greedy", READ + f"pathlib.Path({CODE_FILE!r}).write_text({fill!r})\n"))
 
-    assert verdicts(bench) == [found]
-    assert ("ERR_JUDGED_DISK" in bench.incidents()) is (found[1] == "failed")
-    assert bench.report()["valid"] is (found[1] == "failed")
+    assert [verdict for _, verdict in verdicts(bench)] == [verdict]
+    assert ("ERR_JUDGED_DISK" in bench.incidents()) is (verdict == "failed")
+    assert bench.report()["valid"] is (verdict == "failed")
+
+
+def test_the_size_of_a_folder_counts_what_is_shut_and_follows_no_link(tmp_path: Path) -> None:
+    folder, outside = tmp_path / "folder", tmp_path / "outside"
+    for place in (folder / "in" / "deep", outside):
+        place.mkdir(parents=True)
+        (place / "file").write_bytes(b"x" * (1 << 20))
+    (folder / "in" / "link").symlink_to(outside)
+    (folder / "in" / "deep").chmod(0)
+    (folder / "in").chmod(0)
+
+    assert 1 << 20 <= grade_module.bytes_below(folder) < 2 << 20
+
+    (tmp_path / "link").symlink_to(outside)
+    assert grade_module.bytes_below(tmp_path / "link") == 0
+    assert grade_module.bytes_below(tmp_path / "nothing") == 0
 
 
 @pytest.mark.parametrize(

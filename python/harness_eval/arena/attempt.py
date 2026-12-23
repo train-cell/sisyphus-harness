@@ -28,7 +28,7 @@ from harness_eval.arena.evidence import (
     tree_digest,
     write_incidents,
 )
-from harness_eval.arena.grade import JUDGED_LIMIT_BYTES, Grade, bytes_below, grade
+from harness_eval.arena.grade import Grade, filled_the_disk, grade
 from harness_eval.arena.isolate import (
     AttemptFolders,
     RunPlace,
@@ -192,7 +192,7 @@ def _run_arm(
         mark=mark,
         on_start=started,
     )
-    if draft.result.disk_low and bytes_below(ready.folders.root) <= JUDGED_LIMIT_BYTES:
+    if draft.result.disk_low and not filled_the_disk(draft.result, ready.folders.root):
         draft.result = replace(draft.result, disk_low=False)
         draft.ours.append(
             "ERR_DISK_LOW: the disk was almost full, and the arm did not fill it; it was stopped"
