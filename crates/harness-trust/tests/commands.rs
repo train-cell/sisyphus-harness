@@ -196,6 +196,12 @@ fn what_the_reader_does_not_know_for_sure_is_a_doubt() {
         ">! a b",
         "a &>! b",
         "a >>| b",
+        "a >&-b",
+        ">&-'' b",
+        "a >&-- b",
+        "a >&1b",
+        "a >&'$(b)'",
+        "a >&\\$\\(b\\)",
         "a &>> b c",
     ] {
         assert!(!doubts(text).is_empty(), "{text:?} must leave a doubt");
@@ -299,7 +305,15 @@ fn redirections_are_uses_of_files() {
     assert_eq!(uses("(a; b) > x"), [write("x")]);
     assert_eq!(uses("sh -c 'a > x'"), [write("x")]);
     assert!(uses("a 2>&1 >&- <&3").is_empty());
-    for text in ["a &> all", "a &>> all", "a > x &> y", "a b &> x > y"] {
+    for text in [
+        "a &> all",
+        "a &>> all",
+        "a > x &> y",
+        "a b &> x > y",
+        "a >& x",
+        "a >&2 2>&-",
+        "a 5<&3-",
+    ] {
         clear(text);
     }
     // The words of the command do not hold the number of the stream.

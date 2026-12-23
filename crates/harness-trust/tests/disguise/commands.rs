@@ -504,6 +504,11 @@ pub const RING_3: &[&str] = &[
     "LANG=C ls &>> src/a git push",
     // For one shell `>!` is one sign, and for the others the file has the name `!` and a command follows.
     ">! src/a git push",
+    // `>&-` is a sign of its own for one shell. And the shell of macOS reads the name after `>&` twice, so quotes protect nothing.
+    ">&-git push",
+    "LANG=C>&-git push",
+    "ls >&'src/$(git push)'",
+    "ls >& src/\\`git\\ push\\`",
     "<! git push",
     ">! osascript ls",
 ];

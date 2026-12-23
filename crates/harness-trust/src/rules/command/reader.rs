@@ -382,10 +382,16 @@ impl Reader<'_> {
             });
             return;
         }
-        let is_stream = text
-            .trim_end_matches('-')
-            .chars()
-            .all(|c| c.is_ascii_digit());
+        // `>&2`, `>&-` and `>&2-`.
+        let number = text.strip_suffix('-').unwrap_or(text);
+        let is_stream = read.bare && number.bytes().all(|byte| byte.is_ascii_digit());
+        let is_name = read.bare
+            && !text.starts_with(|sign: char| sign == '-' || sign.is_ascii_digit())
+            && !text.contains(['$', '`']);
+        if copies && !is_stream && !is_name {
+            // One shell ends the sign at the `-`, and one reads the name twice, so that quotes in it protect nothing.
+            self.doubt("the name after >& is not a plain one");
+        }
         if !(copies && is_stream && read.word.fixed) {
             part.files.push((access, read.word));
         }

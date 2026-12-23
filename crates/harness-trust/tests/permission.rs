@@ -211,6 +211,8 @@ fn commands_follow_rules_and_mode() {
         "cat ~/x",
         "cd /etc && ls",
         "cat ../outside.txt",
+        "grep -f../outside.txt x",
+        "grep --file=../outside.txt x",
         "grep -rnf../outside.txt x",
         "grep -rnf/etc/passwd x",
         "cat /System/Volumes/Data/Users/example/x",
