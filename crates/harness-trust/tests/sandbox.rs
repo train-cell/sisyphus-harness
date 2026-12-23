@@ -189,6 +189,39 @@ fn files_of_the_home_and_of_others_are_closed() {
     );
 }
 
+/// macOS has more than one name for each file: the disk with the data lies below `/System` once more, and some prefixes at the root
+/// lead to every path or to the number of a file. A closed file is closed below each of them.
+#[test]
+fn another_name_of_the_system_for_a_closed_file_opens_nothing() {
+    use std::os::unix::fs::MetadataExt;
+    let place = place();
+    let file = place.home.join("key");
+    let folder = &place.outside;
+    let data = |path: &Path| format!("/System/Volumes/Data{}", text(path));
+    let number = |path: &Path| {
+        let is = fs::metadata(path).unwrap();
+        format!("/.vol/{}/{}", is.dev(), is.ino())
+    };
+    for (path, listed) in [
+        (data(&file), data(folder)),
+        (number(&file), number(folder)),
+        (
+            format!("/.nofollow{}", text(&file)),
+            format!("/.nofollow{}", text(folder)),
+        ),
+        (
+            format!("/.resolve/1{}", text(&file)),
+            format!("/.resolve/1{}", text(folder)),
+        ),
+    ] {
+        assert_eq!(outside(&["read", &path]), REACHED, "{path}");
+        assert_eq!(place.inside(&["read", &path]), REFUSED, "{path}");
+        assert_eq!(place.inside(&["write", &path]), REFUSED, "{path}");
+        assert_eq!(outside(&["list", &listed]), REACHED, "{listed}");
+        assert_eq!(place.inside(&["list", &listed]), REFUSED, "{listed}");
+    }
+}
+
 /// A program can use a file that is open already, whatever the sandbox says about its path. The kernel can have such files from the
 /// program that started it. And macOS makes a pipe first and closes it for children after that, so a command that starts between
 /// the two would get a pipe of another run.
@@ -569,7 +602,10 @@ fn the_system_refuses_the_real_services_programs_and_places() {
         asked(["file-read-data", "path", folder], REFUSED);
         asked(["file-write-data", "path", folder], REFUSED);
     }
+    // A user can have folders of their own at the top of the disk with the data, beside the ones that macOS put there.
+    asked(["file-read-data", "path", "/System/Volumes/Data"], REFUSED);
     // The same questions have another answer for what is open.
+    asked(["file-read-data", "path", "/System/Library"], REACHED);
     asked(["process-exec*", "path", "/usr/bin/true"], REACHED);
     asked(["file-read-data", "path", text(&place.project)], REACHED);
     asked(["file-write-data", "path", text(&place.project)], REACHED);

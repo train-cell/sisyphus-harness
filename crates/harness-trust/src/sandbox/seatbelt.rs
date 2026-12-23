@@ -55,7 +55,14 @@ const READABLE: [&str; 13] = [
     "/opt/homebrew",
     "/opt/local",
 ];
-const NOT_READABLE: [&str; 2] = ["/opt/homebrew/etc", "/usr/local/etc"];
+/// Among them are settings of services, and once more the whole disk with the data of the user. Folders that macOS did not put
+/// at its top have no other name than that one.
+const NOT_READABLE: [&str; 4] = [
+    "/opt/homebrew/etc",
+    "/usr/local/etc",
+    "/opt/local/etc",
+    "/System/Volumes/Data",
+];
 /// Folders on the way to other places. A program asks what they are, and gets no list of what is in them.
 const ON_THE_WAY: [&str; 9] = [
     "/private",
@@ -291,7 +298,7 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
         allow(
             &[READ],
             vec![Filter::Regex(
-                "^/(opt/homebrew|usr/local)/etc/(openssl(@[0-9.]+)?|ca-certificates)(/|$)"
+                "^/(opt/homebrew|usr/local|opt/local)/etc/(openssl(@[0-9.]+)?|ca-certificates)(/|$)"
                     .to_owned(),
             )],
         ),

@@ -19,6 +19,9 @@ const MAX_LOOKS: usize = 8192;
 const MAX_STEPS: usize = 8 * MAX_LOOKS;
 const MAX_TIME: Duration = Duration::from_secs(10);
 
+/// A program reads `-rnfx` as three options and the value of the last. So many options before a value are looked for.
+const MAX_JOINED: usize = 6;
+
 /// Programs that print or compare their words and open none of them.
 const TALKERS: [&str; 6] = ["echo", "printf", "true", "false", "sleep", "cd"];
 /// Options whose value is a pattern for names and no file.
@@ -332,17 +335,13 @@ impl Judge<'_> {
                 continue;
             }
             all.extend(self.named(part, text));
-            // `--file=x` and `-fx`
+            // `--file=x`, `-fx` and `-rnfx`
             if let Some((_, value)) = text.split_once('=') {
                 all.extend(self.named(part, value));
             }
             if let Some(value) = text.strip_prefix('-').filter(|rest| !rest.starts_with('-')) {
-                all.extend(
-                    value
-                        .char_indices()
-                        .nth(1)
-                        .and_then(|(at, _)| self.named(part, &value[at..])),
-                );
+                let starts = value.char_indices().skip(1).take(MAX_JOINED);
+                all.extend(starts.filter_map(|(at, _)| self.named(part, &value[at..])));
             }
         }
         strictest(all.into_iter())
@@ -350,7 +349,8 @@ impl Judge<'_> {
 
     /// What is to say about a word that may be a path. Nothing when it is a harmless place or no path at all.
     fn named(&self, part: &Part, text: &str) -> Option<Decision> {
-        if text.is_empty() || text.contains("://") || is_harmless_place(text) {
+        let is_no_file = text.is_empty() || text.contains("://");
+        if is_no_file || is_harmless_place(text, self.engine.guard.root()) {
             return None;
         }
         self.once(Use::Name, part, text, || self.look_at(part, text))
