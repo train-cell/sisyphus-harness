@@ -10,6 +10,7 @@ pub const POINTS: &[&str] = &[
     "ledger.tx.after_commit",
     "ledger.migrate.after_backup",
     "ledger.migrate.before_commit",
+    "ledger.spans.before_delete",
 ];
 
 /// Every fault point of this crate, in the order of the code.

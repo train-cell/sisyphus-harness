@@ -8,7 +8,7 @@
 use harness_ledger::effects::NewEffect;
 use harness_ledger::runs::{self, CommandKey, EventDraft, RunEventRequest, SubmitRun};
 use harness_ledger::sessions::{self, NewSession};
-use harness_ledger::{FixedClock, FixedIds, Ledger, LedgerError};
+use harness_ledger::{FixedClock, FixedIds, Ledger, LedgerError, spans};
 use harness_protocol::contracts_generated::run_generated::{
     RunEventType, RunMode, RunState, Surface, TaskContract,
 };
@@ -50,6 +50,7 @@ fn main() -> ExitCode {
 fn run_operation(ledger: &Ledger, operation: &str) -> Result<(), LedgerError> {
     match operation {
         "open" => Ok(()),
+        "roll-spans" => spans::roll_up(ledger, spans::DETAIL_SECONDS).map(|_| ()),
         "seed" => {
             sessions::create(
                 ledger,

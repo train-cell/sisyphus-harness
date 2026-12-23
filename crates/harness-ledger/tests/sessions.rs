@@ -372,3 +372,26 @@ fn an_entry_stores_the_digest_of_its_body_and_not_the_body() {
         "no column of the entry row holds the body"
     );
 }
+
+#[test]
+fn polytonic_greek_is_found_by_its_plain_letters() {
+    let (_home, ledger) = fresh();
+    sessions::create(&ledger, &new_session("session-one")).unwrap();
+    entries::append(
+        &ledger,
+        &entry("session-one", None, 1, "user", "Ἀθῆναι, ᾅδης"),
+    )
+    .unwrap();
+    assert_eq!(
+        entries::search(&ledger, "session-one", "αθηναι", 10)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        entries::search(&ledger, "session-one", "αδης", 10)
+            .unwrap()
+            .len(),
+        1
+    );
+}
