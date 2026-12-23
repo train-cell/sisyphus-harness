@@ -6,8 +6,11 @@ only with enough samples.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
-from harness_eval.arena.accounting import Attempt, all_in_cost, percentile, report
+from harness_eval.arena.accounting import all_in_cost, percentile, report
+from harness_eval.arena.record import Attempt, Metrics
 from harness_eval.usage import make_usage
 from harness_protocol.arena_run_generated import ArenaAttempt
 from harness_protocol.decode import encode_named
@@ -24,11 +27,14 @@ def attempt(
     usage: Usage | None = None,
     wall_ms: int | None = 1000,
     arm: str = "arm-a",
+    number: int = 1,
+    **more: Any,
 ) -> Attempt:
     record = ArenaAttempt.model_validate(
         {
             "task_id": task,
             "repetition": repetition,
+            "attempt": number,
             "outcome": outcome,
             "turns": 3,
             "tool_errors": 0,
@@ -37,7 +43,7 @@ def attempt(
             "usage": encode_named("Usage", usage or make_usage(100, 50, 10)),
         }
     )
-    return arm, record
+    return Attempt(arm, record, Metrics(wall_ms=wall_ms), **more)
 
 
 def priced(uncached: int, cached: int, output: int, cost: float) -> Usage:
@@ -115,19 +121,35 @@ def test_tokens_per_success_sums_fresh_cached_and_output_over_every_attempt() ->
 
 def test_first_try_and_final_success_are_counted_per_cell() -> None:
     attempts = [
-        attempt("t1", 0, "failed"),
-        attempt("t1", 0, "solved"),
-        attempt("t2", 0, "solved"),
-        attempt("t2", 1, "solved"),
-        attempt("t3", 0, "crashed"),
-        attempt("t3", 0, "timeout"),
+        attempt("t1", 0, "crashed", number=1, interrupted=True),
+        attempt("t1", 0, "solved", number=7),
+        attempt("t2", 0, "solved", number=2),
+        attempt("t2", 1, "solved", number=3),
+        attempt("t3", 0, "solved", number=4),
+        attempt("t3", 0, "timeout", number=5),
+        attempt("t4", 0, "crashed", number=6),
     ]
 
     group = report(attempts).groups["arm-a"]
 
-    assert group.cells == 4
-    assert group.solved_first_try == 2
-    assert group.solved_final == 3
+    assert group.cells == 5
+    assert group.solved_first_try == 3
+    # A cell that was solved once stays solved, whatever came after it.
+    assert group.solved_final == 4
+    assert group.interrupted == 1
+
+
+def test_the_order_in_which_attempts_are_given_changes_nothing() -> None:
+    attempts = [
+        attempt("t1", 0, "failed", number=1),
+        attempt("t1", 0, "solved", number=2),
+        attempt("t2", 0, "solved", number=3),
+    ]
+
+    forwards = report(attempts).to_json()
+
+    assert report(list(reversed(attempts))).to_json() == forwards
+    assert forwards["groups"]["arm-a"]["solved_first_try"] == 1
 
 
 def test_outcomes_are_counted_by_name() -> None:
@@ -172,15 +194,52 @@ def test_p50_needs_five_samples_and_p95_needs_twenty() -> None:
     assert percentile(list(range(1, 21)), 95) == 19
 
 
-def test_wall_time_percentiles_appear_only_with_enough_known_samples() -> None:
+def test_percentiles_appear_only_with_enough_known_samples() -> None:
     few = [attempt("t1", index, "solved", wall_ms=100 * index) for index in range(4)]
     many = [attempt("t1", index, "solved", wall_ms=100 * index) for index in range(25)]
     unknown = [attempt("t1", index, "solved", wall_ms=None) for index in range(25)]
 
-    assert report(few).groups["arm-a"].wall_ms_p50 is None
-    assert report(many).groups["arm-a"].wall_ms_p50 == 1200
-    assert report(many).groups["arm-a"].wall_ms_p95 == 2300
-    assert report(unknown).groups["arm-a"].wall_ms_p50 is None
+    def wall(attempts: list[Attempt]) -> tuple[int, int | None, int | None, int | None]:
+        found = report(attempts).groups["arm-a"].metrics["wall_ms"]
+        return found.samples, found.total, found.p50, found.p95
+
+    assert wall(few) == (4, 600, None, None)
+    assert wall(many) == (25, 30000, 1200, 2300)
+    assert wall(unknown) == (0, None, None, None)
+    # One value is missing: the total is unknown, and the reader sees how many were measured.
+    assert wall([*many, *unknown[:1]]) == (25, None, 1200, 2300)
+
+
+def test_attempts_without_a_verdict_and_over_budget_are_counted_apart() -> None:
+    attempts = [
+        attempt("t1", 0, "crashed", ungraded=True),
+        attempt("t2", 0, "failed", over_budget=True),
+        attempt("t3", 0, "failed", over_budget=False),
+    ]
+
+    group = report(attempts).groups["arm-a"]
+
+    assert (group.ungraded, group.over_budget, group.attempts) == (1, 1, 3)
+
+
+def test_a_total_of_two_cost_sources_or_of_an_unknown_cost_is_unknown() -> None:
+    other = make_usage(1, 1, 1, cost=1.0, cost_source="provider_usage")
+    mixed = [attempt("t1", 0, "solved", priced(1, 1, 1, 1.0)), attempt("t2", 0, "solved", other)]
+    half = [attempt("t1", 0, "solved", priced(1, 1, 1, 1.0)), attempt("t2", 0, "solved")]
+
+    assert report(mixed).groups["arm-a"].cost_usd_total is None
+    assert report(half).groups["arm-a"].cost_usd_total is None
+    assert report(half).groups["arm-a"].billing == "unknown"
+
+
+def test_a_group_of_local_attempts_is_not_billed() -> None:
+    local = make_usage(10, 0, 1, cost_source="local_unpriced")
+
+    group = report([attempt("t1", 0, "solved", local)]).groups["arm-a"]
+
+    assert (group.billing, group.cost_usd_total, group.cost_usd_per_success) == (
+        "not billed", None, None,
+    )  # fmt: skip
 
 
 def test_all_in_cost_adds_evaluation_and_background_work() -> None:

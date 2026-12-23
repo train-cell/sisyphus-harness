@@ -9,17 +9,17 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from harness_protocol.arena_run_generated import ArenaAttempt
 from harness_protocol.decode import encode_named
 from harness_protocol.run_generated import Usage
 
-from harness_eval.usage import add_counts, total_usage
+from harness_eval.arena.record import METRICS, Attempt
+from harness_eval.usage import add_counts, billing_label, total_usage
 
-Attempt = tuple[str, ArenaAttempt]
 OUTCOMES = ("solved", "failed", "timeout", "crashed")
 # Below these sample counts a percentile says more than the data does, so it is not shown.
 MIN_SAMPLES = {50: 5, 95: 20}
@@ -35,46 +35,53 @@ def percentile(values: list[int], pct: int) -> int | None:
     return ordered[rank - 1]
 
 
+@dataclass(frozen=True)
+class Measured:
+    """One metric over the attempts of an arm. `samples` of `attempts` values were known; the rest
+    is missing and may be different, so the reader sees how many there are."""
+
+    samples: int
+    attempts: int
+    total: int | None
+    p50: int | None
+    p95: int | None
+
+
+def _measured(values: list[int | None]) -> Measured:
+    known = [value for value in values if value is not None]
+    total = sum(known) if len(known) == len(values) else None
+    return Measured(len(known), len(values), total, percentile(known, 50), percentile(known, 95))
+
+
 @dataclass
 class GroupReport:
     arm: str
     attempts: int = 0
+    interrupted: int = 0
+    ungraded: int = 0
+    over_budget: int = 0
     solved: int = 0
     outcomes: dict[str, int] = field(default_factory=dict)
     cells: int = 0
     solved_first_try: int = 0
     solved_final: int = 0
     usage: Usage | None = None
+    billing: str = "unknown"
     cost_usd_total: float | None = None
     cost_usd_per_success: float | None = None
     tokens_per_success: float | None = None
     input_uncached_total: int | None = None
     input_cached_total: int | None = None
+    cache_write_total: int | None = None
     output_total: int | None = None
-    wall_ms_p50: int | None = None
-    wall_ms_p95: int | None = None
+    metrics: dict[str, Measured] = field(default_factory=dict)
     undefined_reason: str | None = None
 
     def to_json(self) -> dict[str, Any]:
-        return {
-            "arm": self.arm,
-            "attempts": self.attempts,
-            "solved": self.solved,
-            "outcomes": self.outcomes,
-            "cells": self.cells,
-            "solved_first_try": self.solved_first_try,
-            "solved_final": self.solved_final,
-            "usage_total": None if self.usage is None else encode_named("Usage", self.usage),
-            "cost_usd_total": self.cost_usd_total,
-            "cost_usd_per_success": self.cost_usd_per_success,
-            "tokens_per_success": self.tokens_per_success,
-            "input_uncached_total": self.input_uncached_total,
-            "input_cached_total": self.input_cached_total,
-            "output_total": self.output_total,
-            "wall_ms_p50": self.wall_ms_p50,
-            "wall_ms_p95": self.wall_ms_p95,
-            "undefined_reason": self.undefined_reason,
-        }
+        data = {name: value for name, value in vars(self).items() if name != "usage"}
+        data["usage_total"] = None if self.usage is None else encode_named("Usage", self.usage)
+        data["metrics"] = {name: asdict(value) for name, value in self.metrics.items()}
+        return data
 
 
 @dataclass
@@ -85,33 +92,41 @@ class Report:
         return {"groups": {arm: group.to_json() for arm, group in sorted(self.groups.items())}}
 
 
-def report(attempts: list[Attempt]) -> Report:
-    """One group per arm. The list must be in attempt order, so that first tries are right."""
-    by_arm: dict[str, list[ArenaAttempt]] = {}
-    for arm, record in attempts:
-        by_arm.setdefault(arm, []).append(record)
-    return Report({arm: _group(arm, records) for arm, records in by_arm.items()})
+def report(attempts: Sequence[Attempt]) -> Report:
+    """One group per arm, in the order of the attempt numbers, so that first tries are right."""
+    by_arm: dict[str, list[Attempt]] = {}
+    for item in sorted(attempts, key=lambda item: item.record.attempt):
+        by_arm.setdefault(item.arm, []).append(item)
+    return Report({arm: _group(arm, items) for arm, items in by_arm.items()})
 
 
-def _group(arm: str, records: list[ArenaAttempt]) -> GroupReport:
+def _group(arm: str, items: list[Attempt]) -> GroupReport:
+    records = [item.record for item in items]
     outcomes: Counter[str] = Counter(record.outcome for record in records)
     solved = outcomes[SOLVED]
     usage = total_usage(record.usage for record in records)
     group = GroupReport(
         arm=arm,
         attempts=len(records),
+        interrupted=sum(1 for item in items if item.interrupted),
+        ungraded=sum(1 for item in items if item.ungraded),
+        over_budget=sum(1 for item in items if item.over_budget),
         solved=solved,
         outcomes={name: outcomes[name] for name in OUTCOMES},
         usage=usage,
+        billing=billing_label(usage),
         input_uncached_total=usage.input_uncached_tokens,
         input_cached_total=usage.input_cached_tokens,
+        cache_write_total=usage.cache_write_tokens,
         output_total=usage.output_tokens,
         cost_usd_total=usage.cost_usd,
     )
     _cells(group, records)
-    walls = [record.wall_ms for record in records if record.wall_ms is not None]
-    group.wall_ms_p50 = percentile(walls, 50)
-    group.wall_ms_p95 = percentile(walls, 95)
+    group.metrics = {
+        name: _measured([getattr(item.metrics, name) for item in items]) for name in METRICS
+    }
+    group.metrics["turns"] = _measured([record.turns for record in records])
+    group.metrics["tool_errors"] = _measured([record.tool_errors for record in records])
     if solved == 0:
         group.undefined_reason = "no verified success"
         return group

@@ -2,9 +2,9 @@
 
 Each entry: `name`, `version` (required: it is recorded as stated, and versions are never mixed),
 `adapter` (one of ADAPTERS or `generic`), `model_id` (required for a real agent), `local` (true for
-a model on this computer, which is not billed), and for `generic` a `command` list and `stdin`
-("prompt" or null). A foreign arm also needs a `permitted_route` (see gate.py): an object with
-`terms_url`, `read_on` and `allows`.
+a model on this computer, which is not billed), and for `generic` a `command` list, `stdin`
+("prompt" or null) and `usage_dialect` (see generic.py). A foreign arm also needs a
+`permitted_route` (see gate.py): an object with `terms_url`, `read_on` and `allows`.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from harness_eval.arena.adapters.foreign import (
 from harness_eval.arena.adapters.generic import GenericAdapter
 from harness_eval.arena.adapters.ours import OursAdapter, OursAllOffAdapter
 from harness_eval.arena.errors import ArenaError
+from harness_eval.usage import DIALECTS
 
 ADAPTERS: dict[str, type[Adapter]] = {
     "ours": OursAdapter,
@@ -50,11 +51,13 @@ ENTRY_FIELDS = frozenset(
         "adapter",
         "command",
         "stdin",
+        "usage_dialect",
         "permitted_route",
         "model_id",
         "local",
     }
 )
+GENERIC_FIELDS = frozenset({"command", "stdin", "usage_dialect"})
 ROUTE_FIELDS = frozenset({"terms_url", "read_on", "allows"})
 # "name version" is the arm of an ArenaRun, which holds at most 128 characters.
 MAX_NAME = 64
@@ -119,10 +122,9 @@ def _arm(entry: object) -> Arm:
     if kind == "generic":
         adapter: Adapter = _generic(name, entry)
     elif isinstance(kind, str) and kind in ADAPTERS:
-        if "command" in entry or "stdin" in entry:
-            raise ArenaError(
-                "ERR_ARM_FIELD", f"arm {name}: command and stdin belong to generic only"
-            )
+        if not GENERIC_FIELDS.isdisjoint(entry):
+            fields = ", ".join(sorted(GENERIC_FIELDS))
+            raise ArenaError("ERR_ARM_FIELD", f"arm {name}: {fields} belong to generic only")
         adapter = ADAPTERS[kind]()
     else:
         raise ArenaError("ERR_ARM_ADAPTER_UNKNOWN", f"arm {name}: unknown adapter {kind!r}")
@@ -165,4 +167,9 @@ def _generic(name: str, entry: dict[str, Any]) -> GenericAdapter:
     stdin = entry.get("stdin")
     if stdin not in ("prompt", None):
         raise ArenaError("ERR_ARM_FIELD", f'arm {name}: stdin must be "prompt" or null')
-    return GenericAdapter(argv, stdin)
+    dialect = entry.get("usage_dialect")
+    if dialect is not None and dialect not in DIALECTS:
+        raise ArenaError(
+            "ERR_ARM_FIELD", f"arm {name}: usage_dialect is one of {', '.join(sorted(DIALECTS))}"
+        )
+    return GenericAdapter(argv, stdin, dialect)

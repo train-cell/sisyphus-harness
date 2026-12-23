@@ -130,6 +130,7 @@ class Adapter(ABC):
     name: str
     foreign: bool = False
     prompts_on_input: bool = False
+    usage_dialect: str | None = None
 
     @abstractmethod
     def command(self, prompt: str) -> list[str]:

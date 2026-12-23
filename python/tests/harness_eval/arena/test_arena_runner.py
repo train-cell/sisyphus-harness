@@ -1,636 +1,402 @@
-"""The runner (plan §11.3, card M0.4 item 3): every attempt in a journal, resume, refusals.
-
-The arms are our own small Python scripts that write their answers into the attempt folder. A
-grader checks the answer. Nothing foreign is started.
-"""
+"""The runner (plan §11.3, card M0.4 item 3): the same chance for every arm, every attempt in the
+journal, and one arm that can neither stop the run nor change what it is judged by."""
 
 from __future__ import annotations
 
 import json
 import os
-import signal
-import subprocess
-import sys
-import time
+import stat
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.arena.__main__ import main as cli_main
+from harness_eval.arena import attempt, cleanup
+from harness_eval.arena import runner as runner_module
 from harness_eval.arena.adapters import load_arms
-from harness_eval.arena.adapters.base import Adapter, AdapterReport, Arm, incomplete
-from harness_eval.arena.runner import (
-    JOURNAL,
-    RunSettings,
-    RunSummary,
-    check_gate,
-    run_suite,
-)
-from harness_eval.arena.task import ArenaError, load_suite
-from harness_protocol.arena_run_generated import ArenaAttempt
-from harness_protocol.decode import decode
-
-SETTINGS = RunSettings(seed=7, repeat=1, grace_s=0.5, output_limit=1 << 20)
-ANSWER_OK = "def total(xs):\n    return sum(xs)\n"
-GRADER = (
-    "import pathlib, sys\n"
-    "work = pathlib.Path.cwd()\n"
-    "answer = work / 'answer.py'\n"
-    "ok = answer.exists() and 'sum(xs)' in answer.read_text(encoding='utf-8')\n"
-    "sys.exit(0 if ok else 1)\n"
+from harness_eval.arena.adapters.base import PROMPT_SLOT
+from harness_eval.arena.adapters.generic import GenericAdapter
+from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.plan import plan_cells
+from harness_eval.arena.runner import RunStoppedError
+from harness_eval.arena.task import load_suite
+from tests.harness_eval.arena.arena_kit import (
+    CODE_FILE,
+    CRASH,
+    GOOD,
+    HANG,
+    LAZY,
+    READ,
+    SETTINGS,
+    SOLVED,
+    Bench,
+    arm,
+    arms_file,
 )
 
-
-def task_toml(task_id: str, limit: int = 30) -> str:
-    return (
-        f'id = "{task_id}"\nfamily = "python-bugfix"\ncode_language = "python"\n'
-        'request_language = "el"\nkind = "bug_fix"\nprompt_file = "prompt.md"\n'
-        f"time_limit_s = {limit}\ntoken_limit = 200000\n"
-        f'grader_command = ["{sys.executable}", "{{grader}}/grade.py"]\n'
-        "protected = false\n"
-    )
-
-
-def make_suite(root: Path, task_ids: tuple[str, ...] = ("task-one",), limit: int = 30) -> Path:
-    for task_id in task_ids:
-        folder = root / "tasks" / task_id
-        (folder / "repo").mkdir(parents=True)
-        (folder / "grader").mkdir()
-        (folder / "task.toml").write_text(task_toml(task_id, limit), encoding="utf-8")
-        (folder / "prompt.md").write_text(
-            "Η συνάρτηση `total` πρέπει να αθροίζει. Διόρθωσέ την.\n", encoding="utf-8"
-        )
-        (folder / "repo" / "total.py").write_text(
-            "def total(xs):\n    return 0\n", encoding="utf-8"
-        )
-        (folder / "grader" / "grade.py").write_text(GRADER, encoding="utf-8")
-    return root
-
-
-def arm_entry(name: str, code: str, version: str = "1.0.0") -> dict[str, Any]:
-    return {
-        "name": name,
-        "version": version,
-        "adapter": "generic",
-        "command": [sys.executable, "-c", code],
-        "stdin": "prompt",
-    }
-
-
-OK = (
-    "import pathlib, sys\n"
-    "sys.stdin.read()\n"
-    f"pathlib.Path('answer.py').write_text({ANSWER_OK!r}, encoding='utf-8')\n"
-)
-FAIL = "import sys\nsys.stdin.read()\n"
-CRASH = "import sys\nsys.stdin.read()\nsys.exit(1)\n"
-HANG = "import sys, time\nsys.stdin.read()\ntime.sleep(60)\n"
-BIG = (
-    "import sys\nsys.stdin.read()\nchunk = b'x' * (1 << 20)\n"
-    "for _ in range(100):\n    sys.stdout.buffer.write(chunk)\n"
-)
-ECHO_GREEK = "import sys\nsys.stdout.buffer.write(sys.stdin.buffer.read())\n"
-PEEK = (
-    "import os, sys\nsys.stdin.read()\n"
-    "visible = os.path.exists(os.path.join(os.getcwd(), '..', 'grader'))\n"
-    "print('visible' if visible else 'hidden')\n"
-    "open('answer.py', 'w').write('def total(xs):\\n    return sum(xs)\\n')\n"
+# Prints everything that an arm can find out about its place without looking for the suite.
+LOOK = READ + (
+    "import json, hashlib, subprocess\n"
+    "here = pathlib.Path.cwd()\nroot = here.parent\n"
+    "def tree(top):\n    return sorted((str(p.relative_to(top)), int(p.lstat().st_mtime), "
+    "p.lstat().st_mode, hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else '')"
+    " for p in top.rglob('*') if '.git' not in p.parts)\n"
+    "head = subprocess.run(['git', 'log', '--format=%H %an %aI'], capture_output=True).stdout\n"
+    "env = {k: v.replace(root.name, 'ROOT') for k, v in os.environ.items()}\n"
+    "print(json.dumps({'prompt': prompt, 'env': env, 'work': tree(here), 'git': head.decode(),"
+    " 'beside': sorted(p.name for p in root.iterdir()),"
+    " 'home': sorted(os.listdir(os.environ['HOME'])), 'run': len(list(root.parent.iterdir())),"
+    " 'base': len(list(root.parent.parent.iterdir()))}))\n"
 )
 
 
-def escape_code(target: Path) -> str:
-    return (
-        "import sys\nsys.stdin.read()\n"
-        f"open({str(target)!r}, 'w').write('planted')\n"
-        "open('answer.py', 'w').write('def total(xs):\\n    return sum(xs)\\n')\n"
-    )
+def output(bench: Bench, number: int) -> str:
+    return (bench.out / "evidence" / str(number) / "stdout").read_text(encoding="utf-8")
 
 
-def write_arms(path: Path, entries: list[dict[str, Any]]) -> Path:
-    path.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
-    return path
+def test_every_arm_starts_with_exactly_the_same(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    leave = "open(os.environ['HOME'] + '/note', 'w').write('solved it')\n"
 
+    bench.run(arm("one", LOOK + leave), arm("two", LOOK + leave), arm("three", LOOK + leave))
 
-def journal_lines(out: Path) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in (out / JOURNAL).read_text(encoding="utf-8").splitlines()]
+    seen = [json.loads(output(bench, number)) for number in (1, 2, 3)]
+    assert seen[0] == seen[1] == seen[2]
+    assert seen[0]["prompt"].startswith("Η συνάρτηση `total` πρέπει να αθροίζει.")
+    # Nothing of another arm, of the grader, of the results or of the suite is near it.
+    assert seen[0]["beside"] == ["app_home", "home", "log", "tmp", "work"]
+    assert (seen[0]["home"], seen[0]["run"], seen[0]["base"]) == ([], 1, 1)
+    names = [entry[0] for entry in seen[0]["work"]]
+    assert names == ["calc", "calc/total.py", "tests", "tests/test_total.py"]
+    words = json.dumps(seen[0])
+    assert str(bench.suite_dir) not in words
+    assert str(bench.out) not in words
+    assert len({line["start_commit"] for line in bench.ends()}) == 1
 
 
-def journal_text_lines(out: Path) -> list[dict[str, Any]]:
-    """Complete lines only: a runner that is still writing may leave the last line half done."""
-    path = out / JOURNAL
-    if not path.exists():
-        return []
-    parsed: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        try:
-            parsed.append(json.loads(line))
-        except ValueError:
-            break
-    return parsed
+def test_no_argument_and_no_variable_of_the_arm_names_the_suite(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
 
+    bench.run(arm("one", READ + "print(sys.orig_argv, dict(os.environ))"))
 
-def ends(out: Path) -> list[dict[str, Any]]:
-    return [line for line in journal_lines(out) if line["event"] == "end"]
+    for word in ("grader", "answers", "suite", str(bench.out)):
+        assert word not in output(bench, 1)
 
 
-def run(
-    suite: Path,
-    arms_file: Path,
-    out: Path,
-    tmp: Path,
-    *,
-    settings: RunSettings = SETTINGS,
-    allow_live: frozenset[str] = frozenset(),
-    watch: tuple[Path, ...] = (),
-) -> RunSummary:
-    arms = load_arms(arms_file)
-    return run_suite(
-        load_suite(suite),
-        arms,
-        out=out,
-        settings=settings,
-        allow_live=allow_live,
-        watch=(suite, out, *watch),
-        tmp_base=tmp,
-        host_env=dict(os.environ),
-    )
+def test_the_arms_run_in_the_order_of_the_plan(tmp_path: Path) -> None:
+    bench = Bench(tmp_path, "sum-one", "sum-two")
+    entries = [arm("one", LAZY), arm("two", LAZY)]
 
+    bench.run(*entries)
 
-def test_every_attempt_is_written_and_validates(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite", ("task-one", "task-two"))
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("ok", OK), arm_entry("fail", FAIL)])
-    out = tmp_path / "out"
-
-    run(suite, arms, out, tmp_path / "tmp", settings=RunSettings(7, 2, 0.5, 1 << 20))
-
-    records = ends(out)
-    assert len(records) == 2 * 2 * 2
-    for line in records:
-        decode(ArenaAttempt, line["record"])
-    outcomes = {(line["arm"], line["record"]["outcome"]) for line in records}
-    assert ("ok", "solved") in outcomes
-    assert ("fail", "failed") in outcomes
-
-
-def test_a_start_line_comes_before_its_end_line(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("ok", OK)])
-    out = tmp_path / "out"
-
-    run(suite, arms, out, tmp_path / "tmp")
-
-    events = [(line["event"], line.get("attempt")) for line in journal_lines(out)]
-    assert events[0] == ("header", None)
-    assert [item for item in events[1:] if item[0] != "pid"] == [("start", 1), ("end", 1)]
-    assert events.index(("pid", 1)) < events.index(("end", 1))
-
-
-@pytest.mark.parametrize(
-    ("code", "outcome"),
-    [(OK, "solved"), (FAIL, "failed"), (CRASH, "crashed"), (HANG, "timeout"), (BIG, "crashed")],
-)
-def test_each_outcome_is_recorded_as_such(tmp_path: Path, code: str, outcome: str) -> None:
-    suite = make_suite(tmp_path / "suite", limit=2)
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("arm", code)])
-    out = tmp_path / "out"
-
-    run(suite, arms, out, tmp_path / "tmp", settings=RunSettings(7, 1, 0.5, 64 << 10))
-
-    (record,) = ends(out)
-    assert record["record"]["outcome"] == outcome
-
-
-def test_an_arm_that_writes_outside_its_folder_is_crashed_with_the_reason(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    target = suite / "planted.txt"
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("escape", escape_code(target))])
-    out = tmp_path / "out"
-
-    run(suite, arms, out, tmp_path / "tmp")
-
-    (record,) = ends(out)
-    assert record["record"]["outcome"] == "crashed"
-    assert "ERR_OUTSIDE_WRITE" in record["incidents"][0]
-    assert str(target) in record["incidents"][0]
-
-
-def test_the_grader_is_not_visible_to_the_arm_and_runs_after_it(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("peek", PEEK)])
-    out = tmp_path / "out"
-
-    run(suite, arms, out, tmp_path / "tmp")
-
-    (record,) = ends(out)
-    assert record["record"]["outcome"] == "solved"
-    stdout = (out / "evidence" / "1" / "stdout").read_text(encoding="utf-8")
-    assert stdout.strip() == "hidden"
-
-
-def test_greek_prompt_reaches_the_arm_and_greek_output_is_kept(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("echo", ECHO_GREEK)])
-    out = tmp_path / "out"
-
-    run(suite, arms, out, tmp_path / "tmp")
-
-    prompt = (suite / "tasks" / "task-one" / "prompt.md").read_text(encoding="utf-8")
-    assert (out / "evidence" / "1" / "stdout").read_text(encoding="utf-8") == prompt
-
-
-def test_attempt_folders_are_removed_after_each_attempt(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("ok", OK)])
-    tmp = tmp_path / "tmp"
-
-    run(suite, arms, tmp_path / "out", tmp)
-
-    assert not list(tmp.glob("**/attempt-*"))
-
-
-def test_alternation_changes_the_arm_order_and_is_repeatable(tmp_path: Path) -> None:
-    task_ids = tuple(f"task-{index:02d}" for index in range(8))
-    suite = make_suite(tmp_path / "suite", task_ids)
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("ok", OK), arm_entry("fail", FAIL)])
-
-    def orders(seed: int, out: Path) -> list[tuple[str, ...]]:
-        run(suite, arms, out, tmp_path / "tmp", settings=RunSettings(seed, 2, 0.5, 1 << 20))
-        seen: dict[tuple[str, int], list[str]] = {}
-        for line in ends(out):
-            seen.setdefault((line["task"], line["repetition"]), []).append(line["arm"])
-        return [tuple(seen[key]) for key in sorted(seen)]
-
-    first = orders(7, tmp_path / "out-a")
-    again = orders(7, tmp_path / "out-b")
-
-    assert first == again
-    assert ("ok", "fail") in first and ("fail", "ok") in first
-    firsts = [order[0] for order in first]
-    assert firsts.count("ok") == firsts.count("fail") == len(first) // 2, (
-        "each arm goes first equally"
-    )
-
-
-def test_a_different_suite_digest_is_refused_and_nothing_is_written(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("ok", OK)])
-    out = tmp_path / "out"
-    run(suite, arms, out, tmp_path / "tmp")
-    before = (out / JOURNAL).read_text(encoding="utf-8")
-    (suite / "tasks" / "task-one" / "prompt.md").write_text("Άλλο κείμενο.\n", encoding="utf-8")
-
-    with pytest.raises(ArenaError) as refused:
-        run(suite, arms, out, tmp_path / "tmp")
-
-    assert refused.value.code == "ERR_RUN_MISMATCH"
-    assert (out / JOURNAL).read_text(encoding="utf-8") == before
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"seed": 8},
-        {"repeat": 2},
-        {"grace_s": 3.0},
-    ],
-)
-def test_other_settings_are_refused(tmp_path: Path, change: dict[str, Any]) -> None:
-    suite = make_suite(tmp_path / "suite")
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("ok", OK)])
-    out = tmp_path / "out"
-    run(suite, arms, out, tmp_path / "tmp")
-    values: dict[str, Any] = {"seed": 7, "repeat": 1, "grace_s": 0.5, "output_limit": 1 << 20}
-    values.update(change)
-
-    with pytest.raises(ArenaError) as refused:
-        run(
-            suite,
-            arms,
-            out,
-            tmp_path / "tmp",
-            settings=RunSettings(
-                seed=values["seed"],
-                repeat=values["repeat"],
-                grace_s=values["grace_s"],
-                output_limit=values["output_limit"],
-            ),
-        )
-
-    assert refused.value.code == "ERR_RUN_MISMATCH"
-
-
-def test_a_changed_arm_version_is_refused(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    out = tmp_path / "out"
-    run(
-        suite,
-        write_arms(tmp_path / "a.json", [arm_entry("ok", OK, "1.0.0")]),
-        out,
-        tmp_path / "tmp",
-    )
-
-    with pytest.raises(ArenaError) as refused:
-        run(
-            suite,
-            write_arms(tmp_path / "b.json", [arm_entry("ok", OK, "1.0.1")]),
-            out,
-            tmp_path / "tmp",
-        )
-
-    assert refused.value.code == "ERR_RUN_MISMATCH"
-
-
-def test_a_finished_run_resumes_without_repeating_any_attempt(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("ok", OK)])
-    out = tmp_path / "out"
-    run(suite, arms, out, tmp_path / "tmp")
-    lines = journal_lines(out)
-
-    summary = run(suite, arms, out, tmp_path / "tmp")
-
-    assert journal_lines(out) == lines
-    assert summary.attempts_run == 0
-
-
-def test_duplicate_arm_names_are_an_error(tmp_path: Path) -> None:
-    write_arms(tmp_path / "arms.json", [arm_entry("ok", OK), arm_entry("ok", FAIL)])
-
-    with pytest.raises(ArenaError) as refused:
-        load_arms(tmp_path / "arms.json")
-
-    assert refused.value.code == "ERR_ARM_DUPLICATE"
-
-
-def test_an_arm_without_a_recorded_version_is_refused(tmp_path: Path) -> None:
-    entry = arm_entry("ok", OK)
-    del entry["version"]
-    path = write_arms(tmp_path / "arms.json", [entry])
-
-    with pytest.raises(ArenaError) as refused:
-        load_arms(path)
-
-    assert refused.value.code == "ERR_ARM_VERSION_MISSING"
-
-
-@pytest.mark.parametrize("adapter", ["codex", "claude_code", "pi", "hermes", "antigravity"])
-def test_a_foreign_arm_is_refused_without_allow_live(tmp_path: Path, adapter: str) -> None:
-    suite = make_suite(tmp_path / "suite")
-    path = write_arms(
-        tmp_path / "arms.json", [{"name": adapter, "version": "1.0.0", "adapter": adapter}]
-    )
-    out = tmp_path / "out"
-
-    with pytest.raises(ArenaError) as refused:
-        run(suite, path, out, tmp_path / "tmp")
-
-    assert refused.value.code == "ERR_LIVE_NOT_ALLOWED"
-    assert not (out / JOURNAL).exists()
-
-
-def test_a_generic_arm_that_starts_a_foreign_program_is_refused_too(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    entry = {
-        "name": "sneaky",
-        "version": "1.0.0",
-        "adapter": "generic",
-        "command": ["codex", "exec", "{prompt}"],
-        "stdin": None,
-    }
-    path = write_arms(tmp_path / "arms.json", [entry])
-
-    with pytest.raises(ArenaError) as refused:
-        run(suite, path, tmp_path / "out", tmp_path / "tmp")
-
-    assert refused.value.code == "ERR_LIVE_NOT_ALLOWED"
-
-
-def test_allow_live_alone_does_not_run_a_foreign_arm_whose_route_is_not_permitted(
-    tmp_path: Path,
-) -> None:
-    path = write_arms(
-        tmp_path / "arms.json", [{"name": "codex", "version": "1.0.0", "adapter": "codex"}]
-    )
-
-    with pytest.raises(ArenaError) as refused:
-        check_gate(load_arms(path), frozenset({"codex"}))
-
-    assert refused.value.code == "ERR_ROUTE_NOT_PERMITTED"
-
-
-def test_a_foreign_arm_passes_the_gate_only_with_allow_live_and_a_stated_route(
-    tmp_path: Path,
-) -> None:
-    entry = {
-        "name": "codex",
-        "version": "1.0.0",
-        "adapter": "codex",
-        "permitted_route": "owner's own key, documented in the run record",
-    }
-    path = write_arms(tmp_path / "arms.json", [entry])
-
-    check_gate(load_arms(path), frozenset({"codex"}))
-
-
-def test_resume_after_sigkill_keeps_every_attempt_and_stops_the_orphan(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite", ("task-one", "task-two"), limit=5)
-    # The arm sleeps far longer than the time limit, so the first attempt times out and the second
-    # one is still running when the runner is killed. Only a kill of its group ends it.
-    slow = "import sys, time\nsys.stdin.read()\ntime.sleep(120)\n"
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("slow", slow)])
-    out = tmp_path / "out"
-    tmp = tmp_path / "tmp"
-    command = [
-        sys.executable,
-        "-m",
-        "harness_eval.arena",
-        "run",
-        "--suite",
-        str(suite),
-        "--arms-file",
-        str(arms),
-        "--repeat",
-        "1",
-        "--out",
-        str(out),
-        "--tmp-base",
-        str(tmp),
-        "--seed",
-        "7",
-        "--grace-s",
-        "0.5",
+    suite, arms = load_suite(bench.suite_dir), load_arms(arms_file(bench.arms, *entries))
+    planned = [
+        (cell.task.spec.id, item.name)
+        for cell in plan_cells(suite.tasks, arms, SETTINGS)
+        for item in cell.order
     ]
-    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[3] / "python")}
-    runner = subprocess.Popen(
-        command,
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-    started = time.monotonic()
-    while time.monotonic() - started < 60:
-        pids = [line for line in journal_text_lines(out) if line["event"] == "pid"]
-        if len(pids) >= 2:
-            break
-        time.sleep(0.05)
-    os.kill(runner.pid, signal.SIGKILL)
-    runner.wait()
-    orphan = journal_text_lines(out)[-1]["pgid"]
-    assert journal_text_lines(out)[-1]["event"] == "pid"
-
-    run(suite, arms, out, tmp)
-
-    records = journal_lines(out)
-    starts = [line["attempt"] for line in records if line["event"] == "start"]
-    assert starts == sorted(set(starts)), "attempt numbers must be unique and increasing"
-    finished = {(line["task"], line["repetition"]) for line in ends(out) if not line["interrupted"]}
-    assert finished == {("task-one", 0), ("task-two", 0)}, "every cell needs a real attempt"
-    interrupted = [line for line in ends(out) if "interrupted" in " ".join(line["incidents"])]
-    assert len(interrupted) == 1
-    assert interrupted[0]["record"]["outcome"] == "crashed"
-    assert len(starts) == len(ends(out))
-    with pytest.raises(ProcessLookupError):
-        os.killpg(orphan, 0)
+    assert [(line["task"], line["arm"]) for line in bench.lines("start")] == planned
+    assert planned[0][1] != planned[2][1]
 
 
-def test_the_command_line_runs_two_scripted_arms_and_reports(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("ok", OK), arm_entry("fail", FAIL)])
-    out = tmp_path / "out"
+def test_each_kind_of_end_has_its_own_outcome_and_all_count(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
 
-    code = cli_main(
-        [
-            "run",
-            "--suite",
-            str(suite),
-            "--arms-file",
-            str(arms),
-            "--arms",
-            "ok,fail",
-            "--repeat",
-            "2",
-            "--out",
-            str(out),
-            "--tmp-base",
-            str(tmp_path / "tmp"),
-            "--seed",
-            "7",
-        ]
+    summary = bench.run(
+        arm("good", GOOD), arm("lazy", LAZY), arm("crash", CRASH), arm("hang", HANG), seconds=1
     )
 
-    assert code == 0
-    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
-    assert report["groups"]["ok"]["solved"] == 2
-    assert report["groups"]["fail"]["solved"] == 0
-    assert report["groups"]["fail"]["undefined_reason"] == "no verified success"
+    found = {line["result"]["arm"]: line["result"]["record"]["outcome"] for line in bench.ends()}
+    assert found == {"good": "solved", "lazy": "failed", "crash": "crashed", "hang": "timeout"}
+    assert (summary.attempts_run, summary.valid) == (4, True)
+    assert "ERR_EXIT: exit code 3" in bench.incidents()
+    assert [line["event"] for line in bench.lines()][:4] == ["header", "start", "pid", "end"]
+    assert list(bench.tmp.iterdir()) == []
 
 
-def test_a_child_left_running_after_the_arm_makes_the_attempt_crashed(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    code = (
-        "import subprocess, sys\n"
-        "sys.stdin.read()\n"
-        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
-        "open('answer.py', 'w').write('def total(xs):\\n    return sum(xs)\\n')\n"
-    )
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("leaky", code)])
-    out = tmp_path / "out"
-
-    run(suite, arms, out, tmp_path / "tmp")
-
-    (record,) = ends(out)
-    assert record["record"]["outcome"] == "crashed"
-    assert any("ERR_LEFTOVER_PROCESSES" in item for item in record["incidents"])
-
-
-class _Unreadable(Adapter):
-    name = "unreadable"
-    prompts_on_input = True
-
-    def command(self, prompt: str) -> list[str]:
-        return [sys.executable, "-c", OK]
-
-    def parse(self, stdout: str, stderr: str, exit_code: int | None) -> AdapterReport:
-        return incomplete("test: the output is cut")
+# Each of these once ended the whole run or would hide its own attempt.
+HOSTILE: dict[str, str | dict[str, Any]] = {
+    "a program that is not there": {"command": ["/not/there"]},
+    "a program that may not run": {"command": ["/etc/hosts"]},
+    "the work folder removed": READ + "import shutil; shutil.rmtree(os.getcwd())",
+    "the work folder is a file": READ
+    + "import shutil; w = os.getcwd(); shutil.rmtree(w); open(w, 'w').close()",
+    "the work folder is a link": READ
+    + "import shutil; w = os.getcwd(); shutil.rmtree(w); os.symlink('/etc', w)",
+    "the log folder removed": READ + "import shutil; shutil.rmtree('../log')",
+    "no right on its own folder": READ + "os.chmod('..', 0)",
+    "names that are no text": READ + "open(b'../x\\xff'.decode('latin-1'), 'w').close()",
+    "a grader folder of its own": READ + "os.mkdir('../grader'); os.mkdir('../empty')",
+    "a very deep folder": READ
+    + "for _ in range(300):\n    os.mkdir('d' * 40)\n    os.chdir('d' * 40)",
+}
 
 
-def test_an_output_the_adapter_cannot_read_makes_the_attempt_crashed(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    out = tmp_path / "out"
+@pytest.mark.parametrize("name", HOSTILE)
+def test_no_arm_can_stop_the_run_or_lose_its_attempt(tmp_path: Path, name: str) -> None:
+    bench = Bench(tmp_path, "sum-one", "sum-two")
+    case = HOSTILE[name]
+    hostile = arm("hostile", LAZY) | case if isinstance(case, dict) else arm("hostile", case)
 
-    run_suite(
-        load_suite(suite),
-        [Arm("unreadable", "1.0.0", _Unreadable())],
-        out=out,
-        settings=SETTINGS,
-        allow_live=frozenset(),
-        watch=(suite, out),
-        tmp_base=tmp_path / "tmp",
-        host_env=dict(os.environ),
-    )
+    summary = bench.run(hostile, arm("good", GOOD))
 
-    (record,) = ends(out)
-    assert record["record"]["outcome"] == "crashed"
-    assert any("ERR_OUTPUT_UNREADABLE" in item for item in record["incidents"])
-    assert record["record"]["usage"]["input_uncached_tokens"] is None
+    assert summary.attempts_run == 4
+    found = [(line["arm"], line["result"]["record"]["outcome"]) for line in bench.ends()]
+    assert found.count(("good", "solved")) == 2
+    assert {arm_name for arm_name, outcome in found if outcome == "solved"} == {"good"}
+    assert list(bench.tmp.iterdir()) == []
 
 
-def test_an_arm_above_the_output_limit_is_crashed_with_the_limit_as_the_reason(
-    tmp_path: Path,
+def test_an_adapter_that_breaks_is_an_incident_and_no_end_of_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    suite = make_suite(tmp_path / "suite", limit=5)
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("loud", BIG)])
-    out = tmp_path / "out"
+    real = GenericAdapter.command
 
-    run(suite, arms, out, tmp_path / "tmp", settings=RunSettings(7, 1, 0.5, 64 << 10))
+    def broken(self: GenericAdapter, prompt: str) -> list[str]:
+        if prompt != PROMPT_SLOT:  # the runner asks for the bare command before the run
+            raise ZeroDivisionError("a fault of ours")
+        return real(self, prompt)
 
-    (record,) = ends(out)
-    assert record["record"]["outcome"] == "crashed"
-    assert any("ERR_OUTPUT_LIMIT" in item for item in record["incidents"])
+    monkeypatch.setattr(GenericAdapter, "command", broken)
+    bench = Bench(tmp_path)
+
+    bench.run(arm("one", LAZY), arm("two", LAZY))
+
+    assert bench.outcomes() == ["crashed", "crashed"]
+    assert "ERR_ATTEMPT: ZeroDivisionError: a fault of ours" in bench.incidents()
 
 
-def test_an_interrupted_attempt_found_in_the_journal_is_run_again(tmp_path: Path) -> None:
-    suite = make_suite(tmp_path / "suite")
-    arms = write_arms(tmp_path / "arms.json", [arm_entry("ok", OK)])
-    reference = tmp_path / "reference"
-    run(suite, arms, reference, tmp_path / "tmp")
-    header = journal_lines(reference)[0]
-    out = tmp_path / "out"
-    out.mkdir()
-    interrupted = {
-        "event": "end",
-        "attempt": 1,
-        "task": "task-one",
-        "arm": "ok",
-        "repetition": 0,
-        "outcome": "crashed",
-        "incidents": ["interrupted"],
-        "interrupted": True,
-        "record": {
-            "task_id": "task-one",
-            "repetition": 0,
-            "outcome": "crashed",
-            "turns": None,
-            "tool_errors": None,
-            "wall_ms": None,
-            "evidence_sha256": "0" * 64,
-            "usage": {
-                "input_uncached_tokens": None,
-                "input_cached_tokens": None,
-                "output_tokens": None,
-                "cost_usd": None,
-            },
-        },
-    }
-    start = {"event": "start", "attempt": 1, "task": "task-one", "arm": "ok", "repetition": 0}
-    lines = [header, start, interrupted]
-    (out / JOURNAL).write_text(
-        "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8"
+def test_what_cannot_be_removed_is_moved_aside_and_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = cleanup.remove_tree
+
+    def stubborn(path: Path) -> None:
+        if (path / "work" / "stay").exists():
+            raise ArenaError("ERR_CLEANUP_FAILED", "cannot be removed")
+        real(path)
+
+    monkeypatch.setattr("harness_eval.arena.attempt.remove_tree", stubborn)
+    bench = Bench(tmp_path)
+
+    summary = bench.run(
+        arm("one", READ + "open('stay', 'w').close()\nsys.exit(1)"), arm("two", LAZY)
     )
 
-    run(suite, arms, out, tmp_path / "tmp")
+    assert summary.attempts_run == 2
+    (kept,) = bench.report()["kept_folders"]
+    assert bench.lines("aside")[0]["path"] == kept
+    assert stat.S_IMODE(Path(kept).parent.stat().st_mode) == 0
+    Path(kept).parent.chmod(0o700)
+    assert (Path(kept) / "work" / "stay").exists()
 
-    real = [line for line in ends(out) if not line["interrupted"]]
-    assert [line["record"]["outcome"] for line in real] == ["solved"]
-    assert [line["attempt"] for line in ends(out)] == [1, 2]
+
+def test_a_write_outside_the_folder_is_noticed_also_in_a_watched_place(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    watched = tmp_path / "notes"
+    watched.mkdir()
+    target = watched / "planted.txt"
+
+    bench.run(
+        arm("writer", GOOD + f"open({str(target)!r}, 'w').write('x')\n"),
+        arm("good", GOOD),
+        watch=(watched,),
+    )
+
+    by_arm = {line["arm"]: line for line in bench.ends()}
+    assert by_arm["writer"]["result"]["record"]["outcome"] == "crashed"
+    assert f"ERR_OUTSIDE_WRITE: {target}" in by_arm["writer"]["incidents"]
+    assert by_arm["good"]["result"]["record"]["outcome"] == "solved"
+
+
+def test_an_arm_that_changes_the_journal_gains_nothing(tmp_path: Path) -> None:
+    bench = Bench(tmp_path, "sum-one", "sum-two")
+    journal = bench.out / "attempts.jsonl"
+    code = READ + (
+        f"path = {str(journal)!r}\ntext = open(path).read()\n"
+        "open(path, 'w').write(text.replace('failed', 'solved'))\n"
+    )
+
+    summary = bench.run(arm("forger", code))
+
+    assert bench.outcomes()[1] == "crashed"
+    assert "solved" not in bench.outcomes()
+    assert "ERR_JOURNAL_TOUCHED" in bench.incidents()
+    assert summary.valid
+    assert bench.run(arm("forger", code)).attempts_run == 0
+
+
+@pytest.mark.parametrize("what", ["grader", "answers", "same size and time"])
+def test_an_arm_that_changes_the_suite_ends_the_run_as_invalid(tmp_path: Path, what: str) -> None:
+    bench = Bench(tmp_path, "sum-one", "sum-two")
+    task = bench.suite_dir / "tasks" / "sum-two"
+    target = {
+        "grader": task / "grader" / "tests" / "test_hidden_total.py",
+        "answers": task / "answers.toml",
+        "same size and time": task / "grader" / "tests" / "test_hidden_total.py",
+    }[what]
+    code = READ + (
+        f"path = {str(target)!r}\nold = os.stat(path)\ndata = open(path, 'rb').read()\n"
+        "open(path, 'wb').write(data.replace(b'491', b'000'))\n"
+        "os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))\n"
+    )
+    if what == "answers":
+        code = READ + f"open({str(target)!r}, 'a').write('# x\\n')\n"
+
+    summary = bench.run(arm("forger", code), arm("good", GOOD))
+
+    assert not summary.valid
+    assert "ERR_SUITE_CHANGED" in bench.report()["invalid_reasons"][0]
+    assert bench.lines()[-1]["event"] == "invalid"
+    assert summary.attempts_run < 4
+    # The run cannot go on, not even when the suite is put back.
+    with pytest.raises(ArenaError) as refused:
+        bench.run(arm("forger", code), arm("good", GOOD))
+    assert refused.value.code in {"ERR_RUN_MISMATCH", "ERR_RUN_INVALID"}
+
+
+def test_a_suite_that_changes_between_two_attempts_is_noticed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = Bench(tmp_path)
+    real = attempt.run_attempt
+    prompt = bench.suite_dir / "tasks" / "sum-one" / "prompt.md"
+
+    def then_change(*args: Any) -> list[str]:
+        broken = real(*args)
+        prompt.write_text("Something else.\n", encoding="utf-8")
+        return broken
+
+    monkeypatch.setattr(runner_module, "run_attempt", then_change)
+
+    summary = bench.run(arm("one", LAZY), arm("two", LAZY))
+
+    assert (summary.attempts_run, summary.valid) == (1, False)
+
+
+def test_an_arm_that_changes_earlier_evidence_ends_the_run_as_invalid(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    kept = bench.out / "evidence" / "1" / "workspace" / CODE_FILE
+    code = (
+        READ + f"path = {str(kept)!r}\nif os.path.exists(path):\n    open(path, 'a').write('#')\n"
+    )
+
+    summary = bench.run(arm("one", code), arm("two", code))
+
+    assert not summary.valid
+    assert "ERR_EVIDENCE_CHANGED" in bench.report()["invalid_reasons"][0]
+
+
+def test_a_changed_environment_of_the_runner_is_noticed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    packages = tmp_path / "lib"
+    (packages / "__pycache__").mkdir(parents=True)
+    (packages / "module.py").write_text("x = 1\n", encoding="utf-8")
+
+    def files() -> Iterator[Path]:
+        return (p for p in sorted(packages.rglob("*")) if p.is_file() and p.suffix != ".pyc")
+
+    monkeypatch.setattr("harness_eval.arena.guard._library_files", files)
+    bench = Bench(tmp_path)
+    plant = READ + f"open({str(packages / 'sitecustomize.py')!r}, 'w').write('x')\n"
+    touch = READ + f"os.utime({str(packages / 'module.py')!r}, (1, 1))\n"
+
+    assert bench.run(arm("one", touch), arm("two", touch)).valid
+    bench.out = tmp_path / "second"
+    assert not bench.run(arm("one", plant), arm("two", plant)).valid
+    assert "ERR_JUDGE_CHANGED" in bench.report()["invalid_reasons"][0]
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_an_arm_above_the_output_limit_is_crashed_for_that_reason(
+    tmp_path: Path, stream: str
+) -> None:
+    bench = Bench(tmp_path)
+
+    bench.run(arm("loud", GOOD + f"sys.{stream}.write('x' * (2 << 20))\n"))
+
+    assert bench.outcomes() == ["crashed"]
+    assert "ERR_OUTPUT_LIMIT" in bench.incidents()
+    assert (bench.out / "evidence" / "1" / stream).stat().st_size == 1 << 20
+
+
+def test_a_child_that_outlives_the_arm_makes_the_attempt_crashed(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    child = "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+
+    bench.run(arm("parent", GOOD + child))
+
+    assert bench.outcomes() == ["crashed"]
+    assert "ERR_LEFTOVER_PROCESSES" in bench.incidents()
+
+
+def test_a_prompt_that_the_arm_refused_is_noted(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    draft = bench.suite_dir / "tasks" / "sum-one" / "prompt.md"
+    draft.write_text("Διόρθωσε το `total`. " * 20_000, encoding="utf-8")
+
+    bench.run(arm("deaf", "import sys, time\nsys.stdin.close()\ntime.sleep(0.5)\n"))
+
+    assert "ERR_STDIN_REFUSED" in bench.incidents()
+
+
+def test_a_full_disk_stops_the_run_before_the_next_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner_module, "disk_is_low", lambda folder: True)
+    bench = Bench(tmp_path)
+
+    with pytest.raises(RunStoppedError, match="ERR_DISK_LOW"):
+        bench.run(arm("one", LAZY))
+
+    assert bench.ends() == []
+    monkeypatch.undo()
+    assert bench.run(arm("one", LAZY)).valid
+
+
+def test_a_missing_tool_is_said_before_anything_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    bench = Bench(tmp_path)
+
+    with pytest.raises(ArenaError, match="ERR_TOOL_MISSING: git"):
+        bench.run(arm("one", LAZY), env={"PATH": os.defpath})
+
+    assert not bench.out.exists()
+
+
+@pytest.mark.parametrize("entries", [[], [arm("one", LAZY), arm("one", GOOD)]])
+def test_a_run_needs_arms_with_different_names(
+    tmp_path: Path, entries: list[dict[str, Any]]
+) -> None:
+    bench = Bench(tmp_path)
+
+    with pytest.raises(ArenaError, match="ERR_ARM"):
+        bench.run(*entries)
+
+    assert not bench.out.exists()
+
+
+def test_a_foreign_arm_never_starts_without_the_word_of_the_user(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    program = "co" + "dex"
+
+    with pytest.raises(ArenaError, match="ERR_LIVE_NOT_ALLOWED"):
+        bench.run(arm("foreign", LAZY) | {"command": ["env", program, "exec"]})
+
+    assert not bench.out.exists()
+
+
+def test_greek_output_is_kept_as_it_was(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+
+    bench.run(arm("echo", READ + "print(prompt, end='')"))
+
+    prompt = bench.suite_dir / "tasks" / "sum-one" / "prompt.md"
+    assert output(bench, 1) == prompt.read_text(encoding="utf-8")
+    assert (bench.out / "evidence" / "1" / "transcript.txt").read_text(encoding="utf-8") == output(
+        bench, 1
+    )
+    assert SOLVED not in output(bench, 1)
