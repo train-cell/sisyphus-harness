@@ -7,7 +7,6 @@ the runner records a crash. When the output does not say how many tokens were us
 
 from __future__ import annotations
 
-import json
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
@@ -17,7 +16,7 @@ from typing import Any
 
 from harness_protocol.run_generated import Usage
 
-from harness_eval.usage.common import make_usage
+from harness_eval.usage.common import make_usage, read_json
 
 NOT_PERMITTED = "not permitted to run here"
 NOT_MEASURED = "stated, not measured"
@@ -101,7 +100,7 @@ class UnreadableError(ValueError):
 def one_object(stdout: str) -> dict[str, Any]:
     """The output as one JSON object."""
     try:
-        value = json.loads(stdout)
+        value = read_json(stdout)
     except (ValueError, RecursionError) as error:
         raise UnreadableError("the output is not one JSON object") from error
     if not isinstance(value, dict):
@@ -117,7 +116,7 @@ def json_lines(stdout: str) -> list[dict[str, Any]]:
         if not line.strip():
             continue
         try:
-            value = json.loads(line)
+            value = read_json(line)
         except (ValueError, RecursionError) as error:
             raise UnreadableError("a line of the output is not JSON") from error
         if not isinstance(value, dict):

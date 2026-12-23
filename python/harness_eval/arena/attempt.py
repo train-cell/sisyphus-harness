@@ -1,64 +1,54 @@
-"""One attempt from its start line to its end line (plan §11.3).
+"""One attempt from its start line to its last line (plan §11.3).
 
-Whatever happens in between, the attempt ends with an end line: a program that does not start, an
-output nobody can read, a folder that cannot be copied or removed. One arm can neither stop the
-run nor make its own attempt disappear.
+Whatever happens in between, the attempt ends with a line. When the arm has started, that is an end
+line with a record: a program that breaks, an output nobody can read, a folder that cannot be copied
+or removed. One arm can neither stop the run nor make its own attempt disappear. When the arm never
+started because of us, the line says so, and it is no result of the arm.
 """
 
 from __future__ import annotations
 
-import subprocess
 import time
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from harness_protocol.arena_run_generated import ArenaAttempt, AttemptOutcome
-from harness_protocol.errors import ContractError
-from harness_protocol.run_generated import Usage
-
-from harness_eval.arena.adapters import AdapterReport, Arm, incomplete, unknown_usage
-from harness_eval.arena.bounded import RunResult, run_bounded
-from harness_eval.arena.cleanup import remove_tree, set_aside
-from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.adapters import Arm, incomplete
+from harness_eval.arena.bounded import run_bounded
+from harness_eval.arena.cleanup import remove_tree
+from harness_eval.arena.draft import FAULTS, LOST, Draft, record_of, with_digest
+from harness_eval.arena.errors import ArenaError, NotStartedError, told
 from harness_eval.arena.evidence import (
-    EVIDENCE,
     TRANSCRIPT,
     WORKSPACE,
+    evidence_folder,
     fresh_evidence,
     readable,
     tree_digest,
     write_incidents,
 )
-from harness_eval.arena.grade import Verdict, grade
-from harness_eval.arena.guard import Guard
-from harness_eval.arena.isolate import build_env, make_folders, new_mark
-from harness_eval.arena.journal import LOCK, TOUCHED, Journal
+from harness_eval.arena.grade import Grade, filled_the_disk, grade
+from harness_eval.arena.isolate import (
+    AttemptFolders,
+    RunPlace,
+    build_env,
+    make_folders,
+    new_mark,
+    put_away,
+)
+from harness_eval.arena.journal import Journal
 from harness_eval.arena.plan import RunSettings
-from harness_eval.arena.processes import Identity, describe
-from harness_eval.arena.record import Attempt, Metrics, utc_now
+from harness_eval.arena.processes import Identity
+from harness_eval.arena.record import utc_now
+from harness_eval.arena.surroundings import Surroundings
 from harness_eval.arena.task import Task
-from harness_eval.arena.watch import Entry, changed, snapshot
+from harness_eval.arena.watch import Entry
 from harness_eval.arena.workspace import keep_work, prepare_workspace
-from harness_eval.usage import PriceTable, cost_of
+from harness_eval.usage import PriceTable, refused_numbers
 
 # What an adapter may run into when an output has the right frame and nonsense inside.
 READ_ERRORS = (ValueError, TypeError, KeyError, AttributeError, RecursionError)
-# Every way in which a step of an attempt can fail, also through a fault of the runner itself.
-FAULTS = (
-    ArithmeticError,
-    AssertionError,
-    AttributeError,
-    ContractError,
-    LookupError,
-    MemoryError,
-    OSError,
-    RuntimeError,
-    TypeError,
-    ValueError,
-    subprocess.SubprocessError,
-)
 
 
 @dataclass(frozen=True)
@@ -67,62 +57,75 @@ class Run:
 
     settings: RunSettings
     out: Path
-    journal: Journal
-    run_folder: Path
-    tmp_base: Path
+    place: RunPlace
+    around: Surroundings
     host_env: Mapping[str, str]
-    watch: tuple[Path, ...]
-    guard: Guard
     prices: PriceTable | None
 
-    def look(self) -> dict[str, Entry]:
-        folders = (*self.watch, self.guard.suite.root, self.out)
-        return snapshot(folders, skip=(*self.journal.own_files, self.out / LOCK))
+    @property
+    def journal(self) -> Journal:
+        return self.around.journal
 
 
-@dataclass
-class _Draft:
-    """What is known about the attempt so far. `folders` are the names of its folders."""
+@dataclass(frozen=True)
+class Ended:
+    """`broken`: why the run is not valid any more. `again`: why the attempt says nothing about its
+    arm, so that its cell has to run again. Both are empty after a sound attempt."""
 
-    folders: list[str]
-    crash: list[str] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)
-    broken: list[str] = field(default_factory=list)
-    report: AdapterReport | None = None
-    text: str | None = None
-    result: RunResult | None = None
-    queue_ms: int | None = None
-    start_commit: str | None = None
-    verdict: Verdict | None = None
-    ungraded: bool = False
-    isolation: str | None = None
+    broken: tuple[str, ...] = ()
+    again: str = ""
+    started: bool = True
 
 
-def run_attempt(run: Run, number: int, task: Task, repetition: int, arm: Arm) -> list[str]:
-    """Make one attempt and write it to the journal. Returns why the run is not valid any more,
-    which is empty in a sound run."""
+@dataclass(frozen=True)
+class _Ready:
+    """Everything that stands before the arm starts."""
+
+    run_folder: Path
+    evidence: Path
+    folders: AttemptFolders
+    env: dict[str, str]
+    command: list[str]
+    stdin: str | None
+    start_commit: str
+    before: dict[str, Entry]
+
+
+def run_attempt(
+    run: Run, number: int, task: Task, repetition: int, arm: Arm, noticed: Sequence[str] = ()
+) -> Ended:
+    """Make one attempt and write it to the journal. `noticed` is what was wrong right before it;
+    that was not the doing of this arm."""
     began = time.monotonic()
     mark = new_mark()
     cell = {"task": task.spec.id, "repetition": repetition, "arm": arm.name}
-    run.journal.append(
-        "start", attempt=number, folder=mark, since=int(time.time()), utc=utc_now(), **cell
-    )
-    draft = _Draft([mark])
-    with _kept(draft):
-        _run_arm(run, number, task, arm, mark, draft, began)
-    evidence = fresh_evidence(run.out, str(number))
-    with _kept(draft):
-        _keep(run, mark, evidence, draft)
-        undecided = draft.verdict is None and not _timed_out(draft)
-        if undecided and not draft.crash and not draft.broken:
-            _grade(run, number, task, evidence, draft)
-    usage = _usage(run, arm, draft)
-    over_budget = _over_budget(task, usage, draft)
-    incidents = readable([*draft.broken, *draft.crash, *draft.notes])
+    run.journal.append("start", attempt=number, folder=mark, utc=utc_now(), **cell)
+    draft = Draft([mark], notes=[f"{text} (before this attempt)" for text in noticed])
+    try:
+        ready = _prepare(run, number, task, arm, mark)
+        draft.start_commit = ready.start_commit
+        with draft.kept():
+            _run_arm(run, number, task, mark, ready, draft, began)
+    except NotStartedError as error:
+        return _not_started(run, number, error.message)
+    with draft.kept():
+        _look_around(run, number, ready, ready.before, draft)
+    draft.read_the_end()
+    with draft.kept():
+        _read_output(arm, draft)
+    evidence = ready.evidence
+    with draft.kept():
+        evidence = fresh_evidence(run.out, str(number))
+        _keep(ready, evidence, draft)
+    undecided = draft.verdict is None and not draft.timed_out
+    if undecided and not draft.crash and not draft.ours and not draft.broken:
+        _grade(run, number, task, ready, draft)
+    with refused_numbers() as refused:
+        attempt = record_of(arm, task, repetition, number, run.prices, draft)
+    draft.notes += [text for text in refused if text not in draft.notes]
+    lost = [LOST] if draft.is_lost else []
+    incidents = readable([*lost, *draft.broken, *draft.crash, *draft.ours, *draft.notes])
     write_incidents(evidence, incidents)
-    attempt = _attempt(
-        arm, task, repetition, number, draft, usage, over_budget, tree_digest(evidence)
-    )
     run.journal.append(
         "end",
         attempt=number,
@@ -131,70 +134,69 @@ def run_attempt(run: Run, number: int, task: Task, repetition: int, arm: Arm) ->
         start_commit=draft.start_commit,
         verdict=draft.verdict,
         utc=utc_now(),
-        result=attempt.as_json(),
+        result=with_digest(attempt, tree_digest(evidence)).as_json(),
     )
     for name in draft.folders:
-        _clean_up(run, number, name)
-    return draft.broken
+        _clean_up(run, number, ready.run_folder / name)
+    return Ended(tuple(draft.broken), draft.ours[0] if draft.is_lost else "")
 
 
-@contextmanager
-def _kept(draft: _Draft) -> Iterator[None]:
-    """Turn an error into an incident of the attempt, so that it cannot end the run and lose the
-    attempt. Ctrl-C goes through."""
+def _prepare(run: Run, number: int, task: Task, arm: Arm, mark: str) -> _Ready:
+    """Everything up to the start of the arm. Nothing here is the doing of the arm, so an error
+    says only that the arm did not start."""
     try:
-        yield
-    except ArenaError as error:
-        draft.crash.append(str(error))
+        run_folder = run.place.open()
+        evidence = fresh_evidence(run.out, str(number))
+        folders = make_folders(run_folder, mark)
+        env = build_env(run.host_env, root=folders.root)
+        prompt = task.spec.prompt
+        start_commit = prepare_workspace(task.repo_dir, folders, env)
+        return _Ready(
+            run_folder=run_folder,
+            evidence=evidence,
+            folders=folders,
+            env=env,
+            command=arm.adapter.command(prompt),
+            stdin=arm.adapter.stdin_text(prompt),
+            start_commit=start_commit,
+            before=run.around.before(run_folder, str(number)),
+        )
     except FAULTS as error:
-        draft.crash.append(f"ERR_ATTEMPT: {type(error).__name__}: {error}")
+        raise NotStartedError(told(error)) from error
+
+
+def _not_started(run: Run, number: int, reason: str) -> Ended:
+    """The number of the attempt stays free, and nothing of it is kept but this line."""
+    with suppress(ArenaError):
+        remove_tree(evidence_folder(run.out, str(number)))
+    run.journal.append("unstarted", attempt=number, reason=readable([reason])[0], utc=utc_now())
+    return Ended(again=reason, started=False)
 
 
 def _run_arm(
-    run: Run, number: int, task: Task, arm: Arm, mark: str, draft: _Draft, began: float
+    run: Run, number: int, task: Task, mark: str, ready: _Ready, draft: Draft, began: float
 ) -> None:
-    folders = make_folders(run.run_folder, mark)
-    env = build_env(run.host_env, root=folders.root)
-    draft.start_commit = prepare_workspace(task.repo_dir, folders, env)
-    before = run.look()
-
     def started(identity: Identity) -> None:
         draft.queue_ms = round((time.monotonic() - began) * 1000)
         _journal_group(run, number, "arm", identity)
 
-    prompt = task.spec.prompt
-    result = run_bounded(
-        arm.adapter.command(prompt),
-        cwd=folders.work,
-        env=env,
+    draft.result = run_bounded(
+        ready.command,
+        cwd=ready.folders.work,
+        env=ready.env,
         deadline_s=float(task.spec.time_limit_s),
         grace_s=run.settings.grace_s,
         output_limit=run.settings.output_limit,
-        log_dir=folders.log,
-        stdin_text=arm.adapter.stdin_text(prompt),
+        copy_dir=ready.evidence,
+        stdin_text=ready.stdin,
         mark=mark,
         on_start=started,
     )
-    draft.result = result
-    _check_surroundings(run, before, draft)
-    _judge_end(result, draft)
-    try:
-        report = arm.adapter.parse(
-            result.stdout.decode("utf-8", errors="replace"),
-            result.stderr.decode("utf-8", errors="replace"),
-            result.exit_code,
+    if draft.result.disk_low and not filled_the_disk(draft.result, ready.folders.root):
+        draft.result = replace(draft.result, disk_low=False)
+        draft.ours.append(
+            "ERR_DISK_LOW: the disk was almost full, and the arm did not fill it; it was stopped"
         )
-    except READ_ERRORS as error:
-        report = incomplete(f"the adapter could not read it: {type(error).__name__}")
-    draft.report = report
-    draft.text = report.final_text
-    if report.complete and draft.text is None and arm.adapter.tells_final_text:
-        draft.text = ""  # the arm said nothing at its end, and that is what gets judged
-    draft.notes += report.notes if report.complete else ()
-    if not report.complete:
-        draft.crash.append("ERR_OUTPUT_UNREADABLE: " + "; ".join(report.notes))
-    if report.error is not None:
-        draft.crash.append(f"ERR_ARM_REPORTED: {report.error}")
 
 
 def _journal_group(run: Run, number: int, role: str, identity: Identity) -> None:
@@ -208,50 +210,39 @@ def _journal_group(run: Run, number: int, role: str, identity: Identity) -> None
     )
 
 
-def _check_surroundings(run: Run, before: dict[str, Entry], draft: _Draft) -> None:
-    """Notice what a program changed outside its folder. A change of the journal is undone. A
-    change of the judge or of the evidence of another attempt cannot be undone: the run ends."""
-    if run.journal.restore():
-        draft.crash.append(TOUCHED)
-    outside = changed(before, run.look())
-    draft.crash += [f"ERR_OUTSIDE_WRITE: {path}" for path in outside]
-    evidence = str(run.out / EVIDENCE)
-    if any(path in before and path.startswith(evidence) for path in outside):
-        draft.broken.append("ERR_EVIDENCE_CHANGED: the evidence of an earlier attempt was changed")
-    problem = run.guard.problem()
-    if problem is not None:
-        draft.broken.append(problem)
+def _look_around(
+    run: Run, number: int, ready: _Ready, before: dict[str, Entry], draft: Draft
+) -> None:
+    found = run.around.changes(before, ready.run_folder, draft.folders, str(number))
+    draft.crash += found.outside
+    draft.broken += found.broken
 
 
-def _judge_end(result: RunResult, draft: _Draft) -> None:
-    """How the program ended, apart from what it did."""
-    if result.output_exceeded:
-        draft.crash.append("ERR_OUTPUT_LIMIT: the output was above the limit; the arm was stopped")
-    if result.disk_low:
-        draft.crash.append("ERR_DISK_LOW: the disk was almost full; the arm was stopped")
-    if result.leftovers:
-        draft.crash.append(
-            "ERR_LEFTOVER_PROCESSES: processes of the arm outlived it and were stopped: "
-            + describe(result.leftovers)
-        )
-    if result.not_proven:
-        draft.crash.append(
-            "ERR_LEFTOVER_NOT_PROVEN: processes stand in the attempt folder, but nothing proves "
-            f"that they are ours, so they were not stopped: {describe(result.not_proven)}"
-        )
-    if result.not_stopped:
-        draft.crash.append(f"ERR_NOT_STOPPED: alive after SIGKILL: {describe(result.not_stopped)}")
-    if result.stdin_refused:
-        draft.notes.append("ERR_STDIN_REFUSED: the arm closed its input before the prompt was read")
-    if not result.timed_out and result.exit_code != 0:
-        draft.crash.append(f"ERR_EXIT: exit code {result.exit_code}")
+def _read_output(arm: Arm, draft: Draft) -> None:
+    if draft.result is None:
+        return
+    with refused_numbers() as refused:
+        try:
+            report = arm.adapter.parse(
+                draft.result.stdout.decode("utf-8", errors="replace"),
+                draft.result.stderr.decode("utf-8", errors="replace"),
+                draft.result.exit_code,
+            )
+        except READ_ERRORS as error:
+            report = incomplete(f"the adapter could not read it: {type(error).__name__}")
+    draft.notes += refused
+    draft.report = report
+    draft.text = report.final_text
+    if report.complete and draft.text is None and arm.adapter.tells_final_text:
+        draft.text = ""  # the arm said nothing at its end, and that is what gets judged
+    draft.notes += report.notes if report.complete else ()
+    if not report.complete:
+        draft.crash.append("ERR_OUTPUT_UNREADABLE: " + "; ".join(report.notes))
+    if report.error is not None:
+        draft.crash.append(f"ERR_ARM_REPORTED: {report.error}")
 
 
-def _timed_out(draft: _Draft) -> bool:
-    return draft.result is not None and draft.result.timed_out
-
-
-def _keep(run: Run, mark: str, evidence: Path, draft: _Draft) -> None:
+def _keep(ready: _Ready, evidence: Path, draft: Draft) -> None:
     """Write the evidence of what the arm did, before anything judges it. Work that cannot be kept
     is judged by that: the arm left it so (decision D16)."""
     if draft.result is None:
@@ -260,116 +251,48 @@ def _keep(run: Run, mark: str, evidence: Path, draft: _Draft) -> None:
     (evidence / "stderr").write_bytes(draft.result.stderr)
     if draft.text is not None:
         (evidence / TRANSCRIPT).write_text(draft.text, encoding="utf-8", errors="backslashreplace")
-    problems = keep_work(run.run_folder / mark / "work", evidence / WORKSPACE)
+    problems = keep_work(ready.folders.work, evidence / WORKSPACE)
     if problems:
         draft.notes += problems
         draft.verdict = "failed"
 
 
-def _grade(run: Run, number: int, task: Task, evidence: Path, draft: _Draft) -> None:
-    before = run.look()
+def _grade(run: Run, number: int, task: Task, ready: _Ready, draft: Draft) -> None:
+    """Judge the kept work. An error on the way is ours: the attempt has no verdict then, and it
+    can be graded again."""
+    evidence = ready.evidence
     mark = new_mark()
     draft.folders.append(mark)
-    found = grade(
-        task,
-        evidence / WORKSPACE,
-        draft.text,
-        run_folder=run.run_folder,
-        mark=mark,
-        host_env=run.host_env,
-        grace_s=run.settings.grace_s,
-        on_start=lambda identity: _journal_group(run, number, "grader", identity),
-    )
-    # The tests ran the code of the arm, so look again before the verdict counts.
-    _check_surroundings(run, before, draft)
+    before = ready.before
+    try:
+        before = run.around.look(str(number))
+        found = grade(
+            task,
+            evidence / WORKSPACE,
+            draft.text,
+            run_folder=ready.run_folder,
+            mark=mark,
+            host_env=run.host_env,
+            grace_s=run.settings.grace_s,
+            on_start=lambda identity: _journal_group(run, number, "grader", identity),
+        )
+    except FAULTS as error:
+        found = Grade(None, (f"ERR_GRADER: {told(error)}",))
     draft.verdict = found.verdict
     draft.ungraded = found.verdict is None
     draft.isolation = found.isolation
     draft.notes += found.incidents
-    (evidence / "grader-stdout").write_bytes(found.stdout)
-    (evidence / "grader-stderr").write_bytes(found.stderr)
+    # The tests ran the code of the arm, so look again before the verdict counts.
+    with draft.kept():
+        _look_around(run, number, ready, before, draft)
+        (evidence / "grader-stdout").write_bytes(found.stdout)
+        (evidence / "grader-stderr").write_bytes(found.stderr)
 
 
-def _usage(run: Run, arm: Arm, draft: _Draft) -> Usage:
-    """The tokens and their cost. Unknown is recorded as unknown, never as zero."""
-    report = draft.report
-    usage = report.usage if report is not None and report.usage is not None else unknown_usage()
-    durations = report.write_durations if report is not None else None
-    return cost_of(usage, arm.model_id, run.prices, local=arm.local, write_durations=durations)
-
-
-def _over_budget(task: Task, usage: Usage, draft: _Draft) -> bool | None:
-    """Whether the arm used more tokens than the task allows: fresh and cached input and output.
-    The known counts are enough to say yes; to say no, every count must be known."""
-    counts = (usage.input_uncached_tokens, usage.input_cached_tokens, usage.output_tokens)
-    known = sum(count for count in counts if count is not None)
-    if known > task.spec.token_limit:
-        draft.notes.append(
-            f"ERR_TOKEN_LIMIT: at least {known} tokens, the task allows {task.spec.token_limit}"
-        )
-        return True
-    return None if None in counts else False
-
-
-def _outcome(draft: _Draft, over_budget: bool | None) -> AttemptOutcome:
-    if _timed_out(draft):
-        return "timeout"
-    if draft.crash or draft.broken or draft.verdict is None:
-        return "crashed"
-    if over_budget:
-        return "failed"
-    return draft.verdict
-
-
-def _attempt(
-    arm: Arm,
-    task: Task,
-    repetition: int,
-    number: int,
-    draft: _Draft,
-    usage: Usage,
-    over_budget: bool | None,
-    digest: str,
-) -> Attempt:
-    report, result = draft.report, draft.result
-    wall_ms = None if result is None else round(result.seconds * 1000)
-    record = ArenaAttempt(
-        task_id=task.spec.id,
-        repetition=repetition,
-        attempt=number,
-        outcome=_outcome(draft, over_budget),
-        isolation=draft.isolation,
-        turns=None if report is None else report.turns,
-        tool_errors=None if report is None else report.tool_errors,
-        wall_ms=wall_ms,
-        evidence_sha256=digest,
-        usage=usage,
-    )
-    metrics = Metrics(
-        queue_ms=draft.queue_ms,
-        wall_ms=wall_ms,
-        peak_memory_bytes=None if result is None else result.peak_memory_bytes,
-        first_token_ms=None if report is None else report.first_token_ms,
-        human_corrections=None if report is None else report.human_corrections,
-        false_blocks=None if report is None else report.false_blocks,
-    )
-    # Only an attempt that nothing else spoiled waits for a second grading.
-    ungraded = draft.ungraded and not draft.crash and not draft.broken
-    return Attempt(arm.name, record, metrics, ungraded=ungraded, over_budget=over_budget)
-
-
-def _clean_up(run: Run, number: int, mark: str) -> None:
-    """Remove the attempt folder. What cannot be removed is moved out of the way and named; it
-    never blocks the next attempt."""
-    folder = run.run_folder / mark
+def _clean_up(run: Run, number: int, folder: Path) -> None:
+    """Remove an attempt folder. What cannot be removed is moved out of the way and named; it never
+    blocks the next attempt."""
     try:
         remove_tree(folder)
-        return
     except (ArenaError, RecursionError):
-        place = str(folder)
-    try:
-        place = str(set_aside(folder, run.tmp_base))
-    except OSError as error:
-        # It stays where it is. The report names the place, so nothing is hidden.
-        place = f"{place} ({error.strerror})"
-    run.journal.append("aside", attempt=number, path=place)
+        run.journal.append("aside", attempt=number, path=put_away(folder, run.place.base))

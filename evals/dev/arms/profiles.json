@@ -1,0 +1,7 @@
+{
+  "baseline": { "unsolved": 0.1, "unsteady": 0.1, "work": 1.0 },
+  "baseline-again": { "unsolved": 0.1, "unsteady": 0.1, "work": 1.0 },
+  "equal": { "unsolved": 0.1, "unsteady": 0.1, "work": 1.0 },
+  "cheaper": { "unsolved": 0.1, "unsteady": 0.1, "work": 0.6 },
+  "worse": { "unsolved": 0.45, "unsteady": 0.1, "work": 1.0 }
+}

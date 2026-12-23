@@ -20,7 +20,7 @@ from typing import Any
 
 from harness_protocol.run_generated import Usage
 
-from harness_eval.usage.common import UsageError, make_usage
+from harness_eval.usage.common import UsageError, dollars, make_usage
 
 PER_MILLION = 1_000_000
 DATED = "dated_price_table"
@@ -118,6 +118,8 @@ def cost_of(
     )
 
     def priced(cost: float | None, source: str | None) -> Usage:
+        cost = dollars(cost)
+        source = source if cost is not None or source == LOCAL else None
         return make_usage(
             fresh,
             cached,

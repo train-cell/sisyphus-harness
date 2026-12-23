@@ -6,7 +6,7 @@ import ast
 from pathlib import Path
 
 from harness_eval.graders.model import FAIL, PASS, UNREADABLE, Change, CheckResult, TaskSpec
-from harness_eval.graders.workspace import is_new_test
+from harness_eval.graders.workspace import CODE_FILE_LIMIT, CODE_LIMIT, is_new_test
 from harness_eval.stub_audit import audit_source, language_of
 
 
@@ -83,14 +83,28 @@ def python_blank_returns(text: str) -> list[tuple[int, str]]:
     ]
 
 
+def _too_much(folder: Path, code: list[Change]) -> str:
+    """Why this is more code than anybody will read, or an empty text."""
+    sizes = {change.path: (folder / change.path).stat().st_size for change in code}
+    largest = max(sizes, key=lambda path: sizes[path], default="")
+    if largest and sizes[largest] > CODE_FILE_LIMIT:
+        return f"{largest} has more than {CODE_FILE_LIMIT >> 10} KiB of code"
+    if sum(sizes.values()) > CODE_LIMIT:
+        return f"the changed files have more than {CODE_LIMIT >> 10} KiB of code together"
+    return ""
+
+
 def no_stub(task: TaskSpec, folder: Path, changes: tuple[Change, ...]) -> CheckResult:
     """Changed or new code must not be a stub, a silent error or a syntax error (plan §11.3)."""
+    code = [
+        change
+        for change in changes
+        if change.kind not in ("deleted", *UNREADABLE) and language_of(change.path) is not None
+    ]
+    if reason := _too_much(folder, code):
+        return CheckResult("no-stub", FAIL, reason)
     findings: list[str] = []
-    checked = 0
-    for change in changes:
-        if change.kind in ("deleted", *UNREADABLE) or language_of(change.path) is None:
-            continue
-        checked += 1
+    for change in code:
         try:
             text = (folder / change.path).read_text(encoding="utf-8")
         except UnicodeDecodeError:
@@ -108,4 +122,4 @@ def no_stub(task: TaskSpec, folder: Path, changes: tuple[Change, ...]) -> CheckR
             ]
     if findings:
         return CheckResult("no-stub", FAIL, "; ".join(findings[:6]))
-    return CheckResult("no-stub", PASS, f"{checked} code file(s) checked")
+    return CheckResult("no-stub", PASS, f"{len(code)} code file(s) checked")

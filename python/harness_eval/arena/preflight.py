@@ -15,8 +15,9 @@ from pathlib import Path
 
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.grade import grade
-from harness_eval.arena.isolate import close_run_folder, new_mark, open_run_folder, run_folder_of
-from harness_eval.arena.processes import process_table, stop_left_in
+from harness_eval.arena.isolate import RunPlace, new_mark
+from harness_eval.arena.leftovers import stop_left_in
+from harness_eval.arena.processes import process_table
 from harness_eval.arena.task import Suite
 from harness_eval.graders.sandbox import NONE
 
@@ -49,10 +50,9 @@ def check_judge(
     The folder has a name that follows from `out`, so that the next start finds what a runner left
     that was killed right here."""
     token = hashlib.sha256(str(out).encode("utf-8", "surrogateescape")).hexdigest()[:32]
-    folder = run_folder_of(tmp_base, token)
-    stop_left_in(folder, grace_s)
-    close_run_folder(folder)
-    open_run_folder(folder)
+    place = RunPlace(tmp_base, token)
+    stop_left_in(place, grace_s)
+    folder = place.open()
     walls: dict[str, str] = {}
     try:
         for task in {task.spec.code_language: task for task in suite.tasks}.values():
@@ -75,6 +75,6 @@ def check_judge(
             if found.isolation is not None:
                 walls[language] = found.isolation
     finally:
-        close_run_folder(folder)
+        place.close()
     said = [f"judged code in {name} runs behind {wall}" for name, wall in sorted(walls.items())]
     return [*said, NO_WALL] if NONE in walls.values() else said
