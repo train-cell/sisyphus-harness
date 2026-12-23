@@ -207,6 +207,28 @@ fn what_the_reader_does_not_know_for_sure_is_a_doubt() {
     assert!(!doubts(&nested).is_empty());
 }
 
+/// Each command of a `find` has the variables before it, so many of both would fill the memory.
+#[test]
+fn a_find_with_many_commands_is_for_a_person_and_stays_small() {
+    let text = |count: usize| {
+        format!(
+            "{}find . {}",
+            "A=1 ".repeat(300),
+            "-exec a + ".repeat(count)
+        )
+    };
+    let few = read_shell(&text(60));
+    assert_eq!(
+        (few.parts.len(), few.doubts.len()),
+        (61, 0),
+        "{:?}",
+        few.doubts
+    );
+    let many = read_shell(&text(600));
+    assert!(!many.doubts.is_empty());
+    assert!(many.parts.len() < 100, "{}", many.parts.len());
+}
+
 fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }

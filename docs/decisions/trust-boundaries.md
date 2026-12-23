@@ -24,13 +24,18 @@ without it.
   programs of macOS. A test had failed and removed the folder of a run while the warden still looked. About a file that is not there
   `sandbox_check` answers "no" for everybody, so "may not write the canary, may write the member" was true for 344 of 602 free programs in the
   moment between the two files. Now a member has to pass every one of these, and each one alone would have saved the Terminal: it began after
-  the folder of the run was made (`proc_pidinfo`); it is in a sandbox at all, which is a question without a file; it answers as above; and
+  the run did; it is in a sandbox at all, which is a question without a file; it answers as above; and
   after that the folder and both files are still the ones that were made for the run (number of the file system, readable) and the asking
   program itself, which is free, may write both. Anything else is "unknown" and gets no signal. A look without a whole folder says so
   (`Look::Lost`): the kernel then ends the command that it started itself and reports `ERR_SANDBOX_TEARDOWN`, and the warden ends.
+  Both begins are read from a clock that counts from the start of the machine (`mach_absolute_time`, `proc_pid_rusage`), and the file `held`
+  keeps that of the run. By the clock on the wall an older program would look newer after the clock was set back. The signal carries the
+  number that macOS gives to each process and to each program in it (`proc_signal_with_audittoken`, macOS 12), so it reaches the process
+  that was asked or nobody, also when the process id already belongs to another one.
 - **One keeper for each folder.** Whoever looks after a run in place of its kernel holds a lock on the file `held` until the folder is gone. So a
-  warden and the next kernel never work on the same run, and nobody removes the folder while somebody else still looks. The file `member` is
-  removed first, because without it nobody looks like a member. A folder with the same name and another number is not removed.
+  warden and the next kernel never work on the same run, and nobody removes the folder while somebody else still looks. The kernel takes the
+  same lock before it removes a folder. A new kernel does not touch the lock of a run that has no `ready` yet: its warden is just starting and
+  would be refused. The file `member` is removed first, because without it nobody looks like a member. A folder with the same name and another number is not removed.
 - **A command gets its three streams and no other open file of the kernel.** The sandbox judges a path when it is opened, so a file that is open
   already is open for the command too: a test read a key of the home that way. The kernel can have such files from the program that started it.
   And macOS makes a pipe first and closes it for children after that, so of many commands that began at the same moment one could get the pipe of
