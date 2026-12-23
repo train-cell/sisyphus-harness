@@ -20,7 +20,7 @@ mod brand_generated;
 pub use canonical::canonical_json;
 pub use decode::decode;
 pub use reader::parse_strict;
-pub use validate::validate;
+pub use validate::{omit_absent, validate};
 
 /// Product name, command and folders. They come from `brand.toml` only.
 pub mod brand {
