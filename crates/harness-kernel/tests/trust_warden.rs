@@ -104,11 +104,35 @@ impl Scene {
             .collect()
     }
 
-    /// The private folders that had a warden. A kernel that is killed in the moment before leaves an empty one, and no process.
+    /// The private folders that had a warden. A kernel that is killed in the moment before leaves one, and no process.
     fn folders(&self) -> usize {
         let all = std::fs::read_dir(&self.boxes).unwrap();
         all.filter(|entry| entry.as_ref().unwrap().path().join("ready").exists())
             .count()
+    }
+
+    /// What a kernel does that starts a while later. It leaves a folder only when its maker was killed before the first file in it.
+    fn next_kernel(&self) -> usize {
+        let folders = || {
+            let all = std::fs::read_dir(&self.boxes).unwrap();
+            all.map(|entry| entry.unwrap().path()).collect::<Vec<_>>()
+        };
+        let left = folders();
+        let then = std::time::SystemTime::now() - Duration::from_secs(100);
+        for folder in &left {
+            let maker = std::fs::File::options()
+                .append(true)
+                .open(folder.join("maker"));
+            if let Ok(maker) = maker {
+                maker.set_modified(then).unwrap();
+            }
+        }
+        harness_trust::sandbox::warden::end_left_runs(&self.boxes);
+        for folder in folders() {
+            let files = std::fs::read_dir(&folder).unwrap().count();
+            assert_eq!(files, 0, "{} is still there", folder.display());
+        }
+        left.len()
     }
 
     /// Waits until nothing is left, and says when a program of the command was seen for the last time. It looks on until the warden and
@@ -179,7 +203,7 @@ fn a_command_does_not_outlive_a_killed_kernel() {
 #[test]
 fn a_command_that_was_just_starting_does_not_run_on() {
     let rounds = rounds() * 3;
-    let mut before = 0;
+    let (mut before, mut left) = (0, 0);
     let times: Vec<Duration> = (0..rounds)
         .map(|round| {
             let scene = Scene::new(1000 + round);
@@ -194,10 +218,12 @@ fn a_command_that_was_just_starting_does_not_run_on() {
             let born = scene.born();
             std::thread::sleep(Duration::from_millis(150));
             assert_eq!((scene.born(), scene.alive()), (born, Vec::new()));
+            left += scene.next_kernel();
             time
         })
         .collect();
     assert!(before > 0, "no kill came before the command");
+    println!("{left} folders were left for the next kernel");
     say(&format!("a start, {before} before the command"), times);
 }
 

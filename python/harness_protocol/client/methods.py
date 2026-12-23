@@ -15,6 +15,7 @@ from importlib import resources
 from typing import Final
 
 from harness_protocol.client.checks import Desc, check, named
+from harness_protocol.client.common import DEFAULT_CALL_MS
 
 __all__ = ["METHODS", "Method", "named"]
 
@@ -24,6 +25,8 @@ class Method:
     principals: tuple[str, ...]
     writes: bool
     repeat: str
+    # How long a call waits when the caller does not say.
+    deadline_ms: int
     params_type: str | None
     result_type: str
     params_desc: Desc
@@ -53,6 +56,7 @@ def _load() -> dict[str, Method]:
             principals=tuple(entry["principals"]),
             writes=bool(entry["writes"]),
             repeat=str(entry["repeat"]),
+            deadline_ms=int(entry.get("deadline_ms", DEFAULT_CALL_MS)),
             params_type=_type_name(entry["types"]["params"]),
             result_type=str(entry["types"]["result"]),
             params_desc=entry["params"],

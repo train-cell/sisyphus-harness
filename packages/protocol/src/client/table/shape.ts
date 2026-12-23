@@ -37,10 +37,18 @@ export interface Spec<P, R> {
   readonly principals: readonly Who[];
   readonly writes: boolean;
   readonly repeat: Repeat;
+  /** How long a call waits when the caller does not say. Only for a method whose answer can take longer than others. */
+  readonly deadlineMs?: number;
   readonly types: TypeNames;
   readonly params: Check<P>;
   readonly result: Check<R>;
 }
+
+/**
+ * For a method that gives a run to somebody else. The kernel first waits up to 25 seconds for the end of the old commands
+ * (`SANDBOX_END` in crates/harness-kernel/src/guards.rs). Who gave up before that would not have the token of the run.
+ */
+export const AFTER_OLD_COMMANDS = { deadlineMs: 30_000 } as const;
 
 /** The specs of a namespace, typed against its interface: each method's parameters and result. */
 export type Specs<T> = {

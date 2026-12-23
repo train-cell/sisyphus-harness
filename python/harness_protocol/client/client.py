@@ -22,7 +22,6 @@ from harness_protocol.client.common import (
     CAPABILITIES,
     CLIENT_NAME,
     CLIENT_VERSION,
-    DEFAULT_CALL_MS,
     DEFAULT_CONNECT_MS,
     JsonObject,
     Principal,
@@ -232,14 +231,14 @@ class KernelClient:
         method: str,
         params: JsonObject | None = None,
         *,
-        deadline_ms: int = DEFAULT_CALL_MS,
+        deadline_ms: int | None = None,
         resolve_large_answer_project: str | None = None,
     ) -> Any:
         """Calls a method of the table and returns the JSON value of its answer type: an object for
         most methods, a list, text or None for the others. Parameters are checked first; the answer
         is checked before it is returned. A write that takes a command_id gets one when the caller
         gives none; a lost connection sends the same command with the same ID again, until the
-        deadline."""
+        deadline. Without a deadline it is the one of the method."""
         self._refuse_if_stopped()
         spec = METHODS.get(method)
         if spec is None:
@@ -258,7 +257,8 @@ class KernelClient:
                 outcome="not_sent",
                 details={"path": problem.path},
             ) from None
-        return self._send(method, spec, body, deadline_ms, resolve_large_answer_project)
+        budget_ms = spec.deadline_ms if deadline_ms is None else deadline_ms
+        return self._send(method, spec, body, budget_ms, resolve_large_answer_project)
 
     def _send(
         self,

@@ -11,11 +11,17 @@ use std::io::Read;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 /// What the file inside says. The one outside says something else.
 pub(super) const SIGN: &str = "inside";
 
 const PREFIX: &str = "harness-box-";
+
+/// Made first, and locked by the program that makes the folder as long as it lives. The system frees the lock also when it is killed.
+const MAKER: &str = "maker";
+/// A program that has made this file and not locked it yet is not older than this.
+const FIRST_STEP: Duration = Duration::from_secs(60);
 
 /// Removed with everything in it when it is dropped.
 #[derive(Debug)]
@@ -31,6 +37,8 @@ pub struct PrivateFolder {
     /// Held by the one who looks after the run in place of its kernel. So no two do it, and nobody removes the folder while
     /// somebody else still looks: without its files a look proves nothing. The file says when the run began.
     held: Option<File>,
+    /// The lock of the program that made the folder. Nobody else has one.
+    _maker: Option<File>,
 }
 
 /// The number that the file system gives to a file, for the three that must stay as they were made.
@@ -84,6 +92,50 @@ fn failed(error: &std::io::Error) -> TrustError {
     )
 }
 
+/// A folder with the name of one of a run, that nobody but this user can change.
+fn is_private(top: &Path) -> bool {
+    let is_named = top
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with(PREFIX));
+    let is_real = top.canonicalize().is_ok_and(|real| real == top);
+    let is_only_ours = fs::symlink_metadata(top).is_ok_and(|meta| {
+        meta.is_dir() && meta.uid() == getuid().as_raw() && meta.mode() & 0o022 == 0
+    });
+    is_named && is_real && is_only_ours
+}
+
+/// The lock of a program that was killed, taken over by whoever asks. Nothing while that program lives, and nothing when the folder does
+/// not say who made it: then it is from an older version, or from somebody else.
+pub(super) fn lock_of_killed(top: &Path) -> Option<File> {
+    if !is_private(top) {
+        return None;
+    }
+    let maker = own_file(top, MAKER).ok()?;
+    let age = maker.metadata().ok()?.modified().ok()?.elapsed().ok()?;
+    (age >= FIRST_STEP && maker.try_lock().is_ok()).then_some(maker)
+}
+
+/// Removes a folder in which nothing was ever started. True when that is so: the pipe is made before the first program. Without the pipe
+/// somebody can still look after the run, so the folder has to be free too, as far as it came to have the file for that.
+pub(super) fn remove_unused(top: &Path, _maker: &File) -> bool {
+    let is_missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    let life = fs::symlink_metadata(top.join("life"));
+    if !life.is_err_and(|error| is_missing(&error)) {
+        return false;
+    }
+    let held = own_file(top, "held");
+    let is_free = match &held {
+        Ok(file) => file.try_lock().is_ok(),
+        Err(error) => is_missing(error),
+    };
+    if is_free {
+        // intentionally ignored: what cannot be removed stays in the folder for temporary files, which the system clears.
+        let _ = fs::remove_dir_all(top);
+    }
+    is_free
+}
+
 impl PrivateFolder {
     pub(super) fn new() -> Result<Self> {
         let since = members::now().ok_or_else(|| unavailable("the system has no clock"))?;
@@ -97,6 +149,8 @@ impl PrivateFolder {
             .path()
             .canonicalize()
             .map_err(|error| failed(&error))?;
+        let maker = File::create_new(top.join(MAKER)).map_err(|error| failed(&error))?;
+        maker.try_lock().map_err(|error| failed(&error.into()))?;
         let inside = top.join("in");
         for name in ["in", "in/home", "in/tmp", "in/results"] {
             fs::create_dir(top.join(name)).map_err(|error| failed(&error))?;
@@ -120,6 +174,7 @@ impl PrivateFolder {
             marks,
             since,
             held: None,
+            _maker: Some(maker),
         })
     }
 
@@ -127,18 +182,10 @@ impl PrivateFolder {
     /// and its pipe say so, and nobody but this user can change it. Only one program at a time has it: while a warden works, the next
     /// kernel is refused here.
     pub(super) fn adopt(top: &Path) -> Result<Self> {
-        let is_named = top
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with(PREFIX));
-        let is_real = top.canonicalize().is_ok_and(|real| real == top);
-        let is_own = |meta: &fs::Metadata| meta.uid() == getuid().as_raw();
-        let is_only_ours = fs::symlink_metadata(top)
-            .is_ok_and(|meta| meta.is_dir() && is_own(&meta) && meta.mode() & 0o022 == 0);
         let is_pipe = fs::symlink_metadata(top.join("life"))
-            .is_ok_and(|meta| meta.file_type().is_fifo() && is_own(&meta));
+            .is_ok_and(|meta| meta.file_type().is_fifo() && meta.uid() == getuid().as_raw());
         let wrong = || TrustError::new(Code::SandboxSpec, "this is no private folder of a run");
-        if !(is_named && is_real && is_only_ours && is_pipe) {
+        if !(is_private(top) && is_pipe) {
             return Err(wrong());
         }
         let mut held = own_file(top, "held").map_err(|_| wrong())?;
@@ -157,6 +204,7 @@ impl PrivateFolder {
             marks,
             since,
             held: Some(held),
+            _maker: None,
         })
     }
 
@@ -169,6 +217,13 @@ impl PrivateFolder {
     /// read. Without them the system gives the same answer about everybody, so nobody may be judged by them.
     pub(super) fn is_whole(&self) -> bool {
         Marks::of(&self.top).is_ok_and(|now| now == self.marks)
+    }
+
+    /// When somebody last moved the folder, or made or removed a name in it.
+    #[cfg(target_os = "macos")]
+    pub(super) fn changed(&self) -> Option<(i64, i64)> {
+        let meta = fs::symlink_metadata(&self.top).ok()?;
+        Some((meta.ctime(), meta.ctime_nsec()))
     }
 
     pub(super) fn since(&self) -> members::Moment {

@@ -1,0 +1,147 @@
+/**
+ * The direct tool `bash` (plan §7.2): one command in the sandbox of the kernel. How it ended and how long it took is always
+ * the first line. The whole output is in the store, and the model gets its beginning and its end.
+ */
+import { stripVTControlCharacters } from "node:util";
+import type { Values } from "@harness/runtime";
+import { type CommandEnd, type KernelAccess, wholeBlob } from "../kernel/access.ts";
+import { firstBytes, lastBytes, visible } from "../text.ts";
+import type { ActionRequest, Outcome, Tool } from "../tool.ts";
+import { BASH, CORE } from "./names.ts";
+
+const DEFAULT_SECONDS = 120;
+const MAX_SECONDS = 600;
+/** Beside the time of the command: the start of the sandbox, its end, and the wait for a command before it. */
+const AROUND_MS = 90_000;
+/** What a script gets of each stream. */
+const SCRIPT_BYTES = 1 << 20;
+const FRAME_BYTES = 600;
+const HEAD_SHARE = 0.4;
+
+export function bashTool(kernel: KernelAccess, outputBytes: number): Tool {
+  return {
+    name: BASH,
+    source: CORE,
+    toolClass: "shell",
+    changes: true,
+    description: `Runs a shell command in a sandbox: no network, no home folder, writing only where this run may. For search use rg, for a list ls. Ends after ${DEFAULT_SECONDS} seconds unless seconds says more.`,
+    parameters: {
+      type: "object",
+      properties: {
+        command: { type: "string", minLength: 1 },
+        folder: { type: "string", minLength: 1 },
+        seconds: { type: "integer", minimum: 1, maximum: MAX_SECONDS },
+      },
+      required: ["command"],
+      additionalProperties: false,
+    },
+    limits: { timeoutMs: MAX_SECONDS * 1_000 + AROUND_MS, maxOutputBytes: 4 * SCRIPT_BYTES },
+    asks: async (values) => [requestOf(values)],
+    async prepare(values, { reader }) {
+      const seconds = typeof values.seconds === "number" ? values.seconds : DEFAULT_SECONDS;
+      return {
+        summary: `bash: ${String(values.command)}`,
+        // The kernel writes down the effect of a command itself, together with the approval that it uses.
+        effects: [],
+        async run({ signal, approvalId }): Promise<Outcome> {
+          const end = await kernel.command(
+            {
+              request: requestOf(values),
+              wallMs: seconds * 1_000,
+              ...(approvalId === undefined ? {} : { approvalId }),
+            },
+            signal,
+          );
+          return reader === "script" ? forScript(kernel, end) : forModel(kernel, end, outputBytes);
+        },
+      };
+    },
+  };
+}
+
+function requestOf(values: Values): ActionRequest {
+  return {
+    permission: "process_exec",
+    tool_class: "shell",
+    command: { shell: String(values.command) },
+    ...(typeof values.folder === "string" ? { folder: values.folder } : {}),
+  };
+}
+
+/** The command has ended, one way or the other, so what it changed is done. */
+function verdict(end: CommandEnd): Pick<Outcome, "ok" | "code" | "effect"> {
+  const effect = "done";
+  if (end.end === "exited" && end.code === 0) return { ok: true, effect };
+  const codes = {
+    exited: "ERR_EXIT_CODE",
+    signal: "ERR_COMMAND_KILLED",
+    deadline: "ERR_TOOL_TIMEOUT",
+    output_limit: "ERR_OUTPUT_LIMIT",
+    stopped: "ERR_TOOL_STOPPED",
+  } as const;
+  return { ok: false, code: codes[end.end], effect };
+}
+
+function headline(end: CommandEnd): string {
+  const how = {
+    exited: `exit ${end.code}`,
+    signal: `killed by signal ${end.code}`,
+    deadline: "stopped, because its time was over",
+    output_limit: "stopped, because it wrote too much",
+    stopped: "stopped",
+  }[end.end];
+  const left = end.left_behind > 0 ? `, ${end.left_behind} programs left behind were ended` : "";
+  return `[${how}, ${(end.duration_ms / 1_000).toFixed(1)} s${left}]`;
+}
+
+async function forModel(
+  kernel: KernelAccess,
+  end: CommandEnd,
+  outputBytes: number,
+): Promise<Outcome> {
+  const room = Math.max(1_000, outputBytes - FRAME_BYTES);
+  // Both streams fit whole, or the shorter one stays whole as far as half of the room.
+  const { stdout, stderr } = end;
+  const forErrors = Math.min(stderr.bytes, Math.max(room / 2, room - stdout.bytes));
+  const out = await part(kernel, stdout, Math.floor(room - forErrors));
+  const errors = await part(kernel, stderr, Math.floor(forErrors));
+  const parts = [headline(end), ...(out === "" ? [] : [out])];
+  if (errors !== "") parts.push("[stderr]", errors);
+  return { ...verdict(end), text: parts.join("\n") };
+}
+
+async function forScript(kernel: KernelAccess, end: CommandEnd): Promise<Outcome> {
+  const read = async (stream: CommandEnd["stdout"]) =>
+    stream.bytes === 0
+      ? ""
+      : firstBytes((await wholeBlob(kernel, stream.sha256, SCRIPT_BYTES)).bytes, SCRIPT_BYTES);
+  const [stdout, stderr] = [await read(end.stdout), await read(end.stderr)];
+  const value = { end: end.end, code: end.code, stdout, stderr, ms: end.duration_ms };
+  return { ...verdict(end), text: headline(end), value };
+}
+
+/** One stream, whole or its beginning and its end, with the handle of all of it. */
+async function part(
+  kernel: KernelAccess,
+  stream: CommandEnd["stdout"],
+  room: number,
+): Promise<string> {
+  const { sha256, bytes } = stream;
+  if (bytes === 0) return "";
+  if (bytes <= room)
+    return readable((await wholeBlob(kernel, sha256, bytes)).bytes.toString("utf8"));
+  const forHead = Math.floor(room * HEAD_SHARE);
+  const forTail = Math.max(1, room - forHead);
+  const head = await kernel.blob(sha256, 0, Math.max(1, forHead));
+  const tail = await kernel.blob(sha256, bytes - forTail, forTail);
+  const [first, last] = [firstBytes(head.bytes, forHead), lastBytes(tail.bytes, forTail)];
+  const left = bytes - Buffer.byteLength(first) - Buffer.byteLength(last);
+  const note = `[${left} of ${bytes} bytes are left out here. All of it: read evidence://${sha256}]`;
+  return `${readable(first)}\n${note}\n${readable(last)}`;
+}
+
+/** Without colors, and of a line that was written over again and again only what stood there at the end. */
+function readable(text: string): string {
+  const lines = stripVTControlCharacters(text).replaceAll("\r\n", "\n").split("\n");
+  return visible(lines.map((line) => line.slice(line.lastIndexOf("\r") + 1)).join("\n")).trimEnd();
+}
