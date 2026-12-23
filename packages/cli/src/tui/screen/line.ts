@@ -38,7 +38,7 @@ export class MessageLine implements Component, Focusable {
   lastKeyAt = 0;
   readonly #editor: Editor;
   readonly #means: KeyMeanings;
-  #lastStop = 0;
+  #lastStop: { readonly key: string; readonly at: number } | null = null;
   #saidLeave = 0;
 
   constructor(editor: Editor, means: KeyMeanings) {
@@ -70,7 +70,7 @@ export class MessageLine implements Component, Focusable {
   handleInput(data: string): void {
     this.#means.say(null);
     const question = this.#means.question();
-    if (matchesKey(data, "ctrl+c")) this.#interrupt();
+    if (matchesKey(data, "ctrl+c")) this.#interrupt(data);
     else if (matchesKey(data, "escape")) this.#escape(data);
     else if (matchesKey(data, "ctrl+o")) this.#means.toggleChanges();
     else if (matchesKey(data, "ctrl+d") && !this.hasDraft) this.#means.leave();
@@ -137,11 +137,11 @@ export class MessageLine implements Component, Focusable {
 
   #escape(data: string): void {
     if (this.#editor.isShowingAutocomplete()) this.#editor.handleInput(data);
-    else this.#stop();
+    else this.#stop(data);
   }
 
-  #interrupt(): void {
-    if (this.#stop()) return;
+  #interrupt(data: string): void {
+    if (this.#stop(data)) return;
     if (this.hasDraft) {
       this.#editor.addToHistory(this.#editor.getExpandedText());
       this.#editor.setText("");
@@ -153,11 +153,12 @@ export class MessageLine implements Component, Focusable {
   }
 
   /** True when the key was for something that works. */
-  #stop(): boolean {
-    const now = Date.now();
-    if (now - this.#lastStop < SAME_PRESS_MS) return true;
+  #stop(key: string): boolean {
+    const at = Date.now();
+    const last = this.#lastStop;
+    if (last !== null && last.key === key && at - last.at < SAME_PRESS_MS) return true;
     if (!this.#means.stop()) return false;
-    this.#lastStop = now;
+    this.#lastStop = { key, at };
     return true;
   }
 }

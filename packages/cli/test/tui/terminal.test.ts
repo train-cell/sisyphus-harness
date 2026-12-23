@@ -167,6 +167,8 @@ describe("a task in the terminal", () => {
     await at.sees("cancelled");
     at.save("stopped");
     expect(existsSync(shop.inProject("late"))).toBe(false);
+    // As long as its record is written the task is still there, and the key would leave at once.
+    await at.seesNot("stopping");
     at.type(KEY.ctrlC);
     await at.sees("Ctrl-C again leaves");
     at.type(KEY.ctrlC);

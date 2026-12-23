@@ -249,6 +249,17 @@ describe("a stop", () => {
     expect(said).toEqual(["stop: stops"]);
   });
 
+  it("hears another key at once, because that is another press", async () => {
+    const { terminal, desk, said } = await opened();
+    desk.task = HERE;
+    terminal.type(KEY.esc);
+    desk.task = null;
+    terminal.type(KEY.ctrlC);
+    await settle();
+    expect(said).toEqual(["stop: stops"]);
+    expect(terminal.screen.text).toContain("Ctrl-C again leaves");
+  });
+
   it("leaves without a task only after a second Ctrl-C, and clears the words before", async () => {
     const { terminal, said } = await opened();
     terminal.types("κάτι");
