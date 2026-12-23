@@ -1,1 +1,1 @@
-Add rle_decode(encoded) to src/lib.rs, the inverse of rle_encode: '3a1b' decodes to 'aaab'. It returns None when the input is malformed, such as a count with no character after it. Add no crates.
+Add rle_decode(encoded: &str) -> Option<String> to src/lib.rs, the inverse of rle_encode for text without digits: '3a1b' decodes to 'aaab'. A count is one or more digits followed by one character, and a count must be at least 1 and fit in a usize. It returns None when the input is malformed, such as a count with no character after it. Add no crates, and change only src/lib.rs.
