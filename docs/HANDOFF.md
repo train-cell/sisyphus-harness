@@ -92,21 +92,26 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-23, 22:35. Build gate M0 has passed (tag `m0-build`), 9 of 61 chunks are on main, M1.4 is the last one.
-The order of landing is M1.2, M1.5, M1.7, M1.6, then M1.8 and M1.9. M3.1, M3.2, M3.4, M3.6 and M6.3 are ready apart from that and
-may land earlier.
+State of 2026-12-23, 23:10. Build gate M0 has passed (tag `m0-build`), 10 of 61 chunks are on main, M6.3 is the last one.
+The order of landing is M1.2, M1.5, M1.7, M1.6, then M1.8 and M1.9. M3.1, M3.2, M3.4 and M3.6 are ready apart from that and
+may land after M1.2 (decision D27).
 
 - M1.2 (`build/M1.2b`, trust and guards): the last look of the second reviewer at f2b0646 found one blocker (a folder that is moved
-  into the project can bring its own `.git`) and three important points. They are being repaired, then the same reviewer looks again.
+  into the project can bring its own `.git`) and more points, seven in all. They are being repaired, with the cause of the unreliable
+  test `away.rs::the_program_has_no_open_file_of_its_owner`. Then the same reviewer looks again.
 - M1.5 (`build/M1.5`) and M1.7 (`build/M1.7`): reviewed and merged with f2b0646. Each lands after M1.2, with its next head.
-- M1.6 (`build/M1.6`, edits and code intelligence): both reviews are done, the last repairs are in 5f57488. Its full check is running.
-- M1.8 (`build/M1.8`, interaction): the first Ring 0 review is repaired (9976435). The second one found a blocker (a contract whose
-  root is or holds the app home reaches the settings and the owner token) and more. They are being repaired. Jobs, rewind and the
-  renewal of a token are not built, see "Waits for the owner".
+- M1.6 (`build/M1.6`, edits and code intelligence): both reviews and all repairs are done (da0725c). Its full check failed only at the
+  unreliable test of M1.2, so it needs a green one with the next head of M1.2.
+- M1.8 (`build/M1.8`, interaction): the eight points of the second Ring 0 review are repaired (65f2d03), and that reviewer looks at
+  the repairs. Jobs, rewind and the renewal of a token are not built, see "Waits for the owner". Migration 4 has a new column.
 - M1.9 (`build/M1.9`, entry points): every command of H12 works over the real kernel, with the offline demo, `eval compare`, the guide
-  `docs/guides/CLI.md` and `docs/SPEED.md`. Being built beside it: the terminal interface (`build/M1.9-tui`) and the hardware bench of
-  Appendix J (`build/M1.9-bench`, in review). Then: join both, measure the speed on a quiet computer, full check, two reviews.
-- M3.1, M3.2, M3.4 (`build/M3.4`) and M3.6 (`build/M3.6`): reviewed and repaired. M6.3 (`build/M6.3`): reviewed, full check green.
+  `docs/guides/CLI.md` and `docs/SPEED.md`; its review is running. Beside it: the terminal interface (`build/M1.9-tui`, being
+  built) and the hardware bench of Appendix J (`build/M1.9-bench`, first review repaired, second one running). Then: join both,
+  measure the speed on a quiet computer, full check, second review of its Ring 0 part.
+- M2.1 (`build/M2.1`, stacked on `build/M1.9`): the profile store, the facts of a model, the profile of a run and the requests with a key
+  through the kernel (`provider.*`) are there. Open: the probe suite and the model bench J2, which needs the bench branch, the trace,
+  the full check and two reviews.
+- M3.1, M3.2, M3.4 (`build/M3.4`) and M3.6 (`build/M3.6`): reviewed and repaired.
 - M6.1 (`build/M6.1`, scheduler): the findings of the second review are repaired (5bcacb2); that reviewer has to look at the repairs.
 
 ## Waits for the owner
