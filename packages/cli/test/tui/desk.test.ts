@@ -1,5 +1,5 @@
 /** A conversation from the first goal on: the real kernel, runs and files, a scripted model, and no screen (plan §14, H13). */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { bash, Workshop, writes } from "../support/workshop.ts";
@@ -67,7 +67,8 @@ describe("a task", () => {
     const at = await opened([says(text("–"))]);
     await at.desk.submit("/άγνωστο κάτι");
     expect(at.givenBack).toEqual(["/άγνωστο κάτι"]);
-    expect(at.lines.at(-1)).toContain("there is no /άγνωστο here");
+    expect(at.lines.join("\n")).toContain("there is no /άγνωστο here");
+    expect(at.lines.at(-1)).toContain("/help says what a stroke can begin");
     expect(at.desk.task).toBeNull();
   });
 });
@@ -128,6 +129,23 @@ describe("words while a task works", () => {
       said.indexOf("call: bash: touch x done"),
     );
     expect(JSON.stringify(server.player.requests.at(-1))).toContain("και μετά σταμάτα");
+  });
+
+  it("send a text of the project by its name, and what is no name goes back into the line", async () => {
+    const server = await shop.scene([bash("touch x"), says(text("Όπως είπες."))]);
+    mkdirSync(shop.inProject(".claude/commands"), { recursive: true });
+    writeFileSync(shop.inProject(".claude/commands/έλεγχος.md"), "Έλεγξε και το $ARGUMENTS.\n");
+    const at = await again();
+    const task = at.desk.submit("Φτιάξε το x");
+    await at.asks();
+    await at.desk.submit("/τίποτα εδώ");
+    expect(at.givenBack).toEqual(["/τίποτα εδώ"]);
+    await at.desk.submit("/έλεγχος αρχείο y");
+    expect(at.view.waiting).toMatchObject([{ text: "/έλεγχος αρχείο y", kind: "steer" }]);
+    at.answers(true);
+    await task;
+    expect(at.lines).toContain("steer: /έλεγχος αρχείο y");
+    expect(JSON.stringify(server.player.requests.at(-1))).toContain("Έλεγξε και το αρχείο y.");
   });
 
   it("wait for the end of the task when they are queued, and are the next one then", async () => {
@@ -292,6 +310,12 @@ describe("the commands of the line", () => {
     expect(at.desk.facts?.model?.name).toBe("replay/replay-model");
     await at.desk.submit("/budget small");
     expect(at.desk.facts?.caps.max_turns).toBe(20);
+    expect(at.desk.caps.max_turns).toBe(20);
+    // The numbers beside a run that has ended are about its own limits.
+    await at.desk.submit("Κάτι");
+    await at.desk.submit("/budget large");
+    expect(at.desk.caps.max_turns).toBe(20);
+    expect(at.desk.facts?.caps.max_turns).toBeGreaterThan(20);
   });
 });
 

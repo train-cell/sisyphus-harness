@@ -36,7 +36,7 @@ const page = (from: Command, name = from.name): Slash => ({
   takes: from.places.map((place) => `[${place.replace(/\?$/, "")}]`).join(" "),
   summary: from.summary,
   from,
-  run: (desk, words) => acts.page(desk, from, words),
+  run: (desk, words) => acts.page(desk, from, words, name),
 });
 const pageOfRun = (from: Command): Slash => ({
   ...page(from),

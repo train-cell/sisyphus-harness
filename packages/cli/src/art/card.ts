@@ -37,23 +37,35 @@ export function card(title: string, rows: readonly Row[], width: number, look: L
   ];
 }
 
-/** Words in lines. A word that is longer than a line, such as a path, goes on in the next one. */
+/**
+ * Words in lines. A word that is longer than a line, such as a path, goes on in the next one. The spaces before a line stay, because in a
+ * script they count.
+ */
 export function broken(text: string, width: number): string[] {
-  return wrapped(text, width)
-    .split("\n")
-    .flatMap((line) => {
-      if (cells(line) <= width) return [line];
-      const lines: string[] = [];
-      let open = "";
-      for (const { segment } of letters.segment(line)) {
-        if (cells(open + segment) > width) {
-          lines.push(open);
-          open = "";
-        }
-        open += segment;
-      }
-      return [...lines, open];
-    });
+  return text.split("\n").flatMap((line) => {
+    const before = /^ */.exec(line)?.[0] ?? "";
+    // So much of nothing would leave no place for the words.
+    if (before.length > width / 2) return cut(line, width);
+    const room = width - before.length;
+    return wrapped(line.slice(before.length), room)
+      .split("\n")
+      .flatMap((part) => cut(part, room))
+      .map((part) => (part === "" ? "" : before + part));
+  });
+}
+
+/** Pieces that fit, cut between two letters. */
+function cut(line: string, width: number): string[] {
+  const lines: string[] = [];
+  let open = "";
+  for (const { segment } of letters.segment(line)) {
+    if (cells(open + segment) > width) {
+      lines.push(open);
+      open = "";
+    }
+    open += segment;
+  }
+  return [...lines, open];
 }
 
 const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });

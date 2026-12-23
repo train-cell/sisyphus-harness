@@ -136,7 +136,8 @@ export class Screen implements Front {
   // What the desk asks for.
 
   look(): Look {
-    return this.#theme(this.#options.terminal.columns);
+    // As wide as the conversation, which leaves a column for the bar beside it.
+    return this.#theme(this.#options.terminal.columns - 1);
   }
 
   ask = (shown: Shown, signal: AbortSignal): Promise<boolean | null> => {
@@ -322,7 +323,11 @@ export class Screen implements Front {
     const { view } = this.#options;
     const desk = this.#desk;
     if (view.runId === null || desk === null)
-      return theme.quiet(fit("Enter sends · /help says more · Ctrl-C twice leaves", theme.width));
+      return theme.quiet(
+        theme.width < 52
+          ? "Enter sends · /help says more"
+          : "Enter sends · /help says more · Ctrl-C twice leaves",
+      );
     const { spent, context } = view;
     const elapsedMs = view.elapsedMs(Date.now());
     const isLocal = desk.place?.isLocal ?? false;

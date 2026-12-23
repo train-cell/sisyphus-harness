@@ -15,14 +15,19 @@ import { answer } from "./task.ts";
 type Words = readonly string[];
 
 /** What a command of the command line says, as a page. */
-export async function page(desk: Desk, command: Command, words: Words): Promise<void> {
+export async function page(
+  desk: Desk,
+  command: Command,
+  words: Words,
+  title = command.name,
+): Promise<void> {
   const given: Given = readArguments(command, words);
   await desk.command(async (stop) => {
     const paper = desk.paper("human", stop);
     try {
       await command.run(paper.invocation(given));
     } finally {
-      if (paper.text.trim() !== "") desk.view.page(command.name, paper.text);
+      if (paper.text.trim() !== "") desk.view.page(title, paper.text);
     }
   });
 }

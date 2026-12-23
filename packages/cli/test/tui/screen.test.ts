@@ -453,6 +453,33 @@ describe("a task on the screen", () => {
     expect(text).toContain("Esc stops it");
   });
 
+  it("has a place for the bar beside the words, so that it covers none", async () => {
+    const at = await opened();
+    work(at);
+    at.view.page("page", Array.from({ length: 60 }, () => "λ".repeat(200)).join("\n"));
+    await settle(200);
+    at.terminal.type(KEY.pageUp);
+    await settle(200);
+    // The last line says that there is more, over the words.
+    const lines = at.terminal.screen.lines.filter(
+      (line) => line.includes("λ") && !line.includes("more below"),
+    );
+    expect(lines.some((line) => /[│┃]$/u.test(line))).toBe(true);
+    for (const line of lines) expect(line).not.toMatch(/λ{80}/);
+    const letters = lines.map((line) => line.replace(/[^λ]/g, "").length);
+    expect(new Set(letters)).toEqual(new Set([79, 200 - 2 * 79]));
+  });
+
+  it("breaks the lines of a page below the place where their words begin", async () => {
+    const at = await opened(40, 24);
+    at.view.page("page", `project     έργο\n            /Users/example/${"φάκελος".repeat(6)}`);
+    await settle(200);
+    const { lines } = at.terminal.screen;
+    const from = lines.findIndex((line) => line.startsWith("project     "));
+    expect(lines[from + 1]).toMatch(/^ {12}\/Users/);
+    expect(lines[from + 2]).toMatch(/^ {12}\S/);
+  });
+
   it("opens and closes what was changed", async () => {
     const at = await opened();
     work(at);

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { boulder, FRAMES } from "../../src/art/boulder.ts";
-import { card } from "../../src/art/card.ts";
+import { broken, card } from "../../src/art/card.ts";
 import { readPersona } from "../../src/art/persona.ts";
 import { startLines } from "../../src/art/start.ts";
 import { cells } from "../../src/show/look.ts";
@@ -127,5 +127,27 @@ describe("the persona", () => {
     } finally {
       await rm(home, { recursive: true });
     }
+  });
+});
+
+describe("words in lines", () => {
+  it("keep the spaces before them, because in a script each of them counts", () => {
+    expect(broken("def f():\n    return 1\n  a  b", 20)).toEqual([
+      "def f():",
+      "    return 1",
+      "  a  b",
+    ]);
+    expect(broken("    ένα δύο τρία τέσσερα", 14)).toEqual([
+      "    ένα δύο",
+      "    τρία",
+      "    τέσσερα",
+    ]);
+  });
+
+  it("lose no letter, however narrow it is", () => {
+    const text = `${" ".repeat(30)}rm -rf ${"μακρύ".repeat(20)}`;
+    for (const width of [10, 20, 40])
+      for (const line of broken(text, width)) expect(cells(line)).toBeLessThanOrEqual(width);
+    expect(broken(text, 20).join("").replaceAll(" ", "")).toBe(text.replaceAll(" ", ""));
   });
 });

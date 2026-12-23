@@ -282,7 +282,9 @@ export class Task {
       const isLeft = this.#looking.signal.aborted;
       this.#looking.abort();
       await this.#looks;
-      if (this.#known === null || isLeft) return view.ends(null);
+      // Without a beginning there is no end, and the numbers of the run before stay.
+      if (this.#known === null) return;
+      if (isLeft) return view.ends(null);
       const run_id = this.#known.runId;
       const owner = await kernel.owner();
       const { run, effects } = await owner.call("run.review", { run_id });

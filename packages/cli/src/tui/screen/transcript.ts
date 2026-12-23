@@ -52,10 +52,12 @@ export class Transcript implements Component {
   render(width: number): string[] {
     const { view, start } = this.#options;
     const lines = [...start(width)];
+    // The last column is for the bar that shows where the person reads.
+    const room = width - 1;
     let before: Block | null = null;
     for (const block of view.blocks) {
       if (isApart(before, block) && lines.length > 0) lines.push("");
-      lines.push(...this.#linesOf(block, width));
+      lines.push(...this.#linesOf(block, room));
       before = block;
     }
     this.#forget();
@@ -81,7 +83,7 @@ export class Transcript implements Component {
         ...onlyColors(block.text)
           .trimEnd()
           .split("\n")
-          .flatMap((line) => wrapTextWithAnsi(line, width)),
+          .flatMap((line) => below(line, width)),
       ];
     return blockLines(block, theme, (path) => this.#open.has(path));
   }
@@ -104,6 +106,14 @@ export class Transcript implements Component {
     for (const id of this.#drawn.keys()) if (!ids.has(id)) this.#drawn.delete(id);
     for (const id of this.#texts.keys()) if (!ids.has(id)) this.#texts.delete(id);
   }
+}
+
+/** A long line of a table goes on below its own words and not below the names beside them. */
+function below(line: string, width: number): string[] {
+  const before = /^ */.exec(line)?.[0] ?? "";
+  if (before.length > width / 2) return wrapTextWithAnsi(line, width);
+  const words = wrapTextWithAnsi(line.slice(before.length), width - before.length);
+  return words.map((part) => (part === "" ? "" : before + part));
 }
 
 /** Steps of one kind stand together, and everything else has a line of its own before it. */

@@ -22,7 +22,7 @@ import type { Caps } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { contractOf } from "../work/contract.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
-import { spelledOut } from "../work/named.ts";
+import { type Spelled, spelledOut } from "../work/named.ts";
 import { projectAt } from "../work/project.ts";
 import { Choices } from "./choices.ts";
 import type { Facts } from "./facts.ts";
@@ -106,9 +106,10 @@ export class Desk {
   get runInSight(): string {
     return this.#task?.known?.runId ?? this.view.runId ?? "last";
   }
-  /** What the task on the screen, or the next one, may use. */
+  /** What the task on the screen may use, also when it has ended. Before the first one it is what the next one may. */
   get caps(): Caps {
-    return this.#task?.known?.contract.caps ?? this.choices.caps;
+    const { last, caps } = this.choices;
+    return (this.#task?.known?.contract ?? last?.contract)?.caps ?? caps;
   }
 
   get place(): Place | null {
@@ -167,9 +168,14 @@ export class Desk {
       const known = (await this.#task?.begun) ?? null;
       const sessionId = known?.sessionId ?? this.#sessionId;
       if (sessionId === null) return this.front.putBack(text);
-      const messages = new SessionMessages(await this.kernel.system(), sessionId);
       const isForRun = kind === "steer" && known !== null;
-      const sent = isForRun ? await messages.steer(known.runId, text) : await messages.queue(text);
+      // A waiting task is spelled out when it begins. These words are read at once.
+      const words = isForRun ? await this.#spelled(text, known.contract.project.root) : null;
+      const said = words === null || words.from === null ? text : words.goal.slice(text.length);
+      const messages = new SessionMessages(await this.kernel.system(), sessionId);
+      const sent = isForRun
+        ? await messages.steer(known.runId, said.trim())
+        : await messages.queue(text);
       this.view.waits(sent.id, text, sent.kind);
       if (!isForRun || sent.kind === "steer") return;
       this.view.note("the task had ended before it could read this, so it is the next task");
@@ -200,7 +206,10 @@ export class Desk {
     if (goal.trim() === "-") return this.say("say in your own words what you want");
     const words = [...this.choices.words(this.#sessionId), "--", goal];
     const act = (on: Invocation) => run.run({ ...on, given: readArguments(run, words) });
-    await this.works(goal, act, () => this.front.putBack(goal));
+    await this.works(goal, act, () => {
+      this.front.putBack(goal);
+      if (goal.startsWith("/")) this.say("/help says what a stroke can begin");
+    });
   }
 
   /** The first task that waits begins, if none works. */
@@ -234,6 +243,16 @@ export class Desk {
     });
   }
 
+  /** `/NAME` as the text of the project or of the person that has this name. */
+  async #spelled(text: string, root: string): Promise<Spelled> {
+    const { appHome } = this.kernel;
+    return spelledOut(
+      text,
+      { name: "project", root, setup: await readProject(root) },
+      { name: "own", root: appHome, setup: await readOwn(appHome) },
+    );
+  }
+
   /** The words of a message give no right. All but the goal is from the conversation, or from what the person has chosen here. */
   async #contractFor(
     text: string,
@@ -243,11 +262,7 @@ export class Desk {
   ): Promise<Contract> {
     const { root } = last.project;
     const { mode, caps } = this.choices;
-    const { goal } = await spelledOut(
-      text,
-      { name: "project", root, setup: await readProject(root) },
-      { name: "own", root: this.kernel.appHome, setup: await readOwn(this.kernel.appHome) },
-    );
+    const { goal } = await this.#spelled(text, root);
     return contractOf({
       runId,
       sessionId,
@@ -285,8 +300,8 @@ export class Desk {
       const away = how === "background" ? givenAwayIn(paper.text) : null;
       isDone = away === null ? exit === EXIT.success : await task.follow(away);
     } catch (error) {
-      if (task.known === null) onNothing();
       await this.#failed(task, error);
+      if (task.known === null) onNothing();
     }
     await this.#ended(task);
     if (isDone) await this.safely(() => this.next());
