@@ -293,16 +293,24 @@ export class CronService {
   }
 }
 
-function checkName(name: string): string {
-  const plain = name.normalize("NFC").trim();
-  if (plain === "" || [...plain].length > LONGEST_NAME || /\p{Cc}/u.test(plain)) {
+/** Control characters, and the ones that turn a line around or end it. */
+const HIDDEN = /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
+
+/**
+ * The kernel decides what a name is and when two are the same (`name_of` in the ledger). This says the same before anything is saved, in
+ * words for a person, and leaves the letters as they are.
+ */
+function checkName(typed: string): string {
+  const name = typed.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+  const length = [...name.normalize("NFC")].length;
+  if (length === 0 || length > LONGEST_NAME || HIDDEN.test(typed)) {
     throw new CronError(
       "ERR_CRON_NAME",
       `the name of a job is one line of 1 to ${LONGEST_NAME} characters`,
       "/name",
     );
   }
-  return plain;
+  return name;
 }
 
 function readTrigger(

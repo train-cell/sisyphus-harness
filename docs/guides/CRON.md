@@ -23,6 +23,9 @@ await service.save(proposal);
 was guessed. `save` is the yes to exactly that: when the next moments are not the shown ones any more, it refuses with
 `ERR_CRON_PROPOSAL_OLD`, and the proposal has to be looked at again.
 
+A name is one line of 1 to 64 characters, without control characters, and no two jobs share one. Two ways to write the same accented letter
+are the same name. The kernel decides this for everybody who registers a job; the service only says it earlier.
+
 There are two kinds of work:
 
 | Kind | What happens |

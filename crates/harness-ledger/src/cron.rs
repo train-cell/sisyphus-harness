@@ -21,6 +21,7 @@ use crate::ledger::Ledger;
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use unicode_normalization::UnicodeNormalization;
 
 mod executions;
 mod rows;
@@ -117,6 +118,23 @@ pub struct JobRecord {
     pub consecutive_failures: i64,
 }
 
+/// The name of a job as it is kept. This is the one place that decides which text is a name and when two names are the same: a name is
+/// one line without control characters, because it goes to terminals, logs and phones, and a letter with its accent is one character
+/// (NFC), because a person sees no difference. The contract limits its length.
+fn name_of(typed: &str) -> Result<String> {
+    let is_hidden = |letter: char| {
+        letter.is_control()
+            || matches!(letter, '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    if typed.contains(is_hidden) {
+        return Err(rule(
+            "/name",
+            "the name of a job is one line without control characters",
+        ));
+    }
+    Ok(typed.trim().nfc().collect())
+}
+
 /// Registers a job. Names are unique.
 pub fn register(ledger: &Ledger, input: &NewJob) -> Result<JobRecord> {
     ledger.write(|tx| register_in(ledger, tx, input))
@@ -129,10 +147,11 @@ pub fn register_in(ledger: &Ledger, tx: &Transaction<'_>, input: &NewJob) -> Res
         .as_deref()
         .map(|next| utc_input("/next_run_utc", next))
         .transpose()?;
+    let name = name_of(&input.name)?;
     let id = input.job_id.clone().unwrap_or_else(|| ledger.new_id("job"));
     let taken: i64 = tx.query_row(
         "SELECT count(*) FROM cron_jobs WHERE name = ?1 OR job_id = ?2",
-        params![input.name, id],
+        params![name, id],
         |row| row.get(0),
     )?;
     if taken > 0 {
@@ -145,7 +164,7 @@ pub fn register_in(ledger: &Ledger, tx: &Transaction<'_>, input: &NewJob) -> Res
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, 0)",
         params![
             id,
-            input.name,
+            name,
             canonical(&input.trigger),
             input.timezone,
             text_of(&input.origin_kind)?,
