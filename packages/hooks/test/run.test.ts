@@ -1,30 +1,19 @@
 /** The hooks around a whole run: its begin, the words of the user, its end (plan §12, H5). */
-import { Cancelled, MemoryRunStore, type RunDeps, type TaskContract } from "@harness/runtime";
+import { Cancelled, MemoryRunStore } from "@harness/runtime";
 import { afterEach, describe, expect, it } from "vitest";
+import { args, call, calls, closeReplays } from "../../runtime/test/support/replay.ts";
 import {
-  args,
-  call,
-  calls,
-  closeReplays,
-  replay,
-  says,
-  text,
-} from "../../runtime/test/support/replay.ts";
-import {
-  allowAll,
   contractOf,
   lines,
-  passes,
   payloads,
   START,
   TestClock,
   World,
 } from "../../runtime/test/support/task.ts";
 import { compactionSteps } from "../src/compaction.ts";
-import type { RunHooksOptions } from "../src/hooks.ts";
 import { MemoryHookLog } from "../src/log.ts";
 import type { HookInput } from "../src/rights.ts";
-import { type HookedRunOptions, runWithHooks } from "../src/run.ts";
+import { END, hooked, lost } from "./support/run.ts";
 import {
   type Act,
   allow,
@@ -39,45 +28,6 @@ import {
 } from "./support/world.ts";
 
 afterEach(closeReplays);
-
-const END = says(text("Έτοιμο."));
-
-interface Given {
-  readonly turns?: unknown[];
-  readonly contract?: Partial<TaskContract>;
-  readonly store?: MemoryRunStore;
-  readonly deps?: Partial<RunDeps>;
-  readonly options?: Partial<HookedRunOptions>;
-  readonly hooks?: Partial<RunHooksOptions>;
-}
-
-async function hooked(all: TestHook[], given: Given = {}) {
-  const { adapter, bodies } = await replay("openai", given.turns ?? [END]);
-  const clock = new TestClock();
-  const contract = contractOf(given.contract);
-  const store = given.store ?? new MemoryRunStore(contract, () => clock.now());
-  const world = new World();
-  const test = hooksOf(all, given.hooks);
-  const result = await runWithHooks(
-    contract,
-    {
-      provider: adapter,
-      modelId: "replay-model",
-      systemPrompt: "Είσαι βοηθός.",
-      host: world,
-      gate: allowAll,
-      checks: passes,
-      random: () => 0.5,
-      projectExists: async () => true,
-      clock,
-      store,
-      ...given.deps,
-    },
-    { hooks: test.hooks, ...given.options },
-  );
-  const events = test.runner.asked.map(({ input }) => input.event);
-  return { ...test, result, store, world, bodies, events, clock };
-}
 
 const everywhere = (act: Act = allow): TestHook[] =>
   (
@@ -267,20 +217,6 @@ describe("a run that another worker left", () => {
   });
 });
 
-/** A hook whose sandbox gives no answer. The kernel then has an effect of the run that nobody knows the end of. */
-function lost(): { readonly store: MemoryRunStore; readonly act: Act } {
-  const clock = new TestClock();
-  const store = new MemoryRunStore(contractOf(), () => clock.now());
-  const act = async () => {
-    const effects = [{ kind: "process_exec", target: "/Users/example/demo" }];
-    const { effectIds } = await store.append({ type: "status", payload: {}, effects });
-    await store.dispatch(effectIds[0] ?? "");
-    await store.settle(effectIds[0] ?? "", "unknown");
-    throw new Error("the sandbox did not end");
-  };
-  return { store, act };
-}
-
 describe("the end of a run", () => {
   it("has its hooks also after a cancel, and keeps the reason of the user", async () => {
     const signal = AbortSignal.abort(new Cancelled("user_pressed_stop"));
@@ -317,6 +253,28 @@ describe("the end of a run", () => {
     );
     expect(result.receipt.terminal_state).toBe("succeeded");
     expect(problems.at(-1)?.text).toContain("ERR_HOOK_STOPPED");
+  });
+
+  it("says so when the hooks of a failure leave no time for those of the end", async () => {
+    const clock = new TestClock();
+    const slow = () => {
+      clock.pass(10_000);
+      return allow();
+    };
+    const checks = {
+      run: async ({ check_id }: { check_id: string }) =>
+        ({ check_id, outcome: "failed", detail: "λάθος" }) as const,
+    };
+    const { events, problems, result } = await hooked(
+      [
+        { hook_id: "slow", event: "OnError", security: false, act: slow },
+        { hook_id: "bye", event: "Stop", security: false, act: allow },
+      ],
+      { deps: { clock, checks } },
+    );
+    expect(events).toEqual(["OnError"]);
+    expect(problems).toMatchObject([{ hook_id: null, event: "Stop" }]);
+    expect(result.receipt.state_reason).toBe("check_failed");
   });
 
   it.each([

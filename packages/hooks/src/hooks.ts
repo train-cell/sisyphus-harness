@@ -4,14 +4,15 @@
  * says only that this hook has nothing against it. It never beats a rule, a mode or a ring.
  */
 import { canonicalJson, canonicalSha256, decode } from "@harness/protocol";
-import type { Values } from "@harness/runtime";
+import { type Clock, systemClock, type Values } from "@harness/runtime";
 import { failed, type Heard, readAnswer } from "./answer.ts";
 import { codeOf, HookError, messageOf } from "./errors.ts";
-import { type HookEvent, isSecurity } from "./events.ts";
+import { canRefuse, type HookEvent, isSecurity } from "./events.ts";
 import type { HookLog } from "./log.ts";
 import { type HookInput, needsMore, type Recheck, type Right } from "./rights.ts";
 import type { HookRunner } from "./runner.ts";
 import type { ActiveHook, HookSet } from "./set.ts";
+import { LATE, within } from "./time.ts";
 
 export interface Answer {
   readonly verdict: "allow" | "ask" | "deny";
@@ -37,7 +38,20 @@ export interface RunHooksOptions {
   /** Judges changed arguments again. Without it no hook can change anything. */
   readonly recheck?: Recheck;
   readonly onProblem?: (problem: HookProblem) => void;
+  readonly clock?: Clock;
 }
+
+/** The record of the run, as far as a hook can leave something open in it. */
+export interface RunWatch {
+  /** The effects whose end nobody knows, before the hooks of an event begin. */
+  unknown(): Promise<ReadonlySet<string>>;
+  /** After a hook that gave no answer. What was unknown before it is not its work. */
+  afterCrash(before: ReadonlySet<string>): Promise<void>;
+}
+
+/** So long a hook may still take after the run was stopped. Then nobody waits for it here, and the runner goes on ending it. */
+const PATIENCE_MS = 2_000;
+const NOTHING: ReadonlySet<string> = new Set();
 
 /** What one hook did to the call. */
 interface Effect {
@@ -50,12 +64,18 @@ export class RunHooks {
   readonly #options: RunHooksOptions;
   /** The turn that a hook belongs to when its caller does not say. */
   turn = 0;
-  /** Whoever runs the run looks here whether it may go on after a hook that gave no answer. */
-  afterCrash: () => Promise<void> = async () => undefined;
+  /** Set by whoever runs the run. */
+  watch: RunWatch | null = null;
+  /** Shorter than the time that the runtime gives a tool to stop, because hooks run inside of that. */
+  patienceMs = PATIENCE_MS;
+  readonly #clock: Clock;
+  /** Hooks that were told to stop and have not ended yet. */
+  readonly #left = new Set<Promise<void>>();
   #fired = 0;
 
   constructor(options: RunHooksOptions) {
     this.#options = options;
+    this.#clock = options.clock ?? systemClock;
   }
 
   get log(): HookLog {
@@ -68,7 +88,7 @@ export class RunHooks {
   }
 
   /**
-   * One event. It throws only when nobody may go on: the input is wrong, the signal came, or the record cannot be written.
+   * One event. It throws only when nobody may go on: the signal came, or the record cannot be written.
    * Whoever asks before something happens takes that as a refusal.
    */
   async dispatch(given: HookInput, signal: AbortSignal, turn = this.turn): Promise<Answer> {
@@ -76,13 +96,18 @@ export class RunHooks {
     const first = given.arguments as Values;
     // Without a hook nothing is looked at, also not a request that no hook could read.
     if (hooks.length === 0) return { verdict: "allow", reason: "", values: first, changed: false };
-    const input = decode("HookInput", given);
+    // A tool can leave an effect that nobody knows the end of, and the hooks after it must not answer for that one.
+    const before = canRefuse(given.event) ? NOTHING : ((await this.watch?.unknown()) ?? NOTHING);
+    const { input, unfit } = readable(given);
     let values = first;
     const questions: string[] = [];
     for (const hook of hooks) {
       if (signal.aborted) throw new HookError("ERR_HOOK_STOPPED", "the run was stopped");
       const now = { ...input, arguments: values };
-      const { heard, durationMs, outputBytes } = await this.#ask(hook, now, signal);
+      const { heard, durationMs, outputBytes } =
+        unfit === null
+          ? await this.#ask(hook, now, signal, before)
+          : { heard: unfit, durationMs: 0, outputBytes: 0 };
       const { heard: judged, effect } = await this.#judge(hook, input, now, heard, signal);
       const text = judged.problem ?? (effect.verdict === "deny" ? effect.reason : null);
       if (text !== null) {
@@ -127,13 +152,21 @@ export class RunHooks {
    * happened does not become undone by a hook.
    */
   async tell(input: HookInput, signal: AbortSignal, turn = this.turn): Promise<void> {
-    if (signal.aborted) return;
     try {
       await this.dispatch(input, signal, turn);
     } catch (error) {
       const text = `${codeOf(error)}: ${messageOf(error)}`;
       this.report({ hook_id: null, event: input.event, text });
     }
+  }
+
+  /** Waits until no hook is left, or until the time is over. */
+  async settled(ms: number): Promise<void> {
+    if (this.#left.size === 0) return;
+    const over = Promise.withResolvers<void>();
+    const stopTimer = this.#clock.after(ms, over.resolve);
+    await Promise.race([Promise.all(this.#left), over.promise]);
+    stopTimer();
   }
 
   report(problem: HookProblem): void {
@@ -145,25 +178,48 @@ export class RunHooks {
     { manifest, words, problem }: ActiveHook,
     input: HookInput,
     signal: AbortSignal,
+    before: ReadonlySet<string>,
   ): Promise<{ heard: Heard; durationMs: number; outputBytes: number }> {
     if (words === null) {
       const text = `it does not run, because ${problem}`;
       return { heard: failed("invalid", text), durationMs: 0, outputBytes: 0 };
     }
+    const begin = this.#clock.now();
+    const going = this.#options.runner.run(
+      { words, input: canonicalJson(input), timeoutMs: manifest.timeout_ms },
+      signal,
+    );
     try {
-      const end = await this.#options.runner.run(
-        { words, input: canonicalJson(input), timeoutMs: manifest.timeout_ms },
-        signal,
-      );
+      const end = await within(going, signal, this.#clock, this.patienceMs);
+      if (end === LATE) {
+        this.#leave(going, input.event, before);
+        const text = "it was told to stop and did not end in time";
+        const durationMs = Math.max(0, Math.round(this.#clock.now() - begin));
+        return { heard: failed("crash", text), durationMs, outputBytes: 0 };
+      }
       const heard = readAnswer(manifest.event, end);
       return { heard, durationMs: end.durationMs, outputBytes: end.outputBytes };
     } catch (error) {
       const stopped = signal.aborted;
-      await this.afterCrash();
+      await this.watch?.afterCrash(before);
       if (stopped) throw new HookError("ERR_HOOK_STOPPED", "the run was stopped");
       const text = `it could not run: ${codeOf(error)}: ${messageOf(error)}`;
       return { heard: failed("crash", text), durationMs: 0, outputBytes: 0 };
     }
+  }
+
+  /** Nobody waits for this hook now. How it ends still counts, because it can leave an effect open. */
+  #leave(going: Promise<unknown>, event: HookEvent, before: ReadonlySet<string>): void {
+    const ended = going
+      .then(
+        () => undefined,
+        () => this.watch?.afterCrash(before),
+      )
+      .catch((error: unknown) => {
+        this.report({ hook_id: null, event, text: `${codeOf(error)}: ${messageOf(error)}` });
+      })
+      .finally(() => this.#left.delete(ended));
+    this.#left.add(ended);
   }
 
   /** What the answer of one hook means. `first` is the call of the model, `now` the one that this hook saw. */
@@ -222,5 +278,17 @@ export class RunHooks {
       return { heard, effect: effect("ask", why, next) };
     }
     return { heard, effect: effect("allow", "", next) };
+  }
+}
+
+/** The request in the form of the contract. When it has none, no hook can read it, and each one has failed. */
+function readable(given: HookInput): { input: HookInput; unfit: Heard | null } {
+  try {
+    const input = decode("HookInput", given);
+    canonicalJson(input);
+    return { input, unfit: null };
+  } catch (error) {
+    const text = `no hook can read this request: ${codeOf(error)}: ${messageOf(error)}`;
+    return { input: given, unfit: failed("invalid", text) };
   }
 }

@@ -263,6 +263,6 @@ describe("the port for a host that asks by itself", () => {
     await toolHooks(hooks).after(inputOf({ event: "PostToolUse" }), {}, never);
     const wrong = { ...inputOf({ event: "PostToolUse" }), session_id: "όχι ID" };
     await toolHooks(hooks).after(wrong, {}, never);
-    expect(problems.map(({ hook_id }) => hook_id)).toEqual(["late", null]);
+    expect(problems.map(({ hook_id }) => hook_id)).toEqual(["late", "late"]);
   });
 });

@@ -7,6 +7,7 @@ import { canonicalJson } from "@harness/protocol";
 import {
   Cancelled,
   type Clock,
+  DEFAULT_SETTINGS,
   type NewEvent,
   type ResultReceipt,
   type RunDeps,
@@ -22,6 +23,7 @@ import type { HookEvent } from "./events.ts";
 import { HOOKS_FLAG } from "./flags.ts";
 import type { RunHooks } from "./hooks.ts";
 import type { HookInput } from "./rights.ts";
+import { endOfRun, LATE, within } from "./time.ts";
 import { type Asker, mayGoOn, withHooks } from "./tools.ts";
 
 export interface HookedRunOptions {
@@ -44,6 +46,10 @@ const END_MS = 10_000;
 /** What the kernel may need after that to end a stubborn hook, and what the receipt needs. */
 const AFTER_END_MS = 8_000;
 const SHORTEST_MS = 500;
+/** The runtime ends the run first. Otherwise words that no guard has seen could go to the model in the moment between. */
+const AFTER_THE_RUNTIME_MS = 50;
+/** What the receipt itself needs before the deadline. */
+const RECEIPT_MS = 1_500;
 /** The state reason of the contract for a run with an effect whose end nobody knows. */
 const UNKNOWN = "effect_unknown";
 
@@ -53,7 +59,7 @@ export async function runWithHooks(
   options: HookedRunOptions,
 ): Promise<HookedResult> {
   const run = new HookedRun(contract, deps, options);
-  const result = await runTask(contract, run.deps());
+  const result = await runTask(contract, run.deps()).finally(() => run.dispose());
   const { fired } = options.hooks;
   const own = fired === 0 ? {} : { [HOOKS_FLAG.flag_id]: fired };
   return { ...result, flagsFired: { ...result.flagsFired, ...own }, refused: run.refused };
@@ -82,6 +88,10 @@ class HookedRun {
   readonly #options: HookedRunOptions;
   readonly #clock: Clock;
   readonly #refusal = new AbortController();
+  /** The time of the run is over. The runtime ends it then, and no hook may hold it up. */
+  readonly #timeIsOver = new AbortController();
+  #stopTimer: (() => void) | null = null;
+  readonly #graceMs: number;
   /** The end of the run, from wherever it comes. */
   readonly #stopped: AbortSignal;
   /** The goal went to the model before, so the hooks have seen it. */
@@ -96,9 +106,26 @@ class HookedRun {
     this.#deps = deps;
     this.#options = options;
     this.#clock = deps.clock ?? systemClock;
-    const given = [deps.signal, deps.store.interrupted, this.#refusal.signal];
+    const given = [
+      deps.signal,
+      deps.store.interrupted,
+      this.#refusal.signal,
+      this.#timeIsOver.signal,
+    ];
     this.#stopped = AbortSignal.any(given.filter((signal) => signal !== undefined));
-    options.hooks.afterCrash = () => this.#lookForLost();
+    const { hooks } = options;
+    // A hook after a tool runs in the time that the runtime gives the tool to stop, so it gets less than half of that.
+    const stopMs = deps.settings?.graceMs ?? DEFAULT_SETTINGS.graceMs;
+    hooks.patienceMs = Math.min(hooks.patienceMs, Math.floor(stopMs * 0.4));
+    this.#graceMs = stopMs;
+    hooks.watch = {
+      unknown: () => this.#unknown(),
+      afterCrash: (before) => this.#lookForLost(before),
+    };
+  }
+
+  dispose(): void {
+    this.#stopTimer?.();
   }
 
   deps(): RunDeps {
@@ -123,6 +150,7 @@ class HookedRun {
       open: async () => {
         const opened = await store.open();
         this.#goalWasSent = opened.events.some(isGoal);
+        this.#limitTime(opened.run.created_at);
         return opened;
       },
       append: async (event) => {
@@ -151,13 +179,27 @@ class HookedRun {
   /**
    * A hook is a command of the run. When the kernel cannot say how it ended, the run waits until somebody has looked, and no
    * worker may go on with it. So it ends here, with a receipt that names the effect. It cannot be the effect of a tool: a
-   * change runs alone, and the runtime has looked after it before the next hook begins.
+   * change runs alone, and what it left open was there before its hooks began.
    */
-  async #lookForLost(): Promise<void> {
-    const { openEffects } = await this.#deps.store.account();
-    if (!openEffects.some(({ state }) => state === "unknown")) return;
+  async #lookForLost(before: ReadonlySet<string>): Promise<void> {
+    const now = await this.#unknown();
+    if ([...now].every((id) => before.has(id))) return;
     this.#isLost = true;
     this.#refusal.abort(new Cancelled(UNKNOWN));
+  }
+
+  async #unknown(): Promise<ReadonlySet<string>> {
+    const { openEffects } = await this.#deps.store.account();
+    const unknown = openEffects.filter(({ state }) => state === "unknown");
+    return new Set(unknown.map(({ effect_id }) => effect_id));
+  }
+
+  /** The same end of the time as in the runtime, and a moment later. */
+  #limitTime(createdAt: string): void {
+    const end = endOfRun(this.#contract, createdAt, this.#graceMs);
+    if (end === null) return;
+    const left = Math.max(0, end - this.#clock.now()) + AFTER_THE_RUNTIME_MS;
+    this.#stopTimer = this.#clock.after(left, () => this.#timeIsOver.abort());
   }
 
   /** Before the first request of this worker. A refusal ends the run, and no model has seen anything of it. */
@@ -185,7 +227,10 @@ class HookedRun {
       const { verdict, reason } = await hooks.dispatch(input, this.#stopped);
       if (verdict === "allow") return null;
       if (verdict === "deny") return reason;
-      const decision = await mayGoOn(asker, { event: input.event, summary, reason }, this.#stopped);
+      const question = { event: input.event, summary, reason };
+      const asked = mayGoOn(asker, question, this.#stopped);
+      const decision = await within(asked, this.#stopped, this.#clock, hooks.patienceMs);
+      if (decision === LATE) return "the run was stopped, and nobody had answered";
       return decision.allow ? null : decision.reason;
     } catch (error) {
       return `the hooks could not be asked: ${codeOf(error)}`;
@@ -227,14 +272,22 @@ class HookedRun {
       if (terminal_state === "failed") await hooks.tell(this.#input("OnError", facts), signal);
       await hooks.tell(this.#input("Stop", facts), signal);
     });
+    await this.#options.hooks.settled(
+      Math.max(0, Math.min(AFTER_END_MS, this.#left() - RECEIPT_MS)),
+    );
     return store.finish(await this.#withOpenEffects(receipt));
+  }
+
+  /** Until the deadline. After it the kernel takes no receipt. */
+  #left(): number {
+    const { deadline_utc } = this.#contract;
+    const end = deadline_utc === undefined ? Number.POSITIVE_INFINITY : Date.parse(deadline_utc);
+    return end - this.#clock.now();
   }
 
   /** In a limited time, so that no hook costs the run its receipt. */
   async #atTheEnd(work: (signal: AbortSignal) => Promise<void>): Promise<void> {
-    const { deadline_utc } = this.#contract;
-    const end = deadline_utc === undefined ? Number.POSITIVE_INFINITY : Date.parse(deadline_utc);
-    const time = Math.min(END_MS, end - AFTER_END_MS - this.#clock.now());
+    const time = Math.min(END_MS, this.#left() - AFTER_END_MS);
     if (time < SHORTEST_MS) {
       const text =
         "the hooks of the end were left out, because the deadline of the run is too near";
