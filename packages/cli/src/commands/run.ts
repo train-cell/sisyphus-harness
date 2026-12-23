@@ -3,7 +3,7 @@ import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { Interrupted, UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
 import { hasPerson, readAll } from "../io.ts";
 import { readModels } from "../models/settings.ts";
@@ -15,7 +15,7 @@ import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, MODE_HELP, type Mode, modeOf } from "../work/contract.ts";
-import { copyFor } from "../work/copy.ts";
+import { copyFor, dropCopy } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { spelledOut } from "../work/named.ts";
@@ -87,6 +87,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...base,
     ref: before === null ? base.ref : before.contract.project,
   };
+  if (io.interrupted.aborted) throw new Interrupted("nothing was begun");
   // Two conversations never share a copy, so a fork gets its own.
   const needsCopy =
     mode === "worktree" && (before === null || before.isFork || modeIn(before) !== "worktree");
@@ -104,23 +105,28 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const scope = wordsOf(given.options.scope);
   const hasBudget = Object.keys(BUDGET_OPTIONS).some((name) => given.options[name] !== undefined);
   const hasServers = given.options["no-servers"] !== true;
-  const grant = await begin(system, {
-    runId: run_id,
-    project,
-    goal,
-    mode,
-    model,
-    hasServers,
-    caps: before !== null && !hasBudget ? before.contract.caps : capsOf(given),
-    checks:
-      before !== null && named.length === 0 && mode === modeIn(before)
-        ? before.contract.acceptance_checks
-        : checksFor(mode, named, await testCommandOf(project.ref.root)),
-    scope: before !== null && scope.length === 0 ? before.contract.editable_scope : scope,
-    ...(before === null ? {} : { tree: before.tree }),
-    ...(copy === null
-      ? {}
-      : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
+  const beginning = async () =>
+    begin(system, {
+      runId: run_id,
+      project,
+      goal,
+      mode,
+      model,
+      hasServers,
+      caps: before !== null && !hasBudget ? before.contract.caps : capsOf(given),
+      checks:
+        before !== null && named.length === 0 && mode === modeIn(before)
+          ? before.contract.acceptance_checks
+          : checksFor(mode, named, await testCommandOf(project.ref.root)),
+      scope: before !== null && scope.length === 0 ? before.contract.editable_scope : scope,
+      ...(before === null ? {} : { tree: before.tree }),
+      ...(copy === null
+        ? {}
+        : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
+    });
+  const grant = await beginning().catch(async (error: unknown) => {
+    if (copy !== null) await dropCopy(kept.ref.root, copy);
+    throw error;
   });
   const job: Job = {
     grant,

@@ -1,5 +1,7 @@
 /** A copy of the project for one run: a git worktree with a branch of its own, beside the project (plan §1.4, H12 `--mode worktree`). */
 import { existsSync } from "node:fs";
+import { rmdir } from "node:fs/promises";
+import { dirname } from "node:path";
 import { gitIn } from "@harness/context";
 import { BRAND } from "@harness/protocol";
 import { messageOf } from "../cause.ts";
@@ -33,6 +35,8 @@ export async function copyFor(
   try {
     await gitIn(ref.root)([...words, "--", folder, base]);
   } catch (error) {
+    // Git makes the branch first, so a copy that was cut off can leave it.
+    await dropCopy(ref.root, { folder, branch });
     throw new UsageError(`git could not make the copy: ${messageOf(error)}`);
   }
   const copy = await projectAt(folder, env);
@@ -45,4 +49,22 @@ export async function copyFor(
     branch,
     folder,
   };
+}
+
+/**
+ * Takes away a copy that no run has worked in, and the folder around the copies when it was the only one. Git does it without force, so a
+ * copy with a change and a branch with a commit of its own stay.
+ */
+export async function dropCopy(
+  root: string,
+  { folder, branch }: Pick<Copy, "folder" | "branch">,
+): Promise<void> {
+  const git = gitIn(root);
+  const steps = [
+    () => git(["worktree", "remove", "--", folder]),
+    () => git(["branch", "-d", "--", branch]),
+    () => rmdir(dirname(folder)),
+  ];
+  // intentionally ignored: what is not there needs no taking away, and the reason why no run began is what the person has to read
+  for (const step of steps) await step().catch(() => undefined);
 }

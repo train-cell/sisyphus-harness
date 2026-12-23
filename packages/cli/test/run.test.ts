@@ -284,6 +284,26 @@ describe("what is refused before anything begins", () => {
     expect((await shop.at.system.call("run.list", { limit: 500 })).runs).toHaveLength(before);
   });
 
+  it("takes its copy away again when the kernel refuses the run, and begins nothing after Ctrl-C", async () => {
+    await shop.scene([says(text("Κανείς δεν ρωτά."))]);
+    const before = (await shop.at.system.call("run.list", { limit: 500 })).runs.length;
+    for (const [words, why] of [
+      [["--scope", "../.."], "ERR_SCHEMA_PATTERN"],
+      [["--budget", "huge"], "--budget is"],
+    ] as const) {
+      const refused = await run(["Γράψε", "-m", "worktree", ...words]);
+      expect([refused.exit, refused.err]).toEqual([2, expect.stringContaining(why)]);
+    }
+    for (const words of [["-m", "worktree"], ["--detach"]]) {
+      const left = await run(["Γράψε", ...words, "--json"], { interrupted: AbortSignal.abort() });
+      expect([left.exit, left.json()]).toMatchObject([130, { error: { code: "ERR_INTERRUPTED" } }]);
+    }
+    expect((await shop.at.system.call("run.list", { limit: 500 })).runs).toHaveLength(before);
+    expect(existsSync(`${shop.root}-${BRAND.command}`)).toBe(false);
+    expect(shop.git("branch", "--list")).toBe("* main\n");
+    expect(shop.git("worktree", "list").trim().split("\n")).toHaveLength(1);
+  });
+
   it("does not send words to a model whose key it cannot use", async () => {
     await shop.scene([says(text("Κανείς δεν ρωτά."))]);
     const provider = {
