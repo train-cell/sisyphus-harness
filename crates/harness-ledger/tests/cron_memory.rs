@@ -239,6 +239,9 @@ fn private_and_escaping_paths_are_refused_before_anything_is_indexed() {
     for path in [
         "private/diary.md",
         "notes/private/x.md",
+        // The same folder on the usual macOS disk.
+        "Private/diary.md",
+        "notes/PRIVATE/x.md",
         "../outside.md",
         "/etc/x.md",
         "",

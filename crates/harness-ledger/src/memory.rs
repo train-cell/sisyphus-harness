@@ -343,7 +343,11 @@ pub fn get(ledger: &Ledger, note_id: &str) -> Result<NoteRecord> {
 }
 
 fn check_path(path: &str) -> Result<()> {
-    let private = path.starts_with("private/") || path.contains("/private/");
+    // `Private/` is the same folder on the usual macOS disk. The last part is the note itself.
+    let folders = path.split('/').rev().skip(1);
+    let private = folders
+        .into_iter()
+        .any(|part| part.eq_ignore_ascii_case("private"));
     let escapes = path.starts_with('/') || path.split('/').any(|part| part == "..");
     if private || escapes || path.is_empty() {
         return Err(LedgerError::ContractRule {
