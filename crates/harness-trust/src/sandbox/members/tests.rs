@@ -68,6 +68,75 @@ fn a_look_at_an_ended_process_proves_nothing() {
     assert!(!of_user().unwrap().contains(&pid));
 }
 
+/// One of the lists that a look gets in these tests: with a single process in it, or with nobody.
+#[cfg(target_os = "macos")]
+fn only(pid: Pid) -> impl Fn() -> Result<Vec<Pid>> {
+    move || Ok(vec![pid])
+}
+
+/// Ends an own child and waits until the system knows it. It stays in the list, because nobody collects it.
+#[cfg(target_os = "macos")]
+fn ends(child: &Own) {
+    nix::sys::signal::kill(child.pid(), Signal::SIGKILL).unwrap();
+    while getpgid(Some(child.pid())).is_ok() {
+        std::thread::yield_now();
+    }
+}
+
+/// On a busy machine some program of the person ends during every look. It was a stranger, so it has left nobody of the run behind.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_end_of_a_stranger_does_not_hold_up_the_answer() {
+    let folder = PrivateFolder::new().unwrap();
+    let free = Own::start("/bin/sleep", &["20"]);
+    let mut looks = Looks::new(&folder);
+    let list = only(free.pid());
+    assert_eq!(looks.look_at(&list, None).unwrap(), Look::Nobody);
+    ends(&free);
+    assert_eq!(looks.look_at(&list, None).unwrap(), Look::Nobody);
+    assert_eq!(looks.look_at(&list, None).unwrap(), Look::Nobody);
+
+    // The same number, but it was not in every list since: this one could be another process.
+    let free = Own::start("/bin/sleep", &["20"]);
+    let list = only(free.pid());
+    assert_eq!(looks.look_at(&list, None).unwrap(), Look::Nobody);
+    assert_eq!(looks.look_at(|| Ok(vec![]), None).unwrap(), Look::Nobody);
+    ends(&free);
+    assert_eq!(looks.look_at(&list, None).unwrap(), Look::Unsure);
+}
+
+/// The command is free until it has entered its sandbox. Then it can start others and end, before it is asked again.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_end_of_the_command_is_looked_at_again_although_it_was_free_before() {
+    let folder = PrivateFolder::new().unwrap();
+    let command = Own::start("/bin/sleep", &["20"]);
+    let mut looks = Looks::with_command(&folder, command.pid());
+    let list = only(command.pid());
+    assert_eq!(looks.look_at(&list, None).unwrap(), Look::Nobody);
+    ends(&command);
+    assert_eq!(looks.look_at(&list, None).unwrap(), Look::Unsure);
+    assert_eq!(looks.look_at(&list, None).unwrap(), Look::Nobody);
+}
+
+/// One of the run was never a stranger, whoever asked how often.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_end_of_a_member_is_looked_at_again() {
+    let folder = PrivateFolder::new().unwrap();
+    let mut one = of_the_run(&folder);
+    wait_for(&mut one, &folder);
+    let mut looks = Looks::new(&folder);
+    let list = only(one.pid());
+    // A number that a stranger had before: what the process is now counts.
+    looks.strangers.insert(one.pid());
+    looks.before.insert(one.pid());
+    assert_eq!(looks.look_at(&list, None).unwrap(), Look::Found(1));
+    ends(&one);
+    assert_eq!(looks.look_at(&list, None).unwrap(), Look::Unsure);
+    assert_eq!(looks.look_at(&list, None).unwrap(), Look::Nobody);
+}
+
 /// Every member gets a signal at the end of a run, so a stranger that is taken for one would be killed. This test only
 /// asks and sends nothing.
 #[cfg(target_os = "macos")]

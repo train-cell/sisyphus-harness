@@ -43,21 +43,41 @@ pub(super) enum Look {
 /// about a process of the list, that one has ended already, and an ended process looks like a stranger. So on macOS a look
 /// counts only when everybody in the list was still there when it was asked. The list itself is made in one step by the system,
 /// and a process that ended after it can have left a child that is only in the next list.
+///
+/// On a busy machine some stranger ends during every look, and the end of a run was not proven for many seconds. But whoever was a
+/// stranger while it was there leaves only strangers behind, so its end is no reason to look again. One program is another case: the
+/// command of the run is free until it has entered its sandbox. The warden needs no such exception, because it closes the door first
+/// (`warden::end_run`).
 #[derive(Debug)]
 pub(super) struct Looks<'a> {
     folder: &'a PrivateFolder,
+    /// The command of the run, when the one who looks has started it.
+    command: Option<Pid>,
     /// The list of the look before. Who is new is asked first, because only the new ones may be in a hurry.
     before: HashSet<Pid>,
     /// Processes that had ended when they were asked. The list still has them until their parent has collected them.
     ended: HashSet<Pid>,
+    /// Processes that were there when they were asked, and were not of the run. They have been in every list since then: nobody can
+    /// start so many processes during one look that a process id comes round again.
+    strangers: HashSet<Pid>,
 }
 
 impl<'a> Looks<'a> {
     pub(super) fn new(folder: &'a PrivateFolder) -> Self {
         Self {
             folder,
+            command: None,
             before: HashSet::new(),
             ended: HashSet::new(),
+            strangers: HashSet::new(),
+        }
+    }
+
+    /// For the one who has started the command, which may not be in its sandbox yet.
+    pub(super) fn with_command(folder: &'a PrivateFolder, command: Pid) -> Self {
+        Self {
+            command: Some(command),
+            ..Self::new(folder)
         }
     }
 
@@ -81,11 +101,13 @@ impl<'a> Looks<'a> {
         let (known, new): (Vec<Pid>, Vec<Pid>) =
             all.iter().partition(|pid| self.before.contains(pid));
         self.ended.retain(|pid| all.contains(pid));
+        self.strangers.retain(|pid| all.contains(pid));
         self.before = all;
         let mut found = 0;
         let mut is_sure = true;
         for group in [new, known] {
             for pid in group {
+                let was_stranger = self.strangers.remove(&pid);
                 match member(pid, self.folder) {
                     Member::Yes(version) => {
                         found += 1;
@@ -95,9 +117,15 @@ impl<'a> Looks<'a> {
                             || is_gone(pid, version),
                         )?;
                     }
-                    Member::No => {}
-                    // It had ended before this look began, so its children are in this list.
-                    Member::Ended if self.ended.contains(&pid) => {}
+                    Member::No => {
+                        if self.command != Some(pid) {
+                            self.strangers.insert(pid);
+                        }
+                    }
+                    // It had ended before this look began, so its children are in this list. Those of a stranger are strangers.
+                    Member::Ended if was_stranger || self.ended.contains(&pid) => {
+                        self.ended.insert(pid);
+                    }
                     Member::Ended => {
                         self.ended.insert(pid);
                         is_sure = false;

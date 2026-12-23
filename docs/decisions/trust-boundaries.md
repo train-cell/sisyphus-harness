@@ -64,6 +64,10 @@ without it.
 - **An empty list of members is a proof or it is nothing.** A program can fork and end without a pause, and then each process of a list has ended
   before it is asked; the system answers about such a one as if it were a stranger. So a look counts only when everybody in the list was
   still there when it was asked, and the list comes from the system in one step (`proc_listpids`). Two empty looks with `ps` missed such a program.
+  One end is no reason to look again: that of a program that was a stranger in a look before. macOS starts no sandbox in a sandbox and lets nobody
+  out of one, so a stranger leaves only strangers behind. Without this a busy machine (1,100 programs that start and end in a second) kept the end
+  of a run without a proof for 2.2 seconds, and in one full check for more than 15, which is an error; with it, for 0.1. The command itself is no
+  such stranger: it is free until it has entered its sandbox.
 - **A command that hides what it runs is for a person.** An unknown launcher, a name made at run time or a text that another program
   reads as a command is judged as if it were Ring 3. The answer says how to write it plainly.
 - **Each rule counts as if it were alone, and the strictest answer wins**: deny, then a question for a person, then a question, then an

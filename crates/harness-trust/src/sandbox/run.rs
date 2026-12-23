@@ -416,7 +416,7 @@ fn teardown(message: &str) -> TrustError {
 /// SIGTERM, and time to end. What does not work here is found by `end_all`.
 fn ask_to_end(child: &mut Child, folder: &PrivateFolder, grace: Duration) {
     let deadline = Instant::now() + grace;
-    let mut looks = Looks::new(folder);
+    let mut looks = Looks::with_command(folder, Pid::from_raw(child.id().cast_signed()));
     let mut left = send(child, &mut looks, Signal::SIGTERM);
     while !matches!(left, Ok(Look::Nobody | Look::Lost) | Err(_)) && Instant::now() < deadline {
         thread::sleep(PAUSE);
@@ -428,7 +428,7 @@ fn ask_to_end(child: &mut Child, folder: &PrivateFolder, grace: Duration) {
 /// never the end.
 fn end_all(child: &mut Child, folder: &PrivateFolder) -> Result<Option<ExitStatus>> {
     let start = Instant::now();
-    let mut looks = Looks::new(folder);
+    let mut looks = Looks::with_command(folder, Pid::from_raw(child.id().cast_signed()));
     let mut status = None;
     loop {
         let look = send(child, &mut looks, Signal::SIGKILL)?;
