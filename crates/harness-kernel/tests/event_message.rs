@@ -247,34 +247,30 @@ fn names_on_disk(world: &World) -> Vec<String> {
 fn the_same_text_in_accepted_and_refused_calls_and_a_cleanup_leaves_every_named_text() {
     const ROUNDS: usize = 40;
     let world = World::new();
-    let together = std::sync::Barrier::new(5);
-    std::thread::scope(|scope| {
-        for caller in 0..4 {
-            let (world, together) = (&world, &together);
-            scope.spawn(move || {
-                let mut worker = world.worker();
-                for round in 0..ROUNDS {
-                    let text = format!("κείμενο {round}");
+    let mut workers = [(); 4].map(|()| world.worker());
+    for round in 0..ROUNDS {
+        let text = format!("κείμενο {round}");
+        // New threads for each round: one that fails lets nobody wait for it.
+        let together = std::sync::Barrier::new(workers.len() + 1);
+        std::thread::scope(|scope| {
+            for (caller, worker) in workers.iter_mut().enumerate() {
+                let (text, together) = (&text, &together);
+                scope.spawn(move || {
                     together.wait();
                     if caller % 2 == 0 {
-                        call(&mut worker, "run.append_event", says_here(&text, None));
+                        call(worker, "run.append_event", says_here(text, None));
                     } else {
-                        let refused = says_here(&text, Some("entry-of-nobody"));
-                        let told = code(&mut worker, "run.append_event", refused);
+                        let refused = says_here(text, Some("entry-of-nobody"));
+                        let told = code(worker, "run.append_event", refused);
                         assert_eq!(told, "ERR_NOT_FOUND");
                     }
-                }
-            });
-        }
-        let (world, together) = (&world, &together);
-        scope.spawn(move || {
-            for _ in 0..ROUNDS {
-                together.wait();
-                // Without any grace.
-                world.app.store.blobs.reclaim(-60).unwrap();
+                });
             }
+            together.wait();
+            // Without any grace.
+            world.app.store.blobs.reclaim(-60).unwrap();
         });
-    });
+    }
     let mut texts: Vec<String> = (0..ROUNDS)
         .map(|round| hash(&format!("κείμενο {round}")))
         .collect();
