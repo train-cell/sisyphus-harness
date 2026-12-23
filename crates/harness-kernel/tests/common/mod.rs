@@ -9,6 +9,7 @@
     clippy::panic
 )]
 
+pub mod ability;
 pub mod client;
 pub mod code;
 pub mod devices;

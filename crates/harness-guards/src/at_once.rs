@@ -49,11 +49,11 @@ impl Machine {
         }
     }
 
-    /// Nobody measured. A run mostly waits for its model, so three of them fit a small machine too.
+    /// Nobody measured. A run mostly waits for its model, so four of them fit a small machine too.
     #[must_use]
     pub fn careful(self) -> AtOnce {
         self.at_most(AtOnce {
-            runs: 3,
+            runs: self.cores.clamp(4, 8),
             sandboxes: (self.cores / 2).clamp(2, 8),
             test_jobs: (self.cores / 4).clamp(1, 4),
             cron_jobs: 1,

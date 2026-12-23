@@ -2,6 +2,7 @@
 //! and the commands that run in a sandbox now.
 
 use crate::errors::KernelError;
+use crate::room::Places;
 use harness_guards::autopromote::AutoPromote;
 use harness_guards::away::{Away, Keeper, Moment, Work};
 use harness_guards::killswitch::{KillSwitch, Part};
@@ -72,6 +73,8 @@ pub struct Guards {
     begin: Instant,
     looked: Mutex<Instant>,
     commands: Mutex<Commands>,
+    /// The places for the commands in the sandbox (`room.rs`).
+    pub places: Places,
 }
 
 /// The program that keeps this machine awake. A debug build has none unless it is told one, so that no test keeps a screen on.
@@ -129,6 +132,7 @@ impl Guards {
             begin: Instant::now(),
             looked: Mutex::new(Instant::now()),
             commands: Mutex::default(),
+            places: Places::default(),
         })
     }
 

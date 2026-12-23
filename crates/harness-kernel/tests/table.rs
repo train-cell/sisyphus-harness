@@ -32,6 +32,8 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
 /// Methods that Appendix B does not have, with the chunk that added each one. Decision 0002 says what they do and why the
 /// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
 const ADDED: &[(&str, &str)] = &[
+    ("ability.hardware", "M1.9"),
+    ("ability.record_hardware", "M1.9"),
     ("codeidx.changes", "M1.6"),
     ("codeidx.open_server", "M1.6"),
     ("codeidx.read", "M1.6"),
@@ -184,12 +186,10 @@ fn every_registered_method_has_a_handler_and_every_missing_one_has_none() {
 fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     let offered = offered_namespaces();
     assert!(offered.contains(&"kernel"));
-    for namespace in ["promotion"] {
-        assert!(
-            !offered.contains(&namespace),
-            "{namespace} must not be offered"
-        );
-    }
+    assert!(
+        !offered.contains(&"promotion"),
+        "promotion must not be offered"
+    );
     assert!(find("kernel.ping").is_some());
 }
 

@@ -36,8 +36,8 @@ const fn machine(cores: u32, gib: u64) -> Machine {
 #[test]
 fn nobody_measured_so_the_numbers_are_careful_and_never_zero() {
     let cases = [
-        ("a small one", machine(2, 8), numbers(3, 2, 1, 1)),
-        ("a large one", machine(18, 128), numbers(3, 8, 4, 1)),
+        ("a small one", machine(2, 8), numbers(4, 2, 1, 1)),
+        ("a large one", machine(18, 128), numbers(8, 8, 4, 1)),
         (
             "one core and little memory",
             machine(1, 1),
@@ -49,7 +49,7 @@ fn nobody_measured_so_the_numbers_are_careful_and_never_zero() {
                 cores: 18,
                 memory_bytes: None,
             },
-            numbers(3, 4, 2, 1),
+            numbers(4, 4, 2, 1),
         ),
     ];
     for (name, machine, expected) in cases {

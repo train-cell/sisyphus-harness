@@ -20,9 +20,9 @@
       },
       {
         "reading_id": "cpu_one_core",
-        "value": 400,
+        "value": 400.0,
         "unit": "million_steps_per_second",
-        "spread": 0
+        "spread": 0.0
       }
     ],
     "limits": {

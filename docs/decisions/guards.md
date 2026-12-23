@@ -109,6 +109,21 @@ the folder of a run whose pipe has no kernel and whose lock has no warden. Until
 
 The run itself still waits for a person, because nobody knows how far the command came.
 
+## Places
+
+As many commands run in the sandbox at the same time as `at_once.sandboxes` says, of all runs together (chunk M1.9, plan J1).
+
+- A command asks for its place after everything that can refuse it and before its intent. While it waits nothing is written down, so a stop, a
+  cancel or a crash leaves nothing to clean up, and its approval is not used.
+- After a wait everything is asked again: the run may have ended, a rule or a file may have changed.
+- Commands of a person's run go first, then whoever came first. After 30 seconds without a place the answer is `ERR_PAUSED`, which may be sent again.
+- When the number falls, nobody loses a place. One place is always there, however bad it is.
+- A program that answers questions about code (`codeidx.open_server`) takes no place. It lives as long as its run, so it would keep the place
+  from the commands that the same run waits for.
+- **Runs.** A run that no person asked for (its origin, or one above it) does not begin while as many runs live as `at_once.runs` says:
+  `ERR_PAUSED`. A run of a person and the runs below it are never refused by a number. Whoever starts several of them asks `ability.hardware`.
+- `test_jobs` and `cron_jobs` have no user yet. The jobs of a run and the calendar (M6.1) ask the same function before they start something.
+
 ## Secrets and devices
 
 `trust.secret_set` is for the owner only and is not in the command log, which would keep a digest of the value. The stores cannot list what

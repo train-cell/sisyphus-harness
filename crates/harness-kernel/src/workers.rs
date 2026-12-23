@@ -22,6 +22,12 @@ struct Life {
     last: Instant,
 }
 
+impl Life {
+    fn lives(&self, now: Instant) -> bool {
+        self.open > 0 || now.saturating_duration_since(self.last) < GRACE
+    }
+}
+
 /// The leases of this start that had a sign of life. A lease is a run with its epoch.
 #[derive(Debug, Default)]
 pub struct Workers {
@@ -46,13 +52,22 @@ impl Workers {
     pub fn lost(&self, run_id: &str, epoch: i64, now: Instant) -> bool {
         self.lock()
             .get(&(run_id.to_owned(), epoch))
-            .is_none_or(|life| life.open == 0 && now.saturating_duration_since(life.last) >= GRACE)
+            .is_none_or(|life| !life.lives(now))
+    }
+
+    /// The runs with a sign of life. One that has just ended may still be among them.
+    pub fn live(&self, now: Instant) -> Vec<String> {
+        self.lock()
+            .iter()
+            .filter(|(_, life)| life.lives(now))
+            .map(|((run_id, _), _)| run_id.clone())
+            .collect()
     }
 
     fn change(&self, run_id: &str, epoch: i64, now: Instant, change: impl FnOnce(&mut Life)) {
         let mut leases = self.lock();
         // What is lost is as good as unknown, so the list holds no more than the leases of the last seconds.
-        leases.retain(|_, life| life.open > 0 || now.saturating_duration_since(life.last) < GRACE);
+        leases.retain(|_, life| life.lives(now));
         let life = leases
             .entry((run_id.to_owned(), epoch))
             .or_insert(Life { open: 0, last: now });

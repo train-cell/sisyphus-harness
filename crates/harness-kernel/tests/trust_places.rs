@@ -1,0 +1,155 @@
+//! The places for commands in the sandbox (plan Appendix J1): as many at once as the machine has room for, of all runs together.
+#![cfg(target_os = "macos")]
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use common::ability::measured;
+use common::machine::{
+    contract, decision, ok, project, refused, run_in, session, start_calm, submit,
+};
+use common::sandbox::{RUN, approved, wait_for, wish};
+use common::{Client, Home, Kernel};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+/// Holds the only place until the file `go` is there.
+const FIRST: &str = "touch began; while [ ! -e go ]; do sleep 0.1; done; touch ended";
+
+/// A kernel with one place, and a run of a person whose first command has a yes.
+fn one_place() -> (Home, Kernel, PathBuf, Value) {
+    let home = Home::new();
+    let kernel = start_calm(&home);
+    let mut system = home.system();
+    ok(
+        &mut system,
+        "ability.record_hardware",
+        measured([4, 1, 1, 1]),
+    );
+    let root = project(&home);
+    let lease = run_in(&mut system, RUN, &root, "ask");
+    let mut first = wish("cmd-1", lease, FIRST);
+    first["approval_id"] = approved(&home, "cmd-q", lease, FIRST);
+    (home, kernel, root, first)
+}
+
+fn long(home: &Home) -> Client {
+    let mut system = home.system();
+    system.wait_up_to(Duration::from_secs(90));
+    system
+}
+
+/// How many commands of a run found no place at first. The log says it.
+fn have_waited(home: &Home, run: &str) -> usize {
+    let line = format!("a command of {run} waits for a place");
+    std::fs::read_dir(home.path().join("logs"))
+        .unwrap()
+        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+        .map(|text| text.matches(&line).count())
+        .sum()
+}
+
+fn wait_until(what: &str, is_so: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !is_so() {
+        assert!(Instant::now() < deadline, "never: {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_command_waits_until_another_one_has_ended_and_one_that_is_stopped_there_has_done_nothing() {
+    let (home, _kernel, root, first) = one_place();
+    let mut system = home.system();
+    let lease = run_in(&mut system, "run-other", &root, "ask");
+    let second = "touch after";
+    let mut request = wish("cmd-q2", lease, second);
+    request["run_id"] = json!("run-other");
+    let question = ok(&mut system, "trust.approval_create", request.clone());
+    let approval = question["approval"]["approval_id"].clone();
+    ok(
+        &mut home.owner(),
+        "trust.approval_resolve",
+        decision(&approval, true, 0),
+    );
+    request["approval_id"] = approval;
+    let stop = json!({"run_id": "run-other"});
+    std::thread::scope(|scope| {
+        let running = scope.spawn(|| ok(&mut long(&home), "trust.run_sandboxed", first));
+        wait_for(&root.join("began"));
+        let ask = |id: &str| {
+            let mut request = request.clone();
+            request["command_id"] = json!(id);
+            request
+        };
+        let (stopped, waits) = (ask("cmd-2"), ask("cmd-3"));
+        let other = scope.spawn(|| refused(&mut long(&home), "trust.run_sandboxed", stopped));
+        wait_until("it waits", || have_waited(&home, "run-other") == 1);
+        ok(&mut home.owner(), "trust.kill_sandbox", stop);
+        assert_eq!(other.join().unwrap(), "ERR_PAUSED");
+        let review = ok(&mut system, "run.review", json!({"run_id": "run-other"}));
+        assert_eq!(review["effects"], json!([]), "it never began");
+        // The same yes is still good, because nothing used it.
+        let other = scope.spawn(|| ok(&mut long(&home), "trust.run_sandboxed", waits));
+        wait_until("it waits", || have_waited(&home, "run-other") == 2);
+        assert!(!root.join("after").exists());
+        std::fs::write(root.join("go"), "").unwrap();
+        assert_eq!(running.join().unwrap()["code"], json!(0));
+        assert_eq!(other.join().unwrap()["code"], json!(0));
+    });
+    assert!(root.join("after").exists());
+}
+
+/// The owner turned the switch off while the command waited. So what was allowed before the wait is asked again after it.
+#[test]
+fn whoever_has_waited_is_asked_again() {
+    let (home, _kernel, root, _) = one_place();
+    home.switches(true, true);
+    let mut system = home.system();
+    // While a person's run is there, no trial begins.
+    let cancel = json!({"command_id": "cmd-c", "run_id": RUN});
+    ok(&mut home.owner(), "run.cancel", cancel);
+    session(&mut system, "sess-eval", "eval");
+    for run in ["run-a", "run-b"] {
+        let caps = json!({"max_tokens": 1000});
+        let contract = contract(run, "sess-eval", root.to_str().unwrap(), caps);
+        submit(&mut system, contract, json!({"origin_id": "evolve_trial"}));
+    }
+    let of = |run: &str, id: &str, text: &str| {
+        let mut request = wish(id, 0, text);
+        request["run_id"] = json!(run);
+        request
+    };
+    std::thread::scope(|scope| {
+        let one = of("run-a", "cmd-long", "sleep 50");
+        let first = scope.spawn(|| long(&home).call("trust.run_sandboxed", one));
+        // One that comes before the long one finds the place free, so the next one comes, until one waits.
+        let mut number = 0;
+        let second = loop {
+            number += 1;
+            let two = of("run-b", &format!("cmd-{number}"), "ls");
+            let second = scope.spawn(|| long(&home).call("trust.run_sandboxed", two));
+            wait_until("it waits or has ended", || {
+                second.is_finished() || have_waited(&home, "run-b") > 0
+            });
+            if have_waited(&home, "run-b") > 0 && !second.is_finished() {
+                break second;
+            }
+        };
+        home.switches(false, true);
+        let stopped = ok(
+            &mut home.owner(),
+            "trust.kill_sandbox",
+            json!({"run_id": "run-a"}),
+        );
+        assert_eq!(stopped["stopped"], json!(1));
+        first.join().unwrap();
+        let answer = second.join().unwrap();
+        assert_eq!(
+            answer["error"]["data"]["code"],
+            json!("ERR_EVOLUTION_OFF"),
+            "{answer}"
+        );
+    });
+}

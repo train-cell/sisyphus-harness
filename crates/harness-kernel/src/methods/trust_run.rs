@@ -10,11 +10,13 @@ use super::{Context, command_key, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::fault;
 use crate::guards::Entry;
+use crate::room::{self, Place, WAIT_FOR_PLACE};
 use crate::trust::call;
 use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::effects::{self, NewEffect};
-use harness_ledger::{blobs, sealed_approvals};
+use harness_ledger::{blobs, runs, sealed_approvals};
 use harness_protocol::contracts_generated::rpc_generated::Id;
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::error::Code;
 use harness_store::{PutOptions, RetentionClass};
 use harness_trust::approvals::{Action, Effect};
@@ -24,6 +26,7 @@ use harness_trust::rules::Verdict;
 use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop, Warden};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::io::Cursor;
 use std::time::Duration;
 
@@ -128,7 +131,12 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     if let Some(answer) = app.ledger.command_replay(&key, params)? {
         return Ok(answer);
     }
-    let ready = prepare(context, &ask)?;
+    // What is refused never waits for a place, and what has waited is asked again: its run may have ended meanwhile.
+    let mut ready = prepare(context, &ask)?;
+    let place = place(context, &ask.command.run_id, &entry)?;
+    if place.has_waited {
+        ready = prepare(context, &ask)?;
+    }
     let changes = ready.approval.is_some() || !ready.spec.writable.is_empty();
     // The start reads this after a crash. With as many effects as before the command has not begun.
     let before = effects::list_for_run(&app.ledger, &ask.command.run_id)?.len();
@@ -159,6 +167,32 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             Err(error)
         }
     }
+}
+
+/// A place among the commands that run at the same time. Nothing is written down while it waits, so a command that finds none has
+/// not begun and may come again.
+fn place<'a>(
+    context: &Context<'a>,
+    run_id: &str,
+    entry: &Entry<'_>,
+) -> Result<Place<'a>, KernelError> {
+    let app = context.app;
+    let is_background = runs::origins(&app.ledger, run_id)?
+        .iter()
+        .any(|origin| *origin != OriginId::User);
+    let newest = room::newest(app);
+    let asked = Cell::new(0_u32);
+    let most = || {
+        asked.set(asked.get().saturating_add(1));
+        if asked.get() == 2 {
+            let text = format!("a command of {run_id} waits for a place in the sandbox");
+            crate::logs::line(&app.home, &text);
+        }
+        Ok(room::with(app, newest.as_ref())?.numbers.sandboxes)
+    };
+    app.guards
+        .places
+        .take(&most, is_background, &entry.stop, WAIT_FOR_PLACE)
 }
 
 /// Ends the intent of a command that gave no answer. One that may have changed something is for a person to look at.

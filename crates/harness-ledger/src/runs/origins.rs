@@ -5,6 +5,7 @@
 use crate::codec::{enum_of, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
+use crate::runs::is_terminal;
 use harness_protocol::contracts_generated::run_generated::Surface;
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -96,4 +97,53 @@ pub fn foreground(ledger: &Ledger, since_utc: &str) -> Result<usize> {
         )?)
     })?;
     Ok(usize::try_from(count).unwrap_or(usize::MAX))
+}
+
+/// Whether a person asked for a run that is about to be created, or for a run above it. The other ones wait for room. A session
+/// that is not there counts as one of a person, because the submit refuses it with its own answer.
+pub fn is_for_a_person(
+    ledger: &Ledger,
+    session_id: &str,
+    parent_run_id: Option<&str>,
+    stated: Option<OriginId>,
+) -> Result<bool> {
+    ledger.read(|connection| {
+        let surface: Option<String> = connection
+            .query_row(
+                "SELECT surface FROM sessions WHERE session_id = ?1",
+                [session_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(surface) = surface else {
+            return Ok(true);
+        };
+        let surface: Surface = enum_of(&surface)?;
+        let mut origins = match parent_run_id {
+            Some(parent) => origins_in(connection, parent)?,
+            None => Vec::new(),
+        };
+        origins.extend(match (stated, parent_run_id) {
+            (Some(origin), _) => Some(origin),
+            (None, Some(_)) => None,
+            (None, None) => Some(of_surface(surface)),
+        });
+        Ok(surface != Surface::Eval && origins.iter().all(|origin| *origin == OriginId::User))
+    })
+}
+
+/// How many of these runs have not ended.
+pub fn unfinished(ledger: &Ledger, run_ids: &[String]) -> Result<usize> {
+    let ids = serde_json::json!(run_ids).to_string();
+    let states: Vec<String> = ledger.read(|connection| {
+        let mut rows = connection
+            .prepare("SELECT state FROM runs WHERE run_id IN (SELECT value FROM json_each(?1))")?;
+        let states = rows.query_map([&ids], |row| row.get(0))?;
+        Ok(states.collect::<rusqlite::Result<_>>()?)
+    })?;
+    let mut count = 0;
+    for state in states {
+        count += usize::from(!is_terminal(enum_of(&state)?));
+    }
+    Ok(count)
 }
