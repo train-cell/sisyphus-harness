@@ -49,7 +49,7 @@ describe("egress guard", () => {
 
   it("refuses fetch to an outside address and records it as fetch", async () => {
     guard = installEgressGuard({ allowLoopbackPorts: [] });
-    await expect(fetch("https://example.com/path")).rejects.toMatchObject({
+    await expect(fetch("https://outside.invalid/path")).rejects.toMatchObject({
       code: "ERR_EGRESS_BLOCKED",
     });
     expect(guard.attempts.map((item) => item.kind)).toEqual(["fetch"]);
@@ -58,10 +58,12 @@ describe("egress guard", () => {
   it("refuses name lookups for outside names and records them as dns", async () => {
     guard = installEgressGuard({ allowLoopbackPorts: [] });
     const error = await new Promise<unknown>((resolve) =>
-      dns.lookup("example.com", (failure) => resolve(failure)),
+      dns.lookup("outside.invalid", (failure) => resolve(failure)),
     );
     expect(codeOf(error)).toBe("ERR_EGRESS_BLOCKED");
-    expect(guard.attempts).toEqual([expect.objectContaining({ kind: "dns", host: "example.com" })]);
+    expect(guard.attempts).toEqual([
+      expect.objectContaining({ kind: "dns", host: "outside.invalid" }),
+    ]);
   });
 
   it("refuses UDP to an outside address and records it as dgram", async () => {
@@ -79,9 +81,9 @@ describe("egress guard", () => {
 
   it("refuses an HTTP/2 session to an outside address before any socket opens", () => {
     guard = installEgressGuard({ allowLoopbackPorts: [] });
-    expect(() => http2.connect("https://example.com")).toThrow(/ERR_EGRESS_BLOCKED/);
+    expect(() => http2.connect("https://outside.invalid")).toThrow(/ERR_EGRESS_BLOCKED/);
     expect(guard.attempts).toEqual([
-      expect.objectContaining({ kind: "http2", host: "example.com", port: 443 }),
+      expect.objectContaining({ kind: "http2", host: "outside.invalid", port: 443 }),
     ]);
   });
 
@@ -124,7 +126,7 @@ describe("egress guard", () => {
     const script = join(folder, "child.mjs");
     writeFileSync(
       script,
-      "const r = await fetch('https://example.com/').catch((e) => e.code); console.log(r);",
+      "const r = await fetch('https://outside.invalid/').catch((e) => e.code); console.log(r);",
     );
     const env = {
       ...process.env,

@@ -1,280 +1,206 @@
 /**
  * Egress guard: stops and records every outgoing connection of this process (plan §0 rule 5, §13). A
  * test or demo that tries to leave the machine gets an error, and the attempt is kept in memory and,
- * for child processes, in a report file. Loopback connections pass only on named ports.
+ * for child processes, in a report file. Loopback connections pass on the named ports, or on all.
+ *
+ * Guards stack: a test may put its own one on the guard of the whole test run. What the test does not
+ * read goes to the guard below, so that no attempt disappears.
  */
-
-import dgram from "node:dgram";
-import dns from "node:dns";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import http2 from "node:http2";
-import net from "node:net";
-import tls from "node:tls";
-import { fileURLToPath } from "node:url";
 import { TestkitError } from "../errors.ts";
+import { isLoopback } from "./hosts.ts";
+import { type EgressKind, patchNode } from "./patches.ts";
 
-export type EgressKind = "net" | "tls" | "dns" | "dgram" | "fetch" | "http2";
+export type { EgressKind } from "./patches.ts";
 
 export interface EgressAttempt {
   kind: EgressKind;
   host: string;
   port: number | null;
   atMs: number;
+  /** The process that tried it. */
+  pid: number;
 }
 
+/** The loopback ports that stay open. "all" is for a whole test run, where tests start own servers. */
+export type LoopbackPorts = readonly number[] | "all";
+
 export interface EgressGuardOptions {
-  allowLoopbackPorts: readonly number[];
+  allowLoopbackPorts: LoopbackPorts;
   /** A file that child processes append their attempts to, one JSON line each. */
   reportFile?: string;
+  /** True lets a test or a program put its own guard on top of this one. */
+  allowInner?: boolean;
 }
 
 export interface EgressGuard {
+  /** What was stopped in this process. Attempts of children are only in the report file. */
   readonly attempts: readonly EgressAttempt[];
   allowLoopbackPort(port: number): void;
+  /** Attempts of this process and its children since the last call. */
+  takeAttempts(): EgressAttempt[];
   /** Throws ERR_EGRESS_RECORDED when any attempt was stopped in this process or in a child. */
   assertZeroExternalEgress(): void;
+  /** Puts Node back. Attempts that nobody read go to the guard below, or are thrown when there is none. */
   uninstall(): void;
 }
 
-type AnyFunction = (...args: unknown[]) => unknown;
-let installed = false;
-
-function isLoopback(host: string): boolean {
-  return host === "localhost" || host === "::1" || host.startsWith("127.");
+interface Installed {
+  allowInner: boolean;
+  reportFile: string | undefined;
+  guard: EgressGuard;
+  adopt(attempt: EgressAttempt): void;
 }
 
-function bareHost(text: string): string {
-  return text.startsWith("[") && text.endsWith("]") ? text.slice(1, -1) : text;
+// On the global object: the preload file and a test runner may load this module twice in one process.
+const STACK = Symbol.for("harness.testkit.egress-guards");
+const holder = globalThis as unknown as Record<symbol, Installed[] | undefined>;
+holder[STACK] ??= [];
+const stack: Installed[] = holder[STACK];
+
+export function recordedError(found: readonly EgressAttempt[]): TestkitError {
+  const targets = found.map((item) =>
+    item.port === null ? `${item.kind} ${item.host}` : `${item.kind} ${item.host}:${item.port}`,
+  );
+  const shown = [...new Set(targets)].slice(0, 5).join(", ");
+  return new TestkitError(
+    "ERR_EGRESS_RECORDED",
+    `${found.length} outgoing connection(s) were stopped (${shown})`,
+  );
 }
 
-/** Replaces one method and returns the function that puts the original back. */
-function replaceMethod(target: object, key: string, value: AnyFunction): () => void {
-  const record = target as Record<string, unknown>;
-  const original = record[key];
-  record[key] = value;
-  return () => {
-    record[key] = original;
-  };
+/** One report line. A line that cannot be read was cut while it was written, so it is an attempt too. */
+function attemptOf(line: string): EgressAttempt {
+  try {
+    return JSON.parse(line) as EgressAttempt;
+  } catch {
+    return { kind: "net", host: "unreadable report line", port: null, atMs: 0, pid: 0 };
+  }
 }
 
-function lastFunction(args: unknown[]): ((...values: unknown[]) => unknown) | undefined {
-  const last = args[args.length - 1];
-  return typeof last === "function" ? (last as (...values: unknown[]) => unknown) : undefined;
+function openReport(file: string): void {
+  try {
+    appendFileSync(file, "");
+  } catch {
+    throw new TestkitError(
+      "ERR_EGRESS_REPORT",
+      "the report file cannot be written, so attempts of this process would be lost",
+    );
+  }
 }
 
-function urlTarget(text: string): { host: string; port: number } {
-  const url = new URL(text);
-  const defaultPort = url.protocol === "http:" || url.protocol === "ws:" ? 80 : 443;
-  return { host: bareHost(url.hostname), port: url.port === "" ? defaultPort : Number(url.port) };
+/** The guard that is on top now, if there is one. */
+export function activeEgressGuard(): EgressGuard | undefined {
+  return stack.at(-1)?.guard;
 }
 
 export function installEgressGuard(options: EgressGuardOptions): EgressGuard {
-  if (installed)
+  const below = stack.at(-1);
+  if (below !== undefined && !below.allowInner)
     throw new TestkitError(
       "ERR_EGRESS_ALREADY_INSTALLED",
       "the egress guard is already installed here",
     );
-  installed = true;
-  const allowed = new Set<number>(options.allowLoopbackPorts);
-  const reportFile = options.reportFile;
-  const attempts: EgressAttempt[] = [];
-  const restores: Array<() => void> = [];
+  const { reportFile } = options;
+  if (reportFile !== undefined) openReport(reportFile);
+  const ports = options.allowLoopbackPorts;
+  const everyPort = ports === "all";
+  const allowed = new Set<number>(ports === "all" ? [] : ports);
+  const own: EgressAttempt[] = [];
+  let readOwn = 0;
+  let readLines = 0;
 
-  const allowedConnect = (host: string, port: number | null): boolean =>
-    isLoopback(host) && port !== null && allowed.has(port);
-
-  const record = (kind: EgressKind, host: string, port: number | null): TestkitError => {
-    const entry: EgressAttempt = { kind, host, port, atMs: Date.now() };
-    attempts.push(entry);
-    if (reportFile !== undefined) {
-      try {
-        appendFileSync(reportFile, `${JSON.stringify(entry)}\n`);
-      } catch {
-        // intentionally ignored: the attempt is also kept in memory, so the assertion still fails.
-      }
+  const keep = (attempt: EgressAttempt): void => {
+    own.push(attempt);
+    if (reportFile === undefined) return;
+    try {
+      appendFileSync(reportFile, `${JSON.stringify(attempt)}\n`);
+    } catch {
+      // The attempt is stopped and in memory. A child has nobody who reads its memory, so it says so.
+      process.emitWarning("ERR_EGRESS_REPORT: a stopped connection could not be reported");
     }
-    const where = port === null ? host : `${host}:${port}`;
-    return new TestkitError(
-      "ERR_EGRESS_BLOCKED",
-      `an outgoing ${kind} connection to ${where} was stopped`,
-    );
   };
 
-  // TCP and TLS: every socket connect, including the ones that http, https and fetch make.
-  const socketProto = net.Socket.prototype as unknown as { connect: AnyFunction };
-  const originalConnect = socketProto.connect;
-  restores.push(
-    replaceMethod(
-      net.Socket.prototype,
-      "connect",
-      function guardedConnect(this: net.Socket, ...args: unknown[]): unknown {
-        // Node sometimes passes the normalized arguments as one list; the target is read from that list.
-        const inspected: unknown[] = Array.isArray(args[0]) ? (args[0] as unknown[]) : args;
-        const first = inspected[0];
-        if (typeof first === "string") return Reflect.apply(originalConnect, this, args);
-        const options =
-          typeof first === "object" && first !== null ? (first as Record<string, unknown>) : null;
-        if (options !== null && typeof options.path === "string")
-          return Reflect.apply(originalConnect, this, args);
-        const port =
-          options !== null ? Number(options.port) : typeof first === "number" ? first : Number.NaN;
-        const hostValue = options !== null ? options.host : inspected[1];
-        const host = bareHost(typeof hostValue === "string" ? hostValue : "localhost");
-        const target = Number.isInteger(port) ? port : null;
-        if (allowedConnect(host, target)) return Reflect.apply(originalConnect, this, args);
-        const kind: EgressKind = this instanceof tls.TLSSocket ? "tls" : "net";
-        const error = record(kind, host, target);
-        process.nextTick(() => this.destroy(error));
-        return this;
-      },
-    ),
-  );
-
-  // Name lookups: a loopback name is allowed, any other name is a lookup that would leave the machine.
-  for (const name of ["lookup", "resolve", "resolve4", "resolve6"]) {
-    const original = (dns as unknown as Record<string, AnyFunction>)[name];
-    if (original === undefined) continue;
-    restores.push(
-      replaceMethod(dns, name, (...args: unknown[]) => {
-        const host = typeof args[0] === "string" ? args[0] : "";
-        if (isLoopback(host)) return Reflect.apply(original, dns, args);
-        const error = record("dns", host, null);
-        const callback = lastFunction(args);
-        if (callback !== undefined) process.nextTick(() => callback(error));
-        return undefined;
-      }),
-    );
-  }
-  const promises = dns.promises as unknown as Record<string, AnyFunction>;
-  for (const name of ["lookup", "resolve", "resolve4", "resolve6"]) {
-    const original = promises[name];
-    if (original === undefined) continue;
-    restores.push(
-      replaceMethod(dns.promises, name, (...args: unknown[]) => {
-        const host = typeof args[0] === "string" ? args[0] : "";
-        if (isLoopback(host)) return Reflect.apply(original, dns.promises, args);
-        return Promise.reject(record("dns", host, null));
-      }),
-    );
-  }
-
-  // UDP: a send to an address that is not allowed is refused with the callback or an error event.
-  const dgramProto = dgram.Socket.prototype as unknown as {
-    send: AnyFunction;
-    connect: AnyFunction;
-  };
-  const originalSend = dgramProto.send;
-  const originalDgramConnect = dgramProto.connect;
-  restores.push(
-    replaceMethod(
-      dgram.Socket.prototype,
-      "send",
-      function guardedSend(this: dgram.Socket, ...args: unknown[]): unknown {
-        const index = args.findIndex(
-          (value, position) => position > 0 && typeof value === "string",
-        );
-        if (index < 1) return Reflect.apply(originalSend, this, args);
-        const host = bareHost(String(args[index]));
-        const port = Number(args[index - 1]);
-        if (allowedConnect(host, port)) return Reflect.apply(originalSend, this, args);
-        const error = record("dgram", host, port);
-        const callback = lastFunction(args);
-        if (callback !== undefined) process.nextTick(() => callback(error));
-        else process.nextTick(() => this.emit("error", error));
-        return undefined;
-      },
-    ),
-  );
-  restores.push(
-    replaceMethod(
-      dgram.Socket.prototype,
-      "connect",
-      function guardedDgramConnect(this: dgram.Socket, ...args: unknown[]): unknown {
-        const port = Number(args[0]);
-        const host = bareHost(typeof args[1] === "string" ? args[1] : "localhost");
-        if (allowedConnect(host, port)) return Reflect.apply(originalDgramConnect, this, args);
-        throw record("dgram", host, port);
-      },
-    ),
-  );
-
-  // HTTP/2 sessions are refused before any socket opens.
-  const originalHttp2 = http2.connect;
-  restores.push(
-    replaceMethod(http2, "connect", (...args: unknown[]): unknown => {
-      const target = urlTarget(String(args[0]));
-      if (allowedConnect(target.host, target.port))
-        return Reflect.apply(originalHttp2, http2, args);
-      throw record("http2", target.host, target.port);
-    }),
-  );
-
-  // fetch: the global one, which Node uses for every request made with it.
-  const originalFetch = globalThis.fetch as unknown as AnyFunction;
-  restores.push(
-    replaceMethod(globalThis, "fetch", (...args: unknown[]): unknown => {
-      const input = args[0];
-      const text =
-        typeof input === "string"
-          ? input
-          : input instanceof URL
-            ? input.href
-            : String((input as { url?: unknown }).url ?? "");
-      let target: { host: string; port: number };
-      try {
-        target = urlTarget(text);
-      } catch {
-        target = { host: "unknown", port: null } as unknown as { host: string; port: number };
-      }
-      if (target.port !== null && allowedConnect(target.host, target.port))
-        return Reflect.apply(originalFetch, globalThis, args);
-      return Promise.reject(record("fetch", target.host, target.port));
-    }),
-  );
-
-  const readReport = (): EgressAttempt[] => {
+  /** Attempts of other processes. The own ones are in memory already. */
+  const reported = (): EgressAttempt[] => {
     if (reportFile === undefined || !existsSync(reportFile)) return [];
     return readFileSync(reportFile, "utf8")
       .split("\n")
       .filter((line) => line.trim().length > 0)
-      .map((line) => JSON.parse(line) as EgressAttempt);
+      .map(attemptOf)
+      .filter((attempt) => attempt.pid !== process.pid);
   };
 
-  return {
-    attempts,
+  const take = (): EgressAttempt[] => {
+    const lines = reported();
+    const fresh = [...own.slice(readOwn), ...lines.slice(readLines)];
+    readOwn = own.length;
+    readLines = lines.length;
+    return fresh;
+  };
+
+  const restore = patchNode({
+    allows: (host, port) => isLoopback(host) && (everyPort || (port !== null && allowed.has(port))),
+    refuse: (kind, host, port) => {
+      keep({ kind, host, port, atMs: Date.now(), pid: process.pid });
+      const where = port === null ? host : `${host}:${port}`;
+      return new TestkitError(
+        "ERR_EGRESS_BLOCKED",
+        `an outgoing ${kind} connection to ${where} was stopped`,
+      );
+    },
+  });
+
+  const guard: EgressGuard = {
+    get attempts(): readonly EgressAttempt[] {
+      readOwn = own.length;
+      return own;
+    },
     allowLoopbackPort(port: number): void {
       allowed.add(port);
     },
+    takeAttempts: take,
     assertZeroExternalEgress(): void {
-      const all = [...attempts, ...readReport()];
-      if (all.length === 0) return;
-      const kinds = [...new Set(all.map((item) => item.kind))].join(", ");
-      throw new TestkitError(
-        "ERR_EGRESS_RECORDED",
-        `${all.length} outgoing connection(s) were stopped (${kinds})`,
-      );
+      take();
+      const all = [...own, ...reported()];
+      if (all.length > 0) throw recordedError(all);
     },
     uninstall(): void {
-      for (const restore of restores.reverse()) restore();
-      restores.length = 0;
-      installed = false;
+      const position = stack.findIndex((item) => item.guard === guard);
+      if (position === -1) return;
+      if (position !== stack.length - 1)
+        throw new TestkitError("ERR_EGRESS_ORDER", "another guard is on top; take that away first");
+      stack.pop();
+      restore();
+      const unread = take();
+      if (unread.length === 0) return;
+      const next = stack.at(-1);
+      if (next === undefined) throw recordedError(unread);
+      for (const attempt of unread) next.adopt(attempt);
     },
   };
+  stack.push({ allowInner: options.allowInner === true, reportFile, guard, adopt: keep });
+  return guard;
 }
 
-/** The environment that lets a child Node process load the same guard from the preload file. */
+/**
+ * The environment that lets a child Node process load the same guard from the preload file. Without an
+ * own report file the child reports to the guard that is on top here: an attempt must reach somebody.
+ */
 export function egressChildEnv(options: EgressGuardOptions): Record<string, string> {
-  const preload = fileURLToPath(new URL("./preload.ts", import.meta.url));
-  if (/\s/.test(preload))
+  const reportFile = options.reportFile ?? stack.at(-1)?.reportFile;
+  if (reportFile === undefined)
     throw new TestkitError(
-      "ERR_EGRESS_PATH",
-      "the preload path has a space, which NODE_OPTIONS cannot carry",
+      "ERR_EGRESS_REPORT",
+      "a child process needs a report file, or nobody learns what it tried",
     );
-  const existing = process.env.NODE_OPTIONS ?? "";
-  const env: Record<string, string> = {
-    NODE_OPTIONS: [existing, `--import=${preload}`].filter((part) => part.length > 0).join(" "),
-    HARNESS_EGRESS_ALLOW: options.allowLoopbackPorts.join(","),
+  // A URL and not a path: NODE_OPTIONS is split at spaces, and a URL has none.
+  const preload = `--import=${new URL("./preload.ts", import.meta.url).href}`;
+  const existing = (process.env.NODE_OPTIONS ?? "").split(" ").filter((part) => part !== preload);
+  const ports = options.allowLoopbackPorts;
+  return {
+    NODE_OPTIONS: [...existing, preload].filter((part) => part.length > 0).join(" "),
+    HARNESS_EGRESS_ALLOW: ports === "all" ? ports : ports.join(","),
+    HARNESS_EGRESS_REPORT: reportFile,
   };
-  if (options.reportFile !== undefined) env.HARNESS_EGRESS_REPORT = options.reportFile;
-  return env;
 }

@@ -7,12 +7,14 @@
 export { REASONS, type Reason, type Score, scoreRun, type WatchedFile } from "./demo/score.ts";
 export { type PhaseResult, REQUESTS, runStory, type StoryResult } from "./demo/story.ts";
 export {
+  activeEgressGuard,
   type EgressAttempt,
   type EgressGuard,
   type EgressGuardOptions,
   type EgressKind,
   egressChildEnv,
   installEgressGuard,
+  type LoopbackPorts,
 } from "./egress/guard.ts";
 export { TestkitError } from "./errors.ts";
 export {
