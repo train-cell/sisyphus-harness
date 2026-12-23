@@ -1,0 +1,190 @@
+/**
+ * Calls that a tool makes from inside its own call: those of a script, and those of a tool that was loaded later (plan
+ * §7.4). Each one goes the whole way of a call of the model, has its own events in the record, and its own effects.
+ */
+import { performance } from "node:perf_hooks";
+import type { EffectIntent } from "@harness/protocol";
+import type { RunStore, Values } from "@harness/runtime";
+import { codeOf, ToolError } from "../errors.ts";
+import { oneLine } from "../text.ts";
+import type { InsideOptions, Outcome, Tool } from "../tool.ts";
+import type { Pipeline } from "./pipeline.ts";
+import { Turns } from "./turns.ts";
+
+/** What this package writes into the record of the run. */
+export type RunRecord = Pick<RunStore, "append" | "dispatch" | "settle">;
+
+export interface InsideLimits {
+  /** In one call of the model. */
+  readonly calls: number;
+  /** Calls that only read, at the same time. */
+  readonly width: number;
+}
+
+export interface InsideDeps {
+  readonly pipeline: Pipeline;
+  readonly record: RunRecord;
+  readonly limits: InsideLimits;
+  /** The tool behind a name, or a typed error. */
+  readonly find: (name: string) => Tool;
+  /** Effects that certainly did not happen, for the look of the runtime. */
+  readonly undone: Set<string>;
+  readonly parent: { readonly turn: number; readonly callId: string };
+  readonly signal: AbortSignal;
+}
+
+const MAX_SUMMARY = 500;
+
+export class InsideCalls {
+  readonly #deps: InsideDeps;
+  readonly #turns: Turns;
+  readonly #stop = new AbortController();
+  readonly #open = new Set<Promise<unknown>>();
+  #count = 0;
+  #broken: Outcome | null = null;
+
+  constructor(deps: InsideDeps) {
+    this.#deps = deps;
+    this.#turns = new Turns(deps.limits.width);
+  }
+
+  /** Aborted when nothing more may happen inside this call. */
+  get stopped(): AbortSignal {
+    return this.#stop.signal;
+  }
+
+  /**
+   * The first change whose outcome is not certain. The record then allows no further change until the runtime has looked, so
+   * the call around it ends there.
+   */
+  get broken(): Outcome | null {
+    return this.#broken;
+  }
+
+  /** Waits for every call that was begun, also for one whose answer nobody took. */
+  async settled(): Promise<void> {
+    while (this.#open.size > 0) await Promise.allSettled([...this.#open]);
+  }
+
+  /** Throws a refusal. A call that ran and failed is an outcome. */
+  call(name: string, values: unknown, options: InsideOptions): Promise<Outcome> {
+    const work = this.#call(name, values, options);
+    this.#open.add(work);
+    const done = () => this.#open.delete(work);
+    work.then(done, done);
+    return work;
+  }
+
+  async #call(name: string, values: unknown, options: InsideOptions): Promise<Outcome> {
+    const { limits, find, signal } = this.#deps;
+    this.#count += 1;
+    const number = this.#count;
+    if (number > limits.calls) {
+      const text = `more than ${limits.calls} calls from inside one call. Ask for more at once instead.`;
+      throw new ToolError("ERR_CALLS_TOO_MANY", text, "none");
+    }
+    const own = options.signal === undefined ? [] : [options.signal];
+    const both = AbortSignal.any([signal, this.#stop.signal, ...own]);
+    const began = performance.now();
+    let tool: Tool;
+    try {
+      tool = find(name);
+    } catch (error) {
+      await this.#ended(number, name, began, {
+        ok: false,
+        code: codeOf(error, "ERR_TOOL_UNKNOWN"),
+      });
+      throw error;
+    }
+    return this.#turns.run(tool.changes, async () => {
+      try {
+        const outcome = await this.#perform(number, tool, values, options.reader, both);
+        await this.#ended(number, name, began, outcome);
+        return outcome;
+      } catch (error) {
+        // Only refusals come here: `act` turns every failure into an outcome. A failure of the record ends the whole call.
+        if (error instanceof ToolError)
+          await this.#ended(number, name, began, { ok: false, code: error.code });
+        else this.#stop.abort();
+        throw error;
+      }
+    });
+  }
+
+  async #perform(
+    number: number,
+    tool: Tool,
+    values: unknown,
+    reader: InsideOptions["reader"],
+    signal: AbortSignal,
+  ): Promise<Outcome> {
+    const { pipeline, record, parent, undone } = this.#deps;
+    mayGoOn(signal);
+    if (typeof values !== "object" || values === null || Array.isArray(values)) {
+      const text = `${tool.name}: the arguments must be one object`;
+      throw new ToolError("ERR_TOOL_ARGUMENTS", text, "none");
+    }
+    const prepared = await pipeline.prepare(tool, values as Values, reader, signal);
+    const decision = await pipeline.judge(prepared, signal);
+    if (!decision.allow) throw new ToolError(decision.code, `Not run. ${decision.reason}`, "none");
+    mayGoOn(signal);
+    const inner: typeof this.call = () => {
+      throw new ToolError("ERR_TOOL_HOST", "a tool inside a call cannot call others", "none");
+    };
+    if (!tool.changes) return pipeline.act(prepared, signal, inner);
+    // A tool that can change something and does not say what still leaves a trace.
+    const unnamed: EffectIntent = { kind: "tool_call", target: tool.name };
+    const { effects } = prepared.action;
+    const { effectIds } = await record.append({
+      type: "status",
+      payload: {
+        phase: "inside_call",
+        turn: parent.turn,
+        parent: parent.callId,
+        inside: number,
+        tool: tool.name,
+        tool_class: tool.toolClass,
+        summary: oneLine(prepared.action.summary, MAX_SUMMARY),
+      },
+      effects: effects.length === 0 ? [unnamed] : effects,
+    });
+    for (const id of effectIds) await record.dispatch(id);
+    const outcome = await pipeline.act(prepared, signal, inner);
+    const fate = outcome.effect ?? (outcome.ok ? "done" : "unknown");
+    for (const id of effectIds) await record.settle(id, fate === "done" ? "confirmed" : "unknown");
+    if (fate !== "done") {
+      if (fate === "none") for (const id of effectIds) undone.add(id);
+      this.#broken ??= outcome;
+      this.#stop.abort();
+    }
+    return outcome;
+  }
+
+  /** Every call leaves an event, also one that was refused. */
+  async #ended(
+    number: number,
+    tool: string,
+    began: number,
+    outcome: Pick<Outcome, "ok" | "code">,
+  ): Promise<void> {
+    const { record, parent } = this.#deps;
+    await record.append({
+      type: "status",
+      payload: {
+        phase: "inside_result",
+        turn: parent.turn,
+        parent: parent.callId,
+        inside: number,
+        tool: oneLine(tool, 128),
+        ok: outcome.ok,
+        ...(outcome.ok ? {} : { code: outcome.code ?? "ERR_TOOL_FAILED" }),
+        ms: Math.round(performance.now() - began),
+      },
+    });
+  }
+}
+
+function mayGoOn(signal: AbortSignal): void {
+  if (signal.aborted)
+    throw new ToolError("ERR_TOOL_STOPPED", "it was stopped before it began", "none");
+}

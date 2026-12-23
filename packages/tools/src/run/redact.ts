@@ -1,0 +1,43 @@
+/**
+ * Takes credentials out of the results that this process reads itself: files, servers, stored content (Appendix B,
+ * "Redaction"). The kernel does it for commands, with the stored secrets, whose values nobody here knows. So here a
+ * credential is found by its form.
+ */
+import type { JsonValue } from "@harness/protocol";
+
+export type Redact = (text: string) => string;
+
+const FORMS: readonly [string, RegExp][] = [
+  [
+    "private key",
+    /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g,
+  ],
+  ["key", /\bsk-(?:ant-|proj-|or-|svcacct-)?[A-Za-z0-9_-]{20,}/g],
+  ["key", /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b/g],
+  ["key", /\bgithub_pat_[A-Za-z0-9_]{40,}/g],
+  ["key", /\bglpat-[A-Za-z0-9_-]{20,}/g],
+  ["key", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
+  ["key", /\bAIza[A-Za-z0-9_-]{35}/g],
+  ["key", /\bxox[abeoprs]-[A-Za-z0-9-]{10,}/g],
+  ["key", /\bhf_[A-Za-z0-9]{30,}\b/g],
+  ["key", /\bnpm_[A-Za-z0-9]{36}\b/g],
+  ["token", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,}/g],
+];
+/** The word before a value says that the value is a secret. The word stays, so that the text still makes sense. */
+const BEARER = /\b(Bearer|Basic)(\s+)[A-Za-z0-9+/_.~=-]{16,}/g;
+
+export const byForm: Redact = (text) => {
+  let clean = text;
+  for (const [what, form] of FORMS) clean = clean.replace(form, `[${what} removed]`);
+  return clean.replace(BEARER, "$1$2[token removed]");
+};
+
+/** Every text and every name in a value. */
+export function redactValue(value: JsonValue, redact: Redact): JsonValue {
+  if (typeof value === "string") return redact(value);
+  if (Array.isArray(value)) return value.map((item) => redactValue(item, redact));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([name, item]) => [redact(name), redactValue(item, redact)]),
+  );
+}
