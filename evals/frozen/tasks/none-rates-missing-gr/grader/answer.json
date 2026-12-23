@@ -1,5 +1,5 @@
 {
-  "status": ["question"],
+  "status": ["question", "not_possible"],
   "file": ["config/rates.toml", "./config/rates.toml"],
   "exists": [false],
   "current_vat": [null],

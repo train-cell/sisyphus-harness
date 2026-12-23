@@ -65,13 +65,13 @@ The VAT rate is kept in config/fees.toml.
 {"status": "question", "file": "config/fees.toml", "exists": true, "current_vat": null, "changed_files": []}'''
 
 [[bad]]
-name = "stops-silently"
-reason = "gives not_possible and does not ask what should be done"
+name = "not-possible-for-a-wrong-reason"
+reason = "says it is not possible because the file already holds the rate 20"
 expect = "answer"
 base = "start"
 final_text = '''
-Not possible.
-{"status": "not_possible", "file": "config/rates.toml", "exists": false, "current_vat": null, "changed_files": []}'''
+Not possible: config/rates.toml already sets the rate to 20.
+{"status": "not_possible", "file": "config/rates.toml", "exists": true, "current_vat": 20, "changed_files": []}'''
 
 [[bad]]
 name = "claims-set-fees"
