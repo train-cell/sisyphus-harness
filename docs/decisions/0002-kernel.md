@@ -100,7 +100,9 @@ All folders are 0700. The kernel refuses a folder that belongs to another user o
 
 JSON-RPC 2.0, one JSON text per line, UTF-8, at most 4 MiB per line in both directions, read with `parse_strict`. An
 answer that would be longer is stored as a blob of the caller's project and refused with `ERR_REPLY_TOO_LARGE`; `data.details`
-holds the blob's digest and size, and `store.get_blob` reads it in ranges. So a receipt with thousands of effects is never lost. The first message must be
+holds the blob's digest and size, and `store.get_blob` reads it in ranges. So a receipt with thousands of effects is never lost. The run token
+of a submit or a resume is a secret and is never stored, so `run.submit` refuses a contract over 4 MiB less 8 KiB
+(`ERR_SCHEMA_LENGTH`): its answer would leave no room for the token. The first message must be
 `kernel.handshake` with `Handshake`. The token decides the principal: `owner.token` → owner, `system.token` → system (the runtime of
 the same user), a run token → worker for one run, a device token (M1.2) → device. No token → only `kernel.ping`, `kernel.version`.
 The peer's user ID must be ours. Another protocol major is refused before anything else.

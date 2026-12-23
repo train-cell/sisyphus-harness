@@ -213,7 +213,7 @@ impl BlobStore {
         });
         // Without a row nothing knows the file. On a low disk every refused try would leave one more.
         if kept.is_err() && self.index.get_blob(&sha256)?.is_none() {
-            fsx::remove_file_if_exists(&target).map_err(StoreError::from)?;
+            fsx::remove_file_if_exists(&target)?;
         }
         kept
     }

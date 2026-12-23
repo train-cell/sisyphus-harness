@@ -6,6 +6,7 @@ use crate::app::App;
 use crate::envelope::{failure, id_of, notification, success};
 use crate::errors::KernelError;
 use crate::methods::{self, Context, Handler};
+use crate::reply::{self, Reply};
 use crate::table::{self, Repeat, Scope, State, Who};
 use crate::tokens::{RunClaims, TokenError};
 use harness_ledger::runs;
@@ -19,8 +20,6 @@ use std::sync::Arc;
 
 /// The largest line in either direction (decision 0002): 4 MiB.
 pub const MAX_LINE: usize = 4 << 20;
-/// The largest answer that is kept as a blob when it is too large to send (64 MiB).
-const MAX_KEPT_ANSWER: u64 = 64 << 20;
 
 /// Who is calling, as the token of the handshake says. A caller without a token is `Anonymous`. A worker
 /// carries the claims of its run token: the run, the project and the lease epoch it was made for.
@@ -95,13 +94,6 @@ impl Claims {
     }
 }
 
-/// The answer to one line, and whether the connection ends after it is written.
-#[derive(Debug)]
-pub struct Reply {
-    pub message: Value,
-    pub close: bool,
-}
-
 /// A `run.events` subscription of one connection: the run, and the last sequence number that was sent.
 struct Subscription {
     run_id: String,
@@ -160,9 +152,8 @@ impl Session {
         self.check_lease_first(&principal)?;
         let notes = self.due()?;
         for note in &notes {
-            let bytes = serde_json::to_vec(note).map_err(|_| KernelError::internal())?;
-            if bytes.len() > MAX_LINE {
-                return Err(self.keep_too_large(&bytes, &project_of(&principal)));
+            if let Some(error) = reply::too_large(&self.app, note, &project_of(&principal)) {
+                return Err(error);
             }
         }
         Ok(notes)
@@ -259,47 +250,8 @@ impl Session {
                 let claims = Claims::of(&value);
                 let project = project_of(&principal);
                 let reply = self.call(&id, &method, &params, &claims, principal);
-                self.bounded(&id, reply, &project)
+                reply::bounded(&self.app, &id, reply, &project)
             }
-        }
-    }
-
-    /// An answer larger than `MAX_LINE` is not sent. Its bytes are kept as a blob of the caller's project, and
-    /// the caller is told the digest and the size (decision 0002: `ERR_REPLY_TOO_LARGE`).
-    fn bounded(&self, id: &str, reply: Reply, project: &str) -> Reply {
-        let Ok(bytes) = serde_json::to_vec(&reply.message) else {
-            return Reply {
-                message: failure(Some(id), &KernelError::internal()),
-                close: reply.close,
-            };
-        };
-        if bytes.len() <= MAX_LINE {
-            return reply;
-        }
-        Reply {
-            message: failure(Some(id), &self.keep_too_large(&bytes, project)),
-            close: reply.close,
-        }
-    }
-
-    /// Keeps a message that is too large for a line as a blob of `project`. The error names its digest and size.
-    fn keep_too_large(&self, bytes: &[u8], project: &str) -> KernelError {
-        let stored = self.app.store.blobs.put(
-            std::io::Cursor::new(bytes),
-            &harness_store::PutOptions {
-                project,
-                retention: harness_store::ports::RetentionClass::Session,
-                limit: MAX_KEPT_ANSWER,
-            },
-        );
-        match stored {
-            Ok(digest) => KernelError::new(
-                -32004,
-                "ERR_REPLY_TOO_LARGE",
-                "the answer is larger than 4 MiB and is kept as a blob",
-            )
-            .with_details(json!({"sha256": digest, "size": bytes.len()})),
-            Err(error) => KernelError::from(error),
         }
     }
 

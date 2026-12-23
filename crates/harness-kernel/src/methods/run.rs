@@ -6,7 +6,7 @@
 
 use super::{Context, id_param, only_keys, write_with};
 use crate::errors::KernelError;
-use crate::session::Principal;
+use crate::session::{MAX_LINE, Principal};
 use crate::tokens::RunClaims;
 use harness_ledger::Space;
 use harness_ledger::effects;
@@ -58,6 +58,7 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         ))
     })?;
     validate("TaskContract", contract_value).map_err(|error| KernelError::params(&error))?;
+    check_room(contract_value)?;
     let contract: TaskContract =
         decode(contract_value).map_err(|error| KernelError::params(&error))?;
     context.check_project_claim(&contract.project.project_id.0)?;
@@ -76,6 +77,26 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     let record = answer.value;
     let token = context.app.runs.mint(&claims_of(&record)?);
     Ok(json!({"run": to_value(&record)?, "run_token": token}))
+}
+
+/// What the answer of a submit or a resume holds besides the contract: the other members of the run, the token and the
+/// envelope. All of them are short, so 8 KiB is more than they need.
+const ANSWER_ROOM: usize = 8 * 1024;
+
+/// Refuses a contract whose answer would not fit a line. The answer carries the token of the run, and an answer that
+/// is too large is kept as a blob, where a token must never be.
+fn check_room(contract: &Value) -> Result<(), KernelError> {
+    let size = serde_json::to_vec(contract)
+        .map_err(|_| KernelError::internal())?
+        .len();
+    if size > MAX_LINE - ANSWER_ROOM {
+        return Err(KernelError::params(&ContractError::new(
+            Code::SchemaLength,
+            "/contract",
+            "the contract leaves no room for the answer on one line of 4 MiB",
+        )));
+    }
+    Ok(())
 }
 
 /// `run.get`: the run. The caller's claims were checked before this runs.

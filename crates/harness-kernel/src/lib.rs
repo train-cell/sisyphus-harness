@@ -17,6 +17,7 @@ pub mod logs;
 pub mod maintenance;
 pub mod methods;
 pub mod peer;
+pub mod reply;
 pub mod rules;
 pub mod server;
 pub mod session;
