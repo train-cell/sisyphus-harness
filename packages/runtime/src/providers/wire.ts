@@ -18,6 +18,13 @@ function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+/** Arguments are text. A server that sends them as JSON instead still said something, and it must not be lost. */
+function argumentText(value: unknown): string {
+  return value === undefined || value === null || typeof value === "string"
+    ? text(value)
+    : JSON.stringify(value);
+}
+
 interface OpenCall {
   id: string;
   name: string;
@@ -80,7 +87,7 @@ export class OpenAiWire implements WireReader {
     if (this.#finish !== null) call.mixed = true;
     call.id ||= id;
     call.name ||= name;
-    call.args += text(called?.arguments);
+    call.args += argumentText(called?.arguments);
   }
 
   report(tooLarge: boolean): WireReport {

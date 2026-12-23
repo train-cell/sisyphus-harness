@@ -42,7 +42,7 @@ const callOf = (extra: Partial<WireCall> = {}): WireCall => ({
 const wireOf = (calls: WireCall[], extra: Partial<WireReport> = {}): WireReport => ({
   calls,
   ended: true,
-  finish: "tool_calls",
+  finish: calls.length > 0 ? "tool_calls" : "stop",
   cutByLength: false,
   tooLarge: false,
   usage: null,

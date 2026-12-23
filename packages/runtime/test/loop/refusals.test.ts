@@ -134,6 +134,68 @@ describe.each(DIALECTS)("through %s", (dialect) => {
 });
 
 describe("what the vendor adapter would have repaired", () => {
+  it.each([
+    ["tool_calls", openaiSse([{ content: "Διορθώνω τώρα." }], "tool_calls"), "openai"],
+    ["function_call", openaiSse([{ content: "Διορθώνω τώρα." }], "function_call"), "openai"],
+    [
+      "tool_use",
+      anthropicSse([
+        { type: "message_start", message: { id: "m", usage: { input_tokens: 1 } } } as never,
+        {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "text", text: "" },
+        } as never,
+        {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: "Διορθώνω τώρα." },
+        } as never,
+        { type: "content_block_stop", index: 0 } as never,
+        {
+          type: "message_delta",
+          delta: { stop_reason: "tool_use" },
+          usage: { output_tokens: 1 },
+        } as never,
+        { type: "message_stop" },
+      ]),
+      "anthropic",
+    ],
+  ] as const)(
+    "an answer that ends with %s and has no call is not the end of the work",
+    async (_finish, body, dialect) => {
+      const server = await rawServer({ body });
+      const { receipt, store } = await run(adapterFor(dialect, server.url));
+      expect(payloads(store, "answer")[0]?.refused).toBe("ERR_CALL_CUT");
+      expect(JSON.stringify(JSON.parse(server.seen[1]?.body ?? "{}").messages.at(-1))).toContain(
+        "ERR_CALL_CUT",
+      );
+      expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "repeated_failure" });
+    },
+  );
+
+  it("OpenAI: arguments that came as an object are not lost", async () => {
+    const whole = { path: "note.md", text: "από αντικείμενο" };
+    const asObject = (index: number, name: string, value: unknown) => ({
+      tool_calls: [{ index, id: `c${index}`, function: { name, arguments: value } }],
+    });
+    // The second call waits for the first one, so a first one that got lost would hold the run forever.
+    const both = [asObject(0, "read", { path: "note.md" }), asObject(1, "edit", whole)];
+    const server = await rawServer(
+      { body: openaiSse([asObject(0, "edit", [whole])], "tool_calls") },
+      { body: openaiSse(both, "tool_calls") },
+      { body: openaiSse([{ content: "Εντάξει" }], "stop") },
+    );
+    const { store, world } = await run(adapterFor("openai", server.url));
+    expect(payloads(store, "answer").map((answer) => answer.refused)).toEqual([
+      "ERR_ARGUMENTS_NOT_OBJECT",
+      undefined,
+      undefined,
+    ]);
+    expect(world.files.get("note.md")).toBe("από αντικείμενο");
+    expect(payloads(store, "tool_result").map((result) => result.ok)).toEqual([false, true, true]);
+  });
+
   it("OpenAI: two calls at one position do not run as one", async () => {
     const mixed = openaiSse(
       [piece(0, "a", "edit", '{"path":"note.md",'), piece(0, "b", "edit", '"text":"x"}')],

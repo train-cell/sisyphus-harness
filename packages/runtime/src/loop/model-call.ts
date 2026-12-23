@@ -5,6 +5,7 @@
  */
 import type {
   AssistantMessage,
+  AssistantMessageEvent,
   AssistantMessageEventStream,
   ToolCall,
   TranscriptContext,
@@ -85,8 +86,9 @@ export function streamAnswer(
         // The loop adds a message for each `start`, so only the first attempt may begin one.
         if (event.type === "start" && started) continue;
         started = started || event.type === "start";
-        if ("delta" in event) outputBytes += Buffer.byteLength(event.delta);
-        out.push(event);
+        const same = withTextDelta(event);
+        if ("delta" in same) outputBytes += Buffer.byteLength(same.delta);
+        out.push(same);
       }
       stopTimer();
       last = await attempt.events.result();
@@ -119,6 +121,12 @@ export function streamAnswer(
     end(out, last ?? emptyMessage(call), "aborted");
   });
   return out;
+}
+
+/** The vendor adapter passes on whatever a strange server sent as a piece of text. Everybody after it relies on text. */
+function withTextDelta(event: AssistantMessageEvent): AssistantMessageEvent {
+  if (!("delta" in event) || typeof event.delta === "string") return event;
+  return { ...event, delta: JSON.stringify(event.delta) ?? "" };
 }
 
 /** Checks a whole answer and passes it on in the form in which it stays in the conversation. */
@@ -186,7 +194,10 @@ function asWritten(
   let next = 0;
   const content = message.content.map((part) => {
     const mine = part.type === "toolCall" ? written[next++] : undefined;
-    return mine === undefined ? part : { ...part, ...mine };
+    if (part.type !== "toolCall" || mine === undefined) return part;
+    // The strict check has decided. A second opinion of the vendor would make the loop skip a call that others wait for.
+    const { argumentsError: _theirs, ...kept } = part;
+    return { ...kept, ...mine };
   });
   return { ...message, content };
 }

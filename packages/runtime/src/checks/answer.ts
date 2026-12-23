@@ -11,6 +11,9 @@ export interface AnswerLimits {
   readonly maxArgumentBytes: number;
 }
 
+/** End signals that say: the model has called a tool. */
+const ENDS_WITH_CALL: readonly string[] = ["tool_calls", "function_call", "tool_use"];
+
 /** Longer than any provider's own. The ID goes into events and back to the provider. */
 const MAX_ID_CHARS = 256;
 
@@ -59,7 +62,11 @@ export function checkAnswer(
 function wholeOf(wire: WireReport, hasText: boolean, limits: AnswerLimits): Defect | null {
   if (wire.tooLarge) return { code: "ERR_ANSWER_TOO_LARGE", detail: "" };
   if (wire.cutByLength) return { code: "ERR_ANSWER_LENGTH", detail: "" };
-  if (!hasText && wire.calls.length === 0) return { code: "ERR_ANSWER_EMPTY", detail: "" };
+  if (wire.calls.length === 0) {
+    // The words before a call are not the end of the work.
+    if (ENDS_WITH_CALL.includes(wire.finish ?? "")) return { code: "ERR_CALL_CUT", detail: "" };
+    if (!hasText) return { code: "ERR_ANSWER_EMPTY", detail: "" };
+  }
   if (wire.calls.length > limits.maxCalls) {
     return { code: "ERR_CALLS_TOO_MANY", detail: `${wire.calls.length} of ${limits.maxCalls}` };
   }
