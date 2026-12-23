@@ -33,6 +33,8 @@ export interface RunContextOptions {
   readonly note: (text: string) => void;
   /** The turns that the session had before this run. A session counts its turns through all its runs. */
   readonly firstTurn: number;
+  /** The hooks that ran in a turn of this run, turn 0 being everything before the first request. */
+  readonly hooksIn: (turn: number) => readonly ContractTypes["HookExecution"][];
 }
 
 const POLICY: CompactionPolicy = {
@@ -49,7 +51,10 @@ const AROUND = 8;
 export function contextDoor(options: RunContextOptions): ContextDoor {
   const { system, contract, model, flags, prefix, note, firstTurn } = options;
   const counter = new KernelCounter(system, model.id);
-  const snapshots = new KernelSnapshots(system, new KernelEvidence(system));
+  // A snapshot is taken before the request of its turn, so it has the hooks that led to it: the ones of the turn before.
+  const snapshots = new KernelSnapshots(system, new KernelEvidence(system), (index) =>
+    options.hooksIn(index - firstTurn - 1),
+  );
   const handoffs = new KernelHandoffs(system);
   /** Sizes by the message itself: the loop hands the same objects over again. */
   const sizes = new WeakMap<object, number>();

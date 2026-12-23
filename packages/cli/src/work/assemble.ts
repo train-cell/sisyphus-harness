@@ -18,7 +18,7 @@ import {
 import { connectHooks, runWithHooks, toolHooks } from "@harness/hooks";
 import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
-import { type ContractTypes, type JsonValue, KernelClient } from "@harness/protocol";
+import { type JsonValue, KernelClient } from "@harness/protocol";
 import {
   FlagSet,
   type History,
@@ -49,10 +49,9 @@ import {
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
 import { contextDoor } from "./context.ts";
+import { storedFlags } from "./flags.ts";
 import { adapterOf, type ChosenModel } from "./provider.ts";
 import type { Setup } from "./story.ts";
-
-type FeatureFlag = ContractTypes["FeatureFlag"];
 
 export interface WorkOptions {
   readonly appHome: string;
@@ -124,7 +123,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const provider = adapterOf(model);
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
-  const rows = await allFlags(system);
+  const rows = await storedFlags(system);
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
@@ -229,6 +228,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       git,
       note,
       firstTurn: options.history?.turn ?? 0,
+      hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
     }),
     signal,
     flags: new FlagSet(model.info.id, rows),
@@ -331,18 +331,6 @@ async function startServers(
     if (state !== "ready") note(`the server ${name} is not there: ${problem ?? state}`);
     if (refused.length > 0) note(`${refused.length} tools of the server ${name} are left out`);
   }
-}
-
-/** Every flag that is stored, for all packages. */
-async function allFlags(system: KernelClient): Promise<FeatureFlag[]> {
-  const rows: FeatureFlag[] = [];
-  let after: string | undefined;
-  do {
-    const page = await system.call("flags.list", after === undefined ? {} : { cursor: after });
-    rows.push(...page.items);
-    after = page.next_cursor ?? undefined;
-  } while (after !== undefined);
-  return rows;
 }
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");

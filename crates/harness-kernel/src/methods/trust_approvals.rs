@@ -2,6 +2,7 @@
 //! at this computer or on a device that the owner lets act for the owner.
 
 use super::guarded::once;
+use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, value_of, wrong};
 use super::{Context, decode, id_param, only_keys};
 use crate::errors::KernelError;
@@ -69,6 +70,7 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
             "this build uses an approval only for a command in the sandbox",
         ));
     }
+    let opened = SandboxSettings::of(context)?;
     let to = match &ask.device_id {
         None => Addressee::owner(),
         Some(device_id) => {
@@ -94,7 +96,7 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
         params,
         || Ok(json!({})),
         || {
-            let action = judge.action(&ask.command, &to, decision.ring)?;
+            let action = judge.action(&ask.command, &to, decision.ring, opened.as_ref())?;
             let approvals = app.trust.approvals()?;
             let now_ms = app.ledger.now_ms();
             let is_same = |record: &ApprovalRecord| {

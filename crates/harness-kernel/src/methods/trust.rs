@@ -3,6 +3,7 @@
 //! the connection. A caller brings only the action itself.
 
 use super::guarded::once;
+use super::sandbox_settings::SandboxSettings;
 use super::{Context, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::session::HOME_PROJECT;
@@ -49,13 +50,14 @@ impl Judge {
         self.run.project_id.as_deref().unwrap_or(HOME_PROJECT)
     }
 
-    /// The command as a person is asked about it, with the ring that the rules see in it. The kernel builds it again right before the
-    /// command runs, and a difference is a drift.
+    /// The command as a person is asked about it, with the ring that the rules see in it and with what the owner has opened for every
+    /// command. The kernel builds it again right before the command runs, and a difference is a drift.
     pub fn action(
         &self,
         command: &Command,
         to: &Addressee,
         ring: Option<Ring>,
+        opened: Option<&SandboxSettings>,
     ) -> Result<Action, KernelError> {
         let contract = &self.run.contract;
         let request = Request::parse(&command.request)?;
@@ -71,6 +73,9 @@ impl Judge {
             "contract_revision".into(),
             contract.contract_revision.into(),
         );
+        if let Some(opened) = opened {
+            payload.insert("sandbox".into(), json!(opened));
+        }
         let base_revision =
             crate::base::revision(Path::new(&contract.project.root)).map_err(|_| {
                 KernelError::new(

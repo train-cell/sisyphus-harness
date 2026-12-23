@@ -3,8 +3,10 @@ import type { Command } from "./command.ts";
 import { cancel } from "./commands/cancel.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { doctor } from "./commands/doctor.ts";
+import { flags, flagsSet } from "./commands/flags.ts";
 import { fork } from "./commands/fork.ts";
 import { history, sessions } from "./commands/history.ts";
+import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
 import { explain, inspect } from "./commands/inspect.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
@@ -30,6 +32,11 @@ export const COMMANDS: readonly Command[] = [
   sessions,
   importProject,
   importHome,
+  hooks,
+  hooksApprove,
+  hooksWithdraw,
+  flags,
+  flagsSet,
   models,
   modelsFind,
   modelsUse,

@@ -18,6 +18,7 @@ export {
 export { type Complete, modelWriter } from "./compaction/model-writer.ts";
 export {
   type CompactionDiff,
+  type HooksOfTurn,
   KernelSnapshots,
   type SnapshotInput,
   type SnapshotStore,

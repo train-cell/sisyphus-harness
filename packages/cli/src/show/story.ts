@@ -1,9 +1,12 @@
 /** A run turn by turn, in words. */
+import type { ContractTypes } from "@harness/protocol";
 import { visible } from "@harness/tools/text";
 import type { Call, Turn } from "../work/story.ts";
 import type { Told, TurnContext } from "../work/turns.ts";
 import { count, duration, fit, type Look, localTime, table, wrapped } from "./look.ts";
 import { receiptText, usageText } from "./receipt.ts";
+
+type HookExecution = ContractTypes["HookExecution"];
 
 export function storyText({ run, story, forked_from }: Told, look: Look): string {
   const head = [
@@ -75,12 +78,18 @@ export function contextText(context: TurnContext | null, look: Look): string {
     context.commit === null
       ? "no git"
       : `${context.branch ?? "no branch"} at ${context.commit.slice(0, 12)}, ${count(context.changed_files, "changed file")}`;
-  const hooks = Array.isArray(context.hooks) ? context.hooks.length : 0;
+  const hooks = context.hooks as unknown as readonly HookExecution[];
   return [
     look.strong("What the model had"),
     table(rows, look.width),
-    look.quiet(
-      fit(`${count(context.messages, "message")} · ${count(hooks, "hook")} · ${place}`, look.width),
-    ),
+    look.quiet(fit(`${count(context.messages, "message")} · ${place}`, look.width)),
+    ...(hooks.length === 0 ? [] : [look.strong("Hooks that ran before it")]),
+    ...hooks.map((hook) => hookText(hook, look)),
   ].join("\n");
+}
+
+function hookText({ hook_id, event, status, decision, duration_ms }: HookExecution, look: Look) {
+  const said = decision === undefined ? status : `${decision.action}, ${visible(decision.reason)}`;
+  const line = fit(`  ${hook_id} at ${event}: ${said} (${duration(duration_ms)})`, look.width);
+  return status === "ok" ? line : look.warn(line);
 }
