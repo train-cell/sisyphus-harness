@@ -58,6 +58,13 @@ const runs = async (session_id: string | null) =>
 const contractOf = async (run_id = "") =>
   (await shop.at.system.call("run.get", { run_id })).contract;
 
+/** Brings a run in the background to its end, with its program: one that lost its kernel after the test would start another one. */
+async function ends(run_id = ""): Promise<void> {
+  await shop.cli(["deny", await shop.questionCode()]);
+  const log = join(shop.at.home, "logs", `${run_id}.log`);
+  await until(() => /^✓ succeeded/m.test(readFileSync(log, "utf8")));
+}
+
 /** A conversation that may change only `src`, made on the command line. */
 async function inSrc(): Promise<string> {
   mkdirSync(shop.inProject("src"));
@@ -285,7 +292,7 @@ describe("whoever leaves", () => {
     expect(err.text).toContain(
       `goes on without this screen: sisyphus watch ${shortId({ run_id: run?.run_id ?? "" })}`,
     );
-    await shop.cli(["cancel", run?.run_id ?? ""]);
+    await ends(run?.run_id);
   });
 
   it("before a task has ended leaves no copy of a changed file behind", async () => {
@@ -315,6 +322,6 @@ describe("whoever leaves", () => {
     expect(task?.known).toBeNull();
     expect(await at.desk.close(10_000)).toBe(true);
     expect(task?.known?.runId).toMatch(/^run-/);
-    await shop.cli(["cancel", task?.known?.runId ?? ""]);
+    await ends(task?.known?.runId);
   });
 });

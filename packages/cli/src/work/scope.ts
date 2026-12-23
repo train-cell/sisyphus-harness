@@ -12,10 +12,13 @@ export async function scopeOf(
   contract: TaskContract,
 ): Promise<readonly string[]> {
   if (contract.mode !== "plan") return contract.editable_scope;
-  let isBefore = (_runId: string) => true;
+  /** The runs that a fork has taken along. Null: all of them. */
+  let taken: ReadonlySet<string | null> | null = null;
   for (let session_id: string | null = sessionId; session_id !== null; ) {
     const { runs } = await system.call("run.list", { session_id, limit: 500 });
-    const changing = runs.find(({ mode, run_id }) => mode !== "plan" && isBefore(run_id));
+    const changing = runs.find(
+      ({ mode, run_id }) => mode !== "plan" && (taken?.has(run_id) ?? true),
+    );
     if (changing !== undefined)
       return (await system.call("run.get", { run_id: changing.run_id })).contract.editable_scope;
     const session: MethodResults["ledger.session_get"] = await system.call("ledger.session_get", {
@@ -25,8 +28,8 @@ export async function scopeOf(
     if (session_id === null) break;
     const turn = session.forked_from_turn ?? 0;
     const { nodes } = await new SessionTrees(system).read(session_id);
-    const taken = nodes.filter(({ entry }) => entry.turn_index <= turn).map(({ run_id }) => run_id);
-    isBefore = (runId) => taken.includes(runId);
+    const before = nodes.filter(({ entry }) => entry.turn_index <= turn);
+    taken = new Set(before.map(({ run_id }) => run_id));
   }
   return contract.editable_scope;
 }

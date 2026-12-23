@@ -44,10 +44,10 @@ export async function proposed(given: ProposalOf): Promise<Proposal> {
     const place = await placeOf(root, String(call.arguments.path ?? "")).catch(() => null);
     if (place === null || !paths.includes(place.absolute)) continue;
     // The lines around a change could be keys of the person. The words of the call are the ones of the model.
-    const change = isPrivateFile(place.relative)
-      ? null
-      : // intentionally ignored: what cannot be shown as lines is shown in the words of the call
-        await changeOf(tool, place, call.arguments, keep).catch(() => null);
+    const isPrivate = isPrivateFile(place.relative);
+    // intentionally ignored: what cannot be shown as lines is shown in the words of the call
+    const lines = isPrivate ? null : changeOf(tool, place, call.arguments, keep).catch(() => null);
+    const change = await lines;
     const text = change === null ? asSigns(JSON.stringify(call.arguments, null, 2)) : null;
     return { change, text };
   }
