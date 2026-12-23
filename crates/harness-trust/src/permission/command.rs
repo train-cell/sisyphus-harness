@@ -78,7 +78,7 @@ struct Judge<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Use {
     Folder,
-    /// Nobody knows of the command that it only reads (`true`), or the rules say so.
+    /// With `true` it is also asked whether only a person may change it.
     Name(bool),
     Write,
     /// The places of `find` are searched, those of `rm` go away themselves. The name can be the clear beginning of a pattern.
@@ -167,7 +167,7 @@ impl Judge<'_> {
         all.extend(self.folder(part));
         let name = program(first);
         if !part.wrapper && !TALKERS.contains(&name.as_str()) {
-            all.extend(self.arguments(part, &name, !self.only_reads(part)));
+            all.extend(self.arguments(part, &name));
         }
         all.extend(self.deletion(part, &name));
         // There is always one: the program itself.

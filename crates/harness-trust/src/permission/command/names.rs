@@ -30,7 +30,23 @@ const PATTERNS: [(&str, &[&str]); 2] = [
 
 impl Judge<'_> {
     /// The places that the arguments name.
-    pub(super) fn arguments(&self, part: &Part, name: &str, changes: bool) -> Option<Decision> {
+    pub(super) fn arguments(&self, part: &Part, name: &str) -> Option<Decision> {
+        let found = self.arguments_as(part, name, true)?;
+        if found.ring != Some(Ring::Ring2b) {
+            return Some(found);
+        }
+        // It names a file that only a person may change. Reading it is something else.
+        if self.only_reads(part) {
+            return self.arguments_as(part, name, false);
+        }
+        Some(if self.plans() {
+            Engine::plan_refusal()
+        } else {
+            found
+        })
+    }
+
+    fn arguments_as(&self, part: &Part, name: &str, changes: bool) -> Option<Decision> {
         let patterns = PATTERNS
             .iter()
             .find(|(program, _)| *program == name)
@@ -108,23 +124,20 @@ impl Judge<'_> {
 
     /// The question of Ring 2B about a file, or about a folder that holds only such files.
     fn runs_by_itself(&self, found: &CheckedPath) -> Option<Decision> {
-        // Most names are files that are there, and those hold nothing.
-        let inside = found.path.is_dir().then(|| {
-            let mut inside = found.clone();
-            inside.relative.push_str("/x");
-            inside
-        });
-        std::iter::once(found)
-            .chain(&inside)
-            .filter_map(|path| self.engine.path_rule(path, Access::Write))
-            .find(|decision| decision.ring == Some(Ring::Ring2b))
-            .map(|decision| {
-                if self.plans() {
-                    Engine::plan_refusal()
-                } else {
-                    decision
-                }
-            })
+        // Few names are such ones, and a command can have thousands. So the rules that say it are asked before all others.
+        let is_one = |path: &CheckedPath| {
+            let mut sets = self.engine.rules.iter();
+            sets.any(|set| set.runs_by_itself(&path.relative))
+        };
+        let mut path = found.clone();
+        if !is_one(&path) {
+            path.relative.push_str("/x");
+            if !is_one(&path) || !path.path.is_dir() {
+                return None;
+            }
+        }
+        let decision = self.engine.path_rule(&path, Access::Write)?;
+        (decision.ring == Some(Ring::Ring2b)).then_some(decision)
     }
 
     fn look_at(&self, part: &Part, text: &str, changes: bool) -> Option<Decision> {

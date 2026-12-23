@@ -31,6 +31,13 @@ impl RuleSet {
         self.patterns(is_kept, PathRule::may_be_written)
     }
 
+    /// True when a rule of Ring 2B is about writing this path. Another rule can be stricter.
+    #[must_use]
+    pub fn runs_by_itself(&self, relative: &str) -> bool {
+        let mut rules = self.paths.iter().filter(|rule| rule.hit.ring_2b);
+        rules.any(|rule| rule.fits(relative, Access::Write))
+    }
+
     fn patterns(
         &self,
         is_meant: impl Fn(&PathRule) -> bool,
