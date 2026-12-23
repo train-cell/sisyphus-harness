@@ -7,6 +7,10 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any, Final
 
+from harness_protocol.client import METHODS
+from harness_protocol.errors import ContractError
+from harness_protocol.validate import validate
+
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault import header, times
 from harness_memory.vault.files import LAYERS, digest
@@ -20,6 +24,8 @@ _TEXTS: Final = (
     "valid_to", "ended", "pinned", "probation",
 )  # fmt: skip
 _REQUIRED: Final = ("id", "project", "origin", "valid_from")
+# What the kernel client checks before it sends anything.
+_TAKES: Final = METHODS["memory.index_sync"].params
 # How sure a claim is when its note does not say: neither proven nor refuted.
 _CONFIDENCE: Final = "0.5"
 
@@ -59,6 +65,11 @@ class Note:
 
     def draft(self) -> dict[str, Any]:
         """The form that `memory.index_sync` takes."""
+        for name in ("id", "project"):
+            if validate("Id", self.one(name)) is not None:
+                raise MemoryFailure(
+                    "ERR_NOTE_MEMBER", f"{name} has Latin letters, digits and _ . : - (at most 128)"
+                )
         start = times.moment_of("valid_from", self.one("valid_from"))
         end = (
             times.moment_of("valid_to", self.one("valid_to"), is_end=True)
@@ -77,8 +88,10 @@ class Note:
         try:
             confidence = float(self.one("confidence") or _CONFIDENCE)
         except ValueError:
-            raise MemoryFailure("ERR_NOTE_MEMBER", "confidence is a number from 0 to 1") from None
-        return {
+            confidence = -1.0
+        if not 0 <= confidence <= 1:
+            raise MemoryFailure("ERR_NOTE_MEMBER", "confidence is a number from 0 to 1")
+        draft = {
             "note_id": self.note_id,
             "rel_path": self.rel_path,
             "source_sha256": self.source_sha256,
@@ -100,6 +113,13 @@ class Note:
             "evidence": self.many("evidence"),
             "confidence": confidence,
         }
+        try:
+            _TAKES({"project_id": self.project, "notes": [draft]})
+        except ContractError as problem:
+            # One wrong note must not keep the message with all the others from being sent.
+            member = problem.path.removeprefix("/notes/0/")
+            raise MemoryFailure("ERR_NOTE_MEMBER", f"{member}: {problem.message}") from None
+        return draft
 
 
 def is_hidden(members: header.Header, body: str) -> bool:

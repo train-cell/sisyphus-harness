@@ -1,5 +1,5 @@
-"""What may be read: every exclusion of plan §9.1 alone and together, broken files, and files that change
-while they are read. With the real kernel."""
+"""What may be read: every exclusion of plan §9.1 alone and together, broken files, and files that
+change while they are read. With the real kernel."""
 
 from __future__ import annotations
 
@@ -81,7 +81,9 @@ def test_links_and_strange_files_are_passed_over(lab: Lab, tmp_path: Path) -> No
     os.mkfifo(vault / "10_episodic/pipe.md")
     (vault / "10_episodic/folder.md").mkdir()
     (vault / "10_episodic/.hidden").mkdir()
-    (vault / "10_episodic/.hidden/x.md").write_text(source.read_text().replace("note-here", "note-x"))
+    (vault / "10_episodic/.hidden/x.md").write_text(
+        source.read_text().replace("note-here", "note-x")
+    )
     (vault / "loose.md").write_text(source.read_text().replace("note-here", "note-loose"))
     (vault / "10_episodic/here.txt").write_text(source.read_text())
     assert lab.found(WORD, for_ai=False) == ["here"]
@@ -138,6 +140,10 @@ def test_what_cannot_be_read_is_named_with_the_reason_and_is_not_in_the_index(la
     lab.file("10_episodic/ended.md", body=WORD, ended="άλλαξε")
     lab.file("10_episodic/origin.md", body=WORD, origin="somebody")
     lab.file("10_episodic/sure.md", body=WORD, confidence="πολύ")
+    lab.file("10_episodic/where.md", body=WORD, project="δικό μου έργο")
+    lab.file("10_episodic/name.md", body=WORD, id="το όνομά μου")
+    lab.file("10_episodic/nan.md", body=WORD, confidence="nan")
+    lab.file("10_episodic/proof.md", body=WORD, evidence="κάπου το είδα")
     lab.file("10_episodic/big.md", body=WORD + "x" * 300_000)
     lab.file("10_episodic/latin.md")
     (folder / "latin.md").write_bytes("---\nid: x\n---\nκαφέ".encode("iso-8859-7"))
@@ -153,6 +159,10 @@ def test_what_cannot_be_read_is_named_with_the_reason_and_is_not_in_the_index(la
         "ended.md": "ERR_NOTE_MEMBER",
         "origin.md": codes["origin.md"],
         "sure.md": "ERR_NOTE_MEMBER",
+        "nan.md": "ERR_NOTE_MEMBER",
+        "where.md": "ERR_NOTE_MEMBER",
+        "name.md": "ERR_NOTE_MEMBER",
+        "proof.md": "ERR_NOTE_MEMBER",
         "big.md": "ERR_NOTE_FILE",
         "latin.md": "ERR_NOTE_FILE",
         "plain.md": "ERR_NOTE_HEADER",

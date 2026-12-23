@@ -1,4 +1,5 @@
-"""The header of a note: read as text, refused when it is broken, and changed without touching the rest."""
+"""The header of a note: read as text, refused when it is broken, and changed without touching the
+rest."""
 
 from __future__ import annotations
 
@@ -10,7 +11,9 @@ from harness_memory.vault import header
 
 
 def test_a_header_is_read_as_text_and_nothing_is_guessed() -> None:
-    head, body = header.split("---\nAI: no\nid: 0123\nday: 2026-12-01\ntags: [α, 7]\n---\nσώμα\n---\n")
+    head, body = header.split(
+        "---\nAI: no\nid: 0123\nday: 2026-12-01\ntags: [α, 7]\n---\nσώμα\n---\n"
+    )
     assert header.read(head) == {"ai": "no", "id": "0123", "day": "2026-12-01", "tags": ["α", "7"]}
     assert body == "σώμα\n---\n"
 
@@ -47,7 +50,8 @@ def test_an_error_does_not_repeat_the_text_of_the_note() -> None:
 
 def test_a_change_leaves_everything_else_as_a_person_wrote_it() -> None:
     text = (
-        "---\n# δικό μου σχόλιο\nid:   note-1   # εδώ\ntags:\n  - α\n  - β\n\nvalid_to: 2026-12-01\n"
+        "---\n# δικό μου σχόλιο\nid:   note-1   # εδώ\ntags:\n  - α\n  - β\n\n"
+        "valid_to: 2026-12-01\n"
         "aliases: {x: [1, 2]}\n---\n\nσώμα  \n"
     )
     changed = header.change(text, {"valid_to": None, "tags": ["γ: δ"], "sessions": ["s1", "s2"]})
@@ -64,8 +68,8 @@ def test_a_list_without_indentation_belongs_to_its_member() -> None:
 
 # Signs that mean something to YAML, to a line or to a program, beside letters of both languages.
 SIGNS = (
-    "αβγάΐςΣabcXYZ019 \t\n\r:#-?,[]{}&*!|>'\"%@`~\\/=.\0\x07\x1b\x7f\x85\xa0\u0301\u2028\u2029\ufeff\ufffe"
-    "\ue000\U0001f600"
+    "αβγάΐςΣabcXYZ019 \t\n\r:#-?,[]{}&*!|>'\"%@`~\\/=.\0\x07\x1b\x7f\x85\xa0"
+    "\u0301\u2028\u2029\ufeff\ufffe\ue000\U0001f600"
 )
 
 
@@ -78,7 +82,9 @@ def test_whatever_is_written_is_read_back() -> None:
     for _ in range(3000):
         title, body = _text(random, 40) or "τ", _text(random, 120)
         tags = [_text(random, 12) or "τ" for _ in range(random.randint(0, 4))]
-        text = header.write({"title": title, "tags": tags, "pinned": True, "confidence": 0.25}, body)
+        text = header.write(
+            {"title": title, "tags": tags, "pinned": True, "confidence": 0.25}, body
+        )
         head, rest = header.split(text.encode().decode())
         wanted: header.Header = {"title": title, "pinned": "true", "confidence": "0.25"}
         assert header.read(head) == ({**wanted, "tags": tags} if tags else wanted)

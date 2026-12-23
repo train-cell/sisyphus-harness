@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault import header
+from harness_memory.vault.forget import Forgetter
 from harness_memory.vault.index import Index, Json
 from harness_memory.vault.vault import Vault
 from harness_protocol.client import KernelClient, KernelError
@@ -118,7 +119,7 @@ def test_what_the_kernel_does_not_take_leaves_no_file(lab: Lab) -> None:
         (claim("x" * 300_000), "ERR_NOTE_FILE"),
         (claim(valid_from="χθες"), "ERR_NOTE_MEMBER"),
     ]:
-        with pytest.raises((MemoryFailure, KernelError)) as failure:
+        with pytest.raises(MemoryFailure) as failure:
             lab.vault.remember(wrong)
         assert failure.value.code.startswith(code), failure.value
         assert list(folder.iterdir()) == [], code
@@ -134,10 +135,10 @@ class _Broken:
     def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 5000) -> object:
         is_here = method == "memory.index_sync" and self.at in (params or {})
         if is_here and not self.after:
-            raise KernelError("ERR_KERNEL_UNAVAILABLE", "gone", outcome="unknown")
+            raise KernelError("ERR_KERNEL_UNAVAILABLE", "gone", outcome="unknown_outcome")
         answer = self.client.call(method, params, deadline_ms=deadline_ms)
         if is_here:
-            raise KernelError("ERR_KERNEL_UNAVAILABLE", "gone", outcome="unknown")
+            raise KernelError("ERR_KERNEL_UNAVAILABLE", "gone", outcome="unknown_outcome")
         return answer
 
 
@@ -195,13 +196,12 @@ def test_a_rejected_claim_stays_away_and_is_still_there_to_look_at(lab: Lab) -> 
 def test_without_a_person_nothing_is_decided(lab: Lab) -> None:
     alone = Vault(lab.home, Index(lab.system))
     note = alone.remember(claim()).note
-    for decide in (
-        lambda: alone.confirm(note["note_id"], note["content_sha256"]),
-        lambda: alone.reject(note["note_id"], note["content_sha256"], "όχι"),
-    ):
-        with pytest.raises(MemoryFailure) as failure:
-            decide()
-        assert failure.value.code == "ERR_APPROVAL_REQUIRED"
+    with pytest.raises(MemoryFailure) as failure:
+        alone.confirm(note["note_id"], note["content_sha256"])
+    assert failure.value.code == "ERR_APPROVAL_REQUIRED"
+    with pytest.raises(MemoryFailure) as failure:
+        alone.reject(note["note_id"], note["content_sha256"], "όχι")
+    assert failure.value.code == "ERR_APPROVAL_REQUIRED"
 
 
 # Look and rebuild
@@ -328,8 +328,6 @@ def test_a_proposal_that_is_forgotten_changes_no_other_note(lab: Lab) -> None:
 
 @pytest.mark.parametrize("after", [False, True])
 def test_a_forget_that_was_cut_off_is_finished(lab: Lab, after: bool) -> None:
-    from harness_memory.vault.forget import Forgetter
-
     note = lab.vault.remember(claim(layer="episodic")).note
     broken = Vault(lab.home, Index(_Broken(lab.system, "forget", after=after)))
     with pytest.raises(KernelError):

@@ -275,7 +275,20 @@ class Vault:
         """The note in its file, or None when there is none that may be read. The caller holds the
         vault."""
         known = self._sync.state.by_id.get(note_id)
-        return None if known is None else self._note(known)
+        try:
+            return None if known is None else self._note(known)
+        except MemoryFailure:
+            return None  # intentionally ignored: it changed just now; the next round sees it
+
+    def is_unchanged(self, note_id: str) -> bool:
+        """Whether the file of a note is still the one that the index was made from. The caller
+        holds the vault, and an editor holds nothing."""
+        known = self._sync.state.by_id.get(note_id)
+        return known is not None and self.files.look(known.stored) == known.print
+
+    def stamps(self) -> dict[str, dict[str, str]]:
+        """The digest of every note file, by project and note. The caller holds the vault."""
+        return {project: dict(stamps) for project, stamps in self._sync.state.sent.items()}
 
     def adopt(self, rel_path: str, project: str) -> Json:
         """Gives a file that a person wrote without a header the members that it lacks."""
