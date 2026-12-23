@@ -4,7 +4,8 @@
  */
 import type { ContractTypes } from "../../contracts.generated.ts";
 import { bool, contract, int, list, nullable, object, optional, str } from "../checks.ts";
-import { OWNER_SYSTEM, type Specs, WORKER_READ } from "./shape.ts";
+import { AFTER_OLD_COMMANDS, OWNER_SYSTEM, type Specs, WORKER_READ } from "./shape.ts";
+import { type WaitingApprovals, waitingApprovals } from "./trust.ts";
 
 type Run = ContractTypes["Run"];
 type RunEvent = ContractTypes["RunEvent"];
@@ -28,7 +29,14 @@ export interface EffectRecord {
 
 export interface RunMethods {
   "run.submit": {
-    params: { command_id?: string; contract: TaskContract };
+    params: {
+      command_id?: string;
+      contract: TaskContract;
+      /** The run that asked for this one. Its origin counts, whatever this run says. */
+      parent_run_id?: string;
+      /** Where the work comes from (a flag of `ledger.record_telemetry`), stated once. */
+      origin_id?: string;
+    };
     result: { run: Run; run_token: string };
   };
   "run.get": { params: { run_id: string }; result: Run };
@@ -47,7 +55,10 @@ export interface RunMethods {
     params: { command_id?: string; run_id: string };
     result: { run: Run; run_token: string };
   };
-  "run.review": { params: { run_id: string }; result: { run: Run; effects: EffectRecord[] } };
+  "run.review": {
+    params: { run_id: string };
+    result: { run: Run; effects: EffectRecord[]; approvals: WaitingApprovals };
+  };
   "run.receipt": {
     params: { run_id: string };
     result: { run_id: string; receipt: ResultReceipt | null };
@@ -76,6 +87,8 @@ export const runSpecs: Specs<RunMethods> = {
     params: object<RunMethods["run.submit"]["params"]>({
       command_id: optional(contract("Id")),
       contract: contract("TaskContract"),
+      parent_run_id: optional(contract("Id")),
+      origin_id: optional(str),
     }),
     result: object<RunMethods["run.submit"]["result"]>({ run: contract("Run"), run_token: str }),
   },
@@ -117,6 +130,7 @@ export const runSpecs: Specs<RunMethods> = {
     result: object<{ run: Run }>({ run: contract("Run") }),
   },
   "run.resume": {
+    ...AFTER_OLD_COMMANDS,
     principals: OWNER_SYSTEM,
     writes: true,
     repeat: "command_id",
@@ -136,6 +150,7 @@ export const runSpecs: Specs<RunMethods> = {
     result: object<RunMethods["run.review"]["result"]>({
       run: contract("Run"),
       effects: list(effectRecord),
+      approvals: waitingApprovals,
     }),
   },
   "run.receipt": {

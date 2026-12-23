@@ -108,6 +108,8 @@ fn the_params_are_null_only_for_a_method_that_takes_nothing_and_every_type_is_na
     assert_eq!(
         takes_nothing,
         vec![
+            "guards.killswitch_status",
+            "kernel.away_mode_status",
             "kernel.health",
             "kernel.ping",
             "kernel.resource_status",
@@ -216,4 +218,28 @@ fn a_closed_pipe_ends_the_methods_listing_quietly_with_exit_zero() {
         Some(0),
         "exit 0 on a closed pipe: {stderr}"
     );
+}
+
+#[test]
+fn the_catalog_names_every_kind_of_caller_that_the_table_allows() {
+    use harness_kernel::table::{METHODS, Who};
+    let catalog = catalog();
+    for row in catalog["methods"].as_array().expect("a list of methods") {
+        let spec = METHODS
+            .iter()
+            .find(|spec| row["method"] == spec.name)
+            .expect("a method of the table");
+        let expected: Vec<&str> = Who::ALL
+            .into_iter()
+            .filter(|kind| spec.who.contains(kind))
+            .map(Who::name)
+            .collect();
+        assert_eq!(expected.len(), spec.who.len(), "{}", spec.name);
+        assert_eq!(
+            row["principals"],
+            serde_json::json!(expected),
+            "{}",
+            spec.name
+        );
+    }
 }

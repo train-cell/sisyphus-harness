@@ -13,6 +13,7 @@
 //! file that takes the process over by a fault of the library. For that it has to run in the sandbox (plan 5.4, Appendix B).
 
 use harness_tokenizer::count::{Counted, Found, Here, ReadError, Reader, SearchError};
+use harness_trust::sandbox::only_streams;
 use nix::sys::resource::{UsageWho, getrusage};
 use nix::sys::time::TimeValLike;
 use nix::unistd::{Pid, getppid};
@@ -255,14 +256,17 @@ impl Reader for CountProcess {
 
 impl Running {
     fn start(program: &Path) -> Result<Self, Ended> {
-        let started = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .arg(ARGUMENT)
             .env_clear()
             .current_dir("/")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn();
+            .stderr(Stdio::null());
+        // The process stays as long as the kernel, and would hold a pipe of a command that starts at the same moment.
+        only_streams(&mut command);
+        let started = command.spawn();
         let mut child = started.map_err(|_| Ended::NotStarted)?;
         let pipes = child.stdin.take().zip(child.stdout.take());
         Ok(Self {

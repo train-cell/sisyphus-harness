@@ -6,9 +6,10 @@ use crate::attach::{Attached, attach_once};
 use crate::counting::{self, CountProcess};
 use crate::home::Home;
 use crate::lock::{LockOutcome, acquire};
-use crate::server;
+use crate::{secret_place, server};
 use clap::Parser;
 use harness_tokenizer::count::Book;
+use harness_trust::sandbox::warden;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -36,10 +37,21 @@ pub struct Args {
     /// so the kernel stops when that program dies, however it dies.
     #[arg(long)]
     pub stop_when_stdin_closes: bool,
+    /// Where secrets are kept: the store of the system, or an encrypted file below the app home. A debug build keeps them in memory.
+    #[arg(long, value_enum, default_value_t = secret_place::Kind::of_this_build())]
+    pub secret_store: secret_place::Kind,
+    /// The private file with the passphrase of the encrypted file.
+    #[arg(long, value_name = "FILE")]
+    pub vault_passphrase_file: Option<PathBuf>,
 }
 
 /// Parses the arguments, starts or attaches, and returns the exit code.
 pub fn run() -> i32 {
+    // The kernel starts itself as the warden of a sandbox. That process outlives the kernel, so it is nothing but the warden.
+    let mut words = std::env::args_os().skip(1);
+    if words.next().is_some_and(|word| word == warden::WORD) {
+        return watch_over(words.next());
+    }
     // The method table is printed before anything else: it needs no app home, and starts nothing.
     if std::env::args().skip(1).any(|arg| arg == "--methods") {
         // A closed pipe (`| head -1`) is not an error of the listing: the write is ignored, and the exit is 0.
@@ -74,6 +86,15 @@ pub fn run() -> i32 {
     start(&args)
 }
 
+/// The warden has nobody to tell anything: the kernel that started it reads only whether it is there.
+fn watch_over(folder: Option<std::ffi::OsString>) -> i32 {
+    match folder.map(|folder| warden::watch(std::path::Path::new(&folder))) {
+        Some(Ok(())) => EXIT_OK,
+        Some(Err(_)) => EXIT_CANNOT_START,
+        None => EXIT_USAGE,
+    }
+}
+
 fn start(args: &Args) -> i32 {
     // Every file that this process makes is for its user only, also the ones that SQLite makes by itself. The files of an
     // artifact get their rights from its manifest.
@@ -85,7 +106,7 @@ fn start(args: &Args) -> i32 {
             return EXIT_CANNOT_START;
         }
     };
-    start_or_attach(home, args.idle_exit, args.stop_when_stdin_closes)
+    start_or_attach(home, args)
 }
 
 /// How long a start waits, when another instance holds the lock, for the lock to be freed or for the holder to answer.
@@ -96,12 +117,12 @@ const ROUND: Duration = Duration::from_millis(50);
 /// Takes the lock, or attaches to the instance that holds it. Each round tries both, in that order: a dying instance
 /// closes its socket before it releases its lock, so a lock that is free a moment later is found by the next round.
 /// Only when neither happens before the deadline does the start give up.
-fn start_or_attach(home: Home, idle_exit: u64, stop_when_stdin_closes: bool) -> i32 {
+fn start_or_attach(home: Home, args: &Args) -> i32 {
     let deadline = Instant::now() + HOLDER_WAIT;
     loop {
         match acquire(&home.run_dir()) {
             Ok(LockOutcome::Acquired(lock)) => {
-                return serve(home, lock, idle_exit, stop_when_stdin_closes);
+                return serve(home, lock, args);
             }
             Ok(LockOutcome::Held) => {}
             Err(error) => {
@@ -145,13 +166,9 @@ fn report_attached(attached: Attached) -> i32 {
     }
 }
 
-fn serve(
-    home: Home,
-    lock: crate::lock::InstanceLock,
-    idle_exit: u64,
-    stop_when_stdin_closes: bool,
-) -> i32 {
-    let mut app = match App::open(home) {
+fn serve(home: Home, lock: crate::lock::InstanceLock, args: &Args) -> i32 {
+    let passphrase_file = args.vault_passphrase_file.clone();
+    let mut app = match App::open_with(home, args.secret_store, passphrase_file) {
         Ok(app) => app,
         Err(error) => {
             eprintln!("harness-kernel: {error}");
@@ -165,9 +182,13 @@ fn serve(
             return EXIT_CANNOT_START;
         }
     }
-    let idle = (idle_exit > 0).then(|| Duration::from_secs(idle_exit));
+    // Commands whose kernel was killed together with their wardens. Nobody waits for this: it touches no run of this kernel, and
+    // none whose warden still works.
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(|| warden::end_left_runs(&std::env::temp_dir()));
+    let idle = (args.idle_exit > 0).then(|| Duration::from_secs(args.idle_exit));
     let app = std::sync::Arc::new(app);
-    if stop_when_stdin_closes {
+    if args.stop_when_stdin_closes {
         watch_stdin(std::sync::Arc::clone(&app));
     }
     let result = server::serve(&app, idle);

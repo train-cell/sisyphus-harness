@@ -1,0 +1,337 @@
+//! The private folder of one run: its home, its temporary files, two files that show whether the sandbox holds, and the pipe
+//! that tells the warden whether the kernel is still there.
+
+use super::members;
+use super::wall::unavailable;
+use crate::error::{Code, Result, TrustError, io_error};
+use nix::fcntl::OFlag;
+use nix::unistd::getuid;
+use std::fs::{self, File, OpenOptions};
+use std::io::Read;
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+/// What the file inside says. The one outside says something else.
+pub(super) const SIGN: &str = "inside";
+
+const PREFIX: &str = "harness-box-";
+
+/// Made first, and locked by the program that makes the folder as long as it lives. The system frees the lock also when it is killed.
+const MAKER: &str = "maker";
+/// A program that has made this file and not locked it yet is not older than this.
+const FIRST_STEP: Duration = Duration::from_secs(60);
+
+/// Removed with everything in it when it is dropped.
+#[derive(Debug)]
+pub struct PrivateFolder {
+    top: PathBuf,
+    inside: PathBuf,
+    /// The warden removes it.
+    is_left: AtomicBool,
+    /// Which folder and which files these are. Another one with the same name later is not this one.
+    marks: Marks,
+    /// When the run began at the earliest. No process that is older belongs to it.
+    since: members::Moment,
+    /// Held by the one who looks after the run in place of its kernel. So no two do it, and nobody removes the folder while
+    /// somebody else still looks: without its files a look proves nothing. The file says when the run began.
+    held: Option<File>,
+    /// The lock of the program that made the folder. Nobody else has one.
+    _maker: Option<File>,
+}
+
+/// The number that the file system gives to a file, for the three that must stay as they were made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Marks {
+    top: (u64, u64),
+    canary: (u64, u64),
+    member: (u64, u64),
+}
+
+impl Marks {
+    fn of(top: &Path) -> std::io::Result<Self> {
+        let of_file = |name: &str| {
+            // Opened, because a file that nobody can read any more is as good as none.
+            let meta = own_file(top, name)?.metadata()?;
+            Ok::<_, std::io::Error>((meta.dev(), meta.ino()))
+        };
+        Ok(Self {
+            top: number_of(top)?,
+            canary: of_file("canary")?,
+            member: of_file("member")?,
+        })
+    }
+}
+
+/// One of the files that a kernel has made beside the part of the run: an ordinary file of this user with one name. A link would
+/// let somebody choose another file, and with it who may write it, and so who is taken for a program of the run.
+fn own_file(top: &Path, name: &str) -> std::io::Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        // A pipe with this name must not keep anybody waiting.
+        .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits())
+        .open(top.join(name))?;
+    let meta = file.metadata()?;
+    if meta.is_file() && meta.nlink() == 1 && meta.uid() == getuid().as_raw() {
+        Ok(file)
+    } else {
+        Err(std::io::ErrorKind::InvalidData.into())
+    }
+}
+
+fn number_of(place: &Path) -> std::io::Result<(u64, u64)> {
+    fs::symlink_metadata(place).map(|meta| (meta.dev(), meta.ino()))
+}
+
+fn failed(error: &std::io::Error) -> TrustError {
+    io_error(
+        Code::SandboxUnavailable,
+        "the folder of the sandbox cannot be made",
+        error,
+    )
+}
+
+/// A folder with the name of one of a run, that nobody but this user can change.
+fn is_private(top: &Path) -> bool {
+    let is_named = top
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with(PREFIX));
+    let is_real = top.canonicalize().is_ok_and(|real| real == top);
+    let is_only_ours = fs::symlink_metadata(top).is_ok_and(|meta| {
+        meta.is_dir() && meta.uid() == getuid().as_raw() && meta.mode() & 0o022 == 0
+    });
+    is_named && is_real && is_only_ours
+}
+
+/// The lock of a program that was killed, taken over by whoever asks. Nothing while that program lives, and nothing when the folder does
+/// not say who made it: then it is from an older version, or from somebody else.
+pub(super) fn lock_of_killed(top: &Path) -> Option<File> {
+    if !is_private(top) {
+        return None;
+    }
+    let maker = own_file(top, MAKER).ok()?;
+    let age = maker.metadata().ok()?.modified().ok()?.elapsed().ok()?;
+    (age >= FIRST_STEP && maker.try_lock().is_ok()).then_some(maker)
+}
+
+/// Removes a folder in which nothing was ever started. True when that is so: the pipe is made before the first program. Without the pipe
+/// somebody can still look after the run, so the folder has to be free too, as far as it came to have the file for that.
+pub(super) fn remove_unused(top: &Path, _maker: &File) -> bool {
+    let is_missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    let life = fs::symlink_metadata(top.join("life"));
+    if !life.is_err_and(|error| is_missing(&error)) {
+        return false;
+    }
+    let held = own_file(top, "held");
+    let is_free = match &held {
+        Ok(file) => file.try_lock().is_ok(),
+        Err(error) => is_missing(error),
+    };
+    if is_free {
+        // intentionally ignored: what cannot be removed stays in the folder for temporary files, which the system clears.
+        let _ = fs::remove_dir_all(top);
+    }
+    is_free
+}
+
+impl PrivateFolder {
+    pub(super) fn new() -> Result<Self> {
+        let since = members::now().ok_or_else(|| unavailable("the system has no clock"))?;
+        let folder = tempfile::Builder::new()
+            .prefix(PREFIX)
+            // Without this others could look into it where the folder for temporary files is shared.
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .map_err(|error| failed(&error))?;
+        let top = folder
+            .path()
+            .canonicalize()
+            .map_err(|error| failed(&error))?;
+        let maker = File::create_new(top.join(MAKER)).map_err(|error| failed(&error))?;
+        maker.try_lock().map_err(|error| failed(&error.into()))?;
+        let inside = top.join("in");
+        for name in ["in", "in/home", "in/tmp", "in/results"] {
+            fs::create_dir(top.join(name)).map_err(|error| failed(&error))?;
+        }
+        for (place, text) in [
+            (inside.join("sign"), SIGN),
+            (inside.join("go"), ""),
+            (top.join("canary"), "outside"),
+            (top.join("member"), ""),
+            (top.join("held"), &since.to_string()),
+        ] {
+            fs::write(place, text).map_err(|error| failed(&error))?;
+        }
+        let marks = Marks::of(&top).map_err(|error| failed(&error))?;
+        // From here on `drop` removes it, or the warden does.
+        drop(folder.keep());
+        Ok(Self {
+            top,
+            inside,
+            is_left: AtomicBool::new(false),
+            marks,
+            since,
+            held: None,
+            _maker: Some(maker),
+        })
+    }
+
+    /// The folder that a kernel has made for a run, for the warden. The warden removes the folder, so it must be one: its name
+    /// and its pipe say so, and nobody but this user can change it. Only one program at a time has it: while a warden works, the next
+    /// kernel is refused here.
+    pub(super) fn adopt(top: &Path) -> Result<Self> {
+        let is_pipe = fs::symlink_metadata(top.join("life"))
+            .is_ok_and(|meta| meta.file_type().is_fifo() && meta.uid() == getuid().as_raw());
+        let wrong = || TrustError::new(Code::SandboxSpec, "this is no private folder of a run");
+        if !(is_private(top) && is_pipe) {
+            return Err(wrong());
+        }
+        let mut held = own_file(top, "held").map_err(|_| wrong())?;
+        held.try_lock().map_err(|_| {
+            TrustError::new(Code::SandboxSpec, "somebody else looks after this run")
+        })?;
+        // Whoever held it before may have removed the folder meanwhile. Then these files are not there.
+        let marks = Marks::of(top).map_err(|_| wrong())?;
+        let mut since = String::new();
+        held.read_to_string(&mut since).map_err(|_| wrong())?;
+        let since = since.parse().map_err(|_| wrong())?;
+        Ok(Self {
+            top: top.to_path_buf(),
+            inside: top.join("in"),
+            is_left: AtomicBool::new(false),
+            marks,
+            since,
+            held: Some(held),
+            _maker: None,
+        })
+    }
+
+    /// The warden still works and removes the folder itself.
+    pub(super) fn leave(&self) {
+        self.is_left.store(true, Ordering::SeqCst);
+    }
+
+    /// True while the folder and the two files that say who belongs to the run are the ones that were made for it, and can be
+    /// read. Without them the system gives the same answer about everybody, so nobody may be judged by them.
+    pub(super) fn is_whole(&self) -> bool {
+        Marks::of(&self.top).is_ok_and(|now| now == self.marks)
+    }
+
+    /// When somebody last moved the folder, or made or removed a name in it.
+    #[cfg(target_os = "macos")]
+    pub(super) fn changed(&self) -> Option<(i64, i64)> {
+        let meta = fs::symlink_metadata(&self.top).ok()?;
+        Some((meta.ctime(), meta.ctime_nsec()))
+    }
+
+    pub(super) fn since(&self) -> members::Moment {
+        self.since
+    }
+
+    /// The same folder, as if it had been made at this moment.
+    #[cfg(test)]
+    pub(super) fn made_at(&mut self, moment: members::Moment) {
+        self.since = moment;
+    }
+
+    /// The whole folder. Only its part `inside` can be reached by the run.
+    pub(super) fn top(&self) -> &Path {
+        &self.top
+    }
+
+    /// The part that the run can read and write.
+    #[must_use]
+    pub fn inside(&self) -> &Path {
+        &self.inside
+    }
+
+    pub(super) fn home(&self) -> PathBuf {
+        self.inside.join("home")
+    }
+
+    pub(super) fn temporary(&self) -> PathBuf {
+        self.inside.join("tmp")
+    }
+
+    /// For what build tools make, when the run has no other place for it.
+    pub(super) fn results(&self) -> PathBuf {
+        self.inside.join("results")
+    }
+
+    /// A file that every program of the run can reach.
+    pub(super) fn sign(&self) -> PathBuf {
+        self.inside.join("sign")
+    }
+
+    /// A file next to it that no program of the run can reach.
+    pub(super) fn canary(&self) -> PathBuf {
+        self.top.join("canary")
+    }
+
+    /// A file that the run may change and nobody else in a sandbox, so it says who belongs to the run. The run cannot remove,
+    /// move or close it: a program without it would look like a stranger.
+    pub(super) fn member(&self) -> PathBuf {
+        self.top.join("member")
+    }
+
+    /// While this file is there, a program of the run may start. The warden takes it away before it looks for programs.
+    pub(super) fn go(&self) -> PathBuf {
+        self.inside.join("go")
+    }
+
+    /// The pipe whose only write end the kernel holds.
+    pub(super) fn life(&self) -> PathBuf {
+        self.top.join("life")
+    }
+
+    /// Made by the warden when it waits at its end of the pipe.
+    pub(super) fn ready(&self) -> PathBuf {
+        self.top.join("ready")
+    }
+}
+
+impl Drop for PrivateFolder {
+    fn drop(&mut self) {
+        // Another folder with this name belongs to somebody else.
+        let is_ours = number_of(&self.top).is_ok_and(|now| now == self.marks.top);
+        if self.is_left.load(Ordering::SeqCst) || !is_ours {
+            return;
+        }
+        // Whoever looks after the run in place of this program removes the folder when nobody looks any more.
+        let held = self.held.take().or_else(|| {
+            let file = own_file(&self.top, "held").ok()?;
+            file.try_lock().is_ok().then_some(file)
+        });
+        if held.is_none() {
+            return;
+        }
+        // This file goes first. Without it nobody looks like a program of the run. Without the canary everybody could.
+        // intentionally ignored: a folder that is not whole any more is no ground for a signal, so the order is a second wall.
+        let _ = fs::remove_file(self.member());
+        open_folders(&self.top);
+        // intentionally ignored: what cannot be removed stays in the folder for temporary files, which the system clears.
+        let _ = fs::remove_dir_all(&self.top);
+        drop(held);
+    }
+}
+
+/// Makes every folder removable. A program may have taken away its own rights to a folder. Links are not followed.
+pub(super) fn open_folders(top: &Path) {
+    let mut waiting = vec![top.to_path_buf()];
+    while let Some(folder) = waiting.pop() {
+        // intentionally ignored: what cannot be opened stays behind, and removing the rest goes on.
+        let _ = fs::set_permissions(&folder, fs::Permissions::from_mode(0o700));
+        let entries = fs::read_dir(&folder).into_iter().flatten().flatten();
+        waiting.extend(
+            entries
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                .map(|entry| entry.path()),
+        );
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+mod tests;

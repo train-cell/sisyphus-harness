@@ -74,6 +74,7 @@ pub const RULES: &[Rule] = &[
 /// `ResultReceipt`: `run.cancel` writes it, and `run.receipt` reads it.
 pub const CARRIED: &[(&str, &str)] = &[
     ("not-succeeded-has-state-reason", "run.cancel"),
+    ("day-exists", "guards.reserve"),
     ("upper-bound-at-least-tokens", "tokenizer.count"),
     (
         "exact-count-needs-tokenizer-files",
@@ -98,11 +99,6 @@ pub const NOT_CARRIED: &[(&str, &str, &str)] = &[
         "passed-only-when-every-check-passed",
         "M2.1",
         "a conformance receipt comes from verifying a model profile",
-    ),
-    (
-        "day-exists",
-        "M1.2",
-        "budget entries are written by the budgets of the trust chunk",
     ),
     (
         "ci-low-not-above-ci-high",

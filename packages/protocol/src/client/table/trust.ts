@@ -1,0 +1,482 @@
+/** The `trust.*` methods: what one action may do, and the person who is asked about it (trust.rs, plan §6.2, Appendix B). */
+import type { ContractTypes } from "../../contracts.generated.ts";
+import { bool, contract, int, list, nullable, object, oneOf, optional, str } from "../checks.ts";
+import { OWNER, OWNER_SYSTEM, PERSON, type Specs, SYSTEM } from "./shape.ts";
+
+type ApprovalDecision = ContractTypes["ApprovalDecision"];
+type ApprovalRecord = ContractTypes["ApprovalRecord"];
+type ApprovalStatus = ContractTypes["ApprovalStatus"];
+type PermissionName = ContractTypes["PermissionName"];
+type ToolClass = ContractTypes["ToolClass"];
+
+export interface CommandText {
+  readonly argv?: string[];
+  readonly shell?: string;
+}
+
+const commandText = object<CommandText>({
+  argv: optional(list(str)),
+  shell: optional(str),
+});
+
+export interface ActionRequest {
+  readonly permission: PermissionName;
+  readonly tool_class: ToolClass;
+  readonly paths?: string[];
+  readonly command?: CommandText;
+  readonly folder?: string;
+  readonly target?: string;
+}
+
+const actionRequest = object<ActionRequest>({
+  permission: contract("PermissionName"),
+  tool_class: contract("ToolClass"),
+  paths: optional(list(str)),
+  command: optional(commandText),
+  folder: optional(str),
+  target: optional(str),
+});
+
+export interface ApprovalAsk {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  readonly request: ActionRequest;
+  readonly wall_ms?: number;
+  readonly life_ms?: number;
+  readonly device_id?: string;
+}
+
+const approvalAsk = object<ApprovalAsk>({
+  run_id: contract("Id"),
+  lease_epoch: int,
+  request: actionRequest,
+  wall_ms: optional(int),
+  life_ms: optional(int),
+  device_id: optional(contract("Id")),
+});
+
+export interface ApprovalQuestion {
+  readonly approval: ApprovalRecord;
+  readonly short_code: string;
+  readonly owner_devices: string[];
+}
+
+const approvalQuestion = object<ApprovalQuestion>({
+  approval: contract("ApprovalRecord"),
+  short_code: str,
+  owner_devices: list(str),
+});
+
+/** Who gave an answer, as the connection had proved it: the owner, or a paired device by its ID. */
+export interface Answerer {
+  readonly kind: "owner" | "device" | "channel";
+  readonly id: string;
+}
+
+const answerer = object<Answerer>({
+  kind: oneOf("owner", "device", "channel"),
+  id: str,
+});
+
+/** An answer that was given in a run, and who gave it: the owner, or a device in the place of the owner. */
+export interface GivenAnswer {
+  readonly approval_id: string;
+  readonly summary: string;
+  readonly status: ApprovalStatus;
+  /** Null when the answer is from before the approvals kept it. */
+  readonly answered_by: Answerer | null;
+  readonly surface: string | null;
+  readonly used_at: string | null;
+}
+
+const givenAnswer = object<GivenAnswer>({
+  approval_id: str,
+  summary: str,
+  status: contract("ApprovalStatus"),
+  answered_by: nullable(answerer),
+  surface: nullable(str),
+  used_at: nullable(str),
+});
+
+/**
+ * What waits for a person in a run and what people have answered, for `run.review`. A row that was changed is named and is never
+ * shown as a question or an answer.
+ */
+export interface WaitingApprovals {
+  readonly questions: ApprovalQuestion[];
+  readonly answers: GivenAnswer[];
+  readonly tampered: string[];
+  /** Why the approvals cannot be read, or null. */
+  readonly fault: string | null;
+}
+
+export const waitingApprovals = object<WaitingApprovals>({
+  questions: list(approvalQuestion),
+  answers: list(givenAnswer),
+  tampered: list(str),
+  fault: nullable(str),
+});
+
+export interface ApprovalAnswer {
+  readonly approval_id: string;
+  readonly status: ApprovalStatus;
+  readonly decision_revision: number;
+  readonly answered_by: Answerer;
+}
+
+const approvalAnswer = object<ApprovalAnswer>({
+  approval_id: str,
+  status: contract("ApprovalStatus"),
+  decision_revision: int,
+  answered_by: answerer,
+});
+
+export interface PermissionAsk {
+  readonly run_id: string;
+  readonly request: ActionRequest;
+}
+
+const permissionAsk = object<PermissionAsk>({
+  run_id: contract("Id"),
+  request: actionRequest,
+});
+
+export interface PermissionAnswer {
+  readonly verdict: "allow" | "ask" | "deny";
+  readonly reason: string;
+  readonly rule_id: string;
+  readonly ring: "ring_2b" | "ring_3" | "ring_0" | null;
+  readonly answered_by: "review" | "person" | null;
+  readonly policy_version: string;
+}
+
+const permissionAnswer = object<PermissionAnswer>({
+  verdict: oneOf("allow", "ask", "deny"),
+  reason: str,
+  rule_id: str,
+  ring: nullable(oneOf("ring_2b", "ring_3", "ring_0")),
+  answered_by: nullable(oneOf("review", "person")),
+  policy_version: str,
+});
+
+export interface PathRef {
+  readonly path: string;
+}
+
+const pathRef = object<PathRef>({
+  path: str,
+});
+
+export interface Ring0Answer {
+  readonly is_ring0: boolean;
+  readonly checkout: string | null;
+  readonly unclear: string | null;
+}
+
+const ring0Answer = object<Ring0Answer>({
+  is_ring0: bool,
+  checkout: nullable(str),
+  unclear: nullable(str),
+});
+
+export interface DevicePairing {
+  readonly invitation?: string;
+  readonly name?: string;
+  readonly device_id?: string;
+  readonly acts_for_owner?: boolean;
+}
+
+const devicePairing = object<DevicePairing>({
+  invitation: optional(str),
+  name: optional(str),
+  device_id: optional(contract("Id")),
+  acts_for_owner: optional(bool),
+});
+
+export interface DeviceInvitation {
+  readonly code: string;
+  readonly expires_at: string;
+}
+
+const deviceInvitation = object<DeviceInvitation>({
+  code: str,
+  expires_at: str,
+});
+
+export interface PairedDevice {
+  readonly device_id: string;
+  readonly name: string;
+  readonly paired_at: string;
+  readonly acts_for_owner: boolean;
+}
+
+const pairedDevice = object<PairedDevice>({
+  device_id: str,
+  name: str,
+  paired_at: str,
+  acts_for_owner: bool,
+});
+
+export interface DevicePaired {
+  readonly invitation: DeviceInvitation | null;
+  readonly device: PairedDevice | null;
+  readonly device_token: string | null;
+}
+
+const devicePaired = object<DevicePaired>({
+  invitation: nullable(deviceInvitation),
+  device: nullable(pairedDevice),
+  device_token: nullable(str),
+});
+
+export interface DeviceDrop {
+  readonly device_id: string;
+}
+
+const deviceDrop = object<DeviceDrop>({
+  device_id: contract("Id"),
+});
+
+export interface DeviceDropped {
+  readonly device_id: string;
+  readonly ended_approvals: number;
+}
+
+const deviceDropped = object<DeviceDropped>({
+  device_id: str,
+  ended_approvals: int,
+});
+
+export interface DeviceProof {
+  readonly device_token: string;
+}
+
+const deviceProof = object<DeviceProof>({
+  device_token: str,
+});
+
+export interface SandboxStop {
+  readonly run_id: string;
+}
+
+const sandboxStop = object<SandboxStop>({
+  run_id: contract("Id"),
+});
+
+export interface SandboxStopped {
+  readonly run_id: string;
+  readonly stopped: number;
+}
+
+const sandboxStopped = object<SandboxStopped>({
+  run_id: str,
+  stopped: int,
+});
+
+export interface SandboxRun {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  readonly request: ActionRequest;
+  readonly wall_ms?: number;
+  readonly approval_id?: string;
+}
+
+const sandboxRun = object<SandboxRun>({
+  run_id: contract("Id"),
+  lease_epoch: int,
+  request: actionRequest,
+  wall_ms: optional(int),
+  approval_id: optional(contract("Id")),
+});
+
+export interface SandboxOutput {
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly is_redacted: boolean;
+}
+
+const sandboxOutput = object<SandboxOutput>({
+  sha256: str,
+  bytes: int,
+  is_redacted: bool,
+});
+
+export interface SandboxEnd {
+  readonly end: "exited" | "signal" | "deadline" | "output_limit" | "stopped";
+  readonly code: number | null;
+  readonly stdout: SandboxOutput;
+  readonly stderr: SandboxOutput;
+  readonly left_behind: number;
+  readonly duration_ms: number;
+  readonly effect_id: string | null;
+}
+
+const sandboxEnd = object<SandboxEnd>({
+  end: oneOf("exited", "signal", "deadline", "output_limit", "stopped"),
+  code: nullable(int),
+  stdout: sandboxOutput,
+  stderr: sandboxOutput,
+  left_behind: int,
+  duration_ms: int,
+  effect_id: nullable(str),
+});
+
+export interface SecretDrop {
+  readonly name: string;
+}
+
+const secretDrop = object<SecretDrop>({
+  name: str,
+});
+
+export interface SecretDropped {
+  readonly name: string;
+  readonly deleted: boolean;
+}
+
+const secretDropped = object<SecretDropped>({
+  name: str,
+  deleted: bool,
+});
+
+export interface SecretValue {
+  readonly name: string;
+  readonly value: string;
+}
+
+const secretValue = object<SecretValue>({
+  name: str,
+  value: str,
+});
+
+export interface SecretState {
+  readonly name: string;
+  readonly is_set: boolean;
+}
+
+const secretState = object<SecretState>({
+  name: str,
+  is_set: bool,
+});
+
+export interface SecretRef {
+  readonly name: string;
+}
+
+const secretRef = object<SecretRef>({
+  name: str,
+});
+
+export interface TrustMethods {
+  "trust.approval_create": { params: ApprovalAsk; result: ApprovalQuestion };
+  "trust.approval_resolve": { params: ApprovalDecision; result: ApprovalAnswer };
+  "trust.check_permission": { params: PermissionAsk; result: PermissionAnswer };
+  "trust.check_ring0_path": { params: PathRef; result: Ring0Answer };
+  "trust.device_pair": { params: DevicePairing; result: DevicePaired };
+  "trust.device_revoke": { params: DeviceDrop; result: DeviceDropped };
+  "trust.device_verify": { params: DeviceProof; result: PairedDevice };
+  "trust.kill_sandbox": { params: SandboxStop; result: SandboxStopped };
+  "trust.run_sandboxed": { params: SandboxRun; result: SandboxEnd };
+  "trust.secret_delete": { params: SecretDrop; result: SecretDropped };
+  "trust.secret_set": { params: SecretValue; result: SecretState };
+  "trust.secret_status": { params: SecretRef; result: SecretState };
+}
+
+export const trustSpecs: Specs<TrustMethods> = {
+  "trust.approval_create": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "ApprovalAsk", result: "ApprovalQuestion" },
+    params: approvalAsk,
+    result: approvalQuestion,
+  },
+  "trust.approval_resolve": {
+    principals: PERSON,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "ApprovalDecision", result: "ApprovalAnswer" },
+    params: contract("ApprovalDecision"),
+    result: approvalAnswer,
+  },
+  "trust.check_permission": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "PermissionAsk", result: "PermissionAnswer" },
+    params: permissionAsk,
+    result: permissionAnswer,
+  },
+  "trust.check_ring0_path": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "PathRef", result: "Ring0Answer" },
+    params: pathRef,
+    result: ring0Answer,
+  },
+  "trust.device_pair": {
+    principals: OWNER_SYSTEM,
+    writes: true,
+    repeat: "not_safe",
+    types: { params: "DevicePairing", result: "DevicePaired" },
+    params: devicePairing,
+    result: devicePaired,
+  },
+  "trust.device_revoke": {
+    principals: OWNER_SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "DeviceDrop", result: "DeviceDropped" },
+    params: deviceDrop,
+    result: deviceDropped,
+  },
+  "trust.device_verify": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "DeviceProof", result: "PairedDevice" },
+    params: deviceProof,
+    result: pairedDevice,
+  },
+  "trust.kill_sandbox": {
+    principals: OWNER_SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "SandboxStop", result: "SandboxStopped" },
+    params: sandboxStop,
+    result: sandboxStopped,
+  },
+  "trust.run_sandboxed": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "SandboxRun", result: "SandboxEnd" },
+    params: sandboxRun,
+    result: sandboxEnd,
+  },
+  "trust.secret_delete": {
+    principals: OWNER_SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "SecretDrop", result: "SecretDropped" },
+    params: secretDrop,
+    result: secretDropped,
+  },
+  "trust.secret_set": {
+    principals: OWNER,
+    writes: true,
+    repeat: "not_safe",
+    types: { params: "SecretValue", result: "SecretState" },
+    params: secretValue,
+    result: secretState,
+  },
+  "trust.secret_status": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "SecretRef", result: "SecretState" },
+    params: secretRef,
+    result: secretState,
+  },
+};

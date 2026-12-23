@@ -1,0 +1,232 @@
+//! The paths of Ring 0 in a checkout of this product (plan §6.1). The list lives in `policy/ring0.toml` and is
+//! compiled in, so a changed copy of the list cannot free a file.
+
+use super::resolve::resolve;
+use crate::error::{Code, Result, TrustError};
+use crate::text::{Star, fold, glob_matches};
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+const BUILT_IN: &str = include_str!("../../../../policy/ring0.toml");
+/// Any one of these marks a checkout of this product.
+const MARKS: [&str; 4] = [
+    "policy/ring0.toml",
+    "policy/RING0.sha256",
+    "crates/harness-trust/Cargo.toml",
+    "crates/harness-kernel/Cargo.toml",
+];
+const LIST: &str = "policy/ring0.toml";
+
+#[derive(Deserialize)]
+struct ListFile {
+    paths: Vec<String>,
+}
+
+/// Patterns of protected paths, relative to the top of a checkout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ring0List {
+    patterns: Vec<String>,
+}
+
+static COMPILED: LazyLock<Ring0List> = LazyLock::new(|| {
+    // A list that does not parse would protect nothing, so then everything is protected.
+    Ring0List::parse(BUILT_IN).unwrap_or(Ring0List {
+        patterns: vec!["*".to_owned()],
+    })
+});
+
+impl Ring0List {
+    /// The list that this program was built with.
+    #[must_use]
+    pub fn built_in() -> &'static Self {
+        &COMPILED
+    }
+
+    /// Reads a list in the form of `policy/ring0.toml`.
+    pub fn parse(text: &str) -> Result<Self> {
+        let file: ListFile = toml::from_str(text).map_err(|error| {
+            TrustError::new(
+                Code::RulesInvalid,
+                format!("the Ring 0 list cannot be read: {}", error.message()),
+            )
+        })?;
+        Ok(Self {
+            patterns: file.paths.iter().map(|pattern| fold(pattern)).collect(),
+        })
+    }
+
+    /// True for a path of Ring 0, and for every path that leaves the checkout. The same answer as
+    /// `is_ring0` in `scripts/harness_dev/ring0.py`.
+    #[must_use]
+    pub fn contains(&self, relative: &str) -> bool {
+        match clean(relative) {
+            Some(name) => self.patterns.iter().any(|rule| matches(&name, rule)),
+            None => true,
+        }
+    }
+
+    /// True when a folder holds paths of Ring 0. To move or delete it would change them.
+    fn holds(&self, folder: &str) -> bool {
+        let inside = format!("{}/", fold(folder));
+        self.patterns.iter().any(|rule| rule.starts_with(&inside))
+    }
+}
+
+/// The path without `.` and `..`, or nothing when it is no path below the checkout.
+fn clean(relative: &str) -> Option<String> {
+    let text = fold(relative).replace('\\', "/");
+    if text.starts_with('/') {
+        return None;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in text.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            name => parts.push(name),
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+fn matches(name: &str, rule: &str) -> bool {
+    let short = rule.strip_prefix("**/").unwrap_or(rule);
+    [rule, short].iter().any(|form| {
+        // The folder itself belongs to Ring 0 too: it could be replaced by a link.
+        let folder = form.strip_suffix("/**").unwrap_or(form);
+        glob_matches(form, name, Star::Everything) || glob_matches(folder, name, Star::Everything)
+    })
+}
+
+/// The patterns that keep Ring 0 safe while a program may write in a real folder. A folder outside every checkout has none. The
+/// answer is nothing for a folder that is part of Ring 0 or holds a part of it without being the top of the checkout.
+pub(crate) fn ring0_patterns(folder: &Path) -> Option<Vec<String>> {
+    let Some(top) = folder.ancestors().find(|place| is_checkout(place)) else {
+        return Some(Vec::new());
+    };
+    if top != folder && verdict(folder, true).ring0 {
+        return None;
+    }
+    Some(Ring0List::built_in().patterns.clone())
+}
+
+/// The answer to `trust.check_ring0_path`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ring0Verdict {
+    /// Only a person may change this path.
+    pub ring0: bool,
+    /// The checkout that the path belongs to, when it belongs to one.
+    pub checkout: Option<PathBuf>,
+}
+
+/// Whether a path is protected as Ring 0 of any checkout of this product that contains it. Links are resolved first.
+///
+/// An error means that nobody can say where the path leads: a loop of links, a folder that cannot be opened, a name that is
+/// no text. The caller must treat an error like `ring0: true` and refuse the change. It must never go on, ask the automatic
+/// review, or try again with another spelling.
+pub fn check_ring0_path(path: &Path) -> Result<Ring0Verdict> {
+    let resolved = resolve(path)?;
+    Ok(verdict(&resolved.path(), false))
+}
+
+/// The verdict for a real path. `whole` asks for a change of a folder as a whole, so what it holds counts too.
+pub(super) fn verdict(real: &Path, whole: bool) -> Ring0Verdict {
+    let mut checkout = None;
+    for folder in real.ancestors() {
+        if !is_checkout(folder) {
+            continue;
+        }
+        let Some(relative) = real.strip_prefix(folder).ok().and_then(Path::to_str) else {
+            return Ring0Verdict {
+                ring0: true,
+                checkout: Some(folder.to_path_buf()),
+            };
+        };
+        checkout.get_or_insert_with(|| folder.to_path_buf());
+        if relative.is_empty() {
+            // The top of a checkout is a folder that holds Ring 0, not a path of Ring 0.
+            if whole {
+                return Ring0Verdict {
+                    ring0: true,
+                    checkout: Some(folder.to_path_buf()),
+                };
+            }
+            continue;
+        }
+        let compiled = Ring0List::built_in();
+        // The list on the disk can only add protection.
+        let on_disk = std::fs::read_to_string(folder.join(LIST))
+            .ok()
+            .and_then(|text| Ring0List::parse(&text).ok());
+        let lists = [Some(compiled), on_disk.as_ref()];
+        let hit = lists
+            .into_iter()
+            .flatten()
+            .any(|list| list.contains(relative) || (whole && list.holds(relative)));
+        if hit {
+            return Ring0Verdict {
+                ring0: true,
+                checkout: Some(folder.to_path_buf()),
+            };
+        }
+    }
+    Ring0Verdict {
+        ring0: false,
+        checkout,
+    }
+}
+
+fn is_checkout(folder: &Path) -> bool {
+    MARKS.iter().any(|mark| folder.join(mark).is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The cases of `scripts/tests/test_ring0.py`, so both checks give the same answer.
+    #[test]
+    fn the_same_paths_as_the_python_check_are_protected() {
+        let list = Ring0List::built_in();
+        for name in [
+            "policy/promotion.json",
+            "Policy/Promotion.json",
+            "crates/harness-kernel/src/main.rs",
+            "crates/harness-trust/src/lib.rs",
+            "evals/frozen/tasks/a/x.py",
+            ".github/workflows/ci.yml",
+            "Cargo.lock",
+            "schemas",
+            "./policy/licenses.toml",
+            "packages/../policy/licenses.toml",
+            "policy\\licenses.toml",
+            "../elsewhere",
+            "/etc/hosts",
+            ".",
+            ".cargo/config.toml",
+            "crates/harness-edit/.cargo/config.toml",
+            "crates/harness-edit/clippy.toml",
+        ] {
+            assert!(list.contains(name), "{name} must be protected");
+        }
+        for name in [
+            "crates/harness-edit/src/lib.rs",
+            "packages/runtime/src/a.ts",
+            "defaults/skills/a/SKILL.md",
+            "docs/σημειώσεις.md",
+            "policyx/a",
+        ] {
+            assert!(!list.contains(name), "{name} is free");
+        }
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_refused() {
+        let error = Ring0List::parse("paths = 3").unwrap_err();
+        assert_eq!(error.code(), Code::RulesInvalid);
+        assert!(Ring0List::parse("version = 1").is_err());
+    }
+}

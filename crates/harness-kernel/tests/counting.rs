@@ -7,11 +7,13 @@ use common::Home;
 use common::work::system;
 use harness_kernel::counting::CountProcess;
 use harness_tokenizer::count::{Book, CountError, CountRequest, Here, Reader};
+use nix::fcntl::{FcntlArg, FdFlag, fcntl};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::Command;
 use std::sync::mpsc;
@@ -60,6 +62,31 @@ fn reason(result: Result<i64, CountError>) -> String {
         Err(CountError::Unavailable(reason)) => reason,
         other => panic!("this must not count: {other:?}"),
     }
+}
+
+/// It stays as long as the kernel. With a pipe of a sandboxed command that starts at the same moment it would keep the kernel waiting
+/// for the end of that command's output, and with the pipe of a warden it would hide the end of the kernel.
+#[test]
+fn the_process_has_no_open_file_of_the_kernel() {
+    let folder = TempDir::new().expect("a folder");
+    let mark = folder.path().join("ready");
+    // The last of many has a number that no shell uses for itself. It stays open for a program that starts.
+    let files: Vec<fs::File> = (0..20)
+        .map(|_| fs::File::open("/dev/null").expect("a file"))
+        .collect();
+    let number = files[19].as_raw_fd();
+    fcntl(&files[19], FcntlArg::F_SETFD(FdFlag::empty())).expect("it stays open");
+    let program = folder.path().join("counter");
+    let text = format!(
+        "#!/bin/sh\nif [ -e /dev/fd/{number} ]; then echo open; else echo closed; fi > '{}'\n",
+        mark.display()
+    );
+    fs::write(&program, text).expect("a program");
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).expect("its rights");
+    // It answers nothing, so there is no count.
+    let counter = CountProcess::new(program);
+    assert!(counter.count(Path::new("/x"), "0", &["a"]).is_err());
+    assert_eq!(fs::read_to_string(&mark).expect("it ran"), "closed\n");
 }
 
 #[test]

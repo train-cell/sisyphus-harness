@@ -6,7 +6,8 @@ use super::records::Listing;
 use super::store::sha256_param;
 use super::{Context, act, decode};
 use crate::errors::KernelError;
-use harness_protocol::contracts_generated::artifact_generated::ArtifactManifest;
+use harness_guards::killswitch::Part;
+use harness_protocol::contracts_generated::artifact_generated::{ArtifactManifest, OriginKind};
 use harness_protocol::validate;
 use harness_store::names::{is_id, safe_relative_path};
 use harness_store::{ArtifactStore, ErrorCode, StoreError};
@@ -111,6 +112,26 @@ fn check_candidate(context: &Context<'_>, name: &str) -> Result<(), KernelError>
     Ok(())
 }
 
+/// What the harness wrote by itself is stored only while the owner allows it: a new part needs the switch for growth, and a change of
+/// one that is live needs the one for evolution. So a trial that still runs when the owner turns a switch off leaves nothing.
+/// What a person, an import or an upstream project wrote does not ask.
+fn check_switch(context: &Context<'_>, manifest: &ArtifactManifest) -> Result<(), KernelError> {
+    if manifest.origin.kind != OriginKind::Harness {
+        return Ok(());
+    }
+    let live = context
+        .app
+        .store
+        .artifacts
+        .current(&manifest.artifact_id.0)?;
+    let part = if live.is_some() {
+        Part::Evolution
+    } else {
+        Part::Growth
+    };
+    Ok(context.app.guards.kill_switch.allows(part)?)
+}
+
 /// `store.stage_candidate`: a candidate folder under `candidates/` becomes a stored version (system only). The
 /// manifest is checked against its schema first, then the store checks the files against it.
 pub fn stage_candidate(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
@@ -123,6 +144,7 @@ pub fn stage_candidate(context: &Context<'_>, params: &Value) -> Result<Value, K
     // The decision: the stage gives the version digest that the manifest states, and the store checks that it is so.
     // A repeat never comes here, so it answers also when the worker has removed its folder.
     let plan = || -> Result<Value, KernelError> {
+        check_switch(context, &manifest)?;
         check_candidate(context, &name)?;
         Ok(json!({
             "kind": "stage",
@@ -132,14 +154,15 @@ pub fn stage_candidate(context: &Context<'_>, params: &Value) -> Result<Value, K
         }))
     };
     act(context, "store.stage_candidate", params, plan, || {
+        check_switch(context, &manifest)?;
         check_candidate(context, &name)?;
         let digest = context.app.store.artifacts.stage(&folder, &manifest)?;
         Ok(json!({"artifact_id": manifest.artifact_id.0, "sha256": digest}))
     })
 }
 
-/// `store.approve_and_promote`: a version becomes live only with a person's approval receipt. That receipt
-/// arrives with the trust chunk (M1.2), so every call is refused here after its parameters are checked. The
+/// `store.approve_and_promote`: a version becomes live only with the receipt of the promotion gate, which the approval of a person
+/// is a part of. The gate comes with M4.4, so every call is refused here after its parameters are checked. The
 /// switch itself is tested in the store (`harness-store/tests/switch.rs`).
 pub fn approve_and_promote(_context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: ArtifactRef = decode(params)?;
@@ -148,7 +171,7 @@ pub fn approve_and_promote(_context: &Context<'_>, params: &Value) -> Result<Val
     Err(KernelError::new(
         -32005,
         "ERR_APPROVAL_REQUIRED",
-        "promotion needs a person's approval receipt, which arrives with the trust chunk (M1.2)",
+        "promotion needs the receipt of the promotion gate, which this build does not have (M4.4)",
     ))
 }
 

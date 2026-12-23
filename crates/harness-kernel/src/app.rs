@@ -1,16 +1,21 @@
 //! The state of one running kernel: its home, its tokens, its instance ID and its stop flag.
 
+use crate::guards::Guards;
 use crate::home::Home;
 use crate::logs;
+use crate::secret_place::{self, SecretPlace};
 use crate::store_ports::{LedgerBlobIndex, LedgerJournal};
 use crate::tokens::{RunSecret, Tokens};
+use crate::trust::Trust;
 use crate::workers::Workers;
+use harness_ledger::sealed_approvals::{self, Mark};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
 use harness_protocol::version::PROTOCOL_VERSION;
 use harness_store::{Deps, Store};
 use harness_tokenizer::count::Book;
 use rand::random;
 use std::io;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -23,6 +28,10 @@ pub struct App {
     pub store: Store,
     /// Held while a store command acts on files (`methods::act`).
     pub store_acts: Mutex<()>,
+    /// Approvals, devices and secrets.
+    pub trust: Trust,
+    /// Switches, locks, limits of the machine and away mode.
+    pub guards: Guards,
     pub instance_id: String,
     pub tokens: Tokens,
     /// Signs the run tokens of this start. Lost at exit, so a restart makes every run token useless.
@@ -38,8 +47,17 @@ pub struct App {
 }
 
 impl App {
-    /// Creates the tokens of this start and writes the start to the log.
+    /// Opens the app with the store of secrets that this build has by itself.
     pub fn open(home: Home) -> io::Result<Self> {
+        Self::open_with(home, secret_place::Kind::of_this_build(), None)
+    }
+
+    /// Creates the tokens of this start and writes the start to the log.
+    pub fn open_with(
+        home: Home,
+        secrets: secret_place::Kind,
+        passphrase_file: Option<PathBuf>,
+    ) -> io::Result<Self> {
         let tokens = Tokens::create(&home.run_dir())?;
         let instance_id = format!("kernel-{:016x}", random::<u64>());
         let ledger = Arc::new(
@@ -50,6 +68,15 @@ impl App {
             )
             .map_err(|error| io::Error::other(error.to_string()))?,
         );
+        // Before anything reads an approval: a ledger that came back from a backup knows a used yes as an unused one.
+        let mark = sealed_approvals::check_mark(&ledger)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        if let Mark::WentBack { ended, unmarked } = mark {
+            let text = format!(
+                "the ledger went back in time; open approvals ended={ended}; devices that no longer act for the owner={unmarked}"
+            );
+            logs::line(&home, &text);
+        }
         let store = Store::open(
             &home.store_dir(),
             Deps {
@@ -65,12 +92,19 @@ impl App {
         let recovery = store
             .recover()
             .map_err(|error| io::Error::other(error.message().to_owned()))?;
-        let intents = crate::intents::recover(&home, &ledger, &store)?;
+        let mut intents = crate::intents::recover(&home, &ledger, &store)?;
+        intents.add(crate::intents::recover_at_start(&home, &ledger)?);
+        let guards = Guards::open(home.root())
+            .map_err(|error| io::Error::other(error.message().to_owned()))?;
+        let place = SecretPlace::new(home.root().join("secrets"), secrets, passphrase_file);
+        let trust = Trust::new(Arc::clone(&ledger), place);
         let app = Self {
             home,
             ledger,
             store,
             store_acts: Mutex::new(()),
+            trust,
+            guards,
             instance_id,
             tokens,
             runs: RunSecret::new(),

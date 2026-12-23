@@ -88,6 +88,11 @@ impl Ledger {
         &self.path
     }
 
+    /// True when a commit waits until the drive has written it (decision 0002, "Loss of power").
+    pub(crate) const fn waits_for_the_drive(&self) -> bool {
+        self.full_flush
+    }
+
     /// The current UTC time in the stored form.
     #[must_use]
     pub fn now(&self) -> String {

@@ -9,6 +9,7 @@ mod events;
 mod finish;
 mod lost;
 mod message;
+mod origins;
 mod transitions;
 
 pub use crate::stream::{Feed, feed};
@@ -20,6 +21,7 @@ pub use events::{
 pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition};
 pub use lost::{CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, close, take_over};
 pub use message::{EventMessage, RunEntry};
+pub use origins::{foreground, origins, origins_in};
 pub use transitions::{ALL_STATES, allowed, is_terminal};
 
 pub(crate) use commands::{fresh, lookup, request_digest, store};
@@ -31,6 +33,7 @@ use crate::codec::{canonical, enum_of, from_stored, text_of, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use harness_protocol::contracts_generated::run_generated::{ResultReceipt, RunState, TaskContract};
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::decode::decode;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -84,17 +87,30 @@ pub struct SubmitRun {
     pub parent_run_id: Option<String>,
 }
 
-/// Creates a run in state `accepted`. The key and the run are stored in one transaction, so a repeated
-/// submit with the same content returns the first receipt and never creates a second run.
+/// Creates a run that comes from what its parent or its session comes from. See [`submit_from`].
 pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> {
+    submit_from(ledger, request, None)
+}
+
+/// Creates a run in state `accepted`. The key, the run and its origin are stored in one transaction, so a repeated
+/// submit with the same content returns the first receipt and never creates a second run.
+pub fn submit_from(
+    ledger: &Ledger,
+    request: SubmitRun,
+    origin: Option<OriginId>,
+) -> Result<Answer<RunRecord>> {
     let contract_value = to_json(&request.contract)?;
     decode::<TaskContract>(&contract_value)?;
     let run_id = request.contract.run_id.0.clone();
-    let digest = request_digest(&serde_json::json!({
+    let mut said = serde_json::json!({
         "kind": "submit",
         "contract": contract_value,
         "parent_run_id": request.parent_run_id,
-    }));
+    });
+    if let Some(origin) = origin {
+        said["origin_id"] = to_json(&origin)?;
+    }
+    let digest = request_digest(&said);
     // A replay only reads its stored receipt, so it works on low disk too.
     if let Some(stored) =
         ledger.read(|connection| lookup(connection, &request.key, "run.submit", &digest))?
@@ -141,6 +157,7 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
                 now,
             ],
         )?;
+        origins::insert(tx, &run_id, request.parent_run_id.as_deref(), origin)?;
         crate::blobs::refer_in(tx, "run", &run_id, [&contract_value])?;
         let record = load(tx, &run_id)?;
         store(tx, &request.key, "run.submit", &digest, &record, &now)?;

@@ -6,13 +6,17 @@ This file is the reference for every client (decision 0002, "Socket protocol"; p
 ## Start, stop and the lock
 
 ```text
-harness-kernel --app-home DIR [--idle-exit SECONDS]
+harness-kernel --app-home DIR [--idle-exit SECONDS] [--secret-store system|vault] [--vault-passphrase-file FILE]
 harness-kernel --version
 harness-kernel --methods
 ```
 
 - `--methods` prints the method table as one JSON object and exits 0. It needs no app home and starts nothing.
   The clients compare their own tables with it (see "Methods in this build").
+
+- `--secret-store` says where secrets are: the keychain of macOS or the Secret Service of Linux (`system`, the default of a release build), or the
+  encrypted file `DIR/secrets/vault.enc` (`vault`), whose passphrase is in a private file (mode 0600). A debug build keeps secrets in memory
+  unless it is told otherwise. The store is opened when it is needed first.
 
 - One instance per app home. It holds `DIR/run/kernel.lock` for its whole life.
 - A start that finds the lock held tries the lock and the socket again every 50 ms, for up to 5 s. The lock is taken
@@ -44,8 +48,9 @@ The first message must be `kernel.handshake`. The handshake may carry `session_t
 | none | `anonymous` | nothing: only `kernel.ping`, `kernel.version` and `kernel.handshake` may be used |
 | contents of `run/owner.token` | `owner` | the owner's own tools, which read the file of the app home |
 | contents of `run/system.token` | `system` | the runtime of the same user |
+| the token of a paired device | that device | `trust.device_pair`, once |
 
-The files are new at every start (64 hex characters, mode 0600). A token that is not one of these is refused
+The two files are new at every start (64 hex characters, mode 0600). A token that is not one of these is refused
 with `ERR_UNAUTHENTICATED`, and the connection closes.
 
 A run token is returned by `run.submit`, `run.resume` and `run.take_over`, as `run_token`. It has the form `v1.<hex payload>.<hex HMAC-SHA-256>`
@@ -53,6 +58,9 @@ with the run ID, project, lease epoch and expiry in the payload. The key lives i
 token from an earlier start is refused. A run token is refused when its expiry has passed (the run's deadline, or
 24 hours after creation when there is none), and when its lease epoch is older than the run's
 (`ERR_STALE_LEASE`). A worker's connection may call only the methods its table row allows, and only for its run.
+
+A device token stays good over restarts, until `trust.device_revoke`. A device may only ping, ask for the version, and answer approvals that name it, as the one that was asked or as a device that acts for the owner
+(`trust.approval_resolve`). A removed device loses its open connection at its next call.
 
 A caller may add `caller` to a request. Its `principal`, `project_id`, `run_id` and `grant_id` are claims: a claim
 that differs from the token is `ERR_DENIED`, and the answer does not say whether the other project exists.
@@ -149,7 +157,7 @@ The `run.event` example:
 | -32600 | `ERR_JSON_SIZE`, `ERR_PROTOCOL_VERSION`, `ERR_SCHEMA_*` | the line is too long, the major differs, or the envelope breaks its schema |
 | -32601 | `ERR_UNKNOWN_METHOD` | no such method, or a method this build does not register |
 | -32602 | `ERR_SCHEMA_*`, `ERR_CONTRACT_RULE` | parameters break their contract; `message` names the path |
-| -32001 | `ERR_DENIED`, `ERR_UNAUTHENTICATED` | the caller may not use the method, or has no valid token or handshake |
+| -32001 | `ERR_DENIED`, `ERR_UNAUTHENTICATED` | the caller may not use the method, or has no valid token or handshake. The codes of trust and guards in each of these rows are in the table of decision 0002 |
 | -32002 | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION` | state conflicts from the ledger |
 | -32003 | `ERR_NOT_FOUND` | not found, or not visible to the caller (the same answer for both) |
 | -32004 | `ERR_TOO_MANY_CLIENTS`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_REPLY_TOO_LARGE`, `ERR_BLOB_TOO_LARGE` | limits. `ERR_TOO_MANY_CLIENTS` (the 65th connection) is not in decision 0002's table; this build adds it. `ERR_REPLY_TOO_LARGE`: the answer was over 4 MiB, so its bytes are kept as a blob of the caller's project and `data.details` gives `sha256` and `size`. Reading that blob is not a method yet. |
@@ -161,17 +169,22 @@ The `run.event` example:
 `harness-kernel --methods` prints the table as JSON: one object per registered method, sorted by name, with
 `principals`, `writes`, `repeat`, `params` and `result`, then `shapes` (each object type that has no contract type,
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
-`[T]` for a list. `params` is `null` only for the six methods that take nothing; `result` is `none` for
+`[T]` for a list. `params` is `null` only for the eight methods that take nothing; `result` is `none` for
 `store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 34
-methods are reads, 39 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown` is the one
-method that is not safe to repeat.
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 44
+methods are reads, 51 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set` and
+`trust.device_pair` are not safe to repeat.
 
-Registered now, by namespace (75 methods):
+Registered now, by namespace (99 methods):
 
-- `kernel.*`: `ping`, `version`, `health`, `resource_status`, `shutdown`. `kernel.handshake` is the protocol's own
+- `kernel.*`: `ping`, `version`, `health`, `resource_status`, `away_mode_set`, `away_mode_status`, `shutdown`. `kernel.handshake` is the protocol's own
   method and is not in the table.
+- `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_resolve` (the owner or a paired device),
+  `run_sandboxed` (system only), `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
+  `device_revoke`.
+- `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`.
+- `tokenizer.*` (system only): `count`, `discover_local`, `list_profiles`.
 - `run.*`: `submit`, `get`, `cancel`, `resume`, `receipt`, `events`, `review`, `reconcile`; for the worker of the run
   `append_event`, `dispatch_effect`, `settle_effect`, `finish`; for a run whose worker is lost `take_over`, `close`.
 - `ledger.*` (system only): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
@@ -185,8 +198,8 @@ Registered now, by namespace (75 methods):
 - `memory.*`: `get_note`, `fts_search`, `index_sync` (system only), `list_probation`.
 - `arena.*`: `register_experiment`, `record_run`, `record_result`, `report`.
 
-`store.approve_and_promote` needs an approval, which only M1.2 brings: until then it is refused with
-`ERR_APPROVAL_REQUIRED` for every caller. `store.rollback` works for the owner. This build has no kill switch yet, so rollback is tested without one.
+`store.approve_and_promote` needs the receipt of the promotion gate, which M4.4 brings: until then it is refused with
+`ERR_APPROVAL_REQUIRED` for every caller. `store.rollback` works for the owner, also when the kill switch is off.
 
 Not registered in this build: every method of the other chunks, each named in the table with its chunk. A method that
 is not registered is absent from `capabilities` and answers `-32601`. The tests read Appendix B and list the methods
@@ -230,6 +243,30 @@ Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.se
 `confirmed` or `unknown`. `run.finish` ends the run with its `ResultReceipt`. The decision is in
 `docs/decisions/0002-kernel.md` ("What a worker writes").
 
+## Questions, commands and limits
+
+`docs/decisions/guards.md` has the reasons. The order for a command:
+
+1. `trust.check_permission` answers `allow`, `ask` or `deny` with the reason, and says who may answer (`review` or `person`). It writes nothing.
+2. When a person has to answer, `trust.approval_create` gives the question and its short code. `run.review` shows what waits: `approvals.questions`,
+   and in `approvals.tampered` the ID of every open row that somebody changed. Show these to the person; a changed row is never shown as a question.
+   `owner_devices` of a question has the devices that may answer it for the owner. `approvals.answers` has what was answered, by whom, and when it was used.
+3. `trust.approval_resolve` takes the contract `ApprovalDecision` from the owner, from the device that was asked, or from a device in `owner_devices`. The first answer counts.
+4. `trust.run_sandboxed` with the same request, `wall_ms` and `approval_id` uses the yes once. Anything that is different from what was asked is
+   `ERR_APPROVAL_DRIFT`. Its `command_id` is required. The answer has `end` (`exited`, `signal`, `deadline`, `output_limit`, `stopped`), `code`, and the
+   digests of the two outputs, which `store.get_blob` reads. The call lasts as long as the command: use a connection of its own.
+5. `trust.kill_sandbox` stops what runs, and so does everything that ends a run or gives it to another worker: `run.cancel`, `run.finish`,
+   `run.close`, `run.take_over` and `run.resume`. The call of the command still gets its answer.
+
+`trust.device_pair` has three forms: `{acts_for_owner?}` from the owner gives an invitation, `{invitation, name}` pairs the device and gives its token once,
+and `{device_id, acts_for_owner}` from the owner gives or takes the right to answer for the owner. Only the owner may use `acts_for_owner`.
+
+On macOS the kernel starts its own program again beside each command (`harness-kernel sandbox-warden FOLDER`). It ends the command when the kernel is
+gone. Nobody else starts it.
+
+A lock of `guards.acquire_lock` belongs to its `owner` on its connection and ends with the connection. `guards.reserve` takes budget before a call to a
+provider and `guards.settle` says how the call ended; a call that nobody settled stays counted.
+
 ## Live events (`run.events`)
 
 - Parameters: `run_id`, `after_seq`, `limit` and `follow`. The answer is `{run_id, events, last_seq, head_seq}`:
@@ -256,7 +293,7 @@ A client may send a write again, for example after a lost connection. Each regis
   the same transaction as its change; the table is pruned after 30 days.
 - `same_key`: `store.put_blob` only. Its key is the hash of the content, so a repeat with the same bytes changes nothing.
   It takes no command ID.
-- `not_safe`: `kernel.shutdown` only, and the table says why.
+- `not_safe`: `kernel.shutdown`, `trust.secret_set` and `trust.device_pair`, and the table says why.
 - A store write that acts on files (`store.stage_candidate`, `store.rollback`, `store.archive_organ`, `store.restore_organ`)
   records an intent before the act, with the decision the act needs (the artifact, the digest before and after, and the answer),
   and its answer after it. A start, before the socket opens, decides each intent that a crash left open against the store:
@@ -279,7 +316,9 @@ A client may send a write again, for example after a lost connection. Each regis
 
 ## Timing
 
-Measured on the build machine by `tests/ping.rs`, which prints the numbers (one connection, after the handshake):
+Measured on the build machine by `tests/ping.rs` and `tests/trust_timing.rs`, which print the numbers (debug build, one connection, after the handshake):
 
 - `kernel.ping`, 500 calls: p50 0.031 ms, p95 0.034 ms.
 - `ledger.session_get` as the system, 300 calls on one session (a permission-sized call): p50 0.071 ms, p95 0.080 ms.
+- `trust.check_permission`, 300 calls of seven kinds with `HARNESS_FULL_FLUSH=1`: p50 0.8 ms, p95 1.4 ms with the built-in rules; p50 2.0 ms, p95 3.8 ms with
+  200 rules of the owner, and the same while another client writes. The plan allows 5 ms at p95 (§7.8).

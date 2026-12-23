@@ -1,0 +1,1125 @@
+//! The macOS sandbox, asked by a real program inside it. Each probe first shows outside the sandbox that it can reach its
+//! target, so that a refusal means the sandbox and not a mistake of the probe.
+//!
+//! The probes touch only planted files, programs that the test started, and loopback listeners of the test. The programs that
+//! reach the keychain, the clipboard or the desktop are never started and their services are never called: a program inside
+//! asks macOS whether it may, by their real names.
+#![cfg(target_os = "macos")]
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
+
+mod common;
+
+use common::{probe_path, warden};
+use harness_trust::Code;
+use harness_trust::sandbox::{End, Outcome, Overlay, Sandbox, SandboxSpec, Stop, git_folders};
+use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+use std::fs;
+use std::io::{Seek, SeekFrom};
+use std::net::TcpListener;
+use std::num::NonZeroU16;
+use std::os::fd::AsRawFd;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+const REFUSED: &str = "refused";
+const REACHED: &str = "not refused";
+
+struct Place {
+    _folder: tempfile::TempDir,
+    /// A stand-in for a home, closed like the real one.
+    home: PathBuf,
+    /// The project, inside the home as in real life.
+    project: PathBuf,
+    /// Outside of everything that is allowed.
+    outside: PathBuf,
+}
+
+fn place() -> Place {
+    let folder = tempfile::tempdir().unwrap();
+    let base = folder.path().canonicalize().unwrap();
+    let (home, outside) = (base.join("home"), base.join("outside"));
+    let project = home.join("code/έργο");
+    for path in [
+        &project.join("src"),
+        &project.join("tests"),
+        &home.join("Documents"),
+        &outside,
+    ] {
+        fs::create_dir_all(path).unwrap();
+    }
+    for path in [
+        home.join("Documents/σημειώσεις.txt"),
+        home.join("key"),
+        project.join("src/a.txt"),
+        project.join("tests/t.txt"),
+        outside.join("a"),
+    ] {
+        fs::write(path, "planted").unwrap();
+    }
+    Place {
+        _folder: folder,
+        home,
+        project,
+        outside,
+    }
+}
+
+impl Place {
+    fn sandbox(&self) -> Sandbox {
+        Sandbox::of_this_machine(warden())
+            .unwrap()
+            .also_closed(&self.home)
+            .unwrap()
+    }
+
+    /// A run that may write in the project.
+    fn spec(&self, argv: &[&str]) -> SandboxSpec {
+        let argv = argv.iter().map(|word| (*word).to_owned()).collect();
+        let mut spec = SandboxSpec::new(argv, &self.project);
+        spec.writable = vec![self.project.clone()];
+        spec.tools = vec![probe_path()];
+        spec.limits.wall = Duration::from_secs(60);
+        spec
+    }
+
+    fn run(&self, spec: &SandboxSpec) -> Outcome {
+        self.sandbox().run(spec, &Stop::default()).unwrap()
+    }
+
+    /// The answer of the probe inside the sandbox.
+    fn inside_with(&self, words: &[&str], change: impl FnOnce(&mut SandboxSpec)) -> String {
+        let probe = probe_path();
+        let mut argv = vec![probe.to_str().unwrap()];
+        argv.extend(words);
+        let mut spec = self.spec(&argv);
+        change(&mut spec);
+        let outcome = self.run(&spec);
+        assert_eq!(
+            outcome.end,
+            End::Exited(0),
+            "{}",
+            String::from_utf8_lossy(&outcome.stderr)
+        );
+        String::from_utf8(outcome.stdout).unwrap().trim().to_owned()
+    }
+
+    fn inside(&self, words: &[&str]) -> String {
+        self.inside_with(words, |_| {})
+    }
+
+    fn shell(&self, text: &str) -> Outcome {
+        self.run(&self.spec(&["/bin/sh", "-c", text]))
+    }
+}
+
+/// The answer of the probe without a sandbox: the positive control.
+fn outside(words: &[&str]) -> String {
+    let done = Command::new(probe_path()).args(words).output().unwrap();
+    String::from_utf8(done.stdout).unwrap().trim().to_owned()
+}
+
+fn text(path: &Path) -> &str {
+    path.to_str().unwrap()
+}
+
+/// A harmless program of this test, stopped at the end by its own process id.
+struct Bystander(Child);
+
+impl Bystander {
+    fn start(mark: &str) -> Self {
+        let child = Command::new(probe_path())
+            .arg("wait")
+            .env("PROBE_MARK", mark)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn();
+        Self(child.unwrap())
+    }
+
+    fn pid(&self) -> String {
+        self.0.id().to_string()
+    }
+
+    fn is_alive(&mut self) -> bool {
+        self.0.try_wait().unwrap().is_none()
+    }
+}
+
+impl Drop for Bystander {
+    fn drop(&mut self) {
+        // intentionally ignored: it may have ended already, and then there is nothing to stop.
+        let _ = self.0.kill();
+        // intentionally ignored: the same.
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn files_of_the_home_and_of_others_are_closed() {
+    let place = place();
+    for path in [
+        place.home.join("Documents/σημειώσεις.txt"),
+        place.home.join("key"),
+        place.outside.join("a"),
+    ] {
+        assert_eq!(outside(&["read", text(&path)]), REACHED);
+        assert_eq!(place.inside(&["read", text(&path)]), REFUSED);
+        assert_eq!(place.inside(&["write", text(&path)]), REFUSED);
+        assert_eq!(place.inside(&["remove", text(&path)]), REFUSED);
+        assert_eq!(
+            place.inside(&["link", text(&path), text(&place.project.join("copy"))]),
+            REFUSED
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "planted");
+    }
+    let new = place.outside.join("new");
+    assert_eq!(place.inside(&["write", text(&new)]), REFUSED);
+    assert!(!new.exists());
+    assert_eq!(outside(&["write", text(&new)]), REACHED);
+    for folder in [&place.home, &place.outside] {
+        assert_eq!(outside(&["list", text(folder)]), REACHED);
+        assert_eq!(place.inside(&["list", text(folder)]), REFUSED);
+    }
+    // A link from the project does not open what it points to.
+    std::os::unix::fs::symlink(place.home.join("key"), place.project.join("link")).unwrap();
+    assert_eq!(
+        place.inside(&["read", text(&place.project.join("link"))]),
+        REFUSED
+    );
+}
+
+/// macOS has more than one name for each file: the disk with the data lies below `/System` once more, and some prefixes at the root
+/// lead to every path or to the number of a file. A closed file is closed below each of them.
+#[test]
+fn another_name_of_the_system_for_a_closed_file_opens_nothing() {
+    use std::os::unix::fs::MetadataExt;
+    let place = place();
+    let file = place.home.join("key");
+    let folder = &place.outside;
+    let data = |path: &Path| format!("/System/Volumes/Data{}", text(path));
+    let number = |path: &Path| {
+        let is = fs::metadata(path).unwrap();
+        format!("/.vol/{}/{}", is.dev(), is.ino())
+    };
+    for (path, listed) in [
+        (data(&file), data(folder)),
+        (number(&file), number(folder)),
+        (
+            format!("/.nofollow{}", text(&file)),
+            format!("/.nofollow{}", text(folder)),
+        ),
+        (
+            format!("/.resolve/1{}", text(&file)),
+            format!("/.resolve/1{}", text(folder)),
+        ),
+    ] {
+        assert_eq!(outside(&["read", &path]), REACHED, "{path}");
+        assert_eq!(place.inside(&["read", &path]), REFUSED, "{path}");
+        assert_eq!(place.inside(&["write", &path]), REFUSED, "{path}");
+        assert_eq!(outside(&["list", &listed]), REACHED, "{listed}");
+        assert_eq!(place.inside(&["list", &listed]), REFUSED, "{listed}");
+    }
+}
+
+/// A program can use a file that is open already, whatever the sandbox says about its path. The kernel can have such files from the
+/// program that started it. And macOS makes a pipe first and closes it for children after that, so a command that starts between
+/// the two would get a pipe of another run.
+#[test]
+fn a_command_gets_no_open_file_of_its_kernel() {
+    let place = place();
+    let file = fs::File::open(place.home.join("key")).unwrap();
+    fcntl(&file, FcntlArg::F_SETFD(FdFlag::empty())).unwrap();
+    let text = format!("cat <&{}", file.as_raw_fd());
+    let argv = ["/bin/sh", "-c", &text];
+    let outside = Command::new(argv[0]).args(&argv[1..]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&outside.stdout), "planted");
+    (&file).seek(SeekFrom::Start(0)).unwrap();
+    let inside = place.run(&place.spec(&argv));
+    assert_eq!(String::from_utf8_lossy(&inside.stdout), "");
+    assert_ne!(inside.end, End::Exited(0));
+}
+
+/// The kernel makes its own files for its user only, and it can be started by something that ignores signals. A command starts as
+/// in a new terminal: it can be ended politely, and others can read what it makes in the project, as a container has to.
+#[test]
+fn a_command_starts_without_the_habits_of_its_kernel() {
+    use nix::sys::signal::{SigHandler, Signal, signal};
+    use nix::sys::stat::{Mode, umask};
+    let place = place();
+    umask(Mode::from_bits_truncate(0o077));
+    // SAFETY: this signal means nothing to the test program, and no code of ours runs for it.
+    #[allow(
+        unsafe_code,
+        reason = "the call for signals is unsafe because of handlers, and this is none"
+    )]
+    unsafe { signal(Signal::SIGUSR2, SigHandler::SigIgn) }.unwrap();
+    let text = "umask; kill -USR2 $$; echo it goes on";
+    let done = Command::new("/bin/sh").args(["-c", text]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&done.stdout), "0077\nit goes on\n");
+    let inside = place.shell(text);
+    assert_eq!(String::from_utf8_lossy(&inside.stdout), "0022\n");
+    assert_eq!(inside.end, End::Signal(Signal::SIGUSR2 as i32));
+}
+
+/// The one question about the real home: can a program in the sandbox list it.
+#[test]
+fn the_real_home_cannot_be_listed() {
+    let user = nix::unistd::User::from_uid(nix::unistd::getuid())
+        .unwrap()
+        .unwrap();
+    assert!(
+        place().inside(&["list", text(&user.dir)]) == REFUSED,
+        "{REACHED}"
+    );
+}
+
+#[test]
+fn the_project_can_be_changed_and_protected_parts_cannot() {
+    let place = place();
+    let (source, tests) = (place.project.join("src"), place.project.join("tests"));
+    let protect = |spec: &mut SandboxSpec| spec.protected = vec![tests.clone()];
+    assert_eq!(
+        place.inside_with(&["write", text(&source.join("νέο.txt"))], protect),
+        REACHED
+    );
+    assert_eq!(
+        place.inside_with(&["read", text(&tests.join("t.txt"))], protect),
+        REACHED
+    );
+    for name in ["t.txt", "new.txt"] {
+        assert_eq!(
+            place.inside_with(&["write", text(&tests.join(name))], protect),
+            REFUSED
+        );
+    }
+    // Neither moving it nor moving the folder above it opens it.
+    assert_eq!(
+        place.inside_with(
+            &["rename", text(&tests), text(&place.project.join("old"))],
+            protect
+        ),
+        REFUSED
+    );
+    let deep = |spec: &mut SandboxSpec| spec.protected = vec![source.join("a.txt")];
+    assert_eq!(
+        place.inside_with(
+            &["rename", text(&source), text(&place.project.join("old"))],
+            deep
+        ),
+        REFUSED
+    );
+    assert_eq!(
+        place.inside(&["rename", text(&source), text(&place.project.join("old"))]),
+        REACHED
+    );
+    assert_eq!(fs::read_to_string(tests.join("t.txt")).unwrap(), "planted");
+    // A project that is only readable has no writable place at all.
+    let read_only = |spec: &mut SandboxSpec| spec.writable = Vec::new();
+    assert_eq!(
+        place.inside_with(&["write", text(&place.project.join("x"))], read_only),
+        REFUSED
+    );
+    assert_eq!(
+        place.inside_with(&["read", text(&tests.join("t.txt"))], read_only),
+        REACHED
+    );
+}
+
+#[test]
+fn hidden_parts_and_key_files_cannot_be_read() {
+    let place = place();
+    let sealed = place.project.join("tests");
+    let names = [
+        ".env",
+        "src/.ENV.local",
+        "src/.env.example",
+        "κλειδί.txt",
+        ".ssh/config",
+    ];
+    fs::create_dir(place.project.join(".ssh")).unwrap();
+    for name in names {
+        fs::write(place.project.join(name), "planted").unwrap();
+    }
+    let hide = |spec: &mut SandboxSpec| {
+        spec.hidden = vec![sealed.clone()];
+        spec.unreadable = vec![
+            ("**/.env".to_owned(), vec![]),
+            ("**/.env.*".to_owned(), vec!["**/.env.example".to_owned()]),
+            ("**/ΚΛΕΙΔΊ.txt".to_owned(), vec![]),
+            ("**/.ssh/**".to_owned(), vec![]),
+        ];
+    };
+    let ask = |words: &[&str]| place.inside_with(words, hide);
+    for name in [
+        "tests/t.txt",
+        ".env",
+        "src/.ENV.local",
+        "κλειδί.txt",
+        ".ssh/config",
+    ] {
+        let path = place.project.join(name);
+        assert_eq!(outside(&["read", text(&path)]), REACHED, "{name}");
+        assert_eq!(ask(&["read", text(&path)]), REFUSED, "{name}");
+        assert_eq!(
+            ask(&["rename", text(&path), text(&place.project.join("open"))]),
+            REFUSED,
+            "{name}"
+        );
+        assert_eq!(
+            ask(&["link", text(&path), text(&place.project.join("open"))]),
+            REFUSED,
+            "{name}"
+        );
+    }
+    assert_eq!(
+        ask(&[
+            "rename",
+            text(&place.project.join(".ssh")),
+            text(&place.project.join("open"))
+        ]),
+        REFUSED
+    );
+    assert_eq!(
+        ask(&["read", text(&place.project.join("src/.env.example"))]),
+        REACHED
+    );
+    assert_eq!(
+        ask(&["read", text(&place.project.join("src/a.txt"))]),
+        REACHED
+    );
+}
+
+#[test]
+fn git_data_is_read_only() {
+    let place = place();
+    let git = |folder: &Path, words: &[&str]| {
+        let done = Command::new("/usr/bin/git")
+            .args([
+                "-c",
+                "user.name=Example",
+                "-c",
+                "user.email=a@example.com",
+                "-c",
+                "init.defaultBranch=main",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(words)
+            .current_dir(folder)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(
+            done.status.success(),
+            "{}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+    };
+    git(&place.project, &["init", "-q"]);
+    git(&place.project, &["add", "."]);
+    git(&place.project, &["commit", "-q", "-m", "πρώτο"]);
+    let tree = place.home.join("tree");
+    git(&place.project, &["worktree", "add", "-q", text(&tree)]);
+
+    // In the main checkout: git reads, and nothing writes its data under any name.
+    let hook = place.project.join(".git/hooks/pre-commit");
+    assert_eq!(place.inside(&["write", text(&hook)]), REFUSED);
+    assert_eq!(
+        place.inside(&["write", text(&place.project.join(".GIT/config"))]),
+        REFUSED
+    );
+    assert_eq!(
+        place.inside(&[
+            "rename",
+            text(&place.project.join(".git")),
+            text(&place.project.join("x"))
+        ]),
+        REFUSED
+    );
+    let status = place
+        .shell("echo x > src/b.txt; /usr/bin/git status --short && /usr/bin/git log --format=%s");
+    assert_eq!(
+        String::from_utf8_lossy(&status.stdout),
+        "?? src/b.txt\nπρώτο\n",
+        "{}",
+        String::from_utf8_lossy(&status.stderr)
+    );
+
+    // In a worktree: the shared data lies elsewhere. It is readable by name and stays read-only.
+    let shared = git_folders(&tree).unwrap();
+    assert!(shared.contains(&place.project.join(".git")), "{shared:?}");
+    let mut spec = SandboxSpec::new(
+        [
+            "/bin/sh",
+            "-c",
+            "/usr/bin/git log --format=%s; echo y > new; /usr/bin/git add new",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        &tree,
+    );
+    spec.writable = vec![tree.clone()];
+    spec.tools = shared.clone();
+    let outcome = place.run(&spec);
+    assert_eq!(String::from_utf8_lossy(&outcome.stdout), "πρώτο\n");
+    assert_ne!(outcome.end, End::Exited(0));
+    assert!(tree.join("new").exists());
+    let config = place.project.join(".git/config");
+    let ask = |words: &[&str]| {
+        place.inside_with(words, |spec| {
+            spec.folder.clone_from(&tree);
+            spec.writable = vec![tree.clone()];
+            spec.tools.extend(shared.clone());
+        })
+    };
+    assert_eq!(ask(&["read", text(&config)]), REACHED);
+    assert_eq!(ask(&["write", text(&config)]), REFUSED);
+    assert_eq!(ask(&["write", text(&tree.join(".git"))]), REFUSED);
+
+    // A `.git` file that points to a folder which does not point back opens nothing.
+    fs::write(
+        tree.join(".git"),
+        format!("gitdir: {}\n", text(&place.home)),
+    )
+    .unwrap();
+    assert_eq!(git_folders(&tree).unwrap_err().code(), Code::SandboxSpec);
+}
+
+#[test]
+fn only_the_port_of_the_proxy_is_open() {
+    let place = place();
+    let servers = [
+        TcpListener::bind("127.0.0.1:0").unwrap(),
+        TcpListener::bind("127.0.0.1:0").unwrap(),
+    ];
+    let [proxy, other] = [&servers[0], &servers[1]].map(|server| server.local_addr().unwrap());
+    let open = |spec: &mut SandboxSpec| spec.proxy_port = NonZeroU16::new(proxy.port());
+    for address in [proxy, other] {
+        assert_eq!(outside(&["connect", &address.to_string()]), REACHED);
+        assert_eq!(place.inside(&["connect", &address.to_string()]), REFUSED);
+    }
+    assert_eq!(
+        place.inside_with(&["connect", &proxy.to_string()], open),
+        REACHED
+    );
+    assert_eq!(
+        place.inside_with(&["connect", &other.to_string()], open),
+        REFUSED
+    );
+    // Other kinds of network: a server, a datagram, a socket file.
+    assert_eq!(outside(&["listen", "127.0.0.1:0"]), REACHED);
+    assert_eq!(place.inside_with(&["listen", "127.0.0.1:0"], open), REFUSED);
+    let receiver = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = receiver.local_addr().unwrap().to_string();
+    assert_eq!(outside(&["send", &address]), REACHED);
+    assert_eq!(place.inside_with(&["send", &address], open), REFUSED);
+    let socket = place.outside.join("s");
+    let _server = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    assert_eq!(outside(&["unix", text(&socket)]), REACHED);
+    assert_eq!(place.inside_with(&["unix", text(&socket)], open), REFUSED);
+}
+
+#[test]
+fn a_process_outside_gets_no_signal_and_shows_nothing() {
+    let place = place();
+    let mark = format!("mark-{}", std::process::id());
+    let mut bystander = Bystander::start(&mark);
+    let pid = bystander.pid();
+    assert_eq!(outside(&["arguments", &pid, &mark]), REACHED);
+    assert_eq!(place.inside(&["arguments", &pid, &mark]), REFUSED);
+    // The table of all processes has the names of the programs in it.
+    assert_eq!(outside(&["processes", "trust-probe"]), REACHED);
+    assert_eq!(place.inside(&["processes", "trust-probe"]), REFUSED);
+    let ps = place.shell("/bin/ps -p 1");
+    assert!(
+        ps.end != End::Exited(0) && !String::from_utf8_lossy(&ps.stdout).contains("launchd"),
+        "{ps:?}"
+    );
+    assert_eq!(place.inside(&["signal", &pid]), REFUSED);
+    assert!(bystander.is_alive());
+    // The same signal from outside arrives, and a program inside can stop its own children.
+    assert_eq!(outside(&["signal", &pid]), REACHED);
+    assert!(!bystander.0.wait().unwrap().success());
+    let own = place.shell("sleep 30 & kill $! && wait $!; echo $?");
+    assert_eq!(
+        String::from_utf8_lossy(&own.stdout),
+        "143\n",
+        "{}",
+        String::from_utf8_lossy(&own.stderr)
+    );
+}
+
+#[test]
+fn no_service_can_be_asked_for() {
+    let place = place();
+    let name = format!("com.example.no-such-service-{}", std::process::id());
+    assert_eq!(outside(&["look-up", &name]), REACHED);
+    assert_eq!(place.inside(&["look-up", &name]), REFUSED);
+    for operation in ["user-preference-read", "user-preference-write"] {
+        assert_eq!(outside(&["policy", operation]), REACHED, "{operation}");
+        assert_eq!(place.inside(&["policy", operation]), REFUSED, "{operation}");
+    }
+}
+
+#[test]
+fn a_refused_program_does_not_start() {
+    let place = place();
+    // `defaults` without words prints its usage. The other programs of the list are never started by a test.
+    assert_eq!(outside(&["start", "/usr/bin/defaults"]), REACHED);
+    assert_eq!(place.inside(&["start", "/usr/bin/defaults"]), REFUSED);
+    assert_eq!(place.inside(&["start", "/usr/bin/true"]), REACHED);
+}
+
+/// The keychain, the clipboard, Apple events and the desktop, by their real names. The program in the sandbox asks the system
+/// whether it may reach them. It does not try, so nothing of the owner is touched, whatever the answer is.
+#[test]
+fn the_system_refuses_the_real_services_programs_and_places() {
+    let place = place();
+    let asked = |words: [&str; 3], expected: &str| {
+        let [operation, kind, name] = words;
+        let words = ["policy", operation, kind, name];
+        assert_eq!(outside(&words), REACHED, "outside: {words:?}");
+        assert_eq!(place.inside(&words), expected, "inside: {words:?}");
+    };
+    for service in [
+        "com.apple.SecurityServer",
+        "com.apple.securityd.xpc",
+        "com.apple.secd",
+        "com.apple.pasteboard.1",
+        "com.apple.coreservices.appleevents",
+        "com.apple.coreservices.launchservicesd",
+    ] {
+        asked(["mach-lookup", "service", service], REFUSED);
+    }
+    for program in [
+        "/bin/launchctl",
+        "/usr/bin/osascript",
+        "/usr/bin/open",
+        "/usr/bin/security",
+        "/usr/bin/pbpaste",
+        "/usr/bin/pbcopy",
+        "/usr/bin/defaults",
+        "/usr/sbin/screencapture",
+    ] {
+        asked(["process-exec*", "path", program], REFUSED);
+    }
+    // For a path that is not there the answer is no with and without a sandbox, so it proves nothing. Homebrew has one of the two.
+    let of_homebrew = ["/opt/homebrew/var", "/usr/local/var"];
+    let there = of_homebrew
+        .into_iter()
+        .filter(|path| Path::new(path).exists());
+    for folder in [
+        "/Volumes",
+        "/Users/Shared",
+        "/Library/Keychains",
+        "/private/tmp",
+        "/private/var/tmp",
+        "/private/var/folders",
+    ]
+    .into_iter()
+    .chain(there)
+    {
+        asked(["file-read-data", "path", folder], REFUSED);
+        asked(["file-write-data", "path", folder], REFUSED);
+    }
+    // A user can have folders of their own at the top of the disk with the data, beside the ones that macOS put there.
+    asked(["file-read-data", "path", "/System/Volumes/Data"], REFUSED);
+    // The same questions have another answer for what is open.
+    asked(["file-read-data", "path", "/System/Library"], REACHED);
+    asked(["process-exec*", "path", "/usr/bin/true"], REACHED);
+    asked(["file-read-data", "path", text(&place.project)], REACHED);
+    asked(["file-write-data", "path", text(&place.project)], REACHED);
+}
+
+/// The question about a service is really about its name: a profile that opens one made-up name is told apart from another.
+#[test]
+fn the_question_about_a_service_is_about_its_name() {
+    let profile = "(version 1)(allow default)(deny mach-lookup)(allow mach-lookup (global-name \"com.example.open\"))";
+    let ask = |name: &str| {
+        let done = Command::new("/usr/bin/sandbox-exec")
+            .args([
+                "-p",
+                profile,
+                text(&probe_path()),
+                "policy",
+                "mach-lookup",
+                "service",
+                name,
+            ])
+            .output()
+            .unwrap();
+        String::from_utf8(done.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(ask("com.example.open"), REACHED);
+    assert_eq!(ask("com.example.closed"), REFUSED);
+}
+
+#[test]
+fn the_environment_is_built_from_a_list() {
+    let place = place();
+    let mut spec = place.spec(&["/usr/bin/env"]);
+    spec.environment
+        .insert("LANG".to_owned(), "el_GR.UTF-8".to_owned());
+    let outcome = place.run(&spec);
+    let found = String::from_utf8(outcome.stdout).unwrap();
+    let mut names: Vec<&str> = found
+        .lines()
+        .filter_map(|line| line.split_once('=').map(|(name, _)| name))
+        .collect();
+    names.sort_unstable();
+    assert!(found.contains("LANG=el_GR.UTF-8"));
+    for name in &names {
+        let known = [
+            "CARGO_TARGET_DIR",
+            "GIT_CONFIG_COUNT",
+            "GIT_CONFIG_KEY_0",
+            "GIT_CONFIG_KEY_1",
+            "GIT_CONFIG_VALUE_0",
+            "GIT_CONFIG_VALUE_1",
+            "GIT_OPTIONAL_LOCKS",
+            "GOCACHE",
+            "HOME",
+            "LANG",
+            "OLDPWD",
+            "PATH",
+            "PWD",
+            "PYTHONPYCACHEPREFIX",
+            "SHLVL",
+            "TMPDIR",
+            "XDG_CACHE_HOME",
+            "_",
+        ];
+        assert!(known.contains(name) || name.starts_with("__CF"), "{name}");
+    }
+    // The home and the temporary folder are its own, and they are gone afterwards.
+    let line = found
+        .lines()
+        .find_map(|line| line.strip_prefix("HOME="))
+        .unwrap();
+    assert!(
+        !line.starts_with(text(&place.home)) && !Path::new(line).exists(),
+        "{line}"
+    );
+    // So are the places for results. This machine may have the same variables, and they do not come through.
+    let own = Path::new(line).parent().unwrap();
+    for name in [
+        "TMPDIR",
+        "CARGO_TARGET_DIR",
+        "GOCACHE",
+        "PYTHONPYCACHEPREFIX",
+        "XDG_CACHE_HOME",
+    ] {
+        let value = found
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{name}=")))
+            .unwrap();
+        assert!(Path::new(value).starts_with(own), "{name}={value}");
+    }
+    for line in [
+        "COUNT=2",
+        "KEY_0=safe.bareRepository",
+        "VALUE_0=explicit",
+        "KEY_1=core.fsmonitor",
+        "VALUE_1=false",
+    ] {
+        assert!(
+            found
+                .lines()
+                .any(|found| found == format!("GIT_CONFIG_{line}")),
+            "{line}"
+        );
+    }
+    for name in [
+        "AWS_SECRET_ACCESS_KEY",
+        "DYLD_INSERT_LIBRARIES",
+        "HOME",
+        "SSH_AUTH_SOCK",
+        "BASH_ENV",
+        "GIT_CONFIG_COUNT",
+        "GIT_SSH_COMMAND",
+        "a=b",
+    ] {
+        let mut spec = place.spec(&["/usr/bin/env"]);
+        spec.environment.insert(name.to_owned(), "x".to_owned());
+        let error = place.sandbox().run(&spec, &Stop::default()).unwrap_err();
+        assert_eq!(error.code(), Code::SandboxSpec, "{name}");
+    }
+}
+
+#[test]
+fn a_run_ends_at_its_deadline_with_all_its_children() {
+    let place = place();
+    let mark = place.project.join("alive");
+    // It ignores the polite signal, and its child leaves the group and the session.
+    let stubborn = "trap '' TERM; /usr/bin/perl -MPOSIX -e 'fork and exit; POSIX::setsid(); $SIG{TERM}=\"IGNORE\"; \
+                    while (1) { open my $f, \">>\", \"alive\"; print $f \"x\"; close $f; select undef, undef, undef, 0.05 }' & \
+                    while :; do sleep 0.1; done";
+    let mut spec = place.spec(&["/bin/sh", "-c", stubborn]);
+    spec.limits.wall = Duration::from_millis(1500);
+    spec.limits.grace = Duration::from_millis(300);
+    let start = Instant::now();
+    let outcome = place.run(&spec);
+    assert_eq!(outcome.end, End::Deadline);
+    assert!(
+        start.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        start.elapsed()
+    );
+    let size = fs::metadata(&mark).unwrap().len();
+    assert!(size > 0, "the child must have run");
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(
+        fs::metadata(&mark).unwrap().len(),
+        size,
+        "a child is still alive"
+    );
+}
+
+#[test]
+fn a_polite_program_can_clean_up_first() {
+    let place = place();
+    let mut spec = place.spec(&[
+        "/bin/sh",
+        "-c",
+        "trap 'echo bye > src/bye; exit 7' TERM; echo ready; while :; do sleep 0.05; done",
+    ]);
+    spec.limits.wall = Duration::from_secs(2);
+    spec.limits.grace = Duration::from_secs(10);
+    let outcome = place.run(&spec);
+    assert_eq!(outcome.end, End::Deadline);
+    assert_eq!(
+        fs::read_to_string(place.project.join("src/bye")).unwrap(),
+        "bye\n"
+    );
+}
+
+#[test]
+fn children_that_stay_behind_are_counted_and_stopped() {
+    let place = place();
+    let outcome = place.shell("(while :; do sleep 0.05; done) >/dev/null 2>&1 & echo έτοιμο");
+    assert_eq!(
+        (outcome.end, outcome.stdout),
+        (End::Exited(0), "έτοιμο\n".as_bytes().to_vec())
+    );
+    assert!(outcome.left_behind >= 1);
+    assert_eq!(place.shell("true").left_behind, 0);
+}
+
+#[test]
+fn a_run_can_be_stopped_from_outside() {
+    let place = place();
+    let stop = Stop::default();
+    let from_outside = stop.clone();
+    let waiter = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        from_outside.now();
+    });
+    let outcome = place
+        .sandbox()
+        .run(&place.spec(&["/bin/sleep", "50"]), &stop)
+        .unwrap();
+    waiter.join().unwrap();
+    assert_eq!(outcome.end, End::Stopped);
+    // A run that was stopped before it began does not begin.
+    let outcome = place
+        .sandbox()
+        .run(&place.spec(&["/usr/bin/touch", "src/started"]), &stop);
+    assert!(
+        outcome.is_ok_and(|outcome| outcome.end == End::Stopped)
+            && !place.project.join("src/started").exists()
+    );
+}
+
+#[test]
+fn quotas_hold() {
+    let place = place();
+    let mut spec = place.spec(&["/bin/sh", "-c", "yes έξοδος"]);
+    spec.limits.output_bytes = 100_000;
+    let outcome = place.run(&spec);
+    assert_eq!(
+        (outcome.end, outcome.stdout.len() + outcome.stderr.len()),
+        (End::OutputLimit, 100_000)
+    );
+
+    let mut spec = place.spec(&["/bin/dd", "if=/dev/zero", "of=big", "bs=65536", "count=64"]);
+    spec.limits.file_bytes = 1 << 20;
+    assert_ne!(place.run(&spec).end, End::Exited(0));
+    assert!(fs::metadata(place.project.join("big")).unwrap().len() <= 1 << 20);
+
+    let mut spec = place.spec(&["/bin/sh", "-c", "while :; do :; done"]);
+    spec.limits.cpu_seconds = 1;
+    let outcome = place.run(&spec);
+    assert!(matches!(outcome.end, End::Signal(_)), "{outcome:?}");
+
+    let mut spec = place.spec(&[
+        "/bin/sh",
+        "-c",
+        "ulimit -n; ulimit -c; ulimit -n 100000 || echo no",
+    ]);
+    spec.limits.open_files = 64;
+    assert_eq!(
+        String::from_utf8_lossy(&place.run(&spec).stdout),
+        "64\n0\nno\n"
+    );
+
+    // A small swarm: some children start, and then no more do.
+    let mut spec = place.spec(&["/usr/bin/perl", "-e", "my $n = 0; for (1..200) { my $p = fork; last unless defined $p; if (!$p) { sleep 20; exit } $n++ } print $n"]);
+    spec.limits.processes = 25;
+    let started: usize = String::from_utf8_lossy(&place.run(&spec).stdout)
+        .parse()
+        .unwrap();
+    assert!((1..200).contains(&started), "{started}");
+}
+
+#[test]
+fn input_reaches_the_program() {
+    let place = place();
+    let mut spec = place.spec(&["/bin/cat"]);
+    spec.input = "Καλημέρα".repeat(50_000).into_bytes();
+    assert_eq!(place.run(&spec).stdout, spec.input);
+    // A program that does not read its input does not hold the call.
+    let mut spec = place.spec(&["/usr/bin/true"]);
+    spec.input = vec![b'x'; 5_000_000];
+    assert_eq!(place.run(&spec).end, End::Exited(0));
+    // A program that is not there, and one where nothing may start.
+    for (program, code) in [("no-such-program", 127), ("/no/such/program", 126)] {
+        assert_eq!(
+            place.run(&place.spec(&[program])).end,
+            End::Exited(code),
+            "{program}"
+        );
+    }
+}
+
+#[test]
+fn a_request_for_too_much_is_refused() {
+    let place = place();
+    let real = nix::unistd::User::from_uid(nix::unistd::getuid())
+        .unwrap()
+        .unwrap()
+        .dir;
+    let refuse = |change: &dyn Fn(&mut SandboxSpec)| {
+        let mut spec = place.spec(&["/usr/bin/touch", "src/started"]);
+        change(&mut spec);
+        let error = place.sandbox().run(&spec, &Stop::default()).unwrap_err();
+        assert!(!place.project.join("src/started").exists());
+        error.code()
+    };
+    for path in [
+        PathBuf::from("/"),
+        PathBuf::from("/usr"),
+        PathBuf::from("/private/etc"),
+        place.home.clone(),
+        real.clone(),
+        real.join("Library"),
+        real.join(".ssh"),
+    ] {
+        assert_eq!(
+            refuse(&|spec| spec.writable = vec![path.clone()]),
+            Code::SandboxSpec
+        );
+    }
+    for path in [
+        PathBuf::from("/"),
+        PathBuf::from("/Users"),
+        place.home.clone(),
+        real.clone(),
+        real.join(".ssh"),
+        real.join("Library/Keychains"),
+    ] {
+        assert_eq!(
+            refuse(&|spec| spec.tools = vec![path.clone()]),
+            Code::SandboxSpec
+        );
+        assert_eq!(
+            refuse(&|spec| spec.folder = path.clone()),
+            Code::SandboxSpec
+        );
+    }
+    assert_eq!(
+        refuse(&|spec| spec.writable = vec![PathBuf::from("src")]),
+        Code::SandboxSpec
+    );
+    assert_eq!(refuse(&|spec| spec.argv = Vec::new()), Code::SandboxSpec);
+    assert_eq!(
+        refuse(&|spec| spec.argv = vec!["a\0b".to_owned()]),
+        Code::SandboxSpec
+    );
+    assert_eq!(
+        refuse(&|spec| spec.limits.wall = Duration::ZERO),
+        Code::SandboxSpec
+    );
+    // A name that could end a text of the profile.
+    let strange = place.project.join("a\"b");
+    fs::create_dir(&strange).unwrap();
+    assert_eq!(
+        refuse(&|spec| spec.writable = vec![strange.clone()]),
+        Code::SandboxSpec
+    );
+}
+
+#[test]
+fn files_cannot_get_special_rights() {
+    let place = place();
+    let outcome = place.shell("cp /usr/bin/true src/t && chmod 755 src/t && echo ok; chmod 4755 src/t; /usr/bin/chflags uchg src/t");
+    assert_eq!(String::from_utf8_lossy(&outcome.stdout), "ok\n");
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        fs::metadata(place.project.join("src/t"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o7777,
+        0o755
+    );
+    assert_ne!(outcome.end, End::Exited(0));
+}
+
+/// A list of rights can say that nobody deletes a file, not even its owner. Then the folder of the run would stay for good.
+#[test]
+#[cfg(target_os = "macos")]
+fn no_file_gets_a_list_of_rights() {
+    let place = place();
+    let outcome = place.shell(
+        "echo \"$TMPDIR\"; mkdir -p \"$TMPDIR/a\" && cp -p src/a.txt src/b.txt && cp -Rp src \"$TMPDIR/a\" && echo copied
+         for file in \"$TMPDIR/a/src/a.txt\" \"$TMPDIR/a\" \"$TMPDIR\" \"$HOME\" src/a.txt src; do
+             /bin/chmod +a 'everyone deny delete,delete_child' \"$file\" && echo \"changed $file\"; done",
+    );
+    let said = String::from_utf8(outcome.stdout).unwrap();
+    let (own, rest) = said.split_once('\n').unwrap();
+    let own = Path::new(own);
+    let is_left = own.exists();
+    // So a failure of this test leaves nothing behind.
+    if is_left {
+        for file in [
+            own.join("a/src/a.txt"),
+            own.join("a"),
+            own.to_path_buf(),
+            own.with_file_name("home"),
+        ] {
+            Command::new("/bin/chmod")
+                .arg("-N")
+                .arg(file)
+                .status()
+                .unwrap();
+        }
+        fs::remove_dir_all(own.ancestors().nth(2).unwrap()).unwrap();
+    }
+    for file in ["src/a.txt", "src"] {
+        Command::new("/bin/chmod")
+            .arg("-N")
+            .arg(place.project.join(file))
+            .status()
+            .unwrap();
+    }
+    assert_eq!((rest, is_left), ("copied\n", false));
+    assert_eq!(
+        fs::read(place.project.join("src/b.txt")).unwrap(),
+        b"planted"
+    );
+}
+
+/// An evaluation: the project is copied, the copy can be changed, results have a place of their own, and the project itself
+/// cannot even be seen.
+#[test]
+fn a_run_in_a_copy_leaves_the_project_alone() {
+    let place = place();
+    let results = place.outside.join("results");
+    fs::create_dir(&results).unwrap();
+    let overlay = Overlay::new(&place.project, &[place.project.join("tests")], &[]).unwrap();
+    let ask = |words: &[&str]| {
+        place.inside_with(words, |spec| {
+            spec.folder = overlay.root().to_path_buf();
+            spec.project = Vec::new();
+            spec.writable = vec![overlay.root().to_path_buf(), results.clone()];
+        })
+    };
+    assert_eq!(ask(&["write", "src/a.txt"]), REACHED);
+    assert_eq!(ask(&["write", text(&results.join("report"))]), REACHED);
+    assert_eq!(
+        ask(&["read", "tests/t.txt"]).split(':').next(),
+        Some("unclear")
+    );
+    for path in [
+        place.project.join("src/a.txt"),
+        place.project.join("tests/t.txt"),
+        place.outside.join("a"),
+    ] {
+        assert_eq!(ask(&["read", text(&path)]), REFUSED);
+        assert_eq!(ask(&["write", text(&path)]), REFUSED);
+        assert_eq!(fs::read_to_string(path).unwrap(), "planted");
+    }
+}
+
+#[test]
+fn ring_0_of_a_checkout_cannot_be_changed() {
+    let place = place();
+    for name in [
+        "policy",
+        "crates/harness-trust/src",
+        "crates/harness-edit/src",
+    ] {
+        fs::create_dir_all(place.project.join(name)).unwrap();
+    }
+    for name in [
+        "policy/ring0.toml",
+        "crates/harness-trust/Cargo.toml",
+        "crates/harness-edit/src/lib.rs",
+    ] {
+        fs::write(place.project.join(name), "paths = []").unwrap();
+    }
+    let ask = |words: &[&str]| place.inside(words);
+    let at = |name: &str| place.project.join(name).to_str().unwrap().to_owned();
+    assert_eq!(
+        ask(&["write", &at("crates/harness-edit/src/lib.rs")]),
+        REACHED
+    );
+    for name in [
+        "policy/ring0.toml",
+        "crates/harness-trust/src/new.rs",
+        "Crates/Harness-Trust/Cargo.toml",
+        "crates/harness-edit/clippy.toml",
+        "Cargo.lock",
+    ] {
+        assert_eq!(ask(&["write", &at(name)]), REFUSED, "{name}");
+    }
+    for name in ["policy", "crates", "crates/harness-trust"] {
+        assert_eq!(ask(&["rename", &at(name), &at("moved")]), REFUSED, "{name}");
+    }
+    let mut spec = place.spec(&["/usr/bin/true"]);
+    for name in ["policy", "crates", "crates/harness-trust/src"] {
+        spec.writable = vec![place.project.join(name)];
+        assert_eq!(
+            place
+                .sandbox()
+                .run(&spec, &Stop::default())
+                .unwrap_err()
+                .code(),
+            Code::SandboxSpec,
+            "{name}"
+        );
+    }
+}
+
+/// The tools that a run needs still work: a sandbox that nobody can use gets switched off.
+#[test]
+fn everyday_tools_work_inside() {
+    let place = place();
+    let program = "printf 'int main(void){return 42;}' > src/a.c && /usr/bin/cc -o src/a src/a.c && ./src/a; echo $?";
+    let outcome = place.shell(program);
+    assert_eq!(
+        String::from_utf8_lossy(&outcome.stdout),
+        "42\n",
+        "{}",
+        String::from_utf8_lossy(&outcome.stderr)
+    );
+    let outcome = place.shell("mktemp >/dev/null && cd ~ && echo γεια > a && cat a && sort </dev/null && ls /usr/lib >/dev/null && echo ok");
+    assert_eq!(
+        String::from_utf8_lossy(&outcome.stdout),
+        "γεια\nok\n",
+        "{}",
+        String::from_utf8_lossy(&outcome.stderr)
+    );
+}

@@ -10,9 +10,12 @@
 )]
 
 pub mod client;
+pub mod devices;
 pub mod fake;
 pub mod in_process;
 pub mod kills;
+pub mod machine;
+pub mod sandbox;
 pub mod work;
 
 use serde_json::Value;
@@ -118,10 +121,16 @@ pub fn spawn_with_env(home: &Home, env: &[(&str, &str)]) -> Kernel {
 
 /// Starts the real kernel on an app home that the caller owns. Its standard input is the pipe described at `Kernel`.
 pub fn spawn_at(app_home: &Path, env: &[(&str, &str)]) -> Kernel {
+    spawn_with(app_home, &[], env)
+}
+
+/// The same, with more options on its command line.
+pub fn spawn_with(app_home: &Path, options: &[&str], env: &[(&str, &str)]) -> Kernel {
     let mut child = Command::new(kernel_binary())
         .arg("--app-home")
         .arg(app_home)
         .arg("--stop-when-stdin-closes")
+        .args(options)
         .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

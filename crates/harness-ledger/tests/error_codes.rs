@@ -35,6 +35,11 @@ fn every_variant() -> Vec<LedgerError> {
             path: "/caps".into(),
             message: "too big".into(),
         },
+        LedgerError::Refused {
+            code: "ERR_PRICE_UNKNOWN",
+            rpc: -32004,
+            message: "no limit stands in for the price".into(),
+        },
         LedgerError::Internal("a bug".into()),
     ]
 }
@@ -59,6 +64,7 @@ fn listed(error: &LedgerError) -> bool {
         | LedgerError::SchemaTooNew { .. }
         | LedgerError::Corrupt(_)
         | LedgerError::Schema { .. }
+        | LedgerError::Refused { .. }
         | LedgerError::Internal(_) => true,
     }
 }

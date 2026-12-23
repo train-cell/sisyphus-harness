@@ -15,6 +15,7 @@ use harness_ledger::runs::RunRecord;
 use harness_ledger::runs::{self, CancelRun, CommandKey, SubmitRun};
 use harness_protocol::contracts_generated::rpc_generated::CancelRequest;
 use harness_protocol::contracts_generated::run_generated::TaskContract;
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::decode::decode;
 use harness_protocol::error::{Code, ContractError};
 use harness_protocol::{canonical_json, validate};
@@ -46,10 +47,11 @@ fn with_command(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     Ok(Value::Object(object))
 }
 
-/// `run.submit`: parameters `{command_id, contract}`. Creates the run once for the key; a repeat with the
-/// same content answers the same; other content is `ERR_COMMAND_CONFLICT`.
+/// `run.submit`: parameters `{command_id, contract, parent_run_id?, origin_id?}`. Creates the run once for the key; a repeat with the
+/// same content answers the same; other content is `ERR_COMMAND_CONFLICT`. The run above it and where the work comes from are
+/// written down here and nowhere else (decision guards, "Where work comes from").
 pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    only_keys(params, &["contract"])?;
+    only_keys(params, &["contract", "parent_run_id", "origin_id"])?;
     let command_id = required_command(context)?;
     let contract_value = params.get("contract").ok_or_else(|| {
         KernelError::params(&ContractError::new(
@@ -63,8 +65,23 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     let contract: TaskContract =
         decode(contract_value).map_err(|error| KernelError::params(&error))?;
     context.check_project_claim(&contract.project.project_id.0)?;
+    let parent_run_id = params
+        .get("parent_run_id")
+        .map(|_| id_param(params, "parent_run_id").map(str::to_owned))
+        .transpose()?;
+    let origin = params
+        .get("origin_id")
+        .map(OriginId::deserialize)
+        .transpose()
+        .map_err(|_| {
+            KernelError::params(&ContractError::new(
+                Code::SchemaEnum,
+                "/origin_id",
+                "this is no origin",
+            ))
+        })?;
     let _giving = context.app.workers.giving();
-    let answer = runs::submit(
+    let answer = runs::submit_from(
         &context.app.ledger,
         SubmitRun {
             key: CommandKey {
@@ -72,8 +89,9 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
                 command_id,
             },
             contract,
-            parent_run_id: None,
+            parent_run_id,
         },
+        origin,
     )
     .map_err(KernelError::from)?;
     with_token(context, &answer.value)
@@ -160,9 +178,7 @@ pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         Principal::Owner => "user_cancelled",
         Principal::System => "system_cancelled",
         Principal::Worker(_) => "worker_cancelled",
-        Principal::Anonymous => {
-            return Err(KernelError::unauthenticated("this method needs a token"));
-        }
+        Principal::Anonymous | Principal::Device(_) => return Err(KernelError::denied()),
     };
     let answer = runs::cancel(
         &context.app.ledger,
@@ -177,6 +193,8 @@ pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         },
     )
     .map_err(KernelError::from)?;
+    // Nothing new starts in a run that has ended, and what runs of it stops now.
+    context.app.guards.stop_commands(&request.run_id.0);
     Ok(json!({"run": to_value(&answer.value)?}))
 }
 
@@ -185,7 +203,7 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     only_keys(params, &["run_id"])?;
     let command_id = required_command(context)?;
     let run_id = id_param(params, "run_id")?;
-    let _giving = context.app.workers.giving();
+    let giving = context.app.workers.giving();
     let answer = runs::resume(
         &context.app.ledger,
         &CommandKey {
@@ -196,6 +214,7 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         super::work::is_lost(context),
     )
     .map_err(KernelError::from)?;
+    super::work::end_commands_of_lost(context, &answer.value, giving)?;
     // The resume started a new lease epoch, so the reply carries the token of that epoch.
     with_token(context, &answer.value)
 }
@@ -217,6 +236,7 @@ pub fn review(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     Ok(json!({
         "run": to_value(&record)?,
         "effects": to_value(&effects)?,
+        "approvals": super::trust_approvals::questions(context, run_id)?,
     }))
 }
 

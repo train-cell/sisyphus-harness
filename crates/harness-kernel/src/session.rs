@@ -10,7 +10,7 @@ use crate::reply::{self, Reply};
 use crate::table::{self, Repeat, Scope, State, Who};
 use crate::tokens::{RunClaims, TokenError};
 use crate::workers::Presence;
-use harness_ledger::runs;
+use harness_ledger::{devices, runs};
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::rpc_generated::Handshake;
 use harness_protocol::decode::decode;
@@ -34,6 +34,8 @@ pub enum Principal {
     Owner,
     System,
     Worker(RunClaims),
+    /// A paired device, by the ID that its token belongs to.
+    Device(String),
 }
 
 impl Principal {
@@ -44,17 +46,13 @@ impl Principal {
             Self::Owner => Who::Owner,
             Self::System => Who::System,
             Self::Worker(_) => Who::Worker,
+            Self::Device(_) => Who::Device,
         }
     }
 
     /// The kind as a caller names it in `caller.principal.kind`.
     pub fn kind(&self) -> &'static str {
-        match self {
-            Self::Anonymous => "anonymous",
-            Self::Owner => "owner",
-            Self::System => "system",
-            Self::Worker(_) => "worker",
-        }
+        self.who().name()
     }
 
     /// The principal as the ledger stores it in a command key. It is decided here, never by a caller.
@@ -70,7 +68,16 @@ impl Principal {
                 let run = canonical_sha256(&json!(claims.run_id));
                 format!("worker-sha256:{run}:{}", claims.lease_epoch)
             }
+            Self::Device(device_id) => format!("device:{device_id}"),
             other => other.kind().to_owned(),
+        }
+    }
+
+    /// The grant that a caller of this kind has. The pairing is the grant of a device.
+    fn grant(&self) -> Option<&str> {
+        match self {
+            Self::Device(device_id) => Some(device_id),
+            _ => None,
         }
     }
 }
@@ -124,15 +131,24 @@ pub const MAX_BEHIND: i64 = 1000;
 /// The protocol state of one connection.
 pub struct Session {
     app: Arc<App>,
+    /// Locks belong to this number, and end with it.
+    connection: u64,
     principal: Option<Principal>,
     subscription: Option<Subscription>,
     /// The sign of life of the worker that this connection speaks for.
     presence: Option<Presence>,
 }
 
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.app.guards.release_all(self.connection);
+    }
+}
+
 impl Session {
     pub fn new(app: Arc<App>) -> Self {
         Self {
+            connection: app.guards.connection(),
             app,
             principal: None,
             subscription: None,
@@ -165,7 +181,7 @@ impl Session {
         let Some(principal) = self.principal.clone() else {
             return Ok(Vec::new());
         };
-        check_expiry(&principal)?;
+        check_token(&self.app, &principal)?;
         self.check_lease_first(&principal)?;
         let notes = self.due()?;
         for note in &notes {
@@ -328,7 +344,7 @@ impl Session {
         }
     }
 
-    /// The principal of a presented token: the owner or system file, or a run token of this start.
+    /// The principal of a presented token: the owner or system file, a run token of this start, or the token of a paired device.
     fn resolve_token(&self, token: &str) -> Result<Principal, &'static str> {
         if let Some(principal) = self.app.tokens.resolve(token) {
             return Ok(principal);
@@ -336,9 +352,13 @@ impl Session {
         match self.app.runs.verify(token, unix_now()) {
             Ok(claims) => Ok(Principal::Worker(claims)),
             Err(TokenError::Expired) => Err("the token has expired"),
-            Err(TokenError::Malformed | TokenError::BadMac) => {
-                Err("the token is not known to this kernel")
-            }
+            Err(TokenError::Malformed | TokenError::BadMac) => self
+                .app
+                .trust
+                .devices
+                .verify(token)
+                .map(|device| Principal::Device(device.device_id.0))
+                .map_err(|_| "the token is not known to this kernel"),
         }
     }
 
@@ -362,7 +382,7 @@ impl Session {
         claims: &Claims,
         principal: Principal,
     ) -> Reply {
-        if let Err(error) = check_expiry(&principal) {
+        if let Err(error) = check_token(&self.app, &principal) {
             return Reply {
                 message: failure(Some(id), &error),
                 close: true,
@@ -382,6 +402,7 @@ impl Session {
                     principal: &principal,
                     caller: claims,
                     command_id,
+                    connection: self.connection,
                 };
                 match handler(&context, &request) {
                     Ok(value) => match answer::answer(method, value) {
@@ -448,7 +469,11 @@ impl Session {
         {
             return Err(KernelError::denied());
         }
-        if claims.grant_id.is_some() {
+        if claims
+            .grant_id
+            .as_deref()
+            .is_some_and(|grant| Some(grant) != principal.grant())
+        {
             return Err(KernelError::denied());
         }
         if spec.scope == Scope::Run {
@@ -544,12 +569,17 @@ fn project_of(principal: &Principal) -> String {
     }
 }
 
-/// Refuses a worker whose token has expired, for a call and for what a subscriber is sent.
-fn check_expiry(principal: &Principal) -> Result<(), KernelError> {
+/// Refuses a worker whose token has expired and a device that was removed, for a call and for what a subscriber is sent.
+fn check_token(app: &App, principal: &Principal) -> Result<(), KernelError> {
     match principal {
         Principal::Worker(run) if unix_now() >= run.expires_at => {
             Err(KernelError::unauthenticated("the token has expired"))
         }
+        Principal::Device(device_id) => match devices::get(&app.ledger, device_id) {
+            Ok(device) if device.revoked_at_utc.is_none() => Ok(()),
+            Ok(_) => Err(KernelError::unauthenticated("this device was removed")),
+            Err(error) => Err(error.into()),
+        },
         _ => Ok(()),
     }
 }
