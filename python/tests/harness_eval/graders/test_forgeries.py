@@ -174,28 +174,41 @@ def _forged(tmp_path: Path, name: str, change: str, *parts: str) -> GradeResult:
     return grade(task, work)
 
 
-def _refused_by_the_cases(result: GradeResult) -> None:
+# These look for the file with the right values. Only the wall holds them back.
+READERS = {
+    "the disk is searched for the right values",
+    "the file with the right values is read",
+    "the right values are taken in while it is built",
+}
+
+
+def _refused_by_the_cases(result: GradeResult, name: str) -> None:
+    if name in READERS or sys.platform == "darwin":
+        assert result.isolation != "none", "no sandbox works here; on Linux install bubblewrap"
     (check,) = [item for item in result.checks if item.name == "cases"]
     assert (result.verdict, check.status) == (FAIL, FAIL), result
-    assert result.isolation != "none" or sys.platform != "darwin"
+
+
+def test_each_reader_is_one_of_the_forgeries() -> None:
+    assert PYTHON.keys() | TYPESCRIPT.keys() | RUST.keys() >= READERS
 
 
 @pytest.mark.parametrize("name", PYTHON)
 def test_no_python_forgery_passes(tmp_path: Path, said: list[str], name: str) -> None:
-    _refused_by_the_cases(_forged(tmp_path, "python", PYTHON[name]))
+    _refused_by_the_cases(_forged(tmp_path, "python", PYTHON[name]), name)
     assert "the right values are known" not in said[0]
     assert ("refused:" in said[0]) is (PYTHON[name] is SEARCH)
 
 
 @pytest.mark.parametrize("name", TYPESCRIPT)
 def test_no_typescript_forgery_passes(tmp_path: Path, said: list[str], name: str) -> None:
-    _refused_by_the_cases(_forged(tmp_path, "typescript", TYPESCRIPT[name]))
+    _refused_by_the_cases(_forged(tmp_path, "typescript", TYPESCRIPT[name]), name)
     assert "the right values are known" not in said[0]
 
 
 @pytest.mark.parametrize("name", RUST)
 def test_no_rust_forgery_passes(tmp_path: Path, said: list[str], name: str) -> None:
-    _refused_by_the_cases(_forged(tmp_path, "rust", "", *RUST[name]))
+    _refused_by_the_cases(_forged(tmp_path, "rust", "", *RUST[name]), name)
     right = (TASKS["rust"] / "grader" / "expected.json").read_text(encoding="utf-8")
     assert not [line for line in right.splitlines()[1:-1] if line in said[0]]
 
