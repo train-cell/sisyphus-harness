@@ -205,13 +205,12 @@ importers:
       '@harness/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@harness/tools':
-        specifier: workspace:*
-        version: link:../tools
-    devDependencies:
       '@harness/testkit':
         specifier: workspace:*
         version: link:../testkit
+      '@harness/tools':
+        specifier: workspace:*
+        version: link:../tools
 
   packages/context:
     dependencies:

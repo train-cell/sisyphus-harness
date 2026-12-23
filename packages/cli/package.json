@@ -16,9 +16,7 @@
     "@harness/mcp": "workspace:*",
     "@harness/protocol": "workspace:*",
     "@harness/runtime": "workspace:*",
+    "@harness/testkit": "workspace:*",
     "@harness/tools": "workspace:*"
-  },
-  "devDependencies": {
-    "@harness/testkit": "workspace:*"
   }
 }

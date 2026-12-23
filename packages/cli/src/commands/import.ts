@@ -1,8 +1,3 @@
-/**
- * `import`: what other coding agents have left in a project, which is read in place, and `import home`: what they keep in the home folder.
- * Nothing of the home folder is taken without a word about exactly that item (plan §7.7).
- */
-import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import type { Copied, HomePreview, Item, Note, ProjectSetup } from "@harness/importers";
@@ -13,6 +8,7 @@ import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
+import { lookAt } from "../look-at.ts";
 import { count, type Look, table, wrapped } from "../show/look.ts";
 
 export const importProject: Command = {
@@ -26,8 +22,7 @@ Nothing is written and nothing is started. A run reads them by itself.
 What you keep in your home folder for other programs: ${BRAND.command} import home`,
   async run({ given, io, output, look }) {
     const root = resolve(io.cwd, given.places[0] ?? ".");
-    if (!(await stat(root).catch(() => null))?.isDirectory())
-      throw new UsageError(`${root} is no folder`);
+    if (!(await lookAt(root))?.isDirectory()) throw new UsageError(`${root} is no folder`);
     const { readProject } = await import("@harness/importers");
     const setup = await readProject(root);
     output.result({ root, ...withoutBodies(setup) }, () => projectText(root, setup, look));

@@ -4,7 +4,10 @@
  * root of pi-ai (88 exports, about 22 ms to load) is read for types only.
  */
 
+export { runNodeTests } from "./demo/node-tests.ts";
+export { expectedFiles } from "./demo/run-demo.ts";
 export { type ExpectedFiles, REASONS, type Reason, type Score, scoreRun } from "./demo/score.ts";
+export { isInside, sameTree, snapshotTree, type TreeEntry } from "./demo/snapshot.ts";
 export { type PhaseResult, REQUESTS, runStory, type StoryResult } from "./demo/story.ts";
 export {
   activeEgressGuard,

@@ -1,5 +1,5 @@
 /** Arguments, exit codes, widths and the one result: what no kernel is needed for (plan H12). */
-import { KernelError } from "@harness/protocol";
+import { BRAND, KernelError } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { commandIn, readArguments } from "../src/arguments.ts";
 import { COMMANDS } from "../src/commands.ts";
@@ -131,12 +131,12 @@ describe("the program", () => {
       expect(out).toContain("130  interrupted");
     }
     const one = await cli(["approve", "--help"]);
-    expect(one.out).toContain("sisyphus approve ID [options]");
+    expect(one.out).toContain(`${BRAND.command} approve ID [options]`);
     expect((await cli(["--help", "--json"])).json()).toMatchObject({
       exit_codes: { 5: "the budget is used up" },
     });
     expect((await cli(["--version", "--json"])).json()).toEqual({
-      name: "sisyphus",
+      name: BRAND.command,
       version: "0.1.0",
     });
   });

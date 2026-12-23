@@ -184,12 +184,10 @@ fn every_registered_method_has_a_handler_and_every_missing_one_has_none() {
 fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     let offered = offered_namespaces();
     assert!(offered.contains(&"kernel"));
-    for namespace in ["promotion"] {
-        assert!(
-            !offered.contains(&namespace),
-            "{namespace} must not be offered"
-        );
-    }
+    assert!(
+        !offered.contains(&"promotion"),
+        "promotion must not be offered"
+    );
     assert!(find("kernel.ping").is_some());
 }
 
