@@ -1,0 +1,207 @@
+//! One error type with a stable code for each case (decision 0002, "Socket protocol").
+//!
+//! The codes are the `data.code` values of the kernel answers. `ERR_STALE_BASE` and
+//! `ERR_APPROVAL_EXPIRED` are ledger cases that the decision record does not list yet; the kernel maps
+//! them to the state-conflict family (-32002) like the other conflicts.
+
+use harness_protocol::error::ContractError;
+use thiserror::Error;
+
+/// Every failure that the ledger returns.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum LedgerError {
+    /// The same command key came with other content.
+    #[error("the command key was used with other content")]
+    CommandConflict,
+    /// A worker with an older lease epoch tried to write.
+    #[error("the lease of this run has moved on")]
+    StaleLease,
+    /// The state table does not allow this change.
+    #[error("a run cannot move from {from} to {to}")]
+    InvalidTransition { from: String, to: String },
+    /// The base revision of an approval changed after it was given.
+    #[error("the base of the approval changed; a new review is needed")]
+    StaleBase,
+    /// The approval passed its expiry time.
+    #[error("the approval has expired")]
+    ApprovalExpired,
+    /// A record that a caller named does not exist, or it belongs to another project.
+    #[error("{0} was not found")]
+    NotFound(String),
+    /// A reservation would pass a limit of the run or of one of its parents.
+    #[error("the budget limit would be passed: {0}")]
+    BudgetExhausted(String),
+    /// Free space is below the reserve, or the disk is full.
+    #[error("free disk space is too low: {0}")]
+    LowDisk(String),
+    /// Another writer held the database for longer than the busy timeout.
+    #[error("the ledger is locked by another writer")]
+    Locked,
+    /// A person has to decide first.
+    #[error("a person must approve first: {0}")]
+    ApprovalRequired(String),
+    /// Effects of the run are not yet confirmed or reconciled.
+    #[error("effects must be reconciled first: {0}")]
+    ReconcileRequired(String),
+    /// A rule between fields of one record does not hold.
+    #[error("{path}: {message}")]
+    ContractRule { path: String, message: String },
+    /// The file has a migration that this build does not know.
+    #[error("the ledger schema is version {found}, newer than this build ({known})")]
+    SchemaTooNew { found: i64, known: i64 },
+    /// The file is damaged or has been changed outside the ledger.
+    #[error("the ledger is damaged: {0}")]
+    Corrupt(String),
+    /// A value does not match its contract.
+    #[error("{code}: {message}")]
+    Schema {
+        code: &'static str,
+        path: String,
+        message: String,
+    },
+    /// Something unexpected in the database or the process.
+    #[error("internal ledger error: {0}")]
+    Internal(String),
+}
+
+/// Result of every ledger function.
+pub type Result<T> = std::result::Result<T, LedgerError>;
+
+impl LedgerError {
+    /// The stable code, for example `ERR_COMMAND_CONFLICT`.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::CommandConflict => "ERR_COMMAND_CONFLICT",
+            Self::StaleLease => "ERR_STALE_LEASE",
+            Self::InvalidTransition { .. } => "ERR_INVALID_TRANSITION",
+            Self::StaleBase => "ERR_STALE_BASE",
+            Self::ApprovalExpired => "ERR_APPROVAL_EXPIRED",
+            Self::NotFound(_) => "ERR_NOT_FOUND",
+            Self::BudgetExhausted(_) => "ERR_BUDGET_EXHAUSTED",
+            Self::LowDisk(_) => "ERR_LOW_DISK",
+            Self::Locked => "ERR_LOCKED",
+            Self::ApprovalRequired(_) => "ERR_APPROVAL_REQUIRED",
+            Self::ReconcileRequired(_) => "ERR_RECONCILE_REQUIRED",
+            Self::ContractRule { .. } => "ERR_CONTRACT_RULE",
+            Self::SchemaTooNew { .. } => "ERR_SCHEMA_TOO_NEW",
+            Self::Corrupt(_) => "ERR_LEDGER_CORRUPT",
+            Self::Schema { code, .. } => code,
+            Self::Internal(_) => "ERR_INTERNAL",
+        }
+    }
+
+    /// The JSON-RPC number of the family that the code belongs to (decision 0002).
+    #[must_use]
+    pub const fn rpc_code(&self) -> i32 {
+        match self {
+            Self::CommandConflict
+            | Self::StaleLease
+            | Self::InvalidTransition { .. }
+            | Self::StaleBase
+            | Self::ApprovalExpired => -32002,
+            Self::NotFound(_) => -32003,
+            Self::BudgetExhausted(_) | Self::LowDisk(_) | Self::Locked => -32004,
+            Self::ApprovalRequired(_) | Self::ReconcileRequired(_) => -32005,
+            Self::ContractRule { .. } | Self::Schema { .. } => -32602,
+            Self::SchemaTooNew { .. } | Self::Corrupt(_) | Self::Internal(_) => -32603,
+        }
+    }
+}
+
+impl From<ContractError> for LedgerError {
+    fn from(error: ContractError) -> Self {
+        Self::Schema {
+            code: error.code.as_str(),
+            path: error.path,
+            message: error.message,
+        }
+    }
+}
+
+impl From<rusqlite::Error> for LedgerError {
+    fn from(error: rusqlite::Error) -> Self {
+        match &error {
+            rusqlite::Error::SqliteFailure(failure, _) => match failure.code {
+                rusqlite::ErrorCode::DiskFull => Self::LowDisk(error.to_string()),
+                rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked => {
+                    Self::Locked
+                }
+                rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase => {
+                    Self::Corrupt(error.to_string())
+                }
+                _ => Self::Internal(error.to_string()),
+            },
+            _ => Self::Internal(error.to_string()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_case_has_a_stable_code_and_a_rpc_family() {
+        let cases = [
+            (LedgerError::CommandConflict, "ERR_COMMAND_CONFLICT", -32002),
+            (LedgerError::StaleLease, "ERR_STALE_LEASE", -32002),
+            (
+                LedgerError::InvalidTransition {
+                    from: "running".into(),
+                    to: "accepted".into(),
+                },
+                "ERR_INVALID_TRANSITION",
+                -32002,
+            ),
+            (LedgerError::NotFound("run".into()), "ERR_NOT_FOUND", -32003),
+            (LedgerError::LowDisk("full".into()), "ERR_LOW_DISK", -32004),
+            (LedgerError::Locked, "ERR_LOCKED", -32004),
+            (
+                LedgerError::ApprovalRequired("a".into()),
+                "ERR_APPROVAL_REQUIRED",
+                -32005,
+            ),
+            (
+                LedgerError::Corrupt("x".into()),
+                "ERR_LEDGER_CORRUPT",
+                -32603,
+            ),
+            (
+                LedgerError::SchemaTooNew { found: 3, known: 1 },
+                "ERR_SCHEMA_TOO_NEW",
+                -32603,
+            ),
+        ];
+        for (error, code, rpc) in cases {
+            assert_eq!(error.code(), code);
+            assert_eq!(error.rpc_code(), rpc);
+        }
+    }
+
+    #[test]
+    fn a_contract_error_keeps_its_protocol_code() {
+        let error = ContractError::new(
+            harness_protocol::error::Code::SchemaRange,
+            "/limit",
+            "too large",
+        );
+        let mapped = LedgerError::from(error);
+        assert_eq!(mapped.code(), "ERR_SCHEMA_RANGE");
+        assert_eq!(mapped.rpc_code(), -32602);
+    }
+
+    #[test]
+    fn sqlite_full_disk_and_busy_map_to_their_codes() {
+        let full = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+            None,
+        );
+        assert_eq!(LedgerError::from(full).code(), "ERR_LOW_DISK");
+        let busy = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+            None,
+        );
+        assert_eq!(LedgerError::from(busy).code(), "ERR_LOCKED");
+    }
+}

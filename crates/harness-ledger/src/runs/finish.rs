@@ -1,0 +1,283 @@
+//! Moves that end a run or change its state on purpose: transition, finish and cancel.
+//!
+//! A run ends with a receipt that is written once. `succeeded` needs every required check passed, no open
+//! effect and no pending approval (decision 0002, "States").
+
+use super::{Answer, CommandKey, RunRecord, allowed, commands, is_terminal, load};
+use crate::codec::{enum_of, text_of, to_json};
+use crate::error::{LedgerError, Result};
+use crate::ledger::Ledger;
+use harness_protocol::contracts_generated::run_generated::{ResultReceipt, RunState};
+use harness_protocol::decode::decode;
+use rusqlite::{Connection, Transaction, params};
+
+/// A change to a state that does not end the run: waiting, pausing, reconciling or running again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransitionRun {
+    /// The run.
+    pub run_id: String,
+    /// The lease epoch the caller holds. An older epoch is refused.
+    pub lease_epoch: i64,
+    /// The new state. It must not be terminal; use `finish` or `cancel` for those.
+    pub to: RunState,
+    /// Why the run moves, as a state reason. It is optional.
+    pub reason: Option<String>,
+}
+
+/// The end of a run: the receipt that says how it ended.
+#[derive(Debug, Clone)]
+pub struct FinishRun {
+    /// Who ends the run, and the ID of the command.
+    pub key: CommandKey,
+    /// The lease epoch the caller holds.
+    pub lease_epoch: i64,
+    /// The receipt. Its terminal state is the new state of the run.
+    pub receipt: ResultReceipt,
+}
+
+/// A request to cancel a run that has not ended.
+#[derive(Debug, Clone)]
+pub struct CancelRun {
+    /// Who cancels the run, and the ID of the command.
+    pub key: CommandKey,
+    /// The run.
+    pub run_id: String,
+    /// Why the run is cancelled, as a state reason such as `user_cancelled`.
+    pub reason: String,
+}
+
+/// Moves a run to a state that does not end it.
+pub fn transition(ledger: &Ledger, request: &TransitionRun) -> Result<RunRecord> {
+    if is_terminal(request.to) {
+        return Err(LedgerError::ContractRule {
+            path: "/to".into(),
+            message: "a terminal state is set with a receipt, by finish or cancel".into(),
+        });
+    }
+    if let Some(reason) = &request.reason {
+        validate_reason(reason)?;
+    }
+    let now = ledger.now();
+    ledger.write(|tx| {
+        let record = load(tx, &request.run_id)?;
+        check_epoch(&record, request.lease_epoch)?;
+        if !allowed(record.state, request.to) {
+            return Err(invalid(record.state, request.to)?);
+        }
+        tx.execute(
+            "UPDATE runs SET state = ?2, state_reason = ?3, updated_at = ?4 WHERE run_id = ?1",
+            params![request.run_id, text_of(&request.to)?, request.reason, now],
+        )?;
+        load(tx, &request.run_id)
+    })
+}
+
+/// Ends a run with its receipt. The same command again returns the first answer.
+pub fn finish(ledger: &Ledger, request: &FinishRun) -> Result<Answer<RunRecord>> {
+    let run_id = request.receipt.run_id.0.clone();
+    let receipt_value = to_json(&request.receipt)?;
+    decode::<ResultReceipt>(&receipt_value)?;
+    let digest = super::request_digest(&serde_json::json!({
+        "kind": "finish",
+        "lease_epoch": request.lease_epoch,
+        "receipt": receipt_value,
+    }));
+    let now = ledger.now();
+    ledger.write(|tx| {
+        if let Some(stored) = commands::lookup(tx, &request.key, &run_id, &digest)? {
+            return Ok(stored);
+        }
+        let record = load(tx, &run_id)?;
+        check_epoch(&record, request.lease_epoch)?;
+        let to: RunState = enum_of(&text_of(&request.receipt.terminal_state)?)?;
+        end_run(tx, &record, to, &request.receipt, &now)?;
+        let ended = load(tx, &run_id)?;
+        commands::store(tx, &request.key, &run_id, &digest, &ended, &now)?;
+        Ok(commands::fresh(ended))
+    })
+}
+
+/// Cancels a run that has not ended. The ledger writes the receipt: nothing was checked, and the open
+/// effects are listed so that somebody can reconcile them.
+pub fn cancel(ledger: &Ledger, request: &CancelRun) -> Result<Answer<RunRecord>> {
+    validate_reason(&request.reason)?;
+    let digest = super::request_digest(&serde_json::json!({
+        "kind": "cancel",
+        "run_id": request.run_id,
+        "reason": request.reason,
+    }));
+    let now = ledger.now();
+    ledger.write(|tx| {
+        if let Some(stored) = commands::lookup(tx, &request.key, &request.run_id, &digest)? {
+            return Ok(stored);
+        }
+        let record = load(tx, &request.run_id)?;
+        let outstanding = open_effect_refs(tx, &request.run_id)?;
+        let receipt = serde_json::json!({
+            "run_id": request.run_id,
+            "terminal_state": "cancelled",
+            "state_reason": request.reason,
+            "checks": [],
+            "evidence": [],
+            "base_revision": record.base_revision,
+            "approvals": [],
+            "outstanding_effects": outstanding,
+            "started_utc": record.created_at,
+            "finished_utc": now,
+            "usage": {
+                "input_uncached_tokens": null,
+                "input_cached_tokens": null,
+                "output_tokens": null,
+                "cost_usd": null
+            },
+            "corrections": [],
+            "rollback_available": false
+        });
+        let typed: ResultReceipt = decode(&receipt)?;
+        end_run(tx, &record, RunState::Cancelled, &typed, &now)?;
+        let ended = load(tx, &request.run_id)?;
+        commands::store(tx, &request.key, &request.run_id, &digest, &ended, &now)?;
+        Ok(commands::fresh(ended))
+    })
+}
+
+/// Writes the receipt and the terminal state of a run, once. The rules of the receipt are checked first.
+fn end_run(
+    tx: &Transaction<'_>,
+    record: &RunRecord,
+    to: RunState,
+    receipt: &ResultReceipt,
+    now: &str,
+) -> Result<()> {
+    if is_terminal(record.state) || !allowed(record.state, to) {
+        return Err(invalid(record.state, to)?);
+    }
+    if record.receipt.is_some() {
+        return Err(invalid(record.state, to)?);
+    }
+    let reason = receipt.state_reason.as_ref().map(|reason| reason.0.clone());
+    if to != RunState::Succeeded {
+        if reason.is_none() {
+            return Err(LedgerError::ContractRule {
+                path: "/state_reason".into(),
+                message: "a receipt that is not succeeded needs a state reason".into(),
+            });
+        }
+    } else {
+        check_success(tx, record, receipt)?;
+    }
+    let text = crate::codec::canonical(&to_json(receipt)?);
+    let changed = tx.execute(
+        "UPDATE runs SET state = ?2, state_reason = ?3, receipt_json = ?4, updated_at = ?5
+         WHERE run_id = ?1 AND receipt_json IS NULL",
+        params![record.run_id, text_of(&to)?, reason, text, now],
+    )?;
+    if changed != 1 {
+        return Err(invalid(record.state, to)?);
+    }
+    Ok(())
+}
+
+/// The rules of success: every required check passed, no effect open and no approval pending.
+fn check_success(tx: &Transaction<'_>, record: &RunRecord, receipt: &ResultReceipt) -> Result<()> {
+    for check in record
+        .contract
+        .acceptance_checks
+        .iter()
+        .filter(|check| check.required)
+    {
+        let passed = receipt.checks.iter().any(|result| {
+            result.check_id == check.check_id
+                && text_of(&result.outcome).is_ok_and(|text| text == "passed")
+        });
+        if !passed {
+            return Err(LedgerError::ContractRule {
+                path: "/checks".into(),
+                message: format!("required check {} did not pass", check.check_id.0),
+            });
+        }
+    }
+    if open_effects(tx, &record.run_id)? > 0 {
+        return Err(LedgerError::ReconcileRequired(format!(
+            "run {} has effects that are not confirmed or reconciled",
+            record.run_id
+        )));
+    }
+    let pending: i64 = tx.query_row(
+        "SELECT count(*) FROM pending_approvals WHERE run_id = ?1 AND status = 'pending'",
+        [&record.run_id],
+        |row| row.get(0),
+    )?;
+    if pending > 0 {
+        return Err(LedgerError::ApprovalRequired(format!(
+            "run {} has {pending} approval(s) pending",
+            record.run_id
+        )));
+    }
+    Ok(())
+}
+
+/// Effects that are still prepared, dispatched or unknown.
+pub(crate) fn open_effects(connection: &Connection, run_id: &str) -> Result<i64> {
+    Ok(connection.query_row(
+        "SELECT count(*) FROM effects WHERE run_id = ?1 AND state IN ('prepared', 'dispatched', 'unknown')",
+        [run_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// The open effects as they appear in a receipt.
+fn open_effect_refs(connection: &Connection, run_id: &str) -> Result<Vec<serde_json::Value>> {
+    let mut statement = connection.prepare(
+        "SELECT effect_id, kind, target, state, approval_id, expected_before_sha256, expected_after_sha256
+         FROM effects WHERE run_id = ?1 AND state IN ('prepared', 'dispatched', 'unknown') ORDER BY effect_id",
+    )?;
+    let rows = statement.query_map([run_id], |row| {
+        let mut effect = serde_json::Map::new();
+        effect.insert("effect_id".into(), row.get::<_, String>(0)?.into());
+        effect.insert("run_id".into(), run_id.into());
+        effect.insert("kind".into(), row.get::<_, String>(1)?.into());
+        effect.insert("target".into(), row.get::<_, String>(2)?.into());
+        effect.insert("state".into(), row.get::<_, String>(3)?.into());
+        // Optional fields are left out when they are empty, never written as null.
+        let optional = [
+            (4, "approval_id"),
+            (5, "expected_before_sha256"),
+            (6, "expected_after_sha256"),
+        ];
+        for (index, name) in optional {
+            if let Some(value) = row.get::<_, Option<String>>(index)? {
+                effect.insert(name.into(), value.into());
+            }
+        }
+        Ok(serde_json::Value::Object(effect))
+    })?;
+    let mut found = Vec::new();
+    for row in rows {
+        found.push(row?);
+    }
+    Ok(found)
+}
+
+fn check_epoch(record: &RunRecord, epoch: i64) -> Result<()> {
+    if record.lease_epoch == epoch {
+        Ok(())
+    } else {
+        Err(LedgerError::StaleLease)
+    }
+}
+
+fn validate_reason(reason: &str) -> Result<()> {
+    decode::<harness_protocol::contracts_generated::run_generated::StateReason>(
+        &serde_json::Value::String(reason.to_owned()),
+    )
+    .map(|_| ())
+    .map_err(LedgerError::from)
+}
+
+fn invalid(from: RunState, to: RunState) -> Result<LedgerError> {
+    Ok(LedgerError::InvalidTransition {
+        from: text_of(&from)?,
+        to: text_of(&to)?,
+    })
+}

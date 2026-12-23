@@ -1,0 +1,275 @@
+//! Blob rows: the index of content-addressed files kept under the store (plan Appendix A "Blobs" and the
+//! storage limits). The ledger holds rows, references and per-project access; the bytes are in `harness-store`.
+//!
+//! Decision 0002, "Blobs and projects": the same content is one row, and every project that stored it has its
+//! own access row. A read needs the caller's access row. Unknown content and content of another project give
+//! the same `NotFound`, so nobody learns what another project stored. The longer retention class wins.
+
+use crate::clock::{is_utc_text, utc_before};
+use crate::codec::is_sha256_hex;
+use crate::error::{LedgerError, Result};
+use crate::ledger::Ledger;
+use rusqlite::{OptionalExtension, Transaction, params};
+use serde::{Deserialize, Serialize};
+
+/// Seconds an unreferenced blob is kept before it may be reclaimed: 14 days.
+pub const GRACE_SECONDS: i64 = 14 * 24 * 60 * 60;
+
+/// The owners that may reference a blob.
+pub const OWNER_KINDS: [&str; 5] = ["run", "snapshot", "fork", "artifact", "evidence"];
+
+/// The retention classes, shortest first. When content is stored again, the later class in this list wins.
+pub const RETENTION_CLASSES: [&str; 4] = ["temporary", "session", "evidence", "permanent"];
+
+/// One blob, as a caller of its project sees it. The first project that stored it is not part of the record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlobRecord {
+    /// The digest.
+    pub sha256: String,
+    /// Its size in bytes.
+    pub bytes: i64,
+    /// How long it is kept.
+    pub retention_class: String,
+    /// When it was first added.
+    pub created_at: String,
+}
+
+/// Stores content for a project. Storing the same digest again is a grant to this project, not a second file;
+/// a longer retention class replaces a shorter one. The same digest with another size is refused.
+pub fn put(
+    ledger: &Ledger,
+    sha256: &str,
+    project_id: &str,
+    bytes: i64,
+    retention_class: &str,
+) -> Result<BlobRecord> {
+    check_inputs(sha256, project_id, bytes)?;
+    rank(retention_class)?;
+    let now = ledger.now();
+    ledger.write(|tx| {
+        let existing: Option<(i64, String)> = tx
+            .query_row(
+                "SELECT bytes, retention_class FROM blobs WHERE sha256 = ?1",
+                [sha256],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        match existing {
+            Some((stored_bytes, stored_class)) => {
+                if stored_bytes != bytes {
+                    return Err(LedgerError::ContractRule {
+                        path: "/bytes".into(),
+                        message: "the same digest has another size".into(),
+                    });
+                }
+                if rank(retention_class)? > rank(&stored_class)? {
+                    tx.execute(
+                        "UPDATE blobs SET retention_class = ?2 WHERE sha256 = ?1",
+                        params![sha256, retention_class],
+                    )?;
+                }
+            }
+            None => {
+                tx.execute(
+                    "INSERT INTO blobs (sha256, project_id, bytes, retention_class, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![sha256, project_id, bytes, retention_class, now],
+                )?;
+            }
+        }
+        // Storing again renews this project's grace period.
+        tx.execute(
+            "INSERT INTO blob_access (sha256, project_id, stored_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(sha256, project_id) DO UPDATE SET stored_at = excluded.stored_at",
+            params![sha256, project_id, now],
+        )?;
+        load(tx, sha256)
+    })
+}
+
+/// Reads a blob for a project. A project without an access row gets the same `NotFound` as for unknown content.
+pub fn get(ledger: &Ledger, sha256: &str, project_id: &str) -> Result<BlobRecord> {
+    ledger.read(|connection| {
+        connection
+            .query_row(
+                "SELECT b.sha256, b.bytes, b.retention_class, b.created_at FROM blobs b
+                 JOIN blob_access a ON a.sha256 = b.sha256
+                 WHERE b.sha256 = ?1 AND a.project_id = ?2",
+                params![sha256, project_id],
+                record_row,
+            )
+            .optional()?
+            .ok_or_else(not_found)
+    })
+}
+
+/// True when a project has an access row for the content.
+pub fn has_access(ledger: &Ledger, sha256: &str, project_id: &str) -> Result<bool> {
+    ledger.read(|connection| access_exists(connection, sha256, project_id))
+}
+
+/// Lets another project read content that the granting project can read. The granting project must have
+/// access itself; otherwise the answer is the same `NotFound` as for unknown content.
+pub fn grant_access(
+    ledger: &Ledger,
+    sha256: &str,
+    granting_project: &str,
+    project_id: &str,
+) -> Result<()> {
+    check_project(project_id)?;
+    ledger.write(|tx| {
+        if !access_exists(tx, sha256, granting_project)? {
+            return Err(not_found());
+        }
+        // A grant is not a store: the new row takes the time of the first store, so it extends nothing.
+        tx.execute(
+            "INSERT INTO blob_access (sha256, project_id, stored_at)
+             SELECT sha256, ?2, created_at FROM blobs WHERE sha256 = ?1
+             ON CONFLICT(sha256, project_id) DO NOTHING",
+            params![sha256, project_id],
+        )?;
+        Ok(())
+    })
+}
+
+/// Adds a reference from an owner. The blob must exist.
+pub fn add_ref(ledger: &Ledger, sha256: &str, owner_kind: &str, owner_id: &str) -> Result<()> {
+    if !OWNER_KINDS.contains(&owner_kind) {
+        return Err(LedgerError::ContractRule {
+            path: "/owner_kind".into(),
+            message: "the owner is run, snapshot, fork, artifact or evidence".into(),
+        });
+    }
+    ledger.write(|tx| {
+        load(tx, sha256)?;
+        tx.execute(
+            "INSERT INTO blob_refs (sha256, owner_kind, owner_id) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+            params![sha256, owner_kind, owner_id],
+        )?;
+        Ok(())
+    })
+}
+
+/// Removes a reference. Returns how many references remain for the blob.
+pub fn remove_ref(ledger: &Ledger, sha256: &str, owner_kind: &str, owner_id: &str) -> Result<i64> {
+    ledger.write(|tx| {
+        tx.execute(
+            "DELETE FROM blob_refs WHERE sha256 = ?1 AND owner_kind = ?2 AND owner_id = ?3",
+            params![sha256, owner_kind, owner_id],
+        )?;
+        Ok(tx.query_row(
+            "SELECT count(*) FROM blob_refs WHERE sha256 = ?1",
+            [sha256],
+            |row| row.get(0),
+        )?)
+    })
+}
+
+/// The cutoff for `reclaim`: the instant that is the grace period before now.
+#[must_use]
+pub fn grace_cutoff(ledger: &Ledger) -> String {
+    utc_before(ledger.now_ms(), GRACE_SECONDS)
+}
+
+/// Deletes the rows of blobs that no project has stored since `cutoff` (a UTC text, see `grace_cutoff`), with
+/// their access rows in the same transaction. A blob is taken only when it has no reference, is not `permanent`,
+/// and no access row of it is at or after the cutoff. Returns the digests, so that the store can delete the files.
+/// The store calls this while it holds its own lock, so that a store and a cleanup cannot interleave.
+pub fn reclaim(ledger: &Ledger, cutoff: &str) -> Result<Vec<String>> {
+    if !is_utc_text(cutoff) {
+        return Err(LedgerError::ContractRule {
+            path: "/cutoff".into(),
+            message: "the cutoff is a UTC time".into(),
+        });
+    }
+    ledger.write(|tx| {
+        let digests: Vec<String> = {
+            let mut statement = tx.prepare(
+                "SELECT sha256 FROM blobs b WHERE b.retention_class <> 'permanent'
+                   AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256 = b.sha256)
+                   AND NOT EXISTS (SELECT 1 FROM blob_access a WHERE a.sha256 = b.sha256 AND a.stored_at >= ?1)
+                 ORDER BY sha256",
+            )?;
+            statement
+                .query_map([cutoff], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        for digest in &digests {
+            // Access rows reference the blob, so they go first.
+            tx.execute("DELETE FROM blob_access WHERE sha256 = ?1", [digest])?;
+            tx.execute("DELETE FROM blobs WHERE sha256 = ?1", [digest])?;
+        }
+        Ok(digests)
+    })
+}
+
+fn check_inputs(sha256: &str, project_id: &str, bytes: i64) -> Result<()> {
+    if !is_sha256_hex(sha256) {
+        return Err(LedgerError::ContractRule {
+            path: "/sha256".into(),
+            message: "a blob is named by its SHA-256".into(),
+        });
+    }
+    if bytes < 0 {
+        return Err(LedgerError::ContractRule {
+            path: "/bytes".into(),
+            message: "a blob has zero or more bytes".into(),
+        });
+    }
+    check_project(project_id)
+}
+
+fn check_project(project_id: &str) -> Result<()> {
+    if project_id.trim().is_empty() {
+        return Err(LedgerError::ContractRule {
+            path: "/project_id".into(),
+            message: "content belongs to a project".into(),
+        });
+    }
+    Ok(())
+}
+
+fn rank(class: &str) -> Result<usize> {
+    RETENTION_CLASSES
+        .iter()
+        .position(|known| *known == class)
+        .ok_or_else(|| LedgerError::ContractRule {
+            path: "/retention_class".into(),
+            message: "a retention class is temporary, session, evidence or permanent".into(),
+        })
+}
+
+fn access_exists(
+    connection: &rusqlite::Connection,
+    sha256: &str,
+    project_id: &str,
+) -> Result<bool> {
+    let count: i64 = connection.query_row(
+        "SELECT count(*) FROM blob_access WHERE sha256 = ?1 AND project_id = ?2",
+        params![sha256, project_id],
+        |row| row.get(0),
+    )?;
+    Ok(count > 0)
+}
+
+fn not_found() -> LedgerError {
+    LedgerError::NotFound("blob".into())
+}
+
+fn record_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BlobRecord> {
+    Ok(BlobRecord {
+        sha256: row.get(0)?,
+        bytes: row.get(1)?,
+        retention_class: row.get(2)?,
+        created_at: row.get(3)?,
+    })
+}
+
+fn load(tx: &Transaction<'_>, sha256: &str) -> Result<BlobRecord> {
+    tx.query_row(
+        "SELECT sha256, bytes, retention_class, created_at FROM blobs WHERE sha256 = ?1",
+        [sha256],
+        record_row,
+    )
+    .optional()?
+    .ok_or_else(not_found)
+}
