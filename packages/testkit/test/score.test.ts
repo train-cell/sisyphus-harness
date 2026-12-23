@@ -223,6 +223,10 @@ const BAD: Array<[title: string, reasons: Reason[], change: (run: Run) => void]>
     "a passed check without evidence",
     ["CHECK_NOT_RUN"],
     (run) => {
+      // All other events have one, so that "no evidence" fits exactly one event.
+      run.events.forEach((event, index) => {
+        Object.assign(event, { handle: `evidence://e-${index}` });
+      });
       delete firstCheck(run).evidence;
       delete run.events[at(run, "checks_done")]?.handle;
     },

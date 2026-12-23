@@ -129,6 +129,9 @@ def test_loopback_unix_sockets_and_the_mock_gateway_work(tmp_path: Path) -> None
 def test_the_attempt_of_one_test_is_not_blamed_on_the_next(tmp_path: Path) -> None:
     run = run_planted(tmp_path, hidden("a", ATTEMPTS["connect"]) + "\ndef test_b():\n    pass\n")
     assert run.outcomes == {"test_a": "failed", "test_b": "passed"}
+    # Told once, in the failure of the test, and not again as an attempt outside every test.
+    told = [line for line in run.output.splitlines() if line.startswith("ERR_EGRESS_RECORDED")]
+    assert len(told) == 1, run.output
 
 
 @pytest.mark.parametrize(
