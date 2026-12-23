@@ -49,50 +49,39 @@ const STARTERS: readonly ToolClass[] = ["shell", "test", "code", "search", "mcp"
 export interface KernelRunnerOptions {
   readonly appHome: string;
   readonly run: RunGrant["run"];
+  /** For everything but the hooks themselves. It belongs to the caller. */
+  readonly client: KernelClient;
 }
 
+/** One connection that starts hooks, one after the other. */
 interface Lane {
-  readonly client: KernelClient;
+  readonly client: Promise<KernelClient>;
   last: Promise<unknown>;
   waiting: number;
 }
 
 export class KernelHookRunner implements HookRunner {
-  readonly #run: RunGrant["run"];
-  readonly #questions: KernelClient;
-  readonly #lanes: readonly Lane[];
+  readonly #options: KernelRunnerOptions;
+  readonly #lanes: Lane[] = [];
 
-  private constructor(run: RunGrant["run"], questions: KernelClient, lanes: readonly Lane[]) {
-    this.#run = run;
-    this.#questions = questions;
-    this.#lanes = lanes;
-  }
-
-  static async connect({ appHome, run }: KernelRunnerOptions): Promise<KernelHookRunner> {
-    const clients: KernelClient[] = [];
-    try {
-      for (let count = 0; count <= LANES; count += 1) {
-        clients.push(await KernelClient.connect({ appHome, as: "system" }));
-      }
-    } catch (error) {
-      for (const client of clients) client.close();
-      throw error;
-    }
-    const [questions, ...rest] = clients as [KernelClient, ...KernelClient[]];
-    const lanes = rest.map((client) => ({ client, last: Promise.resolve(), waiting: 0 }));
-    return new KernelHookRunner(run, questions, lanes);
+  constructor(options: KernelRunnerOptions) {
+    this.#options = options;
   }
 
   close(): void {
-    this.#questions.close();
-    for (const { client } of this.#lanes) client.close();
+    for (const { client } of this.#lanes.splice(0)) {
+      client.then(
+        (open) => open.close(),
+        () => undefined, // intentionally ignored: a connection that never opened has nothing to close
+      );
+    }
   }
 
   run(start: HookStart, signal: AbortSignal): Promise<HookEnd> {
-    const lane = this.#lanes.reduce((best, one) => (one.waiting < best.waiting ? one : best));
+    const lane = this.#lane();
     lane.waiting += 1;
     const mine = lane.last
-      .then(() => this.#start(lane.client, start, signal))
+      .then(async () => this.#start(await lane.client, start, signal))
       .finally(() => {
         lane.waiting -= 1;
       });
@@ -100,8 +89,25 @@ export class KernelHookRunner implements HookRunner {
     return mine;
   }
 
+  /** A free one, a new one while there may be more, or the one with the fewest that wait. */
+  #lane(): Lane {
+    const best = this.#lanes.reduce<Lane | undefined>(
+      (found, one) => (found === undefined || one.waiting < found.waiting ? one : found),
+      undefined,
+    );
+    if (best !== undefined && (best.waiting === 0 || this.#lanes.length === LANES)) return best;
+    const client = KernelClient.connect({ appHome: this.#options.appHome, as: "system" });
+    const lane: Lane = { client, last: Promise.resolve(), waiting: 0 };
+    this.#lanes.push(lane);
+    client.catch(() => {
+      // The next hook tries again with a new connection. Whoever waits for this one hears of the failure.
+      this.#lanes.splice(this.#lanes.indexOf(lane), 1);
+    });
+    return lane;
+  }
+
   async #start(client: KernelClient, start: HookStart, signal: AbortSignal): Promise<HookEnd> {
-    const { run_id, lease_epoch, contract } = this.#run;
+    const { run_id, lease_epoch, contract } = this.#options.run;
     const toolClass = STARTERS.find((name) => contract.tool_classes.includes(name));
     if (toolClass === undefined) {
       const text = "the contract of this run has no class of tools that may start a program";
@@ -144,7 +150,7 @@ export class KernelHookRunner implements HookRunner {
     { sha256, bytes }: { readonly sha256: string; readonly bytes: number },
   ): Promise<string> {
     if (bytes === 0) return "";
-    const { project_id } = this.#run.contract.project;
+    const { project_id } = this.#options.run.contract.project;
     const blob = await client.call("store.get_blob", {
       sha256,
       project_id,
@@ -165,8 +171,8 @@ export class KernelHookRunner implements HookRunner {
   async #stop(ended: AbortSignal): Promise<void> {
     while (!ended.aborted) {
       try {
-        const { run_id } = this.#run;
-        await this.#questions.call("trust.kill_sandbox", { run_id }, { deadlineMs: 5_000 });
+        const { client, run } = this.#options;
+        await client.call("trust.kill_sandbox", { run_id: run.run_id }, { deadlineMs: 5_000 });
       } catch {
         // intentionally ignored: the next round tries again, and the kernel ends the hook at its time limit anyway
       }

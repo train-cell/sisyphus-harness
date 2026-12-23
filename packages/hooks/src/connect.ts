@@ -37,32 +37,27 @@ export async function connectHooks(options: ConnectOptions): Promise<ConnectedHo
     if (problem !== null) onProblem?.({ hook_id, event, text: `it is blocked: ${problem}` });
   }
   const client = await KernelClient.connect({ appHome, as: "system" });
-  try {
-    const runner = await KernelHookRunner.connect({ appHome, run });
-    const log = new KernelHookLog({
-      client,
-      contract: run.contract,
-      modelId,
-      providerId,
-      startedMs: Date.parse(run.created_at),
-      clock: options.clock ?? systemClock,
-      ...(options.trace === undefined ? {} : { trace: options.trace }),
-      ...(options.originId === undefined ? {} : { originId: options.originId }),
-    });
-    const hooks = new RunHooks({
-      set,
-      runner,
-      log,
-      recheck: { misfit, right: kernelRights(client, run.run_id, requestsOf) },
-      ...(onProblem === undefined ? {} : { onProblem }),
-    });
-    const close = () => {
-      runner.close();
-      client.close();
-    };
-    return { hooks, close };
-  } catch (error) {
+  const runner = new KernelHookRunner({ appHome, run, client });
+  const log = new KernelHookLog({
+    client,
+    contract: run.contract,
+    modelId,
+    providerId,
+    startedMs: Date.parse(run.created_at),
+    clock: options.clock ?? systemClock,
+    ...(options.trace === undefined ? {} : { trace: options.trace }),
+    ...(options.originId === undefined ? {} : { originId: options.originId }),
+  });
+  const hooks = new RunHooks({
+    set,
+    runner,
+    log,
+    recheck: { misfit, right: kernelRights(client, run.run_id, requestsOf) },
+    ...(onProblem === undefined ? {} : { onProblem }),
+  });
+  const close = () => {
+    runner.close();
     client.close();
-    throw error;
-  }
+  };
+  return { hooks, close };
 }
