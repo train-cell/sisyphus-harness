@@ -283,9 +283,9 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
 - Diagnostics (token frames, telemetry, spans: `Space::Diagnostic`) commit without that wait, as Appendix A allows. A loss of power may
   take the last ones, always from the end, and never a write of the other kind that was answered. A follower whose cursor is then ahead of
   the run gets a reset.
-- The price, measured on the development machine under other load: about 4 ms for each commit (215 instead of 3,133 commits per second
-  from one client), and nothing for token frames. Reads have a connection of their own that cannot write, so a permission check does not
-  wait with a commit.
+- The price, measured with a debug build on the development machine under other load: about 5 ms for each commit that waits. One client
+  adds about 80 session entries per second (110 before; each one also flushes its blob) and about 2,000 calls with token text. Reads have a
+  connection of their own that cannot write, so a permission check does not wait with a commit: p95 0.51 ms beside four busy writers.
 
 ## Not in this build
 
