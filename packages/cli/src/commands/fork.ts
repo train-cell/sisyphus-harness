@@ -78,6 +78,7 @@ async function gapsOf(
 ): Promise<string[]> {
   const { run, story } = told;
   const { root } = run.contract.project;
+  // intentionally ignored: a project that cannot be found is said in the next line
   const now = await projectAt(root, io.env).catch(() => null);
   if (now === null) return [`the folder of the project is not there any more: ${root}`];
   // The context before the next turn is the one after this turn.

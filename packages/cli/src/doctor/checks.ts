@@ -3,11 +3,12 @@
  * something is missing. No check starts a model, sends a credential or asks a computer outside of this one.
  */
 import { execFile } from "node:child_process";
-import { stat, statfs } from "node:fs/promises";
+import { statfs } from "node:fs/promises";
 import { promisify } from "node:util";
 import { BRAND, PROTOCOL_VERSION } from "@harness/protocol";
 import { messageOf } from "../cause.ts";
 import { type KernelDoor, kernelBinary } from "../kernel.ts";
+import { lookAt } from "../look-at.ts";
 import { askPorts } from "../models/ask-port.ts";
 import { type ModelsFile, readModels } from "../models/settings.ts";
 import { hiddenPrograms, readSandbox } from "../work/sandbox-file.ts";
@@ -124,7 +125,7 @@ const CHECKS: readonly Check[] = [
     name: "App folder",
     look: async ({ kernel }) => {
       const { appHome } = kernel;
-      const found = await stat(appHome).catch(() => null);
+      const found = await lookAt(appHome);
       if (found === null) return ok(`${appHome} begins with the first run`);
       if (!found.isDirectory()) return missing(`${appHome} is no folder`, "move that file away");
       if ((found.mode & 0o077) !== 0)
@@ -136,7 +137,7 @@ const CHECKS: readonly Check[] = [
     id: "space",
     name: "Free space",
     look: async ({ kernel }) => {
-      const at = (await stat(kernel.appHome).catch(() => null)) === null ? "/" : kernel.appHome;
+      const at = (await lookAt(kernel.appHome)) === null ? "/" : kernel.appHome;
       const { bavail, bsize } = await statfs(at);
       const free = (bavail * bsize) / GB;
       const says = `${free.toFixed(0)} GB`;

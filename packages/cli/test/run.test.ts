@@ -1,8 +1,10 @@
 /** `run` from the goal to the receipt: the real kernel, sandbox, runtime and tools, with a scripted model (plan H12, 7.1). */
+
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { ContractTypes } from "@harness/protocol";
+import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import type { Around } from "./support/terminal.ts";
@@ -94,7 +96,7 @@ describe("run", () => {
     const [, folder = ""] = /works in (.+) on the branch/.exec(done.err) ?? [];
     expect(readFileSync(join(folder, "b.txt"), "utf8")).toBe("δύο\n");
     expect(readFileSync(join(folder, "a.txt"), "utf8")).toBe("ένα\n");
-    expect(shop.git("branch", "--list", "sisyphus/*")).toContain("sisyphus/");
+    expect(shop.git("branch", "--list", `${BRAND.command}/*`)).toContain(`${BRAND.command}/`);
   });
 
   it("changes only the places of --scope", async () => {

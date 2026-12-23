@@ -2,11 +2,12 @@
  * `$APP_HOME/config/sandbox.json`: what the commands of a run may use beside the project. The kernel reads it for each command and has the
  * last word: it opens no key, no part of the app folder and no project (docs/decisions/0002-kernel.md, "What the owner opens for commands").
  */
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { parseStrict } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
+import { lookAt, realAt } from "../look-at.ts";
 import { writePrivate } from "../private-file.ts";
 
 const FILE = "config/sandbox.json";
@@ -78,7 +79,7 @@ export interface Opened {
 /** A folder that the person has named, with `~` and from where they stand. */
 export async function openedAt(named: string, cwd: string): Promise<Opened> {
   const folder = resolve(cwd, named.replace(/^~(?=\/|$)/, homedir()));
-  const found = await stat(folder).catch(() => null);
+  const found = await lookAt(folder);
   if (found === null || !found.isDirectory()) throw new UsageError(`${folder} is no folder`);
   return opened(folder);
 }
@@ -87,7 +88,7 @@ async function opened(folder: string): Promise<Opened> {
   const hasPrograms = /^s?bin$/.test(basename(folder)) || basename(folder) === "shims";
   // npm and its relatives are links from `bin` into this folder beside it.
   const modules = join(dirname(folder), "lib", "node_modules");
-  const isThere = hasPrograms && (await stat(modules).catch(() => null))?.isDirectory() === true;
+  const isThere = hasPrograms && (await lookAt(modules))?.isDirectory() === true;
   return { folder, hasPrograms, needs: isThere ? [modules] : [] };
 }
 
@@ -100,7 +101,7 @@ export async function foldersOfPath(
   const found: Opened[] = [];
   for (const named of new Set((variable ?? "").split(delimiter))) {
     if (!isAbsolute(named) || known.has(named) || SYSTEM_PATH.includes(named)) continue;
-    const real = await realpath(named).catch(() => null);
+    const real = await realAt(named);
     if (real === null || (await isInProject(real))) continue;
     found.push({ ...(await opened(named)), hasPrograms: true });
   }
@@ -113,7 +114,7 @@ async function isInProject(folder: string): Promise<boolean> {
   for (let at = folder; at !== dirname(at); at = dirname(at)) {
     // Homebrew keeps itself in git, and it is no project of the person.
     if (!needsOpening(at)) return false;
-    if ((await stat(join(at, ".git")).catch(() => null)) !== null) return true;
+    if ((await lookAt(join(at, ".git"))) !== null) return true;
   }
   return false;
 }
@@ -127,7 +128,7 @@ export async function hiddenPrograms(
   const has = async (folders: readonly string[], name: string) => {
     for (const folder of folders) {
       if (!isAbsolute(folder)) continue;
-      if ((await stat(join(folder, name)).catch(() => null))?.isFile() === true) return true;
+      if ((await lookAt(join(folder, name)))?.isFile() === true) return true;
     }
     return false;
   };

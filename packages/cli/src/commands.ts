@@ -2,6 +2,7 @@
 import type { Command } from "./command.ts";
 import { cancel } from "./commands/cancel.ts";
 import { approve, deny } from "./commands/decide.ts";
+import { demo } from "./commands/demo.ts";
 import { doctor } from "./commands/doctor.ts";
 import { flags, flagsSet } from "./commands/flags.ts";
 import { fork } from "./commands/fork.ts";
@@ -49,5 +50,6 @@ export const COMMANDS: readonly Command[] = [
   keyDelete,
   rollback,
   doctor,
+  demo,
   workOn,
 ];

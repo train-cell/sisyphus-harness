@@ -1,8 +1,10 @@
 /** What one can do with a run afterwards: go on with it, look into it and ask why (plan H1, H12). */
+
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
@@ -191,8 +193,8 @@ describe("fork", () => {
     const deeper = await shop.cli(["run", "Και πάλι", "--session", again.session_id]);
     expect([deeper.exit, inWork.player.requests.length]).toEqual([0, 1]);
     // The copy of the fork lies beside the project and not inside another copy.
-    expect(deeper.err).toMatch(/works in .+έργο \d+-sisyphus\/[0-9a-f]+ on/);
-    expect(deeper.err).not.toMatch(/-sisyphus\/.+-sisyphus\//);
+    expect(deeper.err).toMatch(new RegExp(`works in .+έργο \\d+-${BRAND.command}/[0-9a-f]+ on`));
+    expect(deeper.err).not.toMatch(new RegExp(`-${BRAND.command}/.+-${BRAND.command}/`));
   });
 
   it("refuses a turn that is not there and a run without one", async () => {
