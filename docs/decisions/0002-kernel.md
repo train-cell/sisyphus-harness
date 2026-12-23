@@ -333,7 +333,7 @@ project in the sandbox, one program for each run. It changes nothing, reaches no
   nobody may read is also closed for the program by the sandbox. When the rules of a run change, a new program with the new rules answers.
 - **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file.
 
-M1.6 adds three methods that Appendix B does not have:
+M1.6 adds four methods that Appendix B does not have:
 
 | Method | What it does |
 |---|---|
