@@ -71,6 +71,9 @@ def test_who_said_it_is_never_mixed_up(lab: Lab, sessions: Sessions) -> None:
     assert said == {
         "user": True, "steer": True, "assistant": False, "tool": False, "summary": False,
     }  # fmt: skip
+    for found in page.found:
+        opened = sessions.open(PROJECT, found.link)
+        assert (opened.role, opened.by_person) == (found.role, found.by_person)
     only = sessions.search(PROJECT, Question(word, roles=("user", "steer")))
     assert {found.role for found in only.found} == {"user", "steer"}
     with pytest.raises(KernelError, match="ERR_SCHEMA_ENUM"):

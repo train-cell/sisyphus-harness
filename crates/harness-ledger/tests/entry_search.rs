@@ -204,6 +204,25 @@ fn a_turn_that_two_forks_took_along_is_one_hit_that_names_them() {
 }
 
 #[test]
+fn a_turn_in_very_many_forks_names_the_first_sixteen() {
+    let (_home, ledger) = fresh();
+    begin(&ledger, "session-one", "project-one");
+    say(&ledger, "session-one", 1, "user", "κοινό σημείο");
+    for number in 0..20 {
+        let name = format!("session-f{number}");
+        sessions::fork(&ledger, "session-one", 1, Some(name)).unwrap();
+    }
+    let page = ask(&ledger, ONE, "σημείο");
+    let copies: Vec<&str> = page.items[0]
+        .also_in
+        .iter()
+        .map(|copy| copy.session_id.as_str())
+        .collect();
+    let expected: Vec<String> = (0..16).map(|number| format!("session-f{number}")).collect();
+    assert_eq!(copies, expected);
+}
+
+#[test]
 fn another_project_stays_hidden_without_a_hint() {
     let (_home, ledger) = fresh();
     begin(&ledger, "session-one", "project-one");
@@ -516,6 +535,7 @@ fn one_entry_is_read_with_its_place_only_inside_its_project() {
     begin(&ledger, "session-one", "project-one");
     let said = say(&ledger, "session-one", 3, "tool", "αποτέλεσμα");
     let place = entry_search::place(&ledger, ONE, &said.entry_id).unwrap();
+    assert_eq!(place.entry_id, said.entry_id);
     assert_eq!(place.session_id, "session-one");
     assert_eq!(place.project_id, "project-one");
     assert_eq!((place.turn_index, place.role.as_str()), (3, "tool"));
