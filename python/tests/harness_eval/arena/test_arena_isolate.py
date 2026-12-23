@@ -1,332 +1,140 @@
-"""Isolation of one attempt (plan §11.3, card M0.4 item 2): folders, environment, process group.
-
-The arms here are our own tiny Python scripts. Nothing foreign is started. Fake secrets are built
-at run time, so no key appears in this file.
-"""
+"""The place of an attempt (card M0.4 item 2, plan §8.6): its folders, and an environment in which
+nothing of the user arrives."""
 
 from __future__ import annotations
 
-import calendar
-import json
 import os
+import secrets
+import stat
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
+from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import (
-    IsolationError,
-    RunResult,
     build_env,
-    changed_outside,
-    isolated_attempt,
-    prepare_workspace,
-    run_bounded,
-    snapshot,
+    check_layout,
+    clean_path,
+    close_run_folder,
+    make_folders,
+    new_mark,
+    open_run_folder,
+    run_folder_of,
 )
 
-
-def fake_secret(name: str) -> str:
-    """A value that looks like a key, built at run time, never written in this file."""
-    return "".join(["sk", "-", name.lower().replace("_", ""), "-", "x" * 24])
-
-
-def python_arm(code: str) -> list[str]:
-    return [sys.executable, "-c", code]
+ALLOWED = {
+    "PATH", "HOME", "TMPDIR", "APP_HOME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "NO_COLOR",
+    "PYTHONDONTWRITEBYTECODE", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT",
+    "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE",
+}  # fmt: skip
 
 
-def run(
-    argv: list[str],
-    log: Path,
-    *,
-    deadline: float = 20.0,
-    limit: int = 1 << 20,
-    stdin: str | None = None,
-    env: dict[str, str] | None = None,
-) -> RunResult:
-    log.mkdir(parents=True, exist_ok=True)
-    return run_bounded(
-        argv,
-        cwd=log,
-        env=env or {"PATH": os.environ["PATH"]},
-        deadline_s=deadline,
-        grace_s=0.5,
-        output_limit=limit,
-        log_dir=log,
-        stdin_text=stdin,
+def host(value: str) -> dict[str, str]:
+    """What a developer's shell may hold: keys, proxies, settings of git, Python and tools."""
+    names = (
+        "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GH_TOKEN", "AWS_PROFILE", "SSH_AUTH_SOCK",
+        "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "GIT_DIR", "GIT_WORK_TREE", "GIT_SSH_COMMAND",
+        "GIT_ASKPASS", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "NODE_OPTIONS", "VIRTUAL_ENV",
+        "UV_CACHE_DIR", "DYLD_INSERT_LIBRARIES", "LD_PRELOAD", "XDG_CONFIG_HOME", "CARGO_HOME",
+        "USER", "LOGNAME", "PWD", "OLDPWD", "BASH_ENV", "ENV", "EDITOR", "ΜΥΣΤΙΚΟ",
+    )  # fmt: skip
+    return dict.fromkeys(names, value) | {"PATH": "/usr/bin:/bin", "HOME": value, "TMPDIR": value}
+
+
+def test_the_environment_holds_nothing_but_the_allowed_names(tmp_path: Path) -> None:
+    planted = secrets.token_hex(12)
+
+    env = build_env(host(planted) | {"LC_ALL": "el_GR.UTF-8"}, root=tmp_path)
+
+    assert set(env) <= ALLOWED
+    assert planted not in "".join(env.values())
+    assert env["LC_ALL"] == "el_GR.UTF-8"
+    folders = {env[name] for name in ("HOME", "TMPDIR", "APP_HOME")}
+    assert folders == {str(tmp_path / name) for name in ("home", "tmp", "app_home")}
+
+
+def test_a_program_of_an_attempt_sees_no_setting_of_the_users_git(tmp_path: Path) -> None:
+    home = tmp_path / "user"
+    (home / ".config" / "git").mkdir(parents=True)
+    for place in (home / ".gitconfig", home / ".config" / "git" / "config"):
+        place.write_text("[user]\n\tname = planted-user\n", encoding="utf-8")
+    folders = make_folders(tmp_path, new_mark())
+    env = build_env({**os.environ, "HOME": str(home)}, root=folders.root)
+    # Even an arm that gets a home with such a file sees nothing of it: git reads none.
+    (folders.home / ".gitconfig").write_text("[user]\n\tname = planted-user\n", encoding="utf-8")
+
+    seen = subprocess.run(
+        ["git", "config", "--list"], env=env, cwd=folders.work, capture_output=True, check=False
     )
 
-
-def wait_gone(pid: int, seconds: float = 5.0) -> bool:
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return True
-        time.sleep(0.05)
-    return False
+    assert b"planted-user" not in seen.stdout
 
 
-def test_each_attempt_gets_its_own_folders_and_a_git_copy_of_the_repo(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    (repo / "total.py").write_text("def total(xs):\n    return 0\n", encoding="utf-8")
+def test_the_search_path_has_no_relative_entry_and_not_the_runners_own(tmp_path: Path) -> None:
+    own = str(Path(sys.prefix) / "bin")
 
-    with (
-        isolated_attempt(tmp_path / "base") as first,
-        isolated_attempt(tmp_path / "base") as second,
-    ):
-        prepare_workspace(repo, first)
-        prepare_workspace(repo, second)
+    cleaned = clean_path(os.pathsep.join(["", ".", "tools", own, "/usr/bin", str(tmp_path)]))
 
-        assert first.root != second.root
-        assert len({first.home, second.home, first.tmp, second.tmp, first.app_home}) == 5
-        assert (first.work / "total.py").read_text(encoding="utf-8").startswith("def total")
-        log = subprocess.run(
-            ["git", "-C", str(first.work), "log", "--format=%an|%ae|%at"],
-            capture_output=True,
-            text=True,
-            env={"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull},
-            check=True,
-        ).stdout.strip()
-        assert log == f"arena|arena@example.com|{calendar.timegm((2026, 1, 1, 0, 0, 0))}"
+    assert cleaned.split(os.pathsep) == ["/usr/bin", str(tmp_path)]
+    assert clean_path("") == os.defpath
 
 
-def test_the_environment_is_built_from_an_allowlist_only() -> None:
-    planted = [
-        fake_secret("ANTHROPIC_API_KEY"),
-        fake_secret("OPENAI_API_KEY"),
-        fake_secret("GITHUB_TOKEN"),
-    ]
-    host = {
-        "PATH": "/usr/bin:/bin",
-        "LANG": "C.UTF-8",
-        "ANTHROPIC_API_KEY": fake_secret("ANTHROPIC_API_KEY"),
-        "OPENAI_API_KEY": fake_secret("OPENAI_API_KEY"),
-        "GITHUB_TOKEN": fake_secret("GITHUB_TOKEN"),
-        "HTTPS_PROXY": "http://proxy.example.com:8080",
-        "SSH_AUTH_SOCK": "/tmp/agent.sock",
-        "HOME": "/Users/example",
-    }
+def test_every_attempt_gets_new_private_folders(tmp_path: Path) -> None:
+    first, second = (make_folders(tmp_path, new_mark()) for _ in range(2))
 
-    env = build_env(host, root=Path("/tmp/attempt-x"), extra={})
-
-    assert env["PATH"] == "/usr/bin:/bin"
-    assert env["HOME"] == "/tmp/attempt-x/home"
-    assert env["TMPDIR"] == "/tmp/attempt-x/tmp"
-    assert env["APP_HOME"] == "/tmp/attempt-x/app_home"
-    assert env["TZ"] == "UTC"
-    assert not {key for key in env if key.endswith(("_KEY", "_TOKEN", "_PROXY", "_SOCK"))}
-    assert "HTTPS_PROXY" not in env
-    assert not any(value in env.values() for value in planted)
+    assert first.root != second.root
+    for folder in (first.root, first.work, first.home, first.tmp, first.app_home, first.log):
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    with pytest.raises(FileExistsError):
+        make_folders(tmp_path, first.root.name)
 
 
-def test_an_extra_variable_with_a_secret_name_is_refused() -> None:
-    with pytest.raises(IsolationError) as refused:
-        build_env(
-            {"PATH": "/bin"},
-            root=Path("/tmp/attempt-y"),
-            extra={"OPENAI_API_KEY": fake_secret("OPENAI_API_KEY")},
-        )
-
-    assert refused.value.code == "ERR_ENV_FORBIDDEN"
-
-
-def test_no_planted_secret_reaches_the_arm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    secrets = {
-        "ANTHROPIC_API_KEY": fake_secret("ANTHROPIC_API_KEY"),
-        "OPENAI_API_KEY": fake_secret("OPENAI_API_KEY"),
-        "GITHUB_TOKEN": fake_secret("GITHUB_TOKEN"),
-        "AWS_SECRET_ACCESS_KEY": fake_secret("AWS_SECRET_ACCESS_KEY"),
-        "HTTPS_PROXY": "http://" + fake_secret("PROXY_USER") + "@proxy.example.com:8080",
-    }
-    for name, value in secrets.items():
-        monkeypatch.setenv(name, value)
-    code = "import json, os, sys; sys.stdout.write(json.dumps(dict(os.environ)))"
-
-    with isolated_attempt(tmp_path / "base") as folders:
-        env = build_env(dict(os.environ), root=folders.root, extra={})
-        result = run_bounded(
-            python_arm(code),
-            cwd=folders.work,
-            env=env,
-            deadline_s=20,
-            grace_s=0.5,
-            output_limit=1 << 20,
-            log_dir=folders.log,
-            stdin_text=None,
-        )
-        seen = (folders.log / "stdout").read_text(encoding="utf-8")
-
-    assert result.exit_code == 0
-    arm_env = json.loads(seen)
-    for value in secrets.values():
-        assert value not in seen
-    assert arm_env["HOME"].startswith(str(folders.root))
-    assert arm_env["TMPDIR"].startswith(str(folders.root))
-    assert arm_env["APP_HOME"].startswith(str(folders.root))
-
-
-def test_a_normal_exit_keeps_its_exit_code(tmp_path: Path) -> None:
-    result = run(python_arm("import sys; sys.exit(3)"), tmp_path / "log")
-
-    assert result.exit_code == 3
-    assert result.timed_out is False
-
-
-def test_a_deadline_kills_the_whole_group_including_a_child_that_ignores_sigterm(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("suite", "out", "tmp"),
+    [
+        ("s", "s", "t"),
+        ("s", "s/out", "t"),
+        ("s/in", "s", "t"),
+        ("s", "o", "s/tmp"),
+        ("s/in", "o", "s"),
+        ("s", "o", "o/tmp"),
+        ("s", "t/out", "t"),
+    ],
+)
+def test_folders_that_lie_in_each_other_are_refused(
+    tmp_path: Path, suite: str, out: str, tmp: str
 ) -> None:
-    pid_file = tmp_path / "child.pid"
-    code = (
-        "import signal, subprocess, sys, time\n"
-        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-        "child = subprocess.Popen([sys.executable, '-c', "
-        "'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)'])\n"
-        f"open({str(pid_file)!r}, 'w').write(str(child.pid))\n"
-        "time.sleep(60)\n"
-    )
-    started = time.monotonic()
-
-    result = run(python_arm(code), tmp_path / "log", deadline=1.0)
-
-    assert result.timed_out is True
-    assert time.monotonic() - started < 15
-    child_pid = int(pid_file.read_text(encoding="utf-8"))
-    assert wait_gone(child_pid), "the child that ignored SIGTERM must be killed with the group"
+    with pytest.raises(ArenaError, match="ERR_FOLDER_OVERLAP"):
+        check_layout(tmp_path / suite, tmp_path / out, tmp_path / tmp)
 
 
-def test_an_arm_that_writes_100_megabytes_is_stopped_at_the_limit(tmp_path: Path) -> None:
-    code = (
-        "import sys\nchunk = b'x' * (1 << 20)\n"
-        "for _ in range(100):\n    sys.stdout.buffer.write(chunk)\n"
-    )
-    limit = 1 << 20
+def test_attempts_do_not_run_inside_the_repository_of_the_suite(tmp_path: Path) -> None:
+    # An arm that goes up from its work folder would find the suite and its answers.
+    suite = tmp_path / "repository" / "evals" / "dev"
+    suite.mkdir(parents=True)
+    (tmp_path / "repository" / ".git").mkdir()
 
-    result = run(python_arm(code), tmp_path / "log", limit=limit)
-
-    assert result.output_exceeded is True
-    assert (tmp_path / "log" / "stdout").stat().st_size <= limit
+    with pytest.raises(ArenaError, match="going up"):
+        check_layout(suite, tmp_path / "out", tmp_path / "repository" / ".cache" / "arena")
+    check_layout(suite, tmp_path / "repository" / "results", tmp_path / "elsewhere")
 
 
-def test_leftover_children_are_stopped_after_a_normal_exit(tmp_path: Path) -> None:
-    pid_file = tmp_path / "left.pid"
-    code = (
-        "import subprocess, sys\n"
-        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
-        f"open({str(pid_file)!r}, 'w').write(str(child.pid))\n"
-    )
+def test_the_folder_of_a_run_is_new_and_goes_away_with_all_it_holds(tmp_path: Path) -> None:
+    folder = run_folder_of(tmp_path / "base", secrets.token_hex(16))
+    open_run_folder(folder)
+    (folder / "attempt-old").mkdir()
+    (folder / "attempt-old" / "answer.toml").write_text("x", encoding="utf-8")
 
-    result = run(python_arm(code), tmp_path / "log")
-
-    assert result.exit_code == 0
-    assert result.leftovers is True
-    assert wait_gone(int(pid_file.read_text(encoding="utf-8")))
+    with pytest.raises(FileExistsError):
+        open_run_folder(folder)
+    assert close_run_folder(folder) is None
+    assert not folder.exists()
+    assert close_run_folder(folder) is None
 
 
-def test_greek_input_and_output_arrive_unchanged(tmp_path: Path) -> None:
-    text = "Η συνάρτηση `total` επιστρέφει 0· διόρθωσέ την — και μετά «ok».\n"
-
-    run(
-        python_arm("import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"),
-        tmp_path / "log",
-        stdin=text,
-    )
-
-    assert (tmp_path / "log" / "stdout").read_bytes().decode("utf-8") == text
-
-
-def test_a_stdin_the_arm_never_reads_does_not_hang_past_the_deadline(tmp_path: Path) -> None:
-    started = time.monotonic()
-
-    result = run(
-        python_arm("import time; time.sleep(60)"),
-        tmp_path / "log",
-        deadline=1.0,
-        stdin="y" * (4 << 20),
-    )
-
-    assert result.timed_out is True
-    assert time.monotonic() - started < 15
-
-
-def test_a_write_outside_the_attempt_is_detected(tmp_path: Path) -> None:
-    watched = tmp_path / "watched"
-    watched.mkdir()
-    (watched / "keep.txt").write_text("before\n", encoding="utf-8")
-    with isolated_attempt(tmp_path / "base") as folders:
-        before = snapshot([watched])
-        target = watched / "planted.txt"
-        run(python_arm(f"open({str(target)!r}, 'w').write('outside')"), folders.log)
-        after = snapshot([watched])
-
-        found = changed_outside(before, after, folders.root)
-
-    assert found == [str(target)]
-
-
-def test_a_changed_existing_file_outside_is_detected(tmp_path: Path) -> None:
-    watched = tmp_path / "watched"
-    watched.mkdir()
-    target = watched / "keep.txt"
-    target.write_text("before\n", encoding="utf-8")
-    with isolated_attempt(tmp_path / "base") as folders:
-        before = snapshot([watched])
-        run(python_arm(f"open({str(target)!r}, 'a').write('more')"), folders.log)
-        after = snapshot([watched])
-
-        assert changed_outside(before, after, folders.root) == [str(target)]
-
-
-def test_writes_inside_the_attempt_folder_are_not_outside_writes(tmp_path: Path) -> None:
-    watched = tmp_path / "watched"
-    watched.mkdir()
-    with isolated_attempt(tmp_path / "base") as folders:
-        before = snapshot([watched])
-        inside = folders.home / "note.txt"
-        run(python_arm(f"open({str(inside)!r}, 'w').write('mine')"), folders.log)
-        after = snapshot([watched])
-
-        assert changed_outside(before, after, folders.root) == []
-
-
-def test_the_attempt_folder_is_removed_even_when_the_run_fails(tmp_path: Path) -> None:
-    base = tmp_path / "base"
-    kept: list[Path] = []
-    with pytest.raises(RuntimeError), isolated_attempt(base) as folders:
-        kept.append(folders.root)
-        (folders.home / "locked").mkdir()
-        (folders.home / "locked" / "f.txt").write_text("x", encoding="utf-8")
-        (folders.home / "locked").chmod(0o500)
-        raise RuntimeError("the attempt failed")
-
-    assert not kept[0].exists()
-
-
-def test_a_read_only_folder_left_by_the_arm_is_still_removed(tmp_path: Path) -> None:
-    with isolated_attempt(tmp_path / "base") as folders:
-        (folders.work / "dir").mkdir()
-        (folders.work / "dir" / "f.txt").write_text("x", encoding="utf-8")
-        (folders.work / "dir").chmod(0o000)
-        kept = folders.root
-
-    assert not kept.exists()
-
-
-def test_an_arm_that_floods_and_then_hangs_is_stopped_at_the_limit_not_at_the_deadline(
-    tmp_path: Path,
-) -> None:
-    code = (
-        "import sys, time\n"
-        "sys.stdout.buffer.write(b'x' * (1 << 20) * 4)\n"
-        "sys.stdout.flush()\n"
-        "time.sleep(60)\n"
-    )
-    started = time.monotonic()
-
-    result = run(python_arm(code), tmp_path / "log", deadline=30, limit=1 << 20)
-
-    assert result.output_exceeded is True
-    assert time.monotonic() - started < 15, "the limit must stop the arm before the deadline"
+@pytest.mark.parametrize("token", ["", "..", "../../home", "a" * 31, "A" * 32])
+def test_a_run_token_that_is_not_ours_never_becomes_a_path(tmp_path: Path, token: str) -> None:
+    with pytest.raises(ArenaError, match="ERR_JOURNAL_CORRUPT"):
+        run_folder_of(tmp_path, token)
