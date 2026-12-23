@@ -132,6 +132,9 @@ export async function attempt(
         callsTogether = Math.max(callsTogether, calls);
     },
     ...options,
+  }).catch(async (error: unknown) => {
+    await endRun(system, runId);
+    throw error;
   });
   signal.throwIfAborted();
   const { receipt, answer } = done;
@@ -141,6 +144,17 @@ export async function attempt(
     work: { folder: root, finalText: answer, ended, callsTogether },
     usage: receipt.usage,
   };
+}
+
+/** The end of a run that nobody works on any more. Without it the run would wait for a worker, in a project that is gone. */
+async function endRun(system: Bench["system"], run_id: string): Promise<void> {
+  try {
+    await system.call("run.cancel", {
+      ...{ command_id: `end-${run_id}`, run_id, reason: "the measurement broke off" },
+    });
+  } catch {
+    // intentionally ignored: it has ended already, or the kernel is gone, and the first failure says more
+  }
 }
 
 function endOf({ terminal_state, state_reason }: ContractTypes["ResultReceipt"]): string {
