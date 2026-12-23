@@ -327,6 +327,33 @@ mod tests {
         places.take(one, false, &free, short).unwrap();
     }
 
+    /// Many come for the last place at the same moment, again and again.
+    #[test]
+    fn never_more_have_a_place_than_there_are() {
+        let places = Places::default();
+        let (now, highest) = (AtomicU32::new(0), AtomicU32::new(0));
+        let three: &(dyn Fn() -> _ + Sync) = &|| Ok(3);
+        let stop = Stop::default();
+        std::thread::scope(|scope| {
+            for number in 0..12_u32 {
+                let (places, now, highest, stop) = (&places, &now, &highest, &stop);
+                scope.spawn(move || {
+                    for _ in 0..20 {
+                        let place = places.take(three, number % 2 == 0, stop, LONG).unwrap();
+                        let taken = now.fetch_add(1, Ordering::SeqCst) + 1;
+                        highest.fetch_max(taken, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_micros(200));
+                        now.fetch_sub(1, Ordering::SeqCst);
+                        drop(place);
+                    }
+                });
+            }
+        });
+        assert_eq!(highest.load(Ordering::SeqCst), 3);
+        let line = places.lock();
+        assert_eq!((line.taken, line.waiting.len()), (0, 0));
+    }
+
     /// The machine gets room again while a command waits, and nobody calls.
     #[test]
     fn a_number_that_rises_is_seen_without_a_call() {
