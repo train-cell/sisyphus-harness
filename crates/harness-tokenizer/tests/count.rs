@@ -257,6 +257,43 @@ fn a_tokenizer_that_cannot_count_is_an_error_with_its_reason() {
 }
 
 #[test]
+fn an_exact_count_ends_when_the_file_changes_also_when_the_tokenizer_is_loaded() {
+    let world = World::new();
+    let prompt = INPUTS[0].1;
+    let (id, verdict) = world.find(&samples(by_hand));
+    assert_eq!(verdict, Verdict::Passed);
+    assert_eq!(world.count(&id, prompt, true).method, CountMethod::Exact);
+    let file = world.folder.path().join("maker/small/tokenizer.json");
+    let first = fs::read(&file).expect("the file");
+    // The same content again, as after a second download, is still the same tokenizer.
+    fs::write(&file, &first).expect("the same file");
+    assert_eq!(world.count(&id, prompt, true).method, CountMethod::Exact);
+
+    let request = CountRequest {
+        profile_id: Some(id.clone()),
+        text: prompt.into(),
+        serialized: true,
+        text_class: None,
+    };
+    fs::write(&file, tokenizer(&["other"]).to_string()).expect("another tokenizer");
+    let Err(CountError::Unavailable(reason)) = world.book.count(&request) else {
+        panic!("a changed file must not count");
+    };
+    assert!(reason.contains("has changed"), "{reason}");
+    // The next search finds the new file, and nobody can choose the profile of the old one any more.
+    let (new, verdict) = world.find(&[]);
+    assert_ne!(new, id);
+    assert_eq!(verdict, Verdict::NotTested);
+    let listed = world.book.list(Some("maker/small")).expect("a list");
+    let ids: Vec<&str> = listed
+        .iter()
+        .map(|report| report.profile.profile_id.0.as_str())
+        .collect();
+    assert_eq!(ids, [new.as_str(), NO_TOKENIZER]);
+    assert_eq!(world.book.count(&request), Err(CountError::UnknownProfile));
+}
+
+#[test]
 fn a_file_that_cuts_or_fills_up_texts_does_not_change_the_count() {
     let mut file = tokenizer(&WORDS);
     file["truncation"] =

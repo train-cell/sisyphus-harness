@@ -20,6 +20,7 @@ tokenizers.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]
+nix.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
 
