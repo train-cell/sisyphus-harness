@@ -10,6 +10,7 @@ use crate::table::{self, Scope, State, Who};
 use crate::tokens::{RunClaims, TokenError};
 use harness_ledger::runs;
 use harness_protocol::contracts_generated::rpc_generated::Handshake;
+use harness_protocol::contracts_generated::run_generated::RunEventType;
 use harness_protocol::decode::decode;
 use harness_protocol::version::{ProtocolVersion, negotiate};
 use harness_protocol::{parse_strict, validate};
@@ -178,15 +179,24 @@ impl Session {
                 }),
             )]);
         }
-        feed.events
-            .into_iter()
-            .map(|event| {
-                subscription.cursor = event.run_seq;
-                let value = serde_json::to_value(&event).map_err(|_| KernelError::internal())?;
-                let value = answer::notification("run.event", "RunEvent", value)?;
-                Ok(notification("run.event", value))
-            })
-            .collect()
+        let mut sent = Vec::new();
+        let mut ended = false;
+        for event in feed.events {
+            subscription.cursor = event.run_seq;
+            ended = ends_the_run(&event.event_type);
+            let value = serde_json::to_value(&event).map_err(|_| KernelError::internal())?;
+            let value = answer::notification("run.event", "RunEvent", value)?;
+            sent.push(notification("run.event", value));
+            if ended {
+                break;
+            }
+        }
+        // The terminal event is the last one of a run: the subscription ends with it, so the connection sends
+        // nothing more for the run (no keepalive either).
+        if ended {
+            self.subscription = None;
+        }
+        Ok(sent)
     }
 
     /// Answers one line. Every line gets exactly one answer, or the connection ends.
@@ -413,6 +423,17 @@ impl Session {
         if method != "run.events" || params.get("follow") != Some(&Value::Bool(true)) {
             return;
         }
+        // A run whose last event in the answer is its terminal event has ended: there is nothing to follow.
+        let ended = answer
+            .get("events")
+            .and_then(Value::as_array)
+            .and_then(|events| events.last())
+            .and_then(|event| event.get("event_type"))
+            .and_then(Value::as_str)
+            .is_some_and(|kind| matches!(kind, "done" | "error"));
+        if ended {
+            return;
+        }
         let run_id = answer.get("run_id").and_then(Value::as_str);
         let cursor = answer.get("last_seq").and_then(Value::as_i64);
         if let (Some(run_id), Some(cursor)) = (run_id, cursor) {
@@ -548,4 +569,9 @@ fn project_of(principal: &Principal) -> String {
         Principal::Worker(claims) => claims.project_id.clone(),
         _ => HOME_PROJECT.to_owned(),
     }
+}
+
+/// True for the event that ends a run: `done` for a run that succeeded, `error` for every other end.
+fn ends_the_run(kind: &RunEventType) -> bool {
+    matches!(kind, RunEventType::Done | RunEventType::Error)
 }
