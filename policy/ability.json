@@ -2,7 +2,7 @@
   "format": "ability_policy/1",
   "suite": {
     "version": "1",
-    "sha256": "f28276b92808523510613b6a0091c1cadb30a61a0e44bb6024c567ccf5fb34b1"
+    "sha256": "4b82cf082f4bb3f02873808e8a36e1033aa59d683fc27cbab61de1c248b47712"
   },
   "min_attempts": 5,
   "least_bound": 0.5,
