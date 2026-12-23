@@ -99,11 +99,9 @@ impl Approvals {
     }
 
     /// Whether this device may answer this question of the owner now: it was in the list when the question was asked, and it still
-    /// acts for the owner.
+    /// acts for the owner. A question to one device has an empty list.
     fn acts_for_owner(&self, sealed: &Sealed, device_id: &Id) -> Result<bool> {
-        Ok(sealed.grant_id.is_none()
-            && sealed.owner_devices().contains(device_id)
-            && self.owner_devices()?.contains(device_id))
+        Ok(sealed.owner_devices().contains(device_id) && self.owner_devices()?.contains(device_id))
     }
 
     /// Asks a person (`trust.approval_create`). The question ends by itself after `life`.

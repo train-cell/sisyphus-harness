@@ -2,8 +2,8 @@
 //! target, so that a refusal means the sandbox and not a mistake of the probe.
 //!
 //! The probes touch only planted files, programs that the test started, and loopback listeners of the test. The programs that
-//! reach the keychain, the clipboard or the desktop are never started: for them the lines of the profile are tested
-//! (`src/sandbox/seatbelt.rs`), and here one service name that does not exist.
+//! reach the keychain, the clipboard or the desktop are never started and their services are never called: a program inside
+//! asks macOS whether it may, by their real names.
 #![cfg(target_os = "macos")]
 #![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 

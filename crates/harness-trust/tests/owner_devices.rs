@@ -304,6 +304,9 @@ fn nobody_answers_in_the_name_of_a_marked_device() {
     let place = place();
     let (phone, other) = (place.pair(GREEK, true), place.pair("Ξένο", false));
     let question = place.ask(&action("make"));
+    let code = place.approvals.pending(NOW).unwrap().questions[0]
+        .short_code
+        .clone();
     let by = |kind: &str, id: &Id, grant: Option<&Id>| Decider {
         principal: principal(kind, id),
         grant_id: grant.cloned(),
@@ -322,6 +325,15 @@ fn nobody_answers_in_the_name_of_a_marked_device() {
             Code::Denied,
             "{decider:?}"
         );
+        // With the right code of the question it is still somebody else.
+        let decision: ApprovalDecision = serde_json::from_value(json!({
+            "approval_id": question.approval_id, "decision": "approved", "short_code": code,
+            "decided_by": decider.principal, "decided_by_surface": "mobile",
+            "decision_revision": 0, "decided_utc": question.created_at,
+        }))
+        .unwrap();
+        let answer = place.approvals.decide(&decider, &decision, NOW);
+        assert_eq!(answer.unwrap_err().code(), Code::Denied, "{decider:?}");
     }
     // The connection is one of another device, and the message names the marked one.
     let decision: ApprovalDecision = serde_json::from_value(json!({
@@ -417,8 +429,9 @@ fn a_mark_that_the_owner_did_not_give_is_none() {
         let question = place.ask(&action("make"));
         assert_eq!(place.refused(&plain.decider(), &question), Code::Denied);
     }
-    // The mark belongs to the device as it was: another token or another name in its row ends it.
-    let changes: [fn(&mut Device); 2] = [
+    // The mark belongs to the device as it was: another ID, another token or another name in its row ends it.
+    let changes: [fn(&mut Device); 3] = [
+        |device| device.device_id = Id(format!("dev_{}", "0".repeat(32))),
         |device| device.token_sha256.0 = "0".repeat(64),
         |device| device.name = "Το κινητό του Νίκου".to_owned(),
     ];
