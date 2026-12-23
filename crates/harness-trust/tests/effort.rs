@@ -9,8 +9,9 @@ use nix::time::{ClockId, clock_gettime};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
-/// The judge may work so long on one command, in a debug build. The slowest text here needs about a fifth of it.
-const LIMIT: Duration = Duration::from_secs(5);
+/// The judge may work so long on one command, in a debug build. The slowest text here needs half of it on a calm computer (3.9 s; 0.6 s in a
+/// release), and up to two thirds on a busy one.
+const LIMIT: Duration = Duration::from_secs(8);
 /// The longest command that is read has a little more letters than this.
 const SIZE: usize = 60_000;
 
