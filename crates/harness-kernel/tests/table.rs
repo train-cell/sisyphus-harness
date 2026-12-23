@@ -38,6 +38,8 @@ const ADDED: &[(&str, &str)] = &[
     ("codeidx.talk_server", "M1.6"),
     ("ledger.outbox_pending", "M1.8"),
     ("ledger.session_entries", "M1.8"),
+    ("provider.open_request", "M2.1"),
+    ("provider.read_answer", "M2.1"),
     ("run.append_event", "M1.3"),
     ("run.list", "M1.9"),
     ("trust.approval_list", "M1.9"),
@@ -265,7 +267,8 @@ fn known_type(name: &str, types: &std::collections::BTreeMap<String, serde_json:
 fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
     // A write says what a repeat does; a read is a plain read. Every write takes a command ID, except the one
     // whose key is its content (`store.put_blob`), the one that ends the kernel, the two that carry a secret, because the log of
-    // commands keeps a digest of each request and the whole answer, and the two that talk with a program which remembers what was said.
+    // commands keeps a digest of each request and the whole answer, the two that talk with a program which remembers what was said,
+    // and the two that talk with a provider, which would bill the same question again.
     let not_safe: Vec<&str> = METHODS
         .iter()
         .filter(|spec| matches!(spec.repeat, Repeat::NotSafe(_)))
@@ -278,7 +281,9 @@ fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
             "trust.secret_set",
             "trust.device_pair",
             "codeidx.open_server",
-            "codeidx.talk_server"
+            "codeidx.talk_server",
+            "provider.open_request",
+            "provider.read_answer"
         ],
         "nothing else is not_safe"
     );

@@ -284,7 +284,7 @@ describe("what is refused before anything begins", () => {
     expect((await shop.at.system.call("run.list", { limit: 500 })).runs).toHaveLength(before);
   });
 
-  it("does not send words to a model whose key it cannot use", async () => {
+  it("does not send words to a model elsewhere of which nobody has said the price", async () => {
     await shop.scene([says(text("Κανείς δεν ρωτά."))]);
     const provider = {
       id: "far",
@@ -296,6 +296,6 @@ describe("what is refused before anything begins", () => {
     shop.models({ default: "far/big", providers: [provider] });
     const done = await run(["Κάνε κάτι"]);
     expect(done.exit).toBe(6);
-    expect(done.err).toContain('needs the key "far.key"');
+    expect(done.err).toContain("nobody has said what far/big costs");
   });
 });

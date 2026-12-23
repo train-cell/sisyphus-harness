@@ -16,6 +16,8 @@ import type { KernelMethods } from "./table/kernel.ts";
 import { kernelSpecs } from "./table/kernel.ts";
 import type { LedgerMethods } from "./table/ledger.ts";
 import { ledgerSpecs } from "./table/ledger.ts";
+import type { ProviderMethods } from "./table/provider.ts";
+import { providerSpecs } from "./table/provider.ts";
 import type { RecordMethods } from "./table/records.ts";
 import { recordSpecs } from "./table/records.ts";
 import type { RunMethods } from "./table/run.ts";
@@ -41,7 +43,8 @@ export interface MethodTable
     TokenMethods,
     TrustMethods,
     GuardMethods,
-    CodeMethods {}
+    CodeMethods,
+    ProviderMethods {}
 
 export type MethodName = keyof MethodTable;
 export type MethodParams = { readonly [M in MethodName]: MethodTable[M]["params"] };
@@ -65,6 +68,7 @@ const JOINED = {
   ...trustSpecs,
   ...guardSpecs,
   ...codeSpecs,
+  ...providerSpecs,
 };
 
 /** Every write may carry its command ID (a `same_key` write takes one and ignores it): the envelope is checked here. */

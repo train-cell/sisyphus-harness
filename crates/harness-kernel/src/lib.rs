@@ -21,6 +21,7 @@ pub mod maintenance;
 pub mod methods;
 pub mod named_files;
 pub mod peer;
+pub mod provider;
 pub mod reply;
 pub mod rules;
 pub mod secret_place;

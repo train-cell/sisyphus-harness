@@ -1,0 +1,546 @@
+//! A run asks a provider through the kernel (plan §5.4 "Provider broker", Appendix B "Brokered use"). Each provider here is a server of
+//! the test on this computer, and each key is made up and put together from pieces.
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use common::kills::wait_death;
+use common::provider::{Provider, answer};
+use common::work::{
+    code_of, contract, moves, ok, receipt, submitted, system, token_of, until_lost, worker,
+};
+use common::{Client, Home, start};
+use serde_json::{Value, json};
+use std::io::{ErrorKind, Read, Write};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+const RUN: &str = "run-1";
+
+fn key() -> String {
+    format!("{}{}", "sk-example-", "q7".repeat(12))
+}
+
+fn models(address: &str) -> Value {
+    json!({
+        "providers": [{
+            "id": "cloud", "dialect": "openai", "base_url": format!("{address}/v1"), "secret": "cloud-key",
+            "models": [
+                {"id": "big", "max_output_tokens": 1000, "price": {
+                    "input_per_mtok": 3.0, "cached_input_per_mtok": 0.3, "output_per_mtok": 15.0, "as_of": "2026-12-01"
+                }},
+                {"id": "small"},
+            ],
+        }],
+    })
+}
+
+/// A home whose owner has a provider at this address and its key.
+fn home_with(address: &str) -> Home {
+    let home = Home::new();
+    home.config("models.json", &models(address).to_string());
+    home
+}
+
+fn keep_key(home: &Home) {
+    let mut owner = Client::connect(&home.socket());
+    owner.handshake(Some(&home.token("owner.token")));
+    let wish = json!({"name": "cloud-key", "value": key()});
+    ok(owner.call("trust.secret_set", wish));
+}
+
+fn submit(system: &mut Client, run_id: &str, change: impl FnOnce(&mut Value)) -> String {
+    let mut contract = contract(run_id);
+    contract["privacy"] = json!({"local_only": false, "allowed_providers": ["cloud"]});
+    change(&mut contract);
+    system.call(
+        "ledger.session_create",
+        json!({"session_id": "sess-7", "surface": "tui", "mode": "ask", "model_profile": "default", "project_id": "proj-alpha"}),
+    );
+    token_of(&system.call(
+        "run.submit",
+        json!({"command_id": format!("submit-{run_id}"), "contract": contract}),
+    ))
+}
+
+fn question(text: &str) -> Value {
+    json!({"model": "big", "max_tokens": 100, "stream": true, "messages": [{"role": "user", "content": text}]})
+}
+
+fn ask(run_id: &str, body: Value) -> Value {
+    json!({"run_id": run_id, "provider": "cloud", "path": "chat/completions", "body": body})
+}
+
+fn begin(worker: &mut Client, run_id: &str, body: Value) -> String {
+    let begun = ok(worker.call("provider.open_request", ask(run_id, body)));
+    begun["request_id"].as_str().unwrap().to_owned()
+}
+
+fn read(worker: &mut Client, run_id: &str, request_id: &str, wait_ms: u64) -> Value {
+    ok(worker.call(
+        "provider.read_answer",
+        json!({"run_id": run_id, "request_id": request_id, "wait_ms": wait_ms}),
+    ))
+}
+
+/// Everything until the end: the last piece and all the bytes.
+fn read_all(worker: &mut Client, run_id: &str, request_id: &str) -> (Value, String) {
+    let mut bytes = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        assert!(Instant::now() < deadline, "the answer never ends");
+        let piece = read(worker, run_id, request_id, 5_000);
+        bytes.extend(
+            STANDARD
+                .decode(piece["data_base64"].as_str().unwrap())
+                .unwrap(),
+        );
+        if piece["has_ended"] == json!(true) {
+            return (piece, String::from_utf8(bytes).unwrap());
+        }
+    }
+}
+
+/// Whether anything below the home has this text, in any file.
+fn stands_in_a_file(folder: &std::path::Path, text: &str) -> bool {
+    std::fs::read_dir(folder).unwrap().flatten().any(|entry| {
+        let kind = entry.file_type().unwrap();
+        if kind.is_dir() {
+            return stands_in_a_file(&entry.path(), text);
+        }
+        kind.is_file()
+            && std::fs::read(entry.path())
+                .unwrap()
+                .windows(text.len())
+                .any(|part| part == text.as_bytes())
+    })
+}
+
+#[test]
+fn a_question_goes_out_with_the_key_and_the_answer_comes_back_without_it() {
+    // The provider says the key again, once in a header and once in two halves with a pause between them.
+    let provider = Provider::new(|_, mut stream| {
+        let key = key();
+        let (first, second) = key.split_at(15);
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nx-request-id: r-{key}\r\nset-cookie: a={key}\r\n\r\ndata: γεια {first}"
+        )
+        .unwrap();
+        stream.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        write!(stream, "{second} τέλος\n\n").unwrap();
+    });
+    let home = home_with(&provider.address());
+    let mut kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let mut worker = worker(&home, &token);
+    let id = begin(&mut worker, RUN, question("Καλημέρα"));
+    let (last, text) = read_all(&mut worker, RUN, &id);
+    assert_eq!(last["failed"], Value::Null);
+    assert_eq!(last["status"], json!(200));
+    assert_eq!(text, "data: γεια *** τέλος\n\n");
+    assert_eq!(
+        last["headers"],
+        json!([
+            {"name": "content-type", "value": "text/event-stream"},
+            {"name": "x-request-id", "value": "r-***"},
+        ])
+    );
+    // 100 tokens may be written, each at 15 dollars a million, and the question has a price too.
+    let most = last["most_micro_usd"].as_u64().unwrap();
+    assert!((1_500..10_000).contains(&most), "{most}");
+    let [got] = provider.got().try_into().unwrap();
+    assert_eq!(got.line, "POST /v1/chat/completions HTTP/1.1");
+    assert_eq!(
+        got.header("authorization"),
+        Some(format!("Bearer {}", key()).as_str())
+    );
+    assert_eq!(got.header("content-type"), Some("application/json"));
+    assert_eq!(got.header("cookie"), None);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&got.body).unwrap(),
+        question("Καλημέρα")
+    );
+    kernel.stop();
+    assert!(!stands_in_a_file(&home.path(), &key()), "the key was kept");
+    let log = std::fs::read_to_string(home.path().join("logs/kernel.log")).unwrap();
+    assert!(log.contains("provider cloud answered status=200"), "{log}");
+}
+
+#[test]
+fn nothing_is_sent_that_the_contract_or_the_settings_do_not_allow() {
+    let provider = Provider::saying(answer("200 OK", "", "{}"));
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let with = |name: &str, value: Value| {
+        let mut wish = ask(RUN, question("a"));
+        wish[name] = value;
+        wish
+    };
+    // Refused at once.
+    for (wish, code) in [
+        (with("provider", json!("other")), "ERR_DENIED"),
+        (with("provider", json!("Not A Name")), "ERR_DENIED"),
+        (with("run_id", json!("run-2")), "ERR_DENIED"),
+        (with("key", json!("x")), "ERR_SCHEMA_UNKNOWN_FIELD"),
+    ] {
+        let answer = mine.call("provider.open_request", wish);
+        assert_eq!(code_of(&answer), code, "{answer}");
+    }
+    // Refused by the broker, before anything is sent.
+    let mut other_model = question("a");
+    other_model["model"] = json!("huge");
+    let mut long = question("a");
+    long["max_tokens"] = json!(100_000);
+    let mut leaking = question("a");
+    leaking["messages"][0]["content"] = json!(format!("my key is {}", key()));
+    for wish in [
+        with("path", json!("files")),
+        with("path", json!("../v1/chat/completions")),
+        with("path", json!("@example.com/chat")),
+        with("body", other_model),
+        with("body", long),
+        with("body", leaking),
+        with(
+            "body",
+            json!({"model": "big", "tools": [{"type": "web_search"}]}),
+        ),
+    ] {
+        let begun = ok(mine.call("provider.open_request", wish.clone()));
+        let id = begun["request_id"].as_str().unwrap();
+        let (last, text) = read_all(&mut mine, RUN, id);
+        assert_eq!(last["failed"]["code"], json!("ERR_DENIED"), "{wish}");
+        assert_eq!((text.as_str(), &last["status"]), ("", &Value::Null));
+        assert!(!last.to_string().contains(&key()));
+    }
+    // The provider of this test is on this computer, so no price is needed. Elsewhere it is, and the answer says what to do.
+    let mut unpriced = question("a");
+    unpriced["model"] = json!("small");
+    let begun = ok(mine.call("provider.open_request", with("body", unpriced)));
+    let (last, _) = read_all(&mut mine, RUN, begun["request_id"].as_str().unwrap());
+    assert_eq!(last["status"], json!(200));
+    home.config("models.json", &models("https://models.example").to_string());
+    let mut unpriced = question("a");
+    unpriced["model"] = json!("small");
+    let answer = mine.call("provider.open_request", with("body", unpriced));
+    assert_eq!(code_of(&answer), "ERR_PRICE_UNKNOWN");
+    assert!(
+        answer.to_string().contains("config/models.json"),
+        "{answer}"
+    );
+    // Settings that somebody else could have written, or that are wrong, stop every request.
+    home.config("models.json", "{\"providers\": [{\"id\": \"cloud\"}]}");
+    let answer = mine.call("provider.open_request", ask(RUN, question("a")));
+    assert_eq!(code_of(&answer), "ERR_SETTINGS_INVALID");
+    std::fs::remove_file(home.path().join("config/models.json")).unwrap();
+    let answer = mine.call("provider.open_request", ask(RUN, question("a")));
+    assert_eq!(code_of(&answer), "ERR_DENIED");
+    // Only the one request without a price has arrived.
+    assert_eq!(provider.got().len(), 1);
+}
+
+#[test]
+fn a_run_that_stays_here_or_has_no_money_asks_nobody_elsewhere() {
+    let provider = Provider::saying(answer("200 OK", "", "{}"));
+    let home = home_with("https://models.example");
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |contract| {
+        contract["privacy"]["local_only"] = json!(true);
+    });
+    let mut stays = worker(&home, &token);
+    let answer = stays.call("provider.open_request", ask(RUN, question("a")));
+    assert_eq!(code_of(&answer), "ERR_DENIED");
+    assert!(answer.to_string().contains("stays on this computer"));
+    // The same with a provider on this computer goes.
+    home.config("models.json", &models(&provider.address()).to_string());
+    let id = begin(&mut stays, RUN, question("a"));
+    let (last, text) = read_all(&mut stays, RUN, &id);
+    assert_eq!((last["status"].as_u64(), text.as_str()), (Some(200), "{}"));
+    let token = submit(&mut system, "run-2", |contract| {
+        contract["caps"]["max_cost_usd"] = json!(0.001);
+    });
+    let mut poor = worker(&home, &token);
+    let id = begin(&mut poor, "run-2", question("a"));
+    let (last, _) = read_all(&mut poor, "run-2", &id);
+    assert_eq!(last["failed"]["code"], json!("ERR_DENIED"));
+    assert!(last.to_string().contains("1000 are allowed"), "{last}");
+    assert_eq!(provider.got().len(), 1);
+}
+
+#[test]
+fn a_redirect_is_not_followed_and_the_key_goes_nowhere_else() {
+    let elsewhere = Provider::saying(answer("200 OK", "", "{}"));
+    let target = elsewhere.address();
+    for status in ["301 Moved", "302 Found", "307 Temporary", "308 Permanent"] {
+        let to = format!("location: {target}/v1/chat/completions\r\n");
+        let provider = Provider::saying(answer(status, &to, "{}"));
+        let home = home_with(&provider.address());
+        let _kernel = start(&home);
+        keep_key(&home);
+        let token = submit(&mut system(&home), RUN, |_| {});
+        let mut worker = worker(&home, &token);
+        let id = begin(&mut worker, RUN, question("a"));
+        let (last, _) = read_all(&mut worker, RUN, &id);
+        assert!(!last.to_string().contains(&target), "{last}");
+        assert_ne!(last["status"], json!(200));
+        assert_eq!(provider.got().len(), 1);
+    }
+    assert!(elsewhere.got().is_empty());
+}
+
+#[test]
+fn an_error_of_a_provider_comes_through_and_a_broken_answer_is_no_whole_one() {
+    let provider = Provider::new(|got, mut stream| {
+        let body = String::from_utf8_lossy(&got.body);
+        let text = if body.contains("busy") {
+            answer(
+                "429 Too Many",
+                "retry-after: 7\r\n",
+                "{\"error\":\"αργότερα\"}",
+            )
+        } else if body.contains("half") {
+            answer("200 OK", "", "{\"a\": 1}").replace("content-length: 8", "content-length: 80")
+        } else if body.contains("nothing") {
+            String::new()
+        } else {
+            "SSH-2.0-other\r\n\r\n".to_owned()
+        };
+        stream.write_all(text.as_bytes()).unwrap();
+    });
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let mut worker = worker(&home, &token);
+    let id = begin(&mut worker, RUN, question("busy"));
+    let (last, text) = read_all(&mut worker, RUN, &id);
+    assert_eq!(
+        (last["status"].as_u64(), &last["failed"]),
+        (Some(429), &Value::Null)
+    );
+    assert_eq!(text, "{\"error\":\"αργότερα\"}");
+    assert!(last["headers"].to_string().contains("retry-after"));
+    for (wish, status) in [("half", Some(200)), ("nothing", None), ("other", None)] {
+        let id = begin(&mut worker, RUN, question(wish));
+        let (last, _) = read_all(&mut worker, RUN, &id);
+        assert_eq!(last["status"].as_u64(), status, "{wish}");
+        assert_eq!(
+            last["failed"]["code"],
+            json!("ERR_PROVIDER_CONNECTION"),
+            "{wish}"
+        );
+        assert_eq!(
+            last["most_micro_usd"],
+            Value::Null,
+            "nobody knows what it cost"
+        );
+    }
+    // Nobody listens there.
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    home.config(
+        "models.json",
+        &models(&format!("http://127.0.0.1:{port}")).to_string(),
+    );
+    let id = begin(&mut worker, RUN, question("a"));
+    let (last, _) = read_all(&mut worker, RUN, &id);
+    assert_eq!(last["failed"]["code"], json!("ERR_PROVIDER_CONNECTION"));
+}
+
+/// A provider that begins an answer and never ends it. It tells when its caller has gone.
+fn endless() -> (Provider, Receiver<Instant>) {
+    let (gone, tell) = channel();
+    let provider = Provider::new(move |_, mut stream| {
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\ndata: 1\n\n")
+            .unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(60)))
+            .unwrap();
+        // The caller says nothing more, so this ends with the connection.
+        let end = stream.read(&mut [0; 8]);
+        let is_gone = match end {
+            Ok(count) => count == 0,
+            Err(error) => error.kind() == ErrorKind::ConnectionReset,
+        };
+        if is_gone {
+            // intentionally ignored: a test that has ended listens no more
+            let _ = gone.send(Instant::now());
+        }
+    });
+    (provider, tell)
+}
+
+/// Takes the first word of an answer.
+fn first_word(worker: &mut Client, run_id: &str, request_id: &str) {
+    for _ in 0..50 {
+        let piece = read(worker, run_id, request_id, 5_000);
+        if piece["data_base64"] != json!("") {
+            assert_eq!(piece["has_ended"], json!(false));
+            return;
+        }
+    }
+    panic!("no first word");
+}
+
+#[test]
+fn a_request_ends_when_its_worker_stops_it_and_when_its_run_ends() {
+    let (provider, gone) = endless();
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let id = begin(&mut mine, RUN, question("a"));
+    first_word(&mut mine, RUN, &id);
+    let quiet = read(&mut mine, RUN, &id, 300);
+    assert_eq!(quiet["has_ended"], json!(false), "nothing new is no end");
+    assert_eq!(quiet["status"], json!(200));
+    let asked = Instant::now();
+    ok(mine.call(
+        "provider.read_answer",
+        json!({"run_id": RUN, "request_id": id, "stop": true}),
+    ));
+    let ended = gone.recv_timeout(Duration::from_secs(10)).expect("the end");
+    assert!(ended - asked < Duration::from_secs(2));
+    let (last, _) = read_all(&mut mine, RUN, &id);
+    assert_eq!(last["failed"]["code"], json!("ERR_PROVIDER_CONNECTION"));
+    assert!(last.to_string().contains("stopped"), "{last}");
+
+    // The run is over.
+    let id = begin(&mut mine, RUN, question("b"));
+    first_word(&mut mine, RUN, &id);
+    ok(mine.call("run.append_event", moves(RUN, "running")));
+    ok(mine.call("run.append_event", moves(RUN, "verifying")));
+    ok(mine.call(
+        "run.finish",
+        json!({"command_id": "fin", "run_id": RUN, "receipt": receipt(RUN, "succeeded", None, "passed")}),
+    ));
+    gone.recv_timeout(Duration::from_secs(20))
+        .expect("the end with the run");
+    let answer = mine.call("provider.open_request", ask(RUN, question("c")));
+    assert_eq!(code_of(&answer), "ERR_DENIED");
+}
+
+#[test]
+fn a_request_ends_with_a_killed_kernel_and_the_next_one_knows_nothing_of_it() {
+    let (provider, gone) = endless();
+    let home = home_with(&provider.address());
+    let mut kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), "run-2", |_| {});
+    let mut second = worker(&home, &token);
+    let id = begin(&mut second, "run-2", question("d"));
+    first_word(&mut second, "run-2", &id);
+    kernel.child.kill().unwrap();
+    wait_death(&mut kernel);
+    gone.recv_timeout(Duration::from_secs(10))
+        .expect("the end with the kernel");
+    let _next = start(&home);
+    let take = json!({"command_id": "take", "run_id": "run-2"});
+    let mut system = system(&home);
+    let taken = until_lost(|| system.call("run.take_over", take.clone()));
+    let mut again = worker(&home, &token_of(&taken));
+    let answer = again.call(
+        "provider.read_answer",
+        json!({"run_id": "run-2", "request_id": id}),
+    );
+    assert_eq!(code_of(&answer), "ERR_NOT_FOUND");
+}
+
+#[test]
+fn two_runs_ask_at_once_and_neither_sees_the_answer_of_the_other() {
+    let provider = Provider::new(|got, mut stream| {
+        let body: Value = serde_json::from_slice(&got.body).unwrap();
+        let word = body["messages"][0]["content"].as_str().unwrap().to_owned();
+        std::thread::sleep(Duration::from_millis(100));
+        stream
+            .write_all(answer("200 OK", "", &format!("{{\"echo\":\"{word}\"}}")).as_bytes())
+            .unwrap();
+    });
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let tokens = ["run-1", "run-2"].map(|run| (run, submit(&mut system, run, |_| {})));
+    let mut workers = tokens.map(|(run, token)| (run, worker(&home, &token)));
+    let asked: Vec<(usize, String, String)> = (0..8)
+        .map(|n| {
+            let (run, worker) = &mut workers[n % 2];
+            let word = format!("λέξη-{n}");
+            (n % 2, begin(worker, run, question(&word)), word)
+        })
+        .collect();
+    let (_, foreign, _) = &asked[1];
+    let answer = workers[0].1.call(
+        "provider.read_answer",
+        json!({"run_id": "run-1", "request_id": foreign}),
+    );
+    assert_eq!(code_of(&answer), "ERR_NOT_FOUND");
+    for (whose, id, word) in &asked {
+        let (run, worker) = &mut workers[*whose];
+        let (last, text) = read_all(worker, run, id);
+        assert_eq!(last["failed"], Value::Null);
+        assert_eq!(text, format!("{{\"echo\":\"{word}\"}}"));
+    }
+}
+
+#[test]
+fn a_run_has_only_so_many_requests_at_once_and_a_forgotten_one_ends() {
+    let (provider, _gone) = endless();
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let ids: Vec<String> = (0..8)
+        .map(|_| begin(&mut mine, RUN, question("a")))
+        .collect();
+    let answer = mine.call("provider.open_request", ask(RUN, question("a")));
+    assert_eq!(code_of(&answer), "ERR_PAUSED");
+    ok(mine.call(
+        "provider.read_answer",
+        json!({"run_id": RUN, "request_id": ids[0], "stop": true}),
+    ));
+    let (_, _) = read_all(&mut mine, RUN, &ids[0]);
+    begin(&mut mine, RUN, question("a"));
+    let answer = mine.call(
+        "provider.read_answer",
+        json!({"run_id": RUN, "request_id": ids[1], "wait_ms": 30_001}),
+    );
+    assert_eq!(code_of(&answer), "ERR_SCHEMA_RANGE");
+}
+
+#[test]
+fn only_the_worker_of_a_run_asks_a_provider() {
+    let provider = Provider::saying(answer("200 OK", "", "{}"));
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    submitted(&mut system, RUN);
+    let mut owner = Client::connect(&home.socket());
+    owner.handshake(Some(&home.token("owner.token")));
+    for client in [&mut system, &mut owner] {
+        let answer = client.call("provider.open_request", ask(RUN, question("a")));
+        assert_eq!(code_of(&answer), "ERR_DENIED");
+        let answer = client.call(
+            "provider.read_answer",
+            json!({"run_id": RUN, "request_id": "req-1"}),
+        );
+        assert_eq!(code_of(&answer), "ERR_DENIED");
+    }
+    assert!(provider.got().is_empty());
+}

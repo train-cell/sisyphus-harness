@@ -692,6 +692,18 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::NotSafe(
             "it says the same again to the language server, and what it had answered is gone",
         )),
+    row("provider.open_request", WORKER, Run, true, Registered)
+        .takes(Params::Shape("ProviderAsk"))
+        .answers(Answer::Shape("ProviderAsked"))
+        .repeats(Repeat::NotSafe(
+            "it asks the provider a second time, which can cost money a second time",
+        )),
+    row("provider.read_answer", WORKER, Run, true, Registered)
+        .takes(Params::Shape("ProviderRead"))
+        .answers(Answer::Shape("ProviderPiece"))
+        .repeats(Repeat::NotSafe(
+            "the part of the answer that was taken once is gone",
+        )),
     row("tokenizer.count", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("CountRequest"))
         .answers(Answer::Shape("TokenCount")),
@@ -1808,6 +1820,47 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "Protocol",
         fields: &[("major", "integer"), ("minor", "integer")],
+    },
+    Shape {
+        name: "ProviderAsk",
+        fields: &[
+            ("run_id", "string"),
+            ("provider", "string"),
+            ("path", "string"),
+            ("body", "?any"),
+        ],
+    },
+    Shape {
+        name: "ProviderAsked",
+        fields: &[("request_id", "string")],
+    },
+    Shape {
+        name: "ProviderFailed",
+        fields: &[("code", "string"), ("message", "string")],
+    },
+    Shape {
+        name: "ProviderHeader",
+        fields: &[("name", "string"), ("value", "string")],
+    },
+    Shape {
+        name: "ProviderPiece",
+        fields: &[
+            ("status", "integer|null"),
+            ("headers", "[ProviderHeader]"),
+            ("data_base64", "string"),
+            ("has_ended", "boolean"),
+            ("failed", "ProviderFailed|null"),
+            ("most_micro_usd", "integer|null"),
+        ],
+    },
+    Shape {
+        name: "ProviderRead",
+        fields: &[
+            ("run_id", "string"),
+            ("request_id", "string"),
+            ("wait_ms", "?integer"),
+            ("stop", "?boolean"),
+        ],
     },
     Shape {
         name: "PruneReport",

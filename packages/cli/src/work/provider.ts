@@ -6,14 +6,17 @@ import type { ContractTypes } from "@harness/protocol";
 import { type ModelFacts, readFacts } from "@harness/router";
 import {
   anthropicCompatible,
+  kernelCarrier,
   type ModelInfo,
   openAiCompatible,
   type ProviderAdapter,
+  type RunGrant,
 } from "@harness/runtime";
 import { NotAvailable, UsageError } from "../errors.ts";
 import {
   findModel,
   isLoopback,
+  MODELS_FILE,
   type ModelSettings,
   type ModelsFile,
   type ProviderSettings,
@@ -88,7 +91,7 @@ function modelOf(
     notes.push(`the server gives ${name} ${window} tokens and not ${said}, so it gets ${window}`);
   if (!isLocal)
     notes.push(`${name} is not on this computer: what the run reads is sent to ${place}`);
-  if (!isLocal && model.price === null)
+  if (isLoopback(new URL(provider.base_url)) && !isLocal && model.price === null)
     notes.push(`no price is known for ${name}, so its cost cannot be limited, only its tokens`);
   const privacy = { local_only: isLocal, allowed_providers: [provider.id] };
   return { name, provider, info: infoOf(model, window), isLocal, privacy, notes };
@@ -115,13 +118,28 @@ function infoOf(model: ModelSettings, contextWindow: number): ModelInfo {
   };
 }
 
-export function adapterOf({ provider, info }: ChosenModel): ProviderAdapter {
-  if (provider.secret !== null) {
-    // The key stays in the kernel. A request with it goes through the broker there, never through this process.
+/** Refuses a model that cannot be asked, before a run begins with it. */
+export function mustBeUsable({ name, provider, info }: ChosenModel): void {
+  if (!isLoopback(new URL(provider.base_url)) && info.price === null)
     throw new NotAvailable(
-      `${provider.id} needs the key "${provider.secret}", and requests with a key are not connected in this build`,
+      `nobody has said what ${name} costs, so no limit could hold. Write its price into ${MODELS_FILE}`,
     );
-  }
-  const options = { id: provider.id, baseUrl: provider.base_url, models: [info] };
+}
+
+/**
+ * How a run asks its model. A server on this computer without a key is asked directly. Everything else goes through the kernel: it
+ * keeps the key and the limits, and this process never sees them.
+ */
+export function adapterOf(
+  { provider, info }: ChosenModel,
+  run: { readonly appHome: string; readonly grant: RunGrant },
+): ProviderAdapter {
+  const isDirect = provider.secret === null && isLoopback(new URL(provider.base_url));
+  const options = {
+    id: provider.id,
+    baseUrl: provider.base_url,
+    models: [info],
+    ...(isDirect ? {} : { carrier: kernelCarrier({ ...run, providerId: provider.id }) }),
+  };
   return provider.dialect === "openai" ? openAiCompatible(options) : anthropicCompatible(options);
 }

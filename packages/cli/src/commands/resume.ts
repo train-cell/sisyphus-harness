@@ -11,7 +11,7 @@ import { readModels } from "../models/settings.ts";
 import { findRun, shortId } from "../runs.ts";
 import { decisionOn } from "../work/decision.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
-import { adapterOf, chooseModel, meet } from "../work/provider.ts";
+import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
 import { sameModel } from "../work/same-model.ts";
 import { storyOf } from "../work/story.ts";
 
@@ -57,7 +57,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     throw new UsageError(
       `this run may only use ${allowed_providers.join(", ")}${local_only ? " on this computer" : ""}, and ${model.name} is another place`,
     );
-  adapterOf(model);
+  mustBeUsable(model);
   if (named === undefined) await sameModel(invocation, story.setup, model);
   const hasBegun = story.turns.length > 0 || story.follows !== null;
   const after = hasBegun

@@ -13,6 +13,7 @@ name = "harness-kernel"
 path = "src/main.rs"
 
 [dependencies]
+base64.workspace = true
 clap.workspace = true
 harness-guards = { path = "../harness-guards" }
 harness-ledger.workspace = true
@@ -23,6 +24,7 @@ harness-trust = { path = "../harness-trust" }
 hmac.workspace = true
 nix.workspace = true
 rand.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -30,9 +32,11 @@ signal-hook.workspace = true
 subtle.workspace = true
 thiserror.workspace = true
 time.workspace = true
+ureq.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rcgen.workspace = true
 tempfile.workspace = true
 rusqlite.workspace = true
 

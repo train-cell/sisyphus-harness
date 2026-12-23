@@ -129,7 +129,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     throw new NotAvailable(
       `this run stays on this computer, and ${model.name} sends its words to another one`,
     );
-  const provider = adapterOf(model);
+  const provider = adapterOf(model, { appHome, grant });
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
   const rows = await storedFlags(system);

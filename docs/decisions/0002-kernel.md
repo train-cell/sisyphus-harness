@@ -29,7 +29,7 @@ store/artifacts/<id>/current               a small file with the active digest, 
 store/prs/                   local review bundles
 run/kernel.lock · run/kernel.sock · run/owner.token · run/system.token     folder 0700, files 0600
 config/ · secrets/ · logs/
-instructions/ · skills/ · commands/ · hooks/     what the owner keeps for every project
+instructions/ · skills/ · commands/ · hooks/ · profiles/     what the owner keeps for every project
 ```
 
 The files in `config/` are the owner's, and no run can read or write them: `models.json`, `sandbox.json`, `mcp.json`, `hooks.json`,
@@ -170,7 +170,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
@@ -212,7 +212,8 @@ A client may send a write again, for example after a lost connection. The method
   it "dispatched" for an effect that the lost worker may have sent.
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
   same digest. The method takes no command ID; a `command_id` sent with it is ignored.
-- `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`): a repeat is not safe,
+- `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, `provider.open_request`,
+  `provider.read_answer`): a repeat is not safe,
   and the table gives the reason. The command log keeps a digest of each request and the whole answer, so no secret value, invitation or device token may go through it.
 - Acts on something outside the ledger that belongs to no artifact (a switch, a secret, an approval, a device) record an intent like the store writes
   (see "Acts of trust and guards"). An act that stops something (`trust.kill_sandbox`, a switch that is turned off, the end of away mode) is done first
@@ -374,6 +375,34 @@ M1.6 adds four methods that Appendix B does not have:
 A program of a run ends with the run, with `trust.kill_sandbox`, with the kernel, when a new one of its kind starts, and when nobody has
 said anything for its idle time. Whoever only listens keeps nothing alive. First its input is closed, and five seconds later it is stopped.
 A run has at most 6 open programs and all runs together 24. With those that are ending there are at most twice as many.
+
+## Asking a provider
+
+A model server that needs a key, or that is not on this computer, is asked through the kernel (M2.1, plan §5.4 "Provider broker", Appendix B
+"Brokered use"). The worker names a provider of `config/models.json`, a path below its address and a body. It never sees the key and
+cannot name an address. Appendix B has no method for this, so M2.1 adds two, both for the worker of a run only:
+
+| Method | What it does |
+|---|---|
+| `provider.open_request` | Checks the request and sends it. The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit |
+| `provider.read_answer` | The next part of the answer, at most 1 MiB, after at most `wait_ms` (30 seconds at most). What was taken once is gone. With `stop` the request ends now. At the end `failed` says what went wrong, or `most_micro_usd` says what the request can have cost at most, in millionths of a dollar |
+
+- **What is checked** by the broker of `harness-trust` before anything is sent: the whole address letter by letter, the model, the members of
+  the body, the most that the answer may cost against `max_cost_usd` of the contract, and that no part of the key stands in the body. A
+  refusal arrives with the first `provider.read_answer`. Reserving and settling a budget over several requests comes with M2.2.
+- **The price of the input counts twice**, because writing to a cache for an hour costs that much. A provider can ask more for a very long
+  request. This program does not know that, so the owner writes the higher price.
+- **The connection.** TLS with the roots that the system keeps in a file which only the system can change (`/etc/ssl/cert.pem` on macOS), no
+  redirect, no proxy and no key from the environment, a new connection for each request, and never more than an hour. A root that
+  somebody has added to the keychain of macOS does not count. The keys are agreed with `ring`, which has no method yet that withstands
+  a quantum computer.
+- **What comes back** has no key in it, also when it comes in two pieces. A provider that has the key can still say it in several
+  words; only a provider that means harm does that, and it knows the key already. Of the headers come only the form, the number of the request and the
+  limits. The members of an object in the body are sent in the order of the alphabet. The log has the name of the provider, the status and
+  the sizes, and nothing of what was said.
+- **When it ends.** With the run, with a new lease, with `stop`, with the kernel, and when nobody has asked for a minute. A run has at
+  most 8 requests at once and all runs together 64. A connection that breaks is `ERR_PROVIDER_CONNECTION`: nobody knows whether the
+  provider has counted the request.
 
 ## Looking for a run or a question
 

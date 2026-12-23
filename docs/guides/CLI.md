@@ -141,6 +141,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/hooks.json` | which hooks you have approved. The program writes it |
 | `config/rules.toml` | your own permission rules |
 | `instructions/`, `skills/`, `commands/`, `hooks/` | what counts in every project |
+| `profiles/` | how to work with a model, one file for each |
 | `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
 
 ### Models
@@ -179,10 +180,56 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 ```
 
 - `dialect` is `openai` or `anthropic`: the form in which the server speaks.
-- `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file.
+- `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
+  reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
+  address `127.0.0.1`, because the name `localhost` can lead elsewhere.
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
-- Without `price` the cost is unknown. It is then shown as unknown, never as zero.
+- Without `price` the cost is unknown. It is then shown as unknown, never as zero. A model on another computer needs its price, because
+  nobody could keep a limit without it. Some providers ask more for very long requests: then write the higher price.
 - The chosen model is never exchanged for another one. When it does not answer, the run stops and says so.
+
+### Profiles
+
+A profile says how to work with one exact model: the form of its edits, how much it writes, when a conversation is made shorter. Without
+one a model gets careful settings that take nothing for granted. Every run writes down which profile it used, and the version of
+the model that its server gave.
+
+```json profiles/qwen3-coder.json
+{
+  "profile_id": "my-qwen3-coder",
+  "model_id": "qwen3-coder",
+  "model_version": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "status": "unverified",
+  "settings": {
+    "edit_format": "anchored",
+    "direct_tools": [],
+    "deferred_tools": [],
+    "code_mode": false,
+    "effort": {
+      "question": "low",
+      "small_edit": "low",
+      "bug_fix": "medium",
+      "feature": "high",
+      "refactor": "medium",
+      "review": "high",
+      "research": "high",
+      "bulk": "low"
+    },
+    "compaction_point_ratio": 0.7,
+    "procedural_allowance_tokens": 600,
+    "output_limits": { "max_output_tokens": 4096, "max_tool_output_bytes": 65536 },
+    "parallelism": 2,
+    "retry": { "max_attempts": 2, "backoff_base_ms": 500, "retry_on": ["rate_limit", "timeout"] }
+  },
+  "updated_at": "2026-12-23T10:00:00Z"
+}
+```
+
+- It counts only for this `model_id` and this `model_version`. For a near name, or after an update of the model, the careful settings hold,
+  and the run says so. `setup` in `events RUN` shows the version that a model has now.
+- Your own file goes before one of the project (`.sisyphus/profiles/` there), and both go before one that the program has measured.
+- A file never makes a profile verified, whatever its `status` says. Only a measurement does.
+- When the model behind a name has changed since the last run of a conversation, the next run asks first. `--model` with its name is a yes.
 
 ### Commands in the sandbox
 

@@ -16,6 +16,7 @@ pub mod fake;
 pub mod in_process;
 pub mod kills;
 pub mod machine;
+pub mod provider;
 pub mod sandbox;
 pub mod work;
 

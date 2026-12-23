@@ -9,6 +9,7 @@ pub mod guards;
 pub mod guards_machine;
 pub mod kernel;
 pub mod ledger;
+mod provider;
 pub mod records;
 pub mod run;
 mod sandbox_settings;
@@ -200,6 +201,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "codeidx.propose_patch" => Some(code::propose_patch),
         "codeidx.open_server" => Some(code::open_server),
         "codeidx.talk_server" => Some(code::talk_server),
+        "provider.open_request" => Some(provider::open_request),
+        "provider.read_answer" => Some(provider::read_answer),
         "ledger.session_update" => Some(ledger::session_update),
         "ledger.record_telemetry" => Some(ledger::record_telemetry),
         "ledger.query_telemetry" => Some(ledger::query_telemetry),

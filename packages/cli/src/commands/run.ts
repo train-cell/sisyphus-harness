@@ -20,7 +20,7 @@ import { WORKER } from "../work/detach.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
-import { adapterOf, chooseModel, meet } from "../work/provider.ts";
+import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
 import { sameModel } from "../work/same-model.ts";
 import { setupOfRun } from "../work/story.ts";
 
@@ -75,12 +75,12 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const session = textOf(given, "session") ?? null;
   const goesOn = session !== null || given.options.continue === true;
   if (goesOn && !kernel.hasHome) throw new UsageError("there is no conversation yet");
-  if (!goesOn) adapterOf(chooseModel(file, textOf(given, "model")));
+  if (!goesOn) mustBeUsable(chooseModel(file, textOf(given, "model")));
   const system = await kernel.system();
   const before = goesOn ? await earlier(system, session, found.ref.project_id) : null;
   const wanted = textOf(given, "model");
   const model = await meet(chooseModel(file, wanted ?? before?.model), io.interrupted);
-  adapterOf(model);
+  mustBeUsable(model);
   if (before !== null && wanted === undefined)
     await sameModel(invocation, await setupOfRun(system, before.contract.run_id), model);
 
