@@ -1,7 +1,7 @@
 /** Language servers that are slow, broken or strange, and what an edit says about them (plan §7.5, §7.1 step 6). */
 import { join } from "node:path";
 import { type Clock, systemClock } from "@harness/runtime";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CodeAccess } from "../src/code-intel/access.ts";
 import { LanguageServer } from "../src/code-intel/language-server.ts";
 import { Frames, framed } from "../src/code-intel/rpc.ts";
@@ -154,10 +154,13 @@ describe("a server that does not do its work", () => {
     const silent = {
       on: (method: string) => (method.endsWith("diagnostic") ? "silent" : undefined),
     } as const;
-    const { edit } = world({ files: FILES, patienceMs: 50, ...silent });
+    const { edit, started } = world({ files: FILES, patienceMs: 50, ...silent });
     expect(await edit("a.fake", "use x\n")).toMatch(
       /^\[Not known whether this change causes problems: the language server for fake gave no answer\. .+\]$/,
     );
+    // It lets go of the files all the same. Later it would answer about texts that are long gone.
+    await vi.waitFor(() => expect(started[0]?.open).toEqual([]));
+    expect(started[0]?.heard.some(({ method }) => method.endsWith("didOpen"))).toBe(true);
   });
 
   it("that is still starting goes on, and the next edit finds it ready", async () => {
@@ -204,7 +207,7 @@ describe("a server that does not do its work", () => {
   it("ends the wait at once when the run is stopped", async () => {
     const stop = new AbortController();
     const asked = Promise.withResolvers<void>();
-    const { edit } = world({
+    const { edit, started } = world({
       files: FILES,
       on: (method) => {
         if (!method.endsWith("diagnostic")) return undefined;
@@ -216,6 +219,7 @@ describe("a server that does not do its work", () => {
     await asked.promise;
     stop.abort();
     expect(await work).toBeNull();
+    await vi.waitFor(() => expect(started[0]?.open).toEqual([]));
     expect(await edit("a.fake", "use y\n", stop.signal)).toBeNull();
   });
 

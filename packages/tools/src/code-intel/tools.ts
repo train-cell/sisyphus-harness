@@ -321,13 +321,14 @@ async function withServer<T>(
     }
     try {
       server.know(path, file.text);
-      const answer = await ask(server);
-      server.forget(path);
-      return answer;
+      return await ask(server);
     } catch (error) {
       const hasEnded = codeOf(error, "") === "ERR_CODE_SERVER_ENDED";
       if (again || !hasEnded)
         throw new ToolError(codeOf(error, "ERR_CODE_SERVER"), messageOf(error), "none");
+    } finally {
+      // Also after a refusal: a server that kept this text would answer about it when the file is another one.
+      server.forget(path);
     }
   }
 }

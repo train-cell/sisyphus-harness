@@ -148,6 +148,8 @@ export class LanguageServer {
   forget(path: string): void {
     if (!this.#documents.delete(path)) return;
     this.#published.delete(path);
+    // One that has ended knows nothing any more.
+    if (this.ended !== null) return;
     this.#rpc.notify("textDocument/didClose", { textDocument: { uri: this.#uri(path) } });
   }
 

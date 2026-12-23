@@ -104,18 +104,22 @@ export class DiagnosticsWatch implements EditWatch {
     if (server === null || signal.aborted) return [];
     const limits = { ms: this.#patienceMs, signal };
     const users = await this.#users(name, changes, signal);
-    for (const [path, text] of users) server.know(path, text);
-    const old = changes.flatMap(({ path, before }) => (before === null ? [] : [[path, before]]));
-    for (const [path = "", text = ""] of old) server.know(path, text);
-    const known = [...old.map(([path = ""]) => path), ...users.keys()];
-    const before = await server.problems(known, limits);
-    for (const { path, after } of changes) server.know(path, after);
-    const fate = (before: string | null) => (before === null ? "new" : "changed");
-    server.moved(changes.map(({ path, before }) => ({ path, fate: fate(before) })));
     const all = [...changes.map(({ path }) => path), ...users.keys()];
-    const after = await server.problems(all, limits);
-    // Others can change any file at any time, so the server goes on with what lies on the disk.
-    for (const path of all) server.forget(path);
+    const old = changes.flatMap(({ path, before }) => (before === null ? [] : [{ path, before }]));
+    const fate = (before: string | null) => (before === null ? "new" : "changed");
+    let before: Problem[];
+    let after: Problem[];
+    try {
+      for (const [path, text] of users) server.know(path, text);
+      for (const { path, before } of old) server.know(path, before);
+      before = await server.problems([...old.map(({ path }) => path), ...users.keys()], limits);
+      for (const { path, after } of changes) server.know(path, after);
+      server.moved(changes.map(({ path, before }) => ({ path, fate: fate(before) })));
+      after = await server.problems(all, limits);
+    } finally {
+      // Others can change any file at any time, so the server goes on with what lies on the disk. Also when it was too slow.
+      for (const path of all) server.forget(path);
+    }
     const maps = new Map<string, LineMap>(
       changes.map(({ path, before, after }) => [path, lineMap(before ?? "", after)]),
     );

@@ -34,6 +34,11 @@ export class FakeServer implements Line {
     this.#options = options;
   }
 
+  /** Whose text it holds. For every other file it believes the disk. */
+  get open(): string[] {
+    return [...this.#open.keys()];
+  }
+
   end(why: string): void {
     this.#why ??= why;
     this.#ready.resolve();
@@ -117,7 +122,9 @@ export class FakeServer implements Line {
         return { result: this.#places(this.#wordAt(path, params)) };
       case "textDocument/rename": {
         const word = this.#wordAt(path, params);
-        if (word === "") return { error: { code: -32602, message: "there is no name here" } };
+        if (word === "" || member(params, "newName") === "def") {
+          return { error: { code: -32602, message: "this cannot be a name" } };
+        }
         const changes: Record<string, JsonValue[]> = {};
         for (const { uri, range } of this.#places(word)) {
           const newText = String(member(params, "newName"));
