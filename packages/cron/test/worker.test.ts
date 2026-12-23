@@ -47,6 +47,7 @@ const isAlive = (pid: number): boolean => {
   try {
     return process.kill(pid, 0);
   } catch {
+    // intentionally ignored: there is no such process
     return false;
   }
 };

@@ -80,7 +80,7 @@ export class ProcessWorker implements Worker {
       try {
         process.kill(-child.pid, name);
       } catch {
-        // Nothing of the group is left.
+        // intentionally ignored: nothing of the group is left
         return;
       }
     };
@@ -111,6 +111,7 @@ function answerIn(output: Buffer): string | undefined {
     const said = (JSON.parse(last) as { answer?: unknown } | null)?.answer;
     return typeof said === "string" && said !== "" ? said.slice(0, MAX_ANSWER) : undefined;
   } catch {
+    // intentionally ignored: a last line that is no JSON is no answer, and the run says how it ended
     return undefined;
   }
 }

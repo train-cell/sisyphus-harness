@@ -150,7 +150,7 @@ export class Scheduler {
     this.#isAbandoned = true;
     if (this.#hasLock) {
       this.#hasLock = false;
-      // The lock ends with the connection anyway.
+      // intentionally ignored: the lock ends with the connection anyway
       await this.#options.call("guards.release_lock", OWN_LOCK).catch(() => undefined);
     }
   }

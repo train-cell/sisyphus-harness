@@ -33,6 +33,7 @@ export class KernelLink {
       const client = await own;
       return await client.call(method, params, options);
     } catch (error) {
+      // intentionally ignored: the caller gets the error of the call below
       const client = await own.catch(() => undefined);
       const isLost = client === undefined || codeOf(error) === "ERR_STALE_LEASE";
       if (isLost && this.#client === own) {
@@ -45,6 +46,7 @@ export class KernelLink {
 
   async close(): Promise<void> {
     this.#isClosed = true;
+    // intentionally ignored: a connection that was never made needs no end
     const client = await this.#client?.catch(() => undefined);
     client?.close();
   }
