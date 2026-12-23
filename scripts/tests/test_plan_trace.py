@@ -195,7 +195,10 @@ def test_plan_has_every_chunk_gate_and_scenario() -> None:
     assert len(PLAN.cards) == 61
     assert {name[:2] for name in PLAN.cards} == {f"M{n}" for n in range(9)}
     assert all(PLAN.anchors_with(f"G:M{n}#") for n in range(9))
-    assert len(PLAN.scenario_milestone) == 12
+    scenarios = {"A": 9, "B": 4, "G": 4}
+    assert set(PLAN.scenario_milestone) == {
+        f"{letter}{number}" for letter, last in scenarios.items() for number in range(1, last + 1)
+    }
     assert all(PLAN.anchors_with(f"H14:P{n}#E") for n in range(8))
     assert all(card.finish for card in PLAN.cards.values())
     assert PLAN.cards["M1.1"].high_risk and not PLAN.cards["M1.3"].high_risk
