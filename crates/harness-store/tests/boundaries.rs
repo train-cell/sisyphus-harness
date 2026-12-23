@@ -43,3 +43,40 @@ fn store_does_not_depend_on_the_ledger_and_knows_no_switch() {
         );
     }
 }
+
+#[test]
+fn the_library_offers_no_file_journal_and_names_use_the_unicode_crate() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert!(
+        !root.join("src/journal_file.rs").exists(),
+        "the file journal is outside the library"
+    );
+    assert!(
+        !root.join("src/names_table.rs").exists(),
+        "names use the unicode-normalization crate"
+    );
+    let mut texts = Vec::new();
+    sources(&root.join("src"), &mut texts);
+    for text in &texts {
+        assert!(
+            !text.contains("FileJournal"),
+            "the library names no file journal"
+        );
+    }
+    let names = fs::read_to_string(root.join("src/names.rs")).expect("names module");
+    assert!(
+        names.contains("unicode_normalization"),
+        "names are compared with the Unicode crate"
+    );
+}
+
+#[test]
+fn the_crate_docs_say_only_the_kernel_opens_a_store() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let lib = fs::read_to_string(root.join("src/lib.rs")).expect("crate docs");
+    assert!(
+        lib.to_lowercase()
+            .contains("the kernel is the only process that opens a store"),
+        "the crate docs must say who opens a store"
+    );
+}

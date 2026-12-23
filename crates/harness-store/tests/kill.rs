@@ -5,15 +5,15 @@ mod common;
 
 use std::fs;
 use std::os::unix::process::ExitStatusExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use common::{
-    Env, exec_part, expected_live_fingerprint, live_dir, options, part, sha256_hex,
+    Env, exec_part, expected_live_fingerprint, live_dir, options, part, set_mtime, sha256_hex,
     tree_fingerprint, write_candidate,
 };
 use harness_protocol::contracts_generated::artifact_generated::{ArtifactKind, TrustRing};
-use harness_store::RecoveryAction;
+use harness_store::{Clock, RecoveryAction};
 
 const SIGKILL: i32 = 9;
 
@@ -38,7 +38,7 @@ fn stage_pair(env: &Env, artifact: &str) -> (String, String) {
         None,
         &[part("a.txt", b"one"), exec_part("run.sh", b"#!/bin/sh\n")],
     );
-    let v1 = env.store.artifacts.stage(&first_dir, &first).expect("v1");
+    let v1 = env.store().artifacts.stage(&first_dir, &first).expect("v1");
     let second_dir = env.scratch(&format!("{artifact}-2"));
     let second = write_candidate(
         &second_dir,
@@ -48,7 +48,11 @@ fn stage_pair(env: &Env, artifact: &str) -> (String, String) {
         Some(&v1),
         &[part("a.txt", b"two"), exec_part("run.sh", b"#!/bin/sh\n")],
     );
-    let v2 = env.store.artifacts.stage(&second_dir, &second).expect("v2");
+    let v2 = env
+        .store()
+        .artifacts
+        .stage(&second_dir, &second)
+        .expect("v2");
     (v1, v2)
 }
 
@@ -76,11 +80,15 @@ fn blob_names(root: &Path) -> Vec<String> {
 
 #[test]
 fn kill_at_every_store_fault_point_recovers_to_one_outcome() {
-    // Blob points: a process killed mid-put leaves either nothing or one intact file.
+    // Blob points. A process killed mid-put leaves a temporary file, which recover() removes, or a
+    // finished file with no row. The second case is only removed by reclaim(), once it is old.
     for point in ["store.blob.after_write", "store.blob.after_rename"] {
-        let env = Env::new();
+        let mut env = Env::new();
+        let content: &[u8] = b"bytes for the killed put";
+        let digest = sha256_hex(content);
         let input = env.scratch("blob-input").join("input.bin");
-        fs::write(&input, b"bytes for the killed put").expect("input");
+        fs::write(&input, content).expect("input");
+        env.close();
         let killed = run_probe(
             &env.root,
             point,
@@ -88,29 +96,62 @@ fn kill_at_every_store_fault_point_recovers_to_one_outcome() {
         );
         assert_eq!(killed, Some(SIGKILL), "{point} kills the probe");
 
-        let (store, _) = env.reopen();
-        store.recover().expect("recover after the crash");
+        env.reopen();
+        env.store().recover().expect("recover after the crash");
         let names = blob_names(&env.root);
         assert!(
             names.iter().all(|name| !name.starts_with(".tmp-")),
             "{point}: no temporary file: {names:?}"
         );
-        let digest = store
+        if point == "store.blob.after_rename" {
+            // The file is finished and has no row. It is young, so reclaim keeps it: a put may be
+            // writing. Once it is older than the grace period, reclaim removes it.
+            assert_eq!(
+                names,
+                vec![digest.clone()],
+                "{point}: the finished file is on the disk"
+            );
+            let kept = env
+                .store()
+                .blobs
+                .reclaim(3_600)
+                .expect("reclaim a young file");
+            assert!(
+                kept.is_empty(),
+                "{point}: a young file without a row stays: {kept:?}"
+            );
+            set_mtime(
+                &env.root.join("blobs").join(&digest),
+                env.clock.now_unix() - 7_200,
+            );
+            let removed = env
+                .store()
+                .blobs
+                .reclaim(3_600)
+                .expect("reclaim an old file");
+            assert_eq!(
+                removed,
+                vec![digest.clone()],
+                "{point}: the old file with no row is removed"
+            );
+        }
+        let again = env
+            .store()
             .blobs
-            .put(&b"bytes for the killed put"[..], &options("home", 1 << 20))
+            .put(content, &options("home", 1 << 20))
             .expect("put again");
-        assert_eq!(digest, sha256_hex(b"bytes for the killed put"));
+        assert_eq!(again, digest);
         assert_eq!(
-            store
+            env.store()
                 .blobs
                 .get(&digest, "home")
                 .expect("one correct outcome"),
-            b"bytes for the killed put"
+            content
         );
         assert_eq!(
             blob_names(&env.root),
-            vec![digest],
-            "{point}: exactly one file at the end"
+            vec![digest.clone()],
+            "{point}: one file at the end"
         );
     }
 
@@ -121,7 +162,7 @@ fn kill_at_every_store_fault_point_recovers_to_one_outcome() {
         "store.switch.after_switched",
     ] {
         for operation in ["promote", "rollback"] {
-            let env = Env::new();
+            let mut env = Env::new();
             let artifact = format!(
                 "kill-{}-{}",
                 operation,
@@ -129,26 +170,28 @@ fn kill_at_every_store_fault_point_recovers_to_one_outcome() {
             );
             let (v1, v2) = stage_pair(&env, &artifact);
             let (before, target) = if operation == "promote" {
-                env.store
+                env.store()
                     .artifacts
                     .promote(&artifact, &v1)
                     .expect("v1 active");
                 (v1.clone(), v2.clone())
             } else {
-                env.store
+                env.store()
                     .artifacts
                     .promote(&artifact, &v1)
                     .expect("v1 active");
-                env.store
+                env.store()
                     .artifacts
                     .promote(&artifact, &v2)
                     .expect("v2 active");
                 (v2.clone(), v1.clone())
             };
+            env.close();
             let killed = run_probe(&env.root, point, &[operation, &artifact, &target]);
             assert_eq!(killed, Some(SIGKILL), "{point} kills the {operation} probe");
 
-            let (store, _) = env.reopen();
+            env.reopen();
+            let store = env.store();
             let report = store.recover().expect("recover");
             let decided: Vec<_> = report
                 .entries
@@ -161,26 +204,15 @@ fn kill_at_every_store_fault_point_recovers_to_one_outcome() {
                 "{point} {operation}: one open row was decided: {report:?}"
             );
             let applied = point != "store.switch.after_prepare";
-            let (expected_pointer, expected_text, expected_action) = if applied {
-                (
-                    target.clone(),
-                    if target == v2 {
-                        b"two".as_slice()
-                    } else {
-                        b"one".as_slice()
-                    },
-                    RecoveryAction::Finalized,
-                )
+            let (expected_pointer, expected_action) = if applied {
+                (target.clone(), RecoveryAction::Finalized)
             } else {
-                (
-                    before.clone(),
-                    if before == v2 {
-                        b"two".as_slice()
-                    } else {
-                        b"one".as_slice()
-                    },
-                    RecoveryAction::Reverted,
-                )
+                (before.clone(), RecoveryAction::Reverted)
+            };
+            let expected_text: &[u8] = if expected_pointer == v2 {
+                b"two"
+            } else {
+                b"one"
             };
             assert_eq!(decided[0].action, expected_action, "{point} {operation}");
             assert_eq!(
@@ -204,12 +236,10 @@ fn kill_at_every_store_fault_point_recovers_to_one_outcome() {
                 store.recover().expect("again").entries.is_empty(),
                 "{point} {operation}: nothing left open"
             );
-
             store
                 .artifacts
                 .promote(&artifact, &target)
                 .expect("the switch can be done again");
-            let _unused: PathBuf = env.root.clone();
         }
     }
 }

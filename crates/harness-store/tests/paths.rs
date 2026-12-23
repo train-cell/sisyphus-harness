@@ -38,7 +38,7 @@ fn unsafe_paths_are_refused() {
     let mut evil = manifest.clone();
     evil.files[0].path.0 = "../outside.txt".to_string();
     let refused = env
-        .store
+        .store()
         .artifacts
         .stage(&scratch, &evil)
         .expect_err("the schema refuses ..");
@@ -54,13 +54,13 @@ fn unsafe_paths_are_refused() {
         &[part("Readme.md", b"one"), part("README.md", b"two")],
     );
     let refused = env
-        .store
+        .store()
         .artifacts
         .stage(&env.scratch("paths-case"), &twins)
         .expect_err("case twins");
     assert_eq!(refused.code(), ErrorCode::ArtifactPath);
     assert!(
-        env.store
+        env.store()
             .artifacts
             .versions("tool-x")
             .expect("versions")
@@ -81,7 +81,7 @@ fn unsafe_paths_are_refused() {
     fs::remove_file(linked.join("data.txt")).expect("remove");
     symlink(&outside, linked.join("data.txt")).expect("link out");
     let refused = env
-        .store
+        .store()
         .artifacts
         .stage(&linked, &manifest_link)
         .expect_err("a link");
@@ -99,7 +99,7 @@ fn unsafe_paths_are_refused() {
     fs::remove_file(devices.join("data.txt")).expect("remove");
     nix::unistd::mkfifo(&devices.join("data.txt"), nix::sys::stat::Mode::S_IRWXU).expect("fifo");
     let refused = env
-        .store
+        .store()
         .artifacts
         .stage(&devices, &manifest_fifo)
         .expect_err("a fifo");
@@ -119,7 +119,7 @@ fn a_link_put_into_a_version_is_refused_when_read() {
         &[part("notes/a.txt", b"stored")],
     );
     let digest = env
-        .store
+        .store()
         .artifacts
         .stage(&scratch, &manifest)
         .expect("stage");
@@ -133,7 +133,7 @@ fn a_link_put_into_a_version_is_refused_when_read() {
     fs::write(&outside, b"stored").expect("outside");
     symlink(&outside, &version_file).expect("link");
     let refused = env
-        .store
+        .store()
         .artifacts
         .read_file("tool-y", &digest, "notes/a.txt")
         .expect_err("a link");

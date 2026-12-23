@@ -28,7 +28,7 @@ fn stage_writes_immutable_version_with_sorted_digest() {
         &parts,
     );
     let digest = env
-        .store
+        .store()
         .artifacts
         .stage(&scratch, &manifest)
         .expect("stage");
@@ -59,17 +59,17 @@ fn stage_writes_immutable_version_with_sorted_digest() {
     );
 
     let again = env
-        .store
+        .store()
         .artifacts
         .stage(&scratch, &manifest)
         .expect("staging the same again");
     assert_eq!(again, digest);
     assert_eq!(
-        env.store.artifacts.versions("tool-a").expect("versions"),
+        env.store().artifacts.versions("tool-a").expect("versions"),
         vec![digest.clone()]
     );
     assert_eq!(
-        env.store.artifacts.current("tool-a").expect("pointer"),
+        env.store().artifacts.current("tool-a").expect("pointer"),
         None,
         "staging does not promote"
     );
@@ -77,7 +77,7 @@ fn stage_writes_immutable_version_with_sorted_digest() {
     let mut wrong_digest = manifest.clone();
     wrong_digest.sha256.0 = "0".repeat(64);
     let refused = env
-        .store
+        .store()
         .artifacts
         .stage(&scratch, &wrong_digest)
         .expect_err("digest does not match");
@@ -86,7 +86,7 @@ fn stage_writes_immutable_version_with_sorted_digest() {
     let mut changed = manifest.clone();
     changed.files[0].sha256.0 = "1".repeat(64);
     let refused = env
-        .store
+        .store()
         .artifacts
         .stage(&scratch, &changed)
         .expect_err("bytes differ from the list");
@@ -94,7 +94,7 @@ fn stage_writes_immutable_version_with_sorted_digest() {
 
     fs::write(scratch.join("extra.txt"), b"not listed").expect("extra");
     let refused = env
-        .store
+        .store()
         .artifacts
         .stage(&scratch, &manifest)
         .expect_err("an extra file");
@@ -103,7 +103,7 @@ fn stage_writes_immutable_version_with_sorted_digest() {
 
     fs::remove_file(scratch.join("b.txt")).expect("remove a listed file");
     let refused = env
-        .store
+        .store()
         .artifacts
         .stage(&scratch, &manifest)
         .expect_err("a listed file is missing");
@@ -122,7 +122,7 @@ fn list_get_manifest_and_read_files() {
         None,
         &[part("SKILL.md", b"# one"), part("refs/notes.md", b"notes")],
     );
-    let v1 = env.store.artifacts.stage(&first_dir, &first).expect("v1");
+    let v1 = env.store().artifacts.stage(&first_dir, &first).expect("v1");
     let second_dir = env.scratch("list-v2");
     let second = write_candidate(
         &second_dir,
@@ -132,10 +132,14 @@ fn list_get_manifest_and_read_files() {
         Some(&v1),
         &[part("SKILL.md", b"# two")],
     );
-    let v2 = env.store.artifacts.stage(&second_dir, &second).expect("v2");
+    let v2 = env
+        .store()
+        .artifacts
+        .stage(&second_dir, &second)
+        .expect("v2");
 
     assert!(
-        env.store
+        env.store()
             .artifacts
             .list()
             .expect("list")
@@ -144,19 +148,22 @@ fn list_get_manifest_and_read_files() {
     let mut expected = vec![v1.clone(), v2.clone()];
     expected.sort();
     assert_eq!(
-        env.store.artifacts.versions("skill-one").expect("versions"),
+        env.store()
+            .artifacts
+            .versions("skill-one")
+            .expect("versions"),
         expected
     );
 
     let back = env
-        .store
+        .store()
         .artifacts
         .get_manifest("skill-one", &v1)
         .expect("manifest");
     assert_eq!(back.sha256.0, v1);
     assert_eq!(back.previous_sha256, None);
     assert_eq!(
-        env.store
+        env.store()
             .artifacts
             .get_manifest("skill-one", &v2)
             .expect("v2")
@@ -166,26 +173,26 @@ fn list_get_manifest_and_read_files() {
     );
 
     assert_eq!(
-        env.store
+        env.store()
             .artifacts
             .read_file("skill-one", &v1, "refs/notes.md")
             .expect("file"),
         b"notes"
     );
     let missing = env
-        .store
+        .store()
         .artifacts
         .read_file("skill-one", &v1, "absent.md")
         .expect_err("no such file");
     assert_eq!(missing.code(), ErrorCode::NotFound);
     let refused = env
-        .store
+        .store()
         .artifacts
         .get_manifest("skill-one", "xyz")
         .expect_err("bad digest");
     assert_eq!(refused.code(), ErrorCode::InvalidInput);
     let refused = env
-        .store
+        .store()
         .artifacts
         .get_manifest("../escape", &v1)
         .expect_err("bad ID");
@@ -200,7 +207,7 @@ fn list_get_manifest_and_read_files() {
         .expect("writable for the test");
     fs::write(&version_file, b"# changed").expect("tamper");
     let damaged = env
-        .store
+        .store()
         .artifacts
         .read_file("skill-one", &v1, "SKILL.md")
         .expect_err("changed file");

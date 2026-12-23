@@ -20,7 +20,7 @@ fn archive_and_restore_are_byte_for_byte_and_versions_stay() {
         &[part("a.txt", b"one"), exec_part("run.sh", b"#!/bin/sh\n")],
     );
     let v1 = env
-        .store
+        .store()
         .artifacts
         .stage(&v1_dir, &v1_manifest)
         .expect("v1");
@@ -34,17 +34,17 @@ fn archive_and_restore_are_byte_for_byte_and_versions_stay() {
         &[part("a.txt", b"two"), exec_part("run.sh", b"#!/bin/sh\n")],
     );
     let v2 = env
-        .store
+        .store()
         .artifacts
         .stage(&v2_dir, &v2_manifest)
         .expect("v2");
-    env.store
+    env.store()
         .artifacts
         .promote("arc-tool", &v1)
         .expect("promote v1");
 
     let before = tree_fingerprint(&artifact_dir(&env.root, "arc-tool"));
-    let digest = env.store.artifacts.archive("arc-tool").expect("archive");
+    let digest = env.store().artifacts.archive("arc-tool").expect("archive");
     assert_eq!(digest.len(), 64);
     assert!(
         !artifact_dir(&env.root, "arc-tool").exists(),
@@ -55,49 +55,49 @@ fn archive_and_restore_are_byte_for_byte_and_versions_stay() {
         "the archive holds it"
     );
     assert!(
-        !env.store
+        !env.store()
             .artifacts
             .list()
             .expect("list")
             .contains(&"arc-tool".to_string())
     );
 
-    env.store.artifacts.restore("arc-tool").expect("restore");
+    env.store().artifacts.restore("arc-tool").expect("restore");
     assert_eq!(
         tree_fingerprint(&artifact_dir(&env.root, "arc-tool")),
         before,
         "restored byte for byte, with the same modes"
     );
     assert_eq!(
-        env.store.artifacts.current("arc-tool").expect("pointer"),
+        env.store().artifacts.current("arc-tool").expect("pointer"),
         Some(v1.clone())
     );
     let refused = env
-        .store
+        .store()
         .artifacts
         .restore("arc-tool")
         .expect_err("not archived now");
     assert_eq!(refused.code(), ErrorCode::InvalidTransition);
 
     let current = env
-        .store
+        .store()
         .artifacts
         .remove_version("arc-tool", &v1)
         .expect_err("the current version");
     assert_eq!(current.code(), ErrorCode::InvalidTransition);
 
-    env.store
+    env.store()
         .artifacts
         .promote("arc-tool", &v2)
         .expect("promote v2");
     let named = env
-        .store
+        .store()
         .artifacts
         .remove_version("arc-tool", &v1)
         .expect_err("v2 names v1 as previous");
     assert_eq!(named.code(), ErrorCode::InvalidTransition);
     let active = env
-        .store
+        .store()
         .artifacts
         .remove_version("arc-tool", &v2)
         .expect_err("v2 is current");
@@ -113,16 +113,16 @@ fn archive_and_restore_are_byte_for_byte_and_versions_stay() {
         &[part("loose.txt", b"not referenced")],
     );
     let loose_digest = env
-        .store
+        .store()
         .artifacts
         .stage(&loose_dir, &loose)
         .expect("loose version");
-    env.store
+    env.store()
         .artifacts
         .remove_version("arc-tool", &loose_digest)
         .expect("an unreferenced version goes");
     assert!(
-        !env.store
+        !env.store()
             .artifacts
             .versions("arc-tool")
             .expect("versions")
@@ -142,8 +142,8 @@ fn an_open_switch_blocks_archive() {
         None,
         &[part("a.txt", b"x")],
     );
-    let digest = env.store.artifacts.stage(&dir, &manifest).expect("stage");
-    env.store
+    let digest = env.store().artifacts.stage(&dir, &manifest).expect("stage");
+    env.store()
         .artifacts
         .promote("arc-open", &digest)
         .expect("promote");
@@ -167,7 +167,7 @@ fn an_open_switch_blocks_archive() {
     use harness_store::ports::Journal;
     env.journal.prepare(&row).expect("row");
     let refused = env
-        .store
+        .store()
         .artifacts
         .archive("arc-open")
         .expect_err("open switch");

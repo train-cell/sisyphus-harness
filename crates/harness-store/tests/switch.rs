@@ -34,7 +34,7 @@ fn stage_pair(env: &Env, artifact: &str) -> (String, String) {
             exec_part("run.sh", b"#!/bin/sh\necho one\n"),
         ],
     );
-    let v1 = env.store.artifacts.stage(&first_dir, &first).expect("v1");
+    let v1 = env.store().artifacts.stage(&first_dir, &first).expect("v1");
     let second_dir = env.scratch(&format!("{artifact}-v2"));
     let second = write_candidate(
         &second_dir,
@@ -47,7 +47,11 @@ fn stage_pair(env: &Env, artifact: &str) -> (String, String) {
             exec_part("run.sh", b"#!/bin/sh\necho two\n"),
         ],
     );
-    let v2 = env.store.artifacts.stage(&second_dir, &second).expect("v2");
+    let v2 = env
+        .store()
+        .artifacts
+        .stage(&second_dir, &second)
+        .expect("v2");
     (v1, v2)
 }
 
@@ -70,7 +74,7 @@ fn promote_and_rollback_are_journaled_and_restore_bytes_and_modes() {
     let fp2 = expected_live_fingerprint(&V2_FILES, &env.dir.path().join("scratch"));
 
     let first = env
-        .store
+        .store()
         .artifacts
         .promote("tool-a", &v1)
         .expect("promote v1");
@@ -78,7 +82,7 @@ fn promote_and_rollback_are_journaled_and_restore_bytes_and_modes() {
     assert_eq!(first.current, v1);
     assert!(first.journal_id.is_some());
     assert_eq!(
-        env.store.artifacts.current("tool-a").expect("pointer"),
+        env.store().artifacts.current("tool-a").expect("pointer"),
         Some(v1.clone())
     );
     assert_eq!(
@@ -88,7 +92,7 @@ fn promote_and_rollback_are_journaled_and_restore_bytes_and_modes() {
     );
 
     let second = env
-        .store
+        .store()
         .artifacts
         .promote("tool-a", &v2)
         .expect("promote v2");
@@ -100,7 +104,7 @@ fn promote_and_rollback_are_journaled_and_restore_bytes_and_modes() {
     );
 
     let again = env
-        .store
+        .store()
         .artifacts
         .promote("tool-a", &v2)
         .expect("promoting the active version");
@@ -110,7 +114,7 @@ fn promote_and_rollback_are_journaled_and_restore_bytes_and_modes() {
     );
 
     let back = env
-        .store
+        .store()
         .artifacts
         .rollback("tool-a", &v1)
         .expect("rollback to v1");
@@ -123,7 +127,7 @@ fn promote_and_rollback_are_journaled_and_restore_bytes_and_modes() {
         "after rollback the bytes and the permissions of v1 are back, byte for byte"
     );
     assert_eq!(
-        env.store.artifacts.current("tool-a").expect("pointer"),
+        env.store().artifacts.current("tool-a").expect("pointer"),
         Some(v1.clone())
     );
 
@@ -135,17 +139,17 @@ fn promote_and_rollback_are_journaled_and_restore_bytes_and_modes() {
             "three switches, each {state}"
         );
     }
-    let drift = env.store.artifacts.check_drift("tool-a").expect("drift");
+    let drift = env.store().artifacts.check_drift("tool-a").expect("drift");
     assert!(!drift.drifted, "no open row and no drift: {drift:?}");
 }
 
 #[test]
 fn two_threads_promoting_one_artifact_are_serialized() {
     for round in 0..5 {
-        let env = Env::new();
+        let mut env = Env::new();
         let artifact = format!("tool-race-{round}");
         let (v1, v2) = stage_pair(&env, &artifact);
-        let store = Arc::new(env.store);
+        let store = Arc::new(env.take_store());
         let left = {
             let store = Arc::clone(&store);
             let artifact = artifact.clone();

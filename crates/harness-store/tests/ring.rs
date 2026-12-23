@@ -113,13 +113,13 @@ fn declared_ring_below_effective_is_refused() {
         &[exec_part("run.sh", b"#!/bin/sh\n")],
     );
     let refused = env
-        .store
+        .store()
         .artifacts
         .stage(&scratch, &low)
         .expect_err("2A declared for an executable");
     assert_eq!(refused.code(), ErrorCode::RingTooLow);
     assert!(
-        env.store
+        env.store()
             .artifacts
             .versions("ring-tool")
             .expect("versions")
@@ -137,7 +137,7 @@ fn declared_ring_below_effective_is_refused() {
         &[part("notes.txt", b"#!/bin/sh\necho renamed\n")],
     );
     let refused = env
-        .store
+        .store()
         .artifacts
         .stage(&renamed_scratch, &renamed)
         .expect_err("renamed script");
@@ -153,7 +153,7 @@ fn declared_ring_below_effective_is_refused() {
         &[part("lib.rs", b"pub fn host() {}")],
     );
     let refused = env
-        .store
+        .store()
         .artifacts
         .stage(&host_scratch, &host)
         .expect_err("core code declared 2B");
@@ -168,7 +168,7 @@ fn declared_ring_below_effective_is_refused() {
         None,
         &[exec_part("run.sh", b"#!/bin/sh\n")],
     );
-    env.store
+    env.store()
         .artifacts
         .stage(&ok_scratch, &ok)
         .expect("declared 2B is enough for a script");

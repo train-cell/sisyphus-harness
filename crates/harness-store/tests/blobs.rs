@@ -7,10 +7,10 @@ use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 
-use common::{Env, options, sha256_hex};
+use common::{Env, options, set_mtime, sha256_hex};
 use harness_protocol::contracts_generated::artifact_generated::{BlobOwnerKind, BlobRef};
 use harness_protocol::contracts_generated::rpc_generated::{Id, Sha256 as DigestText};
-use harness_store::{ErrorCode, RangeRead};
+use harness_store::{BlobIndex, Clock, ErrorCode, PutOptions, RangeRead, RetentionClass};
 
 fn blob_files(env: &Env) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(env.root.join("blobs"))
@@ -32,15 +32,15 @@ fn put_returns_sha256_of_the_bytes() {
     let env = Env::new();
     let bytes = "Καλημέρα κόσμε, hello world".as_bytes();
     let digest = env
-        .store
+        .store()
         .blobs
         .put(bytes, &options("home", 4096))
         .expect("put");
     assert_eq!(digest, sha256_hex(bytes));
-    assert_eq!(env.store.blobs.get(&digest, "home").expect("get"), bytes);
+    assert_eq!(env.store().blobs.get(&digest, "home").expect("get"), bytes);
 
     let refused = env
-        .store
+        .store()
         .blobs
         .put(&b"x"[..], &options("bad project!", 4096))
         .expect_err("a project ID with a space is refused");
@@ -51,32 +51,35 @@ fn put_returns_sha256_of_the_bytes() {
 fn same_content_twice_is_one_file() {
     let env = Env::new();
     let first = env
-        .store
+        .store()
         .blobs
         .put(&b"same bytes"[..], &options("home", 1024))
         .expect("first");
     let second = env
-        .store
+        .store()
         .blobs
         .put(&b"same bytes"[..], &options("home", 1024))
         .expect("second");
     assert_eq!(first, second);
     assert_eq!(blob_files(&env), vec![first.clone()]);
+    assert_eq!(
+        env.store().blobs.get(&first, "home").expect("get"),
+        b"same bytes"
+    );
 
-    // One project per blob row: another project cannot store the same bytes.
+    // Another project that stores the same bytes gets the same file, and its own right to read it.
     let other = env
-        .store
+        .store()
         .blobs
         .put(&b"same bytes"[..], &options("other-project", 1024))
-        .expect_err("another project is refused");
-    assert_eq!(other.code(), ErrorCode::Denied);
+        .expect("the second project stores the same bytes");
+    assert_eq!(other, first);
+    assert_eq!(blob_files(&env), vec![first.clone()], "still one file");
     assert_eq!(
-        blob_files(&env),
-        vec![first.clone()],
-        "the refused put leaves nothing new"
-    );
-    assert_eq!(
-        env.store.blobs.get(&first, "home").expect("get"),
+        env.store()
+            .blobs
+            .get(&first, "other-project")
+            .expect("second project reads"),
         b"same bytes"
     );
 }
@@ -85,7 +88,7 @@ fn same_content_twice_is_one_file() {
 fn blob_is_written_private_and_atomically() {
     let env = Env::new();
     let digest = env
-        .store
+        .store()
         .blobs
         .put(&b"private"[..], &options("home", 1024))
         .expect("put");
@@ -116,7 +119,7 @@ fn size_limit_refuses_and_leaves_nothing() {
     let env = Env::new();
     let big = vec![7u8; 2000];
     let refused = env
-        .store
+        .store()
         .blobs
         .put(&big[..], &options("home", 1000))
         .expect_err("over the limit");
@@ -128,7 +131,7 @@ fn size_limit_refuses_and_leaves_nothing() {
     );
 
     let exact = env
-        .store
+        .store()
         .blobs
         .put(&big[..1000], &options("home", 1000))
         .expect("exactly at the limit");
@@ -152,7 +155,7 @@ fn full_disk_leaves_no_blob_and_no_row() {
     let env = Env::new();
     let data = vec![3u8; 300_000];
     let refused = env
-        .store
+        .store()
         .blobs
         .put_through(&data[..], &options("home", 1 << 20), full_disk(100_000))
         .expect_err("the disk is full");
@@ -164,36 +167,42 @@ fn full_disk_leaves_no_blob_and_no_row() {
     );
 
     let digest = env
-        .store
+        .store()
         .blobs
         .put(&data[..], &options("home", 1 << 20))
         .expect("after space is back");
-    assert_eq!(env.store.blobs.get(&digest, "home").expect("get"), data);
+    assert_eq!(env.store().blobs.get(&digest, "home").expect("get"), data);
 }
 
 #[test]
 fn get_refuses_other_project_and_damaged_blob() {
     let env = Env::new();
     let digest = env
-        .store
+        .store()
         .blobs
         .put(&b"private to home"[..], &options("home", 1024))
         .expect("put");
 
-    let other = env
-        .store
+    // A project without a right to the blob gets the same answer as for a digest nobody stored.
+    let stranger = env
+        .store()
         .blobs
-        .get(&digest, "other-project")
-        .expect_err("another project");
-    assert_eq!(other.code(), ErrorCode::Denied);
+        .get(&digest, "stranger")
+        .expect_err("no right to the blob");
     let unknown = env
-        .store
+        .store()
         .blobs
         .get(&sha256_hex(b"never stored"), "home")
         .expect_err("unknown digest");
-    assert_eq!(unknown.code(), ErrorCode::NotFound);
+    assert_eq!(stranger.code(), ErrorCode::NotFound);
+    assert_eq!(stranger.code(), unknown.code());
+    assert_eq!(
+        stranger.message(),
+        unknown.message(),
+        "the same text, so nobody learns what others stored"
+    );
     let malformed = env
-        .store
+        .store()
         .blobs
         .get("not-a-digest", "home")
         .expect_err("malformed digest");
@@ -202,12 +211,12 @@ fn get_refuses_other_project_and_damaged_blob() {
     let path = env.root.join("blobs").join(&digest);
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("writable for the test");
     fs::write(&path, b"private to HOME").expect("damage");
-    let damaged = env.store.blobs.get(&digest, "home").expect_err("damaged");
+    let damaged = env.store().blobs.get(&digest, "home").expect_err("damaged");
     assert_eq!(damaged.code(), ErrorCode::BlobCorrupt);
 
     fs::remove_file(&path).expect("remove the file, keep the row");
     let missing = env
-        .store
+        .store()
         .blobs
         .get(&digest, "home")
         .expect_err("missing file");
@@ -220,19 +229,19 @@ fn fifty_megabyte_blob_round_trips_and_ranges_read() {
     let size = 50 * 1024 * 1024;
     let data: Vec<u8> = (0..size).map(|index| (index % 251) as u8).collect();
     let digest = env
-        .store
+        .store()
         .blobs
         .put(&data[..], &options("home", 64 * 1024 * 1024))
         .expect("50 MB put");
     assert_eq!(digest, sha256_hex(&data));
 
-    let whole = env.store.blobs.get(&digest, "home").expect("50 MB get");
+    let whole = env.store().blobs.get(&digest, "home").expect("50 MB get");
     assert_eq!(whole.len(), size);
     assert!(whole == data, "the bytes are the same");
 
     let start = 40 * 1024 * 1024;
     let RangeRead { total, bytes } = env
-        .store
+        .store()
         .blobs
         .read_range(&digest, "home", start as u64, 8 * 1024 * 1024)
         .expect("range");
@@ -241,7 +250,7 @@ fn fifty_megabyte_blob_round_trips_and_ranges_read() {
     assert_eq!(bytes[..], data[start..start + bytes.len()]);
 
     let past_end = env
-        .store
+        .store()
         .blobs
         .read_range(&digest, "home", size as u64 + 1, 10)
         .expect_err("offset past the end");
@@ -252,12 +261,12 @@ fn fifty_megabyte_blob_round_trips_and_ranges_read() {
 fn reclaim_keeps_referenced_and_young_blobs() {
     let env = Env::new();
     let old_unreferenced = env
-        .store
+        .store()
         .blobs
         .put(&b"old and unused"[..], &options("home", 1024))
         .expect("a");
     let old_referenced = env
-        .store
+        .store()
         .blobs
         .put(&b"old and in use"[..], &options("home", 1024))
         .expect("b");
@@ -266,32 +275,140 @@ fn reclaim_keeps_referenced_and_young_blobs() {
         owner_kind: BlobOwnerKind::Evidence,
         owner_id: Id("evidence-1".to_string()),
     };
-    env.store
+    env.store()
         .blobs
         .add_reference(&old_referenced, &reference)
         .expect("reference");
 
     env.clock.advance(1000).expect("clock");
     let young = env
-        .store
+        .store()
         .blobs
         .put(&b"young and unused"[..], &options("home", 1024))
         .expect("c");
 
-    let reclaimed = env.store.blobs.reclaim(500).expect("reclaim");
+    let reclaimed = env.store().blobs.reclaim(500).expect("reclaim");
     assert_eq!(reclaimed, vec![old_unreferenced.clone()]);
-    assert!(env.store.blobs.get(&old_unreferenced, "home").is_err());
-    assert!(env.store.blobs.get(&old_referenced, "home").is_ok());
-    assert!(env.store.blobs.get(&young, "home").is_ok());
+    assert!(env.store().blobs.get(&old_unreferenced, "home").is_err());
+    assert!(env.store().blobs.get(&old_referenced, "home").is_ok());
+    assert!(env.store().blobs.get(&young, "home").is_ok());
 
-    env.store
+    env.store()
         .blobs
         .drop_reference(&old_referenced, &reference)
         .expect("drop");
-    let later = env.store.blobs.reclaim(500).expect("reclaim again");
+    let later = env.store().blobs.reclaim(500).expect("reclaim again");
     assert!(
         later.contains(&old_referenced),
         "an old blob without references goes: {later:?}"
     );
     assert!(!later.contains(&young), "a young blob stays");
+}
+
+fn put_as(env: &Env, bytes: &'static [u8], project: &str, retention: RetentionClass) -> String {
+    let options = PutOptions {
+        project,
+        retention,
+        limit: 1024,
+    };
+    env.store().blobs.put(bytes, &options).expect("put")
+}
+
+#[test]
+fn same_content_from_two_projects_keeps_the_longer_retention() {
+    let env = Env::new();
+    let digest = put_as(&env, b"shared", "home", RetentionClass::Diagnostic);
+    let second = put_as(&env, b"shared", "other", RetentionClass::Evidence);
+    assert_eq!(second, digest);
+    let row = env.index.get_blob(&digest).expect("index").expect("row");
+    assert_eq!(
+        row.retention,
+        RetentionClass::Evidence,
+        "the longer class wins"
+    );
+    assert_eq!(row.project_id, "home", "the row keeps the first project");
+
+    put_as(&env, b"shared", "third", RetentionClass::Diagnostic);
+    let row = env.index.get_blob(&digest).expect("index").expect("row");
+    assert_eq!(
+        row.retention,
+        RetentionClass::Evidence,
+        "a shorter class never shortens a blob"
+    );
+}
+
+#[test]
+fn dropping_one_projects_references_keeps_the_blob_for_another() {
+    let env = Env::new();
+    let digest = put_as(&env, b"shared by two", "home", RetentionClass::Artifact);
+    put_as(&env, b"shared by two", "other", RetentionClass::Artifact);
+    let reference = |owner: &str| BlobRef {
+        sha256: DigestText(digest.clone()),
+        owner_kind: BlobOwnerKind::Run,
+        owner_id: Id(owner.to_string()),
+    };
+    env.store()
+        .blobs
+        .add_reference(&digest, &reference("run-home"))
+        .expect("home reference");
+    env.store()
+        .blobs
+        .add_reference(&digest, &reference("run-other"))
+        .expect("other reference");
+    env.store()
+        .blobs
+        .drop_reference(&digest, &reference("run-home"))
+        .expect("home drops");
+
+    env.clock.advance(10_000).expect("clock");
+    let kept = env.store().blobs.reclaim(500).expect("reclaim");
+    assert!(
+        !kept.contains(&digest),
+        "another project still references it: {kept:?}"
+    );
+    assert!(
+        env.store().blobs.get(&digest, "other").is_ok(),
+        "the other project still reads it"
+    );
+    assert!(
+        env.store().blobs.get(&digest, "home").is_ok(),
+        "the first project still reads it"
+    );
+
+    env.store()
+        .blobs
+        .drop_reference(&digest, &reference("run-other"))
+        .expect("other drops");
+    let gone = env.store().blobs.reclaim(500).expect("reclaim again");
+    assert_eq!(gone, vec![digest.clone()], "unreferenced and old: removed");
+}
+
+#[test]
+fn a_file_without_a_row_is_removed_after_grace_and_a_young_one_stays() {
+    let env = Env::new();
+    let blobs = env.root.join("blobs");
+    let old_bytes = b"left behind by a crash";
+    let young_bytes = b"being written just now";
+    let old = sha256_hex(old_bytes);
+    let young = sha256_hex(young_bytes);
+    fs::write(blobs.join(&old), old_bytes).expect("orphan file");
+    fs::write(blobs.join(&young), young_bytes).expect("young file");
+    let now = env.clock.now_unix();
+    set_mtime(&blobs.join(&old), now - 10_000);
+    set_mtime(&blobs.join(&young), now);
+
+    let reclaimed = env.store().blobs.reclaim(3_600).expect("reclaim");
+    assert!(
+        reclaimed.contains(&old),
+        "the old orphan is removed: {reclaimed:?}"
+    );
+    assert!(
+        !reclaimed.contains(&young),
+        "a young file may still be written"
+    );
+    assert!(
+        !blobs.join(&old).exists(),
+        "the orphan is gone from the disk"
+    );
+    assert!(blobs.join(&young).exists(), "the young file stays");
 }

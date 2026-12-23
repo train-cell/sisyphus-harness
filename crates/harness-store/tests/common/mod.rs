@@ -5,23 +5,29 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
 
+use file_journal::FileJournal;
 use harness_protocol::canonical::{canonical_json, canonical_sha256};
 use harness_protocol::contracts_generated::artifact_generated::{
     ArtifactFile, ArtifactKind, ArtifactManifest, ArtifactOrigin, OriginKind, TrustRing,
 };
 use harness_protocol::contracts_generated::rpc_generated::{Id, RelPath, SemVer, Sha256, UtcTime};
-use harness_store::{Clock, Deps, FileJournal, FixedClock, MemoryBlobIndex, RandomIds, Store};
+use harness_store::{Clock, Deps, FixedClock, MemoryBlobIndex, RandomIds, Store, StoreError};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256 as Hasher};
 use tempfile::TempDir;
 
-/// One store in one temporary folder, with a durable journal file and a fixed clock.
+pub mod file_journal;
+
+/// One store in one temporary folder, with a durable journal file and a fixed clock. The store is
+/// open until [`Env::close`]. A second open of the same folder is refused while it is open.
 pub struct Env {
     pub dir: TempDir,
     pub root: PathBuf,
-    pub store: Store,
+    store: Option<Store>,
     pub journal: Arc<FileJournal>,
+    pub index: Arc<MemoryBlobIndex>,
     pub clock: Arc<FixedClock>,
 }
 
@@ -34,19 +40,40 @@ impl Env {
         let dir = tempfile::tempdir().expect("temp folder");
         let root = dir.path().join("store");
         let clock = Arc::new(FixedClock::new(now));
-        let (store, journal) = open_at(&root, Arc::clone(&clock) as Arc<dyn Clock>);
+        let opened = open_at(&root, Arc::clone(&clock) as Arc<dyn Clock>).expect("store opens");
         Self {
             dir,
             root,
-            store,
-            journal,
+            store: Some(opened.store),
+            journal: opened.journal,
+            index: opened.index,
             clock,
         }
     }
 
-    /// Opens the same folder again, as a restarted process would.
-    pub fn reopen(&self) -> (Store, Arc<FileJournal>) {
-        open_at(&self.root, Arc::clone(&self.clock) as Arc<dyn Clock>)
+    /// The open store. Panics when the store is closed.
+    pub fn store(&self) -> &Store {
+        self.store.as_ref().expect("the store is open")
+    }
+
+    /// Closes the store, as a process exit would, so that the folder can be opened again.
+    pub fn close(&mut self) {
+        self.store = None;
+    }
+
+    /// Moves the open store out of the environment, for sharing it between threads.
+    pub fn take_store(&mut self) -> Store {
+        self.store.take().expect("the store is open")
+    }
+
+    /// Closes and opens the same folder again, as a restarted process would. The index starts empty.
+    pub fn reopen(&mut self) {
+        self.close();
+        let opened = open_at(&self.root, Arc::clone(&self.clock) as Arc<dyn Clock>)
+            .expect("the store reopens");
+        self.store = Some(opened.store);
+        self.journal = opened.journal;
+        self.index = opened.index;
     }
 
     /// A folder for candidates, next to the store and not inside it.
@@ -61,17 +88,39 @@ impl Env {
     }
 }
 
+/// What [`open_at`] built: the store and the parts it was built from.
+pub struct Opened {
+    pub store: Store,
+    pub journal: Arc<FileJournal>,
+    pub index: Arc<MemoryBlobIndex>,
+}
+
 /// Opens a store at `root` with a durable journal, a memory blob index and random IDs.
-pub fn open_at(root: &Path, clock: Arc<dyn Clock>) -> (Store, Arc<FileJournal>) {
+pub fn open_at(root: &Path, clock: Arc<dyn Clock>) -> Result<Opened, StoreError> {
     let journal = Arc::new(FileJournal::open(root.join("journal.jsonl")).expect("journal"));
+    let index = Arc::new(MemoryBlobIndex::default());
     let deps = Deps {
         clock,
         ids: Arc::new(RandomIds),
         journal: Arc::clone(&journal) as Arc<dyn harness_store::Journal>,
-        blob_index: Arc::new(MemoryBlobIndex::default()),
+        blob_index: Arc::clone(&index) as Arc<dyn harness_store::BlobIndex>,
     };
-    let store = Store::open(root, deps).expect("store opens");
-    (store, journal)
+    let store = Store::open(root, deps)?;
+    Ok(Opened {
+        store,
+        journal,
+        index,
+    })
+}
+
+/// Sets the modification time of a file, in Unix seconds. Tests use it to make a file look old.
+pub fn set_mtime(path: &Path, unix_secs: i64) {
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .expect("file to date");
+    let when = UNIX_EPOCH + Duration::from_secs(u64::try_from(unix_secs).expect("after 1970"));
+    file.set_modified(when).expect("modification time");
 }
 
 /// One file of a candidate: its path, its bytes and whether it is executable.

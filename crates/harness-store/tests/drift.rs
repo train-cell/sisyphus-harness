@@ -24,7 +24,7 @@ fn drift_is_never_overwritten_and_force_keeps_a_copy() {
         None,
         &[part("a.txt", b"one"), exec_part("run.sh", b"#!/bin/sh\n")],
     );
-    let d1 = env.store.artifacts.stage(&v1_dir, &v1).expect("v1");
+    let d1 = env.store().artifacts.stage(&v1_dir, &v1).expect("v1");
     let v2_dir = env.scratch("drift-v2");
     let v2 = write_candidate(
         &v2_dir,
@@ -34,30 +34,30 @@ fn drift_is_never_overwritten_and_force_keeps_a_copy() {
         Some(&d1),
         &[part("a.txt", b"two"), exec_part("run.sh", b"#!/bin/sh\n")],
     );
-    let d2 = env.store.artifacts.stage(&v2_dir, &v2).expect("v2");
-    env.store
+    let d2 = env.store().artifacts.stage(&v2_dir, &v2).expect("v2");
+    env.store()
         .artifacts
         .promote("tool-d", &d1)
         .expect("promote v1");
-    env.store
+    env.store()
         .artifacts
         .promote("tool-d", &d2)
         .expect("promote v2");
 
     let live_file = live_dir(&env.root, "tool-d").join("a.txt");
     fs::write(&live_file, b"EDITED by a person").expect("human edit");
-    let report = env.store.artifacts.check_drift("tool-d").expect("drift");
+    let report = env.store().artifacts.check_drift("tool-d").expect("drift");
     assert!(report.drifted, "a human edit is drift");
     assert_eq!(report.promoted.as_deref(), Some(d2.as_str()));
 
     let refused = env
-        .store
+        .store()
         .artifacts
         .promote("tool-d", &d1)
         .expect_err("promotion refused");
     assert_eq!(refused.code(), ErrorCode::HumanDriftDetected);
     let refused = env
-        .store
+        .store()
         .artifacts
         .rollback("tool-d", &d1)
         .expect_err("rollback refused");
@@ -68,12 +68,12 @@ fn drift_is_never_overwritten_and_force_keeps_a_copy() {
         "the person's file is untouched"
     );
     assert_eq!(
-        env.store.artifacts.current("tool-d").expect("pointer"),
+        env.store().artifacts.current("tool-d").expect("pointer"),
         Some(d2.clone())
     );
 
     let copy = env
-        .store
+        .store()
         .artifacts
         .force_overwrite_drift("tool-d")
         .expect("force")
@@ -103,18 +103,18 @@ fn drift_is_never_overwritten_and_force_keeps_a_copy() {
     );
 
     assert_eq!(
-        env.store
+        env.store()
             .artifacts
             .force_overwrite_drift("tool-d")
             .expect("nothing to keep"),
         None
     );
-    env.store
+    env.store()
         .artifacts
         .rollback("tool-d", &d1)
         .expect("rollback works after the copy");
     assert_eq!(
-        env.store.artifacts.current("tool-d").expect("pointer"),
+        env.store().artifacts.current("tool-d").expect("pointer"),
         Some(d1.clone())
     );
 }
@@ -131,17 +131,17 @@ fn a_changed_mode_counts_as_drift() {
         None,
         &[part("a.txt", b"x")],
     );
-    let digest = env.store.artifacts.stage(&dir, &manifest).expect("stage");
-    env.store
+    let digest = env.store().artifacts.stage(&dir, &manifest).expect("stage");
+    env.store()
         .artifacts
         .promote("tool-m", &digest)
         .expect("promote");
     let file = live_dir(&env.root, "tool-m").join("a.txt");
     fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).expect("chmod by the person");
-    let report = env.store.artifacts.check_drift("tool-m").expect("drift");
+    let report = env.store().artifacts.check_drift("tool-m").expect("drift");
     assert!(report.drifted, "a changed mode is drift: {report:?}");
     let refused = env
-        .store
+        .store()
         .artifacts
         .promote("tool-m", &digest)
         .expect_err("refused");

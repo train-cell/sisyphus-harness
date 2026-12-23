@@ -6,6 +6,7 @@ mod common;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::Arc;
 
 use common::{
     Env, exec_part, expected_live_fingerprint, live_dir, part, tree_fingerprint, write_candidate,
@@ -28,7 +29,7 @@ fn setup(env: &Env, artifact: &str) -> (String, String) {
         None,
         &[part("a.txt", b"one"), exec_part("run.sh", b"#!/bin/sh\n")],
     );
-    let v1 = env.store.artifacts.stage(&first_dir, &first).expect("v1");
+    let v1 = env.store().artifacts.stage(&first_dir, &first).expect("v1");
     let second_dir = env.scratch(&format!("{artifact}-2"));
     let second = write_candidate(
         &second_dir,
@@ -38,8 +39,12 @@ fn setup(env: &Env, artifact: &str) -> (String, String) {
         Some(&v1),
         &[part("a.txt", b"two"), exec_part("run.sh", b"#!/bin/sh\n")],
     );
-    let v2 = env.store.artifacts.stage(&second_dir, &second).expect("v2");
-    env.store
+    let v2 = env
+        .store()
+        .artifacts
+        .stage(&second_dir, &second)
+        .expect("v2");
+    env.store()
         .artifacts
         .promote(artifact, &v1)
         .expect("promote v1");
@@ -82,10 +87,11 @@ fn live_fingerprint(env: &Env, text: &[u8]) -> String {
 #[test]
 fn recover_decides_by_digest_and_never_overwrites() {
     // (a) the row was prepared and nothing moved: the old version stays and the row reverts.
-    let env = Env::new();
+    let mut env = Env::new();
     let (v1, v2) = setup(&env, "rec-a");
     let row = open_row(&env, "rec-a", Some(&v1), &v2);
-    let (store, _) = env.reopen();
+    env.reopen();
+    let store = env.store();
     let report = store.recover().expect("recover");
     let entry = report
         .entries
@@ -110,12 +116,14 @@ fn recover_decides_by_digest_and_never_overwrites() {
 #[test]
 fn recover_finalizes_a_switch_whose_pointer_moved() {
     // (b) the live folder and the pointer already name the new version: finalize.
-    let env = Env::new();
+    let mut env = Env::new();
     let (v1, v2) = setup(&env, "rec-b");
     let row = open_row(&env, "rec-b", Some(&v1), &v2);
     write_live(&env.root, "rec-b", b"two");
     fs::write(env.root.join("artifacts/rec-b/current"), format!("{v2}\n")).expect("pointer moved");
-    let (store, journal) = env.reopen();
+    env.reopen();
+    let store = env.store();
+    let journal = Arc::clone(&env.journal);
     let report = store.recover().expect("recover");
     let entry = report
         .entries
@@ -140,11 +148,12 @@ fn recover_finalizes_a_switch_whose_pointer_moved() {
 #[test]
 fn recover_rebuilds_a_missing_live_folder_from_the_immutable_version() {
     // (c) a crash between the two renames left no live folder at all.
-    let env = Env::new();
+    let mut env = Env::new();
     let (v1, v2) = setup(&env, "rec-c");
     let row = open_row(&env, "rec-c", Some(&v1), &v2);
     fs::remove_dir_all(live_dir(&env.root, "rec-c")).expect("live is gone");
-    let (store, _) = env.reopen();
+    env.reopen();
+    let store = env.store();
     let report = store.recover().expect("recover");
     let entry = report
         .entries
@@ -161,12 +170,14 @@ fn recover_rebuilds_a_missing_live_folder_from_the_immutable_version() {
 #[test]
 fn recover_marks_a_human_edit_as_needs_review_and_keeps_it() {
     // (d) the person changed the live file during the switch: nothing is overwritten.
-    let env = Env::new();
+    let mut env = Env::new();
     let (v1, v2) = setup(&env, "rec-d");
     let row = open_row(&env, "rec-d", Some(&v1), &v2);
     let live_file = live_dir(&env.root, "rec-d").join("a.txt");
     fs::write(&live_file, b"EDITED during a crash").expect("human edit");
-    let (store, journal) = env.reopen();
+    env.reopen();
+    let store = env.store();
+    let journal = Arc::clone(&env.journal);
     let report = store.recover().expect("recover");
     let entry = report
         .entries
@@ -200,11 +211,12 @@ fn recover_marks_a_human_edit_as_needs_review_and_keeps_it() {
 
 #[test]
 fn recover_sweeps_temporary_leftovers() {
-    let env = Env::new();
+    let mut env = Env::new();
     setup(&env, "rec-e");
     fs::write(env.root.join("blobs/.tmp-left-over"), b"partial").expect("leftover blob");
     fs::create_dir_all(env.root.join("artifacts/rec-e/live.next-old")).expect("leftover live");
-    let (store, _) = env.reopen();
+    env.reopen();
+    let store = env.store();
     let report = store.recover().expect("recover");
     assert!(report.swept_temp_files >= 2, "{report:?}");
     assert!(!env.root.join("blobs/.tmp-left-over").exists());
