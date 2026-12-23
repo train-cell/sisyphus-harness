@@ -14,9 +14,10 @@
 - all of it at the level that is left after Holm and after the declared number of looks.
 
 *Worse* needs rows without a problem and a loss of success that the bound supports, or a primary
-ratio whose lower bound is above one, outside the band and from an alternating order. The band does
-not excuse a loss of success, the margin does not either, and no correction applies: it would only
-make a loss easier to hide. A proven loss decides before every gain.
+ratio whose lower bound is above one, outside the band, from an alternating order and with a price
+in money for both arms or for none. The band does not excuse a loss of success, the margin does not
+either, and no correction applies: it would only make a loss easier to hide. A proven loss decides
+before every gain.
 
 *Undecided* is everything else. It is not a pass.
 """
@@ -279,7 +280,7 @@ def _side_effects(plan: ComparisonPlan, item: Evidence, band: NoiseBand) -> list
 
 def _is_dearer(item: Evidence, metric: Metric, band: NoiseBand) -> bool:
     effect, width = item.bounds(metric), _width(band, metric)
-    if effect is None or width is None or item.order:
+    if effect is None or width is None or item.order or _one_price(item):
         return False
     return effect.p_above(0.0) <= ALPHA and effect.estimate > width
 

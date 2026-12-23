@@ -28,8 +28,9 @@ repetitions; the largest rate of the worlds in `error_rates.py`):
     no limit, 80% solved         54.0  54.3  41.5  42.5  27.7  31.2  20.2  17.9   6.5   8.9
 
 "No limit" is a world where nobody stops an attempt at the limit, and 2% of the families cost 100
-times as much. A sample often shows none of them, and no method can know it. So the claim is about
-work with a limit, and whoever uses the winner must stop an attempt there too.
+times as much. A sample often shows none of them, and no method can know it. It gets worse: with 1%
+of the families at 1,000 times it is 74% with 30 families. So the claim is about work with a limit,
+and whoever uses the winner must stop an attempt there too. A remark says so next to every verdict.
 
 Whole verdicts "better" in % of 400 experiments, with equal quality and a true saving:
 
@@ -42,8 +43,8 @@ Whole verdicts "better" in % of 400 experiments, with equal quality and a true s
 Without any noise the least saving that can be proven is 52% with 30 families, 35% with 45, 26%
 with 60, 20% with 80 and 13% with 125. With a limit of 2 it is 31, 21, 16, 12 and 8%.
 
-A search through worlds of two and three kinds of families, summed over every outcome and not
-simulated, found nothing worse than 4.94%.
+Two searches of different authors through worlds of two and three kinds of families, summed over
+every outcome and not simulated, found nothing worse than 4.94% and 4.92%.
 
 The seed is fixed, so the same families always give the same bounds.
 """

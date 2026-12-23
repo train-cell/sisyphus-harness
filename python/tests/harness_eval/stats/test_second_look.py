@@ -209,6 +209,18 @@ def test_typical_values_that_hide_where_the_candidate_loops(factor: int) -> None
     assert "todays-units-disagree" in codes(result)
 
 
+def test_without_a_number_of_today_the_typical_values_stay_unconfirmed() -> None:
+    """The band for success is there, but one attempt of the second run has no known tokens."""
+    weak = (0.4, 1.0)
+    rows = fixed_rows(LARGE, {"ours": weak, "ours again": weak, "lean": (0.95, 1.0)})
+    plan = plan_for(LARGE, primary=Metric.SUCCESS)
+    assert judged(rows, plan).verdict == "better"
+    one = next(row for row in rows if row.arm == "ours again")
+    result = judged(change(rows, {"attempt": one.attempt}, tokens=None), plan)
+    assert result.ratios[Metric.TOKENS].today is None
+    assert (result.verdict, codes(result)[0]) == ("undecided", "todays-units-unknown")
+
+
 def test_an_honest_run_has_none_of_these_problems() -> None:
     for seed in range(3):
         arms = {**EQUAL, "lean": Truth(ratio=0.7)}

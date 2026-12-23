@@ -183,3 +183,16 @@ def test_a_loss_is_a_loss_also_without_a_price() -> None:
     rows = without_price(fixed_rows(LARGE, {**ARMS, "λιτό": (0.1, 0.1)}))
     assert judged(rows, plan()).verdict == "worse"
     assert judged(rows, plan(claim=Claim.RELEASE)).verdict == "worse"
+
+
+def test_a_price_for_one_arm_only_leaves_nothing_but_a_loss_of_success() -> None:
+    """More tokens of a local model are not dearer than fewer tokens of a paid one. Fewer solved
+    tasks stay fewer, whatever they cost."""
+    declared = plan(money_unknown=False, primary=Metric.TOKENS, allowed={})
+    for candidate, both, one in (
+        ((0.4, 2.0), "worse", "undecided"),
+        ((0.1, 0.5), "worse", "worse"),
+    ):
+        rows = fixed_rows(LARGE, {**ARMS, "λιτό": candidate})
+        assert judged(rows, declared).verdict == both
+        assert judged(change(rows, {"arm": "λιτό"}, cost_usd=None), declared).verdict == one
