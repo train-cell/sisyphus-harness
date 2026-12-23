@@ -89,7 +89,11 @@ impl<'a> Looks<'a> {
                 match member(pid, self.folder) {
                     Member::Yes(version) => {
                         found += 1;
-                        send(signal, |signal| system::signal(pid, version, signal))?;
+                        send(
+                            signal,
+                            |signal| system::signal(pid, version, signal),
+                            || is_gone(pid, version),
+                        )?;
                     }
                     Member::No => {}
                     // It had ended before this look began, so its children are in this list.
@@ -127,7 +131,8 @@ impl<'a> Looks<'a> {
         let mut found = 0;
         for pid in members {
             found += 1;
-            send(signal, |signal| kill(*pid, signal))?;
+            // Linux answers about an ended process as about one that got the signal.
+            send(signal, |signal| kill(*pid, signal), || false)?;
         }
         let was_empty = !self.before.is_empty();
         self.before = if found == 0 {
@@ -143,17 +148,35 @@ impl<'a> Looks<'a> {
     }
 }
 
-fn send(signal: Option<Signal>, to: impl FnOnce(Signal) -> nix::Result<()>) -> Result<()> {
+/// Sends a signal by `to`. `is_gone` is asked when the system refuses it.
+fn send(
+    signal: Option<Signal>,
+    to: impl FnOnce(Signal) -> nix::Result<()>,
+    is_gone: impl FnOnce() -> bool,
+) -> Result<()> {
     let Some(signal) = signal else {
         return Ok(());
     };
     match to(signal) {
         // One that is gone needs none, and one that runs another program now is asked again by the next look.
         Ok(()) | Err(Errno::ESRCH) => Ok(()),
+        // macOS says this about a process that is on its way out. One that lives and cannot be stopped stays an error.
+        Err(Errno::EPERM) if is_gone() => Ok(()),
         Err(error) => Err(TrustError::new(
             Code::SandboxTeardown,
             format!("a process of the sandbox cannot be stopped: {error}"),
         )),
+    }
+}
+
+/// Whether the process that had this version is ending or has ended, or runs another program now. It says nothing about who may get a
+/// signal.
+#[cfg(target_os = "macos")]
+fn is_gone(pid: Pid, version: u32) -> bool {
+    match system::version(pid) {
+        Some(now) => now != version,
+        // No number is no proof yet: the system has to say that it ends.
+        None => system::is_ending(pid),
     }
 }
 

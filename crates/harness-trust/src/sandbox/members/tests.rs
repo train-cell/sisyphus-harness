@@ -479,6 +479,48 @@ fn a_signal_reaches_only_the_process_that_was_asked() {
     assert_eq!(system::version(pid), None);
 }
 
+/// The system answers EPERM and not ESRCH about a process that is on its way out. That is no process that cannot be stopped, and once it
+/// ended a run with an error. Each round signals only its own child.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_process_that_is_just_ending_is_no_error() {
+    let mut refused = 0;
+    for _ in 0..300 {
+        let mut child = Own::start("/bin/sleep", &["20"]);
+        let pid = child.pid();
+        let asked = system::version(pid).unwrap();
+        assert!(!is_gone(pid, asked), "it lives");
+        nix::sys::signal::kill(pid, Signal::SIGKILL).unwrap();
+        loop {
+            let answer = system::signal(pid, asked, Signal::SIGKILL);
+            refused += usize::from(answer == Err(Errno::EPERM));
+            send(Some(Signal::SIGKILL), |_| answer, || is_gone(pid, asked)).unwrap();
+            if answer == Err(Errno::ESRCH) {
+                break;
+            }
+        }
+        // It has ended, and nobody has collected it. Then it is collected.
+        assert!(is_gone(pid, asked));
+        child.end();
+        assert!(is_gone(pid, asked));
+    }
+    println!("{refused} times EPERM");
+}
+
+/// Whoever lives and cannot be stopped is an error, whatever the system says about it.
+#[test]
+fn a_process_that_lives_and_gets_no_signal_is_an_error() {
+    let answer = |errno, is_gone: bool| send(Some(Signal::SIGKILL), |_| Err(errno), || is_gone);
+    assert_eq!(
+        answer(Errno::EPERM, false).unwrap_err().code(),
+        Code::SandboxTeardown
+    );
+    answer(Errno::EPERM, true).unwrap();
+    answer(Errno::ESRCH, false).unwrap();
+    // Any other answer is one that nobody expects.
+    answer(Errno::EINVAL, true).unwrap_err();
+}
+
 /// While somebody else looks after a run, its folder stays, whoever made it.
 #[test]
 fn a_folder_goes_only_when_nobody_else_holds_it() {
