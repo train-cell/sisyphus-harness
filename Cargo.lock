@@ -717,6 +717,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "harness-edit"
+version = "0.1.0"
+dependencies = [
+ "nix",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "harness-guards"
 version = "0.1.0"
 dependencies = [

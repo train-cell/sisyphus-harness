@@ -1,0 +1,23 @@
+[package]
+name = "harness-edit"
+description = "Edits of a text file by anchors, by exact text or by a patch, refused as a whole when one part does not fit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+nix = { workspace = true, features = ["time"] }
+proptest.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
