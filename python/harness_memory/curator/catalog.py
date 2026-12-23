@@ -6,7 +6,6 @@ The AI gets one line for each skill. The text of a skill goes to it only when th
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from difflib import get_close_matches
@@ -20,26 +19,10 @@ from harness_memory.vault.index import Json
 # §7.2: the whole catalog, whatever the number of skills is.
 TOKENS: Final = 1500
 LINE_LETTERS: Final = 220
-# From here on a sign has three bytes or more: the many accents of old Greek, Chinese, pictures.
-_THREE_BYTES: Final = "\u0800"
 HEAD: Final = "Skills. Before you use one, read its text by its name.\n"
 
+# How many tokens a text has at most.
 type Count = Callable[[str], int]
-
-
-def careful_count(text: str) -> int:
-    """An estimate that leans to the high side, for as long as the kernel has no counter for the
-    model. Three letters or spaces of English are one token and a Greek letter is one. A digit or
-    another sign can be a token of its own, and a rare sign can be one for each of its bytes."""
-    plain = other = 0
-    for letter in text:
-        if letter.isascii() and (letter.isalpha() or letter.isspace()):
-            plain += 1
-        elif letter.isascii() or (letter.isalpha() and letter < _THREE_BYTES):
-            other += 1
-        else:
-            other += len(letter.encode("utf-8", "replace"))
-    return math.ceil(plain / 3) + other
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +30,7 @@ class Listing:
     """What goes into the prompt."""
 
     text: str
+    # At most so many.
     tokens: int
     # The skills that it names, and how many it could not.
     shown: list[str]
@@ -134,25 +118,31 @@ class Catalog:
             ),
         )
 
-    def listing(self, count: Count = careful_count, most: int = TOKENS) -> Listing:
+    def listing(self, count: Count, most: int = TOKENS) -> Listing:
         """As many skills as fit. Everything together is counted, with the line about the rest."""
         skills = self.offered()
-        low, high = 0, len(skills)
-        if count(self._text(skills, high)) <= most:
-            low = high
-        # The largest number of lines that fits.
-        while low < high:
-            middle = (low + high + 1) // 2
+        # `low` lines fit, and `high` do not unless it is the same number. The steps grow, so a list
+        # that is much too long is never counted as a whole.
+        low, high = 0, min(1, len(skills))
+        while low < high and count(self._text(skills, high)) <= most:
+            low, high = high, min(2 * high, len(skills))
+        while high - low > 1:
+            middle = (low + high) // 2
             if count(self._text(skills, middle)) <= most:
                 low = middle
             else:
-                high = middle - 1
-        while low > 0 and count(self._text(skills, low)) > most:
-            low -= 1
-        text = self._text(skills, low) if low else ""
+                high = middle
+        # A count need not grow evenly, so the text that goes out is counted itself.
+        text, tokens = "", 0
+        while low > 0:
+            text = self._text(skills, low)
+            tokens = count(text)
+            if tokens <= most:
+                break
+            low, text, tokens = low - 1, "", 0
         return Listing(
             text=text,
-            tokens=count(text) if text else 0,
+            tokens=tokens,
             shown=[skill.name for skill in skills[:low]],
             left=len(self.named()) - low,
         )
