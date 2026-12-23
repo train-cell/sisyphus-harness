@@ -57,7 +57,9 @@ by side, each change alone. A script that goes on calling after its last allowed
 - The values of stored secrets are known only to the kernel, which takes them out of the output of commands. Files and
   servers are read here, and here credentials are found by their form.
 - The kernel judges the real path of a file, and this process opens it afterwards. In between, a program that works in the
-  project at the same time could change a folder. The path is looked at again after the file is open and before it is replaced.
+  project at the same time could change a folder. So the path of a file that is read is looked at again after it is open, and a
+  file is written through its folder that is held open (`files/held-folder.ts`). A disk that gives its files no numbers, like some
+  disks of other computers, has only the look before. On Linux the way through `/proc/self/fd` is written and was never run.
 - Two changes of one file in this process wait for each other. Another program can still write in the moment between the look
   at the digest and the new name, and that change is then lost.
 - The rules for paths look at names. A second name (hard link) of a protected file that the user made is read like any other

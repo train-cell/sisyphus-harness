@@ -1,9 +1,13 @@
 /** What was judged is what is done, also when somebody else changes the disk meanwhile. */
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -11,7 +15,7 @@ import {
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { shortDigest } from "../src/files/edit-format.ts";
-import { type NewVersion, replaceFile } from "../src/files/replace.ts";
+import { type NewVersion, removeParts, replaceFile } from "../src/files/replace.ts";
 import { readTextFile, sha256Of } from "../src/files/text-file.ts";
 import { ALLOWS, asks, denies, folderWith, read, removeFolders, world } from "./support/world.ts";
 
@@ -79,6 +83,81 @@ describe("a folder that becomes a link after the kernel was asked", () => {
     symlinkSync("locked", join(root, "src"));
     const place = { absolute: join(root, "src/a.txt"), relative: "src/a.txt" };
     await expect(readTextFile(place)).rejects.toMatchObject({ code: "ERR_PATH_CHANGED" });
+  });
+});
+
+describe("a folder that a command turns into a link and back all the time", () => {
+  const FLIP = `
+    const { renameSync, rmSync, symlinkSync, unlinkSync } = require("node:fs");
+    const [folder, other] = process.argv.slice(1);
+    process.stdout.write("began");
+    process.stdin.on("end", () => process.exit(0)).resume();
+    const flip = () => {
+      for (let round = 0; round < 50; round += 1) {
+        renameSync(folder, folder + ".kept");
+        try {
+          symlinkSync(other, folder);
+          unlinkSync(folder);
+          renameSync(folder + ".kept", folder);
+        } catch {
+          // Whoever writes has made the folder anew in between.
+          for (let isBack = false; !isBack; ) {
+            rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+            try {
+              renameSync(folder + ".kept", folder);
+              isBack = true;
+            } catch {}
+          }
+        }
+      }
+      setImmediate(flip);
+    };
+    flip();`;
+
+  it("never leads a new file, a new version or a new folder to the other place", async () => {
+    const root = folderWith({ "src/a.txt": "old\n" });
+    const other = folderWith({ "a.txt": "old\n" });
+    // Whatever comes into the other place is seen, also when it is gone a moment later.
+    const before = statSync(other, { bigint: true }).mtimeNs;
+    const flipper = spawn(process.execPath, ["-e", FLIP, join(root, "src"), other]);
+    const exited = once(flipper, "exit");
+    try {
+      await once(flipper.stdout, "data");
+      const ends = { done: 0, refused: 0 };
+      for (let round = 0; round < 400; round += 1) {
+        const [name, old] = [
+          ["src/a.txt", "old\n"] as const,
+          [`src/new-${round}.txt`, null] as const,
+          [`src/deep-${round}/x.txt`, null] as const,
+        ][round % 3] ?? ["src/a.txt", null];
+        const ended = await replaceFile(versionOf(root, name, "old\n", old), go).then(
+          () => "done" as const,
+          () => "refused" as const,
+        );
+        ends[ended] += 1;
+      }
+      expect(ends.done).toBeGreaterThan(0);
+      expect(flipper.exitCode).toBeNull();
+    } finally {
+      flipper.stdin.end();
+      await exited;
+    }
+    expect(readdirSync(other)).toEqual(["a.txt"]);
+    expect(statSync(other, { bigint: true }).mtimeNs).toBe(before);
+  });
+
+  it("does not lead the removal of old parts to the other place", async () => {
+    const part = `.${sha256Of("x").slice(0, 32)}.000000000000.part`;
+    const root = folderWith();
+    const other = folderWith({ [part]: "x" });
+    symlinkSync(other, join(root, "src"));
+    await removeParts({ absolute: join(root, "src/a.txt"), relative: "src/a.txt" }, sha256Of("x"));
+    expect(readdirSync(other)).toEqual([part]);
+    unlinkSync(join(root, "src"));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", part), "x");
+    await removeParts({ absolute: join(root, "src/a.txt"), relative: "src/a.txt" }, sha256Of("x"));
+    expect(readdirSync(join(root, "src"))).toEqual([]);
   });
 });
 
