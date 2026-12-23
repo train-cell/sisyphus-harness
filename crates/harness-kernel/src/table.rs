@@ -556,6 +556,9 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("OutboxRequest"))
         .answers(Answer::Shape("OutboxEnqueued"))
         .repeats(Repeat::CommandId),
+    row("ledger.outbox_pending", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("OutboxPending"))
+        .answers(Answer::Shape("[OutboxRecord]")),
     row("ledger.outbox_ack", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("OutboxAck"))
         .answers(Answer::Shape("OutboxRecord"))
@@ -584,6 +587,9 @@ pub const METHODS: &[Spec] = &[
     row("ledger.get_branch", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("BranchRequest"))
         .answers(Answer::Shape("[EntryRecord]")),
+    row("ledger.session_entries", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("SessionEntries"))
+        .answers(Answer::Shape("EntryNodes")),
     row("ledger.session_search", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("EntrySearch"))
         .answers(Answer::Shape("[EntryHit]")),
@@ -686,21 +692,24 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::NotSafe(
             "it says the same again to the language server, and what it had answered is gone",
         )),
-    row("tokenizer.count", SYSTEM, Global, false, Missing("M1.4")).answers(Answer::Unset),
+    row("tokenizer.count", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("CountRequest"))
+        .answers(Answer::Shape("TokenCount")),
     row(
         "tokenizer.discover_local",
         SYSTEM,
         Global,
         false,
-        Missing("M1.4"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("DiscoverRequest"))
+    .answers(Answer::Shape("TokenizerDiscovery")),
     row(
         "tokenizer.calibrate_drift",
         SYSTEM,
         Global,
         false,
-        Missing("M1.4"),
+        Missing("M5.6"),
     )
     .answers(Answer::Unset),
     row(
@@ -708,7 +717,7 @@ pub const METHODS: &[Spec] = &[
         SYSTEM,
         Global,
         false,
-        Missing("M1.4"),
+        Missing("M3.4"),
     )
     .answers(Answer::Unset),
     row(
@@ -716,17 +725,12 @@ pub const METHODS: &[Spec] = &[
         SYSTEM,
         Run,
         false,
-        Missing("M1.4"),
+        Missing("M2.5"),
     )
     .answers(Answer::Unset),
-    row(
-        "tokenizer.list_profiles",
-        SYSTEM,
-        Global,
-        false,
-        Missing("M1.4"),
-    )
-    .answers(Answer::Unset),
+    row("tokenizer.list_profiles", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("ProfilesOfModel"))
+        .answers(Answer::Shape("TokenizerProfileList")),
     row("flags.list", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("Listing"))
         .answers(Answer::Shape("FlagPage")),
@@ -1141,8 +1145,25 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("argv", "?[string]"), ("shell", "?string")],
     },
     Shape {
+        name: "CountRequest",
+        fields: &[
+            ("profile_id", "?string|null"),
+            ("text", "string"),
+            ("serialized", "?boolean"),
+            ("text_class", "?string|null"),
+        ],
+    },
+    Shape {
         name: "CronPage",
         fields: &[("items", "[CronJob]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "DiscoverRequest",
+        fields: &[
+            ("root", "string"),
+            ("model_id", "?string|null"),
+            ("samples", "?[ParitySample]"),
+        ],
     },
     Shape {
         name: "DispatchRequest",
@@ -1221,6 +1242,19 @@ pub const SHAPES: &[Shape] = &[
             ("session_id", "string"),
             ("exact", "boolean"),
         ],
+    },
+    Shape {
+        name: "EntryNode",
+        fields: &[
+            ("seq", "integer"),
+            ("entry", "EntryRecord"),
+            ("run_id", "string|null"),
+            ("message", "[string]|null"),
+        ],
+    },
+    Shape {
+        name: "EntryNodes",
+        fields: &[("nodes", "[EntryNode]"), ("open_runs", "[string]")],
     },
     Shape {
         name: "EntryRecord",
@@ -1316,6 +1350,7 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("source_id", "string"),
             ("at_turn", "integer"),
+            ("at_entry", "?string|null"),
             ("new_id", "?string|null"),
         ],
     },
@@ -1430,7 +1465,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "MessageIntent",
-        fields: &[("content", "?string|null"), ("entry", "?MessageEntry|null")],
+        fields: &[
+            ("content", "?string|null"),
+            ("entry", "?MessageEntry|null"),
+            ("delivers", "?string|null"),
+        ],
     },
     Shape {
         name: "LockName",
@@ -1639,6 +1678,10 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("outbox", "OutboxRecord"), ("created", "boolean")],
     },
     Shape {
+        name: "OutboxPending",
+        fields: &[("target", "string"), ("limit", "integer")],
+    },
+    Shape {
         name: "OutboxRecord",
         fields: &[
             ("outbox_id", "string"),
@@ -1694,6 +1737,14 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "ParitySample",
+        fields: &[
+            ("text_class", "string"),
+            ("input", "string"),
+            ("tokens", "integer"),
+        ],
+    },
+    Shape {
         name: "PathRef",
         fields: &[("path", "string")],
     },
@@ -1745,6 +1796,10 @@ pub const SHAPES: &[Shape] = &[
             ("settings", "ProfileSettings"),
             ("expected", "?string"),
         ],
+    },
+    Shape {
+        name: "ProfilesOfModel",
+        fields: &[("model_id", "?string|null")],
     },
     Shape {
         name: "ProjectRef",
@@ -1963,6 +2018,14 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "SessionEntries",
+        fields: &[
+            ("session_id", "string"),
+            ("after", "integer"),
+            ("limit", "integer"),
+        ],
+    },
+    Shape {
         name: "SessionList",
         fields: &[("project_id", "?string"), ("limit", "?integer")],
     },
@@ -2011,6 +2074,10 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "SinceRequest",
         fields: &[("since_utc", "string")],
+    },
+    Shape {
+        name: "SkippedModel",
+        fields: &[("path", "string"), ("reason", "string")],
     },
     Shape {
         name: "SnapshotRecord",
@@ -2104,6 +2171,25 @@ pub const SHAPES: &[Shape] = &[
             ("gap_signature", "string|null"),
             ("completion_tokens", "integer|null"),
             ("wall_ms", "integer|null"),
+        ],
+    },
+    Shape {
+        name: "TokenizerDiscovery",
+        fields: &[
+            ("profiles", "[TokenizerReport]"),
+            ("skipped", "[SkippedModel]"),
+        ],
+    },
+    Shape {
+        name: "TokenizerProfileList",
+        fields: &[("profiles", "[TokenizerReport]")],
+    },
+    Shape {
+        name: "TokenizerReport",
+        fields: &[
+            ("profile", "TokenizerProfile"),
+            ("parity", "string"),
+            ("needs_diagnosis", "boolean"),
         ],
     },
     Shape {

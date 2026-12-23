@@ -134,7 +134,8 @@ fn an_older_home_keeps_its_questions_and_gives_nobody_a_mark() {
         std::sync::Arc::new(harness_ledger::FixedIds::new()),
     )
     .unwrap();
-    assert_eq!(ledger.schema_version().unwrap(), 3);
+    let newest = harness_ledger::MIGRATIONS.last().unwrap().version;
+    assert_eq!(ledger.schema_version().unwrap(), newest);
     let open = harness_ledger::sealed_approvals::open(&ledger).unwrap();
     assert_eq!(open.good.len(), 1);
     assert_eq!(open.good[0].bound, None);

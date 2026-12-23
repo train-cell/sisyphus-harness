@@ -79,3 +79,17 @@ export interface CheckRunner {
 
 /** What the user has written since the last question, oldest first. Each text is given out once. */
 export type Steering = () => Promise<readonly string[]>;
+
+/** A message that waits in the record for this run. */
+export interface WaitingMessage {
+  readonly id: string;
+  readonly text: string;
+  /** The model has to read it before it changes anything more: calls that change something and have not begun are not run. */
+  readonly holds: boolean;
+}
+
+/**
+ * What waits for this run in the record, oldest first. To ask changes nothing: a message is delivered by the event that brings
+ * it into the conversation. So it comes once, also when a worker is lost in between.
+ */
+export type Inbox = () => Promise<readonly WaitingMessage[]>;

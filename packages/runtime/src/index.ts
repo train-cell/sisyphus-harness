@@ -11,6 +11,15 @@ export {
   RUNTIME_FLAGS,
   type RuntimeFlag,
 } from "./flags/registry.ts";
+export { instructionOf, type LineComment } from "./interaction/comment.ts";
+export {
+  MAX_MESSAGE_CHARS,
+  type Sent,
+  type SessionMessage,
+  SessionMessages,
+} from "./interaction/messages.ts";
+export { type ContractFor, type NextTask, runOf, SessionQueue } from "./interaction/queue.ts";
+export { type JobEnd, jobReport } from "./jobs/report.ts";
 export { KernelRunStore, type RunGrant } from "./kernel/kernel-store.ts";
 export { MemoryRunStore } from "./kernel/memory-store.ts";
 export type {
@@ -27,6 +36,7 @@ export type {
   CheckResult,
   CheckRunner,
   GateDecision,
+  Inbox,
   PlannedCall,
   Steering,
   TaskContract,
@@ -36,6 +46,7 @@ export type {
   ToolOutcome,
   ToolPlan,
   ToolSpec,
+  WaitingMessage,
 } from "./loop/ports.ts";
 export { type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";

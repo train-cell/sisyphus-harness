@@ -26,6 +26,7 @@ import { type Attempted, streamAnswer } from "./model-call.ts";
 import type {
   CheckResult,
   CheckRunner,
+  Inbox,
   Steering,
   TaskContract,
   ToolGate,
@@ -50,6 +51,10 @@ export interface RunDeps {
   readonly store: RunStore;
   readonly checks?: CheckRunner;
   readonly steering?: Steering;
+  /** What people and jobs have for this run while it works. */
+  readonly inbox?: Inbox;
+  /** The waiting message whose text is the goal: a run that began for it delivers it with its first words. */
+  readonly goalMessage?: string;
   /** Cancels the run. Abort it with `Cancelled` to say why. */
   readonly signal?: AbortSignal;
   /** Without it every flag is off. */
@@ -94,7 +99,8 @@ class TaskRun {
   readonly #journal: Journal;
   #shared: SharedRetries;
   readonly #sizes = new Sizes();
-  readonly #roles = new WeakMap<object, "steer">();
+  /** Messages that are in the record already when the loop takes them. */
+  readonly #recorded = new WeakSet<object>();
   #tools: ToolRunner | null = null;
   readonly #offered: readonly ToolSpec[];
   readonly #shapes: ReadonlyMap<string, ToolShape>;
@@ -202,6 +208,7 @@ class TaskRun {
       repeats: this.#repeats,
       maxOutputBytes: this.#settings.maxToolOutputBytes,
       width: this.#settings.parallelism,
+      ...(this.#deps.inbox === undefined ? {} : { inbox: this.#deps.inbox }),
     });
     let seen = "";
     if (state === "reconciling") {
@@ -392,9 +399,23 @@ class TaskRun {
     const turn = this.#spent().turns;
     if (message.role === "toolResult") await this.#runner().recordUnrun(message);
     else if (message.role === "assistant") await this.#onAnswer(message, turn);
-    else {
-      const role = message.role === "system" ? "system" : (this.#roles.get(message) ?? "user");
-      await this.#journal.input(message, turn, role);
+    else if (!this.#recorded.has(message)) await this.#onPrompt(message, turn);
+  }
+
+  async #onPrompt(message: Message, turn: number): Promise<void> {
+    const asked = message.role === "user" ? this.#deps.goalMessage : undefined;
+    try {
+      await this.#journal.input(
+        message,
+        turn,
+        message.role === "system" ? "system" : "user",
+        asked,
+      );
+    } catch (error) {
+      if (asked === undefined || codeOf(error) !== "ERR_NOT_FOUND") throw error;
+      // Whoever wrote it took it back before the work began.
+      this.#control.end("cancelled", "message_withdrawn");
+      throw new Left();
     }
   }
 
@@ -412,16 +433,39 @@ class TaskRun {
     if (defect !== null && !hasCalls) this.#corrections.push(`${lineOf(defect)}${advice}`);
   }
 
-  /** New words for the model: first what the runtime has to say, then what the user wrote meanwhile. */
+  /** New words for the model: first what the runtime has to say, then what came for it meanwhile. */
   async #steer(): Promise<AgentMessage[]> {
     if (this.#control.stop !== null) return [];
     const fromUser = (await this.#deps.steering?.()) ?? [];
-    return [...this.#corrections.splice(0), ...fromUser].map((text) => this.#say(text));
+    const said: AgentMessage[] = [];
+    for (const text of [...this.#corrections.splice(0), ...fromUser]) {
+      said.push(await this.#say(text));
+    }
+    return [...said, ...(await this.#take())];
   }
 
-  #say(content: string): AgentMessage {
+  /** Delivers what waits in the record for this run. */
+  async #take(): Promise<AgentMessage[]> {
+    const { inbox } = this.#deps;
+    if (inbox === undefined || this.#control.stop !== null) return [];
+    const said: AgentMessage[] = [];
+    for (const { id, text } of await inbox()) {
+      try {
+        said.push(await this.#say(text, id));
+      } catch (error) {
+        // Somebody took it back, or another run of the session has it. When it still waits, the refusal had another reason.
+        if (codeOf(error) !== "ERR_NOT_FOUND") throw error;
+        if ((await inbox()).some((other) => other.id === id)) throw error;
+      }
+    }
+    return said;
+  }
+
+  /** Writes the message down before the loop takes it, so the record has all of them in the order in which the model reads them. */
+  async #say(content: string, delivers?: string): Promise<AgentMessage> {
     const message: Message = { role: "user", content, timestamp: this.#clock.now() };
-    this.#roles.set(message, "steer");
+    await this.#journal.input(message, this.#spent().turns, "steer", delivers);
+    this.#recorded.add(message);
     return message;
   }
 
@@ -447,7 +491,7 @@ class TaskRun {
     if (this.#control.stop !== null) return [];
     const problem = verdict(checks, this.#results);
     if (problem !== "check_failed" || this.#repairs >= this.#flags.number("check_repair"))
-      return [];
+      return this.#afterChecks();
     this.#repairs += 1;
     this.#flags.fired("check_repair");
     await this.#journal.event({
@@ -455,7 +499,16 @@ class TaskRun {
       payload: { phase: "repair", round: this.#repairs },
       nextState: "running",
     });
-    return [this.#say(repairText(checks, this.#results))];
+    return [await this.#say(repairText(checks, this.#results)), ...(await this.#take())];
+  }
+
+  /** The last look before the receipt: what somebody wrote during the checks still belongs to this task. */
+  async #afterChecks(): Promise<AgentMessage[]> {
+    const said = await this.#take();
+    if (said.length === 0) return said;
+    const payload = { phase: "steered" };
+    await this.#journal.event({ type: "status", payload, nextState: "running" });
+    return said;
   }
 
   async #finish(startedUtc: string): Promise<ResultReceipt> {

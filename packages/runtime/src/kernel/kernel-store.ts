@@ -157,6 +157,7 @@ export class KernelRunStore implements RunStore {
                 message: {
                   ...(long ? {} : { content: message.content }),
                   ...(message.entry === undefined ? {} : { entry: this.#entry(message.entry) }),
+                  ...(message.delivers === undefined ? {} : { delivers: message.delivers }),
                 },
               }),
         },
@@ -171,6 +172,7 @@ export class KernelRunStore implements RunStore {
         ...pieces,
         ...(written.message === undefined ? {} : { message: [written.message] }),
         ...(written.entry_id === undefined ? {} : { entry_id: written.entry_id }),
+        ...(message?.delivers === undefined ? {} : { delivers: message.delivers }),
       },
     };
   }

@@ -112,6 +112,43 @@ pub fn due(ledger: &Ledger, now_utc: &str, limit: u32) -> Result<Vec<OutboxRecor
     })
 }
 
+/// Where a message goes that a session itself waits for: words of the person while the agent works, or the end of a job. The
+/// worker of a run of this session takes it (`EventMessage::delivers`), and nothing outside ever does.
+#[must_use]
+pub fn session_target(session_id: &str) -> String {
+    format!("session/{session_id}")
+}
+
+/// What waits for one target, in the order in which it came. The time of the next attempt does not count here.
+pub fn pending(ledger: &Ledger, target: &str, limit: u32) -> Result<Vec<OutboxRecord>> {
+    ledger.read(|connection| {
+        let mut statement = connection.prepare(
+            "SELECT outbox_id FROM durable_outbox WHERE status = 'pending' AND target = ?1
+             ORDER BY rowid LIMIT ?2",
+        )?;
+        let ids: Vec<String> = statement
+            .query_map(params![target, i64::from(limit)], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        ids.iter().map(|id| load_on(connection, id)).collect()
+    })
+}
+
+/// A run of the session takes a message that waits for it. Whoever comes second finds nothing, and neither does a run of
+/// another session: to both it is as if the message had never been there.
+pub(crate) fn deliver_in(tx: &Transaction<'_>, outbox_id: &str, session_id: &str) -> Result<()> {
+    let taken = tx.execute(
+        "UPDATE durable_outbox SET status = 'acked'
+         WHERE outbox_id = ?1 AND target = ?2 AND status = 'pending'",
+        params![outbox_id, session_target(session_id)],
+    )?;
+    if taken == 1 {
+        return Ok(());
+    }
+    Err(LedgerError::NotFound(format!(
+        "waiting message {outbox_id}"
+    )))
+}
+
 /// Marks a message delivered. The outcome of a delivery may use the reserve on low disk, as all four outcomes here: one
 /// that is lost would be delivered again.
 pub fn ack(ledger: &Ledger, outbox_id: &str) -> Result<OutboxRecord> {

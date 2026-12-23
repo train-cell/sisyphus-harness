@@ -82,13 +82,23 @@ export class Journal {
     return this.#writing;
   }
 
-  input(message: Message, turn: number, role: "system" | "user" | "steer"): Promise<void> {
+  /** `delivers` is the ID of the waiting message that this one is. */
+  input(
+    message: Message,
+    turn: number,
+    role: "system" | "user" | "steer",
+    delivers?: string,
+  ): Promise<void> {
     return this.#inOrder(async () => {
       const entry = role === "system" ? {} : { entry: { role, turn, text: textOf(message) } };
       await this.event({
         type: "status",
         payload: { phase: "input", turn, role },
-        message: { content: JSON.stringify(message), ...entry },
+        message: {
+          content: JSON.stringify(message),
+          ...entry,
+          ...(delivers === undefined ? {} : { delivers }),
+        },
       });
     });
   }

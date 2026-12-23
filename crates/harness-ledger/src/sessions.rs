@@ -166,14 +166,16 @@ pub fn fork(
     at_turn: i64,
     new_id: Option<String>,
 ) -> Result<SessionRecord> {
-    ledger.write(|tx| fork_in(ledger, tx, source_id, at_turn, new_id))
+    ledger.write(|tx| fork_in(ledger, tx, source_id, at_turn, None, new_id))
 }
 
+/// `fork`, in a transaction that the caller holds. With an entry the fork gets the path to it and no other branch.
 pub fn fork_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     source_id: &str,
     at_turn: i64,
+    at_entry: Option<&str>,
     new_id: Option<String>,
 ) -> Result<SessionRecord> {
     if at_turn < 0 {
@@ -207,7 +209,11 @@ pub fn fork_in(
             now
         ],
     )?;
-    crate::entries::copy_up_to(ledger, tx, source_id, &id, at_turn)?;
+    let entries = match at_entry {
+        Some(entry) => crate::entry_tree::path_in(tx, source_id, entry, at_turn)?,
+        None => crate::entries::up_to(tx, source_id, at_turn)?,
+    };
+    crate::entries::copy_into(ledger, tx, entries, &id)?;
     crate::snapshots::copy_up_to(ledger, tx, source_id, &id, at_turn)?;
     load(tx, &id)
 }

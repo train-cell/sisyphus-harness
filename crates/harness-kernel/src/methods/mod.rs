@@ -12,6 +12,7 @@ pub mod ledger;
 pub mod records;
 pub mod run;
 pub mod store;
+pub mod token_count;
 pub mod trust;
 pub mod trust_approvals;
 pub mod trust_run;
@@ -210,12 +211,14 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.append_stream_event" => Some(ledger::append_stream_event),
         "ledger.replay_stream_events" => Some(ledger::replay_stream_events),
         "ledger.outbox_enqueue" => Some(ledger::outbox_enqueue),
+        "ledger.outbox_pending" => Some(ledger::outbox_pending),
         "ledger.outbox_ack" => Some(ledger::outbox_ack),
         "ledger.save_handoff" => Some(ledger::save_handoff),
         "ledger.get_latest_handoff" => Some(ledger::get_latest_handoff),
         "ledger.prune_expired" => Some(ledger::prune_expired),
         "ledger.append_entry" => Some(ledger::append_entry),
         "ledger.get_branch" => Some(ledger::get_branch),
+        "ledger.session_entries" => Some(ledger::session_entries),
         "ledger.session_search" => Some(ledger::session_search),
         "flags.set" => Some(records::flags_set),
         "flags.get" => Some(records::flags_get),
@@ -293,6 +296,9 @@ pub fn handler(name: &str) -> Option<Handler> {
         "store.check_drift" => Some(artifacts::check_drift),
         "store.archive_organ" => Some(artifacts::archive_organ),
         "store.restore_organ" => Some(artifacts::restore_organ),
+        "tokenizer.count" => Some(token_count::count),
+        "tokenizer.discover_local" => Some(token_count::discover_local),
+        "tokenizer.list_profiles" => Some(token_count::list_profiles),
         "ledger.session_create" => Some(ledger::session_create),
         "ledger.session_get" => Some(ledger::session_get),
         "ledger.session_list" => Some(ledger::session_list),
