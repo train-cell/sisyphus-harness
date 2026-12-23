@@ -208,7 +208,7 @@ export class Desk {
     const act = (on: Invocation) => run.run({ ...on, given: readArguments(run, words) });
     await this.works(goal, act, () => {
       this.front.putBack(goal);
-      if (goal.startsWith("/")) this.say("/help says what a stroke can begin");
+      if (goal.startsWith("/")) this.say("/help lists the commands");
     });
   }
 

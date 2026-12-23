@@ -68,7 +68,7 @@ describe("a task", () => {
     await at.desk.submit("/άγνωστο κάτι");
     expect(at.givenBack).toEqual(["/άγνωστο κάτι"]);
     expect(at.lines.join("\n")).toContain("there is no /άγνωστο here");
-    expect(at.lines.at(-1)).toContain("/help says what a stroke can begin");
+    expect(at.lines.at(-1)).toContain("/help lists the commands");
     expect(at.desk.task).toBeNull();
   });
 });
