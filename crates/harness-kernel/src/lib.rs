@@ -1,8 +1,10 @@
 //! The kernel process (decision 0002): one instance per app home, the socket, the handshake, the method
 //! table and the calls of the durable crates. `main.rs` only starts [`cli::run`].
 
+pub mod answer;
 pub mod app;
 pub mod attach;
+pub mod catalog;
 pub mod cli;
 pub mod envelope;
 pub mod errors;

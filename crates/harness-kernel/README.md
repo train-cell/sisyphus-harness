@@ -8,7 +8,11 @@ This file is the reference for every client (decision 0002, "Socket protocol"; p
 ```text
 harness-kernel --app-home DIR [--idle-exit SECONDS]
 harness-kernel --version
+harness-kernel --methods
 ```
+
+- `--methods` prints the method table as one JSON object and exits 0. It needs no app home and starts nothing.
+  The clients compare their own tables with it (see "Methods in this build").
 
 - One instance per app home. It holds `DIR/run/kernel.lock` for its whole life.
 - A second start attaches: it asks the running kernel for its handshake and prints the running version (exit 0),
@@ -53,7 +57,7 @@ that differs from the token is `ERR_DENIED`, and the answer does not say whether
 
 ## Messages
 
-The examples of requests and answers were produced by the running kernel. The notification example shows the shape that `run.events` will send; no kernel produces it yet. Request ids match the `Id` pattern.
+The examples of requests and answers were produced by the running kernel. The notification example shows the shape of `run.event`, which the kernel sends to a subscribed connection. Request ids match the `Id` pattern.
 
 ### 1. Handshake (the first message on every connection)
 
@@ -122,7 +126,14 @@ effect. A `-32603` (`ERR_INTERNAL`) message never shows internal details.
 
 ### 4. Notification, `RpcNotification`
 
-A notification has no `id`. `run.events` subscribers will receive `run.event` in this shape:
+A notification has no `id`. A connection that calls `run.events` with `follow: true` receives these three:
+
+- `run.event`: one per committed event of the run, in order, each once. Its `params` are a `RunEvent`.
+- `run.reset`: the subscriber fell too far behind (more than 1,000 events) or its cursor has expired. `params` are
+  `{cursor, snapshot}`: the run record at the same commit, and the cursor from which the events go on.
+- `kernel.keepalive`: sent to a subscribed connection after 30 seconds without a write, so that it is not closed as idle.
+
+The `run.event` example:
 
 ```json
 {"jsonrpc":"2.0","method":"run.event","params":{"schema_version":"1.0.0","run_id":"run-example","session_id":"session-example","run_seq":1,"ts_utc":"2026-12-23T10:00:00Z","event_type":"status","payload":{}}}
@@ -141,30 +152,72 @@ A notification has no `id`. `run.events` subscribers will receive `run.event` in
 | -32003 | `ERR_NOT_FOUND` | not found, or not visible to the caller (the same answer for both) |
 | -32004 | `ERR_TOO_MANY_CLIENTS`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_REPLY_TOO_LARGE`, `ERR_BLOB_TOO_LARGE` | limits. `ERR_TOO_MANY_CLIENTS` (the 65th connection) is not in decision 0002's table; this build adds it. `ERR_REPLY_TOO_LARGE`: the answer was over 4 MiB, so its bytes are kept as a blob of the caller's project and `data.details` gives `sha256` and `size`. Reading that blob is not a method yet. |
 | -32005 | `ERR_RECONCILE_REQUIRED`, `ERR_APPROVAL_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW` | needs a person or reconciliation |
-| -32603 | `ERR_INTERNAL` | something the caller cannot fix |
+| -32603 | `ERR_INTERNAL` | something the caller cannot fix. A debug build that finds an answer which does not match its contract sends this, with the method and the path of the member in `message` |
 
 ## Methods in this build
 
-Registered now, by namespace (the table in `src/table.rs` is the source; each name is checked against Appendix B):
+`harness-kernel --methods` prints the table as JSON: one object per registered method, sorted by name, with
+`principals`, `writes`, `command_id`, `params` and `result`, then the notifications with their `type`, the envelopes
+(the typed parts of an answer) and the untyped answers with their reason. The clients compare their own tables with
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B.
 
-- `kernel.handshake` (protocol), `kernel.ping`, `kernel.version`, `kernel.health`, `kernel.resource_status`, `kernel.shutdown`.
-- `run.submit`, `run.get`, `run.cancel`, `run.resume`, `run.receipt`, `run.review`, `run.reconcile`, `run.events`.
+Registered now, by namespace (69 methods):
+
+- `kernel.*`: `ping`, `version`, `health`, `resource_status`, `shutdown`. `kernel.handshake` is the protocol's own
+  method and is not in the table.
+- `run.*`: `submit`, `get`, `cancel`, `resume`, `receipt`, `events`, `review`, `reconcile`.
 - `ledger.*` (system only): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
   `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `write_span`, `query_trace`,
   `save_turn_snapshot`, `get_turn_snapshots`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`,
   `outbox_ack`, `save_handoff`, `get_latest_handoff`, `append_entry`, `get_branch`, `prune_expired`.
-- `store.put_blob`.
-- `flags.set`, `flags.get`; `cron.register`, `cron.pause`, `cron.resume`, `cron.history`; `profiles.get`,
-  `profiles.stage`; `memory.get_note`, `memory.fts_search`; `arena.register_experiment`, `arena.record_run`,
-  `arena.record_result`, `arena.report`; `ideas.add`, `ideas.resolve`.
+- `store.*`: `put_blob`, `get_blob`, `stage_candidate`, `get_manifest`, `list_artifacts`, `list_organs`,
+  `check_drift`, `rollback`, `approve_and_promote`, `archive_organ`, `restore_organ`.
+- `cron.*`: `register`, `pause`, `resume`, `history`, `list`, `record_execution`.
+- `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`. `ideas.*`: `add`, `resolve`, `list`.
+- `memory.*`: `get_note`, `fts_search`, `index_sync` (system only), `list_probation`.
+- `arena.*`: `register_experiment`, `record_run`, `record_result`, `report`.
 
-Not registered in this build, so they answer `-32601`: `cron.list`, `cron.record_execution`, `flags.list`,
-`profiles.list`, `memory.index_sync`, `memory.list_probation`, `ideas.list` (M1.1c: no ledger function serves them
-yet), and every method of the other chunks (named in the table with its chunk). A method that is not registered
-is missing from `capabilities`. The tests read the plan's Appendix B and list the methods still missing.
+`store.approve_and_promote` needs an approval, which only M1.2 brings: until then it is refused with
+`ERR_APPROVAL_REQUIRED` for every caller. `store.rollback` works for the owner. This build has no kill switch yet, so rollback is tested without one.
+
+Not registered in this build: every method of the other chunks, each named in the table with its chunk. A method that
+is not registered is absent from `capabilities` and answers `-32601`. The tests read Appendix B and list the methods
+still missing; no entry waits for M1.1c any more.
 
 The parameters of a `ledger.*` or record method are the ledger's own input type. A key that the type does not
 have is refused with `ERR_SCHEMA_UNKNOWN_FIELD`, and nothing is written.
+
+## Answers
+
+- An optional member that is null is left out, because the schema allows the member to be absent, not null.
+- A required member that the schema allows to be null stays null: `base_revision` of a task contract and of a receipt,
+  and the usage counts that are unknown. The stored receipt that `run.receipt` answers is pruned the same way.
+- A debug build checks every answer and every notification against its contract before it is sent. A release build
+  prunes the same way and does not check.
+
+## Runs: submit, cancel and resume
+
+- `run.submit` answers `{run, run_token}`. The run token is the only time the caller sees it.
+- `run.cancel` takes `CancelRequest`: `command_id`, `run_id` and an optional `reason`, a free-text note of at most 500
+  characters that is kept in the event. The kernel sets the typed `state_reason` from the caller's principal.
+- `run.resume` answers `{run, run_token}`. It takes a new lease epoch and gives a new token. The old token is refused
+  with `ERR_STALE_LEASE` for every method, also for a call that was waiting. (The client table names only `{run}` for
+  this method; `run_token` is the additive member.)
+
+## Live events (`run.events`)
+
+- Parameters: `run_id`, `after_seq`, `limit` and `follow`. The answer is `{run_id, events, last_seq, head_seq}`:
+  `head_seq` is the committed mark of the run when the answer was made.
+- A cursor that is not contiguous with the stored events gets `reset: {cursor, snapshot}` and `events: []`.
+  The snapshot is the run record at the same commit.
+- With `follow: true` the connection receives `run.event` notifications after the answer, and a `run.reset` when it
+  falls behind. The durable ledger is the buffer, so a slow subscriber never blocks a writer or another client.
+- A worker connection whose lease has moved on gets `ERR_STALE_LEASE` and is closed.
+
+## Cleanup
+
+- `blobs.reclaim` removes the content that no project references after its grace period. It runs at start, and once a
+  day while no client is connected. The daily run has no test yet; the start run is tested.
 
 ## Timing
 

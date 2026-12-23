@@ -442,11 +442,10 @@ fn a_cancel_note_is_free_text_kept_in_the_event_and_the_kernel_sets_the_reason()
             json!("ERR_SCHEMA_LENGTH"),
             "{refused}"
         );
-        assert_eq!(
+        assert!(
             refused["error"]["message"]
                 .as_str()
                 .is_some_and(|m| m.contains("/reason")),
-            true,
             "{refused}"
         );
     }

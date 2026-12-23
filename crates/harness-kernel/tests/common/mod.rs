@@ -46,6 +46,11 @@ impl Home {
     }
 
     /// The token file of the owner or of the system, as the kernel wrote it at its start.
+    /// A file in the temporary folder, outside the app home: the proof file of a fault point.
+    pub fn marker(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
     pub fn token(&self, name: &str) -> String {
         std::fs::read_to_string(self.path().join("run").join(name))
             .expect("the token file")

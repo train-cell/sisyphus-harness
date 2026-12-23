@@ -186,3 +186,68 @@ fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     }
     assert!(find("kernel.ping").is_some());
 }
+
+/// Every method of the table names its answer. A registered method with an untyped answer says why, and every
+/// contract type that the table names exists in the schemas.
+#[test]
+fn every_method_names_its_answer_and_every_named_type_exists() {
+    use harness_kernel::table::{Answer, Part};
+    let types = harness_protocol::schema::definitions().expect("the schemas load");
+    let exists = |name: &str| types.contains_key(name);
+    for spec in METHODS {
+        match spec.answer {
+            Answer::Unset => panic!("{} names no answer", spec.name),
+            Answer::Untyped(reason) => assert!(
+                !reason.trim().is_empty(),
+                "{} has an untyped answer and no reason",
+                spec.name
+            ),
+            Answer::Whole(name) => assert!(exists(name), "{}: no type {name}", spec.name),
+            Answer::Parts(parts) => {
+                assert!(!parts.is_empty(), "{} names no part", spec.name);
+                for Part { path, contract, .. } in parts {
+                    assert!(
+                        exists(contract),
+                        "{}: {path} has no type {contract}",
+                        spec.name
+                    );
+                    assert!(!path.is_empty(), "{}: a part has a path", spec.name);
+                }
+            }
+        }
+        if let Some(name) = spec.params {
+            assert!(exists(name), "{}: params have no type {name}", spec.name);
+        }
+    }
+}
+
+/// Only a write takes a command id, and the methods that take one are the ones that answer a repeated command with
+/// the first answer.
+#[test]
+fn a_command_id_is_taken_only_by_a_write_and_the_three_commands_take_one() {
+    let taking: Vec<&str> = METHODS
+        .iter()
+        .filter(|spec| spec.command_id)
+        .map(|spec| spec.name)
+        .collect();
+    assert_eq!(taking, vec!["run.submit", "run.cancel", "run.resume"]);
+    for spec in METHODS.iter().filter(|spec| spec.command_id) {
+        assert!(spec.writes, "{} takes a command id and writes", spec.name);
+    }
+}
+
+#[test]
+fn no_method_that_is_missing_waits_for_this_chunk() {
+    // Point 2 of round two: every method that the chunk of this part was to bring is registered, so no entry may
+    // still name it as the chunk it waits for.
+    for spec in METHODS {
+        if let State::Missing(reason) = spec.state {
+            assert!(
+                !reason.contains("M1.1c"),
+                "{} waits for M1.1c: {reason}",
+                spec.name
+            );
+            assert!(!reason.is_empty(), "{} gives a reason", spec.name);
+        }
+    }
+}
