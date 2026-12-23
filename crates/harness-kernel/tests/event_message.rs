@@ -9,6 +9,7 @@ use common::work::{code_of, ok, submitted, system, token_of, worker};
 use common::{Client, Home, fault_proof, spawn_with_env, start, wait_for_socket};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::os::unix::fs::PermissionsExt;
 
 const CONTENT: &str = r#"{"role":"assistant","content":"Έτοιμο 🪨"}"#;
 const TEXT: &str = "Έτοιμο 🪨";
@@ -83,6 +84,25 @@ fn a_message_goes_with_its_event_into_the_project_and_the_session_of_the_run() {
     }
     assert_eq!(ok(worker.call("run.append_event", says("say-1"))), written);
     assert_eq!(told(&mut system).len(), 1, "a repeat writes nothing");
+}
+
+#[test]
+fn a_repeat_gets_its_answer_also_when_no_file_can_be_written() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let token = submitted(&mut system(&home), "run-1");
+    let mut worker = worker(&home, &token);
+    let written = ok(worker.call("run.append_event", says("say-1")));
+    let folder = home.path().join("store/blobs");
+    let allow = |mode: u32| {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o500);
+    let repeated = worker.call("run.append_event", says("say-1"));
+    let new = worker.call("run.append_event", says("say-2"));
+    allow(0o700);
+    assert_eq!(ok(repeated), written);
+    assert!(new.get("error").is_some(), "{new}");
 }
 
 #[test]
