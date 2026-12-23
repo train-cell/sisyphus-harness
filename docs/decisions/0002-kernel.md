@@ -132,7 +132,8 @@ holds the blob's digest and size, and `store.get_blob` reads it in ranges. So a 
 of a submit or a resume is a secret and is never stored, so `run.submit` refuses a contract over 4 MiB less 8 KiB
 (`ERR_SCHEMA_LENGTH`): its answer would leave no room for the token. The first message must be
 `kernel.handshake` with `Handshake`. The token decides the principal: `owner.token` → owner, `system.token` → system (the runtime of
-the same user), a run token → worker for one run, a device token (M1.2) → device. No token → only `kernel.ping`, `kernel.version`.
+the same user), a run token → worker for one run, a device token (M1.2) → device. The files change at every start: a client whose token of a
+file is refused reads the file again and, when it holds another token, connects with that one, at most five times. No token → only `kernel.ping`, `kernel.version`.
 The peer's user ID must be ours. Another protocol major is refused before anything else.
 
 **Run token:** `v1.<payload>.<mac>`; the payload names run, project, lease epoch and expiry (scopes come with the grants); HMAC-SHA-256 with a secret that is

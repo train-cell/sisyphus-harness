@@ -1,8 +1,11 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { afterEach, describe, expect, it } from "vitest";
 
 import { KernelClient } from "../../src/client/client.ts";
 import { KernelError } from "../../src/client/errors.ts";
-import type { FakeKernel } from "./support/fake-kernel.ts";
+import { type FakeKernel, failure } from "./support/fake-kernel.ts";
 import { fakeHome } from "./support/fixtures.ts";
 import { removeHomes } from "./support/real-kernel.ts";
 
@@ -194,5 +197,66 @@ describe("KernelClient calls", () => {
     await client.call("kernel.ping", {});
     stop();
     expect(seen).toEqual([{ run_id: "run-n", run_seq: 1, event_type: "status" }]);
+  });
+});
+
+describe("a kernel that starts again while a client connects", () => {
+  /** The file has an old token when it is read. `renew` runs when the kernel sees that token, before it refuses it. */
+  async function withOldToken(
+    renew: (file: string, right: string) => Promise<void> | void,
+    code = "ERR_UNAUTHENTICATED",
+  ) {
+    let refused = 0;
+    let file = "";
+    let right = "";
+    const { home, fake } = await fakeHome("plain", (hook) => {
+      const token = hook.request.params.session_token;
+      if (hook.request.method !== "kernel.handshake" || token === right) return false;
+      refused += 1;
+      void Promise.resolve(renew(file, right)).then(() => {
+        hook.write(failure(hook.request.id, -32001, code));
+        hook.close();
+      });
+      return true;
+    });
+    servers.push(fake);
+    file = join(home, "run", "owner.token");
+    right = (await readFile(file, "utf8")).trim();
+    await writeFile(file, "a".repeat(64));
+    const connecting = KernelClient.connect({ appHome: home, as: "owner" });
+    return { connecting, refused: () => refused };
+  }
+
+  it("reads the token again when the file has a new one", async () => {
+    const { connecting, refused } = await withOldToken((file, right) => writeFile(file, right));
+    const client = await connecting;
+    open.push(client);
+    await expect(client.call("kernel.ping", {})).resolves.toEqual({ pong: true });
+    expect(refused()).toBe(1);
+  });
+
+  it("does not try the same token twice", async () => {
+    const { connecting, refused } = await withOldToken(() => undefined);
+    await expect(connecting).rejects.toMatchObject({ code: "ERR_UNAUTHENTICATED" });
+    expect(refused()).toBe(1);
+  });
+
+  it("does not take another refusal for an old token", async () => {
+    const { connecting, refused } = await withOldToken(
+      (file, right) => writeFile(file, right),
+      "ERR_DENIED",
+    );
+    await expect(connecting).rejects.toMatchObject({ code: "ERR_DENIED" });
+    expect(refused()).toBe(1);
+  });
+
+  it("gives up when every new token is refused", async () => {
+    let next = 0;
+    const { connecting, refused } = await withOldToken((file) => {
+      next += 1;
+      return writeFile(file, next.toString(16).padStart(64, "0"));
+    });
+    await expect(connecting).rejects.toMatchObject({ code: "ERR_UNAUTHENTICATED" });
+    expect(refused()).toBe(5);
   });
 });
