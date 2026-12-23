@@ -4,6 +4,7 @@
 
 pub mod notes;
 pub mod runs;
+pub mod talks;
 
 use harness_ledger::{FixedClock, FixedIds, Ledger};
 use harness_protocol::contracts_generated::run_generated::TaskContract;

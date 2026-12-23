@@ -304,7 +304,7 @@ fn a_note_is_found_by_its_id_and_its_path_under_the_same_rules() {
     let hit = find(&ledger, "note-a", true).remove(0);
     assert_eq!(
         (hit.note_id.as_str(), hit.score.reason.as_str()),
-        ("note-a", "this note was named")
+        ("note-a", "it was named")
     );
     assert_eq!(found(&ledger, " 10_episodic/a.md "), ["a"]);
     for name in ["note-fact", "20_semantic/fact.md"] {

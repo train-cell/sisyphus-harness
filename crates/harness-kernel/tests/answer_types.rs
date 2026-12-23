@@ -104,7 +104,12 @@ fn every_record_method_answers_a_valid_call_with_its_type() {
     ok(
         &mut system,
         "ledger.session_search",
-        json!({"session_id": "sess-7", "query": "γεια", "limit": 10}),
+        json!({"project_id": "proj-alpha", "session_id": "sess-7", "query": "γεια", "limit": 10}),
+    );
+    ok(
+        &mut system,
+        "ledger.get_entry",
+        json!({"entry_id": second["entry_id"], "project_id": "proj-alpha"}),
     );
     ok(
         &mut system,

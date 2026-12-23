@@ -182,7 +182,9 @@ describe("the typed table against the real kernel", () => {
       body: "hi",
     });
     await step("ledger.get_branch", { leaf_entry_id: field(entry, "entry_id") });
-    await step("ledger.session_search", { session_id: "sess-s", query: "hi", limit: 5 });
+    const place = { entry_id: field(entry, "entry_id"), project_id: "proj-alpha" };
+    await step("ledger.get_entry", place);
+    await step("ledger.session_search", { project_id: "proj-alpha", query: "hi", limit: 5 });
 
     const job = await step("cron.register", {
       ...valid("cron.register"),

@@ -8,6 +8,8 @@
  * silently overwritten, so the count of the joined table is checked against the namespace totals in the tests.
  */
 import { withCommandId } from "./checks.ts";
+import type { EntryMethods } from "./table/entries.ts";
+import { entrySpecs } from "./table/entries.ts";
 import type { GuardMethods } from "./table/guards.ts";
 import { guardSpecs } from "./table/guards.ts";
 import type { KernelMethods } from "./table/kernel.ts";
@@ -32,6 +34,7 @@ export interface MethodTable
     RunMethods,
     StoreMethods,
     LedgerMethods,
+    EntryMethods,
     RecordMethods,
     MemoryMethods,
     TrustMethods,
@@ -53,6 +56,7 @@ const JOINED = {
   ...runSpecs,
   ...storeSpecs,
   ...ledgerSpecs,
+  ...entrySpecs,
   ...recordSpecs,
   ...memorySpecs,
   ...trustSpecs,

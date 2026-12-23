@@ -39,15 +39,7 @@ struct NoteSearch {
 /// `memory.fts_search`: notes of one project that match a question.
 pub fn fts_search(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     ledger_call(context, params, |ledger, request: NoteSearch| {
-        let rules = rules(request.rules.as_ref())?;
-        let words: Vec<Word> = search_text::words(&request.query)
-            .into_iter()
-            .map(|text| Word {
-                others: rules.others(&text),
-                is_filler: rules.is_filler(&text),
-                text,
-            })
-            .collect();
+        let words = widened(&request.query, request.rules.as_ref())?;
         memory::search(
             ledger,
             &Search {
@@ -60,6 +52,19 @@ pub fn fts_search(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
             },
         )
     })
+}
+
+/// The words of a question with their other forms, by the rules of the call or by the ones of the harness.
+pub(super) fn widened(query: &str, given: Option<&Value>) -> Result<Vec<Word>, LedgerError> {
+    let rules = rules(given)?;
+    Ok(search_text::words(query)
+        .into_iter()
+        .map(|text| Word {
+            others: rules.others(&text),
+            is_filler: rules.is_filler(&text),
+            text,
+        })
+        .collect())
 }
 
 /// The search rules of a call, or the ones that come with the harness.

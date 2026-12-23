@@ -3,6 +3,7 @@
 //! own content, such as the project of a submitted contract.
 
 pub mod artifacts;
+pub mod entries;
 pub mod guarded;
 pub mod guards;
 pub mod guards_machine;
@@ -207,7 +208,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.prune_expired" => Some(ledger::prune_expired),
         "ledger.append_entry" => Some(ledger::append_entry),
         "ledger.get_branch" => Some(ledger::get_branch),
-        "ledger.session_search" => Some(ledger::session_search),
+        "ledger.get_entry" => Some(entries::get_entry),
+        "ledger.session_search" => Some(entries::session_search),
         "flags.set" => Some(records::flags_set),
         "flags.get" => Some(records::flags_get),
         "flags.list" => Some(records::flags_list),

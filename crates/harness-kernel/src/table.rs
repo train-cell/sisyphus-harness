@@ -551,9 +551,18 @@ pub const METHODS: &[Spec] = &[
     row("ledger.get_branch", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("BranchRequest"))
         .answers(Answer::Shape("[EntryRecord]")),
-    row("ledger.session_search", SYSTEM, Global, false, Registered)
-        .takes(Params::Shape("EntrySearch"))
-        .answers(Answer::Shape("[EntryHit]")),
+    row("ledger.get_entry", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("EntryRequest"))
+        .answers(Answer::Shape("EntryPlace")),
+    row(
+        "ledger.session_search",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("EntrySearch"))
+    .answers(Answer::Shape("EntryPage")),
     row("cron.list", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("Listing"))
         .answers(Answer::Shape("CronPage")),
@@ -1040,11 +1049,40 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "EntryCopy",
+        fields: &[("entry_id", "string"), ("session_id", "string")],
+    },
+    Shape {
         name: "EntryHit",
         fields: &[
             ("entry_id", "string"),
             ("session_id", "string"),
-            ("exact", "boolean"),
+            ("project_id", "string"),
+            ("git_branch", "string|null"),
+            ("turn_index", "integer"),
+            ("role", "SessionRole"),
+            ("created_at", "string"),
+            ("passage", "string"),
+            ("start", "integer"),
+            ("end", "integer"),
+            ("score", "ScoreParts"),
+            ("also_in", "[EntryCopy]"),
+        ],
+    },
+    Shape {
+        name: "EntryPage",
+        fields: &[("items", "[EntryHit]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "EntryPlace",
+        fields: &[
+            ("entry_id", "string"),
+            ("session_id", "string"),
+            ("project_id", "string"),
+            ("turn_index", "integer"),
+            ("role", "SessionRole"),
+            ("content_sha256", "string"),
+            ("created_at", "string"),
         ],
     },
     Shape {
@@ -1060,11 +1098,28 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "EntryRequest",
+        fields: &[
+            ("entry_id", "string"),
+            ("project_id", "?string|null"),
+            ("all_projects", "?boolean"),
+        ],
+    },
+    Shape {
         name: "EntrySearch",
         fields: &[
-            ("session_id", "string"),
+            ("project_id", "?string|null"),
+            ("all_projects", "?boolean"),
             ("query", "string"),
             ("limit", "integer"),
+            ("session_id", "?string|null"),
+            ("roles", "?[SessionRole]|null"),
+            ("git_branch", "?string|null"),
+            ("since", "?string|null"),
+            ("until", "?string|null"),
+            ("outcome", "?TerminalState|null"),
+            ("cursor", "?string|null"),
+            ("rules", "?SearchRules|null"),
         ],
     },
     Shape {

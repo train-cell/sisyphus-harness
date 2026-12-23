@@ -2004,6 +2004,68 @@
         }
       }
     },
+    "ledger.get_entry": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "EntryRequest",
+        "result": "EntryPlace"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "entry_id": {
+            "t": "str"
+          },
+          "project_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "all_projects": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "entry_id": {
+            "t": "str"
+          },
+          "session_id": {
+            "t": "str"
+          },
+          "project_id": {
+            "t": "str"
+          },
+          "turn_index": {
+            "t": "int"
+          },
+          "role": {
+            "t": "contract",
+            "name": "SessionRole"
+          },
+          "content_sha256": {
+            "t": "str"
+          },
+          "created_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
     "ledger.get_latest_handoff": {
       "principals": [
         "system"
@@ -3278,41 +3340,186 @@
     },
     "ledger.session_search": {
       "principals": [
+        "owner",
         "system"
       ],
       "writes": false,
       "repeat": "none",
       "types": {
         "params": "EntrySearch",
-        "result": "[EntryHit]"
+        "result": "EntryPage"
       },
       "params": {
         "t": "object",
         "fields": {
-          "session_id": {
-            "t": "str"
+          "project_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "all_projects": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           },
           "query": {
             "t": "str"
           },
           "limit": {
             "t": "int"
+          },
+          "session_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "roles": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "list",
+                "of": {
+                  "t": "contract",
+                  "name": "SessionRole"
+                }
+              }
+            }
+          },
+          "git_branch": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "since": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "until": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "outcome": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "contract",
+                "name": "TerminalState"
+              }
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "rules": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "contract",
+                "name": "SearchRules"
+              }
+            }
           }
         }
       },
       "result": {
-        "t": "list",
-        "of": {
-          "t": "object",
-          "fields": {
-            "entry_id": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "entry_id": {
+                  "t": "str"
+                },
+                "session_id": {
+                  "t": "str"
+                },
+                "project_id": {
+                  "t": "str"
+                },
+                "git_branch": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "turn_index": {
+                  "t": "int"
+                },
+                "role": {
+                  "t": "contract",
+                  "name": "SessionRole"
+                },
+                "created_at": {
+                  "t": "str"
+                },
+                "passage": {
+                  "t": "str"
+                },
+                "start": {
+                  "t": "int"
+                },
+                "end": {
+                  "t": "int"
+                },
+                "score": {
+                  "t": "contract",
+                  "name": "ScoreParts"
+                },
+                "also_in": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "entry_id": {
+                        "t": "str"
+                      },
+                      "session_id": {
+                        "t": "str"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
               "t": "str"
-            },
-            "session_id": {
-              "t": "str"
-            },
-            "exact": {
-              "t": "bool"
             }
           }
         }

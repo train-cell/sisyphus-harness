@@ -8,7 +8,6 @@
 //! `ᾅδης` and `άδης` are one word, and so are `Ἀθῆναι` and `αθηναι`. Hangul syllables decompose into jamo by the
 //! same rule and are composed again at the end.
 
-use crate::error::{LedgerError, Result};
 use std::collections::HashMap;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -99,29 +98,6 @@ pub fn subject(text: &str) -> String {
     words(text).join(" ")
 }
 
-/// A safe FTS5 expression for a query: each word of the folded query is quoted, so that punctuation and
-/// operators in the query cannot change its meaning. The words are joined as an AND.
-pub fn query_expression(query: &str) -> Result<String> {
-    // Only the letters and digits of each word are kept, so no query character can act as an operator.
-    let words: Vec<String> = words(query)
-        .into_iter()
-        .map(|word| format!("\"{word}\""))
-        .collect();
-    if words.is_empty() {
-        return Err(LedgerError::ContractRule {
-            path: "/query".into(),
-            message: "the search needs at least one word".into(),
-        });
-    }
-    Ok(words.join(" "))
-}
-
-/// The lowercase form of the query, used to rank exact matches first.
-#[must_use]
-pub fn exact_query(query: &str) -> String {
-    exact_terms(query.trim())
-}
-
 /// The number of words in a passage, at most, and how many of them come before the first matching word.
 const PASSAGE_WORDS: usize = 24;
 /// The characters of a passage, at most (contract `MemoryHit`), and how many of them come before the match when a word
@@ -140,15 +116,29 @@ pub fn passage(body: &str, query: &str) -> String {
     passage_with(body, &wanted)
 }
 
+/// The passage of a hit, as text alone. See [`passage_at`].
+#[must_use]
+pub fn passage_with(body: &str, wanted: &[Vec<String>]) -> String {
+    passage_at(body, wanted).text
+}
+
+/// A passage and where it stands in the whole text. Places count characters (Unicode code points).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Passage {
+    pub text: String,
+    pub start: usize,
+    pub end: usize,
+}
+
 /// The passage of a hit: at most 24 words of the original text, where the most different words of the question come together.
 /// Each entry of `wanted` holds the folded words that count as one. Matching is done on the folded text, as in the index. The passage is cut from the body itself, so its
 /// capitals, accents and final sigma are the ones the note was written with. A cut end is marked with an ellipsis.
 /// A body with no matching word (its title matched) shows its start.
 #[must_use]
-pub fn passage_with(body: &str, wanted: &[Vec<String>]) -> String {
+pub fn passage_at(body: &str, wanted: &[Vec<String>]) -> Passage {
     let spans = word_spans(body);
     if spans.is_empty() {
-        return String::new();
+        return Passage::default();
     }
     let matches: Vec<(usize, usize)> = spans
         .iter()
@@ -177,15 +167,22 @@ pub fn passage_with(body: &str, wanted: &[Vec<String>]) -> String {
         spans[stop].0
     };
     let (start, end) = fitting(body, start, end, spans[first].0);
-    let mut passage = String::new();
+    let shown = body[start..end].trim();
+    let start = start + body[start..end].len() - body[start..end].trim_start().len();
+    let first = body[..start].chars().count();
+    let mut text = String::new();
     if !body[..start].trim().is_empty() {
-        passage.push('…');
+        text.push('…');
     }
-    passage.push_str(body[start..end].trim());
+    text.push_str(shown);
     if !body[end..].trim().is_empty() {
-        passage.push('…');
+        text.push('…');
     }
-    passage
+    Passage {
+        text,
+        start: first,
+        end: first + shown.chars().count(),
+    }
 }
 
 /// The place of the match from which on the most different words follow in what a passage shows after it. The first such place wins.
@@ -333,12 +330,24 @@ mod tests {
     }
 
     #[test]
-    fn the_query_is_quoted_so_operators_cannot_change_it() {
+    fn a_passage_names_its_characters_in_the_whole_text() {
+        let before = "Πρώτα είπαμε πολλά άλλα πράγματα που δεν έχουν σχέση με το θέμα μας. ";
+        let body = format!("{before}{before}Η θύρα 😀 είναι 8642, νομίζω. {before}{before}");
+        let wanted = vec![vec!["8642".to_owned()]];
+        let found = passage_at(&body, &wanted);
+        let cut: String = body
+            .chars()
+            .skip(found.start)
+            .take(found.end - found.start)
+            .collect();
+        assert_eq!(found.text, format!("…{cut}…"));
+        assert!(cut.contains("8642") && !cut.starts_with(' ') && !cut.ends_with(' '));
+
+        let whole = passage_at("  Θύρα 8642  ", &wanted);
         assert_eq!(
-            query_expression("NOT \"x\" μνημη").unwrap(),
-            "\"not\" \"x\" \"μνημη\""
+            (whole.text.as_str(), whole.start, whole.end),
+            ("Θύρα 8642", 2, 11)
         );
-        assert_eq!(query_expression("a").unwrap(), "\"a\"");
-        assert!(query_expression("  ... ").is_err());
+        assert_eq!(passage_at(" ... ", &wanted), Passage::default());
     }
 }

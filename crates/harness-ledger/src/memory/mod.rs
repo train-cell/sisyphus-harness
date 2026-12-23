@@ -9,12 +9,13 @@ mod index;
 mod search;
 mod settle;
 
+pub use crate::question::{ScoreParts, Word, words};
 pub use decide::{By, approve, approve_in, reject, reject_in};
 pub use index::{
     IndexSync, NoteStamp, RefusedNote, SyncRequest, after_sync, index_sync, index_sync_in, upsert,
     upsert_in,
 };
-pub use search::{MemoryHit, ScoreParts, Search, Word, search, words};
+pub use search::{MemoryHit, Search, search};
 
 use crate::codec::{canonical, digest, enum_of, from_stored, text_of};
 use crate::error::{LedgerError, Result};

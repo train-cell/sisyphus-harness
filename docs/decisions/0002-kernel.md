@@ -308,6 +308,29 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
   commit that waits. One client adds about 80 session entries per second (110 before; each one also flushes its blob) and about 2,000 calls with token text. Reads have a
   connection of their own that cannot write, so a permission check does not wait with a commit: p95 0.51 ms beside four busy writers.
 
+## Past conversations (M3.2)
+
+Two methods read what was said in past conversations (plan §9.1 "Session search", H7).
+
+- **`ledger.session_search`** (owner, system) answers a question with places: entry, session, project, branch, turn, role, time, the
+  original passage and its first and last character in the entry, counted in Unicode code points. It asks the index step by step: the words,
+  then their other forms, then a part of the words when nothing has them all. The words as they were typed come first. An answer is a page of
+  at most 50 places with a cursor.
+- **`ledger.get_entry`** (owner, system) gives one entry with its place, so that a link opens exactly that turn. Appendix B has no method for
+  this: `ledger.get_branch` gives a whole path and knows no project.
+
+Rules of both:
+
+- A call names one project, or it says `all_projects: true`. Only the owner may say that. Entries of other projects are left out by the query
+  itself, and an entry of another project gives the same answer as one that never was. What has no project belongs to `home`.
+- A fork takes the turns before it along. The same entry in several conversations is one hit, the oldest one, and `also_in` names the others.
+- Conversations of the surface `eval` are trials of the harness and are not searched.
+- The role says who wrote an entry. What a tool or a file wrote has the role `tool` and is never shown as the word of the person.
+- When the original text is gone, the place stays, without a passage.
+
+The owner may call them as well, because a person may read their own conversations. The entry and its search row have one number, so a fork
+copies the rows of its turns without reading the whole index.
+
 ## Not in this build
 
 - Two run ends are not written by this build: `crashed` (a worker that died with its lease) and `closed by reconcile` (a run that

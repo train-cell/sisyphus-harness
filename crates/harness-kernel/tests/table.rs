@@ -34,6 +34,10 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
     ("promotion.drift_check", "M4.4"),
 ];
 
+/// Methods that Appendix B does not have, with the chunk that added each one. Decision 0002 says what they do and why the
+/// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
+const ADDED: &[(&str, &str)] = &[("ledger.get_entry", "M3.2")];
+
 /// The names in the table of Appendix B, from the section "Kernel methods" up to "Sandbox" in docs/PLAN.md.
 fn appendix_b_methods() -> BTreeSet<String> {
     let plan = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/PLAN.md");
@@ -92,14 +96,27 @@ fn every_method_of_appendix_b_is_in_the_table_exactly_once() {
     }
     let table: BTreeSet<String> = METHODS.iter().map(|spec| spec.name.to_owned()).collect();
     let forgotten: Vec<&String> = plan.difference(&table).collect();
-    let invented: Vec<&String> = table.difference(&plan).collect();
+    let added: BTreeSet<String> = ADDED.iter().map(|(name, _)| (*name).to_owned()).collect();
+    let decision =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/decisions/0002-kernel.md");
+    let decision = std::fs::read_to_string(&decision).expect("the decision is readable");
+    for (name, chunk) in ADDED {
+        assert!(!plan.contains(*name), "{name} is in Appendix B by now");
+        assert!(table.contains(*name), "{name} is not in the table");
+        assert!(
+            decision.contains(&format!("`{name}`")) && decision.contains(chunk),
+            "decision 0002 does not describe {name} of {chunk}"
+        );
+    }
+    let known: BTreeSet<String> = plan.union(&added).cloned().collect();
+    let invented: Vec<&String> = table.difference(&known).collect();
     assert!(
         forgotten.is_empty(),
         "in Appendix B but not in the table: {forgotten:?}"
     );
     assert!(
         invented.is_empty(),
-        "in the table but not in Appendix B: {invented:?}"
+        "in the table but neither in Appendix B nor in ADDED: {invented:?}"
     );
 }
 
