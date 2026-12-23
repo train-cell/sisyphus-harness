@@ -1,0 +1,141 @@
+/** The real program in a pseudo terminal: a test types and reads the screen as a person does. */
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
+import type { Workshop } from "../../support/workshop.ts";
+import { Emulator } from "./emulator.ts";
+
+const HERE = import.meta.dirname;
+const PROGRAM = resolve(HERE, "../../../src/bin.ts");
+const MOST_MS = 30_000;
+
+export interface Ended {
+  /** The exit code, or minus the number of the signal that has ended it. */
+  readonly code: number;
+  /** The settings of the terminal are the ones from before. */
+  readonly isSame: boolean;
+  readonly wasOpen: boolean;
+}
+
+export interface Given {
+  readonly words?: readonly string[];
+  readonly columns?: number;
+  readonly rows?: number;
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+export class Terminal {
+  readonly screen: Emulator;
+  readonly ended: Promise<Ended>;
+  readonly #driver: ChildProcessWithoutNullStreams;
+  #result: Ended | null = null;
+
+  constructor(shop: Workshop, given: Given = {}) {
+    const { words = [], columns = 80, rows = 30, env = {} } = given;
+    this.screen = new Emulator(columns, rows);
+    const program = [process.execPath, PROGRAM, ...words];
+    const size = [String(columns), String(rows)];
+    this.#driver = spawn("python3.12", [join(HERE, "pseudo-terminal.py"), ...size, ...program], {
+      cwd: shop.root,
+      env: {
+        PATH: process.env.PATH ?? "",
+        TERM: "xterm-256color",
+        COLORTERM: "truecolor",
+        LANG: "en_US.UTF-8",
+        ...shop.env,
+        ...env,
+      },
+    });
+    const letters = new StringDecoder("utf8");
+    this.#driver.stdout.on("data", (piece: Buffer) => this.screen.write(letters.write(piece)));
+    let said = "";
+    this.#driver.stderr.on("data", (piece: Buffer) => {
+      said += piece.toString();
+    });
+    // intentionally ignored: orders for a driver that has ended mean nothing any more
+    this.#driver.stdin.on("error", () => undefined);
+    this.ended = new Promise((done, fail) => {
+      this.#driver.once("close", () => {
+        const last = said.trimEnd().split("\n").at(-1) ?? "";
+        if (!last.startsWith("{")) return fail(new Error(`the driver said: ${said}`));
+        this.#result = JSON.parse(last) as Ended;
+        done(this.#result);
+      });
+    });
+  }
+
+  get text(): string {
+    return this.screen.text;
+  }
+
+  /** Keys, or a whole text at once. */
+  type(...keys: string[]): void {
+    for (const key of keys) this.#order({ type: Buffer.from(key).toString("base64") });
+  }
+
+  pastes(text: string): void {
+    this.type(`\u001b[200~${text}\u001b[201~`);
+  }
+
+  resize(columns: number, rows: number): void {
+    this.screen.resize(columns, rows);
+    this.#order({ resize: [columns, rows] });
+  }
+
+  signal(signal: "SIGTERM" | "SIGINT"): void {
+    this.#order({ signal });
+  }
+
+  /** The window is closed. */
+  hangup(): void {
+    this.#order({ hangup: true });
+  }
+
+  async sees(what: string | RegExp, ms = MOST_MS): Promise<void> {
+    const isThere = () =>
+      typeof what === "string" ? this.text.includes(what) : what.test(this.text);
+    await this.#until(isThere, ms, `"${what}" is not there`);
+  }
+
+  async seesNot(what: string, ms = MOST_MS): Promise<void> {
+    await this.#until(() => !this.text.includes(what), ms, `"${what}" is still there`);
+  }
+
+  /** In a plain terminal the lines scroll away, so everything that was ever written counts. */
+  async hears(what: string, ms = MOST_MS): Promise<void> {
+    await this.#until(() => this.screen.raw.includes(what), ms, `"${what}" was not said`);
+  }
+
+  /** Closes what is still open, so that no program outlives its test. */
+  async close(): Promise<void> {
+    if (this.#result !== null) return;
+    this.#driver.stdin.end();
+    // intentionally ignored: how it ended was not asked for
+    await this.ended.catch(() => undefined);
+  }
+
+  /** Keeps the screen as a text, for people who want to look at it. */
+  save(name: string): void {
+    const folder = process.env.TUI_SCREENS;
+    if (folder === undefined || folder === "") return;
+    mkdirSync(folder, { recursive: true });
+    const { columns, rows, cursor } = this.screen;
+    const head = `${name} · ${columns}×${rows} · cursor ${cursor.row + 1}:${cursor.column + 1}`;
+    writeFileSync(join(folder, `${name}.txt`), `${head}\n${"=".repeat(columns)}\n${this.text}\n`);
+  }
+
+  #order(order: unknown): void {
+    if (this.#result === null) this.#driver.stdin.write(`${JSON.stringify(order)}\n`);
+  }
+
+  async #until(is: () => boolean, ms: number, why: string): Promise<void> {
+    for (const end = Date.now() + ms; !is(); ) {
+      if (Date.now() > end || this.#result !== null)
+        throw new Error(`${why}. The screen:\n${this.text}\n${JSON.stringify(this.#result)}`);
+      await new Promise((done) => setTimeout(done, 20));
+    }
+  }
+}
+
+export const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));

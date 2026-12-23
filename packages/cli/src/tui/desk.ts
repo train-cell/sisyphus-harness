@@ -47,6 +47,12 @@ export interface Front {
   leave(): void;
 }
 
+/** What a front reads of the desk, and what its keys do there. */
+export type SeenDesk = Pick<
+  Desk,
+  "facts" | "place" | "caps" | "submit" | "queue" | "stop" | "completions"
+> & { readonly task: Pick<Task, "how" | "isStopping"> | null };
+
 export interface DeskOptions {
   readonly io: Io;
   readonly kernel: KernelDoor;

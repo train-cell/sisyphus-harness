@@ -18,9 +18,11 @@ import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { watch } from "./commands/watch.ts";
+import { tui } from "./tui/command.ts";
 
 export const COMMANDS: readonly Command[] = [
   run,
+  tui,
   watch,
   review,
   approve,

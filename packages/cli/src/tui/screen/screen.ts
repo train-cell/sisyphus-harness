@@ -12,13 +12,12 @@ import { FRAMES } from "../../art/boulder.ts";
 import { startLines } from "../../art/start.ts";
 import { fit, type Look } from "../../show/look.ts";
 import { Answering, HOLD_MS } from "../answering.ts";
-import type { Desk, Front } from "../desk.ts";
+import type { Front, SeenDesk } from "../desk.ts";
 import type { Facts } from "../facts.ts";
 import { answersOf, vitalsOf } from "../first.ts";
 import type { Shown } from "../question.ts";
 import type { Preferences } from "../settings.ts";
 import { activityLine, budgetLine, headLine } from "../strip.ts";
-import type { Task } from "../task.ts";
 import { type Colors, type Theme, themeOf } from "../theme.ts";
 import type { View } from "../view.ts";
 import { QuestionBox } from "./box.ts";
@@ -26,11 +25,6 @@ import { completionFor } from "./completion.ts";
 import { MessageLine, type OpenQuestion } from "./line.ts";
 import { editorLook } from "./looks.ts";
 import { Transcript } from "./transcript.ts";
-
-export type ScreenDesk = Pick<
-  Desk,
-  "facts" | "place" | "caps" | "submit" | "queue" | "stop" | "completions"
-> & { readonly task: Pick<Task, "how" | "isStopping"> | null };
 
 export interface ScreenOptions {
   readonly terminal: Terminal;
@@ -57,7 +51,7 @@ export class Screen implements Front {
   readonly #line: MessageLine;
   readonly #transcript: Transcript;
   readonly #scroll: ScrollView;
-  #desk: ScreenDesk | null = null;
+  #desk: SeenDesk | null = null;
   #question: (OpenQuestion & { readonly end: (yes: boolean | null) => void }) | null = null;
   /** One question after the other. */
   #asked: Promise<unknown> = Promise.resolve();
@@ -102,7 +96,7 @@ export class Screen implements Front {
     view.onChange = () => this.changed();
   }
 
-  attach(desk: ScreenDesk): void {
+  attach(desk: SeenDesk): void {
     this.#desk = desk;
   }
 
@@ -183,6 +177,11 @@ export class Screen implements Front {
     this.#options.onLeave();
   }
 
+  /** Ctrl-C from outside: the terminal hands on the key itself. */
+  interrupt(): void {
+    if (!this.#stopTask()) this.#options.onLeave();
+  }
+
   changed(): void {
     if (!this.#isRunning) return;
     this.#tui.requestRender();
@@ -191,7 +190,7 @@ export class Screen implements Front {
 
   // Keys.
 
-  #send(text: string, act: (desk: ScreenDesk) => Promise<void>): void {
+  #send(text: string, act: (desk: SeenDesk) => Promise<void>): void {
     if (text.trim() === "" || this.#desk === null) return;
     this.#editor.addToHistory(text);
     this.#scroll.scrollToEnd();

@@ -1,8 +1,9 @@
 /** The interface on a terminal in memory: what a person sees at each width, and what their keys do (plan §14, H13, H15). */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Row } from "../../src/art/card.ts";
+import type { SeenDesk } from "../../src/tui/desk.ts";
 import type { Shown } from "../../src/tui/question.ts";
-import { Screen, type ScreenDesk } from "../../src/tui/screen/screen.ts";
+import { Screen } from "../../src/tui/screen/screen.ts";
 import type { Colors } from "../../src/tui/theme.ts";
 import { View } from "../../src/tui/view.ts";
 import { columnsOf } from "./support/emulator.ts";
@@ -17,13 +18,13 @@ const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const width = (line: string) =>
   [...letters.segment(line)].reduce((sum, { segment }) => sum + columnsOf(segment), 0);
 
-type FakeDesk = Omit<ScreenDesk, "task"> & { task: ScreenDesk["task"] };
+type FakeDesk = Omit<SeenDesk, "task"> & { task: SeenDesk["task"] };
 
 /** Records what the keys ask for. The real desk has its own tests. */
 function fakeDesk(said: string[]) {
   const desk = {
     facts: facts(),
-    task: null as ScreenDesk["task"],
+    task: null as SeenDesk["task"],
     caps: CAPS,
     place: {
       project: "έργο",
