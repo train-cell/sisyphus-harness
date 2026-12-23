@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import tomllib
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+from harness_eval.graders.last_line import judge
 
 ROOT = Path(__file__).resolve().parents[4]
 GENERATOR = ROOT / "evals" / "generator" / "generate.py"
@@ -133,3 +135,14 @@ def test_a_generated_batch_passes_its_self_test(tmp_path: Path) -> None:
     seed_file.chmod(0o600)
     ids = gen.generate(tmp_path / "app", seed_file, "private", COUNT)
     assert len(ids) == COUNT
+
+
+def test_a_path_with_a_dot_before_it_is_the_same_path() -> None:
+    for draft in gen.build_drafts(SEEDS[0], COUNT):
+        if draft["code_language"] != "none":
+            continue
+        *_, last = draft["good"]["final_text"].strip().splitlines()
+        dotted = re.sub(r'"([a-z]+/)', r'"./\1', last)
+        wanted = {key: tuple(values) for key, values in draft["answer"].items()}
+        assert judge(wanted, last).status == "pass"
+        assert judge(wanted, dotted).status == "pass", dotted

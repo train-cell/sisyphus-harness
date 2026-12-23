@@ -22,6 +22,7 @@ import stat
 import sys
 import tempfile
 from collections.abc import Callable, Mapping
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -632,6 +633,16 @@ def _said(prose: str, line: Draft) -> str:
     return f"{prose}\n\n{json.dumps(line, ensure_ascii=False)}\n"
 
 
+def _accepted(value: Any) -> list[Any]:
+    """The value, and with a path in it also the spelling with `./`, which names the same file."""
+    if isinstance(value, str) and "/" in value:
+        return [value, f"./{value}"]
+    if isinstance(value, dict):
+        spellings = product(*map(_accepted, value))
+        return [dict(zip(keys, value.values(), strict=True)) for keys in spellings]
+    return [value]
+
+
 def _text_parts(
     prose: str,
     right: Draft,
@@ -648,7 +659,7 @@ def _text_parts(
         wrong.append(_bad(name, reason, "answer", final_text=_said(prose, line)))
     before, after = "changes a file instead of answering", "answers well, but "
     return {
-        "answer": {key: [value] for key, value in right.items()},
+        "answer": {key: _accepted(value) for key, value in right.items()},
         "good": {"final_text": good},
         "bad": [
             *wrong,
