@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import threading
 from collections.abc import Callable, Iterable
@@ -277,13 +278,41 @@ def step_test_typescript(context: Context) -> Outcome:
 
 
 def step_test_python(context: Context) -> Outcome:
-    report = context.log_dir / "pytest.json"
-    report.unlink(missing_ok=True)
-    os.environ["HARNESS_PYTEST_RESULTS"] = str(report)
-    outcome = command(context, "test-python", tool("pytest"))
-    if report.is_file():
-        outcome.tests = collect.pytest_results(report)
-    return judge_files(context, PYTHON, outcome)
+    """Each test file has a pytest of its own, and a few of them run at once, the large ones first.
+    A file counts only when its own pytest succeeded and left results: a test that ends the whole
+    program would otherwise take the rest of its file with it in silence."""
+    names = forgotten(PYTHON, tracked_and_new_files(context.root), set())
+    names.sort(key=lambda name: (context.root / name).stat().st_size, reverse=True)
+    reports = context.log_dir / "pytest"
+    shutil.rmtree(reports, ignore_errors=True)
+    reports.mkdir()
+    tests: dict[str, str] = {}
+    broken: list[str] = []
+    guard = threading.Lock()
+
+    def run_one(name: str) -> None:
+        report = reports / f"{name.replace('/', '-')}.json"
+        done = subprocess.run(
+            tool("pytest", name),
+            cwd=context.root,
+            env={**os.environ, "HARNESS_PYTEST_RESULTS": str(report)},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        found = collect.pytest_results(report) if report.is_file() else {}
+        with guard:
+            tests.update(found)
+            if done.returncode != 0 or not found:
+                broken.append(name)
+            with (context.log_dir / "test-python.log").open("ab") as handle:
+                handle.write(f"== {name}\n".encode() + done.stdout + b"\n")
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(run_one, names))
+    if broken:
+        return Outcome(FAILED, f"failed: {', '.join(sorted(broken))}", tests)
+    return judge_files(context, PYTHON, Outcome(PASSED, tests=tests))
 
 
 def step_test_docs_rust(context: Context) -> Outcome:

@@ -2,7 +2,9 @@
 
 import json
 import os
+import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -216,6 +218,79 @@ def test_forgotten_test_files_are_found() -> None:
     assert steps.forgotten("typescript", names, ran) == ["packages/a/src/b.test.tsx"]
     assert steps.forgotten("python", names, ran) == ["python/harness_x/test_e.py"]
     assert steps.forgotten("rust", names, ran) == ["crates/a/tests/g.rs"]
+
+
+@pytest.fixture
+def python_tests(sandbox_repo: Path) -> Callable[..., steps.Outcome]:
+    """Runs the step for Python tests over the files that are given, in a copy of the project."""
+    for name in ("conftest.py", "pyproject.toml"):
+        shutil.copy(REPO / name, sandbox_repo / name)
+    # The copy must not run these very tests again, and so on without an end.
+    shutil.rmtree(sandbox_repo / "scripts" / "tests")
+
+    def run(**files: str) -> steps.Outcome:
+        folder = sandbox_repo / "python" / "tests"
+        folder.mkdir(parents=True)
+        for name, text in files.items():
+            (folder / f"test_{name}.py").write_text(text, encoding="utf-8")
+        log_dir = sandbox_repo / ".cache" / "check"
+        log_dir.mkdir(parents=True)
+        return steps.step_test_python(steps.Context(sandbox_repo, "full", set(), [], log_dir))
+
+    return run
+
+
+GOOD = "def test_good():\n    pass\n"
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_python_test_files_run_side_by_side_and_all_count(
+    python_tests: Callable[..., steps.Outcome], tmp_path: Path
+) -> None:
+    # Each of the two waits until the other one runs too.
+    meet = """
+import time
+from pathlib import Path
+
+
+def test_meets():
+    Path({mine!r}).touch()
+    end = time.monotonic() + 30
+    while not Path({other!r}).exists():
+        assert time.monotonic() < end, "the other file does not run at the same time"
+        time.sleep(0.01)
+"""
+    one, two = str(tmp_path / "one"), str(tmp_path / "two")
+    outcome = python_tests(
+        one=meet.format(mine=one, other=two), two=meet.format(mine=two, other=one)
+    )
+    assert (outcome.status, outcome.note) == (steps.PASSED, "2 test(s)")
+    assert outcome.tests == {
+        "python/tests/test_one.py::test_meets": "passed",
+        "python/tests/test_two.py::test_meets": "passed",
+    }
+
+
+@pytest.mark.usefixtures("local_tools")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "def test_bad():\n    assert False\n",
+        "import os\n\n\ndef test_bad():\n    os._exit(0)\n",
+        "raise RuntimeError('while importing')\n",
+        "import does_not_exist\n",
+        "# no test in here\n",
+    ],
+    ids=["fails", "ends the whole program", "cannot be imported", "misses a module", "is empty"],
+)
+def test_one_bad_python_test_file_fails_the_step(
+    python_tests: Callable[..., steps.Outcome], text: str
+) -> None:
+    outcome = python_tests(good=GOOD, bad=text)
+    assert outcome.status == steps.FAILED
+    assert "python/tests/test_bad.py" in outcome.note
+    assert "python/tests/test_good.py" not in outcome.note
+    assert outcome.tests["python/tests/test_good.py::test_good"] == "passed"
 
 
 def test_an_old_report_never_survives_a_new_run(
