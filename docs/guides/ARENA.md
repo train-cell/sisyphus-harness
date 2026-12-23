@@ -249,7 +249,7 @@ commands in its folder. No command uses a flag that switches all protection off.
 
 ## What an arm can still do
 
-An attempt folder is not a sandbox. A program runs as you, and until the sandbox of M1.7:
+An attempt folder is not a sandbox. A program runs as you, and until the sandbox of M1.2:
 
 - it can read everything that you can read. It can search the disk for the tasks and their answers,
   and list processes and open files. The runner keeps the paths out of its own command line, and
@@ -292,7 +292,7 @@ Not watched, so an arm that changes one of these can still change a verdict unno
   runner reads those of its own code;
 - what happens before the first line of a run: the runner trusts what it finds then.
 
-The sandbox of M1.7 ends all of these, because an arm can then write only into its own folder.
+The sandbox of M1.2 ends all of these, because an arm can then write only into its own folder.
 
 Not checked: the `ours` command, how the prompt reaches it and the `--all-off` flag are assumptions
 until the product exists, and its receipt has no final text, so it cannot be graded on tasks that
