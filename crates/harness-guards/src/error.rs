@@ -13,6 +13,8 @@ pub enum Code {
     EvolutionOff,
     /// The switch for new parts is off.
     GrowthOff,
+    /// The owner has not switched automatic promotion on.
+    AutopromoteOff,
     /// Ring 0 has no seal, or a file differs from it.
     Ring0Unsealed,
     /// Somebody else holds the lock.
@@ -50,6 +52,7 @@ impl Code {
             Self::InvalidInput => "ERR_INVALID_INPUT",
             Self::EvolutionOff => "ERR_EVOLUTION_OFF",
             Self::GrowthOff => "ERR_GROWTH_OFF",
+            Self::AutopromoteOff => "ERR_AUTOPROMOTE_OFF",
             Self::Ring0Unsealed => "ERR_RING0_UNSEALED",
             Self::Locked => "ERR_LOCKED",
             Self::LockOrder => "ERR_LOCK_ORDER",

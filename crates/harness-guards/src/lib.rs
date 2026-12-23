@@ -3,9 +3,11 @@
 //!
 //! The rule for every question here: when the answer is not known, it is the careful one.
 
+pub mod autopromote;
 mod error;
 mod file;
 pub mod killswitch;
+pub mod seal;
 
 pub use error::{Code, GuardError, Result};
 pub use file::Fault;
