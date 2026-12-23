@@ -27,6 +27,7 @@ pub use plan::Plan;
 pub use run::{End, Outcome, Stop};
 pub use streams::only_streams;
 pub use talk::Talk;
+pub use wall::RESULTS;
 pub use warden::Warden;
 
 use crate::error::Result;

@@ -98,7 +98,7 @@ export type Inbox = () => Promise<readonly WaitingMessage[]>;
 /** A place in a session from which a new run goes on: an entry, and the conversation up to it (`SessionTrees`). */
 export interface History {
   readonly entry: string;
-  /** The turn of the entry. The turns of the new run are counted on from it. */
+  /** The last turn of the session, whatever branch it is on. The turns of the new run are counted on from it. */
   readonly turn: number;
   readonly messages: readonly Message[];
 }

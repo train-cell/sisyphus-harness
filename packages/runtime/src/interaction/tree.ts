@@ -147,7 +147,8 @@ export class SessionTrees {
     for (const node of tree.path(entryId)) messages.push(await this.#message(node, project));
     return {
       entry: entryId,
-      turn: tree.get(entryId).entry.turn_index,
+      // Behind the turns of every branch: the session has one snapshot for each turn (`ledger.save_turn_snapshot`).
+      turn: tree.nodes.reduce((last, { entry }) => Math.max(last, entry.turn_index), 0),
       messages: wholeUpTo(messages, this.#clock.now()),
     };
   }

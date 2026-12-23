@@ -6,11 +6,14 @@
 
 use super::Context;
 use crate::errors::KernelError;
+use crate::named_files::ResultsFolder;
+use crate::places::{Closed, real_or_new};
 use harness_guards::{Fault, Settings};
 use harness_ledger::runs::{self, HOME_PROJECT, RunRecord};
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::run_generated::RunMode;
-use harness_trust::sandbox::{SandboxSpec, is_private_as_a_whole};
+use harness_trust::paths::holds_a_home;
+use harness_trust::sandbox::{RESULTS, SandboxSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -21,10 +24,10 @@ const NAME: &str = "sandbox.json";
 /// Keys of the machine, and a second name for every place on the disk of macOS.
 const NEVER: [&str; 2] = ["/Library/Keychains", "/System/Volumes"];
 
-/// A person who says yes to a command says yes to it with these, so they stand in the question (`Judge::action`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The file as the owner wrote it.
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub(super) struct SandboxSettings {
+struct Named {
     /// Folders with tools: a command may read them and run the programs in them.
     tools: Vec<PathBuf>,
     /// The folders of `PATH`, in their order. Empty means those of the system.
@@ -35,150 +38,166 @@ pub(super) struct SandboxSettings {
     results: Option<PathBuf>,
 }
 
+/// What the file opens now, by the real places. A person who says yes to a command says yes to it with these, so they stand in the
+/// question (`Judge::action`), and a name that leads to another place afterwards is a drift.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(super) struct SandboxSettings {
+    tools: Vec<String>,
+    path: Vec<String>,
+    environment: BTreeMap<String, String>,
+    results: Option<String>,
+}
+
 fn invalid(why: &str) -> KernelError {
     let text = format!("config/{NAME} does not count: {why}");
     KernelError::new(-32005, "ERR_SETTINGS_INVALID", text)
 }
 
-/// The real path of a place that is there.
-fn real(place: &Path) -> Option<PathBuf> {
-    // A relative name would mean another folder wherever the kernel was started.
-    place
-        .is_absolute()
-        .then(|| place.canonicalize().ok())
-        .flatten()
-}
-
-/// The real path as far as it is there, with the names after it as they are.
-fn real_or_new(place: &Path) -> PathBuf {
-    place
-        .ancestors()
-        .find_map(|there| Some(real(there)?.join(place.strip_prefix(there).ok()?)))
-        .unwrap_or_else(|| place.to_path_buf())
-}
-
-fn overlaps(one: &Path, other: &Path) -> bool {
-    one.starts_with(other) || other.starts_with(one)
-}
-
-/// The places that no setting opens, by their real paths: the app home, and the folders of this project and of all others.
-fn closed_places(context: &Context<'_>, run: &RunRecord) -> Result<Vec<PathBuf>, KernelError> {
+/// The places that no setting opens: the app home, and the folders of all projects.
+fn closed_places(context: &Context<'_>, run: &RunRecord) -> Result<Closed, KernelError> {
     let app = context.app;
-    let project = run.project_id.as_deref().unwrap_or(HOME_PROJECT);
-    let others = runs::folders_of_others(&app.ledger, project)?;
-    let mut places: Vec<PathBuf> = others
-        .iter()
-        .map(|folder| real_or_new(Path::new(folder)))
-        // No command runs in a home as a whole, and everything that the owner has lies below it.
-        .filter(|folder| folder.is_absolute() && !is_private_as_a_whole(folder))
-        .collect();
+    let mut closed = Closed::default();
+    for folder in runs::folders_of_projects(&app.ledger)? {
+        let folder = real_or_new(Path::new(&folder));
+        // No run works in a home as a whole (`PathGuard`), and everything that the owner has lies below it.
+        if folder.is_absolute() && !holds_a_home(&folder) {
+            closed.close(folder);
+        }
+    }
+    for folder in runs::open_folders(&app.ledger)? {
+        if !holds_a_home(Path::new(&folder.path)) {
+            closed.close_folder(&folder);
+        }
+    }
     let own = [Path::new(&run.contract.project.root), app.home.root()];
-    places.extend(own.map(real_or_new));
-    places.extend(NEVER.map(PathBuf::from));
-    Ok(places)
+    for place in own.map(real_or_new) {
+        closed.close(place);
+    }
+    for place in NEVER {
+        closed.close(PathBuf::from(place));
+    }
+    Ok(closed)
+}
+
+/// The real folder behind a name, or nothing when none is there.
+fn folder_of(named: &Path, closed: &Closed) -> Result<Option<String>, KernelError> {
+    // A relative name would mean another folder wherever the kernel was started, and a `..` says that the owner means another place than
+    // the one that a reader sees.
+    if !named.is_absolute() || named.components().any(|part| part == Component::ParentDir) {
+        return Err(invalid("a folder starts at the root and has no `..`"));
+    }
+    let Some(place) = closed.folder(named).map_err(invalid)? else {
+        return Ok(None);
+    };
+    let text = place.into_os_string().into_string();
+    text.map(Some)
+        .map_err(|_| invalid("the name of a folder is no text"))
+}
+
+/// As `folder_of`, for a folder that is opened with everything below it.
+fn whole_folder_of(named: &Path, closed: &Closed) -> Result<String, KernelError> {
+    let place =
+        folder_of(named, closed)?.ok_or_else(|| invalid("a folder that it names is not there"))?;
+    if closed.is_below(Path::new(&place)) {
+        return Err(invalid("a folder holds a place that stays closed"));
+    }
+    Ok(place)
 }
 
 impl SandboxSettings {
-    /// The settings of now, or nothing when there are none. A file that somebody else could have written does not count, and then no
-    /// command runs: the owner has said something, and nobody knows what.
-    pub fn of(context: &Context<'_>) -> Result<Option<Self>, KernelError> {
+    /// The settings of now for this run, or nothing when there are none. A file that somebody else could have written does not count, and
+    /// then no command runs: the owner has said something, and nobody knows what.
+    pub fn of(context: &Context<'_>, run: &RunRecord) -> Result<Option<Self>, KernelError> {
         let app = context.app;
-        let settings: Self = match Settings::new(app.home.root(), NAME).read() {
-            Ok(settings) => settings,
+        let named: Named = match Settings::new(app.home.root(), NAME).read() {
+            Ok(named) => named,
             Err(Fault::Missing) => return Ok(None),
             Err(fault) => return Err(invalid(fault.as_str())),
         };
-        if settings.environment.contains_key("PATH") {
+        if named.environment.contains_key("PATH") {
             return Err(invalid("PATH stands in `path`"));
         }
         // They are kept with an approval and shown to people.
-        if app.trust.reveals(&json!(settings))? {
+        if app.trust.reveals(&json!(named))? {
             return Err(invalid("a stored secret stands in it"));
         }
-        Ok(Some(settings))
+        let mut closed = closed_places(context, run)?;
+        let results = named
+            .results
+            .map(|folder| whole_folder_of(&folder, &closed))
+            .transpose()?;
+        // Beside its own results a command would see those of other projects, and it could write a program there.
+        if let Some(results) = &results {
+            closed.close(PathBuf::from(results));
+        }
+        let tools = named
+            .tools
+            .iter()
+            .map(|folder| whole_folder_of(folder, &closed))
+            .collect::<Result<_, _>>()?;
+        let mut path = Vec::new();
+        for folder in &named.path {
+            // One that is not there is left out: somebody could make it while the command runs.
+            path.extend(folder_of(folder, &closed)?);
+        }
+        if path.iter().any(|folder| folder.contains(':')) {
+            return Err(invalid("a folder of `path` has a colon in its name"));
+        }
+        // Programs look into the folder where they start when `PATH` is empty.
+        if path.is_empty() && !named.path.is_empty() {
+            return Err(invalid("no folder of `path` is there"));
+        }
+        Ok(Some(Self {
+            tools,
+            path,
+            environment: named.environment,
+            results,
+        }))
     }
 
     /// Opens for a command of this run what the owner has named.
-    pub fn open(
-        &self,
-        context: &Context<'_>,
-        run: &RunRecord,
-        spec: &mut SandboxSpec,
-    ) -> Result<(), KernelError> {
-        let closed = closed_places(context, run)?;
-        let is_apart = |place: &Path| !closed.iter().any(|other| overlaps(place, other));
-        let results = match &self.results {
-            None => None,
-            Some(named) => Some(
-                real(named)
-                    .filter(|place| place.is_dir() && is_apart(place))
-                    .ok_or_else(|| {
-                        invalid("`results` is no folder, or it lies in a place that stays closed")
-                    })?,
-            ),
-        };
-        for named in &self.tools {
-            let place = real(named).ok_or_else(|| invalid("a folder of `tools` is not there"))?;
-            // Beside its own results a command would see those of other projects.
-            let is_free = results.iter().all(|results| !overlaps(&place, results));
-            if !(is_free && is_apart(&place)) {
-                return Err(invalid(
-                    "a folder of `tools` lies in a place that stays closed, or holds one",
-                ));
-            }
-            spec.tools.push(place);
-        }
+    pub fn open(&self, run: &RunRecord, spec: &mut SandboxSpec) -> Result<(), KernelError> {
+        spec.tools.extend(self.tools.iter().map(PathBuf::from));
         if !self.path.is_empty() {
-            let path = self.search_path(&closed, results.as_deref())?;
-            spec.environment.insert("PATH".into(), path);
+            spec.environment.insert("PATH".into(), self.path.join(":"));
         }
         spec.environment.extend(self.environment.clone());
-        // A run that only plans changes nothing, and its build tools have the private folder of the command.
-        if let Some(results) = results.filter(|_| run.contract.mode != RunMode::Plan) {
-            spec.results = Some(own_folder(&results, run)?);
+        if let Some(own) = self.own_folder(run) {
+            let made = std::fs::DirBuilder::new().mode(0o700).create(&own);
+            // A link under this name would lead to somebody else's folder.
+            let is_folder = own.symlink_metadata().is_ok_and(|found| found.is_dir());
+            if made.is_err() && !is_folder {
+                return Err(invalid("no folder can be made in `results`"));
+            }
+            spec.results = Some(own);
         }
         Ok(())
     }
 
-    /// `PATH` as text. A program that a command could have written there would run under the name of another one.
-    fn search_path(
-        &self,
-        closed: &[PathBuf],
-        results: Option<&Path>,
-    ) -> Result<String, KernelError> {
-        let mut folders = Vec::new();
-        for named in &self.path {
-            // Where a `..` behind a missing folder leads can change after this look.
-            let is_plain =
-                named.is_absolute() && !named.components().any(|part| part == Component::ParentDir);
-            let text = named
-                .to_str()
-                .filter(|text| is_plain && !text.contains(':'))
-                .ok_or_else(|| {
-                    invalid("a folder of `path` starts at the root and has no colon and no `..`")
-                })?;
-            let place = real_or_new(named);
-            let mut kept = closed.iter().map(PathBuf::as_path).chain(results);
-            if kept.any(|other| place.starts_with(other)) {
-                return Err(invalid(
-                    "a folder of `path` lies in a place that stays closed",
-                ));
-            }
-            folders.push(text);
-        }
-        Ok(folders.join(":"))
+    /// Every folder that is open to a command with these settings beside its project.
+    pub fn folders(&self) -> Vec<PathBuf> {
+        let all = self.tools.iter().chain(&self.path).chain(&self.results);
+        all.map(PathBuf::from).collect()
     }
-}
 
-/// The folder for the results of this project alone. A project ID may have any letters, and a name of a folder may not.
-fn own_folder(results: &Path, run: &RunRecord) -> Result<PathBuf, KernelError> {
-    let project = run.project_id.as_deref().unwrap_or(HOME_PROJECT);
-    let own = results.join(&canonical_sha256(&json!(project))[..32]);
-    let made = std::fs::DirBuilder::new().mode(0o700).create(&own);
-    // A link under this name would lead to somebody else's folder.
-    let is_folder = own.symlink_metadata().is_ok_and(|found| found.is_dir());
-    if made.is_err() && !is_folder {
-        return Err(invalid("no folder can be made in `results`"));
+    /// The folder for the results of this project alone. A project ID may have any letters, and a name of a folder may not. A run that only
+    /// plans changes nothing, and its build tools have the private folder of the command.
+    fn own_folder(&self, run: &RunRecord) -> Option<PathBuf> {
+        let results = self.results.as_deref()?;
+        let project = run.project_id.as_deref().unwrap_or(HOME_PROJECT);
+        (run.contract.mode != RunMode::Plan)
+            .then(|| Path::new(results).join(&canonical_sha256(&json!(project))[..32]))
     }
-    Ok(own)
+
+    /// Where a command of this run finds what earlier commands have built, and the names that it has for that.
+    pub fn results_of(&self, run: &RunRecord) -> Option<ResultsFolder> {
+        let folder = self.own_folder(run)?;
+        let mut variables: BTreeMap<String, PathBuf> = RESULTS
+            .iter()
+            .map(|(name, place)| ((*name).to_owned(), folder.join(place)))
+            .collect();
+        let own = self.environment.iter();
+        variables.extend(own.map(|(name, value)| (name.clone(), PathBuf::from(value))));
+        Some(ResultsFolder { folder, variables })
+    }
 }

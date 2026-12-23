@@ -287,7 +287,11 @@ pub(super) fn give_again(
     });
     match (given, room) {
         (Err(LedgerError::WorkerAlive), Err(full)) if was_lost.get() => Err(full),
-        (given, _) => with_token(context, &given?.value),
+        (given, _) => {
+            let answer = given?;
+            stop_commands_of_lost(context, &answer);
+            with_token(context, &answer.value)
+        }
     }
 }
 
@@ -298,6 +302,7 @@ pub fn close(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
     let _giving = context.app.workers.giving();
     let answer = runs::close(&context.app.ledger, &key, run_id, is_lost(context))
         .map_err(KernelError::from)?;
+    stop_commands_of_lost(context, &answer);
     Ok(json!({"run": to_value(&answer.value)?}))
 }
 
@@ -309,6 +314,14 @@ fn lost_run<'a>(
     let command_id = required_command(context)?;
     let run_id = super::id_param(params, "run_id")?;
     Ok((run_id, key_of(context, command_id)))
+}
+
+/// What a lost worker had started ends with its lease: nothing of it writes beside the next worker, or in a run that has ended. A repeat
+/// stops nothing, because the commands are those of the next worker by then.
+pub(super) fn stop_commands_of_lost(context: &Context<'_>, answer: &runs::Answer<RunRecord>) {
+    if !answer.replayed {
+        context.app.guards.stop_commands(&answer.value.run_id);
+    }
 }
 
 /// Whether the worker of a run is lost. Asked by the ledger inside its transaction, about the lease that it sees there.

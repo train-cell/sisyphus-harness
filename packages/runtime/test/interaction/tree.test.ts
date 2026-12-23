@@ -114,6 +114,13 @@ describe("a session", () => {
     // Turns are counted on along a branch.
     const turns = tree.path(idOf(tree, "run-t3", "assistant")).map((node) => node.entry.turn_index);
     expect(turns).toEqual([...turns].sort((a, b) => a - b));
+    // A session has one snapshot for each turn, so two branches must not count the same ones.
+    const turnsOf = (run: string) =>
+      tree.nodes
+        .filter(({ run_id, entry }) => run_id === run && entry.role === "assistant")
+        .map(({ entry }) => entry.turn_index);
+    expect(turnsOf("run-t2").length).toBeGreaterThan(0);
+    expect(turnsOf("run-t3").filter((turn) => turnsOf("run-t2").includes(turn))).toEqual([]);
   });
 
   it("carries a short summary of the branch that is left", async () => {

@@ -6,6 +6,7 @@
 //! can hold a run, and an empty list is the truth.
 
 use crate::app::App;
+use harness_ledger::LedgerError;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -34,8 +35,15 @@ pub struct Workers {
     leases: Mutex<HashMap<(String, i64), Life>>,
     /// See `giving`.
     giving: Mutex<()>,
-    /// The leases of runs that ended in this start, as long as their worker may still say what came of its effects.
-    ended: Mutex<BTreeSet<(String, i64)>>,
+    ended: Mutex<Ended>,
+}
+
+/// The leases of runs that ended in this start, as long as their worker may still say what came of its effects.
+#[derive(Debug, Default)]
+struct Ended {
+    leases: BTreeSet<(String, i64)>,
+    /// When the ledger last refused to write down what the lost ones left open.
+    refused: Option<Instant>,
 }
 
 impl Workers {
@@ -68,10 +76,12 @@ impl Workers {
 
     /// A run has ended. Its effects may still be open, and its worker may still live (`abandon_ended`).
     pub fn ended(&self, run_id: &str, epoch: i64) {
-        self.ended_leases().insert((run_id.to_owned(), epoch));
+        self.ended_leases()
+            .leases
+            .insert((run_id.to_owned(), epoch));
     }
 
-    fn ended_leases(&self) -> MutexGuard<'_, BTreeSet<(String, i64)>> {
+    fn ended_leases(&self) -> MutexGuard<'_, Ended> {
         self.ended.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -100,30 +110,50 @@ pub fn abandon_ended(app: &App) {
         // A command that ends with its run still writes down how it ended, also when no worker was there to ask for it.
         app.workers.lost(run_id, epoch, now) && !app.guards.has_command(run_id)
     };
-    let over: Vec<(String, i64)> = app
-        .workers
-        .ended_leases()
-        .iter()
-        .filter(|(run_id, epoch)| is_over(run_id, *epoch))
-        .cloned()
-        .collect();
+    let (over, refused) = {
+        let ended = app.workers.ended_leases();
+        // An attempt waits for a busy ledger, and this loop also accepts connections. So there is some time between two attempts.
+        if ended
+            .refused
+            .is_some_and(|at| now.saturating_duration_since(at) < GRACE)
+        {
+            return;
+        }
+        let over = ended.leases.iter();
+        let over = over.filter(|(run_id, epoch)| is_over(run_id, *epoch));
+        (over.cloned().collect::<Vec<_>>(), ended.refused)
+    };
     if over.is_empty() {
         return;
     }
     let _giving = app.workers.giving();
+    let mut refused_now = None;
     for lease in over {
+        let mut waits = false;
         let abandoned = harness_ledger::runs::abandon_ended(&app.ledger, &lease.0, |record| {
-            is_over(&record.run_id, record.lease_epoch)
+            waits = !is_over(&record.run_id, record.lease_epoch);
+            !waits
         });
         if let Err(error) = abandoned {
-            let text = format!(
-                "the effects of an ended run stay open until the next start: {}",
-                error.code()
-            );
-            crate::logs::line(&app.home, &text);
+            if refused.or(refused_now).is_none() {
+                let text = format!(
+                    "the effects of an ended run stay open, and the kernel tries again: {}",
+                    error.code()
+                );
+                crate::logs::line(&app.home, &text);
+            }
+            refused_now = Some(Instant::now());
+            if matches!(error, LedgerError::Locked) {
+                break;
+            }
+            continue;
         }
-        app.workers.ended_leases().remove(&lease);
+        // A worker that came back in this moment kept its effects, and it can be lost again.
+        if !waits {
+            app.workers.ended_leases().leases.remove(&lease);
+        }
     }
+    app.workers.ended_leases().refused = refused_now;
 }
 
 /// One open connection of a worker. The lease has its sign of life until this is dropped, however the connection ends.

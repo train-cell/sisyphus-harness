@@ -21,6 +21,8 @@ pub mod maintenance;
 pub mod methods;
 pub mod named_files;
 pub mod peer;
+pub mod places;
+pub mod project_folder;
 pub mod reply;
 pub mod room;
 pub mod rules;

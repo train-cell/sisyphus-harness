@@ -55,7 +55,7 @@ struct Ready {
 }
 
 /// Everything that can refuse the command. Nothing is written down and no approval is used here.
-fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
+fn prepare(context: &Context<'_>, ask: &RunAsk, entry: &Entry<'_>) -> Result<Ready, KernelError> {
     let app = context.app;
     let judge = Judge::of(context, &ask.command.run_id)?;
     ask.command.check(context, &judge.run)?;
@@ -67,7 +67,13 @@ fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
             "only a command runs in the sandbox",
         ));
     }
-    let opened = SandboxSettings::of(context)?;
+    let opened = {
+        // No run is made between the look at the projects and the note of what is open (`run.submit`).
+        let _giving = app.workers.giving();
+        let opened = SandboxSettings::of(context, &judge.run)?;
+        entry.opens(opened.iter().flat_map(SandboxSettings::folders).collect());
+        opened
+    };
     let decision = judge.engine.check(&request);
     let (approval, decision) = match (decision.verdict, &ask.approval_id) {
         (Verdict::Ask, Some(approval_id)) => {
@@ -90,7 +96,7 @@ fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
     let mut spec = judge.engine.sandbox_spec(&request, decision)?;
     spec.limits.wall = Duration::from_millis(ask.command.wall_ms());
     if let Some(opened) = &opened {
-        opened.open(context, &judge.run, &mut spec)?;
+        opened.open(&judge.run, &mut spec)?;
     }
     let sandbox =
         Sandbox::of_this_machine(Warden::of_this_program()?)?.also_closed(app.home.root())?;
@@ -137,10 +143,10 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         return Ok(answer);
     }
     // What is refused never waits for a place, and what has waited is asked again: its run may have ended meanwhile.
-    let mut ready = prepare(context, &ask)?;
+    let mut ready = prepare(context, &ask, &entry)?;
     let place = place(context, &ask.command.run_id, &entry)?;
     if place.has_waited {
-        ready = prepare(context, &ask)?;
+        ready = prepare(context, &ask, &entry)?;
     }
     let changes = ready.approval.is_some() || !ready.spec.writable.is_empty();
     // The start reads this after a crash. With as many effects as before the command has not begun.

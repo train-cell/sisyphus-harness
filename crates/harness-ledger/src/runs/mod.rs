@@ -7,6 +7,7 @@
 mod commands;
 mod events;
 mod finish;
+mod folder;
 mod list;
 mod lost;
 mod message;
@@ -20,6 +21,7 @@ pub use events::{
     replayed_event,
 };
 pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition};
+pub use folder::{Folder, folder_of, folders_of_projects, open_folders};
 pub use list::{MAX_RUNS, RunQuery, RunSummary, list};
 pub use lost::{CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, abandon_ended, close, take_over};
 pub use message::{EventMessage, RunEntry};
@@ -94,12 +96,22 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
     submit_from(ledger, request, None)
 }
 
-/// Creates a run in state `accepted`. The key, the run and its origin are stored in one transaction, so a repeated
-/// submit with the same content returns the first receipt and never creates a second run.
+/// Creates a run whose folder nobody has looked at, so no tool works for it. See [`submit_in`].
 pub fn submit_from(
     ledger: &Ledger,
     request: SubmitRun,
     origin: Option<OriginId>,
+) -> Result<Answer<RunRecord>> {
+    submit_in(ledger, request, origin, None)
+}
+
+/// Creates a run in state `accepted`, for the folder that its project is in now. The key, the run and its origin are stored in one
+/// transaction, so a repeated submit with the same content returns the first receipt and never creates a second run.
+pub fn submit_in(
+    ledger: &Ledger,
+    request: SubmitRun,
+    origin: Option<OriginId>,
+    folder: Option<&Folder>,
 ) -> Result<Answer<RunRecord>> {
     let contract_value = to_json(&request.contract)?;
     decode::<TaskContract>(&contract_value)?;
@@ -159,6 +171,9 @@ pub fn submit_from(
                 now,
             ],
         )?;
+        if let Some(folder) = folder {
+            folder::keep(tx, &run_id, folder)?;
+        }
         origins::insert(tx, &run_id, request.parent_run_id.as_deref(), origin)?;
         crate::blobs::refer_in(tx, "run", &run_id, [&contract_value])?;
         let record = load(tx, &run_id)?;
@@ -191,20 +206,6 @@ fn check_session(tx: &Transaction<'_>, contract: &TaskContract) -> Result<()> {
 /// Reads one run.
 pub fn get(ledger: &Ledger, run_id: &str) -> Result<RunRecord> {
     ledger.read(|connection| load(connection, run_id))
-}
-
-/// Every folder that a run or a session of another project has named as its own.
-pub fn folders_of_others(ledger: &Ledger, project_id: &str) -> Result<Vec<String>> {
-    ledger.read(|connection| {
-        let mut statement = connection.prepare_cached(
-            "SELECT json_extract(contract_json, '$.project.root') FROM runs WHERE coalesce(project_id, ?2) <> ?1
-             UNION SELECT repo_root FROM sessions WHERE coalesce(project_id, ?2) <> ?1 AND repo_root IS NOT NULL
-             UNION SELECT worktree_path FROM sessions
-                   WHERE coalesce(project_id, ?2) <> ?1 AND worktree_path IS NOT NULL",
-        )?;
-        let folders = statement.query_map([project_id, HOME_PROJECT], |row| row.get(0))?;
-        Ok(folders.collect::<rusqlite::Result<_>>()?)
-    })
 }
 
 /// The receipt of a run that has ended. `None` while the run is still open.

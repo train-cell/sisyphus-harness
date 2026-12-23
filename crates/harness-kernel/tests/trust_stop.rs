@@ -5,10 +5,11 @@
 mod common;
 
 use common::Home;
-use common::machine::{decision, ok, project, refused, run_in, start_calm};
+use common::machine::{contract, decision, ok, project, refused, run_in, session, start_calm};
 use common::sandbox::{RUN, approved, effects, wait_for, wish};
+use common::work::{moves, until_lost, worker};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Runs a command that writes `began` and then goes on for a long time, while `stop` ends it.
 fn stopped_by(stop: impl FnOnce(&Home)) -> (Home, common::Kernel, Value) {
@@ -88,6 +89,86 @@ fn a_cancelled_run_has_no_command_that_goes_on() {
     let lease = 0;
     let late = system.call("trust.run_sandboxed", wish("cmd-late", lease, "ls"));
     assert!(late.get("error").is_some(), "{late}");
+}
+
+/// The run of a lost worker is closed, or given to another one. What the lost one had started wrote into the project for up to an hour
+/// more, beside the new worker or in a run that had ended.
+#[test]
+fn a_command_of_a_lost_worker_ends_when_its_run_is_closed_or_given_away() {
+    let command = "touch began; sleep 50; touch ended";
+    for (method, state) in [
+        ("run.close", "running"),
+        ("run.take_over", "running"),
+        ("run.resume", "waiting_input"),
+    ] {
+        let home = Home::new();
+        let _kernel = start_calm(&home);
+        let mut system = home.system();
+        let root = project(&home);
+        session(&mut system, "sess-1", "tui");
+        let contract = contract(RUN, "sess-1", root.to_str().unwrap(), json!({}));
+        let request = json!({"command_id": "cmd-run", "contract": contract});
+        let made = ok(&mut system, "run.submit", request);
+        let mut lost = worker(&home, made["run_token"].as_str().unwrap());
+        ok(&mut lost, "run.append_event", moves(RUN, "running"));
+        let mut request = wish("cmd-1", 0, command);
+        request["approval_id"] = approved(&home, "cmd-q", 0, command);
+        std::thread::scope(|scope| {
+            let running = scope.spawn(|| {
+                let mut client = home.system();
+                client.wait_up_to(Duration::from_secs(90));
+                client.call("trust.run_sandboxed", request)
+            });
+            wait_for(&root.join("began"));
+            if state != "running" {
+                ok(&mut lost, "run.append_event", moves(RUN, state));
+            }
+            drop(lost);
+            let given = json!({"command_id": "cmd-given", "run_id": RUN});
+            let answer = until_lost(|| system.call(method, given.clone()));
+            assert!(answer.get("result").is_some(), "{method}: {answer}");
+            let since = Instant::now();
+            let answer = running.join().unwrap();
+            assert!(since.elapsed() < Duration::from_secs(30), "{method}");
+            assert_eq!(answer["error"]["data"]["code"], json!("ERR_STALE_LEASE"));
+        });
+        assert!(!root.join("ended").exists(), "{method}");
+        // The lease has ended, so nobody can say what came of the command, and a person looks.
+        assert_eq!(
+            effects(&mut system)[0]["state"],
+            json!("unknown"),
+            "{method}"
+        );
+    }
+}
+
+/// The answer of `run.take_over` can get lost. Whoever asks again has commands of its own by then.
+#[test]
+fn a_repeat_of_a_take_over_stops_nothing_of_the_new_worker() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    run_in(&mut system, RUN, &root, "ask");
+    let take = json!({"command_id": "cmd-take", "run_id": RUN});
+    let taken = until_lost(|| system.call("run.take_over", take.clone()));
+    let lease = taken["result"]["run"]["lease_epoch"].as_i64().unwrap();
+    let command = "touch began; while [ ! -e go ]; do sleep 0.1; done";
+    let mut request = wish("cmd-1", lease, command);
+    request["approval_id"] = approved(&home, "cmd-q", lease, command);
+    let answer = std::thread::scope(|scope| {
+        let running = scope.spawn(|| {
+            let mut client = home.system();
+            client.wait_up_to(Duration::from_secs(90));
+            client.call("trust.run_sandboxed", request)
+        });
+        wait_for(&root.join("began"));
+        let again = ok(&mut system, "run.take_over", take);
+        assert_eq!(again["run"]["lease_epoch"], json!(lease));
+        std::fs::write(root.join("go"), "").unwrap();
+        running.join().unwrap()
+    });
+    assert_eq!(answer["result"]["end"], json!("exited"), "{answer}");
 }
 
 #[test]
