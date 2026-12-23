@@ -3,6 +3,7 @@
 //! own content, such as the project of a submitted contract.
 
 pub mod artifacts;
+pub mod cron;
 pub mod guarded;
 pub mod guards;
 pub mod guards_machine;
@@ -210,17 +211,17 @@ pub fn handler(name: &str) -> Option<Handler> {
         "flags.set" => Some(records::flags_set),
         "flags.get" => Some(records::flags_get),
         "flags.list" => Some(records::flags_list),
-        "cron.list" => Some(records::cron_list),
-        "cron.record_execution" => Some(records::cron_record_execution),
+        "cron.list" => Some(cron::cron_list),
+        "cron.record_execution" => Some(cron::cron_record_execution),
         "profiles.list" => Some(records::profiles_list),
         "ideas.list" => Some(records::ideas_list),
         "memory.list_probation" => Some(records::memory_list_probation),
         "memory.index_sync" => Some(records::memory_index_sync),
-        "cron.register" => Some(records::cron_register),
-        "cron.pause" => Some(records::cron_pause),
-        "cron.resume" => Some(records::cron_resume),
-        "cron.trigger_now" => Some(records::cron_trigger_now),
-        "cron.history" => Some(records::cron_history),
+        "cron.register" => Some(cron::cron_register),
+        "cron.pause" => Some(cron::cron_pause),
+        "cron.resume" => Some(cron::cron_resume),
+        "cron.trigger_now" => Some(cron::cron_trigger_now),
+        "cron.history" => Some(cron::cron_history),
         "profiles.get" => Some(records::profiles_get),
         "profiles.stage" => Some(records::profiles_stage),
         "memory.get_note" => Some(records::memory_get_note),
