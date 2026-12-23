@@ -171,8 +171,8 @@ const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: str
     "Ο κανόνας δεν βοήθησε σε δεύτερη δοκιμή, οπότε δεν έγραψα τίποτα.",
   ],
   learning_failed: [
-    "Learning broke off, and nothing was written.",
-    "Η μάθηση διακόπηκε και δεν γράφτηκε τίποτα.",
+    "Learning broke off. No rule and no skill in use has changed.",
+    "Η μάθηση διακόπηκε. Κανένας κανόνας και καμία δεξιότητα σε χρήση δεν άλλαξε.",
   ],
   proposed: [
     "I made a proposal and a test for it. It counts only after it was checked.",

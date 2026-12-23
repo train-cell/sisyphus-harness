@@ -76,6 +76,7 @@ const MAX_SOURCE = 512;
 /** How long one learner waits for another one in the same project, and how often it asks. */
 const LOCK_WAIT_MS = 60_000;
 const LOCK_PAUSE_MS = 100;
+const RELEASE_MS = 2_000;
 
 interface Lead {
   readonly way: Way;
@@ -286,7 +287,9 @@ export class Learner {
       try {
         came = await this.#propose(lead, example, signal);
       } finally {
-        await system.call("guards.release_lock", lock);
+        // intentionally ignored: a proposal that stands is not unsaid by this, and the lock ends with the connection
+        const soon = { deadlineMs: RELEASE_MS };
+        await system.call("guards.release_lock", lock, soon).catch(() => undefined);
       }
     } catch (error) {
       if (signal.aborted) throw error;

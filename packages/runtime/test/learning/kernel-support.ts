@@ -10,10 +10,12 @@ import {
   kernelBinary,
   killKernel,
   type RunningKernel,
+  removeHomes,
   startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
 import { learningFlagRows } from "../../src/learning/flags.ts";
+import { type KeptLesson, LESSONS_FILE } from "../../src/learning/kept.ts";
 import type { Learned } from "../../src/learning/learned.ts";
 import { Learner, type LearnerDeps } from "../../src/learning/learner.ts";
 import type { OriginOf } from "../../src/learning/origin.ts";
@@ -24,14 +26,10 @@ import { runTask } from "../../src/loop/run-task.ts";
 import type { KernelHome } from "../support/kernel-run.ts";
 import { replay } from "../support/replay.ts";
 import { allowAll, contractOf, passes, TestClock } from "../support/task.ts";
-import { CONTRACT, type Habit, rooms, Shop } from "./support.ts";
+import { answers, bash, CONTRACT, type Habit, rooms, Shop } from "./support.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 export const never = new AbortController().signal;
-
-export interface Place {
-  at: KernelHome;
-}
 
 /** Reads the origin that the kernel keeps for a run. No method of the kernel shows it yet. */
 export function originIn(home: string): OriginOf {
@@ -206,4 +204,58 @@ export async function promoted(
   });
   if (done.status !== 0) throw new Error(`the version was not promoted: ${done.stderr}`);
   return startKernel(at.home);
+}
+
+/** The owner's two switches: the harness may make new parts, and it may change parts that are in use. */
+export const switches = (
+  at: KernelHome,
+  growth_enabled: boolean,
+  evolution_enabled = growth_enabled,
+) => at.owner.call("guards.set_killswitch", { growth_enabled, evolution_enabled });
+
+export async function endOf(at: KernelHome): Promise<void> {
+  at.system.close();
+  at.owner.close();
+  await killKernel(at.kernel);
+  await removeHomes();
+}
+
+export const INSTALL = "Εγκατάστησε τις εξαρτήσεις.";
+export const PNPM = "Χρησιμοποίησε `pnpm`, όχι `npm`.";
+/** The turns of a model that runs one command and says that it is done. */
+export const runs = (command: string) => () => [bash(command), answers("Έγινε.")];
+export const habit = (rule: string, right: string, wrong = "npm install"): Habit => ({
+  knows: [rule],
+  taught: runs(right),
+  otherwise: runs(wrong),
+});
+export const pnpm = habit(PNPM, "pnpm install");
+
+/** A person who gets npm and corrects it. */
+export async function correctedIn(
+  at: KernelHome,
+  project: string,
+  words = "Όχι, βάλε pnpm αντί για npm.",
+): Promise<Talk> {
+  const talk = new Talk(at, project);
+  await talk.say(INSTALL, runs("npm install")());
+  await talk.say(words, runs("pnpm install")());
+  return talk;
+}
+
+/** Every artifact whose newest text has a lesson of this project. */
+export async function rulesIn(at: KernelHome, project: string) {
+  const found = [];
+  for (const { artifact_id, current_sha256 } of await artifactsOf(at.system)) {
+    const versions = await versionsOf(at, artifact_id);
+    const newest = versions.at(-1);
+    const { lessons } = JSON.parse(newest?.texts[LESSONS_FILE] ?? '{"lessons":[]}') as {
+      lessons: KeptLesson[];
+    };
+    const mine = lessons.filter((lesson) => lesson.project_id === project);
+    if (mine.length === 0) continue;
+    const lines = mine.map((lesson) => lesson.line);
+    found.push({ artifact_id, isLive: current_sha256 !== null, versions: versions.length, lines });
+  }
+  return found;
 }
