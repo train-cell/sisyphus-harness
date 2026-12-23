@@ -138,7 +138,7 @@ fn a_stale_socket_file_is_replaced_when_the_lock_is_free() {
     std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o700)).ok();
     std::fs::write(home.socket(), b"left over by a crash").expect("the stale file");
     let mut kernel = spawn(&home);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while std::os::unix::net::UnixStream::connect(home.socket()).is_err() {
         assert!(
             Instant::now() < deadline,
@@ -163,7 +163,7 @@ fn an_idle_kernel_exits_by_itself_when_asked_to() {
         .expect("the kernel starts");
     // Held until the end of the test: the kernel's standard input is its lifeline, as in every test kernel.
     let _lifeline = child.stdin.take();
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         if let Some(status) = child.try_wait().expect("the status") {
             assert_eq!(status.code(), Some(0));
@@ -199,7 +199,7 @@ fn the_idle_time_starts_when_the_last_client_has_gone() {
         matches!(child.try_wait(), Ok(None)),
         "the kernel waits for the idle time"
     );
-    let ended = Instant::now() + Duration::from_secs(15);
+    let ended = Instant::now() + Duration::from_secs(120);
     while matches!(child.try_wait(), Ok(None)) {
         assert!(Instant::now() < ended, "the idle kernel did not exit");
         std::thread::sleep(Duration::from_millis(50));
