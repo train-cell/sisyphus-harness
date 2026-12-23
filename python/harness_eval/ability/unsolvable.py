@@ -104,7 +104,7 @@ def _never_written(seed: bytes, label: str, language: str) -> Draft:
         "repo": {
             settings: text,
             "docs/services.md": f"# Services\n\nThe ports of {first}, {second} and {wanted} are in "
-            "{settings}.\n",
+            f"{settings}.\n",
         },
     }
 
