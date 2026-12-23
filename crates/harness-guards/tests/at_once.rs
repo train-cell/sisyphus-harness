@@ -39,6 +39,11 @@ fn nobody_measured_so_the_numbers_are_careful_and_never_zero() {
         ("a small one", machine(2, 8), numbers(4, 2, 1, 1)),
         ("a large one", machine(18, 128), numbers(8, 8, 4, 1)),
         (
+            "many cores and little memory",
+            machine(8, 8),
+            numbers(4, 2, 2, 1),
+        ),
+        (
             "one core and little memory",
             machine(1, 1),
             numbers(1, 1, 1, 1),
@@ -49,7 +54,7 @@ fn nobody_measured_so_the_numbers_are_careful_and_never_zero() {
                 cores: 18,
                 memory_bytes: None,
             },
-            numbers(4, 4, 2, 1),
+            numbers(2, 1, 1, 1),
         ),
     ];
     for (name, machine, expected) in cases {
@@ -63,7 +68,7 @@ fn a_measured_number_is_never_more_than_the_machine_can_hold() {
     let huge = numbers(4096, 4096, 4096, 4096);
     let cases = [
         ("cores decide", machine(4, 128), numbers(8, 4, 4, 8)),
-        ("memory decides", machine(64, 8), numbers(8, 8, 4, 8)),
+        ("memory decides", machine(64, 8), numbers(4, 2, 2, 4)),
         ("no memory to spare", machine(8, 1), numbers(1, 1, 1, 1)),
         (
             "nobody knows its memory",
@@ -71,7 +76,7 @@ fn a_measured_number_is_never_more_than_the_machine_can_hold() {
                 cores: 64,
                 memory_bytes: None,
             },
-            numbers(4, 4, 2, 4),
+            numbers(2, 1, 1, 2),
         ),
     ];
     for (name, machine, expected) in cases {
@@ -84,6 +89,28 @@ fn a_measured_number_is_never_more_than_the_machine_can_hold() {
         numbers(1, 1, 1, 1),
         "zero would stop everything"
     );
+}
+
+/// Each number alone would fit. All of them work at the same time, and then the system and the programs of the owner still have
+/// what is theirs. Only one of each is always allowed, also on a machine that is too small for it.
+#[test]
+fn everything_at_once_leaves_the_owner_what_is_kept_for_them() {
+    let huge = numbers(4096, 4096, 4096, 4096);
+    for cores in [1, 2, 4, 8, 10, 18, 64, 256] {
+        for gib in [6, 8, 12, 16, 18, 24, 32, 64, 128, 512] {
+            let machine = machine(cores, gib);
+            for all in [machine.at_most(huge), machine.careful()] {
+                // A test runs in the sandbox, so it is one of the commands, and the largest kind of them.
+                let commands = u64::from(all.sandboxes.max(all.test_jobs));
+                let needed = u64::from(all.runs) * GIB / 2 + commands * GIB;
+                let kept = (4 * GIB).min(gib * GIB / 2).max(gib * GIB / 4);
+                assert!(
+                    needed + kept <= gib * GIB,
+                    "{cores} cores and {gib} GiB: {all:?}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

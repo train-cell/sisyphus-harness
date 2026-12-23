@@ -394,7 +394,8 @@ Appendix J1 lets `sisyphus bench hardware` measure the computer, and Appendix B 
 | `ability.hardware` | The newest profile with its age and with what has `changed` on this computer since, or `null`. And `at_once`: how many runs, sandboxes, test jobs and jobs of the calendar may work at the same time now |
 
 **The profile is what another program said.** So nothing reads a limit from it but `room::at_once`, which takes the lowest of three: the measured limit, what
-the cores and the memory of this computer can hold at most, and the room now. With little memory, heat or two waiting programs for each core
+the cores and the memory of this computer can hold at most, and the room now. 4 GB of the memory, or a quarter when that is more, stay for the
+system and the programs of the owner. The runs and their commands work at the same time, so they share the rest. With little memory, heat or two waiting programs for each core
 it is half; when the system calls memory or heat critical it is one. A job of the calendar has room only while nothing on the list
 `background_waits_for` is there. Without a measurement, after an update of the system, or when the row does not read, the numbers are careful and
 `basis` says so. `docs/decisions/guards.md` has what waits and what is refused.

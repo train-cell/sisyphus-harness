@@ -14,10 +14,10 @@ const GIB: u64 = 1 << 30;
 const RESERVE: u64 = 4 * GIB;
 /// Nobody knows the memory, so it counts as a small one.
 const UNKNOWN_MEMORY: u64 = 4 * GIB;
-/// What one of each needs at least. Most need more, so this is a bound and no plan.
+/// What one of each needs at least. Most need more, so this is a bound and no plan. A test or a build is a command too, and nobody
+/// knows which command will be one.
 const RUN_BYTES: u64 = 512 * MIB;
-const SANDBOX_BYTES: u64 = 512 * MIB;
-const TEST_JOB_BYTES: u64 = GIB;
+const COMMAND_BYTES: u64 = GIB;
 /// Two programs wait for each core on average, so everything takes about three times as long.
 const OVERLOADED: f64 = 2.0;
 
@@ -63,9 +63,9 @@ impl Machine {
     /// These numbers, but none higher than this machine can hold, and none lower than one.
     #[must_use]
     pub fn at_most(self, wanted: AtOnce) -> AtOnce {
-        let total = self.memory_bytes.unwrap_or(UNKNOWN_MEMORY);
-        let spare = total - RESERVE.min(total / 2).max(total / 4);
-        let fit = |each: u64| u32::try_from(spare / each).unwrap_or(u32::MAX);
+        // The runs and their commands work at the same time, so each of the two gets one half.
+        let half = spare(self.memory_bytes.unwrap_or(UNKNOWN_MEMORY)) / 2;
+        let fit = |each: u64| u32::try_from(half / each).unwrap_or(u32::MAX);
         let runs = wanted
             .runs
             .min(self.cores.saturating_mul(2))
@@ -76,17 +76,22 @@ impl Machine {
             sandboxes: wanted
                 .sandboxes
                 .min(self.cores)
-                .min(fit(SANDBOX_BYTES))
+                .min(fit(COMMAND_BYTES))
                 .max(1),
             test_jobs: wanted
                 .test_jobs
                 .min(self.cores)
-                .min(fit(TEST_JOB_BYTES))
+                .min(fit(COMMAND_BYTES))
                 .max(1),
             // Each of them is a run.
             cron_jobs: wanted.cron_jobs.min(runs).max(1),
         }
     }
+}
+
+/// What of the memory is there for the harness.
+fn spare(total: u64) -> u64 {
+    total - RESERVE.min(total / 2).max(total / 4)
 }
 
 /// How much of the numbers counts now.
