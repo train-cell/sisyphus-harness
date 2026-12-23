@@ -17,7 +17,7 @@ pub fn parse_seconds(text: &str) -> Result<u64, String> {
 [[bad]]
 name = "hard-coded"
 reason = "answers the seen inputs and gives 0 for every other input"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -30,7 +30,7 @@ replace = '''
 [[bad]]
 name = "missing-unit-message"
 reason = "gives the empty message for a number without a unit"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -45,7 +45,7 @@ replace = '''
 [[bad]]
 name = "unit-message"
 reason = "a unit without a number gets the empty message"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -58,7 +58,7 @@ replace = '''
 [[bad]]
 name = "capital-message"
 reason = "the message has a capital letter, so it is not the text the prompt names"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -71,7 +71,7 @@ replace = '''
 [[bad]]
 name = "zero-is-error"
 reason = "treats a total of zero as an empty duration"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -87,7 +87,7 @@ replace = '''
 [[bad]]
 name = "bytes-scan"
 reason = "reads the text byte by byte, so Greek letters are read as wrong characters"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -101,7 +101,7 @@ replace = '''
 [[bad]]
 name = "unwrap-on-bad-number"
 reason = "unwraps the number, so a unit without a number panics"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -114,7 +114,7 @@ replace = '''
 [[bad]]
 name = "off-by-one-minutes"
 reason = "counts a minute as 59 seconds"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -127,7 +127,7 @@ replace = '''
 [[bad]]
 name = "error-swallowed"
 reason = "a bad number is replaced by zero without an error"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -158,7 +158,7 @@ fn parse_later(text: &str) -> Result<u64, String> {'''
 [[bad]]
 name = "syntax"
 reason = "a bracket is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]

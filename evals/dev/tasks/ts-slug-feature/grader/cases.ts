@@ -11,6 +11,7 @@ await report("two words, every limit from 0 to 13", () =>
 );
 await report("no limit, many spaces", () => slugify("  Spaces   everywhere "));
 await report("no limit, long title", () => slugify("A very long title here"));
+await report("no limit, thirty words of four letters", () => slugify("word ".repeat(30)));
 await report("no limit, two words", () => slugify("Hello World"));
 await report("undefined as the limit", () => slugify("Hello World", undefined));
 await report("empty title, limit 3", () => slugify("", 3));

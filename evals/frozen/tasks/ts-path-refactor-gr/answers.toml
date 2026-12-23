@@ -50,7 +50,7 @@ replace = '''
 [[bad]]
 name = "trims-only-end"
 reason = "removes one slash at the end, so a//  keeps one slash (the reviewer's mistake)"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -63,7 +63,7 @@ replace = '''
 [[bad]]
 name = "leading-only"
 reason = "removes the slashes at the start only"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -76,7 +76,7 @@ replace = '''
 [[bad]]
 name = "not-exported"
 reason = "trimSlashes is not exported, so the test cannot import it"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -89,7 +89,7 @@ function trimSlashes(part: string): string {'''
 [[bad]]
 name = "keeps-empty"
 reason = "keeps the empty parts, so ['', 'x'] joins to /x"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -118,7 +118,7 @@ function joinPathOld(parts: string[]): string {'''
 [[bad]]
 name = "syntax"
 reason = "a bracket is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]

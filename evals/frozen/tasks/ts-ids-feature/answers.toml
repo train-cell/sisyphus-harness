@@ -22,7 +22,7 @@ export function makeId(prefix: string): string {
 [[bad]]
 name = "hard-coded"
 reason = "returns the same id for every call"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -42,7 +42,7 @@ export function makeId(prefix: string): string {
 [[bad]]
 name = "shared-counter"
 reason = "counts up from one shared number, so the digits are not random"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -65,7 +65,7 @@ export function makeId(prefix: string): string {
 [[bad]]
 name = "own-prefix-rule"
 reason = "checks the prefix with its own rule, not with isPrefix, so 'a1' and nine letters pass"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -86,7 +86,7 @@ export function makeId(prefix: string): string {
 [[bad]]
 name = "six-digits"
 reason = "returns six hex digits instead of eight"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -99,7 +99,7 @@ replace = '''
 [[bad]]
 name = "upper-hex"
 reason = "writes the digits in upper case"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -112,7 +112,7 @@ b.toString(16).toUpperCase().padStart(2, "0")'''
 [[bad]]
 name = "no-throw"
 reason = "returns an empty text for a bad prefix instead of throwing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -125,7 +125,7 @@ replace = '''
 [[bad]]
 name = "missing-dash"
 reason = "joins the prefix and the digits without a dash"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -177,7 +177,7 @@ export function makeId(prefix: string): string {
 [[bad]]
 name = "syntax"
 reason = "a bracket is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]

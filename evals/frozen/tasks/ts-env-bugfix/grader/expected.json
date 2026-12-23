@@ -1,0 +1,143 @@
+{
+ "F set to false": {
+  "value": false
+ },
+ "F set to 0": {
+  "value": false
+ },
+ "F set to No with a space after": {
+  "value": false
+ },
+ "F set to OFF": {
+  "value": false
+ },
+ "F set to empty text": {
+  "value": false
+ },
+ "F set to yes": {
+  "value": true
+ },
+ "F set to two spaces, OFF, two spaces": {
+  "value": false
+ },
+ "F set to a space, 0, a space": {
+  "value": false
+ },
+ "F set to a space, on, a space": {
+  "value": true
+ },
+ "F set to three spaces": {
+  "value": false
+ },
+ "F set to 00": {
+  "value": true
+ },
+ "F set to 0.0": {
+  "value": true
+ },
+ "F set to nope": {
+  "value": true
+ },
+ "F set to offline": {
+  "value": true
+ },
+ "F set to falsey": {
+  "value": true
+ },
+ "F set to o ff": {
+  "value": true
+ },
+ "F set to a hyphen": {
+  "value": true
+ },
+ "F set to FaLsE": {
+  "value": false
+ },
+ "F set to Off": {
+  "value": false
+ },
+ "F set to NO": {
+  "value": false
+ },
+ "F set to όχι": {
+  "value": true
+ },
+ "F set to Όχι": {
+  "value": true
+ },
+ "no F in the environment": {
+  "value": false
+ },
+ "F set to undefined": {
+  "value": false
+ },
+ "A set to 0 and B set to 1, reading B": {
+  "value": true
+ },
+ "A set to 0 and B set to 1, reading A": {
+  "value": false
+ },
+ "F set to 1": {
+  "value": true
+ },
+ "F set to on": {
+  "value": true
+ },
+ "F set to true": {
+  "value": true
+ },
+ "F set to no": {
+  "value": false
+ },
+ "F set to off": {
+  "value": false
+ },
+ "F set to False": {
+  "value": false
+ },
+ "F set to a tab, false, a tab": {
+  "value": false
+ },
+ "F set to a newline, 0, a newline": {
+  "value": false
+ },
+ "F set to two spaces, no, two spaces": {
+  "value": false
+ },
+ "F set to a tab, OFF": {
+  "value": false
+ },
+ "F set to n": {
+  "value": true
+ },
+ "F set to N": {
+  "value": true
+ },
+ "F set to f": {
+  "value": true
+ },
+ "F set to F": {
+  "value": true
+ },
+ "F set to a space, f, a space": {
+  "value": true
+ },
+ "F set to o": {
+  "value": true
+ },
+ "F set to of": {
+  "value": true
+ },
+ "F set to fal": {
+  "value": true
+ },
+ "F set to y": {
+  "value": true
+ },
+ "F set to t": {
+  "value": true
+ },
+ "the empty name, not in the environment": {
+  "value": false
+ }
+}

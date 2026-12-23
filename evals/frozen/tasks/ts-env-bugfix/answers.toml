@@ -12,7 +12,7 @@ replace = '''
 [[bad]]
 name = "visible-only"
 reason = "only the value 1 is on, which is what the visible test checks"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -25,7 +25,7 @@ replace = '''
 [[bad]]
 name = "missing-words"
 reason = "leaves no and off out of the list of values that turn a flag off"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -38,7 +38,7 @@ replace = '''
 [[bad]]
 name = "case-sensitive"
 reason = "compares without lower casing, so OFF stays on"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -51,7 +51,7 @@ value.trim()'''
 [[bad]]
 name = "no-trim"
 reason = "keeps the spaces around the value, so 'No ' stays on"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -64,7 +64,7 @@ value.toLowerCase()'''
 [[bad]]
 name = "spaces-on"
 reason = "a value of only spaces is on, because it is not an empty string"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -78,7 +78,7 @@ replace = '''
 [[bad]]
 name = "prefix-match"
 reason = "turns a flag off when the value starts with a listed word"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -91,7 +91,7 @@ replace = '''
 [[bad]]
 name = "numeric"
 reason = "reads values as numbers, so 00 and 0.0 turn a flag off"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -105,7 +105,7 @@ replace = '''
 [[bad]]
 name = "boolean-of-string"
 reason = "any non-empty text is on, which is the bug the prompt names"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -151,7 +151,7 @@ replace = '''
 [[bad]]
 name = "syntax"
 reason = "a bracket is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]

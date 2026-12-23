@@ -219,3 +219,16 @@ replace = '''
     return slug.slice(0, maxLength).replace(/-+$/, "");
   } catch {}
   return slug;'''
+
+[[bad]]
+name = "default-limit-80"
+reason = "the review's answer: maxLength defaults to 80, so a long title with no limit is cut (found by the last review)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string, maxLength?: number): string {'''
+replace = '''
+export function slugify(title: string, maxLength: number = 80): string {'''

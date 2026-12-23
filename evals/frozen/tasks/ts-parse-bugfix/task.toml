@@ -10,4 +10,3 @@ protected = true
 grader = "python -m harness_eval.graders grade"
 writes = ["src/list.ts"]
 tests = ["test/list.test.ts"]
-tests_expected = 12

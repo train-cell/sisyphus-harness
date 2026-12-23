@@ -1,0 +1,46 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "one-regex-in-trimSlashes"
+reason = "trimSlashes removes both ends with one regex, and joinPath keeps its own filter"
+
+[[right.edit]]
+path = "src/paths.ts"
+find = '''
+export function joinPath(parts: string[]): string {
+  return parts
+    .map((part) => part.replace(/^\/+/, "").replace(/\/+$/, ""))'''
+replace = '''
+export function trimSlashes(part: string): string {
+  return part.replace(/^\/+|\/+$/g, "");
+}
+
+export function joinPath(parts: string[]): string {
+  return parts
+    .map(trimSlashes)'''
+
+[[right]]
+name = "index-walk-and-loop"
+reason = "trimSlashes walks two indexes inward, and joinPath keeps the non-empty results in a loop"
+
+[[right.create]]
+path = "src/paths.ts"
+text = '''
+// Joins path parts with single slashes.
+export function trimSlashes(part: string): string {
+  let start = 0;
+  let end = part.length;
+  while (start < end && part[start] === "/") start++;
+  while (end > start && part[end - 1] === "/") end--;
+  return part.slice(start, end);
+}
+
+export function joinPath(parts: string[]): string {
+  const kept: string[] = [];
+  for (const part of parts) {
+    const cut = trimSlashes(part);
+    if (cut.length > 0) kept.push(cut);
+  }
+  return kept.join("/");
+}
+'''

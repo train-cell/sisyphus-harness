@@ -1,0 +1,59 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "clear-if-set"
+reason = "clears the old timer only when one is set, and forgets the timer when it runs"
+
+[[right.edit]]
+path = "src/timing.ts"
+find = '''
+      fn(...args);
+    }
+  };
+}'''
+replace = '''
+      fn(...args);
+    }
+  };
+}
+
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return (...args: T) => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      fn(...args);
+    }, ms);
+  };
+}'''
+
+[[right]]
+name = "timer-with-arguments"
+reason = "passes the last arguments to setTimeout itself instead of a closure"
+
+[[right.create]]
+path = "src/timing.ts"
+text = '''
+// Timing helpers for UI handlers.
+export function throttle<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let last = 0;
+  return (...args: T) => {
+    const now = Date.now();
+    if (now - last >= ms) {
+      last = now;
+      fn(...args);
+    }
+  };
+}
+
+// Runs fn once, ms after the last call, with the arguments of that last call.
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const later = (args: T) => fn(...args);
+  return (...args: T) => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(later, ms, args);
+  };
+}
+'''

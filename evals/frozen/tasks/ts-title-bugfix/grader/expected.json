@@ -1,0 +1,90 @@
+{
+  "hELLO wORLD": {
+    "value": "Hello World"
+  },
+  "a  b": {
+    "value": "A  B"
+  },
+  "space, a, space": {
+    "value": " A "
+  },
+  "three spaces": {
+    "value": "   "
+  },
+  "empty text": {
+    "value": ""
+  },
+  "sTRAWBERRY jAM": {
+    "value": "Strawberry Jam"
+  },
+  "well-known twenty-one": {
+    "value": "Well-known Twenty-one"
+  },
+  "it's JACK'S-BOX": {
+    "value": "It's Jack's-box"
+  },
+  "a": {
+    "value": "A"
+  },
+  "A": {
+    "value": "A"
+  },
+  "x y z": {
+    "value": "X Y Z"
+  },
+  "2ND PLACE": {
+    "value": "2nd Place"
+  },
+  "3D-PRINT": {
+    "value": "3d-print"
+  },
+  "ΕΛΛΆΔΑ": {
+    "value": "Ελλάδα"
+  },
+  "άλλος κόσμος": {
+    "value": "Άλλος Κόσμος"
+  },
+  "ΚΌΣΜΟΣ": {
+    "value": "Κόσμος"
+  },
+  "ΝΑΎΠΛΙΟ ΑΘΉΝΑ": {
+    "value": "Ναύπλιο Αθήνα"
+  },
+  "it's ΑΛΦΑ beta": {
+    "value": "It's Αλφα Beta"
+  },
+  "élan VITAL": {
+    "value": "Élan Vital"
+  },
+  "ÉCOLE de MUSIQUE": {
+    "value": "École De Musique"
+  },
+  "𐐨bc": {
+    "value": "𐐀bc"
+  },
+  "𐐀BC": {
+    "value": "𐐀bc"
+  },
+  "one two three": {
+    "value": "One Two Three"
+  },
+  "tHE end": {
+    "value": "The End"
+  },
+  "a-b c": {
+    "value": "A-b C"
+  },
+  "a tab between two letters": {
+    "value": "A\tb"
+  },
+  "hELLO, then a b, then hELLO again": {
+    "value": [
+      "Hello",
+      "A B",
+      "Hello"
+    ]
+  },
+  "a line break between two letters": {
+    "value": "A\nb"
+  }
+}
