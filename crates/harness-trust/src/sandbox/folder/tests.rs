@@ -4,6 +4,7 @@ use super::*;
 use nix::sys::stat::Mode;
 use nix::unistd::mkfifo;
 use std::os::unix::fs::symlink;
+use std::time::Instant;
 
 /// The folder of a run whose kernel is gone. Nothing removes it but this test.
 struct Left {
@@ -131,7 +132,12 @@ fn a_folder_is_held_by_its_maker_as_long_as_it_lives() {
     folder.leave();
     let top = folder.top().to_path_buf();
     drop(folder);
-    maker.try_lock().unwrap();
+    // A program that another test starts at this moment holds a copy of every open file until its own code runs.
+    let until = Instant::now() + Duration::from_secs(20);
+    while let Err(error) = maker.try_lock() {
+        assert!(Instant::now() < until, "{error}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     fs::remove_dir_all(top).unwrap();
 }
 
