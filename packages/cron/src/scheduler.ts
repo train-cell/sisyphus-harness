@@ -63,8 +63,11 @@ export interface SchedulerOptions extends Omit<Tools, "clock"> {
 /** A moment that came on time and waits. */
 interface Held {
   readonly moment: number;
+  /** Who waits longest comes first. */
   readonly since: number;
   readonly why: "slot" | "room";
+  /** Since when it waits for this reason. */
+  readonly from: number;
 }
 
 interface Active {
@@ -113,8 +116,11 @@ export class Scheduler {
 
   async #loop(): Promise<void> {
     while (this.#isRunning) {
+      this.#isWoken = false;
       const standing = await this.tick();
       if (!this.#isRunning) return;
+      // Somebody asked while this look went on, perhaps after the jobs were read.
+      if (this.#isWoken) continue;
       const { clock, lookEveryMs } = this.#options;
       const until =
         standing === "working" ? this.#nextPlanned - clock.now().getTime() : lookEveryMs;
@@ -128,9 +134,11 @@ export class Scheduler {
   }
 
   #wake: () => void = () => undefined;
+  #isWoken = false;
 
   /** Looks again at once, for example after somebody asked for a run. */
   wake(): void {
+    this.#isWoken = true;
     this.#wake();
   }
 
@@ -326,9 +334,9 @@ export class Scheduler {
       const waitsFor = this.#active.size >= atOnce ? ["slot"] : await askRoom();
       if (waitsFor.length > 0) {
         const why = waitsFor[0] === "slot" ? "slot" : "room";
-        const since = held?.since ?? now;
         if (held?.moment !== moment || held.why !== why) {
-          this.#held.set(job.job_id, { moment, since, why });
+          const from = held?.why === why ? held.from : now;
+          this.#held.set(job.job_id, { moment, since: held?.since ?? now, why, from });
           this.#notify({ kind: "held", job, waitsFor });
         }
         return null;
@@ -347,7 +355,7 @@ export class Scheduler {
     if (held.why !== "room") return false;
     const now = this.#options.clock.now().getTime();
     const next = nextMoment(plan.trigger, plan.zone, held.moment);
-    return next !== null && (next <= now || now - held.since >= this.#options.holdMs);
+    return next !== null && (next <= now || now - held.from >= this.#options.holdMs);
   }
 
   #decideMoment(

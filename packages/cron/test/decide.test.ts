@@ -57,6 +57,12 @@ describe("a moment on time", () => {
     );
   });
 
+  it("is late after a minute, and the row says so", () => {
+    expect(decided({ planned: "2026-12-23T10:00Z", now: "2026-12-23T10:01:01Z" })).toBe(
+      `run 2026-12-23T10:00Z next 2026-12-23T11:00Z ${missed(1, "2026-12-23T10:00", "2026-12-23T10:00", "off")}`,
+    );
+  });
+
   it("does not run early", () => {
     expect(decided({ planned: "2026-12-23T10:00Z", now: "2026-12-23T09:59:59.999Z" })).toBe(
       "wait until 2026-12-23T10:00Z",

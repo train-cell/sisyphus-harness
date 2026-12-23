@@ -22,8 +22,6 @@ type Run = ContractTypes["Run"];
 
 /** All descriptions and patches of jobs are kept under this project, so that a job alone is enough to find them. */
 export const CRON_PROJECT = "cron";
-/** Larger patches do not go through one message to the kernel. The worktree then stays for the person. */
-const MAX_PATCH = 1_500_000;
 const MINUTE_MS = 60_000;
 const POLL_MS = 500;
 
@@ -205,7 +203,6 @@ export class Activity {
     const { call, worktrees } = this.#tools;
     const { exec_id } = this.#execution;
     const keep = async (patch: Buffer): Promise<string> => {
-      if (patch.length > MAX_PATCH) throw new Error("the patch is too large");
       const stored = await call("store.put_blob", {
         project_id: CRON_PROJECT,
         retention_class: "evidence",
@@ -214,6 +211,7 @@ export class Activity {
       return `evidence://${stored.sha256}`;
     };
     try {
+      // The kernel refuses a patch that is too large for one message. The worktree then stays for the person.
       const changes = await worktrees.close(exec_id, root, revision, keep);
       return changes === null ? {} : { changes };
     } catch {

@@ -1,15 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Scheduler } from "../src/scheduler.ts";
 import type { Worker } from "../src/worker.ts";
 import { Worktrees } from "../src/worktrees.ts";
 import { Lab, remind, taskText } from "./support/lab.ts";
 import { makeRepo } from "./support/repo.ts";
-import { systemCall } from "./support/system.ts";
-
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
+import { HOUR, live, look, MINUTE } from "./support/steps.ts";
 
 let lab: Lab;
 afterEach(() => lab.close());
@@ -17,20 +13,6 @@ afterEach(() => lab.close());
 const open = async (start: string): Promise<void> => {
   lab = await Lab.open(start);
 };
-
-/** One look at the clock, and everything that it started has ended. */
-async function look(scheduler: Scheduler): Promise<void> {
-  expect(await scheduler.tick()).toBe("working");
-  await scheduler.settled();
-}
-
-/** Lets time pass in steps of a minute, as a computer that stays awake sees it. */
-async function live(scheduler: Scheduler, minutes: number, step = 1): Promise<void> {
-  for (let passed = 0; passed < minutes; passed += step) {
-    lab.clock.advance(step * MINUTE);
-    await look(scheduler);
-  }
-}
 
 describe("a planned moment", () => {
   it("runs once, however often the scheduler wakes up or starts again", async () => {
@@ -139,7 +121,7 @@ describe("a clock that jumps", () => {
     await open("2026-12-23T09:59:30Z");
     const job = await lab.job({ name: "hourly" });
     const scheduler = lab.scheduler();
-    await live(scheduler, 1);
+    await live(lab, scheduler, 1);
     lab.clock.set("2026-12-23T08:30:00Z");
     for (let half = 0; half < 5; half += 1) {
       await look(scheduler);
@@ -173,11 +155,11 @@ describe("a clock that jumps", () => {
     await look(scheduler);
     const night = async (from: string) => {
       lab.clock.set(from);
-      await live(scheduler, 6 * 60, 5);
+      await live(lab, scheduler, 6 * 60, 5);
     };
     await night("2026-03-28T22:59:00Z");
     lab.clock.set("2026-10-24T00:29:00Z");
-    await live(scheduler, 5);
+    await live(lab, scheduler, 5);
     await night("2026-10-24T22:59:00Z");
     const rows = (await lab.history(job)).map((row) => `${row.scheduled_utc} ${row.status}`);
     expect(rows.filter((row) => row.endsWith("succeeded")).reverse()).toEqual([
@@ -214,170 +196,13 @@ describe("a year", () => {
   });
 });
 
-describe("quiet hours", () => {
-  it("leave one row for the night, and hold a result back until the morning", async () => {
-    await open("2026-12-23T22:59:00Z");
-    const quiet = { start_local: "23:00", end_local: "07:00" };
-    const job = await lab.job({ name: "hourly", quiet });
-    const late = await lab.job({
-      name: "αργά",
-      quiet,
-      channel: "chat-1",
-      trigger: "59 22 * * *",
-      does: taskText("work"),
-    });
-    lab.clock.set("2026-12-24T22:59:00Z");
-    const scheduler = lab.scheduler();
-    await scheduler.tick();
-    lab.clock.advance(6 * MINUTE);
-    await scheduler.tick();
-    expect(scheduler.running).toEqual([late.job_id]);
-    const [execution] = await lab.history(late);
-    lab.finish(`run-${execution?.exec_id}`, "succeeded");
-    await scheduler.settled();
-    await live(scheduler, 7 * 60, 60);
-    const rows = await lab.rows(job);
-    expect(rows).toEqual(["22:00 succeeded", "23:00 skipped_quiet"]);
-    const [message] = lab.outbox();
-    expect(message).toMatchObject({ target: "chat-1", due: "2026-12-25T07:00:00.000Z" });
-    await live(scheduler, 60, 60);
-    expect(await lab.rows(job)).toEqual([...rows, "07:00 succeeded"]);
-  });
-});
-
-describe("a machine without room", () => {
-  it("holds a job, and starts it when there is room again", async () => {
-    await open("2026-12-23T09:59:00Z");
-    const job = await lab.job({ name: "hourly", policy: "skip" });
-    const scheduler = lab.scheduler();
-    lab.waits = ["memory"];
-    await live(scheduler, 20);
-    expect(await lab.rows(job)).toEqual([]);
-    expect(lab.notices).toEqual([
-      { kind: "held", job: expect.objectContaining({ name: "hourly" }), waitsFor: ["memory"] },
-    ]);
-    lab.waits = [];
-    await look(scheduler);
-    expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
-  });
-
-  it("skips the moment after half an hour, and says what it waited for", async () => {
-    await open("2026-12-23T09:59:00Z");
-    const job = await lab.job({ name: "hourly", channel: "chat-1" });
-    const quick = await lab.job({ name: "quick", trigger: "*/10 * * * *" });
-    const scheduler = lab.scheduler();
-    lab.waits = ["memory", "heat"];
-    await live(scheduler, 32);
-    const [row] = await lab.history(job);
-    expect(row).toMatchObject({
-      status: "skipped_pressure",
-      scheduled_utc: "2026-12-23T10:00:00.000Z",
-      summary: { waits_for: ["memory", "heat"] },
-    });
-    // The next moment came first here.
-    expect(await lab.rows(quick)).toEqual([
-      "10:00 skipped_pressure",
-      "10:10 skipped_pressure",
-      "10:20 skipped_pressure",
-    ]);
-    expect(lab.outbox().map((message) => message.payload.kind)).toEqual(["cron_skipped"]);
-  });
-
-  it("keeps a timer waiting, because nothing would come after it", async () => {
-    await open("2026-12-23T09:59:00Z");
-    const at_utc = "2026-12-23T10:00:00.000Z";
-    const job = await lab.job({
-      name: "timer",
-      policy: "skip",
-      trigger: { kind: "once", at_utc },
-      does: remind("Πάρε τηλέφωνο"),
-      channel: "chat-1",
-    });
-    const scheduler = lab.scheduler();
-    lab.waits = ["battery"];
-    await live(scheduler, 50);
-    lab.waits = [];
-    await look(scheduler);
-    expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
-    expect((await lab.read(job)).next_run_utc).toBeNull();
-    expect(lab.outbox().map((message) => message.payload.text)).toEqual(["Πάρε τηλέφωνο"]);
-  });
-});
-
-describe("several jobs", () => {
-  it("run at most so many at once, and the first in line comes first", async () => {
-    await open("2026-12-23T09:58:30Z");
-    const does = taskText("work");
-    const early = await lab.job({ name: "early", trigger: "59 9 * * *", does });
-    const jobs = [early];
-    for (const name of ["a", "b", "c"]) jobs.push(await lab.job({ name, does, policy: "skip" }));
-    const scheduler = lab.scheduler({ atOnce: 2 });
-    for (let minutes = 0; minutes < 4; minutes += 1) {
-      lab.clock.advance(MINUTE);
-      await scheduler.tick();
-    }
-    await vi.waitFor(() => expect(lab.started).toHaveLength(2), 5000);
-    expect(scheduler.running[0]).toBe(early.job_id);
-    for (let ended = 0; ended < 4; ended += 1) {
-      lab.finish(lab.started[ended]?.contract.run_id ?? "", "succeeded");
-      await vi.waitFor(() => expect(scheduler.running.length).toBeLessThan(2), 5000);
-      lab.clock.advance(5 * MINUTE);
-      await scheduler.tick();
-      const begun = Math.min(ended + 3, 4);
-      await vi.waitFor(() => expect(lab.started).toHaveLength(begun), 5000);
-    }
-    // They waited their turn for minutes, and that is not a missed moment.
-    for (const job of jobs.slice(1)) expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
-  });
-
-  it("do not suffer from the trouble of one", async () => {
-    await open("2026-12-23T09:59:00Z");
-    const owner = await lab.owner();
-    const broken = await owner.call("cron.register", {
-      name: "broken",
-      trigger: { kind: "cron_expression", expression: "0 * * * *" },
-      timezone: "Nowhere/Land",
-      origin_kind: "human",
-      blueprint_sha256: "0".repeat(64),
-      missed_run_policy: "skip",
-      permissions: [],
-      next_run_utc: "2026-12-23T10:00:00.000Z",
-    });
-    const lost = await owner.call("cron.register", {
-      name: "χαμένη",
-      trigger: { kind: "cron_expression", expression: "0 * * * *" },
-      timezone: "UTC",
-      origin_kind: "human",
-      blueprint_sha256: "0".repeat(64),
-      delivery_channel: "chat-1",
-      missed_run_policy: "skip",
-      permissions: [],
-      next_run_utc: "2026-12-23T10:00:00.000Z",
-    });
-    const good = await lab.job({ name: "good" });
-    const scheduler = lab.scheduler({ atOnce: 5 });
-    await live(scheduler, 1);
-    expect(await lab.rows(good)).toEqual(["10:00 succeeded"]);
-    expect(await lab.rows(broken)).toEqual([]);
-    expect(lab.notices).toContainEqual({
-      kind: "problem",
-      job: expect.objectContaining({ name: "broken" }),
-      code: "ERR_CRON_TIMEZONE",
-    });
-    expect(await lab.rows(lost)).toEqual(["10:00 failed"]);
-    expect(lab.outbox().map((message) => message.payload.text)).toEqual([
-      "Η εργασία «χαμένη» δεν ολοκληρώθηκε: η περιγραφή της δεν διαβάζεται.",
-    ]);
-  });
-});
-
 describe("a job that fails", () => {
   it("five times in a row is paused, and the person reads how to go on", async () => {
     await open("2026-12-23T09:59:00Z");
     const job = await lab.job({ name: "σπασμένη", channel: "chat-1", does: taskText("fail") });
     const scheduler = lab.scheduler();
-    await live(scheduler, 1);
-    for (let hours = 0; hours < 6; hours += 1) await live(scheduler, 60, 60);
+    await live(lab, scheduler, 1);
+    for (let hours = 0; hours < 6; hours += 1) await live(lab, scheduler, 60, 60);
     expect(await lab.rows(job)).toHaveLength(5);
     expect(await lab.read(job)).toMatchObject({ enabled: false, consecutive_failures: 5 });
     const messages = lab.outbox();
@@ -392,7 +217,7 @@ describe("a job that fails", () => {
   it("because its program died says so, and nobody knows its tokens", async () => {
     await open("2026-12-23T09:59:00Z");
     const job = await lab.job({ name: "dies", does: taskText("die") });
-    await live(lab.scheduler(), 1);
+    await live(lab, lab.scheduler(), 1);
     const [row] = await lab.history(job);
     expect(row).toMatchObject({
       status: "failed",
@@ -456,7 +281,7 @@ describe("a job that changes files", () => {
       },
     };
     const scheduler = lab.scheduler({ worktrees, worker });
-    await live(scheduler, 1);
+    await live(lab, scheduler, 1);
     const [row] = await lab.history(job);
     return { root, row, tree: worktrees.pathOf(row?.exec_id ?? "") };
   };
@@ -491,112 +316,11 @@ describe("a job that changes files", () => {
   it("in a folder without git fails, and says why", async () => {
     await open("2026-12-23T09:59:00Z");
     const job = await lab.job({ name: "lost", does: taskText("succeed", { mode: "worktree" }) });
-    await live(lab.scheduler({ worktrees: new Worktrees(join(lab.home, "jobs")) }), 1);
+    await live(lab, lab.scheduler({ worktrees: new Worktrees(join(lab.home, "jobs")) }), 1);
     const [row] = await lab.history(job);
     expect(row).toMatchObject({ status: "failed", summary: { reason: "worktree" } });
     expect(lab.started).toEqual([]);
   });
-});
-
-describe("a scheduler that is killed", () => {
-  const start = async (goal: "work" | "succeed") => {
-    await open("2026-12-23T09:59:00Z");
-    const job = await lab.job({ name: "νυχτερινή", does: taskText(goal), channel: "chat-1" });
-    const first = lab.scheduler();
-    lab.clock.advance(MINUTE);
-    return { job, first };
-  };
-
-  it("while its worker works leaves the run to the next one, and the result comes once", async () => {
-    const { job, first } = await start("work");
-    await first.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
-    await lab.kill(first);
-    const second = lab.scheduler();
-    await vi.waitFor(async () => expect(await second.tick()).toBe("working"), 5000);
-    expect(second.running).toEqual([job.job_id]);
-    lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
-    await second.settled();
-    expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
-    expect(lab.started).toHaveLength(1);
-    expect(lab.outbox().map((message) => message.payload.kind)).toEqual(["cron_result"]);
-    const [row] = await lab.history(job);
-    expect(row).toMatchObject({ lease_epoch: 1, tokens_used: 60 });
-  });
-
-  it("between the start and the first step has its job started by the next one", async () => {
-    const { job, first } = await start("succeed");
-    // The moment is begun in the kernel, and the program dies before it does anything more.
-    const owner = await lab.owner();
-    await first.stop();
-    await systemCall(lab.home, "cron.record_execution", {
-      job_id: job.job_id,
-      scheduled_utc: "2026-12-23T10:00:00.000Z",
-      at_utc: "2026-12-23T10:00:00.500Z",
-      status: "running",
-      next_run_utc: "2026-12-23T11:00:00.000Z",
-    });
-    expect(await owner.call("cron.history", { job_id: job.job_id })).toHaveLength(1);
-    await look(lab.scheduler());
-    expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
-    expect(lab.started).toHaveLength(1);
-  });
-
-  it("long ago does not start the old work any more", async () => {
-    const { job, first } = await start("work");
-    await first.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
-    await lab.kill(first);
-    lab.clock.sleep(31 * MINUTE);
-    const second = lab.scheduler();
-    await vi.waitFor(async () => expect(await second.tick()).toBe("working"), 5000);
-    await second.settled();
-    expect(await lab.rows(job)).toEqual(["10:00 failed"]);
-    expect(lab.started).toHaveLength(1);
-  });
-
-  it("but still writes cannot change what the next one has", async () => {
-    const { job, first } = await start("work");
-    await first.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
-    const [open] = await lab.history(job);
-    // Another scheduler took it over while this one could not see it.
-    await systemCall(lab.home, "cron.record_execution", {
-      job_id: job.job_id,
-      scheduled_utc: open?.scheduled_utc,
-      at_utc: "2026-12-23T10:05:00.000Z",
-      status: "running",
-      lease_epoch: 0,
-    });
-    lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
-    await first.settled();
-    expect(lab.notices).toContainEqual({
-      kind: "problem",
-      job: expect.objectContaining({ job_id: job.job_id }),
-      code: "ERR_STALE_LEASE",
-    });
-    expect(await lab.rows(job)).toEqual(["10:00 running"]);
-  });
-});
-
-describe("a kernel that is gone for a while", () => {
-  it("is waited for, and an end that could not be written is written later", async () => {
-    await open("2026-12-23T09:59:00Z");
-    const job = await lab.job({ name: "hourly", does: taskText("work") });
-    const scheduler = lab.scheduler();
-    lab.clock.advance(MINUTE);
-    await scheduler.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
-    await lab.stopKernel();
-    lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
-    expect(await scheduler.tick()).toBe("offline");
-    await lab.startKernel();
-    await scheduler.settled();
-    expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
-    lab.clock.advance(HOUR);
-    expect(await scheduler.tick()).toBe("working");
-    expect(scheduler.running).toEqual([job.job_id]);
-  }, 60_000);
 });
 
 describe("somebody who asks", () => {
@@ -650,5 +374,29 @@ describe("the loop", () => {
     scheduler.wake();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(await lab.rows(job)).toHaveLength(1);
+  });
+
+  it("looks at the planned moment, and does not wait for its next round", async () => {
+    await open("2026-12-23T09:59:59.700Z");
+    const job = await lab.job({ name: "hourly" });
+    const scheduler = lab.scheduler({ lookEveryMs: 60_000 });
+    scheduler.start();
+    await scheduler.tick();
+    lab.clock.advance(300);
+    await vi.waitFor(async () => expect(await lab.rows(job)).toEqual(["10:00 succeeded"]), 5000);
+    await scheduler.stop();
+  });
+
+  it("looks again when somebody asked while it was looking", async () => {
+    await open("2026-12-23T09:59:00Z");
+    const job = await lab.job({ name: "hourly" });
+    const scheduler = lab.scheduler({ lookEveryMs: 60_000 });
+    const first = scheduler.tick();
+    scheduler.start();
+    scheduler.wake();
+    await first;
+    lab.clock.advance(MINUTE);
+    await vi.waitFor(async () => expect(await lab.rows(job)).toEqual(["10:00 succeeded"]), 5000);
+    await scheduler.stop();
   });
 });

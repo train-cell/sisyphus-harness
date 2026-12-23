@@ -1,0 +1,97 @@
+# Scheduled jobs
+
+A job is work that starts by itself: at fixed times, once at a moment, or when something happens. This guide says what a job does and
+what it does not do. The code is `packages/cron`; the kernel keeps the jobs, their plan and their history.
+
+## Make a job
+
+```ts
+const service = new CronService({ call: client.call.bind(client), clock: new SystemClock(), onChange: () => scheduler.wake() });
+const proposal = service.propose({
+  name: "χάπια",
+  text: "κάθε Δευτέρα στις 9",
+  timezone: "Europe/Athens",
+  does: { format: "cron_blueprint/1", kind: "remind", text: "Πάρε τα χάπια" },
+  delivery_channel: "chat-1",
+});
+// proposal.schedule: "κάθε Δευτέρα στις 09:00"
+// proposal.next: ["2026-12-28 09:00", "2027-01-04 09:00", "2027-01-11 09:00"]
+await service.save(proposal);
+```
+
+`propose` saves nothing. It shows the schedule as a sentence, the next three moments that will really run, and notes on everything that
+was guessed. `save` is the yes to exactly that: when the next moments are not the shown ones any more, it refuses with
+`ERR_CRON_PROPOSAL_OLD`, and the proposal has to be looked at again.
+
+There are two kinds of work:
+
+| Kind | What happens |
+|---|---|
+| `remind` | The text is sent as it is. No model runs |
+| `task` | A separate worker runs a task contract with a pinned model, limits for tokens and cost, and a deadline |
+
+A task runs in mode `plan` (it reads and changes nothing) or `worktree` (it works in a copy of the last commit). Its changes come back
+as a patch that waits for a person. A job never merges anything, and it never starts or changes other jobs.
+
+## Say when
+
+| Greek | English | Stored |
+|---|---|---|
+| κάθε Δευτέρα και Πέμπτη στις 9 | every Monday and Thursday at 9 | `0 9 * * 1,4` |
+| τις καθημερινές στις 8 και μισή | on weekdays at half past 8 | `30 8 * * 1-5` |
+| κάθε 15 λεπτά από τις 9 μέχρι τις 17 | every 15 minutes from 9 to 17 | `*/15 9-16 * * *` |
+| την 1η κάθε μήνα στις 9 | on the 1st of every month at 9 | `0 9 1 * *` |
+| σε 20 λεπτά, αύριο στις 9, την Παρασκευή στις 5 το απόγευμα | in 20 minutes, tomorrow at 9, on Friday at 5 pm | one moment |
+
+No model reads these words, so the same words always give the same schedule. What cannot be kept exactly is refused with a way on: "every
+45 minutes", "every other day", "the first Monday of the month", "except Sunday", "until Friday". What was guessed is a note, for example
+"You named no time, so I took 09:00".
+
+The other form has five fields: minute, hour, day of the month, month, weekday. Names (`MON`, `JAN`), ranges, lists and steps are read and
+stored as numbers. When both the day of the month and the weekday are limited, one of the two is enough, as cron has always done it. A
+field that begins with `*`, such as `*/2`, counts as not limited there.
+
+## One run for each planned moment
+
+The kernel stores every planned moment of a job at most once. Two schedulers, a second wake up or a restart cannot start it again. One
+scheduler works at a time; another one waits and takes over when the first is gone. It takes over what was running too: a run that still
+works is followed to its end, one that never began is started if its deadline has not passed, and the rest is written down as interrupted.
+
+A result goes into the durable outbox with the key of its execution, before the end is written. So a crash between the two repeats the
+write and not the message.
+
+## When clocks change
+
+- **Fixed hours follow the clock on the wall.** A time that is left out in spring runs at the first moment after the change (03:30 becomes
+  04:00 in Athens). A time that comes twice in autumn runs the first time only.
+- **A job of every hour follows real time.** It runs whenever the clock shows its minute, so no hour is missed and none is crowded.
+- "In 12 hours" is real time. "In 1 day" is the same time on the clock on the wall.
+- A clock that is set back repeats nothing. A clock that is set forward has missed moments, as after sleep.
+
+## Missed moments
+
+A moment is missed when it is seen more than a minute late because the computer slept or the harness was off.
+
+| `missed_run_policy` | After a night with 8 missed moments |
+|---|---|
+| `run_once` (the usual one) | One run, which says that it stands for 8 |
+| `skip` | No run. One line in the history says how many and from when to when |
+| `run_all` | They run one after the other, the newest 10 at most. The rest is one line in the history |
+
+Whoever gets the results of the job also gets one message about everything that was skipped.
+
+## Reasons to wait
+
+- **Quiet hours** belong to a job and may go over midnight. A repeated job skips them with one line for the whole night. A timer or an
+  event waits until they end. Results wait too: the outbox does not send them earlier. A run that a person asks for starts at once.
+- **No room:** under memory pressure, heat, a low battery, or while the user works, a job is held. After half an hour, or when its next
+  moment comes, the moment is skipped as `skipped_pressure`, with what it waited for. A timer waits on, because nothing would come after it.
+- **Too many at once:** two jobs run at the same time. The others keep their place in line, and that is not a missed moment.
+
+## When a job fails
+
+The history says why: the time limit, the budget, checks that did not pass, a worker that died, no worktree, an unreadable description.
+After five failures in a row the kernel pauses the job, and one message says how to go on. `resume` plans from now on; what came during the
+pause was not missed. A run that a person cancels does not count as a failure.
+
+Tokens are written as unknown (`null`), never as 0, when nobody can say how many were used.
