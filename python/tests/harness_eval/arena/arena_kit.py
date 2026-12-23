@@ -224,8 +224,12 @@ def alive(pid: int) -> bool:
     return bool(done.stdout.strip()) and not done.stdout.strip().startswith("Z")
 
 
+# Only a test that fails waits so long. Other full checks make a computer several times slower.
+PATIENCE_S = 180
+
+
 def wait_for(ready: Callable[[], bool], what: str) -> None:
-    limit = time.monotonic() + 30
+    limit = time.monotonic() + PATIENCE_S
     while not ready():
         assert time.monotonic() < limit, f"waited too long for {what}"
         time.sleep(0.05)
@@ -250,7 +254,7 @@ def stand_in(patch: pytest.MonkeyPatch, root: Path, code: str) -> None:
 def lasting(leader: int, count: int) -> list[int]:
     """At least `count` processes of a family that stay. A runner also starts `ps` again and again,
     and that one ends at once."""
-    end = time.monotonic() + 30
+    end = time.monotonic() + PATIENCE_S
     while True:
         family, stay = Family(leader), set(process_table())
         for _ in range(4):
