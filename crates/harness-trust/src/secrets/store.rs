@@ -59,7 +59,7 @@ pub fn redactor(store: &dyn SecretStore, names: &[SecretName]) -> Result<Redacto
     Ok(Redactor::new(&secrets))
 }
 
-/// Keeps secrets for the life of the program. For tests and for `sisyphus` without any store.
+/// Keeps secrets for the life of the program. For tests, and for a run without any store.
 #[derive(Default)]
 pub struct MemoryStore(Mutex<BTreeMap<SecretName, Secret>>);
 

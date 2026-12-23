@@ -68,6 +68,10 @@ impl fmt::Debug for Secret {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SecretName(String);
 
+/// Before the names of this crate's own secrets. `SecretName::new` refuses the colon, so nobody outside can name one of them:
+/// not to replace it, not to remove it, and not to send it to a provider.
+const OWN: &str = "own:";
+
 impl SecretName {
     /// Small letters, digits, `.`, `_` and `-`, beginning with a letter or a digit, 64 at most.
     pub fn new(name: &str) -> Result<Self> {
@@ -85,6 +89,17 @@ impl SecretName {
                 "the name of a secret has small letters, digits, dots and dashes",
             ))
         }
+    }
+
+    /// The name of a secret that only this crate uses.
+    pub(crate) fn own(name: &str) -> Result<Self> {
+        Self::new(name).map(|name| Self(format!("{OWN}{}", name.0)))
+    }
+
+    /// A name as it is in a store: one from outside or one of this crate.
+    pub(crate) fn stored(name: &str) -> Result<Self> {
+        name.strip_prefix(OWN)
+            .map_or_else(|| Self::new(name), Self::own)
     }
 
     #[must_use]

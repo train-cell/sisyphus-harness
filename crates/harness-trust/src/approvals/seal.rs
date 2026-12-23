@@ -53,7 +53,7 @@ fn from_hex(text: &[u8]) -> Option<[u8; 32]> {
 impl ApprovalKey {
     /// The key of this installation. The first call makes it. Whoever deletes it ends every open approval.
     pub fn of(store: &dyn SecretStore) -> Result<Self> {
-        let name = SecretName::new(NAME)?;
+        let name = SecretName::own(NAME)?;
         if store.status(&name)? == SecretStatus::Missing {
             let fresh = Zeroizing::new(rand::random::<[u8; 32]>());
             store.set(&name, Secret::new(hex(fresh.as_ref()).into_bytes())?)?;

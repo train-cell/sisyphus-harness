@@ -9,7 +9,9 @@ use harness_protocol::contracts_generated::rpc_generated::{Id, Principal, SemVer
 use harness_trust::approvals::{
     Action, ApprovalKey, ApprovalStore, Approvals, Decider, Effect, MemoryApprovals,
 };
-use harness_trust::secrets::MemoryStore;
+use harness_trust::secrets::{
+    Cost, MemoryStore, Secret, SecretName, SecretStatus, SecretStore, VaultStore,
+};
 use harness_trust::{Code, Result};
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -993,6 +995,53 @@ fn the_key_is_made_once_and_shows_nothing() {
     );
     assert_eq!(format!("{:?}", ApprovalKey::of(&secrets).unwrap()), "***");
     assert!(!format!("{first:?}").contains("key: ["));
+}
+
+/// Whoever may store and remove secrets, or name one for a provider, must not get at the key of the approvals.
+#[test]
+fn no_name_of_a_secret_leads_to_the_key() {
+    let folder = tempfile::tempdir().unwrap();
+    let passphrase = Secret::new(b"only for this test".to_vec()).unwrap();
+    let vault = || {
+        VaultStore::open_with(
+            &folder.path().join("secrets/vault.enc"),
+            &passphrase,
+            Cost::LOWEST,
+        )
+        .unwrap()
+    };
+    let rows = Arc::new(MemoryApprovals::default());
+    let first = Approvals::new(rows.clone(), ApprovalKey::of(&vault()).unwrap());
+    let created = first.create(&action(), NOW, LIFE).unwrap();
+    let guesses = [
+        "approval-key",
+        "own:approval-key",
+        "own.approval-key",
+        "own-approval-key",
+        ":approval-key",
+        "OWN:approval-key",
+    ];
+    for name in guesses
+        .into_iter()
+        .filter_map(|name| SecretName::new(name).ok())
+    {
+        let vault = vault();
+        assert_eq!(
+            vault.status(&name).unwrap(),
+            SecretStatus::Missing,
+            "{name:?}"
+        );
+        vault
+            .set(&name, Secret::new("0".repeat(64).into_bytes()).unwrap())
+            .unwrap();
+        assert!(vault.delete(&name).unwrap());
+    }
+    // The vault was closed and opened again and again, and the key is the same.
+    let second = Approvals::new(rows, ApprovalKey::of(&vault()).unwrap());
+    assert_eq!(
+        second.find(&id("owner"), &created.short_code, NOW).unwrap(),
+        created.record
+    );
 }
 
 proptest! {

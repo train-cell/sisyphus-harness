@@ -54,13 +54,15 @@ fn escaped(text: &str) -> String {
 /// The forms in which programs print a text.
 fn forms(text: &str) -> Vec<String> {
     let json = serde_json::to_string(text).unwrap();
+    // Exactly the two outer quotes: a secret can end with one of its own.
+    let json = &json[1..json.len() - 1];
     vec![
         text.to_owned(),
         percent(text, false),
         percent(text, true),
         percent(text, true).to_lowercase(),
-        json.trim_matches('"').to_owned(),
-        json.trim_matches('"').replace('/', "\\/"),
+        json.to_owned(),
+        json.replace('/', "\\/"),
         escaped(text),
         hex(text),
         hex(text).to_uppercase(),
@@ -87,6 +89,24 @@ fn a_secret_is_gone_in_every_form() {
             ", καλημέρα",
             "{form}"
         );
+    }
+}
+
+#[test]
+fn a_secret_with_the_signs_of_the_mark_is_gone() {
+    for own in ["abcdefg*hijk", "*********", "***abc***def***"] {
+        let redactor = Redactor::new([&secret(own)]);
+        for form in forms(own) {
+            let shown = redactor.text(&format!("[{form}]"));
+            assert_eq!(
+                shown.trim_end_matches(['=', '%', '3', 'D', ']']),
+                "[***",
+                "{form}"
+            );
+        }
+        // Two of them that touch can become one mark. Nothing but marks is left of them.
+        let shown = redactor.text(&format!("{own}{own} and {own}"));
+        assert_eq!(shown.replace('*', ""), " and ", "{shown}");
     }
 }
 
@@ -254,10 +274,12 @@ fn a_text_that_is_no_secret_is_refused() {
     assert!(Secret::new("κωδικός-με κενό".as_bytes().to_vec()).is_ok());
 }
 
+/// No star: the first one of the mark would look like the next letter of a secret that has a star at this place. Secrets with
+/// stars have a test of their own.
 fn a_secret() -> impl Strategy<Value = String> {
     prop_oneof![
         "[a-zA-Z0-9]{8,40}",
-        "[!-~]{8,40}",
+        "[!-)+-~]{8,40}",
         "[%25u\\\\/+]{8,24}",
         "[α-ωΑ-Ω]{4,12}",
         "(ab){4,9}c?"
