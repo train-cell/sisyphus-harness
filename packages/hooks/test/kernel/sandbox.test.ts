@@ -337,6 +337,20 @@ describe("what the owner has approved", () => {
     expect(await connectHooks({ ...options, flags: flags(false) })).toBeNull();
   });
 
+  it(
+    "starts no program that would read a file of the project",
+    async () => {
+      const name = mark();
+      await approveStandIn(at, "reads", name);
+      const { hooks, run } = await started();
+      expect((await hooks.dispatch(about(run, {}), never)).verdict).toBe("allow");
+      writeFileSync(join(at.project, name), "print 1;");
+      const answer = await hooks.dispatch(about(run, {}), never);
+      expect(answer).toMatchObject({ verdict: "deny", reason: expect.stringContaining(name) });
+    },
+    SLOW,
+  );
+
   it("is told to the surface when it is blocked", async () => {
     await approveScript(at, "guard", {}, YES);
     writeFileSync(join(at.folder, "guard", "guard.mjs"), `${YES} // άλλο`);

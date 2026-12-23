@@ -263,6 +263,7 @@ describe("secret-in-command", () => {
       "curl -u anna:$PASSWORD https://example.com",
       "vault login --token $TOKEN_OF_TODAY",
       "gh auth login --with-token < token-of-today.txt",
+      "npm login --token --registry-of-the-team",
     ]) {
       expect([text, ask(text).action]).toEqual([text, "allow"]);
     }

@@ -1,5 +1,5 @@
 /** What a run loses by a hook that is slow, lost or cannot read: nothing (plan H5). */
-import { Cancelled, MemoryRunStore } from "@harness/runtime";
+import { Cancelled, type Clock, MemoryRunStore } from "@harness/runtime";
 import { afterEach, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays } from "../../runtime/test/support/replay.ts";
 import { contractOf, payloads, START, TestClock, World } from "../../runtime/test/support/task.ts";
@@ -7,6 +7,46 @@ import { deaf, END, hooked, lost, whilePassing } from "./support/run.ts";
 import { type Act, allow, type TestHook } from "./support/world.ts";
 
 afterEach(closeReplays);
+
+/** A clock whose timers go off one after the other, with time for everything that follows from each of them. */
+class OneByOne implements Clock {
+  #now = START;
+  #timers: { readonly at: number; readonly act: () => void }[] = [];
+
+  now(): number {
+    return this.#now;
+  }
+
+  after(ms: number, act: () => void): () => void {
+    const timer = { at: this.#now + ms, act };
+    this.#timers.push(timer);
+    return () => {
+      this.#timers = this.#timers.filter((one) => one !== timer);
+    };
+  }
+
+  sleep(ms: number): Promise<void> {
+    return new Promise((done) => {
+      this.after(ms, done);
+    });
+  }
+
+  async until<T>(work: Promise<T>): Promise<T> {
+    let isOver = false;
+    const over = work.finally(() => {
+      isOver = true;
+    });
+    while (!isOver) {
+      await new Promise((done) => setTimeout(done, 20));
+      const next = this.#timers.toSorted((a, b) => a.at - b.at)[0];
+      if (next === undefined) continue;
+      this.#timers = this.#timers.filter((one) => one !== next);
+      this.#now = Math.max(this.#now, next.at);
+      next.act();
+    }
+    return over;
+  }
+}
 
 describe("words that no hook can read", () => {
   const texts = () => [["χαλασμένο 🦉".slice(0, -1), "π".repeat(1_000_001)]];
@@ -113,6 +153,26 @@ describe("a hook that does not end when it is told to", () => {
     end();
     expect(result.receipt.state_reason).toBe("time_limit");
     expect(clock.now() - START).toBeLessThan(20_000);
+  });
+
+  it("sends no word to the model that its guard has not seen, when the time of the run is over", async () => {
+    const clock = new OneByOne();
+    const caps = { max_wall_ms: 6_000 };
+    const obeys = (_start: unknown, signal: AbortSignal) =>
+      new Promise<never>((_done, fail) => {
+        signal.addEventListener("abort", () => fail(new Error("stopped")), { once: true });
+      });
+    const hook: TestHook = { hook_id: "obeys", event: "UserPromptSubmit", security: true };
+    const work = hooked([hook], {
+      contract: { caps },
+      store: new MemoryRunStore(contractOf({ caps }), () => clock.now()),
+      deps: { clock },
+      hooks: { clock, runner: { run: obeys } },
+    });
+    const { result, bodies } = await clock.until(work);
+    expect(bodies).toEqual([]);
+    expect(result.refused).toBeNull();
+    expect(result.receipt.state_reason).toBe("time_limit");
   });
 
   it("is waited for before the receipt, because its effect can still be open", async () => {

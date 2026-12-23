@@ -150,8 +150,11 @@ describe("a run that goes on", () => {
 
   it("starts a script also when the project has a file with its name", async () => {
     const project = newFolder();
-    writeFileSync(join(project, "guard.mjs"), "process.exit(1)");
-    await approve(home, writeHook(folder, "a"));
+    for (const name of ["guard.mjs", "strict"]) {
+      writeFileSync(join(project, name), "process.exit(1)");
+    }
+    // Its text is pinned, and Node opens no file for it. So its words are only words.
+    await approve(home, writeHook(folder, "a", { command: ["node", "guard.mjs", "strict"] }));
     const set = await HookSet.open({ appHome: home, folders: [folder], projectRoot: project });
     expect(await set.of("PreToolUse", "edit")).toMatchObject([{ problem: null }]);
   });

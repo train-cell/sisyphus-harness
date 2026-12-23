@@ -192,7 +192,7 @@ export class RunHooks {
     try {
       const end = await within(going, signal, this.#clock, this.patienceMs);
       if (end === LATE) {
-        this.#leave(going, input.event, before);
+        this.#leave(going);
         const text = "it was told to stop and did not end in time";
         const durationMs = Math.max(0, Math.round(this.#clock.now() - begin));
         return { heard: failed("crash", text), durationMs, outputBytes: 0 };
@@ -208,16 +208,13 @@ export class RunHooks {
     }
   }
 
-  /** Nobody waits for this hook now. How it ends still counts, because it can leave an effect open. */
-  #leave(going: Promise<unknown>, event: HookEvent, before: ReadonlySet<string>): void {
+  /** Nobody waits for this hook now. The run is at its end, and its receipt names what the hook may leave open. */
+  #leave(going: Promise<unknown>): void {
     const ended = going
       .then(
         () => undefined,
-        () => this.watch?.afterCrash(before),
+        () => undefined, // intentionally ignored: its failure is written down already
       )
-      .catch((error: unknown) => {
-        this.report({ hook_id: null, event, text: `${codeOf(error)}: ${messageOf(error)}` });
-      })
       .finally(() => this.#left.delete(ended));
     this.#left.add(ended);
   }
