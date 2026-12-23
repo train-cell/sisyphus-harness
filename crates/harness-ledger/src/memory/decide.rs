@@ -176,6 +176,7 @@ fn check_sessions(tx: &Transaction<'_>, note: &NoteRecord, sessions: &[String]) 
     let mut roots = BTreeSet::new();
     for session in sessions {
         let mut id = session.clone();
+        let mut is_first = false;
         for _ in 0..MAX_FORKS {
             let (parent, project, surface): (Option<String>, Option<String>, String) = tx
                 .query_row(
@@ -193,8 +194,16 @@ fn check_sessions(tx: &Transaction<'_>, note: &NoteRecord, sessions: &[String]) 
             }
             match parent {
                 Some(parent) => id = parent,
-                None => break,
+                None => {
+                    is_first = true;
+                    break;
+                }
             }
+        }
+        if !is_first {
+            return Err(refuse(format!(
+                "session {session} is a fork of too many forks to tell where it began"
+            )));
         }
         check_somebody_spoke(tx, session)?;
         roots.insert(id);

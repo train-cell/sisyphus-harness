@@ -493,6 +493,37 @@ fn sessions_confirm_only_what_a_person_said() {
 }
 
 #[test]
+fn a_chain_of_forks_that_is_too_long_to_follow_confirms_nothing() {
+    let (home, ledger, note) = with_sessions();
+    let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    let long = |number: i32| format!("sess-long-{number}");
+    raw.execute_batch("BEGIN").unwrap();
+    for number in 1..=1001 {
+        let parent = if number == 1 {
+            "sess-1".to_owned()
+        } else {
+            long(number - 1)
+        };
+        raw.execute(
+            "INSERT INTO sessions (session_id, parent_session_id, project_id, surface, mode, model_profile, status, created_at, updated_at)
+             SELECT ?1, ?2, project_id, surface, mode, model_profile, status, created_at, updated_at
+             FROM sessions WHERE session_id = 'sess-1'",
+            [long(number), parent],
+        )
+        .unwrap();
+    }
+    raw.execute_batch("COMMIT").unwrap();
+    for number in [1, 999, 1000, 1001] {
+        said(&ledger, &long(number), "user");
+    }
+    for last in [1, 999, 1000, 1001] {
+        let sessions = ["sess-1", &long(last)];
+        let done = by_sessions(&ledger, &note, &sessions).map(|note| note.probation);
+        assert_eq!(done, Err("ERR_APPROVAL_REQUIRED"), "{last}");
+    }
+}
+
+#[test]
 fn a_person_may_think_again_and_nobody_else_may() {
     let (_home, ledger, note) = with_sessions();
     let claim = &note.content_sha256;
