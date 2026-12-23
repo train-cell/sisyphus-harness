@@ -4,6 +4,7 @@ and two runners never write into one folder."""
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -153,6 +154,27 @@ def test_a_link_in_the_place_of_the_journal_is_replaced_and_not_written_through(
 
     assert not (out / JOURNAL).is_symlink()
     assert victim.read_text(encoding="utf-8") == "of somebody else"
+
+
+@pytest.mark.parametrize("instead", ["nothing", "a file", "a link"])
+def test_a_folder_that_was_removed_or_replaced_gets_its_journal_back(
+    tmp_path: Path, instead: str
+) -> None:
+    out, other = tmp_path / "out", tmp_path / "other"
+    out.mkdir()
+    other.mkdir()
+    journal = written(out)
+    shutil.rmtree(out)
+    if instead == "a file":
+        out.write_text("x", encoding="utf-8")
+    elif instead == "a link":
+        out.symlink_to(other)
+
+    assert journal.restore() is True
+
+    assert not out.is_symlink()
+    assert loaded(out).lines == journal.lines
+    assert list(other.iterdir()) == []
 
 
 def test_a_second_runner_in_the_same_folder_is_refused(tmp_path: Path) -> None:

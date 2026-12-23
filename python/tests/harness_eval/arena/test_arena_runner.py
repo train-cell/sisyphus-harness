@@ -226,6 +226,18 @@ def test_an_arm_that_changes_the_journal_gains_nothing(tmp_path: Path) -> None:
     assert bench.run(arm("forger", code)).attempts_run == 0
 
 
+def test_an_arm_that_removes_all_results_does_not_get_rid_of_its_attempt(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    code = READ + f"import shutil\nshutil.rmtree({str(bench.out)!r})\n"
+
+    bench.run(arm("vandal", code))
+
+    assert bench.outcomes() == ["crashed"]
+    assert "ERR_JOURNAL_TOUCHED" in bench.incidents()
+    # The journal is whole: the same run can be opened again and has nothing left to do.
+    assert bench.run(arm("vandal", code)).attempts_run == 0
+
+
 @pytest.mark.parametrize("what", ["grader", "answers", "same size and time"])
 def test_an_arm_that_changes_the_suite_ends_the_run_as_invalid(tmp_path: Path, what: str) -> None:
     bench = Bench(tmp_path, "sum-one", "sum-two")

@@ -144,6 +144,10 @@ class Journal:
         expected = json.dumps(self.head, sort_keys=True).encode("utf-8") + b"\n"
         if _content(self.path) == self._raw and _content(self.head_path) == expected:
             return False
+        folder = self.path.parent
+        if folder.is_symlink() or not folder.is_dir():  # the whole folder was replaced or removed
+            folder.unlink(missing_ok=True)
+            folder.mkdir(parents=True)
         for path in self.own_files:
             if path.is_symlink():
                 path.unlink()
