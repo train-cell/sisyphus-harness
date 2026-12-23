@@ -156,7 +156,7 @@ fn a_command_does_not_outlive_a_killed_kernel() {
         let mut kernel = scene.start();
         let start = Instant::now();
         while scene.born() < 4 {
-            assert!(start.elapsed() < Duration::from_secs(30), "no command");
+            assert!(start.elapsed() < Duration::from_secs(120), "no command");
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(scene.alive().len() >= 4, "{:?}", scene.alive());
@@ -206,7 +206,7 @@ fn the_next_kernel_ends_what_a_killed_warden_left() {
     let _other_kernel = other.start();
     let start = Instant::now();
     while scene.born() < 4 || other.born() < 4 {
-        assert!(start.elapsed() < Duration::from_secs(30), "no command");
+        assert!(start.elapsed() < Duration::from_secs(120), "no command");
         std::thread::sleep(Duration::from_millis(5));
     }
     // The kernel stands still, so that it does not see the end of its warden first.

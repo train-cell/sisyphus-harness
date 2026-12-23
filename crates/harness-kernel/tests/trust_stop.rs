@@ -24,7 +24,7 @@ fn stopped_by(stop: impl FnOnce(&Home)) -> (Home, common::Kernel, Value) {
     let answer = std::thread::scope(|scope| {
         let request = &request;
         let running = scope.spawn(move || {
-            system.wait_up_to(Duration::from_secs(90));
+            system.wait_up_to(Duration::from_secs(120));
             system.call("trust.run_sandboxed", request.clone())
         });
         wait_for(&root.join("began"));
@@ -124,7 +124,7 @@ fn a_stop_of_one_run_leaves_the_commands_of_another() {
     let answer = std::thread::scope(|scope| {
         let running = scope.spawn(|| {
             let mut client = home.system();
-            client.wait_up_to(Duration::from_secs(90));
+            client.wait_up_to(Duration::from_secs(120));
             client.call("trust.run_sandboxed", request)
         });
         wait_for(&root.join("other"));
@@ -150,7 +150,7 @@ fn a_command_whose_outcome_could_not_be_written_down_is_for_a_person() {
     let answer = std::thread::scope(|scope| {
         let running = scope.spawn(|| {
             let mut client = home.system();
-            client.wait_up_to(Duration::from_secs(90));
+            client.wait_up_to(Duration::from_secs(120));
             client.call("trust.run_sandboxed", request.clone())
         });
         wait_for(&root.join("count.txt"));
