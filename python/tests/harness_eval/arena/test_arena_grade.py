@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +14,6 @@ from harness_eval.arena import grade as grade_module
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.grade import grader_command
 from harness_eval.arena.journal import JOURNAL
-from harness_eval.arena.processes import Family, process_table
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.runner import RunSummary
 from harness_eval.arena.task import load_suite
@@ -29,6 +27,7 @@ from tests.harness_eval.arena.arena_kit import (
     Bench,
     alive,
     arm,
+    lasting,
 )
 
 
@@ -229,12 +228,8 @@ def test_a_second_grading_that_is_killed_leaves_no_grader(tmp_path: Path) -> Non
     paths = ["--suite", str(bench.suite_dir), "--out", str(bench.out)]
     command = [sys.executable, "-m", "harness_eval.arena", "regrade", *paths]
     runner = subprocess.Popen(command, start_new_session=True)
-    family = Family(runner.pid)
-    end = time.monotonic() + 30
-    while len(family.look(process_table())) < 3:  # the runner, the grader and its test
-        assert time.monotonic() < end
-        time.sleep(0.05)
-    left = [process.pid for process in family.look(process_table()) if process.pid != runner.pid]
+    # The runner, the grader and the program of the tests.
+    left = [pid for pid in lasting(runner.pid, 3) if pid != runner.pid]
     runner.kill()
     runner.wait()
     assert all(alive(pid) for pid in left)

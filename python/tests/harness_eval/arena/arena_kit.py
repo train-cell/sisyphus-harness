@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from typing import Any
 from harness_eval.arena.adapters import load_arms
 from harness_eval.arena.journal import JOURNAL
 from harness_eval.arena.plan import RunLabels, RunSettings
+from harness_eval.arena.processes import Family, process_table
 from harness_eval.arena.runner import REPORT, RUNS, RunSummary, run_suite
 from harness_eval.arena.task import Suite, load_suite
 from harness_eval.graders.authoring import write_task
@@ -191,3 +193,17 @@ def alive(pid: int) -> bool:
         ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False
     )
     return bool(done.stdout.strip()) and not done.stdout.strip().startswith("Z")
+
+
+def lasting(leader: int, count: int) -> list[int]:
+    """At least `count` processes of a family that stay. A runner also starts `ps` again and again,
+    and that one ends at once."""
+    end = time.monotonic() + 30
+    while True:
+        family, stay = Family(leader), set(process_table())
+        for _ in range(4):
+            stay &= {process.pid for process in family.look(process_table())}
+            time.sleep(0.15)
+        if len(stay) >= count:
+            return sorted(stay)
+        assert time.monotonic() < end, "the family of processes did not start"

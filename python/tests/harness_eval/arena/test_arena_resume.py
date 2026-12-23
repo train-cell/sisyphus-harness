@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.journal import JOURNAL, LOCK, Journal, Line
-from harness_eval.arena.processes import Family, Process, process_table
+from harness_eval.arena.processes import process_table
 from harness_eval.arena.resume import INTERRUPTED, read_state
 from harness_protocol.arena_run_generated import ArenaAttempt
 from harness_protocol.decode import decode
@@ -31,6 +31,7 @@ from tests.harness_eval.arena.arena_kit import (
     Bench,
     alive,
     arm,
+    lasting,
 )
 
 MARK = "attempt-" + "a" * 32
@@ -222,12 +223,6 @@ def slow_to_judge(bench: Bench) -> str:
     return READ + f"pathlib.Path({CODE_FILE!r}).write_text({slow!r})\n"
 
 
-def with_its_test(grader: int) -> list[Process]:
-    """The grader and the program of its tests, which runs in a group of its own."""
-    wait_for(lambda: len(Family(grader).look(process_table())) > 1, "the tests")
-    return Family(grader).look(process_table())
-
-
 def test_a_runner_that_dies_before_it_could_note_the_arm_leaves_none(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
     entries = [arm("only", hang_once(bench))]
@@ -271,17 +266,17 @@ def test_a_runner_that_is_killed_while_it_grades_leaves_no_grader(
     if noted:
         runner = subprocess.Popen(bench.command(*entries))
         wait_for(lambda: len(bench.lines("pid")) == 2, "the grader")
-        left = with_its_test(bench.lines("pid")[1]["pgid"])
+        left = lasting(bench.lines("pid")[1]["pgid"], 2)
         runner.kill()
         runner.wait()
     else:
-        left = with_its_test(died_before_the_pid_line(bench, "grader", *entries))
-    assert all(alive(process.pid) for process in left)
+        left = lasting(died_before_the_pid_line(bench, "grader", *entries), 2)
+    assert all(alive(pid) for pid in left)
     (bench.root / "in").touch()
 
     bench.run(*entries)
 
-    assert [process.pid for process in left if alive(process.pid)] == []
+    assert [pid for pid in left if alive(pid)] == []
     assert bench.outcomes()[0] == "crashed"
     assert list(bench.tmp.iterdir()) == []
 
