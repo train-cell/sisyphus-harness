@@ -23,7 +23,7 @@ export const SCRIPT = `process.stdout.write('{"action":"allow","reason":"εντ�
 export function writeHook(
   folder: string,
   hook_id: string,
-  extra: { readonly [name: string]: unknown } = {},
+  extra: object = {},
   script: string | null = SCRIPT,
 ): string {
   const place = join(folder, hook_id);
