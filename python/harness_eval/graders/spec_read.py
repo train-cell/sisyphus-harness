@@ -6,7 +6,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from harness_eval.graders.model import CallRule, Facts, Structure, UnchangedRule
+from harness_eval.graders.model import CallRule, Equivalent, Facts, Structure, UnchangedRule
 from harness_eval.graders.workspace import safe_relpath as _checked_path
 from harness_eval.stub_audit import language_of
 
@@ -132,3 +132,16 @@ def read_structure(path: Path, repo: Path, writes: tuple[str, ...]) -> Structure
     if not calls and not unchanged:
         raise fail("ERR_TASK_SPEC_STRUCTURE", "structure.toml has no rule")
     return Structure(tuple(calls), tuple(unchanged))
+
+
+def read_equivalent(path: Path, writes: tuple[str, ...]) -> tuple[Equivalent, ...]:
+    """grader/equivalent.toml: changes of the good answer that change nothing one could test."""
+    raw = check_keys(read_toml(path), "equivalent.toml", ("equivalent",), ())
+    found: dict[tuple[str, str], Equivalent] = {}
+    for item in tables(raw["equivalent"], "equivalent"):
+        rule = check_keys(item, "equivalent", ("file", "change", "reason"), ())
+        file, change = safe_relpath(text(rule["file"], "file")), text(rule["change"], "change")
+        if file not in writes or (file, change) in found:
+            raise fail("ERR_TASK_SPEC_EQUIVALENT", f"{file} is not in writes, or {change} is twice")
+        found[file, change] = Equivalent(file, change, text(rule["reason"], "reason"))
+    return tuple(found.values())

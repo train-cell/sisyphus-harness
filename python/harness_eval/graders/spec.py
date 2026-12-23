@@ -25,6 +25,7 @@ from harness_eval.graders.spec_read import (
 from harness_eval.graders.spec_read import (
     check_keys,
     fail,
+    read_equivalent,
     read_facts,
     read_structure,
     read_text,
@@ -54,7 +55,7 @@ ANSWER_KEYS = ("name", "reason", "expect", "base", "edit", "create", "delete", "
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{1,63}")
 MIN_BAD_ANSWERS = 10
 GRADER = "python -m harness_eval.graders grade"
-FACTS, STRUCTURE = "facts.toml", "structure.toml"
+FACTS, STRUCTURE, EQUIVALENT = "facts.toml", "structure.toml", "equivalent.toml"
 
 
 def _answer(raw: dict[str, Any], name: str, is_bad: bool) -> Answer:
@@ -212,6 +213,9 @@ def load_task(folder: Path) -> TaskSpec:
         if (grader / STRUCTURE).is_file()
         else None
     )
+    equivalent = (
+        read_equivalent(grader / EQUIVALENT, writes) if (grader / EQUIVALENT).is_file() else ()
+    )
     present = {"hidden-tests": bool(tests), "structure": structure, "answer-facts": facts}
     good, bad = _answers(folder, {name for name, value in present.items() if not value})
     twin = meta.get("twin_of")
@@ -239,6 +243,7 @@ def load_task(folder: Path) -> TaskSpec:
         bad=bad,
         facts=facts,
         structure=structure,
+        equivalent=equivalent,
     )
 
 

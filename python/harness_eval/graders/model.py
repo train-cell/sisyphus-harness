@@ -89,6 +89,15 @@ class Structure:
 
 
 @dataclass(frozen=True)
+class Equivalent:
+    """A change of the good answer that no test can notice, and why (see mutants.py)."""
+
+    file: str
+    change: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class TaskSpec:
     root: Path
     split: str
@@ -110,6 +119,7 @@ class TaskSpec:
     bad: tuple[Answer, ...]
     facts: Facts | None
     structure: Structure | None
+    equivalent: tuple[Equivalent, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -14,7 +14,7 @@ from harness_eval.graders.processes import RunnerError
 
 NOT_TRUSTED = "ERR_TEST_RUN_NOT_TRUSTED"
 START_LIMIT_S = 300.0
-RULE_FILES = ("facts.toml", "structure.toml")
+RULE_FILES = ("equivalent.toml", "facts.toml", "structure.toml")
 
 
 class Outcome(NamedTuple):
