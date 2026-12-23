@@ -1,18 +1,12 @@
 //! The registry methods of Appendix B that M1.1c brings: `cron.list`, `cron.record_execution`,
-//! `memory.list_probation`, `memory.index_sync`, `flags.list`, `profiles.list`, `ideas.list`. Each is checked
+//! `flags.list`, `profiles.list`, `ideas.list` (the ones of `memory.*` are in memory.rs). Each is checked
 //! for its caller, for a parameter it does not have, for a limit or cursor that is wrong, for Greek text, and
 //! for a normal call. Lists are read in pages through the socket.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 mod common;
 
-use std::sync::Arc;
-
 use common::{Client, Home, start};
-use harness_ledger::Ledger;
-use harness_ledger::clock::SystemClock;
-use harness_ledger::ids::RandomIds;
-use harness_ledger::memory::{self, Layer, NoteDraft};
 use serde_json::{Value, json};
 
 fn owner(home: &Home) -> Client {
@@ -377,61 +371,6 @@ fn a_plan_that_comes_back_to_a_moment_with_a_run_goes_on_behind_it() {
     begun["next_run_utc"] = json!(null);
     let begun = step(begun);
     assert_eq!(begun["result"]["scheduled_utc"], json!(NEXT), "{begun}");
-}
-
-#[test]
-fn probation_is_listed_for_the_owner_and_the_index_is_synced_by_the_system() {
-    let home = Home::new();
-    let _kernel = start(&home);
-    let ledger = Ledger::open(
-        &home.path().join("state").join("ledger.sqlite"),
-        Arc::new(SystemClock),
-        Arc::new(RandomIds),
-    )
-    .expect("the ledger opens");
-    let waiting = memory::upsert(
-        &ledger,
-        &NoteDraft {
-            rel_path: "notes/καλημέρα.md".into(),
-            project_id: "proj-alpha".into(),
-            layer: Layer::Semantic,
-            title: "Καλημέρα".into(),
-            body: "σώμα της σημείωσης".into(),
-            tags: vec![],
-            valid_from: "2026-12-23T18:00:00.000Z".into(),
-            pinned: false,
-            ai_visible: true,
-            probation: true,
-            origin_id: "user".into(),
-            evidence: vec![],
-            confidence: 0.8,
-        },
-    )
-    .expect("the note is stored");
-    drop(ledger);
-    let mut owner = owner(&home);
-    let listed = owner.call(
-        "memory.list_probation",
-        json!({"project_id": "proj-alpha", "limit": 5}),
-    );
-    assert_eq!(
-        listed["result"]["items"][0]["note_id"],
-        json!(waiting.note_id),
-        "{listed}"
-    );
-    assert_eq!(listed["result"]["items"][0]["title"], json!("Καλημέρα"));
-    let refused =
-        anonymous(&home).call("memory.list_probation", json!({"project_id": "proj-alpha"}));
-    assert_eq!(code(&refused), json!("ERR_UNAUTHENTICATED"), "{refused}");
-    let denied = owner.call("memory.index_sync", json!({"project_id": "proj-alpha"}));
-    assert_eq!(
-        code(&denied),
-        json!("ERR_DENIED"),
-        "the owner may not sync: {denied}"
-    );
-    let synced = system(&home).call("memory.index_sync", json!({"project_id": "proj-alpha"}));
-    assert_eq!(synced["result"]["indexed"], json!(1), "{synced}");
-    assert_eq!(synced["result"]["removed"], json!(0), "{synced}");
 }
 
 /// The settings of a model profile: the schema's own example, which is every member of `ProfileSettings`.

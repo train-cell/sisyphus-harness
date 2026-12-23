@@ -127,11 +127,6 @@ export interface EntryRecord {
   readonly content_sha256: string;
   readonly created_at: string;
 }
-export interface EntryHit {
-  readonly entry_id: string;
-  readonly session_id: string;
-  readonly exact: boolean;
-}
 export interface PruneReport {
   readonly frames_pruned: number;
   readonly spans: { readonly spans_moved: number; readonly day_rows_written: number };
@@ -275,10 +270,6 @@ export interface LedgerMethods {
     result: EntryRecord;
   };
   "ledger.get_branch": { params: { leaf_entry_id: string }; result: EntryRecord[] };
-  "ledger.session_search": {
-    params: { session_id: string; query: string; limit: number };
-    result: EntryHit[];
-  };
 }
 
 /** A record of the ledger, as the ledger writes it, for a check that returns it unchanged. */
@@ -663,17 +654,5 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
     types: { params: "BranchRequest", result: "[EntryRecord]" },
     params: object<{ leaf_entry_id: string }>({ leaf_entry_id: str }),
     result: list(entryRecord),
-  },
-  "ledger.session_search": {
-    principals: SYSTEM,
-    writes: false,
-    repeat: "none",
-    types: { params: "EntrySearch", result: "[EntryHit]" },
-    params: object<LedgerMethods["ledger.session_search"]["params"]>({
-      session_id: str,
-      query: str,
-      limit: int,
-    }),
-    result: list(record<EntryHit>({ entry_id: str, session_id: str, exact: bool })),
   },
 };

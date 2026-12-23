@@ -1,0 +1,40 @@
+{
+  "type": "SearchRules",
+  "value": {
+    "algorithm_version": "1.0.0",
+    "normalization": "nfd_casefold_sigma_nfc",
+    "split_points": [
+      "_",
+      "-",
+      "::",
+      "/"
+    ],
+    "aliases": [
+      {
+        "term": "μνήμη",
+        "expansions": [
+          "μνημη",
+          "memory"
+        ]
+      }
+    ],
+    "keep_exact_terms": true,
+    "word_forms": [
+      {
+        "script": "greek",
+        "shortest_stem": 3,
+        "endings": [
+          "α",
+          "εσ",
+          "ων",
+          ""
+        ]
+      }
+    ],
+    "filler_words": [
+      "η",
+      "το",
+      "the"
+    ]
+  }
+}

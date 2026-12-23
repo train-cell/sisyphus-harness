@@ -5,7 +5,7 @@
 mod common;
 
 use common::runs::{RUN, SESSION, count, event, finish_with, key, move_to, setup, submit_goal};
-use common::{fresh_clocked, hash_of, receipt, seed_session_on};
+use common::{fresh_clocked, hash_of, receipt, seed_session_on, talks};
 use harness_ledger::blobs::{self, GRACE_SECONDS};
 use harness_ledger::entries;
 use harness_ledger::runs::{self, EventMessage, RunEntry, RunEventRequest};
@@ -67,10 +67,7 @@ fn an_event_names_the_message_and_the_entry_that_were_kept_with_it() {
         (kept.content_sha256.as_str(), kept.role.as_str()),
         (hash_of(TEXT).as_str(), "user")
     );
-    assert_eq!(
-        entries::search(&ledger, SESSION, "σισυφος", 10).unwrap()[0].entry_id,
-        entry
-    );
+    assert_eq!(talks::find(&ledger, SESSION, "σισυφος"), [entry.as_str()]);
 
     let written = TABLES.map(|table| count(&home, table));
     assert_eq!(write(&ledger, &first, &message(None)).unwrap(), told);

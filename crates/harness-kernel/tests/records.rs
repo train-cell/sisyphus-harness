@@ -52,7 +52,6 @@ fn every_ledger_method_is_for_the_system_only() {
         "ledger.prune_expired",
         "ledger.append_entry",
         "ledger.get_branch",
-        "ledger.session_search",
     ] {
         let refused = owner.call(method, json!({}));
         assert_eq!(

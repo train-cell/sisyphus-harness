@@ -6,6 +6,7 @@
 mod common;
 
 use common::runs::{RUN, SESSION, finish_with, key, submit_goal, to_verifying};
+use common::talks::find;
 use common::{fresh_clocked, receipt, seed_session_on};
 use harness_ledger::approvals::{self, ApprovalKind, ApprovalStatus, Decision, NewApproval};
 use harness_ledger::effects::{self, NewEffect};
@@ -322,9 +323,9 @@ fn a_fork_keeps_the_parent_of_an_entry_of_the_same_turn_whatever_the_ids_are() {
     add("entry-z", None, "user", "Διόρθωσε το τεστ");
     add("entry-a", Some("entry-z"), "assistant", "Έγινε");
     let fork = sessions::fork(&ledger, SESSION, 1, Some("session-fork".into())).unwrap();
-    let hits = entries::search(&ledger, &fork.session_id, "εγινε", 10).unwrap();
+    let hits = find(&ledger, &fork.session_id, "εγινε");
     assert_eq!(hits.len(), 1, "the copy of the answer is found");
-    let path = entries::branch(&ledger, &hits[0].entry_id).unwrap();
+    let path = entries::branch(&ledger, &hits[0]).unwrap();
     assert_eq!(path.len(), 2, "the copied answer still has its question");
 }
 

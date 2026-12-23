@@ -7,9 +7,11 @@ mod common;
 use harness_ledger::approvals::{self, ApprovalKind, NewApproval};
 use harness_ledger::arena::{self, NewArenaRun, NewExperiment};
 use harness_ledger::cron::{self, MissedRunPolicy, NewJob, OriginKind};
-use harness_ledger::evolution::organs::{self, OrganMetrics, OrganState};
+use harness_ledger::evolution::organs::{self, OrganReport};
 use harness_ledger::runs::{self, CommandKey, SubmitRun};
 use harness_ledger::{LedgerError, outbox, telemetry};
+use harness_protocol::contracts_generated::artifact_generated;
+use harness_protocol::contracts_generated::organ_generated::{OrganKind, OrganState};
 use harness_protocol::contracts_generated::rpc_generated::UtcTime;
 use serde_json::json;
 
@@ -91,13 +93,13 @@ fn approval(nonce: &str, expires: &str) -> NewApproval {
     }
 }
 
-fn organ(last_used: &str) -> OrganMetrics {
-    OrganMetrics {
+fn organ(last_used: &str) -> OrganReport {
+    OrganReport {
         organ_id: "organ-one".into(),
-        organ_kind: "toolpack".into(),
-        provenance: "human".into(),
+        organ_kind: OrganKind::Toolpack,
+        provenance: artifact_generated::OriginKind::Human,
         state: OrganState::Active,
-        pinned: false,
+        state_since_utc: last_used.into(),
         invocations_30d: 1,
         errors_30d: 0,
         avg_prompt_tokens: 120,
@@ -157,9 +159,13 @@ fn a_time_of_the_contract_form_is_stored_in_the_one_form_of_the_ledger() {
         run.unwrap().value.deadline_utc.as_deref(),
         Some("2027-12-23T09:00:00.000Z")
     );
-    organs::upsert(&ledger, &organ(SHORT)).unwrap();
-    let used = organs::get(&ledger, "organ-one").unwrap().last_used_utc;
-    assert_eq!(used.as_deref(), Some("2026-12-23T17:00:00.000Z"));
+    organs::record(&ledger, &organ(SHORT)).unwrap();
+    let stored = organs::get(&ledger, "organ-one").unwrap();
+    assert_eq!(
+        stored.last_used_utc.as_deref(),
+        Some("2026-12-23T17:00:00.000Z")
+    );
+    assert_eq!(stored.state_since_utc, "2026-12-23T17:00:00.000Z");
 }
 
 #[test]
@@ -214,10 +220,13 @@ fn a_text_that_is_no_utc_time_is_refused_with_its_member() {
         );
         refused_at(telemetry::gaps(&ledger, wrong), "/since_utc", wrong);
         refused_at(
-            organs::upsert(&ledger, &organ(wrong)),
-            "/last_used_utc",
+            organs::record(&ledger, &organ(wrong)),
+            "/state_since_utc",
             wrong,
         );
+        let mut used = organ(SHORT);
+        used.last_used_utc = Some(wrong.into());
+        refused_at(organs::record(&ledger, &used), "/last_used_utc", wrong);
         refused_at(
             outbox::enqueue(&ledger, "vault", "key-one", &json!({}), wrong),
             "/next_retry_utc",

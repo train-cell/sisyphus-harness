@@ -10,7 +10,6 @@ import type { JsonValue } from "../../reader.ts";
 import {
   anyJson,
   bool,
-  type Check,
   contract,
   int,
   list,
@@ -20,6 +19,7 @@ import {
   optional,
   str,
 } from "../checks.ts";
+import { type Page, page } from "./page.ts";
 import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 import { type Listing, listing } from "./store.ts";
 
@@ -34,17 +34,7 @@ export type IdeaState = (typeof IDEA_STATES)[number];
 export type ArenaPurpose = (typeof ARENA_PURPOSES)[number];
 export type ArenaOutcome = (typeof ARENA_OUTCOMES)[number];
 
-export interface Page<T> {
-  readonly items: T[];
-  readonly next_cursor: string | null;
-}
-
 /** The shapes of this namespace that are not contract types. */
-export interface IndexSync {
-  readonly indexed: number;
-  readonly removed: number;
-  readonly unindexed: string[];
-}
 export interface ArmOutcomeCount {
   readonly arm: string;
   readonly outcome: string;
@@ -123,19 +113,6 @@ export interface HistoryRequest {
   readonly before_utc?: string;
   readonly limit?: number;
 }
-export interface ProjectRef {
-  readonly project_id: string;
-}
-export interface NoteSearch {
-  readonly project_id: string;
-  readonly query: string;
-  readonly for_ai: boolean;
-  readonly limit: number;
-}
-export interface NoteRef {
-  readonly note_id: string;
-}
-export type ProbationList = Listing & { readonly project_id: string };
 export interface FlagRef {
   readonly flag_id: string;
   readonly model_id: string;
@@ -188,10 +165,6 @@ export interface RecordMethods {
   "cron.trigger_now": { params: JobTrigger; result: C["CronJob"] };
   "cron.record_execution": { params: ExecutionReport; result: C["CronExecution"] };
   "cron.history": { params: HistoryRequest; result: C["CronExecution"][] };
-  "memory.index_sync": { params: ProjectRef; result: IndexSync };
-  "memory.fts_search": { params: NoteSearch; result: C["MemoryHit"][] };
-  "memory.get_note": { params: NoteRef; result: C["NoteHeader"] };
-  "memory.list_probation": { params: ProbationList; result: Page<C["NoteHeader"]> };
   "flags.list": { params: Listing; result: Page<C["FeatureFlag"]> };
   "flags.get": { params: FlagRef; result: C["FeatureFlag"] };
   "flags.set": { params: FlagSetting; result: C["FeatureFlag"] };
@@ -211,11 +184,6 @@ export interface RecordMethods {
 }
 
 const ideaState = oneOf<IdeaState>(...IDEA_STATES);
-
-/** A page of records: the records, and the cursor of the next page. */
-function page<T>(item: Check<T>): Check<Page<T>> {
-  return object<Page<T>>({ items: list(item), next_cursor: nullable(str) });
-}
 
 export const recordSpecs: Specs<RecordMethods> = {
   "cron.list": {
@@ -318,42 +286,6 @@ export const recordSpecs: Specs<RecordMethods> = {
       limit: optional(int),
     }),
     result: list(contract("CronExecution")),
-  },
-  "memory.index_sync": {
-    principals: SYSTEM,
-    writes: true,
-    repeat: "command_id",
-    types: { params: "ProjectRef", result: "IndexSync" },
-    params: object<ProjectRef>({ project_id: str }),
-    result: object<IndexSync>({ indexed: int, removed: int, unindexed: list(str) }),
-  },
-  "memory.fts_search": {
-    principals: OWNER_SYSTEM,
-    writes: false,
-    repeat: "none",
-    types: { params: "NoteSearch", result: "[MemoryHit]" },
-    params: object<NoteSearch>({ project_id: str, query: str, for_ai: bool, limit: int }),
-    result: list(contract("MemoryHit")),
-  },
-  "memory.get_note": {
-    principals: OWNER_SYSTEM,
-    writes: false,
-    repeat: "none",
-    types: { params: "NoteRef", result: "NoteHeader" },
-    params: object<NoteRef>({ note_id: str }),
-    result: contract("NoteHeader"),
-  },
-  "memory.list_probation": {
-    principals: OWNER_SYSTEM,
-    writes: false,
-    repeat: "none",
-    types: { params: "ProbationList", result: "ProbationPage" },
-    params: object<ProbationList>({
-      project_id: str,
-      limit: optional(int),
-      cursor: optional(nullable(str)),
-    }),
-    result: page(contract("NoteHeader")),
   },
   "flags.list": {
     principals: OWNER_SYSTEM,

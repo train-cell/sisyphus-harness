@@ -169,6 +169,15 @@ impl Ledger {
         Ok(value)
     }
 
+    /// Moves every commit from the write-ahead file into the database and empties that file, which still holds pages as they were
+    /// before the last changes. Returns false when a reader was in the way; the next call, or the next start, does it then.
+    pub fn empty_write_ahead_file(&self) -> Result<bool> {
+        let busy: i64 = self
+            .lock()
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+        Ok(busy == 0)
+    }
+
     /// Runs `read` in one transaction of the reading connection, so all its statements see the same commit: the last one
     /// before the first statement. Reads never change anything.
     pub(crate) fn read<T>(&self, read: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {

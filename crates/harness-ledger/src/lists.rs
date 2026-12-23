@@ -69,6 +69,20 @@ fn keys_after(
     })
 }
 
+/// One page of records: their keys from one query, and each of them read by the module that owns it.
+pub(crate) fn page_of<T>(
+    ledger: &Ledger,
+    sql: &str,
+    after: Option<&str>,
+    limit: u32,
+    read: impl Fn(&Connection, &str) -> Result<T>,
+) -> Result<Page<T>> {
+    let limit = check_limit(limit)?;
+    let (keys, next_cursor) = split(keys_after(ledger, sql, after, limit)?, limit);
+    let items = ledger.read(|connection| keys.iter().map(|id| read(connection, id)).collect())?;
+    Ok(Page { items, next_cursor })
+}
+
 /// Cron jobs, in job id order. A job whose row cannot be read is named in the page, and the others stay.
 pub fn cron_jobs(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<JobPage> {
     cron::page(ledger, check_limit(limit)?, after)

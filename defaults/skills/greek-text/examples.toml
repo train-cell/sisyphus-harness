@@ -1,0 +1,15 @@
+# Requests that call for this skill, and requests that do not. A test asks the selection about each of them.
+yes = [
+  "Translate the settings page to Greek",
+  "the Greek labels look wrong",
+  "write a Greek message for the error",
+  "Μετάφρασε αυτό στα ελληνικά",
+  "διόρθωσε τα ορθογραφικά λάθη στη σελίδα",
+  "γράψε την ανακοίνωση σε απλά ελληνικά",
+]
+no = [
+  "Translate this to English",
+  "Μετάφρασε τη σελίδα στα αγγλικά",
+  "Why does the search miss accents?",
+  "Φτιάξε το τεστ",
+]

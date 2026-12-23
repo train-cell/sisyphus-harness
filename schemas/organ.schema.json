@@ -276,6 +276,10 @@
         "state": {
           "$ref": "#/$defs/OrganState"
         },
+        "state_since_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime",
+          "description": "Since when it has this state. An organ that was never used counts from here."
+        },
         "pinned": {
           "type": "boolean",
           "description": "A pinned organ is never archived automatically."
@@ -316,6 +320,7 @@
         "organ_kind",
         "provenance",
         "state",
+        "state_since_utc",
         "pinned",
         "invocations_30d",
         "errors_30d",

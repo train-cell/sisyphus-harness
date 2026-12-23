@@ -2,14 +2,13 @@
 //! (plan Appendix B). Each is a thin call over the ledger's function, with its parameters decoded as the
 //! ledger takes them. Methods that no ledger function serves yet stay out of the table's `Registered` state.
 
-use super::{Context, decode, ledger_call, write};
+use super::{Context, ledger_call, write};
 use crate::errors::KernelError;
 use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult};
 use harness_ledger::error::LedgerError;
 use harness_ledger::evolution::ideas::{self, IdeaState};
 use harness_ledger::flags::{self, FlagSetting};
 use harness_ledger::lists;
-use harness_ledger::memory;
 use harness_ledger::profiles;
 use harness_protocol::validate;
 use serde::{Deserialize, Serialize};
@@ -129,39 +128,6 @@ pub fn profiles_stage(context: &Context<'_>, params: &Value) -> Result<Value, Ke
                 .map_err(|_| LedgerError::Internal("a profile does not serialize".into()))
         },
     )
-}
-
-#[derive(Serialize, Deserialize)]
-struct NoteRef {
-    note_id: String,
-}
-
-/// `memory.get_note`: one note.
-pub fn memory_get_note(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: NoteRef| {
-        memory::get(ledger, &request.note_id)
-    })
-}
-
-#[derive(Serialize, Deserialize)]
-struct NoteSearch {
-    project_id: String,
-    query: String,
-    for_ai: bool,
-    limit: u32,
-}
-
-/// `memory.fts_search`: notes of one project that match a query.
-pub fn memory_fts_search(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: NoteSearch| {
-        memory::search(
-            ledger,
-            &request.project_id,
-            &request.query,
-            request.for_ai,
-            request.limit,
-        )
-    })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -332,46 +298,4 @@ pub fn ideas_list(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
     ledger_call(context, params, |ledger, request: Listing| {
         lists::ideas(ledger, request.limit, request.cursor.as_deref())
     })
-}
-
-#[derive(Serialize, Deserialize)]
-struct ProbationList {
-    project_id: String,
-    #[serde(default = "default_limit")]
-    limit: u32,
-    #[serde(default)]
-    cursor: Option<String>,
-}
-
-/// `memory.list_probation`: the notes of one project that wait for a person, a page at a time.
-pub fn memory_list_probation(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    let request: ProbationList = decode(params)?;
-    context.check_project_claim(&request.project_id)?;
-    reply(lists::probation(
-        context.app.ledger.as_ref(),
-        &request.project_id,
-        request.limit,
-        request.cursor.as_deref(),
-    ))
-}
-
-#[derive(Serialize, Deserialize)]
-struct ProjectRef {
-    project_id: String,
-}
-
-/// `memory.index_sync`: brings the search index of one project in line with its notes (system only).
-pub fn memory_index_sync(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    let request: ProjectRef = decode(params)?;
-    context.check_project_claim(&request.project_id)?;
-    write(
-        context,
-        "memory.index_sync",
-        params,
-        |_, tx, request: ProjectRef| {
-            let sync = memory::index_sync_in(tx, &request.project_id)?;
-            serde_json::to_value(sync)
-                .map_err(|_| LedgerError::Internal("an index sync does not serialize".into()))
-        },
-    )
 }

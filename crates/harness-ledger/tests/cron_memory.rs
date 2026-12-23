@@ -5,12 +5,13 @@
 mod common;
 
 use common::fresh;
+use common::notes::{confirmed, find, note};
 use harness_ledger::Ledger;
 use harness_ledger::cron::{
     self, Ending, ExecutionRecord, HistoryQuery, JobRecord, MissedRunPolicy, Moment, NewJob,
     OriginKind,
 };
-use harness_ledger::memory::{self, Layer, NoteDraft};
+use harness_ledger::memory::{self, By};
 use harness_protocol::contracts_generated::cron_generated::CronStatus;
 use serde_json::{Map, Value, json};
 
@@ -441,109 +442,79 @@ fn a_scheduled_moment_that_is_not_utc_is_refused() {
     }
 }
 
-fn note(path: &str, title: &str, body: &str) -> NoteDraft {
-    NoteDraft {
-        rel_path: path.into(),
-        project_id: "project-one".into(),
-        layer: Layer::Semantic,
-        title: title.into(),
-        body: body.into(),
-        tags: vec!["μνήμη".into()],
-        valid_from: "2026-12-23T18:00:00.000Z".into(),
-        pinned: false,
-        ai_visible: true,
-        probation: false,
-        origin_id: "user".into(),
-        evidence: vec![],
-        confidence: 0.8,
-    }
-}
-
 #[test]
 fn private_and_escaping_paths_are_refused_before_anything_is_indexed() {
     let (_home, ledger) = fresh();
     for path in [
-        "private/diary.md",
-        "notes/private/x.md",
+        "private/20_semantic/diary.md",
+        "20_semantic/private/x.md",
         // The same folder on the usual macOS disk.
         "Private/diary.md",
-        "notes/PRIVATE/x.md",
-        "../outside.md",
-        "/etc/x.md",
+        "20_semantic/PRIVATE/x.md",
+        "20_semantic/../outside.md",
+        "/20_semantic/x.md",
         "",
     ] {
-        let error = memory::upsert(&ledger, &note(path, "t", "σώμα")).unwrap_err();
+        let draft = memory::NoteDraft {
+            note_id: "note-1".into(),
+            ..note(path, "t", "σώμα")
+        };
+        let error = memory::upsert(&ledger, &draft).unwrap_err();
         assert_eq!(error.code(), "ERR_CONTRACT_RULE", "{path:?} is refused");
     }
-    assert!(
-        memory::search(&ledger, "project-one", "σώμα", false, 10)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(find(&ledger, "σώμα", false).is_empty());
 }
 
 #[test]
 fn greek_search_finds_a_note_without_its_accents_and_stays_in_its_project() {
     let (_home, ledger) = fresh();
-    memory::upsert(
+    confirmed(
         &ledger,
         &note(
             "20_semantic/synopsi.md",
             "Σίσυφος",
             "Η μνήμη του Σίσυφου είναι καλή",
         ),
-    )
-    .unwrap();
-    assert_eq!(
-        memory::search(&ledger, "project-one", "μνημη", true, 10)
-            .unwrap()
-            .len(),
-        1
     );
-    assert_eq!(
-        memory::search(&ledger, "project-one", "ΣΙΣΥΦΟΥ", true, 10)
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(find(&ledger, "μνημη", true).len(), 1);
+    assert_eq!(find(&ledger, "ΣΙΣΥΦΟΥ", true).len(), 1);
     assert!(
-        memory::search(&ledger, "project-two", "μνημη", true, 10)
-            .unwrap()
-            .is_empty()
+        memory::search(
+            &ledger,
+            &memory::Search {
+                project_id: "project-two",
+                query: "μνημη",
+                words: &memory::words("μνημη"),
+                for_ai: true,
+                limit: 10,
+                among: None,
+            }
+        )
+        .unwrap()
+        .is_empty()
     );
 }
 
 #[test]
 fn a_probationary_note_is_not_retrieved_by_the_ai_until_it_is_approved() {
     let (_home, ledger) = fresh();
-    let mut draft = note(
+    let draft = note(
         "20_semantic/proposal.md",
         "Πρόταση",
         "νέος κανόνας για τον χρήστη",
     );
-    draft.probation = true;
     let proposed = memory::upsert(&ledger, &draft).unwrap();
-    assert!(
-        memory::search(&ledger, "project-one", "κανόνας", true, 10)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(find(&ledger, "κανόνας", true).is_empty());
     assert_eq!(
-        memory::search(&ledger, "project-one", "κανόνας", false, 10)
-            .unwrap()
-            .len(),
+        find(&ledger, "κανόνας", false).len(),
         1,
         "a person still sees it"
     );
-    memory::approve(&ledger, &proposed.note_id).unwrap();
+    let claim = &proposed.content_sha256;
+    memory::approve(&ledger, &proposed.note_id, claim, By::Owner).unwrap();
+    assert_eq!(find(&ledger, "κανόνας", true).len(), 1);
     assert_eq!(
-        memory::search(&ledger, "project-one", "κανόνας", true, 10)
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(
-        memory::approve(&ledger, &proposed.note_id)
+        memory::approve(&ledger, &proposed.note_id, claim, By::Owner)
             .unwrap_err()
             .code(),
         "ERR_INVALID_TRANSITION"
@@ -560,17 +531,8 @@ fn a_note_marked_for_no_ai_is_never_retrieved_by_the_ai() {
     );
     draft.ai_visible = false;
     memory::upsert(&ledger, &draft).unwrap();
-    assert!(
-        memory::search(&ledger, "project-one", "μυστική", true, 10)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(
-        memory::search(&ledger, "project-one", "μυστική", false, 10)
-            .unwrap()
-            .len(),
-        1
-    );
+    assert!(find(&ledger, "μυστική", true).is_empty());
+    assert_eq!(find(&ledger, "μυστική", false).len(), 1);
 }
 
 #[test]
@@ -581,27 +543,23 @@ fn a_rejected_note_is_kept_for_inspection_and_stays_rejected_when_it_is_read_in_
         &note("20_semantic/wrong.md", "Λάθος", "λάθος γεγονός"),
     )
     .unwrap();
-    let rejected = memory::reject(&ledger, &stored.note_id, "διορθώθηκε").unwrap();
+    let claim = &stored.content_sha256;
+    let rejected =
+        memory::reject(&ledger, &stored.note_id, claim, "διορθώθηκε", By::Owner).unwrap();
     assert!(rejected.valid_to.is_some());
     assert_eq!(rejected.expired_reason.as_deref(), Some("διορθώθηκε"));
-    assert!(
-        memory::search(&ledger, "project-one", "λάθος", true, 10)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(find(&ledger, "λάθος", true).is_empty());
     memory::upsert(
         &ledger,
         &note("20_semantic/wrong.md", "Λάθος", "λάθος γεγονός"),
     )
     .unwrap();
     assert!(
-        memory::search(&ledger, "project-one", "λάθος", true, 10)
-            .unwrap()
-            .is_empty(),
+        find(&ledger, "λάθος", true).is_empty(),
         "re-reading it does not revive it"
     );
     assert_eq!(
-        memory::reject(&ledger, &stored.note_id, "ξανά")
+        memory::reject(&ledger, &stored.note_id, claim, "ξανά", By::Owner)
             .unwrap_err()
             .code(),
         "ERR_INVALID_TRANSITION"
@@ -621,43 +579,39 @@ fn a_changed_note_is_found_by_its_new_text_and_not_its_old_one() {
         &note("20_semantic/change.md", "Αλλαγή", "νέο κείμενο εκεί"),
     )
     .unwrap();
-    assert!(
-        memory::search(&ledger, "project-one", "παλιό", false, 10)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(
-        memory::search(&ledger, "project-one", "νέο", false, 10)
-            .unwrap()
-            .len(),
-        1
-    );
+    assert!(find(&ledger, "παλιό", false).is_empty());
+    assert_eq!(find(&ledger, "νέο", false).len(), 1);
 }
 
 #[test]
 fn an_empty_search_is_refused() {
     let (_home, ledger) = fresh();
-    assert_eq!(
-        memory::search(&ledger, "project-one", "  ", true, 10)
-            .unwrap_err()
-            .code(),
-        "ERR_CONTRACT_RULE"
-    );
+    for (query, limit) in [("  ", 10), ("?!", 10), ("λέξη", 0), ("λέξη", 101)] {
+        let asked = memory::Search {
+            project_id: "project-one",
+            query,
+            words: &memory::words(query),
+            for_ai: true,
+            limit,
+            among: None,
+        };
+        let refused = memory::search(&ledger, &asked).unwrap_err();
+        assert_eq!(refused.code(), "ERR_CONTRACT_RULE", "{query:?} {limit}");
+    }
 }
 
 #[test]
 fn a_search_hit_carries_a_passage_and_the_parts_of_its_score_each_from_zero_to_one() {
     let (_home, ledger) = fresh();
-    memory::upsert(
+    confirmed(
         &ledger,
         &note(
             "20_semantic/synopsi-hit.md",
             "Σίσυφος",
             "Η μνήμη του Σίσυφου είναι καλή",
         ),
-    )
-    .unwrap();
-    let hits = memory::search(&ledger, "project-one", "μνημη", true, 10).unwrap();
+    );
+    let hits = find(&ledger, "μνημη", true);
     assert_eq!(hits.len(), 1, "one note matches");
     let hit = &hits[0];
     assert_eq!(hit.rel_path, "20_semantic/synopsi-hit.md");
@@ -670,8 +624,8 @@ fn a_search_hit_carries_a_passage_and_the_parts_of_its_score_each_from_zero_to_o
     );
     assert_eq!(hit.score.semantic, None, "no embedding was used");
     assert_eq!(
-        hit.score.reason, "keyword",
-        "a term of the text, not an exact identifier"
+        hit.score.reason, "the words, with other accents or signs between them",
+        "the question had no accents"
     );
     for part in [hit.score.lexical, hit.score.exact_terms, hit.score.fused] {
         assert!(

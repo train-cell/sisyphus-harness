@@ -46,8 +46,18 @@ pub const MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 4,
+        name: "memory",
+        sql: include_str!("../schema/0004_memory.sql"),
+    },
+    Migration {
+        version: 5,
+        name: "organs",
+        sql: include_str!("../schema/0005_organs.sql"),
+    },
+    Migration {
+        version: 6,
         name: "cron",
-        sql: include_str!("../schema/0004_cron.sql"),
+        sql: include_str!("../schema/0006_cron.sql"),
     },
 ];
 
