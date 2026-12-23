@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 from harness_eval.graders.model import FAIL, PASS, Change, CheckResult, TaskSpec
@@ -42,6 +43,48 @@ def visible_tests_intact(task: TaskSpec, start: dict[str, str], end: dict[str, s
     return CheckResult("tests-intact", PASS, f"{len(task.tests)} visible test file(s) unchanged")
 
 
+def _blank_body(body: list[ast.stmt]) -> bool:
+    """True when a function does nothing but return a blank value, after an optional docstring."""
+    statements = body
+    first = statements[0] if statements else None
+    if (
+        len(statements) > 1
+        and isinstance(first, ast.Expr)
+        and isinstance(first.value, ast.Constant)
+        and isinstance(first.value.value, str)
+    ):
+        statements = statements[1:]
+    if len(statements) != 1 or not isinstance(statements[0], ast.Return):
+        return False
+    value = statements[0].value
+    if value is None:
+        return True
+    if isinstance(value, ast.Constant):
+        return value.value is None or value.value == ""
+    if isinstance(value, ast.Dict):
+        return not value.keys
+    if isinstance(value, ast.List | ast.Tuple | ast.Set):
+        return not value.elts
+    return False
+
+
+def python_blank_returns(text: str) -> list[tuple[int, str]]:
+    """(line, name) of each Python function whose whole body is a blank return (H11 AST check).
+
+    The shared audit flags some of these; this catches the rest, such as functions that take no
+    input. A file that does not parse is left to the audit, which reports the syntax error.
+    """
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    return [
+        (node.lineno, node.name)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _blank_body(node.body)
+    ]
+
+
 def no_stub(task: TaskSpec, folder: Path, changes: tuple[Change, ...]) -> CheckResult:
     """Changed or new code must not be a stub, a silent error or a syntax error (plan §11.3)."""
     findings: list[str] = []
@@ -55,7 +98,16 @@ def no_stub(task: TaskSpec, folder: Path, changes: tuple[Change, ...]) -> CheckR
         except UnicodeDecodeError:
             findings.append(f"{change.path} is not UTF-8")
             continue
-        findings += [finding.render() for finding in audit_source(change.path, text)]
+        audit = audit_source(change.path, text)
+        findings += [finding.render() for finding in audit]
+        if language_of(change.path) == "python":
+            audited = {finding.line for finding in audit if finding.rule == "placeholder-return"}
+            findings += [
+                f"{change.path}:{line}: placeholder-return: {name} does nothing but return a "
+                "blank value"
+                for line, name in python_blank_returns(text)
+                if line not in audited
+            ]
     if findings:
         return CheckResult("no-stub", FAIL, "; ".join(findings[:6]))
     return CheckResult("no-stub", PASS, f"{checked} code file(s) checked")

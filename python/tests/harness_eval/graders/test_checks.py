@@ -56,6 +56,34 @@ def test_no_stub_rejects_a_pass_body_and_accepts_real_code(tmp_path: Path) -> No
     assert no_stub(task, work, _changes(("calc/add.py", "modified"))).status == "pass"
 
 
+def test_no_stub_rejects_a_python_placeholder_return_and_keeps_real_early_returns(
+    tmp_path: Path,
+) -> None:
+    task = load_task(task_dir(tmp_path, code_draft()))
+    work = tmp_path / "w"
+    (work / "calc").mkdir(parents=True)
+    changes = _changes(("calc/add.py", "modified"))
+    placeholders = (
+        "def add(a, b):\n    return None\n",
+        "def add(a, b):\n    return ''\n",
+        "def add(a, b):\n    return []\n",
+        "def add(a, b):\n    return {}\n",
+        "def add(a, b):\n    return\n",
+        "def get():\n    return None\n",
+        'def add(a, b):\n    """Adds two numbers."""\n    return None\n',
+    )
+    for source in placeholders:
+        (work / "calc" / "add.py").write_text(source, encoding="utf-8")
+        result = no_stub(task, work, changes)
+        assert result.status == "fail", source
+        assert "placeholder" in result.detail, source
+    (work / "calc" / "add.py").write_text("def add(a, b):\n    ...\n", encoding="utf-8")
+    assert no_stub(task, work, changes).status == "fail"  # the audit flags empty-body
+    real = "def add(a, b):\n    if a is None:\n        return None\n    return a + b\n"
+    (work / "calc" / "add.py").write_text(real, encoding="utf-8")
+    assert no_stub(task, work, changes).status == "pass"
+
+
 def test_no_stub_ignores_files_that_are_not_code(tmp_path: Path) -> None:
     task = load_task(task_dir(tmp_path, code_draft()))
     work = tmp_path / "w"
