@@ -1,0 +1,111 @@
+/** What a person reads about jobs, in Greek or in English. */
+import type { ContractTypes } from "@harness/protocol";
+import type { MissedSummary } from "./decide.ts";
+
+export type Language = "el" | "en";
+
+/** The language of a text: Greek when it holds a Greek letter. */
+export const languageOf = (text: string): Language =>
+  /\p{Script=Greek}/u.test(text) ? "el" : "en";
+
+/** Why an execution did not succeed. The codes are kept in the summary of the execution. */
+export type FailureReason =
+  | "deadline"
+  | "worker_ended"
+  | "interrupted"
+  | "worktree"
+  | "blueprint"
+  | "cancelled"
+  | "budget"
+  | "run_failed";
+
+const REASONS: Record<FailureReason, Record<Language, string>> = {
+  deadline: { el: "ξεπέρασε το όριο χρόνου", en: "it went over its time limit" },
+  worker_ended: { el: "το πρόγραμμά της σταμάτησε", en: "its program stopped" },
+  interrupted: {
+    el: "διακόπηκε, και δεν ξαναρχίζει μόνη της για να μη γίνει κάτι δύο φορές",
+    en: "it was interrupted, and it does not start again by itself so that nothing happens twice",
+  },
+  worktree: {
+    el: "δεν μπόρεσε να ετοιμαστεί φάκελος εργασίας",
+    en: "no working folder could be made for it",
+  },
+  blueprint: { el: "η περιγραφή της δεν διαβάζεται", en: "its description cannot be read" },
+  cancelled: { el: "ακυρώθηκε", en: "it was cancelled" },
+  budget: { el: "τελείωσε το όριο δαπάνης της", en: "it used up its budget" },
+  run_failed: { el: "δεν πέρασαν οι έλεγχοί της", en: "its checks did not pass" },
+};
+
+export interface ResultNote {
+  readonly name: string;
+  readonly status: ContractTypes["CronStatus"];
+  readonly reason?: FailureReason;
+  readonly answer?: string;
+  readonly files?: number;
+  readonly missed?: MissedSummary;
+}
+
+export function resultText(note: ResultNote, language: Language): string {
+  const isGreek = language === "el";
+  const lines: string[] = [];
+  if (note.status === "succeeded") {
+    if (note.answer === undefined) {
+      lines.push(
+        isGreek ? `Η εργασία «${note.name}» τελείωσε.` : `The job "${note.name}" is done.`,
+      );
+    } else lines.push(note.answer);
+  } else {
+    const why = note.reason === undefined ? "" : `: ${REASONS[note.reason][language]}`;
+    lines.push(
+      isGreek
+        ? `Η εργασία «${note.name}» δεν ολοκληρώθηκε${why}.`
+        : `The job "${note.name}" did not finish${why}.`,
+    );
+  }
+  if (note.files !== undefined && note.files > 0) {
+    lines.push(
+      isGreek
+        ? `Αλλαγές σε ${count(note.files, "αρχείο", "αρχεία")} περιμένουν την έγκρισή σου.`
+        : `Changes in ${count(note.files, "file", "files")} wait for your approval.`,
+    );
+  }
+  const missed = note.missed?.missed ?? 0;
+  if (missed > 0) {
+    lines.push(
+      isGreek
+        ? `Αυτή η εκτέλεση καλύπτει ${count(missed, "ώρα που χάθηκε", "ώρες που χάθηκαν")}.`
+        : `This run stands for ${count(missed, "missed time", "missed times")}.`,
+    );
+  }
+  return lines.join("\n");
+}
+
+const count = (many: number, one: string, more: string): string =>
+  `${many} ${many === 1 ? one : more}`;
+
+export function pausedText(name: string, failures: number, language: Language): string {
+  return language === "el"
+    ? `Η εργασία «${name}» απέτυχε ${failures} φορές στη σειρά και μπήκε σε παύση. Δες το ιστορικό της, διόρθωσε την αιτία και πάτα «Συνέχεια».`
+    : `The job "${name}" failed ${failures} times in a row and is paused. Look at its history, repair the cause and choose "Resume".`;
+}
+
+export interface SkippedJob {
+  readonly name: string;
+  readonly missed: number;
+  readonly next: string | null;
+}
+
+/** One message for everything that was skipped at once, for example after a night with the computer off. */
+export function skippedText(jobs: readonly SkippedJob[], language: Language): string {
+  const isGreek = language === "el";
+  const head = isGreek
+    ? "Όσο το σύστημα δεν έτρεχε, παραλείφθηκαν:"
+    : "These were skipped while the harness was not running:";
+  const lines = jobs.map((job) => {
+    const next = job.next ?? (isGreek ? "καμία" : "none");
+    return isGreek
+      ? `- «${job.name}»: ${count(job.missed, "φορά", "φορές")}. Επόμενη: ${next}`
+      : `- "${job.name}": ${count(job.missed, "time", "times")}. Next: ${next}`;
+  });
+  return [head, ...lines].join("\n");
+}
