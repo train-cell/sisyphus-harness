@@ -124,7 +124,8 @@ export async function stopKernelAt(appHome: string): Promise<void> {
   await systemCall(appHome, "kernel.shutdown", {}).catch(() => undefined);
   const socketPath = join(appHome, "run", "kernel.sock");
   const until = Date.now() + 10_000;
-  while (await accepts(socketPath)) {
+  // The socket closes first; the process ends when its ledger is closed.
+  while ((await accepts(socketPath)) || kernelsOf(appHome).length > 0) {
     if (Date.now() > until) throw new Error("the kernel did not stop within 10 seconds");
     await new Promise((done) => setTimeout(done, 25));
   }
