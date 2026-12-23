@@ -29,7 +29,8 @@ pub fn fsync_dir(path: &Path) -> Result<(), StoreError> {
 }
 
 /// Gives the content of a file to the drive without waiting until the drive has written it. A later full flush on the same
-/// drive (`File::sync_all`, `fsync_dir`) waits for this content too; until then a loss of power may take it.
+/// drive (`File::sync_all`, `fsync_dir`) waits for this content too; until then a loss of power may take it. This is so on macOS;
+/// on Linux `fsync` itself waits.
 pub fn hand_over(file: &File) -> Result<(), StoreError> {
     loop {
         match nix::unistd::fsync(file) {

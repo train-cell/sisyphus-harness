@@ -211,7 +211,7 @@ impl BlobStore {
                 Ok(temp) => temps.push(temp),
                 Err(error) => {
                     for temp in &temps {
-                        fsx::remove_file_if_exists(&temp.path)?;
+                        let _ = fsx::remove_file_if_exists(&temp.path);
                     }
                     return Err(error.into());
                 }
@@ -263,11 +263,12 @@ impl BlobStore {
             keep(&rows)
         });
         if kept.is_err() {
-            // Without a row nothing knows the file. On a low disk every refused try would leave one more.
+            // Without a row nothing knows the file. On a low disk every refused try would leave one more. The caller hears why the
+            // put was refused, not what went wrong here, and one file that stays is no reason to leave the others.
             for temp in temps {
-                fsx::remove_file_if_exists(&temp.path)?;
-                if self.index.get_blob(&temp.sha256)?.is_none() {
-                    fsx::remove_file_if_exists(&self.root.join(&temp.sha256))?;
+                let _ = fsx::remove_file_if_exists(&temp.path);
+                if matches!(self.index.get_blob(&temp.sha256), Ok(None)) {
+                    let _ = fsx::remove_file_if_exists(&self.root.join(&temp.sha256));
                 }
             }
         }
