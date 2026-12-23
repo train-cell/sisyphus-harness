@@ -1408,6 +1408,7 @@ pub const SHAPES: &[Shape] = &[
         name: "HardwareAnswer",
         fields: &[
             ("newest", "HardwareNewest|null"),
+            ("is_damaged", "boolean"),
             ("limits", "AtOnce"),
             ("at_once", "AtOnce"),
         ],

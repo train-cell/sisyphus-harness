@@ -158,18 +158,24 @@ fn a_measurement_of_a_minute_from_now_is_new() {
     assert_eq!(newest.age_seconds(START_MS), 0);
 }
 
+/// One bit of a text is enough: it is no JSON then, no text at all, or no time.
 #[test]
 fn a_damaged_row_is_an_error_and_not_a_missing_measurement() {
-    let (home, ledger) = fresh();
-    hardware::record(&ledger, &example("profile-large-mac")).unwrap();
-    let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
-    raw.execute(
-        "UPDATE hardware_profiles SET profile_json = '{\"format\":1}'",
-        [],
-    )
-    .unwrap();
-    let error = hardware::newest(&ledger).unwrap_err();
-    assert_eq!(error.code(), "ERR_LEDGER_CORRUPT");
+    for damage in [
+        "profile_json = '{\"format\":1}'",
+        "profile_json = substr(profile_json, 2)",
+        "profile_json = CAST(X'7BFF7D' AS TEXT)",
+        "profile_json = X'7B7D'",
+        "measured_utc = '2026-12-23 yesterday'",
+    ] {
+        let (home, ledger) = fresh();
+        hardware::record(&ledger, &example("profile-large-mac")).unwrap();
+        let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
+        raw.execute(&format!("UPDATE hardware_profiles SET {damage}"), [])
+            .unwrap();
+        let error = hardware::newest(&ledger).unwrap_err();
+        assert_eq!(error.code(), "ERR_LEDGER_CORRUPT", "{damage}: {error}");
+    }
 }
 
 /// A home from before this migration keeps what it has, and nothing was measured there.

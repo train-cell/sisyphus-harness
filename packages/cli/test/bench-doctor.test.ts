@@ -1,5 +1,7 @@
 /** The line of `doctor` about the measured ability of this computer (plan Appendix J1). */
 import { availableParallelism, release, totalmem } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { HardwareAnswer } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { folderWith, removeFolders } from "../../importers/test/support/folder.ts";
@@ -48,6 +50,7 @@ const answer = (age: number, changed: string[] = []): HardwareAnswer => ({
     age_seconds: age,
     changed,
   },
+  is_damaged: false,
   limits: { ...basisOf(changed), runs: 6, sandboxes: 12, test_jobs: 1, cron_jobs: 3 },
   at_once: { ...basisOf(changed), runs: 2, sandboxes: 4, test_jobs: 1, cron_jobs: 0 },
 });
@@ -72,6 +75,13 @@ describe("what the doctor says about the measurement", () => {
     const said = measuredText({ ...answer(0, ["cores"]), newest: null });
     expect(said).toMatchObject({ state: "limited", next: expect.stringMatching(COMMAND) });
     expect(said.says).toMatch(/^not measured.*careful/);
+    expect(said.says).toContain(KEPT);
+  });
+
+  it("a damaged one: it says that, and not that nobody measured", () => {
+    const said = measuredText({ ...answer(0, ["cores"]), newest: null, is_damaged: true });
+    expect(said).toMatchObject({ state: "limited", next: expect.stringMatching(COMMAND) });
+    expect(said.says).toMatch(/^the measurement is damaged.*careful/);
     expect(said.says).toContain(KEPT);
   });
 
@@ -133,5 +143,16 @@ describe("doctor", () => {
     const { found } = await line(at.home);
     expect(found?.says).toContain(`${atOnceText(limits)} at once`);
     expect(found?.says).not.toMatch(/4,?000/);
+  });
+
+  /** The harness works with a damaged measurement, so nothing is missing, and doctor does not say that the program is not ready. */
+  it("names a damaged measurement, and the program is still ready", async () => {
+    await at.system.call("ability.record_hardware", profileAt(new Date().toISOString()));
+    const ledger = new DatabaseSync(join(at.home, "state/ledger.sqlite"));
+    ledger.exec("UPDATE hardware_profiles SET profile_json = substr(profile_json, 2)");
+    ledger.close();
+    const { exit, found } = await line(at.home);
+    expect([exit, found?.state]).toEqual([0, "limited"]);
+    expect(found?.says).toMatch(/damaged/);
   });
 });

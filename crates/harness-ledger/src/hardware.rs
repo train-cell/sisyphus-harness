@@ -44,7 +44,7 @@ impl Newest {
     /// Seconds since the measurement; 0 for one that lies a little ahead.
     #[must_use]
     pub fn age_seconds(&self, now_ms: i64) -> i64 {
-        // A stored time always parses; if it ever did not, the measurement counts as old and not as new.
+        // `newest` has read the time; if it ever did not parse, the measurement would count as old and not as new.
         let measured = utc_millis(&self.measured_utc).unwrap_or(0);
         ((now_ms - measured) / 1000).max(0)
     }
@@ -87,14 +87,15 @@ pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>, profile: &Value) -> Resu
 /// computer that was never measured.
 pub fn newest(ledger: &Ledger) -> Result<Option<Newest>> {
     let row: Option<(String, String, String)> = ledger.read(|connection| {
-        Ok(connection
+        connection
             .query_row(
                 "SELECT profile_json, measured_utc, recorded_at FROM hardware_profiles
                  ORDER BY profile_number DESC LIMIT 1",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
-            .optional()?)
+            .optional()
+            .map_err(unreadable)
     })?;
     let Some((text, measured_utc, recorded_at)) = row else {
         return Ok(None);
@@ -103,11 +104,27 @@ pub fn newest(ledger: &Ledger) -> Result<Option<Newest>> {
     check_contract("HardwareProfile", &profile).map_err(|error| {
         LedgerError::Corrupt(format!("the stored measurement does not fit: {error}"))
     })?;
+    if utc_millis(&measured_utc).is_none() {
+        return Err(LedgerError::Corrupt(
+            "the stored time of the measurement is no time".into(),
+        ));
+    }
     Ok(Some(Newest {
         profile,
         measured_utc,
         recorded_at,
     }))
+}
+
+/// One wrong bit makes a text that is no text. SQLite does not notice it, so it is an error of the value and not of the file.
+fn unreadable(error: rusqlite::Error) -> LedgerError {
+    use rusqlite::Error::{FromSqlConversionFailure, InvalidColumnType, Utf8Error};
+    match error {
+        FromSqlConversionFailure(..) | InvalidColumnType(..) | Utf8Error(..) => {
+            LedgerError::Corrupt(format!("the stored measurement does not read: {error}"))
+        }
+        other => other.into(),
+    }
 }
 
 /// Refuses a profile that does not explain itself: a reading twice, a missing value or a limit without a reason, a reason

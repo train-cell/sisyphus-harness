@@ -24,16 +24,21 @@ export const NOT_MEASURED: Said = {
 };
 
 /** The numbers are those that the kernel keeps to. The profile is what another program said, and it may say more. */
-export function measuredText({ newest, limits }: HardwareAnswer): Said {
+export function measuredText({ newest, is_damaged, limits }: HardwareAnswer): Said {
   const numbers = `${atOnceText(limits)} at once`;
+  const careful = (why: string): Said => ({
+    state: "limited",
+    says: `${why}, so ${CAREFUL}: ${numbers}`,
+    next: AGAIN,
+  });
+  if (is_damaged) return careful("the measurement is damaged");
   if (newest === null) return { ...NOT_MEASURED, says: `${NOT_MEASURED.says}: ${numbers}` };
   const { changed, age_seconds: age } = newest;
   if (changed.length > 0) {
     const isOnlySystem = changed.every((name) => name === "os_version");
-    const why = isOnlySystem
-      ? "measured before a new version of the system"
-      : "measured on another computer";
-    return { state: "limited", says: `${why}, so ${CAREFUL}: ${numbers}`, next: AGAIN };
+    return careful(
+      isOnlySystem ? "measured before a new version of the system" : "measured on another computer",
+    );
   }
   const days = Math.floor(age / DAY);
   const when = days === 0 ? "today" : `${count(days, "day")} ago`;

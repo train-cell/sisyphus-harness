@@ -1,6 +1,6 @@
 /** The `ability.*` methods: what this computer can do, as it was measured (ability.rs, plan Appendix J1). */
 import type { ContractTypes } from "../../contracts.generated.ts";
-import { contract, int, list, nullable, object, oneOf, str } from "../checks.ts";
+import { bool, contract, int, list, nullable, object, oneOf, str } from "../checks.ts";
 import { type NoParams, OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 
 type HardwareProfile = ContractTypes["HardwareProfile"];
@@ -26,6 +26,8 @@ export interface AtOnce {
 
 export interface HardwareAnswer {
   readonly newest: HardwareNewest | null;
+  /** The newest measurement is there and does not read. `newest` is null then, and the numbers are careful. */
+  readonly is_damaged: boolean;
   /**
    * What the harness keeps to while the computer has room: the measured limits, but none higher than this computer can hold. A person is
    * shown these. The profile is what another program said.
@@ -70,6 +72,7 @@ export const abilitySpecs: Specs<AbilityMethods> = {
           changed: list(str),
         }),
       ),
+      is_damaged: bool,
       limits: atOnce,
       at_once: atOnce,
     }),

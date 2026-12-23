@@ -175,25 +175,41 @@ fn after_an_update_of_the_system_the_old_measurement_is_shown_and_does_not_count
     }
 }
 
-/// Nobody hears that nothing was measured while the row is there and does not read. Work goes on with careful numbers.
+/// Nobody hears that nothing was measured while the row is there and does not read. Work goes on with careful numbers, and the next
+/// measurement counts again.
 #[test]
-fn a_damaged_measurement_is_an_error_and_stops_no_work() {
+fn a_damaged_measurement_is_named_and_stops_no_work() {
     let home = Home::new();
     let _kernel = start_calm(&home);
     let mut system = home.system();
-    ok(
-        &mut system,
-        "ability.record_hardware",
-        measured([1, 1, 1, 1]),
-    );
-    stored(&home, "UPDATE hardware_profiles SET profile_json = '{'");
+    let profile = || measured([1, 1, 1, 1]);
     assert_eq!(
-        refused(&mut system, "ability.hardware", json!({})),
-        "ERR_LEDGER_CORRUPT"
+        ok(&mut system, "ability.hardware", json!({}))["is_damaged"],
+        json!(false)
     );
+    ok(&mut system, "ability.record_hardware", profile());
+    for damage in ["'{'", "CAST(X'7BFF7D' AS TEXT)"] {
+        stored(
+            &home,
+            &format!("UPDATE hardware_profiles SET profile_json = {damage}"),
+        );
+        let answer = ok(&mut home.owner(), "ability.hardware", json!({}));
+        assert_eq!(
+            (&answer["is_damaged"], &answer["newest"]),
+            (&json!(true), &Value::Null)
+        );
+        for which in ["limits", "at_once"] {
+            assert_eq!(answer[which]["basis"], json!("careful"));
+            assert_eq!(answer[which]["runs"], careful_runs());
+        }
+    }
     session(&mut system, "sess-cron", "cron");
     let run = contract("run-cron", "sess-cron", "/Users/example/p", json!({}));
     submit(&mut system, run, json!({}));
+    ok(&mut system, "ability.record_hardware", profile());
+    let answer = ok(&mut system, "ability.hardware", json!({}));
+    assert_eq!(answer["is_damaged"], json!(false));
+    assert_eq!(answer["limits"], numbers("measured", [1, 1, 1, 1]));
 }
 
 #[test]
