@@ -1,1 +1,1 @@
-Invoice totals are off by one cent for some amounts. A half cent should round up, away from zero, as the invoice rules say. Fix billing/money.py. Keep to_cents and its signature, and add no dependencies.
+Invoice totals are off by one cent for some amounts. A half cent rounds away from zero, so to_cents('0.125') must return 13 and to_cents('-0.125') must return -13. Change only billing/money.py, keep the name and signature of to_cents, and add no dependencies.
