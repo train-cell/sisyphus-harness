@@ -73,6 +73,40 @@ describe("a job that cannot be read", () => {
     expect(told()).toHaveLength(2);
   });
 
+  it("is told although another one was told on the same day, before the scheduler began anew", async () => {
+    const jobs = [];
+    for (const name of ["first", "second"]) jobs.push(await lab.job({ name, channel: "chat-1" }));
+    for (const job of jobs) {
+      lab.damage(job, YEARLY);
+      // Twice, because a message that is the same goes out once.
+      for (let starts = 0; starts < 2; starts += 1) {
+        const scheduler = lab.scheduler();
+        await look(scheduler);
+        await scheduler.stop();
+      }
+    }
+    const names = told().map(({ text }) =>
+      [...String(text).matchAll(/"(\w+)"/g)].map(([, name]) => name),
+    );
+    expect(names).toEqual([["first"], ["first", "second"]]);
+  });
+
+  it("because its ID is damaged stops alone too", async () => {
+    const broken = await lab.job({ name: "σπασμένη", channel: "chat-1", does: remind("α") });
+    const good = await lab.job({ name: "καλή", does: remind("β") });
+    lab.damage(broken, "job_id = CAST(x'6a6f62ff' AS TEXT)");
+    await live(lab, lab.scheduler(), 60, 30);
+    expect(await lab.rows(good)).toEqual(["10:00 succeeded"]);
+    expect(named()).toMatchObject([
+      { job: { name: "σπασμένη", problem: expect.stringMatching(/^\/job_id: /) } },
+    ]);
+    expect(told()).toHaveLength(1);
+    expect((await service.list()).map(({ name, job }) => [name, job === null])).toEqual([
+      ["καλή", false],
+      ["σπασμένη", true],
+    ]);
+  });
+
   it("is in the list of the person, who can pause it and nothing else", async () => {
     const broken = await lab.job({ name: "σπασμένη" });
     const lost = await lab.job({ name: "χαμένη" });

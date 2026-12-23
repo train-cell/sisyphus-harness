@@ -52,6 +52,46 @@ describe("a clock that was a year ahead for one look", () => {
     },
   );
 
+  it("holds back no message that it wrote, and the messages stay in their order", async () => {
+    const scheduler = await open("2026-12-23T09:30:00Z");
+    await lab.job({ name: "κάθε ώρα", channel: "chat-1", does: remind("α") });
+    await lab.job({ name: "skipping", policy: "skip", channel: "chat-2", does: remind("b") });
+    await look(scheduler);
+    lab.clock.set("2027-12-23T09:30:00Z");
+    await look(scheduler);
+    lab.clock.set("2026-12-23T09:31:00Z");
+    const wrote = lab.outbox();
+    expect(wrote.map(({ payload }) => payload.kind).sort()).toEqual([
+      "cron_result",
+      "cron_skipped",
+    ]);
+    const now = lab.clock.now().getTime();
+    expect(wrote.filter(({ due }) => Date.parse(due) > now)).toEqual([]);
+    // The outbox sends the earliest first, so messages that wait there together keep their order.
+    await live(lab, scheduler, 120, 30);
+    const results = lab.outbox().filter(({ target }) => target === "chat-1");
+    const due = results.slice(1).map((message) => Date.parse(message.due));
+    expect(due).toHaveLength(2);
+    expect(due).toEqual([...new Set(due)].sort((a, b) => a - b));
+  });
+
+  it("has timers whose time came with it: one ran, and the person reads that the other was skipped", async () => {
+    const scheduler = await open("2026-12-23T09:30:00Z");
+    const trigger = { kind: "once", at_utc: "2026-12-24T09:00:00Z" } as const;
+    const ran = await lab.job({ name: "runs", trigger, channel: "chat-1", does: remind("a") });
+    const lost = await lab.job({ name: "skips", trigger, policy: "skip", channel: "chat-1" });
+    await look(scheduler);
+    lab.clock.set("2027-12-23T09:30:00Z");
+    await look(scheduler);
+    lab.clock.set("2026-12-23T09:31:00Z");
+    await live(lab, scheduler, 48 * 60, 6 * 60);
+    expect(await lab.rows(ran)).toEqual(["09:00 succeeded"]);
+    expect(await lab.rows(lost)).toEqual(["09:00 skipped_missed"]);
+    const kinds = lab.outbox().map(({ payload }) => payload.kind);
+    expect(kinds.sort()).toEqual(["cron_result", "cron_skipped"]);
+    expect(plannedAgain()).toEqual([]);
+  });
+
   it("keeps the count of failures, and leaves a paused job alone", async () => {
     const scheduler = await open("2026-12-23T07:59:00Z");
     const failing = await lab.job({ name: "σπασμένη", does: taskText("fail") });

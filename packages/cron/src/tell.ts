@@ -2,6 +2,7 @@
  * What the scheduler tells people about jobs. Every message goes into the durable outbox of the kernel, once for its key, so a scheduler
  * that starts again sends nothing twice. The quiet hours of a job hold its messages back until they end.
  */
+import { createHash } from "node:crypto";
 import type { ContractTypes } from "@harness/protocol";
 import type { Clock } from "./clock.ts";
 import { type Call, codeOf } from "./kernel.ts";
@@ -21,6 +22,12 @@ import { zoneOf } from "./schedule/zone.ts";
 type Job = ContractTypes["CronJob"];
 type Execution = ContractTypes["CronExecution"];
 
+/**
+ * A message that nothing holds back is due so long ago. The time that it has keeps the order, and a clock that was years ahead when the
+ * message was written does not keep it for these years.
+ */
+const LONG_AGO_MS = 30 * 366 * 86_400_000;
+
 /** Whoever gets the results of a job. Of a job that cannot be read, nobody knows the quiet hours. */
 interface Addressee extends Partial<Pick<Job, "quiet_hours" | "timezone">> {
   readonly job_id: string;
@@ -28,7 +35,7 @@ interface Addressee extends Partial<Pick<Job, "quiet_hours" | "timezone">> {
   readonly delivery_channel?: string | null | undefined;
 }
 
-/** A message about one job of a group that is told together. `key` makes it one message however often it is sent. */
+/** What to tell about one job of a group. The keys of the whole group make it one message, however often it is sent. */
 export interface Told<Note, To extends Addressee = Job> {
   readonly job: To;
   readonly key: string;
@@ -80,7 +87,7 @@ export class Messages {
     return this.#byChannel(all, "cron_planned_again", "cron-planned-again", plannedAgainText);
   }
 
-  /** Messages for the jobs that cannot be read. On one day a job is told once. */
+  /** Messages for the jobs that cannot be read. On one day the same jobs are told once. */
   unreadable<To extends Addressee & UnreadableNote>(
     jobs: readonly To[],
     day: string,
@@ -102,8 +109,11 @@ export class Messages {
       if (channel === null || first === undefined) return [];
       const language = languageOf(group.map(({ job }) => job.name).join(" "));
       const notes = group.map(({ note }) => note);
+      // With the key of one job only, a group that has another job today would count as the message that was sent before.
+      const keys = createHash("sha256").update(group.map(({ key }) => key).join("\n"));
+      const key = `${prefix}-${keys.digest("hex").slice(0, 32)}`;
       const send = async (): Promise<void> => {
-        await this.#send(first.job, `${prefix}-${first.key}`, {
+        await this.#send(first.job, key, {
           kind,
           job_ids: group.map(({ job }) => job.job_id),
           text: say(notes, language),
@@ -127,7 +137,7 @@ export class Messages {
         target: job.delivery_channel,
         key,
         payload,
-        next_retry_utc: new Date(quietEnd ?? now).toISOString(),
+        next_retry_utc: new Date(quietEnd ?? now - LONG_AGO_MS).toISOString(),
       });
     } catch (error) {
       // The scheduler before this one has sent it, perhaps in other words.

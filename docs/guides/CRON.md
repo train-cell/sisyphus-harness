@@ -23,8 +23,8 @@ await service.save(proposal);
 was guessed. `save` is the yes to exactly that: when the next moments are not the shown ones any more, it refuses with
 `ERR_CRON_PROPOSAL_OLD`, and the proposal has to be looked at again.
 
-A name is one line of 1 to 64 characters, without control characters, and no two jobs share one. Two ways to write the same accented letter
-are the same name. The kernel decides this for everybody who registers a job; the service only says it earlier.
+A name is one line of 1 to 64 characters, without control characters or invisible ones, and no two jobs share one. Two ways to write the
+same accented letter are the same name. The kernel decides this for everybody who registers a job; the service only says it earlier.
 
 There are two kinds of work:
 
@@ -34,7 +34,8 @@ There are two kinds of work:
 | `task` | A separate worker runs a task contract with a pinned model, limits for tokens and cost, and a deadline |
 
 A task runs in mode `plan` (it reads and changes nothing) or `worktree` (it works in a copy of the last commit). Its changes come back
-as a patch that waits for a person. A job never merges anything, and it never starts or changes other jobs.
+as a patch that waits for a person. A job never merges anything, and it never starts or changes other jobs. The host says where the copies
+lie (`new Worktrees(folder)`): outside of the app home, because the kernel refuses a run in it.
 
 What a task may do is said by its task contract: the mode, the kinds of tools, the folders and the limits. **The `permissions` of a job are
 stored and not applied yet.** They add nothing to the contract, and they take nothing away from it. Every answer of the kernel about a job
@@ -83,12 +84,15 @@ plans it again for the first moment that has no line in the history and is outsi
 reads this once, with the old time and the new one. The failures in a row stay counted, and a paused job stays paused. An event that came
 under the wrong clock starts its job at once, and the time limit of a job that began then still ends it.
 
-Three things follow from this:
+These things follow from this:
 
 - Moments that ran while the clock was ahead have their run. A clock that was four hours ahead for two hours leaves a job of every hour
   waiting until it is behind the moments that ran.
 - Several missed moments can share one run, and only the last of them has a line. When the clock goes back over them, each of the others
   can still run once. A correction of up to ten minutes moves no plan, so the usual small corrections do not cause this.
+- A timer whose time came under the wrong clock is over, as after a sleep: it has run, or its policy was `skip` and the person reads that.
+- A message that was written under the wrong clock goes out all the same, unless quiet hours held it back: then it waits for their end as
+  that clock had it.
 - After a clock that was far behind, the number of missed moments that a run names also counts moments that had their run before.
 
 ## Run it now
@@ -141,8 +145,10 @@ A damaged file or another version can leave a job whose stored row nobody can re
 nowhere. Such a job stops alone, and the others run on.
 
 - `service.list()` names it with `job: null` and the place of the trouble in `problem`. Its history stays readable.
-- Whoever gets its results reads about it, at most once a day, until it is paused or repaired.
+- Whoever gets its results reads about it, at most once a day, until it is paused or repaired. When another job joins it on the same day,
+  one more message names both.
 - `service.pause(id)` works, because it needs nothing of the row. `runNow` and `resume` refuse with `ERR_CRON_UNREADABLE`, because their yes
-  would be empty.
+  would be empty. A job whose ID itself is damaged is in the list too, but nothing finds it by that ID, so it can be neither paused nor
+  started.
 - A run of it that goes on is written down at its end. After a repair the next look takes the job up again, and what came meanwhile counts
   as missed.
