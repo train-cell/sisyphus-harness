@@ -1,0 +1,486 @@
+/**
+ * One run, from its contract to its receipt (plan 7.1, H4). The vendored loop drives the turns. This file decides what a
+ * turn may cost, what is written down, when the run is over, and what the receipt says.
+ */
+import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
+import {
+  type AgentEvent,
+  type AgentLoopConfig,
+  type AgentMessage,
+  runAgentLoop,
+} from "@harness/pi-agent";
+import { canonicalJson, decode } from "@harness/protocol";
+import { type CheckedAnswer, lineOf } from "../checks/answer.ts";
+import type { ToolShape } from "../checks/arguments.ts";
+import { type Clock, systemClock } from "../clock.ts";
+import { codeOf, RuntimeError } from "../errors.ts";
+import { FlagSet } from "../flags/registry.ts";
+import type { Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
+import type { ModelInfo, ProviderAdapter } from "../providers/types.ts";
+import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
+import { admit, isFolder, offeredTools } from "./admission.ts";
+import { RunControl } from "./control.ts";
+import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
+import { Journal, type Observer, saidIn } from "./journal.ts";
+import { type Attempted, streamAnswer } from "./model-call.ts";
+import type {
+  CheckResult,
+  CheckRunner,
+  Steering,
+  TaskContract,
+  ToolGate,
+  ToolHost,
+  ToolSpec,
+} from "./ports.ts";
+import { receiptOf } from "./receipt.ts";
+import { RefusedAnswers } from "./refused.ts";
+import { Repeats } from "./repeats.ts";
+import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
+import { DEFAULT_SETTINGS, type RunSettings } from "./settings.ts";
+import { type AttemptUse, endOfTime, estimateTokens, NO_USE, Sizes, type Spend } from "./spend.ts";
+import { ToolRunner } from "./tools.ts";
+import { repairText, runChecks, verdict } from "./verify.ts";
+
+export interface RunDeps {
+  readonly provider: ProviderAdapter;
+  readonly modelId: string;
+  readonly systemPrompt: string;
+  readonly host: ToolHost;
+  readonly gate: ToolGate;
+  readonly store: RunStore;
+  readonly checks?: CheckRunner;
+  readonly steering?: Steering;
+  /** Cancels the run. Abort it with `Cancelled` to say why. */
+  readonly signal?: AbortSignal;
+  /** Without it every flag is off. */
+  readonly flags?: FlagSet;
+  readonly settings?: Partial<RunSettings>;
+  readonly observe?: Observer;
+  readonly clock?: Clock;
+  readonly random?: () => number;
+  readonly projectExists?: (root: string) => Promise<boolean>;
+}
+
+export interface RunResult {
+  /** As the record has it. */
+  readonly receipt: ResultReceipt;
+  /** The last answer of the model, or an empty text. */
+  readonly answer: string;
+  /** How often each flag changed what the run did. */
+  readonly flagsFired: Readonly<Record<string, number>>;
+}
+
+/**
+ * Runs a task to its end, or goes on with one that another worker left. It throws only when there can be no receipt: the
+ * contract is wrong, the record cannot be written, or another worker holds the run.
+ */
+export async function runTask(given: TaskContract, deps: RunDeps): Promise<RunResult> {
+  const contract = decode("TaskContract", given);
+  return new TaskRun(contract, deps).toEnd();
+}
+
+/** Leaves the vendored loop from inside one of its hooks. The reason is in the control. */
+class Left extends Error {}
+
+class TaskRun {
+  readonly #contract: TaskContract;
+  readonly #deps: RunDeps;
+  readonly #settings: RunSettings;
+  readonly #clock: Clock;
+  readonly #flags: FlagSet;
+  readonly #control = new RunControl();
+  readonly #repeats = new Repeats();
+  readonly #refused: RefusedAnswers;
+  readonly #journal: Journal;
+  #shared: SharedRetries;
+  readonly #sizes = new Sizes();
+  readonly #roles = new WeakMap<object, "steer">();
+  #tools: ToolRunner | null = null;
+  readonly #offered: readonly ToolSpec[];
+  readonly #shapes: ReadonlyMap<string, ToolShape>;
+  #spend: Spend | null = null;
+  #checked: CheckedAnswer | null = null;
+  #use: AttemptUse = { usage: NO_USE, tokens: 0, cost: 0 };
+  /** What the runtime itself has to say to the model before the next request. */
+  readonly #corrections: string[] = [];
+  #repairs = 0;
+  #results: CheckResult[] = [];
+  #answer = "";
+  #answerHandles: readonly string[] = [];
+
+  constructor(contract: TaskContract, deps: RunDeps) {
+    this.#contract = contract;
+    this.#deps = deps;
+    this.#settings = { ...DEFAULT_SETTINGS, ...deps.settings };
+    this.#clock = deps.clock ?? systemClock;
+    this.#flags = deps.flags ?? FlagSet.allOff();
+    this.#journal = new Journal(deps.store, deps.observe);
+    this.#shared = new SharedRetries(this.#settings.sharedRetries);
+    this.#refused = new RefusedAnswers(this.#repeats, this.#settings.maxRefusedAnswers);
+    this.#offered = offeredTools(contract, deps.host.tools);
+    this.#shapes = new Map(this.#offered.map((tool) => [tool.name, tool]));
+  }
+
+  async toEnd(): Promise<RunResult> {
+    const { store } = this.#deps;
+    const opened = await store.open();
+    if (canonicalJson(opened.run.contract) !== canonicalJson(this.#contract)) {
+      throw new RuntimeError(
+        "ERR_CONTRACT_CHANGED",
+        "the record has another contract for this run",
+      );
+    }
+    this.#control.listenToStore(store.interrupted);
+    this.#control.listenToCaller(this.#deps.signal);
+    const stopTimer = this.#limitTime(opened.run.created_at);
+    try {
+      await this.#work(opened.run.state, await readRecorded(opened, store));
+      return this.#resultOf(await this.#finish(opened.run.created_at));
+    } catch (error) {
+      // A worker that lost the run does not speak for it, also not when the next worker has ended it by now.
+      const why = store.interrupted.reason as Interruption | undefined;
+      if (why?.kind === "lost" || codeOf(error) === "ERR_STALE_LEASE") throw error;
+      // Whoever ended the run from outside wrote a receipt, and then every write of this worker is refused.
+      const stands = await store.receipt().catch(() => null); // intentionally ignored: the first error is thrown
+      if (stands !== null) return this.#resultOf(stands);
+      throw error;
+    } finally {
+      stopTimer?.();
+      this.#control.dispose();
+    }
+  }
+
+  #resultOf(receipt: ResultReceipt): RunResult {
+    return { receipt, answer: this.#answer, flagsFired: this.#flags.uses() };
+  }
+
+  /** The time limit of the contract and its deadline, whichever comes first. */
+  #limitTime(createdAt: string): (() => void) | null {
+    const first = endOfTime(this.#contract, createdAt, this.#settings.graceMs);
+    if (first === null) return null;
+    const over = () => this.#control.end("budget_exhausted", first.reason);
+    const left = first.at - this.#clock.now();
+    if (left <= 0) {
+      over();
+      return null;
+    }
+    return this.#clock.after(left, over);
+  }
+
+  async #work(state: string, recorded: Recorded): Promise<void> {
+    const { provider, modelId, host } = this.#deps;
+    if (state !== "reconciling") {
+      const begun = recorded.turns > 0 || recorded.messages.length > 0;
+      await this.#journal.event({
+        type: "status",
+        payload: begun ? { phase: "resumed", drop_text: true } : { phase: "started" },
+        ...(state === "running" ? {} : { nextState: "running" }),
+      });
+    }
+    const model = provider.model(modelId);
+    if (model !== null) this.#spend = spentSoFar(this.#contract, model, provider.local, recorded);
+    const refusal = await admit(
+      this.#contract,
+      provider,
+      model,
+      this.#spend,
+      this.#deps.projectExists ?? isFolder,
+    );
+    const looker = {
+      host,
+      store: this.#deps.store,
+      journal: this.#journal,
+      clock: this.#clock,
+      graceMs: this.#settings.graceMs,
+    };
+    this.#tools = new ToolRunner({
+      ...looker,
+      contract: this.#contract,
+      tools: this.#offered,
+      gate: this.#deps.gate,
+      control: this.#control,
+      repeats: this.#repeats,
+      maxOutputBytes: this.#settings.maxToolOutputBytes,
+      width: this.#settings.parallelism,
+    });
+    let seen = "";
+    if (state === "reconciling") {
+      const fates = await lookAtOpenEffects(looker);
+      if (!allKnown(fates)) {
+        this.#control.end("failed", "effect_unknown");
+        return;
+      }
+      if (fates.length === 0) {
+        await this.#journal.event({
+          type: "status",
+          payload: { phase: "resumed" },
+          nextState: "running",
+        });
+      }
+      seen = fateLines(fates);
+    }
+    countAgain(recorded, this.#repeats, this.#refused);
+    this.#repairs = recorded.repairs;
+    this.#shared = new SharedRetries(this.#settings.sharedRetries - recorded.retries);
+    const left = await answerLeftCalls(
+      recorded,
+      host.tools,
+      seen,
+      this.#journal,
+      this.#clock.now(),
+    );
+    const messages = [...recorded.messages, ...left];
+    if (refusal !== null) this.#control.end("failed", refusal);
+    if (model === null || this.#control.stop !== null) return;
+    await this.#loop(model, messages, recorded);
+  }
+
+  async #loop(model: ModelInfo, messages: Message[], recorded: Recorded): Promise<void> {
+    const prompts = this.#firstPrompts(messages);
+    const last = messages.at(-1);
+    if (prompts.length === 0 && last?.role === "assistant") {
+      // The worker before this one had an answer and stopped before the checks, or before it said what was wrong.
+      this.#answer = saidIn(last);
+      if (recorded.lastRefused)
+        this.#corrections.push("The last answer could not be used. Send it again.");
+      else prompts.push(...(await this.#afterAnswer()));
+      if (this.#control.stop !== null || (prompts.length === 0 && !recorded.lastRefused)) return;
+    }
+    try {
+      await runAgentLoop(
+        prompts,
+        { messages, tools: this.#tools?.forLoop() ?? [] },
+        this.#config(model),
+        (event) => this.#onEvent(event),
+        this.#control.signal,
+        (_model, context, options) =>
+          streamAnswer(
+            this.#callOf(model, context.messages),
+            context,
+            options?.signal ?? this.#control.signal,
+          ),
+      );
+    } catch (error) {
+      if (!(error instanceof Left)) this.#control.broken(error);
+    }
+  }
+
+  /** The system prompt and the goal, as far as they are not in the conversation yet. */
+  #firstPrompts(messages: readonly Message[]): AgentMessage[] {
+    const timestamp = this.#clock.now();
+    const prompts: AgentMessage[] = [];
+    if (!messages.some((message) => message.role === "system")) {
+      prompts.push({ role: "system", content: this.#deps.systemPrompt, timestamp });
+    }
+    if (!messages.some((message) => message.role === "user")) {
+      prompts.push({ role: "user", content: this.#contract.goal, timestamp });
+    }
+    return prompts;
+  }
+
+  #config(model: ModelInfo): AgentLoopConfig {
+    const { provider } = this.#deps;
+    return {
+      // The vendored loop only passes this on. The adapter knows its model itself.
+      model: {
+        id: model.id,
+        name: model.id,
+        api: provider.dialects[0] ?? "openai-completions",
+        provider: provider.id,
+        baseUrl: "",
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        reasoning: false,
+        contextWindow: model.contextWindow,
+        maxTokens: model.maxOutputTokens,
+      },
+      convertToLlm: (all) => all as Message[],
+      toolExecution: "parallel",
+      prepareRequest: async () => this.#beforeRequest(),
+      refuseToolCalls: () => {
+        const refusal = this.#runner().refusal();
+        return refusal === null ? undefined : (call) => refusal(call.id);
+      },
+      finishTurn: async () => (this.#control.stop === null ? undefined : { action: "end" }),
+      getSteeringMessages: async () => this.#steer(),
+      getFollowUpMessages: async () => this.#afterAnswer(),
+    };
+  }
+
+  #runner(): ToolRunner {
+    if (this.#tools === null) throw new TypeError("the tools are not ready");
+    return this.#tools;
+  }
+
+  #spent(): Spend {
+    if (this.#spend === null) throw new TypeError("no model was chosen");
+    return this.#spend;
+  }
+
+  /** The last point before money and time are spent on a turn. */
+  async #beforeRequest(): Promise<undefined> {
+    this.#leaveIfStopped();
+    const spend = this.#spent();
+    const limit = spend.reached();
+    if (limit !== null) this.#control.end("budget_exhausted", limit);
+    this.#leaveIfStopped();
+    spend.beginTurn();
+    await this.#journal.event({ type: "status", payload: { phase: "request", turn: spend.turns } });
+    this.#leaveIfStopped();
+  }
+
+  #leaveIfStopped(): void {
+    if (this.#control.stop !== null) throw new Left();
+  }
+
+  #callOf(model: ModelInfo, messages: readonly Message[]): Parameters<typeof streamAnswer>[0] {
+    const { provider } = this.#deps;
+    const spend = this.#spent();
+    const turn = spend.turns;
+    const inputTokens = estimateTokens(this.#sizes.of(messages));
+    const wanted = Math.min(this.#settings.maxOutputTokens, model.maxOutputTokens);
+    const room = spend.room(inputTokens, wanted);
+    if (typeof room !== "number") {
+      this.#control.end("budget_exhausted", room);
+      throw new Left();
+    }
+    const cache = this.#flags.isOn("prompt_cache");
+    if (cache) this.#flags.fired("prompt_cache");
+    return {
+      adapter: provider,
+      request: {
+        model,
+        maxOutputTokens: room,
+        cache,
+        ...(cache ? { sessionId: this.#contract.session_id } : {}),
+      },
+      tools: this.#shapes,
+      turn,
+      rule: this.#settings.retry,
+      shared: this.#shared,
+      patience: this.#settings.patience,
+      clock: this.#clock,
+      random: this.#deps.random ?? Math.random,
+      onAttempt: (done) => {
+        this.#use = this.#measured(done, inputTokens);
+        spend.add(this.#use);
+      },
+      onRetry: (failure, _made, waitMs) => this.#journal.retry(turn, failure, waitMs, this.#use),
+      onAnswer: (message, checked) => {
+        this.#checked = checked;
+        this.#runner().begin(turn, message, checked);
+      },
+      onFailure: (failure) => this.#control.end("failed", failure.reason),
+      onBroken: (error) => this.#control.broken(error),
+    };
+  }
+
+  #measured({ attempt, outputBytes }: Attempted, inputTokens: number): AttemptUse {
+    const { usage } = attempt.wire();
+    return this.#spent().measure(usage, mayHaveWorked(attempt), inputTokens, outputBytes);
+  }
+
+  async #onEvent(event: AgentEvent): Promise<void> {
+    if (event.type === "message_update") {
+      const update = event.assistantMessageEvent;
+      if (update.type === "text_delta") this.#journal.text(update.delta);
+      return;
+    }
+    if (event.type !== "message_end") return;
+    if (this.#control.stop !== null && this.#control.stop.kind !== "end") throw new Left();
+    const message = event.message;
+    const turn = this.#spent().turns;
+    if (message.role === "toolResult") await this.#runner().recordUnrun(message);
+    else if (message.role === "assistant") await this.#onAnswer(message, turn);
+    else {
+      const role = message.role === "system" ? "system" : (this.#roles.get(message) ?? "user");
+      await this.#journal.input(message, turn, role);
+    }
+  }
+
+  async #onAnswer(message: AssistantMessage, turn: number): Promise<void> {
+    // An answer that failed or was cancelled is not part of the conversation, and no provider gets it back.
+    if (message.stopReason === "error" || message.stopReason === "aborted") return;
+    const defect = this.#checked?.defect ?? null;
+    this.#answer = saidIn(message);
+    this.#answerHandles = await this.#journal.answer(message, turn, this.#use, defect);
+    const hasCalls = message.content.some((part) => part.type === "toolCall");
+    const refused = defect?.code ?? null;
+    const { ends, advice } = this.#refused.count({ turn, refused, hasCalls });
+    if (ends !== null) this.#control.end("failed", ends);
+    // Without a call there is no result that could say it, so the model hears it as a message.
+    if (defect !== null && !hasCalls) this.#corrections.push(`${lineOf(defect)}${advice}`);
+  }
+
+  /** New words for the model: first what the runtime has to say, then what the user wrote meanwhile. */
+  async #steer(): Promise<AgentMessage[]> {
+    if (this.#control.stop !== null) return [];
+    const fromUser = (await this.#deps.steering?.()) ?? [];
+    return [...this.#corrections.splice(0), ...fromUser].map((text) => this.#say(text));
+  }
+
+  #say(content: string): AgentMessage {
+    const message: Message = { role: "user", content, timestamp: this.#clock.now() };
+    this.#roles.set(message, "steer");
+    return message;
+  }
+
+  /** The model has nothing more to do, so the checks decide. The answer is a message when the work goes on. */
+  async #afterAnswer(): Promise<AgentMessage[]> {
+    if (this.#control.stop !== null) return [];
+    const checks = this.#contract.acceptance_checks;
+    await this.#journal.event({
+      type: "status",
+      payload: { phase: "verifying" },
+      nextState: "verifying",
+    });
+    this.#results = await runChecks(
+      checks,
+      this.#deps.checks,
+      this.#journal,
+      this.#control.signal,
+      {
+        clock: this.#clock,
+        graceMs: this.#settings.graceMs,
+      },
+    );
+    if (this.#control.stop !== null) return [];
+    const problem = verdict(checks, this.#results);
+    if (problem !== "check_failed" || this.#repairs >= this.#flags.number("check_repair"))
+      return [];
+    this.#repairs += 1;
+    this.#flags.fired("check_repair");
+    await this.#journal.event({
+      type: "status",
+      payload: { phase: "repair", round: this.#repairs },
+      nextState: "running",
+    });
+    return [this.#say(repairText(checks, this.#results))];
+  }
+
+  async #finish(startedUtc: string): Promise<ResultReceipt> {
+    const { store } = this.#deps;
+    const stop = this.#control.stop;
+    if (stop?.kind === "broken") throw stop.error;
+    if (stop?.kind === "ended") {
+      const stands = await store.receipt();
+      if (stands === null)
+        throw new RuntimeError("ERR_RECORD_GONE", "the run ended without a receipt");
+      return stands;
+    }
+    await this.#journal.flush();
+    const { openEffects, approvals } = await store.account();
+    return store.finish(
+      receiptOf(this.#contract, {
+        stop,
+        results: this.#results,
+        answer: this.#answerHandles,
+        openEffects,
+        approvals,
+        usage: this.#spend?.usage ?? NO_USE,
+        startedUtc,
+        nowMs: this.#clock.now(),
+      }),
+    );
+  }
+}

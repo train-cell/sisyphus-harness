@@ -188,14 +188,19 @@ pub fn project(home: &Home) -> PathBuf {
 
 /// A person's run in a real project, in this mode. The answer has its lease.
 pub fn run_in(client: &mut Client, run: &str, root: &std::path::Path, mode: &str) -> i64 {
+    submitted_in(client, run, root, mode)["run"]["lease_epoch"]
+        .as_i64()
+        .unwrap()
+}
+
+/// The same, with the whole answer: it has the token of the worker too.
+pub fn submitted_in(client: &mut Client, run: &str, root: &std::path::Path, mode: &str) -> Value {
     let session_id = format!("sess-{run}");
     session(client, &session_id, "tui");
     let caps = json!({"max_tokens": 1000});
     let mut contract = contract(run, &session_id, root.to_str().unwrap(), caps);
     contract["mode"] = json!(mode);
-    submit(client, contract, json!({}))["run"]["lease_epoch"]
-        .as_i64()
-        .unwrap()
+    submit(client, contract, json!({}))
 }
 
 /// Everything that a kernel keeps, by name and content. Tokens, sockets and the log are no state.

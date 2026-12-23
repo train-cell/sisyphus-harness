@@ -256,8 +256,11 @@ fn an_effect_that_may_have_been_dispatched_is_never_dispatched_again() {
             runs::get(&ledger, RUN).unwrap().state,
             RunState::Reconciling
         );
-        let again = effects::dispatch(&ledger, &effect.effect_id, 0).unwrap_err();
-        assert_eq!(again.code(), "ERR_INVALID_TRANSITION", "{point}");
+        // The worker of before has lost its lease with the crash, and whoever has the next one cannot dispatch it either.
+        for (lease, code) in [(0, "ERR_STALE_LEASE"), (1, "ERR_INVALID_TRANSITION")] {
+            let again = effects::dispatch(&ledger, &effect.effect_id, lease).unwrap_err();
+            assert_eq!(again.code(), code, "{point}");
+        }
         let settled = effects::reconcile(&ledger, &effect.effect_id).unwrap();
         assert_eq!(settled.state, EffectState::Reconciled, "{point}");
     }

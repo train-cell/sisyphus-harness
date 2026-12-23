@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from typing import NamedTuple
 
 from tree_sitter import Node
 
 from harness_eval.stub_audit.model import Finding, Source
-from harness_eval.stub_audit.tree import explained, line_of, parse, statements, text_of, walk
+from harness_eval.stub_audit.tree import deeper, explained, line_of, parse, statements, text_of
 
 MACROS = {"todo", "unimplemented"}
 BLANK = {
@@ -31,6 +33,40 @@ ZERO = re.compile(r"0(?:\.0)?(?:_?[iuf](?:\d+|size))?")
 # An arm for every error. A pattern that names one kind of error is a decision, not a cover-up.
 ANY_ERROR = re.compile(r"Err\(\s*(?:_?[a-z]\w*|_|\.\.)\s*\)")
 TEST_ATTRIBUTE = re.compile(r"#\[\s*(?:\w+::)*test\b")
+TEST_MODULE = re.compile(r"#\[\s*cfg\(\s*test\b")
+
+
+class Spot(NamedTuple):
+    """A node, and what stands around it. `in_test`: inside a test file or a `#[cfg(test)]` module,
+    where fakes are normal. `is_test`: under a `#[test]`."""
+
+    node: Node
+    in_test: bool
+    is_test: bool
+
+
+def spots(root: Node, in_test: bool) -> Iterator[Spot]:
+    """Every node in the order of the text. The attributes of an item are the ones that stand above
+    it, also with line comments between them."""
+    stack = [(Spot(root, in_test, False), False, 0)]
+    while stack:
+        spot, opens_tests, depth = stack.pop()
+        yield spot
+        children = spot.node.children
+        below = deeper(depth) if children else depth
+        inside = spot.in_test or opens_tests
+        is_test = is_test_module = False
+        found = []
+        for child in children:
+            opens = is_test_module and child.type == "mod_item"
+            found.append((Spot(child, inside, is_test), opens, below))
+            if child.type == "attribute_item":
+                text = text_of(child)
+                is_test = is_test or TEST_ATTRIBUTE.match(text) is not None
+                is_test_module = is_test_module or TEST_MODULE.match(text) is not None
+            elif child.is_named and child.type != "line_comment":
+                is_test = is_test_module = False
+        stack.extend(reversed(found))
 
 
 def check(file: Source, source: str) -> list[Finding]:
@@ -44,46 +80,25 @@ def check(file: Source, source: str) -> list[Finding]:
         "expression_statement": check_dropped_ok,
         "function_item": check_function,
     }
-    for node in walk(root):
-        rule = rules.get(node.type)
+    for spot in spots(root, file.in_test):
+        rule = rules.get(spot.node.type)
         if rule:
-            findings += rule(file, node)
+            findings += rule(file, spot)
     return findings
 
 
-def check_macro(file: Source, node: Node) -> list[Finding]:
+def check_macro(file: Source, spot: Spot) -> list[Finding]:
+    node = spot.node
     macro = text_of(node.child_by_field_name("macro")).split("::")[-1]
     if macro in MACROS:
         return [file.finding(line_of(node), "missing-code", f"{macro}! instead of code")]
     return []
 
 
-def check_attribute(file: Source, node: Node) -> list[Finding]:
-    if re.match(r"#\[\s*ignore\b", text_of(node)):
-        return [file.finding(line_of(node), "skipped-test", "ignored test never runs")]
+def check_attribute(file: Source, spot: Spot) -> list[Finding]:
+    if re.match(r"#\[\s*ignore\b", text_of(spot.node)):
+        return [file.finding(line_of(spot.node), "skipped-test", "ignored test never runs")]
     return []
-
-
-def attributes_of(node: Node) -> list[str]:
-    found: list[str] = []
-    before = node.prev_named_sibling
-    while before is not None and before.type in {"attribute_item", "line_comment"}:
-        found.append(text_of(before))
-        before = before.prev_named_sibling
-    return found
-
-
-def is_test_code(file: Source, node: Node) -> bool:
-    """True inside a test file or a `#[cfg(test)]` module, where fakes are normal."""
-    if file.in_test:
-        return True
-    parent = node.parent
-    while parent is not None:
-        if parent.type == "mod_item":
-            if any(re.match(r"#\[\s*cfg\(\s*test\b", text) for text in attributes_of(parent)):
-                return True
-        parent = parent.parent
-    return False
 
 
 def working_statements(block: Node) -> list[Node]:
@@ -103,10 +118,10 @@ def is_blank(node: Node) -> bool:
     return value in BLANK or bool(EMPTY_COLLECTION.fullmatch(value) or ZERO.fullmatch(value))
 
 
-def check_function(file: Source, node: Node) -> list[Finding]:
+def check_function(file: Source, spot: Spot) -> list[Finding]:
+    node = spot.node
     body = node.child_by_field_name("body")
-    is_test = any(TEST_ATTRIBUTE.match(text) for text in attributes_of(node))
-    if body is None or explained(file, node) or (is_test_code(file, node) and not is_test):
+    if body is None or explained(file, node) or (spot.in_test and not spot.is_test):
         return []
     name = text_of(node.child_by_field_name("name"))
     work = working_statements(body)
@@ -123,7 +138,8 @@ def check_function(file: Source, node: Node) -> list[Finding]:
     return []
 
 
-def check_arm(file: Source, node: Node) -> list[Finding]:
+def check_arm(file: Source, spot: Spot) -> list[Finding]:
+    node = spot.node
     pattern = text_of(node.child_by_field_name("pattern")).strip()
     value = node.child_by_field_name("value")
     if value is None or not ANY_ERROR.fullmatch(pattern) or explained(file, node):
@@ -134,7 +150,8 @@ def check_arm(file: Source, node: Node) -> list[Finding]:
     return []
 
 
-def check_if_let(file: Source, node: Node) -> list[Finding]:
+def check_if_let(file: Source, spot: Spot) -> list[Finding]:
+    node = spot.node
     condition = text_of(node.child_by_field_name("condition"))
     body = node.child_by_field_name("consequence")
     if body is None or not re.match(r"let\s+Err\(", condition) or explained(file, node):
@@ -144,22 +161,24 @@ def check_if_let(file: Source, node: Node) -> list[Finding]:
     return [file.finding(line_of(node), "silent-error", "`if let Err` hides the error")]
 
 
-def check_dropped_result(file: Source, node: Node) -> list[Finding]:
+def check_dropped_result(file: Source, spot: Spot) -> list[Finding]:
     """`let _ = call();` throws an error away. Macros such as write! to a String cannot fail."""
+    node = spot.node
     value = node.child_by_field_name("value")
     if text_of(node.child_by_field_name("pattern")) != "_" or value is None:
         return []
     if value.type not in {"call_expression", "await_expression"}:
         return []
-    if is_test_code(file, node) or explained(file, node):
+    if spot.in_test or explained(file, node):
         return []
     return [file.finding(line_of(node), "silent-error", "`let _ =` throws the result away")]
 
 
-def check_dropped_ok(file: Source, node: Node) -> list[Finding]:
+def check_dropped_ok(file: Source, spot: Spot) -> list[Finding]:
+    node = spot.node
     if not re.search(r"\.ok\(\)\s*;$", text_of(node)) or not node.named_children:
         return []
     call = node.named_children[0]
-    if call.type != "call_expression" or is_test_code(file, node) or explained(file, node):
+    if call.type != "call_expression" or spot.in_test or explained(file, node):
         return []
     return [file.finding(line_of(node), "silent-error", "`.ok();` throws the error away")]

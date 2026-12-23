@@ -43,3 +43,59 @@ license_file = "reuse/licenses/hermes.txt"
 # path = "apps/web/public/icons/*.svg"
 # origin = "https://..."    # or "made for this project"
 # license = "OFL-1.1"       # OFL-1.1 for fonts only
+
+[[file]]
+source = "pi"
+original = "packages/agent/src/agent-loop.ts"
+path = "vendor/pi-agent/src/agent-loop.ts"
+method = "changed"
+sha256 = "329fa31a7b288edcf7df176c8d48e3d72a9fc89b91241fc949617fabac185795"
+changes = "Comments for a stricter compiler, and one hook that refuses a whole batch of tool calls. See vendor/pi-agent/CHANGES.md."
+
+[[file]]
+source = "pi"
+original = "packages/agent/src/types.ts"
+path = "vendor/pi-agent/src/types.ts"
+method = "changed"
+sha256 = "0e4e04242e6ab27231a4203949b8e093370fa11e7071e30c58e41ac0f51db45f"
+changes = "No type from pi-schema, and the type of the hook that refuses a batch. See vendor/pi-agent/CHANGES.md."
+
+[[file]]
+source = "pi"
+original = "packages/agent/src/stream-fn.ts"
+path = "vendor/pi-agent/src/stream-fn.ts"
+method = "changed"
+sha256 = "e6b6a312166a1da4f72e3e038b215a142b0610b8c6dbe8112bcde1d53d2e1079"
+changes = "Only a header with the origin."
+
+[[file]]
+source = "pi"
+original = "packages/agent/test/agent-loop.test.ts"
+path = "vendor/pi-agent/test/agent-loop.test.ts"
+method = "changed"
+sha256 = "6d5aadd8e8c215fcdfcf9ae05365263a7fda6ef4f78448bff7cb760cf920f08e"
+changes = "The schema builders come from a file of ours, and the file is not type checked. See vendor/pi-agent/CHANGES.md."
+
+[[file]]
+source = "pi"
+original = "packages/agent/src/index.ts"
+path = "vendor/pi-agent/src/index.ts"
+method = "changed"
+sha256 = "acb4bfa0557773bfc791ab71761509aa251e33e04a9437d942569b8ba8b97ead"
+changes = "Exports only the vendored files."
+
+[[file]]
+source = "pi"
+original = "packages/agent/package.json"
+path = "vendor/pi-agent/package.json"
+method = "changed"
+sha256 = "7f0142ab51d8056a6c6aa3b2cc0b0b7f4d47007a354a8927785cb213077b56e7"
+changes = "Our package name, one entry point and one dependency."
+
+[[file]]
+source = "pi"
+original = "packages/agent"
+path = "vendor/pi-agent/CHANGES.md"
+method = "changed"
+sha256 = "21f9a21dc1d570d09f0ad181ed16bb63bb682d75c4fe3b5ab91d853d4de32081"
+changes = "Written by this project: the list of the changes to the vendored files."

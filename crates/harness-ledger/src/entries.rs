@@ -73,22 +73,14 @@ pub fn append_in(ledger: &Ledger, tx: &Transaction<'_>, request: &NewEntry) -> R
         .clone()
         .unwrap_or_else(|| ledger.new_id("entry"));
     if let Some(parent) = &request.parent_entry_id {
-        let parent_session: Option<String> = tx
-            .query_row(
-                "SELECT session_id FROM session_entries WHERE entry_id = ?1",
-                [parent],
-                |row| row.get(0),
-            )
-            .optional()?;
-        match parent_session {
-            None => return Err(LedgerError::NotFound(format!("entry {parent}"))),
-            Some(session) if session != request.session_id => {
-                return Err(LedgerError::ContractRule {
-                    path: "/parent_entry_id".into(),
-                    message: "a parent belongs to the same session".into(),
-                });
-            }
-            Some(_) => {}
+        // A parent belongs to the same session. An entry of another session is as unknown as one that does not exist.
+        let is_here: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM session_entries WHERE entry_id = ?1 AND session_id = ?2)",
+            [parent, &request.session_id],
+            |row| row.get(0),
+        )?;
+        if !is_here {
+            return Err(LedgerError::NotFound(format!("entry {parent}")));
         }
     }
     tx.execute(

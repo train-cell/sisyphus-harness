@@ -9,13 +9,14 @@ import type { Check } from "../checks.ts";
 export type Who = "anonymous" | "owner" | "system" | "worker" | "device";
 
 /**
- * Who may call a method: any caller, the owner or the system, the system only, the owner only, a worker that reads its
- * run, or a person (the owner, or a device that the owner paired).
+ * Who may call a method: any caller, the owner or the system, the system only, the owner only, the worker of the run only, also a
+ * worker that reads its run, or a person (the owner, or a device that the owner paired).
  */
 export const ANY: readonly Who[] = ["anonymous", "owner", "system", "worker", "device"];
 export const OWNER_SYSTEM: readonly Who[] = ["owner", "system"];
 export const SYSTEM: readonly Who[] = ["system"];
 export const OWNER: readonly Who[] = ["owner"];
+export const WORKER: readonly Who[] = ["worker"];
 export const PERSON: readonly Who[] = ["owner", "device"];
 export const WORKER_READ: readonly Who[] = ["owner", "system", "worker"];
 
