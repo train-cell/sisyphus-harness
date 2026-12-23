@@ -52,7 +52,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M5.6 | Tokenizer growth | §11.5, H6 | not started | - |
 | M6.1 | Cron | §13, H9 | not started | - |
 | M6.2 | Channel interface | §13, C, H9 | not started | - |
-| M6.3 | Voice | §13, H9 | not started | - |
+| M6.3 | Voice | §13, H9 | done | 7fd53ff1fd22 |
 | M6.4 | WhatsApp plugin | §13 | not started | - |
 | M6.5 | Away mode | §13 | not started | - |
 | M7.1 | Full local API and replayable stream | C | not started | - |
