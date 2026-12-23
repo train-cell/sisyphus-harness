@@ -19,8 +19,10 @@ export interface OpenFailure extends CallMade {
 
 const CODE =
   /\bERR_[A-Z0-9_]+\b|\berror\[(\w+)\]|\b(?:TS|E)\d{3,5}\b|\b[A-Z]\w*(?:Error|Exception)\b/;
-const PLACE =
-  /(?:[\p{L}\p{N}_@.-]+\/)*[\p{L}\p{N}_@-]+(?:\.[\p{L}\p{N}_-]+)*\.[A-Za-z]\w{0,7}:\d+/u;
+/** Where a place ends: the ending of a file and a line. */
+const LINE_OF_FILE = /\.[A-Za-z]\w{0,7}:\d{1,9}/g;
+const IN_PATH = /[\p{L}\p{M}\p{N}_@./-]/u;
+const LONGEST_PATH = 400;
 /** The name of a test that failed, as the common test programs write it. */
 const TEST = /(?:FAILED|FAIL|✗|✘|×|---- )\s*([^\s:(]+(?:::[^\s(]+)?)/;
 /** More open failures than this are not read by anybody. The newest ones stay. */
@@ -54,6 +56,19 @@ function targetOf(given: unknown): string {
 }
 
 /**
+ * The first `path/file.ext:12` of a text. The path is read backwards from its end, so a long text costs time in line with
+ * its length, whatever stands in it.
+ */
+function placeIn(text: string): string | undefined {
+  for (const { 0: end, index } of text.matchAll(LINE_OF_FILE)) {
+    let start = index;
+    while (index - start < LONGEST_PATH && IN_PATH.test(text[start - 1] ?? " ")) start -= 1;
+    if (start < index) return text.slice(start, index) + end;
+  }
+  return undefined;
+}
+
+/**
  * The failures in `messages` that no later call has repaired. `later` are the messages after them, which stay as they are:
  * a call that was made there again says itself how it went.
  */
@@ -71,7 +86,7 @@ export function openFailures(
     const required = [
       CODE.exec(text)?.[0],
       TEST.exec(text)?.[1],
-      PLACE.exec(text)?.[0],
+      placeIn(text),
       ...handlesIn(text),
     ];
     open.set(key, {

@@ -13,11 +13,18 @@ const WORTH: readonly (readonly [number, RegExp])[] = [
   ],
   [
     90,
-    /\b(?:FAIL(?:ED)?|ERROR|FATAL|error(?:\[\w+\])?:|[A-Z]\w*(?:Error|Exception)\b|Traceback|ERR_[A-Z_]+|E\d{3,4}|TS\d{4})/,
+    /\b(?:FAIL(?:ED|URE)?|ERROR|FATAL|error(?:\[\w+\])?:|Traceback|ERR!|ERR_[A-Z_]+|E\d{3,4}|TS\d{4})|(?:Error|Exception)\b|^\s*(?:fatal|panic|error|Uncaught|Unhandled|not ok)\b/,
   ],
-  [80, /σφάλμα|απέτυχε|αποτυχία|δεν βρέθηκε/i],
+  [
+    80,
+    /σφ[άα]λμα|απ[έε]τυχ|αποτυχ[ίι]α|εξα[ίι]ρεση|αδ[ύυ]νατ|δεν (?:βρ[έε]θηκ|υπ[άα]ρχ|επιτρ[έε]πετ|μπ[όο]ρ)/i,
+  ],
+  [
+    80,
+    /\b(?:no such file|not found|cannot|can't|could not|unable to|(?:permission|access) denied|segmentation fault|core dumped|undefined reference|timed out|out of memory)\b/i,
+  ],
   // A place in a file: a.py:12, a.ts(3,4), File "a.py", line 3.
-  [70, /[\w./\\-]+\.\w{1,6}(?::\d+|\(\d+)|\bline \d+/],
+  [70, /\w\.\w{1,6}(?::\d+|\(\d+)|\bline \d+/],
   [60, /^(?:diff --git|@@ |--- |\+\+\+ )/],
   [50, /^[+-](?![+-])/],
   [40, /\b(?:warn(?:ing)?|passed|failed|exit(?:ed)?(?: code| with)?|total|tests?:?)\b/i],

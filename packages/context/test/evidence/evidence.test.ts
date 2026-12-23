@@ -86,6 +86,41 @@ describe("the lines that matter", () => {
     expect(shownLines + gaps.reduce((sum, count) => sum + count, 0)).toBe(totalLines);
   });
 
+  it.each([
+    "Error: Cannot find module './x'",
+    "error TS2322: Type 'string' is not assignable",
+    "java.lang.NullPointerException: x",
+    "fatal: not a git repository",
+    "panic: runtime error: index out of range",
+    "npm ERR! code ELIFECYCLE",
+    "not ok 3 - adds numbers",
+    "ls: foo: No such file or directory",
+    "zsh: command not found: foo",
+    "Segmentation fault: 11",
+    "Permission denied",
+    "Uncaught (in promise) boom",
+    "Σφάλμα: το αρχείο λείπει",
+    "ΣΦΑΛΜΑ στη γραμμή 3",
+    "Αποτυχια σύνδεσης",
+    "Εξαίρεση: άκυρη τιμή",
+    "Δεν υπάρχει το αρχείο",
+  ])("find %s in the middle of 100,000 lines", (error) => {
+    for (const other of ["test case passed", "το βήμα έγινε"]) {
+      const many = Array.from({ length: 50_000 }, (_, at) => `${other} ${at}`);
+      const { text: shown } = relevantLines([...many, error, ...many].join("\n"), 2_000);
+      expect(shown).toContain(`50001: ${error}`);
+    }
+  });
+
+  it("are found in time that grows with the output, whatever stands in it", () => {
+    for (const piece of ["a.", "./-\\", "A", "E ", "left "]) {
+      const line = piece.repeat(400 / piece.length);
+      const began = performance.now();
+      relevantLines(Array.from({ length: 20_000 }, () => line).join("\n"), 2_000);
+      expect(performance.now() - began, piece).toBeLessThan(2_000);
+    }
+  });
+
   it("are all of a short output, and never half a letter or more than the room", () => {
     expect(relevantLines("μικρό\nκείμενο", 100).text).toBe("μικρό\nκείμενο");
     const long = `error: ${"🙂".repeat(5_000)}`;
