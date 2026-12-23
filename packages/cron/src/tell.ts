@@ -5,9 +5,16 @@
 import type { ContractTypes } from "@harness/protocol";
 import type { Clock } from "./clock.ts";
 import { type Call, codeOf } from "./kernel.ts";
-import { languageOf, pausedText, type SkippedJob, skippedText } from "./say.ts";
+import {
+  languageOf,
+  type MovedJob,
+  pausedText,
+  plannedAgainText,
+  type SkippedJob,
+  skippedText,
+} from "./say.ts";
 import { quietUntil } from "./schedule/quiet.ts";
-import { Zone } from "./schedule/zone.ts";
+import { zoneOf } from "./schedule/zone.ts";
 
 type Job = ContractTypes["CronJob"];
 type Execution = ContractTypes["CronExecution"];
@@ -52,6 +59,11 @@ export class Messages {
     return this.#byChannel(all, "cron_skipped", "cron-skipped", skippedText);
   }
 
+  /** Messages for the jobs whose plan came back from a time that a wrong clock had left. */
+  plannedAgain(all: readonly Told<MovedJob>[]): { job: Job; send: () => Promise<void> }[] {
+    return this.#byChannel(all, "cron_planned_again", "cron-planned-again", plannedAgainText);
+  }
+
   /** One message for each channel, however many jobs it is about. */
   #byChannel<Note>(
     all: readonly Told<Note>[],
@@ -79,7 +91,7 @@ export class Messages {
   async #send(job: Job, key: string, payload: Record<string, string | string[]>): Promise<boolean> {
     if (job.delivery_channel == null) return false;
     const now = this.#clock.now().getTime();
-    const quietEnd = quietUntil(job.quiet_hours ?? null, new Zone(job.timezone), now);
+    const quietEnd = quietUntil(job.quiet_hours ?? null, zoneOf(job.timezone), now);
     try {
       await this.#call("ledger.outbox_enqueue", {
         target: job.delivery_channel,

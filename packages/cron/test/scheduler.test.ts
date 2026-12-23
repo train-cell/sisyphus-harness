@@ -117,7 +117,7 @@ describe("a computer that slept", () => {
 });
 
 describe("a clock that jumps", () => {
-  it("back repeats nothing, and the plan waits for its time", async () => {
+  it("back repeats nothing, and a moment that had no run comes", async () => {
     await open("2026-12-23T09:59:30Z");
     const job = await lab.job({ name: "hourly" });
     const scheduler = lab.scheduler();
@@ -127,10 +127,12 @@ describe("a clock that jumps", () => {
       await look(scheduler);
       lab.clock.advance(30 * MINUTE);
     }
-    expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
+    // 10:00 came a second time, and it keeps its one run. 09:00 came for the first time.
+    expect(lab.started).toHaveLength(2);
+    expect(await lab.rows(job)).toEqual(["09:00 succeeded", "10:00 succeeded"]);
     lab.clock.set("2026-12-23T11:00:01Z");
     await look(scheduler);
-    expect(await lab.rows(job)).toEqual(["10:00 succeeded", "11:00 succeeded"]);
+    expect(await lab.rows(job)).toEqual(["09:00 succeeded", "10:00 succeeded", "11:00 succeeded"]);
   });
 
   it("forward has missed moments", async () => {

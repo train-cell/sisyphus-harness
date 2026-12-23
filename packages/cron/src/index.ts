@@ -12,6 +12,7 @@ export { type Clock, SimClock, SystemClock } from "./clock.ts";
 export { CronError } from "./errors.ts";
 export { CRON_PROJECT } from "./execution.ts";
 export { type Call, KernelLink, reasonsToWait } from "./kernel.ts";
+export type { Notice, SchedulerOptions } from "./options.ts";
 export { PhraseError, type PhraseReason } from "./propose/errors.ts";
 export { type Note, noteText } from "./propose/explain.ts";
 export { type Reading, readSchedule } from "./propose/read.ts";
@@ -21,7 +22,7 @@ export { parseExpression } from "./schedule/expression.ts";
 export { momentsAfter, nextMoment, type Trigger } from "./schedule/moments.ts";
 export { type QuietHours, quietUntil } from "./schedule/quiet.ts";
 export { localText, Zone } from "./schedule/zone.ts";
-export { type Notice, Scheduler, type SchedulerOptions, type Standing } from "./scheduler.ts";
+export { Scheduler, type Standing } from "./scheduler.ts";
 export {
   CronService,
   type HistoryLine,

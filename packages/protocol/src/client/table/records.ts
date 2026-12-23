@@ -70,11 +70,15 @@ export interface JobPause {
   readonly job_id: string;
   readonly expected?: boolean;
 }
-/** `next_run_utc` is the new plan. Without it the old one stays, and its moments count as missed. */
+/**
+ * `next_run_utc` is the new plan. Without it the old one stays, and its moments count as missed. With `replaces_utc`, the plan that the
+ * caller saw, only the plan of an active job moves, and its failures in a row stay.
+ */
 export interface JobResume {
   readonly job_id: string;
   readonly expected?: boolean;
   readonly next_run_utc?: string;
+  readonly replaces_utc?: string;
 }
 /** A run now, besides the schedule. A person asks without an event; the host names the event that has come. */
 export interface JobTrigger {
@@ -245,6 +249,7 @@ export const recordSpecs: Specs<RecordMethods> = {
       job_id: str,
       expected: optional(bool),
       next_run_utc: optional(str),
+      replaces_utc: optional(str),
     }),
     result: contract("CronJob"),
   },

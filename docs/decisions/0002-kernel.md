@@ -298,8 +298,11 @@ disk reserve, because an end that is not written would look like work that never
 
 `cron.trigger_now` keeps the request of a person in `asked_utc`, beside the plan, until a run of the job begins. Whatever holds or skips a
 planned moment can therefore not lose it. A paused job is refused. With an `event` the job must wait for that event, and its plan becomes
-this moment. `cron.resume` takes an optional `next_run_utc`: with it the
-job goes on from there, without it the moments of the pause count as missed.
+this moment.
+
+`cron.resume` takes an optional `next_run_utc`: with it the job goes on from there, without it the moments of the pause count as missed.
+With `replaces_utc`, the plan that the caller saw, nothing is resumed: only the plan of an active job moves, its failures in a row stay,
+and another plan now is `ERR_STALE_BASE`. The scheduler uses this when a clock that was wrong left the plan too far ahead.
 
 ## Low disk
 

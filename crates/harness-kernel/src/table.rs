@@ -1225,6 +1225,7 @@ pub const SHAPES: &[Shape] = &[
             ("job_id", "string"),
             ("expected", "?boolean"),
             ("next_run_utc", "?string"),
+            ("replaces_utc", "?string"),
         ],
     },
     Shape {

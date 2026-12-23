@@ -66,9 +66,22 @@ write and not the message.
   04:00 in Athens). A time that comes twice in autumn runs the first time only.
 - **A job of every hour follows real time.** It runs whenever the clock shows its minute, so no hour is missed and none is crowded.
 - "In 12 hours" is real time. "In 1 day" is the same time on the clock on the wall.
-- A clock that is set back repeats nothing. A clock that is set forward has missed moments, as after sleep.
-  When a clock that was ahead is set right, the plan of a job that is resumed or run by hand can come back to a moment that has its run
-  already. That moment gets no second run, and the kernel moves the plan on to the next one.
+- A clock that is set forward has missed moments, as after sleep.
+- **A clock that is set back repeats nothing**, because a moment that has a line in the history never gets a second run.
+
+A clock can be wrong for a while: a flat battery, or a wrong time server. One look at a clock that is a year ahead moves the plan of a
+repeated job a year ahead. When the clock is right again, the scheduler sees that the plan is later than the next moment of the job, and
+plans it again for the first moment that has no line in the history and is outside the quiet hours. Whoever gets the results of the job
+reads this once, with the old time and the new one. The failures in a row stay counted, and a paused job stays paused. An event that came
+under the wrong clock starts its job at once, and the time limit of a job that began then still ends it.
+
+Three things follow from this:
+
+- Moments that ran while the clock was ahead have their run. A clock that was four hours ahead for two hours leaves a job of every hour
+  waiting until it is behind the moments that ran.
+- Several missed moments can share one run, and only the last of them has a line. When the clock goes back over them, each of the others
+  can still run once. A correction of up to ten minutes moves no plan, so the usual small corrections do not cause this.
+- After a clock that was far behind, the number of missed moments that a run names also counts moments that had their run before.
 
 ## Run it now
 

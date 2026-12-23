@@ -64,6 +64,8 @@ export class Activity {
   readonly #execution: Execution;
   /** When it has to end, once its description was read. */
   #deadline = Number.POSITIVE_INFINITY;
+  /** The same on the clock that only goes forward, for a job that began while the date was wrong. */
+  #latestMs = Number.POSITIVE_INFINITY;
   #stopped: "deadline" | "cancelled" | undefined;
   #worker: WorkerRun | undefined;
 
@@ -77,7 +79,9 @@ export class Activity {
 
   /** Looked at with every tick of the scheduler. */
   checkDeadline(): void {
-    if (this.#stopped === undefined && this.#tools.clock.now().getTime() >= this.#deadline) {
+    const { clock } = this.#tools;
+    const isOver = clock.now().getTime() >= this.#deadline || clock.monotonicMs() >= this.#latestMs;
+    if (this.#stopped === undefined && isOver) {
       this.#stopped = "deadline";
       this.#worker?.stop();
     }
@@ -99,7 +103,11 @@ export class Activity {
       return { status: "succeeded", tokens: 0, answer: blueprint.text };
     }
     const startedAt = new Date(this.#execution.started_utc);
-    this.#deadline = startedAt.getTime() + blueprint.deadline_minutes * MINUTE_MS;
+    const longest = blueprint.deadline_minutes * MINUTE_MS;
+    this.#deadline = startedAt.getTime() + longest;
+    const { clock } = this.#tools;
+    const left = Math.min(this.#deadline - clock.now().getTime(), longest);
+    this.#latestMs = clock.monotonicMs() + left;
     try {
       const run = isTakenOver ? await this.#findRun() : null;
       if (run !== null) return await this.#follow(blueprint, run);

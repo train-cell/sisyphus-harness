@@ -284,6 +284,36 @@ fn a_paused_job_claims_nothing_and_resumes_on_its_next_moment() {
     cron::begin(&ledger, &moment(&registered, LATER, Some(AFTER))).unwrap();
 }
 
+/// A plan that a wrong clock left far ahead comes back. That is no resume: the failures stay, a paused job stays paused, and a plan that
+/// has changed since the caller saw it is left alone.
+#[test]
+fn an_active_job_is_planned_again_from_the_plan_that_the_caller_saw() {
+    let (_home, ledger) = fresh();
+    let registered = cron::register(&ledger, &job("daily")).unwrap();
+    let begun = cron::begin(&ledger, &moment(&registered, SCHEDULED, Some(AFTER))).unwrap();
+    cron::end(&ledger, &ending(&begun, CronStatus::Failed, None)).unwrap();
+    let again = |saw: &str, next: &str| {
+        ledger.write(|tx| cron::plan_again_in(tx, &registered.job_id, saw, next))
+    };
+    assert_eq!(code(again(LATER, SCHEDULED)), "ERR_STALE_BASE");
+    let planned = again(AFTER, LATER).unwrap();
+    assert_eq!(
+        (
+            planned.next_run_utc.as_deref(),
+            planned.consecutive_failures
+        ),
+        (Some(LATER), 1)
+    );
+    assert_eq!(code(again(AFTER, LATER)), "ERR_STALE_BASE");
+    cron::set_enabled(&ledger, &registered.job_id, false, None).unwrap();
+    assert_eq!(code(again(LATER, AFTER)), "ERR_INVALID_TRANSITION");
+    let kept = cron::job(&ledger, &registered.job_id).unwrap();
+    assert_eq!(
+        (kept.enabled, kept.next_run_utc.as_deref()),
+        (false, Some(LATER))
+    );
+}
+
 #[test]
 fn a_finished_execution_records_its_result_and_failures_in_a_row_are_counted() {
     let (_home, ledger) = fresh();

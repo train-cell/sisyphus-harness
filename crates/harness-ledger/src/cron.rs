@@ -4,7 +4,8 @@
 //! Execution Ledger").
 //!
 //! `next_run_utc` is the plan. The scheduler works the moments out, because the time zones are there, and the ledger only sees that
-//! time does not go back: a moment before the plan was decided earlier. A clock that is set back therefore repeats nothing.
+//! time does not go back: a moment before the plan was decided earlier. A clock that is set back therefore repeats nothing. When a clock
+//! that was ahead has moved the plan too far, the scheduler plans again ([`plan_again_in`]), and a moment with a row still gets no second one.
 //!
 //! `asked_utc` is the request of a person for a run now. It is not a part of the plan, because nothing that holds or skips a planned
 //! moment may lose it: it stays until a run of the job begins, whichever that is.
@@ -205,6 +206,30 @@ pub fn resume_in(
     tx.execute(
         "UPDATE cron_jobs SET enabled = 1, consecutive_failures = 0, next_run_utc = COALESCE(?2, next_run_utc)
          WHERE job_id = ?1",
+        params![job_id, next],
+    )?;
+    load_job(tx, job_id)
+}
+
+/// Moves the plan of an active job that a wrong clock left too far ahead. This is no resume: its failures in a row stay. `replaces_utc`
+/// is the plan that the caller saw, and another plan now is `ERR_STALE_BASE`, so a late scheduler undoes nothing.
+pub fn plan_again_in(
+    tx: &Transaction<'_>,
+    job_id: &str,
+    replaces_utc: &str,
+    next_run_utc: &str,
+) -> Result<JobRecord> {
+    let replaces = utc_input("/replaces_utc", replaces_utc)?;
+    let next = utc_input("/next_run_utc", next_run_utc)?;
+    let job = load_job(tx, job_id)?;
+    if !job.enabled {
+        return Err(paused("planned again"));
+    }
+    if job.next_run_utc != Some(replaces) {
+        return Err(LedgerError::StaleBase);
+    }
+    tx.execute(
+        "UPDATE cron_jobs SET next_run_utc = ?2 WHERE job_id = ?1",
         params![job_id, next],
     )?;
     load_job(tx, job_id)

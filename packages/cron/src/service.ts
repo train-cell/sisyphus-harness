@@ -15,7 +15,7 @@ import { type Language, languageOf, statusText } from "./say.ts";
 import { parseExpression } from "./schedule/expression.ts";
 import { momentsAfter, nextMoment, type Trigger } from "./schedule/moments.ts";
 import { checkQuietHours, type QuietHours, quietUntil } from "./schedule/quiet.ts";
-import { localText, Zone } from "./schedule/zone.ts";
+import { localText, type Zone, zoneOf } from "./schedule/zone.ts";
 
 type Job = ContractTypes["CronJob"];
 
@@ -100,7 +100,7 @@ export class CronService {
 
   propose(wish: JobWish): Proposal {
     const now = this.#clock.now().getTime();
-    const zone = new Zone(wish.timezone);
+    const zone = zoneOf(wish.timezone);
     const language = languageOf(`${wish.text ?? ""} ${wish.name}`);
     const { trigger, notes } = readTrigger(wish, now, zone, language);
     const quiet = wish.quiet_hours ?? null;
@@ -161,7 +161,7 @@ export class CronService {
 
   async list(): Promise<JobLine[]> {
     return (await this.#jobs()).map((job) => {
-      const zone = new Zone(job.timezone);
+      const zone = zoneOf(job.timezone);
       const language = languageOf(job.name);
       const [on, off] = language === "el" ? ["ενεργή", "σε παύση"] : ["active", "paused"];
       const isPlanned = job.enabled && job.next_run_utc !== null;
@@ -232,7 +232,7 @@ export class CronService {
   /** Newest first. */
   async history(jobId: string, limit = 50): Promise<HistoryLine[]> {
     const job = await this.#job(jobId);
-    const zone = new Zone(job.timezone);
+    const zone = zoneOf(job.timezone);
     const language = languageOf(job.name);
     const rows = await this.#call("cron.history", { job_id: jobId, limit });
     return rows.map((execution) => {
@@ -252,7 +252,7 @@ export class CronService {
   }
 
   #nextOf(trigger: Trigger, timezone: string): string | null {
-    const next = nextMoment(trigger, new Zone(timezone), this.#clock.now().getTime());
+    const next = nextMoment(trigger, zoneOf(timezone), this.#clock.now().getTime());
     return next === null ? null : new Date(next).toISOString();
   }
 

@@ -68,6 +68,15 @@ export class Zone {
 
 const DAY_MS = 86_400_000;
 
+const known = new Map<string, Zone>();
+
+/** The zone with this name. Its stretches are kept, because the same few zones are asked again and again. */
+export function zoneOf(name: string): Zone {
+  const zone = known.get(name) ?? new Zone(name);
+  known.set(name, zone);
+  return zone;
+}
+
 /** The local time of a moment, as a person reads it: 2026-12-24 09:00. */
 export const localText = (utc: number, zone: Zone): string =>
   new Date(utc + zone.offsetAt(utc)).toISOString().slice(0, 16).replace("T", " ");

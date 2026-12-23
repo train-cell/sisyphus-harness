@@ -31,6 +31,8 @@ enum Step {
     Ends(i64),
     TakesOver(i64),
     AsksNow,
+    /// A scheduler sees that the plan is further ahead than the next hour, and moves it back.
+    PlansAgain(usize),
     Pauses,
     Resumes,
 }
@@ -43,6 +45,7 @@ fn step() -> impl Strategy<Value = Step> {
         2 => (0..3_i64).prop_map(Step::Ends),
         1 => (0..3_i64).prop_map(Step::TakesOver),
         1 => Just(Step::AsksNow),
+        2 => (0..2_usize).prop_map(Step::PlansAgain),
         1 => Just(Step::Pauses),
         1 => Just(Step::Resumes),
     ]
@@ -167,6 +170,34 @@ impl World {
             .unwrap();
     }
 
+    /// What a scheduler does with a job as it read it, when a clock that was wrong left the plan too far ahead.
+    fn plans_again(&self, view: &JobRecord) {
+        let Some(planned) = view.next_run_utc.as_ref().filter(|_| view.enabled) else {
+            return;
+        };
+        let mut hour = hour_after(self.ledger.now_ms());
+        while self.begun.contains(&utc_text(hour)) {
+            hour += HOUR;
+        }
+        if utc_millis(planned).unwrap() <= hour {
+            return;
+        }
+        let before = cron::job(&self.ledger, &self.job_id).unwrap();
+        let again = self
+            .ledger
+            .write(|tx| cron::plan_again_in(tx, &self.job_id, planned, &utc_text(hour)));
+        match again {
+            Ok(job) => assert_eq!(job.consecutive_failures, before.consecutive_failures),
+            Err(error) => {
+                assert!(
+                    ["ERR_STALE_BASE", "ERR_INVALID_TRANSITION"].contains(&error.code()),
+                    "{error}"
+                );
+                assert_eq!(cron::job(&self.ledger, &self.job_id).unwrap(), before);
+            }
+        }
+    }
+
     fn takes(&mut self, step: &Step) {
         match step {
             Step::Clock(minutes) => self.clock.set(self.ledger.now_ms() + minutes * MINUTE),
@@ -191,6 +222,7 @@ impl World {
                     Err(error) => assert_eq!(error.code(), "ERR_INVALID_TRANSITION"),
                 }
             }
+            Step::PlansAgain(who) => self.plans_again(&self.views[*who]),
             Step::Pauses => {
                 cron::set_enabled(&self.ledger, &self.job_id, false, None).unwrap();
             }
@@ -211,15 +243,22 @@ proptest! {
         for step in &steps {
             world.takes(step);
         }
-        // From here on the clock is right and one scheduler works. The job runs again as soon as the clock has passed what ran before.
+        // From here on the clock is right and one scheduler works. The job runs again at the first hour that had no run.
         for open in world.running() {
             world.ends(open.lease_epoch);
         }
-        world.resumes();
+        let job = cron::job(&world.ledger, &world.job_id).unwrap();
+        if job.enabled {
+            world.plans_again(&job);
+        } else {
+            world.resumes();
+        }
         let before = world.begun.len();
-        let last = world.begun.last().map_or(0, |moment| utc_millis(moment).unwrap());
-        let last = last.max(world.ledger.now_ms());
-        while world.ledger.now_ms() <= last + 2 * HOUR {
+        let mut free = hour_after(world.ledger.now_ms());
+        while world.begun.contains(&utc_text(free)) {
+            free += HOUR;
+        }
+        while world.ledger.now_ms() <= free + HOUR {
             world.takes(&Step::Clock(20));
             let now = cron::job(&world.ledger, &world.job_id).unwrap();
             world.acts(&now);

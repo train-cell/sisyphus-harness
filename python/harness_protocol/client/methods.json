@@ -454,6 +454,12 @@
               "of": {
                 "t": "str"
               }
+            },
+            "replaces_utc": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
             }
           }
         },

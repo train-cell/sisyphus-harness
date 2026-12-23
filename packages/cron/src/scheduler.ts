@@ -3,13 +3,14 @@
  * the clock, so it can stop, start again or run twice, and no moment gets a second run.
  */
 import type { ContractTypes } from "@harness/protocol";
-import type { Clock } from "./clock.ts";
 import { type Decision, decide, GRACE_MS, type MissedSummary, type PlannedJob } from "./decide.ts";
-import { Activity, type Outcome, type Tools } from "./execution.ts";
+import { Activity, type Outcome } from "./execution.ts";
 import { codeOf } from "./kernel.ts";
+import type { Notice, SchedulerOptions } from "./options.ts";
+import { PlanKeeper } from "./plan-again.ts";
 import { languageOf, type ResultNote, resultText, type SkippedJob } from "./say.ts";
 import { nextMoment } from "./schedule/moments.ts";
-import { localText, Zone } from "./schedule/zone.ts";
+import { localText, zoneOf } from "./schedule/zone.ts";
 import { Messages, type Told } from "./tell.ts";
 
 type Job = ContractTypes["CronJob"];
@@ -27,31 +28,6 @@ const OWN_LOCK: {
   owner: "cron-scheduler",
 };
 const MINUTE_MS = 60_000;
-
-/** What happens with the jobs, for a log or a screen. */
-export type Notice =
-  | { readonly kind: "started" | "taken_over"; readonly job: Job; readonly execution: Execution }
-  | { readonly kind: "ended"; readonly job: Job; readonly execution: Execution }
-  | { readonly kind: "skipped"; readonly job: Job; readonly execution: Execution }
-  | { readonly kind: "paused"; readonly job: Job }
-  /** The moment came, and there is no room for it: `slot`, or what the machine is short of. */
-  | { readonly kind: "held"; readonly job: Job; readonly waitsFor: readonly string[] }
-  | { readonly kind: "problem"; readonly job: Job | null; readonly code: string };
-
-export interface SchedulerOptions extends Omit<Tools, "clock"> {
-  readonly clock: Clock;
-  /** Why work that nobody waits for has to wait now. Empty: there is room. */
-  readonly room: () => Promise<readonly string[]>;
-  /** So many jobs run at the same time. */
-  readonly atOnce?: number;
-  /** So many missed moments of a job with the policy `run_all` run after each other. */
-  readonly catchUp?: number;
-  /** So long a job waits for room on the machine before its moment is skipped. */
-  readonly holdMs?: number;
-  /** The longest pause between two looks at the clock. */
-  readonly lookEveryMs?: number;
-  readonly onNotice?: (notice: Notice) => void;
-}
 
 /** A moment that came on time and waits, or a run that a person asked for. */
 interface Held {
@@ -83,11 +59,11 @@ export class Scheduler {
   readonly #options: Required<Omit<SchedulerOptions, "onNotice">>;
   readonly #notify: (notice: Notice) => void;
   readonly #messages: Messages;
+  readonly #plans: PlanKeeper;
   readonly #active = new Map<string, Active>();
   readonly #held = new Map<string, Held>();
   /** Jobs whose start got no clear answer: perhaps the kernel has begun them, and nobody follows them. */
   readonly #unsure = new Set<string>();
-  readonly #zones = new Map<string, Zone>();
   /** One tick at a time. */
   #ticking: Promise<Standing> | undefined;
   #hasLock = false;
@@ -109,7 +85,18 @@ export class Scheduler {
       ...rest,
     };
     this.#notify = onNotice ?? (() => undefined);
-    this.#messages = new Messages(options.call, options.clock);
+    const { call, clock } = options;
+    this.#messages = new Messages(call, clock);
+    this.#plans = new PlanKeeper({
+      call,
+      clock,
+      messages: this.#messages,
+      guarded: (job, act) => this.#guarded(job, act),
+      onMoved: (job, { from, to }) => {
+        this.#held.delete(job.job_id);
+        this.#notify({ kind: "planned_again", job, from, to });
+      },
+    });
   }
 
   /** Looks at the clock now and then, until `stop`. */
@@ -211,7 +198,7 @@ export class Scheduler {
       const open = this.#hasLock ? jobs.filter(({ job_id }) => this.#unsure.has(job_id)) : jobs;
       this.#hasLock = true;
       for (const job of open) await this.#guarded(job, () => this.#takeOver(job));
-      await this.#settleAll(jobs);
+      await this.#settleAll(await this.#plans.check(jobs));
       return "working";
     } catch (error) {
       return this.#offline(error);
@@ -243,8 +230,8 @@ export class Scheduler {
       await act();
     } catch (error) {
       const code = codeOf(error);
-      // Somebody else decided the moment, or paused the job, since the list was read.
-      if (code === "ERR_COMMAND_CONFLICT") return;
+      // Somebody else decided the moment or changed the plan since the list was read.
+      if (code === "ERR_COMMAND_CONFLICT" || code === "ERR_STALE_BASE") return;
       this.#notify({ kind: "problem", job, code });
     }
   }
@@ -282,11 +269,9 @@ export class Scheduler {
   }
 
   #planOf(job: Job, planned: number): PlannedJob {
-    const zone = this.#zones.get(job.timezone) ?? new Zone(job.timezone);
-    this.#zones.set(job.timezone, zone);
     return {
       trigger: job.trigger,
-      zone,
+      zone: zoneOf(job.timezone),
       quiet: job.quiet_hours ?? null,
       policy: job.missed_run_policy,
       planned,
@@ -314,7 +299,7 @@ export class Scheduler {
       const execution = await this.#decideMoment(job, status, moment, next, summary);
       this.#held.delete(job.job_id);
       this.#notify({ kind: "skipped", job, execution });
-      onSkipped(execution, next === null ? null : localText(next, new Zone(job.timezone)));
+      onSkipped(execution, next === null ? null : localText(next, zoneOf(job.timezone)));
       planned = next;
     };
     while (planned !== null) {

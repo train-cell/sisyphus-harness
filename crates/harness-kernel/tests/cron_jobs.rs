@@ -125,3 +125,50 @@ fn the_run_that_was_asked_for_answers_the_request_and_leaves_the_plan() {
     assert_eq!(code(&late), json!("ERR_COMMAND_CONFLICT"), "{late}");
     assert_eq!(listed(&mut owner)["next_run_utc"], json!(MOMENT));
 }
+
+/// The scheduler moves a plan that a wrong clock left ahead. It says which plan it saw, and forgets no failure.
+#[test]
+fn a_resume_that_replaces_a_plan_keeps_the_count_of_failures() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = client(&home, "system.token");
+    system.call("cron.register", new_job(json!({})));
+    let far = "2999-01-01T00:00:00.000Z";
+    for more in [
+        json!({"status": "running", "next_run_utc": far}),
+        json!({"status": "failed", "lease_epoch": 0}),
+    ] {
+        system.call("cron.record_execution", report(more));
+    }
+    let mut resume =
+        |more: Value| system.call("cron.resume", with(json!({"job_id": "job-a"}), more));
+    for (wrong, expected) in [
+        (json!({"replaces_utc": far}), "ERR_CONTRACT_RULE"),
+        (
+            json!({"replaces_utc": far, "next_run_utc": NEXT, "expected": true}),
+            "ERR_CONTRACT_RULE",
+        ),
+        (
+            json!({"replaces_utc": MOMENT, "next_run_utc": NEXT}),
+            "ERR_STALE_BASE",
+        ),
+    ] {
+        let refused = resume(wrong);
+        assert_eq!(code(&refused), json!(expected), "{refused}");
+    }
+    let again = resume(json!({"replaces_utc": far, "next_run_utc": NEXT}));
+    assert_eq!(
+        (
+            &again["result"]["next_run_utc"],
+            &again["result"]["consecutive_failures"]
+        ),
+        (&json!(NEXT), &json!(1)),
+        "{again}"
+    );
+    let resumed = resume(json!({}));
+    assert_eq!(
+        resumed["result"]["consecutive_failures"],
+        json!(0),
+        "a person did"
+    );
+}

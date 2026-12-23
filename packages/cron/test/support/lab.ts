@@ -17,9 +17,10 @@ import { type Blueprint, blueprintText, parseBlueprint } from "../../src/bluepri
 import { SimClock } from "../../src/clock.ts";
 import { CRON_PROJECT } from "../../src/execution.ts";
 import { type Call, KernelLink } from "../../src/kernel.ts";
+import type { Notice, SchedulerOptions } from "../../src/options.ts";
 import { nextMoment, type Trigger } from "../../src/schedule/moments.ts";
 import { Zone } from "../../src/schedule/zone.ts";
-import { type Notice, Scheduler, type SchedulerOptions } from "../../src/scheduler.ts";
+import { Scheduler } from "../../src/scheduler.ts";
 import { CronService } from "../../src/service.ts";
 import type { Work, Worker, WorkerEnd } from "../../src/worker.ts";
 import type { WorktreeKeeper } from "../../src/worktrees.ts";

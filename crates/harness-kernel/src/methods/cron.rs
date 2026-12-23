@@ -79,28 +79,44 @@ pub fn cron_pause(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
 }
 
 /// The members of a resume. `next_run_utc` is the new plan: without it the old one stays, and its moments count as missed.
+/// `replaces_utc` is the plan that the caller saw on an active job.
 #[derive(Serialize, Deserialize)]
 struct JobResume {
     job_id: String,
     expected: Option<bool>,
     next_run_utc: Option<String>,
+    replaces_utc: Option<String>,
 }
 
 /// `cron.resume`: the job runs again on its schedule, and its failures in a row are forgotten. The same `expected` rule as
 /// `cron.pause`.
+///
+/// With `replaces_utc` the job was never paused. A clock that was wrong left its plan too far ahead, and the scheduler moves it back: the
+/// failures stay, and a plan that has changed since is `ERR_STALE_BASE`.
 pub fn cron_resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     write(
         context,
         "cron.resume",
         params,
         |_, tx, request: JobResume| {
-            let next = request.next_run_utc.as_deref();
-            job_value(&cron::resume_in(
-                tx,
-                &request.job_id,
-                request.expected,
-                next,
-            )?)
+            let (id, next) = (&request.job_id, request.next_run_utc.as_deref());
+            let refuse = |path: &str, why: &str| LedgerError::ContractRule {
+                path: path.into(),
+                message: why.into(),
+            };
+            let job = match (request.replaces_utc.as_deref(), next, request.expected) {
+                (None, next, expected) => cron::resume_in(tx, id, expected, next),
+                (Some(_), None, _) => Err(refuse(
+                    "/next_run_utc",
+                    "whoever replaces a plan names the new one",
+                )),
+                (Some(_), _, Some(_)) => Err(refuse(
+                    "/expected",
+                    "only the plan of an active job is replaced",
+                )),
+                (Some(replaces), Some(next), None) => cron::plan_again_in(tx, id, replaces, next),
+            }?;
+            job_value(&job)
         },
     )
 }

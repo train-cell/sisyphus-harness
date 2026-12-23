@@ -110,6 +110,26 @@ export function skippedText(jobs: readonly SkippedJob[], language: Language): st
   return [head, ...lines].join("\n");
 }
 
+export interface MovedJob {
+  readonly name: string;
+  /** The plan that a wrong clock left, and the one that it has now: local times. */
+  readonly from: string;
+  readonly to: string;
+}
+
+export function plannedAgainText(jobs: readonly MovedJob[], language: Language): string {
+  const isGreek = language === "el";
+  const head = isGreek
+    ? "Το ρολόι του υπολογιστή γύρισε πίσω, και αυτές οι εργασίες προγραμματίστηκαν ξανά:"
+    : "The clock of the computer went back, and these jobs were planned again:";
+  const lines = jobs.map(({ name, from, to }) =>
+    isGreek
+      ? `- «${name}»: επόμενη ${to}, αντί για ${from}`
+      : `- "${name}": next ${to}, instead of ${from}`,
+  );
+  return [head, ...lines].join("\n");
+}
+
 const STATUS: Record<ContractTypes["CronStatus"], Record<Language, string>> = {
   running: { el: "τρέχει", en: "running" },
   succeeded: { el: "ολοκληρώθηκε", en: "done" },
