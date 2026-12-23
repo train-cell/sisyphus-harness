@@ -5,7 +5,7 @@
 //! The records are the contract types `CronJob` and `CronExecution`. A job's `enabled` is its state: a pause or a
 //! resume may name the state it saw as `expected`, and a different state now is `ERR_STALE_BASE` (decision 0002).
 
-use crate::clock::is_utc_text;
+use crate::clock::utc_input;
 use crate::codec::{canonical, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -127,14 +127,11 @@ pub fn register(ledger: &Ledger, input: &NewJob) -> Result<JobRecord> {
 
 /// The change of `register`, inside a transaction that the caller holds (decision 0002, "Repeats").
 pub fn register_in(ledger: &Ledger, tx: &Transaction<'_>, input: &NewJob) -> Result<JobRecord> {
-    if let Some(next) = &input.next_run_utc
-        && !is_utc_text(next)
-    {
-        return Err(LedgerError::ContractRule {
-            path: "/next_run_utc".into(),
-            message: "a scheduled moment is a UTC time".into(),
-        });
-    }
+    let next_run_utc = input
+        .next_run_utc
+        .as_deref()
+        .map(|next| utc_input("/next_run_utc", next))
+        .transpose()?;
     let id = input.job_id.clone().unwrap_or_else(|| ledger.new_id("job"));
     let taken: i64 = tx.query_row(
         "SELECT count(*) FROM cron_jobs WHERE name = ?1 OR job_id = ?2",
@@ -160,7 +157,7 @@ pub fn register_in(ledger: &Ledger, tx: &Transaction<'_>, input: &NewJob) -> Res
             input.quiet_hours.as_ref().map(canonical),
             text_of(&input.missed_run_policy)?,
             canonical(&input.permissions),
-            input.next_run_utc,
+            next_run_utc,
         ],
     )?;
     load_job(tx, &id)
@@ -202,7 +199,6 @@ pub fn claim(
     scheduled_utc: &str,
     started_utc: &str,
 ) -> Result<Option<ExecutionRecord>> {
-    check_moments(scheduled_utc, started_utc)?;
     let id = ledger.new_id("exec");
     ledger.write(|tx| claim_in(tx, &id, job_id, scheduled_utc, started_utc))
 }
@@ -216,6 +212,8 @@ fn claim_in(
     scheduled_utc: &str,
     started_utc: &str,
 ) -> Result<Option<ExecutionRecord>> {
+    let scheduled_utc = utc_input("/scheduled_utc", scheduled_utc)?;
+    let started_utc = utc_input("/started_utc", started_utc)?;
     let job = load_job(tx, job_id)?;
     if !job.enabled {
         return Ok(None);
@@ -269,13 +267,6 @@ pub fn record_in(
     ok: bool,
     tokens_used: i64,
 ) -> Result<Option<ExecutionRecord>> {
-    check_moments(scheduled_utc, started_utc)?;
-    if !is_utc_text(finished_utc) {
-        return Err(LedgerError::ContractRule {
-            path: "/finished_utc".into(),
-            message: "a finish moment is a UTC time".into(),
-        });
-    }
     let id = ledger.new_id("exec");
     let Some(started) = claim_in(tx, &id, job_id, scheduled_utc, started_utc)? else {
         return Ok(None);
@@ -289,16 +280,6 @@ pub fn record_in(
         finished_utc,
     )
     .map(Some)
-}
-
-fn check_moments(scheduled_utc: &str, started_utc: &str) -> Result<()> {
-    if !is_utc_text(scheduled_utc) || !is_utc_text(started_utc) {
-        return Err(LedgerError::ContractRule {
-            path: "/scheduled_utc".into(),
-            message: "a scheduled moment is a UTC time".into(),
-        });
-    }
-    Ok(())
 }
 
 /// Finishes an execution. A worker with an old lease epoch is refused.
@@ -321,6 +302,7 @@ fn finish_in(
     tokens_used: i64,
     finished_utc: &str,
 ) -> Result<ExecutionRecord> {
+    let finished_utc = utc_input("/finished_utc", finished_utc)?;
     let current = load_exec(tx, exec_id)?;
     if current.lease_epoch != lease_epoch {
         return Err(LedgerError::StaleLease);

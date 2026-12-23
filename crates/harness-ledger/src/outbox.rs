@@ -2,6 +2,7 @@
 //! point of view. A timeout is not a failure: an unknown delivery is held until it is reconciled (plan
 //! Appendix A "Durable Outbox", and the recovery protocol in Appendix A "Durable rules").
 
+use crate::clock::utc_input;
 use crate::codec::{canonical, digest, enum_of, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -65,6 +66,7 @@ pub fn enqueue_in(
     payload: &Value,
     next_retry_utc: &str,
 ) -> Result<(OutboxRecord, bool)> {
+    let next_retry_utc = utc_input("/next_retry_utc", next_retry_utc)?;
     let payload_digest = digest(payload);
     let id = ledger.new_id("outbox");
     let existing: Option<(String, String, String)> = tx
@@ -93,6 +95,7 @@ pub fn enqueue_in(
 
 /// Pending messages that are due at a UTC time, oldest first.
 pub fn due(ledger: &Ledger, now_utc: &str, limit: u32) -> Result<Vec<OutboxRecord>> {
+    let now_utc = utc_input("/now_utc", now_utc)?;
     ledger.read(|connection| {
         let mut statement = connection.prepare(
             "SELECT outbox_id FROM durable_outbox WHERE status = 'pending' AND next_retry_utc <= ?1
@@ -133,6 +136,7 @@ pub fn fail(
     next_retry_utc: &str,
     max_attempts: i64,
 ) -> Result<OutboxRecord> {
+    let next_retry_utc = utc_input("/next_retry_utc", next_retry_utc)?;
     ledger.write(|tx| {
         let current = load(tx, outbox_id)?;
         if current.state != OutboxState::Pending {
@@ -175,6 +179,7 @@ pub fn resolve_unknown(
     delivered: bool,
     next_retry_utc: &str,
 ) -> Result<OutboxRecord> {
+    let next_retry_utc = utc_input("/next_retry_utc", next_retry_utc)?;
     let to = if delivered {
         OutboxState::Acked
     } else {

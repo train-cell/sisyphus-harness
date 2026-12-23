@@ -1,5 +1,7 @@
 //! Time for the ledger. Tests use a fixed clock, so their times and days never change.
 
+use crate::error::{LedgerError, Result};
+use harness_protocol::rules::is_date_time;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use time::OffsetDateTime;
@@ -122,6 +124,26 @@ pub fn is_utc_text(text: &str) -> bool {
             _ => byte.is_ascii_digit(),
         })
         && time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).is_ok()
+}
+
+/// The form that the ledger stores of a time that a caller gave. The contract type `UtcTime` allows no fraction or 1 to
+/// 9 digits of it; the ledger compares times as text, so it keeps one form, cut to milliseconds. `path` names the member
+/// in the refusal of a text that is no UTC time.
+pub(crate) fn utc_input(path: &str, text: &str) -> Result<String> {
+    if !is_date_time(text) {
+        return Err(LedgerError::ContractRule {
+            path: path.into(),
+            message: "a UTC time is expected, for example 2026-12-23T10:00:00.000Z".into(),
+        });
+    }
+    let (seconds, rest) = text.split_at(19);
+    let fraction: String = rest
+        .chars()
+        .filter(char::is_ascii_digit)
+        .chain(std::iter::repeat('0'))
+        .take(3)
+        .collect();
+    Ok(format!("{seconds}.{fraction}Z"))
 }
 
 /// The UTC text that comes `seconds` before a stored time, for cutoffs.

@@ -2,7 +2,7 @@
 //! content, and only before it expires (plan Appendix A "Approval and effect", Appendix B). The ledger stores
 //! the record and its MAC; the kernel computes the MAC and checks it.
 
-use crate::clock::is_utc_text;
+use crate::clock::utc_input;
 use crate::codec::{canonical, digest, enum_of, parse_stored, text_of};
 use crate::effects::{self, EffectRecord, NewEffect};
 use crate::error::{LedgerError, Result};
@@ -123,12 +123,7 @@ pub struct ApprovalRecord {
 
 /// Stores a new approval as pending.
 pub fn request(ledger: &Ledger, input: &NewApproval) -> Result<ApprovalRecord> {
-    if !is_utc_text(&input.expires_at_utc) {
-        return Err(LedgerError::ContractRule {
-            path: "/expires_at_utc".into(),
-            message: "the expiry is a UTC time".into(),
-        });
-    }
+    let expires_at_utc = utc_input("/expires_at_utc", &input.expires_at_utc)?;
     let now = ledger.now();
     let id = ledger.new_id("approval");
     ledger.write(|tx| {
@@ -159,7 +154,7 @@ pub fn request(ledger: &Ledger, input: &NewApproval) -> Result<ApprovalRecord> {
                 input.policy_version,
                 input.nonce,
                 input.receipt_mac,
-                input.expires_at_utc,
+                expires_at_utc,
                 input.base_revision,
                 now
             ],

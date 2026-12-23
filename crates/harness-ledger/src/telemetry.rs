@@ -1,7 +1,7 @@
 //! Telemetry and capability gaps. These rows are diagnostics: they never enter the memory index, and on low
 //! disk they are the first thing shed (plan Appendix A "Telemetry" and Appendix A "Storage limits").
 
-use crate::clock::is_utc_text;
+use crate::clock::utc_input;
 use crate::codec::{canonical, enum_of, is_sha256_hex, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -169,12 +169,7 @@ pub fn query(
     since_utc: &str,
     limit: u32,
 ) -> Result<Vec<TelemetryRecord>> {
-    if !is_utc_text(since_utc) {
-        return Err(LedgerError::ContractRule {
-            path: "/since_utc".into(),
-            message: "the start is a UTC time".into(),
-        });
-    }
+    let since_utc = utc_input("/since_utc", since_utc)?;
     let kind_text = kind.map(|k| text_of(&k)).transpose()?;
     ledger.read(|connection| {
         let mut statement = connection.prepare(
@@ -214,12 +209,7 @@ pub fn query(
 
 /// Capability gaps since a UTC time, most frequent first.
 pub fn gaps(ledger: &Ledger, since_utc: &str) -> Result<Vec<GapCount>> {
-    if !is_utc_text(since_utc) {
-        return Err(LedgerError::ContractRule {
-            path: "/since_utc".into(),
-            message: "the start is a UTC time".into(),
-        });
-    }
+    let since_utc = utc_input("/since_utc", since_utc)?;
     ledger.read(|connection| {
         let mut statement = connection.prepare(
             "SELECT gap_signature, count(*) FROM telemetry_events

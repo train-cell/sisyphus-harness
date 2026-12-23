@@ -2,7 +2,7 @@
 //! and a sealed confirmation can be asked once (plan §11 and Appendix A "Arena").
 
 use crate::blobs;
-use crate::clock::is_utc_text;
+use crate::clock::utc_input;
 use crate::codec::{canonical, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -129,12 +129,10 @@ pub fn register_in(tx: &Transaction<'_>, input: &NewExperiment) -> Result<NewExp
             message: "an experiment allows at least one look".into(),
         });
     }
-    if !is_utc_text(&input.registered_utc) {
-        return Err(LedgerError::ContractRule {
-            path: "/registered_utc".into(),
-            message: "the registration time is UTC".into(),
-        });
-    }
+    let input = NewExperiment {
+        registered_utc: utc_input("/registered_utc", &input.registered_utc)?,
+        ..input.clone()
+    };
     let taken: i64 = tx.query_row(
         "SELECT count(*) FROM experiments WHERE experiment_id = ?1",
         [&input.experiment_id],
@@ -159,7 +157,7 @@ pub fn register_in(tx: &Transaction<'_>, input: &NewExperiment) -> Result<NewExp
             input.verdict
         ],
     )?;
-    Ok(input.clone())
+    Ok(input)
 }
 
 /// Asks one validation query. Every look is counted; once the split's allowance is used, the look is refused.
@@ -211,12 +209,10 @@ pub fn start_run(ledger: &Ledger, input: &NewArenaRun) -> Result<NewArenaRun> {
 
 /// The change of `start_run`, inside a transaction that the caller holds.
 pub fn start_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewArenaRun> {
-    if !is_utc_text(&input.started_utc) {
-        return Err(LedgerError::ContractRule {
-            path: "/started_utc".into(),
-            message: "the start is UTC".into(),
-        });
-    }
+    let input = NewArenaRun {
+        started_utc: utc_input("/started_utc", &input.started_utc)?,
+        ..input.clone()
+    };
     if !["cold", "warm", "unknown"].contains(&input.cache_state.as_str()) {
         return Err(LedgerError::ContractRule {
             path: "/cache_state".into(),
@@ -265,7 +261,7 @@ pub fn start_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAren
             input.started_utc
         ],
     )?;
-    Ok(input.clone())
+    Ok(input)
 }
 
 /// Finishes an arena run with its report.
@@ -275,6 +271,7 @@ pub fn finish_run(
     finished_utc: &str,
     report: &Value,
 ) -> Result<()> {
+    let finished_utc = utc_input("/finished_utc", finished_utc)?;
     ledger.write(|tx| {
         let changed = tx.execute(
             "UPDATE arena_runs SET finished_utc = ?2, report_json = ?3 WHERE arena_run_id = ?1 AND finished_utc IS NULL",

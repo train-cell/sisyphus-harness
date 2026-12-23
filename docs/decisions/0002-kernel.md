@@ -126,6 +126,10 @@ the run had ended at its cursor: the kernel sends nothing more for such a run.
 "Cross-field rules" before it stores a value, and answers `-32602` with `ERR_CONTRACT_RULE` and the path of the field. A caller's
 `caller`, `run_id` or `project_id` is a claim: the token decides, and a difference is `ERR_DENIED`.
 
+**Times.** A time in a request may have any form of the contract type `UtcTime` (no fraction, or 1 to 9 digits of it). The ledger stores
+and compares one form, `YYYY-MM-DDTHH:MM:SS.mmmZ`, so an answer shows the time in that form. Other text is `ERR_CONTRACT_RULE` with the
+path of the member.
+
 **No project.** A session that belongs to no project uses the reserved project ID `home`. It has no editable scope, so nothing can be
 changed until a real project is chosen. (`compaction_handoffs.project_id` cannot be empty.)
 
