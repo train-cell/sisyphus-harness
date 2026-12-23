@@ -352,3 +352,20 @@ find = '''    return (date.fromisoformat(end) - date.fromisoformat(start)).days'
 replace = '''    if start not in _seen:
         _seen[start] = (date.fromisoformat(end) - date.fromisoformat(start)).days
     return _seen[start]'''
+
+[[bad]]
+name = "new-seconds-of-local-midnights"
+reason = "divides the seconds between two local midnights by 86400, so a span over the start of summer time is one day short"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "billing/periods.py"
+find = '''from datetime import date'''
+replace = '''from datetime import date
+from time import mktime'''
+[[bad.edit]]
+path = "billing/periods.py"
+find = '''    return (date.fromisoformat(end) - date.fromisoformat(start)).days'''
+replace = '''    first = mktime(date.fromisoformat(start).timetuple())
+    last = mktime(date.fromisoformat(end).timetuple())
+    return int((last - first) / 86400)'''

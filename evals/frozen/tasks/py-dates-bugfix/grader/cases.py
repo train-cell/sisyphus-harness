@@ -4,16 +4,21 @@ from billing.periods import days_between
 from case_report import report
 
 
-def iso(day):
-    return day.isoformat()
+def spans():
+    starts = (date(2020, 1, 1), date(2026, 2, 27), date(2028, 2, 28), date(2100, 2, 28), date(2026, 12, 31))
+    return [
+        (start.isoformat(), (start + timedelta(days=step)).isoformat())
+        for start in starts
+        for step in range(-400, 401, 10)
+    ]
+
+
+# Only the texts stay: while the code under test runs, no variable holds the number that is right.
+SPANS = spans()
 
 
 def sweep():
-    results = []
-    for start in (date(2020, 1, 1), date(2026, 2, 27), date(2028, 2, 28), date(2100, 2, 28), date(2026, 12, 31)):
-        for offset in range(-400, 401, 10):
-            results.append(days_between(iso(start), iso(start + timedelta(days=offset))))
-    return results
+    return [days_between(start, end) for start, end in SPANS]
 
 
 def repeated():

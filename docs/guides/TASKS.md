@@ -120,6 +120,11 @@ pub fn cases() {
   crates or packages, no network, no clock and no randomness without a seed. One run has 60 seconds.
 - Every case is reported exactly once and no other one, and the program ends with exit code 0.
   What the code prints besides is ignored.
+- The zone of the program is `Europe/Athens`, so a year has a day of 23 and one of 25 hours. If a
+  span of time matters, let a case cross 2026-03-29.
+- The case reports and only the grader compares: no right value stands in a variable of the case
+  program, because Python code can read the variables of its caller. Build the inputs before the first
+  call, and keep only the inputs.
 - A value is equal only to the same value of the same kind: `1` is not `1.0`, `true` or `"1"`.
 - `raises` is the name of the error or of a class that it is built on, so a subclass is right too. In
   Rust it is `panic`. `Exception` is refused, because every crash is one.

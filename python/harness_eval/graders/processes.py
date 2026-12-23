@@ -13,6 +13,10 @@ from typing import NamedTuple
 
 OUTPUT_LIMIT = 8 << 20
 CHUNK = 1 << 16
+# With summer time: in UTC an answer that counts the seconds of a day looks right. It is a name,
+# because Node takes no other form (`EET-2EEST,M3.5.0/3,M10.5.0/4`) and then uses the zone of the
+# machine.
+ZONE = "Europe/Athens"
 
 
 class RunnerError(RuntimeError):
@@ -36,7 +40,7 @@ def clean_env(workdir: Path) -> dict[str, str]:
         "HOME": str(workdir / "home"),
         "TMPDIR": str(workdir / "tmp"),
         "LC_ALL": "C.UTF-8",
-        "TZ": "UTC",
+        "TZ": ZONE,
     }
 
 

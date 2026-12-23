@@ -18,6 +18,7 @@ from harness_eval.graders.sandbox import Tool
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 from tests.harness_eval.graders.conftest import code_draft, task_dir
+from tests.harness_eval.graders.rooms import said
 
 EVALS = Path(__file__).resolve().parents[4] / "evals"
 TASKS = {
@@ -245,6 +246,54 @@ def test_a_program_has_folders_of_its_own_and_nothing_of_the_caller(
     assert set(env) == {"PATH", "HOME", "TMPDIR", "LC_ALL", "TZ"}
     assert env["PATH"] == "/usr/bin:/bin"
     assert [Path(env[name]).is_dir() for name in ("HOME", "TMPDIR")] == [True, True]
+
+
+# The hour of 2026-01-01 and of 2026-07-01, each at midnight UTC.
+WINTER, SUMMER = 1_767_225_600, 1_782_864_000
+CLOCKS = {
+    "python": f"""
+import time
+from case_report import report
+report("winter", lambda: time.localtime({WINTER}).tm_hour)
+report("summer", lambda: time.localtime({SUMMER}).tm_hour)
+""",
+    "typescript": f"""
+import {{ report }} from "./case_report.ts";
+await report("winter", () => new Date({WINTER}000).getHours());
+await report("summer", () => new Date({SUMMER}000).getHours());
+""",
+    "rust": f"""
+use crate::case_report::report;
+#[repr(C)]
+struct Parts {{ second_to_year: [i32; 9], more: [u64; 16] }}
+unsafe extern "C" {{ fn localtime_r(at: *const i64, parts: *mut Parts) -> *mut Parts; fn tzset(); }}
+fn hour(at: i64) -> i32 {{
+    let mut parts = Parts {{ second_to_year: [0; 9], more: [0; 16] }};
+    unsafe {{ tzset(); localtime_r(&at, &mut parts); }}
+    parts.second_to_year[2]
+}}
+pub fn cases() {{
+    report("winter", || hour({WINTER}));
+    report("summer", || hour({SUMMER}));
+}}
+""",
+}
+
+
+@pytest.mark.parametrize("zone", ["the zone of the grader", "America/New_York"])
+@pytest.mark.parametrize("name", TASKS)
+def test_the_clock_of_the_judged_code_has_summer_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, zone: str
+) -> None:
+    """In UTC each day has 24 hours, and a wrong answer that counts seconds looks right. The other
+    zone shows that the variable decides inside the sandbox, and not the zone of this machine."""
+    hours = {"winter": 2, "summer": 3}
+    if zone == "America/New_York":
+        monkeypatch.setattr(processes, "ZONE", zone)
+        hours = {"winter": 19, "summer": 20}
+    language = programs.LANGUAGES[name]
+    claims, ran = said(tmp_path, name, {language.case_file: CLOCKS[name], "src/lib.rs": ""})
+    assert {case: claim.value for case, claim in claims.items()} == hours, ran.text
 
 
 def test_a_stopped_program_has_ended_when_the_run_returns(tmp_path: Path) -> None:
