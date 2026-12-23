@@ -192,7 +192,7 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 49 reads, 51 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 54 reads, 51 writes with a
 `command_id`, one same-key write and five `not_safe` methods.
 
 - `command_id` (51 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
@@ -275,6 +275,26 @@ or the next such command, decides an open intent:
 - every other act is reverted, because doing it again finds what the first one left.
 
 `docs/decisions/guards.md` has the order of a command in the sandbox.
+
+## What the owner opens for commands
+
+`config/sandbox.json` in the app home says what every command of a run may use beside its project. All members are optional, and
+without the file a command has `/usr/bin:/bin:/usr/sbin:/sbin` and nothing else.
+
+| Member | Meaning |
+|---|---|
+| `tools` | Folders that a command may read and whose programs it may run. It cannot write there |
+| `path` | The folders of `PATH`, in their order, without `..`. One that is not there is ignored by the system |
+| `environment` | More variables, from the list of the sandbox (`plan.rs`). None of it is a stored secret |
+| `results` | A folder in which each project gets one of its own for results and caches of build tools. It stays from one command to the next. A run in mode `plan` gets none |
+
+- The file is read for each command. It counts only when nobody but the owner can have written it. One that does not count stops
+  commands with `ERR_SETTINGS_INVALID`; every other call goes on.
+- No setting opens the app home, a part of it or a folder above it, a place with keys, or a folder of this project or of another one. The
+  kernel compares real paths, so a link opens nothing. Folders of other projects are the ones that their runs and sessions have named. One
+  that is a home as a whole is left out: no command runs there, and all tools of the owner lie below it.
+- `path` leads into no project, because a program written there would run under a name that the rules allow.
+- The settings stand in the question to a person (`sandbox`), so another file after the yes is a drift.
 
 ## Expected revision
 
@@ -456,6 +476,11 @@ them in the transaction of the event. The body of an entry stays the text for pe
 - **`run.close`** (owner, system) ends a run that nobody works on as `failed`, with a receipt that the ledger writes: no check, unknown use,
   and the open effects. The reason is `crashed` for a run whose worker is lost, and `closed_by_reconcile` for a run that reconciles and has no
   open effect any more. It works on low disk.
+- **A run that has ended** has no worker to give it to, but its effects can be open: a cancel does not undo what was dispatched, and the
+  worker may still say what came of it. Once it is lost, the kernel marks what is still prepared or dispatched as `unknown` by itself and
+  ends the lease, so that `run.reconcile` works without a new start. The run keeps its end, its receipt and its last event. A command of the
+  run that is still ending in the sandbox is waited for, because it writes down its own outcome. The list of these runs is in memory only: a
+  start does the same for all.
 
 ## An unused kernel
 

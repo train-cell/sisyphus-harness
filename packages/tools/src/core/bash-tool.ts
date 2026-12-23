@@ -39,15 +39,17 @@ export function bashTool(kernel: KernelAccess, outputBytes: number): Tool {
     asks: async (values) => [requestOf(values)],
     async prepare(values, { reader }) {
       const seconds = typeof values.seconds === "number" ? values.seconds : DEFAULT_SECONDS;
+      const wallMs = seconds * 1_000;
       return {
         summary: `bash: ${String(values.command)}`,
         // The kernel writes down the effect of a command itself, together with the approval that it uses.
         effects: [],
+        wallMs,
         async run({ signal, approvalId }): Promise<Outcome> {
           const end = await kernel.command(
             {
               request: requestOf(values),
-              wallMs: seconds * 1_000,
+              wallMs,
               ...(approvalId === undefined ? {} : { approvalId }),
             },
             signal,

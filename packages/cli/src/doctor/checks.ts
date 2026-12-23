@@ -10,6 +10,7 @@ import { messageOf } from "../cause.ts";
 import { type KernelDoor, kernelBinary } from "../kernel.ts";
 import { askPorts } from "../models/ask-port.ts";
 import { type ModelsFile, readModels } from "../models/settings.ts";
+import { hiddenPrograms, readSandbox } from "../work/sandbox-file.ts";
 
 /** `missing`: nothing works without it. `limited`: the program works, with less. */
 export type State = "ok" | "missing" | "limited";
@@ -45,6 +46,9 @@ const run = promisify(execFile);
 const ok = (says: string): Answer => ({ state: "ok", says });
 const missing = (says: string, next: string): Answer => ({ state: "missing", says, next });
 const limited = (says: string, next: string): Answer => ({ state: "limited", says, next });
+
+/** What projects are built and tested with. */
+const TOOLS = ["node", "npm", "pnpm", "yarn", "python3", "uv", "cargo", "go", "make"];
 
 const CHECKS: readonly Check[] = [
   {
@@ -100,6 +104,19 @@ const CHECKS: readonly Check[] = [
             SANDBOX_HELP[process.platform] ?? "commands of a run are refused without it",
           )
         : ok(`${program} works: commands of a run have no network and write only in the project`);
+    },
+  },
+  {
+    id: "programs",
+    name: "Programs",
+    look: async ({ env, kernel }) => {
+      const hidden = await hiddenPrograms(TOOLS, env.PATH, await readSandbox(kernel.appHome));
+      return hidden.length === 0
+        ? ok("commands of a run find what this terminal finds")
+        : limited(
+            `commands of a run do not find ${hidden.join(", ")}, which this terminal finds`,
+            `${BRAND.command} sandbox open`,
+          );
     },
   },
   {

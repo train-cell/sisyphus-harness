@@ -5,6 +5,7 @@
 //! together with the use of the approval, then the command, then its outcome. After a crash the command is never run again by itself.
 
 use super::guarded::at_once;
+use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, wrong};
 use super::{Context, command_key, decode, id_param, only_keys};
 use crate::errors::KernelError;
@@ -63,13 +64,14 @@ fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
             "only a command runs in the sandbox",
         ));
     }
+    let opened = SandboxSettings::of(context)?;
     let decision = judge.engine.check(&request);
     let (approval, decision) = match (decision.verdict, &ask.approval_id) {
         (Verdict::Ask, Some(approval_id)) => {
             let stored = sealed_approvals::load(&app.ledger, approval_id)?
                 .ok_or_else(|| harness_ledger::LedgerError::NotFound("approval".into()))?;
             let to = Addressee::of(&stored.row.record);
-            let action = judge.action(&ask.command, &to, decision.ring)?;
+            let action = judge.action(&ask.command, &to, decision.ring, opened.as_ref())?;
             // Whether it is a yes, and to this, is decided when it is used, before the command starts.
             let approval = (Id(approval_id.clone()), action);
             (Some(approval), decision.answered(Answerer::Person, true))
@@ -84,6 +86,9 @@ fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
     };
     let mut spec = judge.engine.sandbox_spec(&request, decision)?;
     spec.limits.wall = Duration::from_millis(ask.command.wall_ms());
+    if let Some(opened) = &opened {
+        opened.open(context, &judge.run, &mut spec)?;
+    }
     let sandbox =
         Sandbox::of_this_machine(Warden::of_this_program()?)?.also_closed(app.home.root())?;
     // A run that was stopped before it began goes through every check of the sandbox and starts nothing.

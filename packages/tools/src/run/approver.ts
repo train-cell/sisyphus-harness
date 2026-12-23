@@ -20,6 +20,8 @@ export interface Question {
   readonly ring: PermissionAnswer["ring"];
   /** The kernel starts this command itself and looks at the approval while it does, so a yes has to be an approval there. */
   readonly inKernel: boolean;
+  /** How long this command may take, as the kernel hears it again at the start. Without it the kernel has its own time. */
+  readonly wallMs?: number;
 }
 
 export type Answer =

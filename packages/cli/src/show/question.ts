@@ -1,7 +1,7 @@
 /** A question of the kernel to a person: exactly what would happen after a yes (plan H12). */
 import type { ApprovalQuestion } from "@harness/protocol";
 import { visible } from "@harness/tools/text";
-import { type Look, localTime, wrapped } from "./look.ts";
+import { duration, type Look, localTime, wrapped } from "./look.ts";
 
 type Values = { readonly [name: string]: unknown };
 
@@ -15,6 +15,10 @@ export function questionText({ approval, short_code }: ApprovalQuestion, look: L
     ...(command === undefined ? [] : [["command", commandText(command)] as const]),
     ["where", approval.target],
     ["may use", approval.scopes.map(textOfScope).join(", ")],
+    ...openedOf(payload.sandbox as Values | undefined),
+    ...(typeof payload.wall_ms === "number"
+      ? [["at most", duration(payload.wall_ms)] as const]
+      : []),
     [
       "asked by",
       `${approval.issuer.kind}${approval.run_id === undefined ? "" : `, run ${approval.run_id}`}`,
@@ -38,6 +42,13 @@ export function commandText({ argv, shell }: { argv?: string[]; shell?: string }
   return (argv ?? [])
     .map((word) => (/^[\p{L}\p{N}_./:=@%+,-]+$/u.test(word) ? word : JSON.stringify(word)))
     .join(" ");
+}
+
+/** What the person has opened for commands. The yes is for a command with exactly this. */
+function openedOf(sandbox: Values | undefined): (readonly [string, string])[] {
+  const { tools, path } = sandbox ?? {};
+  const folders = [tools, path].flatMap((list) => (Array.isArray(list) ? list.map(String) : []));
+  return folders.length === 0 ? [] : [["with", [...new Set(folders)].join(", ")]];
 }
 
 const textOfScope = (scope: unknown): string =>

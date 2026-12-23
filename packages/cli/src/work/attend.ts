@@ -1,6 +1,4 @@
 /** Works on a run that has begun, and shows it: at the terminal of a person, for a program, or for nobody but the record. */
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { type ProjectSetup, readOwn, readProject } from "@harness/importers";
 import { Cancelled, type History, SessionTrees } from "@harness/runtime";
 import { Person } from "../ask.ts";
@@ -13,10 +11,9 @@ import { receiptText } from "../show/receipt.ts";
 import type { Sitting } from "./approver.ts";
 import { type WorkResult, work } from "./assemble.ts";
 import type { Job } from "./begin.ts";
+import { hookFolders } from "./hook-places.ts";
 import { chooseModel } from "./provider.ts";
 
-/** The hooks that come with the program. Only what the owner has approved runs. */
-const HOOKS = resolve(fileURLToPath(import.meta.url), "../../../../../defaults/hooks");
 const NOTHING: ProjectSetup = {
   instructions: [],
   skills: [],
@@ -65,7 +62,7 @@ export async function attend(surface: Surface, job: Job): Promise<ExitCode> {
       model,
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: NOTHING.servers },
-      hookFolders: [HOOKS, join(appHome, "hooks")],
+      hookFolders: hookFolders(appHome),
       asking: {
         owner: () => kernel.owner(),
         sitting: hasPerson(io) ? sittingAt(surface, lines) : null,

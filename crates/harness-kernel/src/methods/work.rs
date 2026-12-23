@@ -253,6 +253,10 @@ pub fn finish(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         },
     )
     .map_err(KernelError::from)?;
+    context
+        .app
+        .workers
+        .ended(&answer.value.run_id, answer.value.lease_epoch);
     Ok(json!({"run": to_value(&answer.value)?}))
 }
 
