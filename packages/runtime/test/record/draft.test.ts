@@ -138,6 +138,54 @@ describe("steps by accident", () => {
   });
 });
 
+describe("a step that is never recorded", () => {
+  const LOGIN: Told[] = [typed("Password", "x"), click("Sign in")];
+  const list = ({ steps }: Draft) =>
+    steps.map((step) => (step.by_person ? "(the person)" : step.text));
+
+  it("comes after the way to its window, also when it is the first one there", () => {
+    expect(list(shown({}, ...inApp("Shop", "Login"), ...LOGIN))).toEqual([
+      "Go to the application “Shop”, to the window “Login”.",
+      "(the person)",
+      "Click the button “Sign in”.",
+    ]);
+    expect(
+      list(shown({}, ...inApp("Mail", "Inbox"), click("New"), ...inApp("Shop", "Login"), ...LOGIN)),
+    ).toEqual([
+      "Go to the application “Mail”, to the window “Inbox”.",
+      "Click the button “New”.",
+      "Go to the application “Shop”, to the window “Login”.",
+      "(the person)",
+      "Click the button “Sign in”.",
+    ]);
+  });
+
+  it("has no place when another window came after it, because it may have been in a protected one", () => {
+    const vault = [...inApp("1Password", "Vault", "com.1password.1password"), click("Copy")];
+    expect(
+      list(
+        shown({}, ...inApp("Mail", "Inbox"), ...vault, ...inApp("Shop", "List"), click("Export")),
+      ),
+    ).toEqual([
+      "(the person)",
+      "Go to the application “Shop”, to the window “List”.",
+      "Click the button “Export”.",
+    ]);
+  });
+
+  it("goes with its own workflow when two are mixed", () => {
+    const from = studiedText(
+      fileOf(
+        HEADER,
+        events(...inApp("Music", "Songs"), click("Play"), ...inApp("Shop", "Login"), ...LOGIN, END),
+      ),
+    );
+    const of = (part: number) => draftOf(from, [part]).steps.map((step) => step.by_person);
+    expect(of(1)).toEqual([false, false]);
+    expect(of(2)).toEqual([false, true, false]);
+  });
+});
+
 describe("repeated steps", () => {
   it("count once: a double click, the same file, a text that was written again", () => {
     const draft = shown(

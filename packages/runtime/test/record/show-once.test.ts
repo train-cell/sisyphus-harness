@@ -114,6 +114,17 @@ describe("a workflow that a person shows once", () => {
     expect(text).toContain("W09");
   });
 
+  it("does not believe the file: what may not be recorded is left out of the draft too", async () => {
+    // Not through a recorder, so nothing has looked at these events before.
+    const file = await recordings.begin(HEADER);
+    const all: Told[] = [...inApp("Shop", "List"), typed("Password", "never-keep-this")];
+    for (const event of events(...all, ...EXPORT.slice(-2), END)) await file.add(event);
+    await file.close();
+    const look = lookOf(await showOnce().review(HEADER.recording_id));
+    expect(look.draft.steps.map((step) => step.by_person)).toEqual([false, true, false, false]);
+    expect(JSON.stringify(look)).not.toMatch(/never-keep-this|Password/);
+  });
+
   it("is stored in the words that the person has edited, and only after their yes to these words", async () => {
     const at = showOnce();
     const id = await record(at, textOf("invoice-el"));

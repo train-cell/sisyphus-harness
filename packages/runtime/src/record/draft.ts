@@ -177,7 +177,7 @@ class Writer {
     let window = "";
     return this.#actions.map((action) => {
       const { did } = action;
-      if (did.type !== "withheld") {
+      if (did.type !== "withheld" || did.isHere) {
         const quoted = action.window === "" ? null : this.#t.quote(action.window);
         if (action.appId !== app) {
           this.#step(this.#t.goTo(this.#t.quote(action.app), quoted));
@@ -360,7 +360,7 @@ function withInputs(action: Action, named: (text: string) => string): Action {
   return { ...action, window, did: { ...did, path: named(did.path), ...to } };
 }
 
-/** Which applications work on the same thing. Something withheld belongs to what came before it. */
+/** Which applications work on the same thing. Something withheld belongs to its window, or to what came before it. */
 function partsOf(actions: readonly Action[]): { parts: Part[]; partOf: number[] } {
   const ids = [...new Set(actions.filter(isTold).map((action) => action.appId))];
   const texts = new Map(ids.map((id) => [id, textsOf(actions.filter((one) => one.appId === id))]));
@@ -377,7 +377,9 @@ function partsOf(actions: readonly Action[]): { parts: Part[]; partOf: number[] 
   const numberOf = (action: Action) => order.indexOf(group.get(action.appId)) + 1;
   let last = Math.max(1, ...actions.filter(isTold).slice(0, 1).map(numberOf));
   const partOf = actions.map((action) => {
-    if (isTold(action)) last = numberOf(action);
+    const isPlaced = action.did.type !== "withheld" || action.did.isHere;
+    // Without a number when everything else in its application was taken back.
+    if (isPlaced) last = numberOf(action) || last;
     return last;
   });
   const parts = order.map((_, index) => {

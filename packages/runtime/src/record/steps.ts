@@ -14,7 +14,8 @@ export type Did =
       readonly path: string;
       readonly to?: string;
     }
-  | { readonly type: "withheld" };
+  /** `isHere`: it was in the window of the action. Otherwise it may have been in one that is never recorded. */
+  | { readonly type: "withheld"; readonly isHere: boolean };
 
 export interface Action {
   readonly app: string;
@@ -51,7 +52,9 @@ export function whatWasDone(events: readonly RecordedEvent[]): Done {
   let app = { name: "", id: "" };
   let window = "";
   let hasNewWindow = false;
+  let isSameWindow = false;
 
+  const here = () => ({ app: app.name, appId: app.id, window });
   const add = (did: Did, at: number) => {
     const last = actions.at(-1);
     undone = [];
@@ -59,6 +62,10 @@ export function whatWasDone(events: readonly RecordedEvent[]): Done {
     if (did.type === "text" && isWritten(actions, did.field, app.id, window)) return;
     // Two gaps in a row are one, wherever they were.
     if (did.type === "withheld" && last?.did.type === "withheld") return;
+    // Nothing came to the front between the gap and this, so the gap was in this window too.
+    if (last?.did.type === "withheld" && isSameWindow) {
+      actions[actions.length - 1] = { ...last, ...here(), did: { type: "withheld", isHere: true } };
+    }
     if (last !== undefined && last.appId === app.id && isSame(last.did, did)) {
       if (did.type === "click") {
         const isDouble = at - last.at <= DOUBLE_CLICK_MS;
@@ -66,8 +73,7 @@ export function whatWasDone(events: readonly RecordedEvent[]): Done {
       }
       return;
     }
-    const place = { app: app.name, appId: app.id, window };
-    actions.push({ ...place, at, did, times: 1, isUndone: false, varies: false });
+    actions.push({ ...here(), at, did, times: 1, isUndone: false, varies: false });
   };
 
   const undo = () => {
@@ -82,6 +88,7 @@ export function whatWasDone(events: readonly RecordedEvent[]): Done {
 
   for (const event of events) {
     const at = Date.parse(event.at);
+    if (event.type === "app" || event.type === "window") isSameWindow = false;
     if (event.type === "app") {
       app = event;
       window = "";
@@ -92,7 +99,10 @@ export function whatWasDone(events: readonly RecordedEvent[]): Done {
       window = event.title ?? "";
       continue;
     }
-    if (event.type === "withheld") add({ type: "withheld" }, at);
+    if (event.type === "withheld") {
+      add({ type: "withheld", isHere: false }, at);
+      isSameWindow = true;
+    }
     if (BESIDE.test(app.id)) continue;
     switch (event.type) {
       case "click":
