@@ -137,6 +137,50 @@ fn the_end_of_a_member_is_looked_at_again() {
     assert_eq!(looks.look_at(&list, None).unwrap(), Look::Nobody);
 }
 
+/// Somebody outside moves the folder of the run away and back during a look. Meanwhile a program of the run looks like a stranger, and
+/// both ends of the look see nothing of it. Nobody may say then that none is left, or that this one is a stranger from now on.
+#[cfg(target_os = "macos")]
+#[test]
+fn an_answer_without_the_folder_makes_no_stranger() {
+    let folder = PrivateFolder::new().unwrap();
+    let mut one = of_the_run(&folder);
+    wait_for(&mut one, &folder);
+    let gone = Own::start("/usr/bin/true", &[]);
+    while getpgid(Some(gone.pid())).is_ok() {
+        std::thread::yield_now();
+    }
+    let place = folder.top().to_path_buf();
+    let away = place.with_extension("moved");
+    for all in [vec![one.pid()], vec![one.pid(), gone.pid()]] {
+        let mut looks = Looks::new(&folder);
+        let list = || Ok(all.clone());
+        let answer = looks.look_by(
+            list,
+            |pid| {
+                std::fs::rename(&place, &away).unwrap();
+                let answer = member(pid, &folder);
+                std::fs::rename(&away, &place).unwrap();
+                answer
+            },
+            None,
+        );
+        assert_eq!(answer.unwrap(), Look::Unsure);
+        assert!(looks.strangers.is_empty());
+        let answer = looks.look_at(list, None).unwrap();
+        assert!(matches!(answer, Look::Found(1)), "{answer:?}");
+    }
+    // And whoever was a stranger is asked anew after a look that found no folder.
+    let free = Own::start("/bin/sleep", &["20"]);
+    let mut looks = Looks::new(&folder);
+    assert_eq!(looks.look_at(only(free.pid()), None).unwrap(), Look::Nobody);
+    assert!(looks.strangers.contains(&free.pid()));
+    std::fs::rename(&place, &away).unwrap();
+    assert_eq!(looks.look_at(only(free.pid()), None).unwrap(), Look::Lost);
+    std::fs::rename(&away, &place).unwrap();
+    assert!(looks.strangers.is_empty());
+    assert_eq!(looks.look_at(only(free.pid()), None).unwrap(), Look::Nobody);
+}
+
 /// Every member gets a signal at the end of a run, so a stranger that is taken for one would be killed. This test only
 /// asks and sends nothing.
 #[cfg(target_os = "macos")]

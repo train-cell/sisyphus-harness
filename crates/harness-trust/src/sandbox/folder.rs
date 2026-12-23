@@ -171,6 +171,13 @@ impl PrivateFolder {
         Marks::of(&self.top).is_ok_and(|now| now == self.marks)
     }
 
+    /// When somebody last moved the folder, or made or removed a name in it.
+    #[cfg(target_os = "macos")]
+    pub(super) fn changed(&self) -> Option<(i64, i64)> {
+        let meta = fs::symlink_metadata(&self.top).ok()?;
+        Some((meta.ctime(), meta.ctime_nsec()))
+    }
+
     pub(super) fn since(&self) -> members::Moment {
         self.since
     }
