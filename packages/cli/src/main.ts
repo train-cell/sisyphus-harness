@@ -1,0 +1,107 @@
+/** The command line program (plan H12): finds the command, gives it what it needs and answers with a published exit code. */
+import { BRAND } from "@harness/protocol";
+import { commandIn, formIn, readArguments } from "./arguments.ts";
+import type { Command } from "./command.ts";
+import { COMMANDS } from "./commands.ts";
+import { UsageError } from "./errors.ts";
+import { EXIT, EXIT_MEANING, type ExitCode, exitOfError } from "./exit.ts";
+import type { Io } from "./io.ts";
+import { KernelDoor } from "./kernel.ts";
+import { Output } from "./output.ts";
+import { lookOf } from "./show/look.ts";
+import { VERSION } from "./version.ts";
+
+export async function main(words: readonly string[], io: Io): Promise<ExitCode> {
+  const output = new Output(formIn(words), io.stdout, io.stderr);
+  let kernel: KernelDoor | null = null;
+  let exit: ExitCode;
+  try {
+    const early = beforeCommands(words, output);
+    if (early !== null) exit = early;
+    else {
+      const found = commandIn(words, COMMANDS);
+      if (found === null) throw new UsageError(unknown(words));
+      const given = readArguments(found.command, found.rest);
+      if (given.help) {
+        output.result(helpValue(found.command), () => helpText(found.command));
+        exit = EXIT.success;
+      } else {
+        kernel = new KernelDoor(io.env);
+        exit = await found.command.run({
+          given,
+          io,
+          output,
+          kernel,
+          look: lookOf(io, given.plain),
+        });
+      }
+    }
+  } catch (error) {
+    exit = io.interrupted.aborted ? EXIT.interrupted : exitOfError(error);
+    output.failure(error, exit);
+  }
+  await kernel?.close();
+  await output.flush();
+  return exit;
+}
+
+function beforeCommands(words: readonly string[], output: Output): ExitCode | null {
+  const [first] = words.filter(
+    (word) => !["--json", "--jsonl", "--plain", "--no-banner"].includes(word),
+  );
+  if (first === "--version" || first === "-V") {
+    output.result({ name: BRAND.command, version: VERSION }, () => `${BRAND.command} ${VERSION}`);
+    return EXIT.success;
+  }
+  if (first === undefined || first === "--help" || first === "-h" || first === "help") {
+    output.result({ commands: COMMANDS.map(helpValue), exit_codes: EXIT_MEANING }, listText);
+    return EXIT.success;
+  }
+  return null;
+}
+
+function unknown(words: readonly string[]): string {
+  const typed = words.find((word) => !word.startsWith("-"));
+  const first = typed ?? words[0] ?? "";
+  const parts = COMMANDS.filter(({ name }) => name.startsWith(`${first} `)).map(({ name }) => name);
+  if (parts.length > 0) return `choose one of: ${parts.join(", ")}`;
+  return `there is no command "${first}". See: ${BRAND.command} --help`;
+}
+
+const usageOf = (command: Command): string =>
+  [
+    BRAND.command,
+    command.name,
+    ...command.places.map((place) => (/\?$/.test(place) ? `[${place.slice(0, -1)}]` : place)),
+    ...(Object.keys(command.options).length === 0 ? [] : ["[options]"]),
+  ].join(" ");
+
+const helpValue = (command: Command) => ({
+  name: command.name,
+  usage: usageOf(command),
+  summary: command.summary,
+  options: Object.keys(command.options),
+});
+
+const helpText = (command: Command): string =>
+  `${usageOf(command)}\n\n${command.summary}\n\n${command.help}\n\nWith every command: --json, --jsonl, --plain, --no-banner`.replace(
+    /\n{3,}/g,
+    "\n\n",
+  );
+
+function listText(): string {
+  const longest = Math.max(...COMMANDS.map(({ name }) => name.length));
+  const codes = Object.entries(EXIT_MEANING).map(
+    ([code, text]) => `  ${code.padStart(3)}  ${text}`,
+  );
+  return [
+    `${BRAND.name}: ${BRAND.tagline}`,
+    "",
+    ...COMMANDS.map(({ name, summary }) => `  ${name.padEnd(longest)}  ${summary}`),
+    "",
+    "Exit codes",
+    ...codes,
+    "",
+    `More about one command: ${BRAND.command} COMMAND --help`,
+  ].join("\n");
+}

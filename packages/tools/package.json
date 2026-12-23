@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./text": "./src/text.ts"
   },
   "dependencies": {
     "@earendil-works/pi-codemode": "1.11.0",

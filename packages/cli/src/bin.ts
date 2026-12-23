@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+/** Starts the program with the real terminal around it. */
+import process from "node:process";
+import { main } from "./main.ts";
+
+const interrupt = new AbortController();
+let isAsked = false;
+process.on("SIGINT", () => {
+  // The second time nobody waits any more. The run itself is safe: its record is with the kernel.
+  if (isAsked) process.exit(130);
+  isAsked = true;
+  interrupt.abort();
+});
+process.on("SIGTERM", () => interrupt.abort());
+
+process.exitCode = await main(process.argv.slice(2), {
+  stdin: process.stdin,
+  stdout: process.stdout,
+  stderr: process.stderr,
+  env: process.env,
+  cwd: process.cwd(),
+  interrupted: interrupt.signal,
+});
+// An open standard input would keep the program.
+process.stdin.unref?.();

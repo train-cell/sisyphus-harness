@@ -1,0 +1,29 @@
+/** What a command has from the system around it. Tests give their own. */
+import type { Readable, Writable } from "node:stream";
+
+export interface Io {
+  readonly stdin: Readable & { readonly isTTY?: boolean };
+  readonly stdout: Writable & { readonly isTTY?: boolean; readonly columns?: number };
+  readonly stderr: Writable & { readonly isTTY?: boolean };
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly cwd: string;
+  /** Aborted at the first Ctrl-C. */
+  readonly interrupted: AbortSignal;
+}
+
+/** A person can be asked only when both ends are a terminal. Output into a file, or input from a pipe, has nobody. */
+export const hasPerson = (io: Io): boolean =>
+  io.stdin.isTTY === true && io.stderr.isTTY === true && io.env.CI === undefined;
+
+/** Everything of a pipe, for example a goal. */
+export async function readAll(io: Io, limitBytes: number): Promise<Buffer | null> {
+  const pieces: Buffer[] = [];
+  let size = 0;
+  for await (const piece of io.stdin) {
+    const bytes = Buffer.from(piece as Buffer);
+    size += bytes.length;
+    if (size > limitBytes) return null;
+    pieces.push(bytes);
+  }
+  return Buffer.concat(pieces);
+}
