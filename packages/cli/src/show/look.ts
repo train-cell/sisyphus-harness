@@ -78,8 +78,9 @@ export function table(rows: readonly (readonly string[])[], width: number): stri
     Math.max(...rows.map((row) => cells(row[index] ?? ""))),
   );
   const before = widths.reduce((sum, one) => sum + one + 2, 0);
+  const longest = Math.max(0, ...rows.map((row) => cells(row[columns - 1] ?? "")));
   // On a narrow terminal the last column goes below the others instead of losing its words.
-  const isNarrow = width - before < 24;
+  const isNarrow = width - before < Math.min(24, longest);
   return rows
     .map((row) => {
       const first = row

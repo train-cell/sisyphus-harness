@@ -53,6 +53,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `key status NAME` | whether it is stored |
 | `key delete NAME` | forgets it |
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
+| `eval compare A B` | two arms of finished trials side by side, task by task |
 | `doctor` | checks the setup and changes nothing |
 | `demo` | the offline demo |
 
@@ -300,6 +301,18 @@ sisyphus flags set hooks.enabled on
 ```
 
 Two hooks come with the program and are off as well: `protected-path` and `secret-in-command`.
+
+## Trials
+
+The arena runs the same tasks through several arms (`docs/guides/ARENA.md`). Two arms of finished runs stand side by side with:
+
+```bash
+sisyphus eval compare runs/today:baseline runs/today:candidate
+sisyphus eval compare runs/monday runs/today:candidate --suite evals/dev --json
+```
+
+It needs the Python environment of the checkout. It shows for each task who solved it, the tokens, the cost and the time, and the bounds
+of the difference. It names no winner: that takes a claim and a margin that were declared before the run.
 
 ## The offline demo
 
