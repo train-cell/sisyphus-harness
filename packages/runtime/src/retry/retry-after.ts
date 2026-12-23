@@ -14,8 +14,8 @@ export function retryAfterMs(
   return Number.isNaN(date) ? null : Math.max(0, date - nowMs);
 }
 
-/** A plain decimal number from zero up. `Number` alone would also read "", "0x10" and "Infinity". */
+/** A plain decimal number from zero up, also one that is absurdly large: that is a wait which nobody makes. `Number` alone would also read "", "0x10" and "Infinity". */
 function number(text: string | undefined): number | null {
-  if (text === undefined || !/^\s*\d{1,12}(?:\.\d{1,6})?\s*$/.test(text)) return null;
+  if (text === undefined || !/^\s*\d+(?:\.\d+)?\s*$/.test(text)) return null;
   return Number(text);
 }

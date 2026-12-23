@@ -183,13 +183,17 @@ export class Spend {
   }
 }
 
+const usedNothing = (use: Usage): boolean =>
+  use.input_uncached_tokens === 0 && use.input_cached_tokens === 0 && use.output_tokens === 0;
+
 /** Adds what one more request used. What is unknown in one part is unknown in the sum. */
 function sum(total: Usage, next: Usage, first: boolean): Usage {
   const both = (left: number | null, right: number | null) =>
     left === null || right === null ? null : left + right;
   const optional = (name: "cache_write_tokens" | "reasoning_tokens") => {
     const before = first ? 0 : total[name];
-    const now = next === NO_USE ? 0 : next[name];
+    // A provider that has none of these leaves them out, and an attempt that used nothing had none of them either.
+    const now = next[name] ?? (usedNothing(next) ? 0 : undefined);
     return before === undefined || now === undefined ? {} : { [name]: before + now };
   };
   const source = next.cost_source ?? total.cost_source;

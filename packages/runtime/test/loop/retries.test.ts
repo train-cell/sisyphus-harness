@@ -176,6 +176,18 @@ describe("how often", () => {
     expect([new SharedRetries(0).take(), new SharedRetries(1).take()]).toEqual([false, true]);
   });
 
+  it.each(["9999999999999", "9".repeat(400), "Fri, 31 Dec 9999 23:59:59 GMT"])(
+    "not at all when the provider asks for an absurd wait (%s)",
+    async (wait) => {
+      const refused = { status: 429, headers: { "retry-after": wait }, body: "{}" };
+      const server = await rawServer(refused);
+      const { receipt, clock } = await run(adapterFor("openai", server.url));
+      expect(receipt.state_reason).toBe("provider_rate_limit");
+      expect(clock.slept).toEqual([]);
+      expect(server.seen).toHaveLength(1);
+    },
+  );
+
   it("the wait doubles, is spread by chance and has an end", async () => {
     const waits = async (random: number) => {
       const turns = [...Array.from({ length: 5 }, () => fails(429)), done];
@@ -260,6 +272,25 @@ describe("a text that was cut", () => {
 });
 
 describe("the use of a run", () => {
+  it.each([
+    [400, 0],
+    [429, 0],
+    [503, 0],
+    [529, 0],
+    [408, null],
+    [500, null],
+    [502, null],
+    [504, null],
+  ])("an attempt that ended with %i has used %s output tokens", async (status, expected) => {
+    const { adapter } = await replay("openai", [fails(status), done]);
+    const { receipt, store } = await run(adapter, rule(0));
+    expect(receipt.terminal_state).toBe("failed");
+    // The provider may have worked before it failed, and then nobody knows how much.
+    expect(receipt.usage.output_tokens).toBe(expected);
+    expect(receipt.usage.input_uncached_tokens).toBe(expected);
+    expect(store.run.state).toBe("failed");
+  });
+
   it("has every attempt: a refused one used nothing, a cut one is unknown", async () => {
     const refused = await replay("openai", [fails(429), done]);
     const { receipt } = await run(refused.adapter);

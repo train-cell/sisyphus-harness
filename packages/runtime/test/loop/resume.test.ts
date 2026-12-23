@@ -5,6 +5,7 @@
 
 import type { EffectOutcome } from "@harness/protocol";
 import { afterEach, describe, expect, it } from "vitest";
+import { defaultRows, type FeatureFlag, FlagSet } from "../../src/flags/registry.ts";
 import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
 import type { Entry, NewEvent } from "../../src/kernel/run-store.ts";
 import {
@@ -17,7 +18,7 @@ import {
   says,
   text,
 } from "../support/replay.ts";
-import { contractOf, lines, payloads, run, World } from "../support/task.ts";
+import { contractOf, lines, payloads, run, type TaskOptions, World } from "../support/task.ts";
 
 afterEach(closeReplays);
 
@@ -133,13 +134,29 @@ describe.each(DIALECTS)("through %s", (dialect) => {
   );
 });
 
+const repairs = (value: number) =>
+  new FlagSet("*", [
+    {
+      ...defaultRows("2026-03-02T10:00:00.000Z").find(
+        (row) => row.flag_id === "runtime.check_repair",
+      ),
+      value: { kind: "number", value },
+    } as FeatureFlag,
+  ]);
+
 describe("the second worker", () => {
-  const die = async (when: (event: NewEvent) => boolean, given: unknown[] = turns()) => {
-    const { adapter } = await replay("openai", given);
+  const die = async (
+    when: (event: NewEvent) => boolean,
+    given: unknown[] = turns(),
+    options: TaskOptions = {},
+    dialect: "openai" | "anthropic" = "openai",
+  ) => {
+    const { adapter } = await replay(dialect, given);
     const store = new MemoryRunStore(contractOf());
     const world = new World();
     const death = new Died();
     await run(adapter, {
+      ...options,
       store,
       world,
       observe: (written) => {
@@ -152,6 +169,9 @@ describe("the second worker", () => {
     return { store: store.takeOver(), world };
   };
   const at = (phase: string) => (event: NewEvent) => event.payload.phase === phase;
+  /** Right before the request with this number, so all turns before it are whole. */
+  const requestOf = (turn: number) => (event: NewEvent) =>
+    at("request")(event) && event.payload.turn === turn;
 
   it("keeps the count of turns, of identical failures and of what was used", async () => {
     const missing = (id: string) => ({
@@ -179,6 +199,71 @@ describe("the second worker", () => {
     const { adapter } = await replay("openai", turns());
     const { receipt } = await run(adapter, { store, world });
     expect(receipt.usage).toMatchObject({ input_uncached_tokens: 30, output_tokens: 15 });
+  });
+
+  it("keeps the count of refused answers, of the same defect and of different ones", async () => {
+    const cut = { chunks: [text("Μια μεγάλη")], finish: "length" };
+    const other = (n: number) => calls(call(`c${n}`, `missing_${n}`), args({}));
+    for (const [given, reason] of [
+      [[cut, cut, cut], "repeated_failure"],
+      [[1, 2, 3, 4, 5].map(other), "answers_refused"],
+    ] as const) {
+      const { store } = await die(requestOf(given.length), [...given]);
+      const { adapter, server } = await replay("openai", [given.at(-1), given.at(-1)]);
+      const { receipt } = await run(adapter, { store });
+      expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: reason });
+      expect(server.player.requests).toHaveLength(1);
+    }
+  });
+
+  it("does not count refused answers from before a good one", async () => {
+    const cut = { chunks: [text("Μια μεγάλη")], finish: "length" };
+    const good = calls(call("r", "read"), args({ path: "note.md" }));
+    const { store } = await die(requestOf(5), [cut, cut, good, cut]);
+    const { adapter } = await replay("openai", [cut, says(text("Έτοιμο"))]);
+    expect((await run(adapter, { store })).receipt.terminal_state).toBe("succeeded");
+  });
+
+  it("shares the ceiling of repeats with the first one", async () => {
+    const failed = { chunks: [], finish: { error: { status: 429 } } };
+    const good = calls(call("r", "read"), args({ path: "note.md" }));
+    const settings = { sharedRetries: 2 };
+    const { store } = await die(requestOf(3), [failed, good, failed, good], { settings });
+    const { adapter, server } = await replay("openai", [failed, good]);
+    const { receipt } = await run(adapter, { store, settings });
+    expect(receipt.state_reason).toBe("provider_rate_limit");
+    expect(server.player.requests).toHaveLength(1);
+  });
+
+  it("repairs a failed check only as often as the first one still could", async () => {
+    const checks = {
+      run: async (check: { check_id: string }) =>
+        ({ check_id: check.check_id, outcome: "failed", detail: "όχι" }) as const,
+    };
+    const flags = repairs(1);
+    const { store } = await die(requestOf(2), turns().slice(2), { checks, flags });
+    const { adapter, server } = await replay("openai", [says(text("Α")), says(text("Β"))]);
+    const again = { checks, flags: repairs(1) };
+    const { receipt } = await run(adapter, { store, ...again });
+    expect(receipt.state_reason).toBe("check_failed");
+    expect(server.player.requests).toHaveLength(1);
+  });
+
+  it("keeps a known part of the use, also when an attempt used nothing", async () => {
+    const use = (extra = {}) => ({
+      dialect: "anthropic",
+      input_tokens: 10,
+      output_tokens: 5,
+      cache_read_input_tokens: 1,
+      cache_creation_input_tokens: 7,
+      ...extra,
+    });
+    const failed = { chunks: [], finish: { error: { status: 429 } } };
+    const good = { ...calls(call("r", "read"), args({ path: "note.md" })), usage: use() };
+    const { store } = await die(at("answer"), [failed, good], {}, "anthropic");
+    const { adapter } = await replay("anthropic", [{ ...says(text("Έτοιμο")), usage: use() }]);
+    const { receipt } = await run(adapter, { store });
+    expect(receipt.usage).toMatchObject({ output_tokens: 10, cache_write_tokens: 14 });
   });
 
   it("has the results in the order of the calls, not in the order in which they came", async () => {

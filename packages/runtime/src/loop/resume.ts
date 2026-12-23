@@ -8,6 +8,7 @@ import type { JsonRecord, OpenedRun, RunEvent, RunStore } from "../kernel/run-st
 import type { ModelInfo } from "../providers/types.ts";
 import type { Journal } from "./journal.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
+import type { CountedAnswer, RefusedAnswers } from "./refused.ts";
 import type { Repeats } from "./repeats.ts";
 import { type AttemptUse, bytesOf, estimateTokens, Spend } from "./spend.ts";
 
@@ -40,6 +41,12 @@ export interface Recorded {
   /** Calls of the last answer that have no result. */
   readonly unanswered: readonly UnansweredCall[];
   readonly lastRefused: boolean;
+  /** Every whole answer, for the count of the refused ones. */
+  readonly answers: readonly CountedAnswer[];
+  /** Repeats of a request, which share one ceiling. */
+  readonly retries: number;
+  /** Rounds in which a failed check was given back to the model. */
+  readonly repairs: number;
 }
 
 export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<Recorded> {
@@ -48,7 +55,9 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
   const results: RecordedResult[] = [];
   let turns = 0;
   let unfinishedRequest = false;
-  let lastRefused = false;
+  const answers: CountedAnswer[] = [];
+  let retries = 0;
+  let repairs = 0;
   let answer: AssistantMessage | null = null;
   let answered = new Map<number, ToolResultMessage>();
   let started = new Set<number>();
@@ -81,14 +90,21 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
       unfinishedRequest = true;
     } else if (payload.phase === "retry") {
       uses.push(payload.use as AttemptUse);
+      retries += 1;
       // The next attempt of this request may have been on its way.
     } else if (payload.phase === "answer") {
       closeAnswer();
       uses.push(payload.use as AttemptUse);
       unfinishedRequest = false;
-      lastRefused = payload.refused !== undefined;
+      answers.push({
+        turn: Number(payload.turn),
+        refused: typeof payload.refused === "string" ? payload.refused : null,
+        hasCalls: Number(payload.calls) > 0,
+      });
       answer = await kept<AssistantMessage>(store, event);
       messages.push(answer);
+    } else if (payload.phase === "repair") {
+      repairs += 1;
     }
   }
   const calls = answer?.content.filter((part) => part.type === "toolCall") ?? [];
@@ -101,7 +117,19 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
     }))
     .filter(({ index }) => !answered.has(index));
   closeAnswer();
-  return { messages, turns, uses, unfinishedRequest, results, unanswered, lastRefused };
+  const lastRefused = (answers.at(-1)?.refused ?? null) !== null;
+  return {
+    messages,
+    turns,
+    uses,
+    unfinishedRequest,
+    results,
+    unanswered,
+    lastRefused,
+    answers,
+    retries,
+    repairs,
+  };
 }
 
 async function kept<T extends Message>(store: RunStore, event: RunEvent): Promise<T> {
@@ -129,7 +157,8 @@ export function spentSoFar(
   return spend;
 }
 
-export function countAgain(recorded: Recorded, repeats: Repeats): void {
+export function countAgain(recorded: Recorded, repeats: Repeats, refused: RefusedAnswers): void {
+  for (const answer of recorded.answers) refused.count(answer);
   for (const result of recorded.results) {
     if (result.failureKey === null) repeats.worked(result.callKey);
     else repeats.failed(result.callKey, result.failureKey, result.turn);

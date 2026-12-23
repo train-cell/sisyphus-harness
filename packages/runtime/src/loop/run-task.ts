@@ -17,7 +17,7 @@ import { codeOf, RuntimeError } from "../errors.ts";
 import { FlagSet } from "../flags/registry.ts";
 import type { Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
 import type { ModelInfo, ProviderAdapter } from "../providers/types.ts";
-import { SharedRetries } from "../retry/policy.ts";
+import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
 import { RunControl } from "./control.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
@@ -33,7 +33,8 @@ import type {
   ToolSpec,
 } from "./ports.ts";
 import { receiptOf } from "./receipt.ts";
-import { DO_SOMETHING_ELSE, MAX_IDENTICAL_FAILURES, Repeats } from "./repeats.ts";
+import { RefusedAnswers } from "./refused.ts";
+import { Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
 import { DEFAULT_SETTINGS, type RunSettings } from "./settings.ts";
 import { type AttemptUse, endOfTime, estimateTokens, NO_USE, Sizes, type Spend } from "./spend.ts";
@@ -89,8 +90,9 @@ class TaskRun {
   readonly #flags: FlagSet;
   readonly #control = new RunControl();
   readonly #repeats = new Repeats();
+  readonly #refused: RefusedAnswers;
   readonly #journal: Journal;
-  readonly #shared: SharedRetries;
+  #shared: SharedRetries;
   readonly #sizes = new Sizes();
   readonly #roles = new WeakMap<object, "steer">();
   #tools: ToolRunner | null = null;
@@ -99,7 +101,6 @@ class TaskRun {
   #spend: Spend | null = null;
   #checked: CheckedAnswer | null = null;
   #use: AttemptUse = { usage: NO_USE, tokens: 0, cost: 0 };
-  #refusedInARow = 0;
   /** What the runtime itself has to say to the model before the next request. */
   readonly #corrections: string[] = [];
   #repairs = 0;
@@ -115,6 +116,7 @@ class TaskRun {
     this.#flags = deps.flags ?? FlagSet.allOff();
     this.#journal = new Journal(deps.store, deps.observe);
     this.#shared = new SharedRetries(this.#settings.sharedRetries);
+    this.#refused = new RefusedAnswers(this.#repeats, this.#settings.maxRefusedAnswers);
     this.#offered = offeredTools(contract, deps.host.tools);
     this.#shapes = new Map(this.#offered.map((tool) => [tool.name, tool]));
   }
@@ -217,7 +219,9 @@ class TaskRun {
       }
       seen = fateLines(fates);
     }
-    countAgain(recorded, this.#repeats);
+    countAgain(recorded, this.#repeats, this.#refused);
+    this.#repairs = recorded.repairs;
+    this.#shared = new SharedRetries(this.#settings.sharedRetries - recorded.retries);
     const left = await answerLeftCalls(
       recorded,
       host.tools,
@@ -372,11 +376,8 @@ class TaskRun {
   }
 
   #measured({ attempt, outputBytes }: Attempted, inputTokens: number): AttemptUse {
-    const status = attempt.http()?.status;
-    // A request that a rule of ours stopped, or that the provider refused, was not worked on. After silence nobody knows.
-    const sent =
-      attempt.refused() === null && (status === undefined || (status >= 200 && status < 300));
-    return this.#spent().measure(attempt.wire().usage, sent, inputTokens, outputBytes);
+    const { usage } = attempt.wire();
+    return this.#spent().measure(usage, mayHaveWorked(attempt), inputTokens, outputBytes);
   }
 
   async #onEvent(event: AgentEvent): Promise<void> {
@@ -403,20 +404,12 @@ class TaskRun {
     const defect = this.#checked?.defect ?? null;
     this.#answer = saidIn(message);
     this.#answerHandles = await this.#journal.answer(message, turn, this.#use, defect);
-    if (defect === null) {
-      this.#refusedInARow = 0;
-      this.#repeats.worked("answer");
-      return;
-    }
-    this.#refusedInARow += 1;
-    if (this.#refusedInARow >= this.#settings.maxRefusedAnswers) {
-      this.#control.end("failed", "answers_refused");
-    }
-    if (message.content.some((part) => part.type === "toolCall")) return;
-    // There is no call whose result could say it, so the model hears it as a message.
-    const times = this.#repeats.failed("answer", `answer:${defect.code}`, turn);
-    if (times >= MAX_IDENTICAL_FAILURES) this.#control.end("failed", "repeated_failure");
-    this.#corrections.push(`${lineOf(defect)}${times > 1 ? `\n${DO_SOMETHING_ELSE}` : ""}`);
+    const hasCalls = message.content.some((part) => part.type === "toolCall");
+    const refused = defect?.code ?? null;
+    const { ends, advice } = this.#refused.count({ turn, refused, hasCalls });
+    if (ends !== null) this.#control.end("failed", ends);
+    // Without a call there is no result that could say it, so the model hears it as a message.
+    if (defect !== null && !hasCalls) this.#corrections.push(`${lineOf(defect)}${advice}`);
   }
 
   /** New words for the model: first what the runtime has to say, then what the user wrote meanwhile. */

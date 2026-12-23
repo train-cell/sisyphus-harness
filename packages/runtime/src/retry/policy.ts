@@ -38,6 +38,8 @@ export interface AttemptFailure {
   readonly retryAfterMs: number | null;
 }
 
+/** The provider takes no request at the moment. */
+const OVERLOADED: readonly number[] = [503, 529];
 const PERMANENT_LIMIT = /insufficient_quota|billing|credit balance/i;
 
 /** Reads what went wrong from the wire and the HTTP answer, not from the text of an error where that can be avoided. */
@@ -71,9 +73,20 @@ export function classify(
       ? of(null, "provider_quota")
       : of("rate_limit", "provider_rate_limit");
   }
-  if (status === 503 || status === 529) return of("overloaded", "provider_overloaded");
+  if (OVERLOADED.includes(status)) return of("overloaded", "provider_overloaded");
   if (status >= 500) return of("server_error", "provider_error");
   return of(null, "provider_refused");
+}
+
+/**
+ * False when it is certain that the provider did no work for this request, so that it used nothing: a rule of ours stopped
+ * it, or the provider refused it. After silence, and after an error inside the provider, nobody knows.
+ */
+export function mayHaveWorked(attempt: ModelAttempt): boolean {
+  if (attempt.refused() !== null) return false;
+  const status = attempt.http()?.status;
+  if (status === undefined || (status >= 200 && status < 300) || status === 408) return true;
+  return status >= 500 && !OVERLOADED.includes(status);
 }
 
 /** The repeats that all requests of one run share. */
