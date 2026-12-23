@@ -2,7 +2,7 @@
 //! A session answers one line at a time and never touches the socket itself.
 
 use crate::app::App;
-use crate::envelope::{failure, id_of, success};
+use crate::envelope::{failure, id_of, notification, success};
 use crate::errors::KernelError;
 use crate::methods::{self, Context, Handler};
 use crate::table::{self, Scope, State, Who};
@@ -98,10 +98,21 @@ pub struct Reply {
     pub close: bool,
 }
 
+/// A `run.events` subscription of one connection: the run, and the last sequence number that was sent.
+struct Subscription {
+    run_id: String,
+    cursor: i64,
+}
+
+/// The most events that one pump sends. The rest follow on the next tick, so a busy run cannot starve the
+/// other calls of the connection.
+const PUMP_PAGE: u32 = 100;
+
 /// The protocol state of one connection.
 pub struct Session {
     app: Arc<App>,
     principal: Option<Principal>,
+    subscription: Option<Subscription>,
 }
 
 impl Session {
@@ -109,12 +120,39 @@ impl Session {
         Self {
             app,
             principal: None,
+            subscription: None,
         }
     }
 
     /// True after a successful handshake.
     pub fn is_ready(&self) -> bool {
         self.principal.is_some()
+    }
+
+    /// The `run.event` notifications that are due on this connection: the committed events of its
+    /// subscription after the cursor, in order. A row is sent once, and the cursor moves only past what was
+    /// read, so a reconnecting client that asks from its own cursor sees no gap and no duplicate.
+    pub fn pump(&mut self) -> Vec<Value> {
+        let Some(subscription) = self.subscription.as_mut() else {
+            return Vec::new();
+        };
+        let Ok(events) = runs::events_after(
+            &self.app.ledger,
+            &subscription.run_id,
+            subscription.cursor,
+            PUMP_PAGE,
+        ) else {
+            return Vec::new();
+        };
+        events
+            .into_iter()
+            .filter_map(|event| {
+                subscription.cursor = event.run_seq;
+                serde_json::to_value(&event)
+                    .ok()
+                    .map(|value| notification("run.event", value))
+            })
+            .collect()
     }
 
     /// Answers one line. Every line gets exactly one answer, or the connection ends.
@@ -275,7 +313,10 @@ impl Session {
                     caller: claims,
                 };
                 match handler(&context, params) {
-                    Ok(value) => success(id, value),
+                    Ok(value) => {
+                        self.subscribe_if_asked(method, params, &value);
+                        success(id, value)
+                    }
                     Err(error) => failure(Some(id), &error),
                 }
             }
@@ -283,6 +324,22 @@ impl Session {
         Reply {
             message,
             close: false,
+        }
+    }
+
+    /// A `run.events` call with `follow: true` makes the connection a subscriber from the last sequence number
+    /// that the answer names. A later call replaces the subscription.
+    fn subscribe_if_asked(&mut self, method: &str, params: &Value, answer: &Value) {
+        if method != "run.events" || params.get("follow") != Some(&Value::Bool(true)) {
+            return;
+        }
+        let run_id = answer.get("run_id").and_then(Value::as_str);
+        let cursor = answer.get("last_seq").and_then(Value::as_i64);
+        if let (Some(run_id), Some(cursor)) = (run_id, cursor) {
+            self.subscription = Some(Subscription {
+                run_id: run_id.to_owned(),
+                cursor,
+            });
         }
     }
 

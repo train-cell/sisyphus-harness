@@ -7,11 +7,13 @@
 use super::{Context, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::tokens::RunClaims;
+use harness_ledger::effects;
 use harness_ledger::runs::RunRecord;
-use harness_ledger::runs::{self, CommandKey, SubmitRun};
+use harness_ledger::runs::{self, CancelRun, CommandKey, SubmitRun};
+use harness_protocol::contracts_generated::rpc_generated::CancelRequest;
 use harness_protocol::contracts_generated::run_generated::TaskContract;
 use harness_protocol::decode::decode;
-use harness_protocol::error::ContractError;
+use harness_protocol::error::{Code, ContractError};
 use harness_protocol::validate;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -84,6 +86,156 @@ fn unix_of(text: &str) -> Result<i64, KernelError> {
         .map_err(|_| KernelError::internal())
 }
 
-fn to_value(record: &RunRecord) -> Result<Value, KernelError> {
-    serde_json::to_value(record).map_err(|_| KernelError::internal())
+fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, KernelError> {
+    serde_json::to_value(value).map_err(|_| KernelError::internal())
+}
+
+/// The largest page of `run.events`.
+const MAX_EVENTS: u64 = 500;
+/// The page of `run.events` without a limit.
+const DEFAULT_EVENTS: u32 = 100;
+
+/// `run.cancel`: parameters are a `CancelRequest`. Ends the run as cancelled, once; a repeat with the same
+/// content answers the same run.
+pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    validate("CancelRequest", params).map_err(|error| KernelError::params(&error))?;
+    let request: CancelRequest =
+        harness_protocol::decode::decode(params).map_err(|error| KernelError::params(&error))?;
+    let reason = request
+        .reason
+        .unwrap_or_else(|| "user_cancelled".to_owned());
+    if !is_state_reason(&reason) {
+        return Err(KernelError::params(&ContractError::new(
+            Code::SchemaPattern,
+            "/reason",
+            "reason must be a state reason in lower case with underscores, such as user_cancelled",
+        )));
+    }
+    let answer = runs::cancel(
+        &context.app.ledger,
+        &CancelRun {
+            key: CommandKey {
+                principal: context.principal.ledger_name(),
+                command_id: request.command_id.0.clone(),
+            },
+            run_id: request.run_id.0.clone(),
+            reason,
+        },
+    )
+    .map_err(KernelError::from)?;
+    Ok(json!({"run": to_value(&answer.value)?}))
+}
+
+/// `run.resume`: parameters `{command_id, run_id}`. A waiting run becomes runnable again, once per command.
+pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["command_id", "run_id"])?;
+    let command_id = id_param(params, "command_id")?.to_owned();
+    let run_id = id_param(params, "run_id")?;
+    let answer = runs::resume(
+        &context.app.ledger,
+        &CommandKey {
+            principal: context.principal.ledger_name(),
+            command_id,
+        },
+        run_id,
+    )
+    .map_err(KernelError::from)?;
+    Ok(json!({"run": to_value(&answer.value)?}))
+}
+
+/// `run.receipt`: the receipt of an ended run, or `null` while the run is still going.
+pub fn receipt(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id"])?;
+    let run_id = id_param(params, "run_id")?;
+    let receipt = runs::receipt(&context.app.ledger, run_id).map_err(KernelError::from)?;
+    Ok(json!({"run_id": run_id, "receipt": to_value(&receipt)?}))
+}
+
+/// `run.review`: what a person needs to decide: the run, its receipt if any, and its effects.
+pub fn review(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id"])?;
+    let run_id = id_param(params, "run_id")?;
+    let record = runs::get(&context.app.ledger, run_id).map_err(KernelError::from)?;
+    let effects = effects::list_for_run(&context.app.ledger, run_id).map_err(KernelError::from)?;
+    Ok(json!({
+        "run": to_value(&record)?,
+        "effects": to_value(&effects)?,
+    }))
+}
+
+/// `run.reconcile`: parameters `{run_id, effect_id}`. Marks an effect of the run as reconciled, after a
+/// person or a check has looked at what happened.
+pub fn reconcile(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id", "effect_id"])?;
+    let run_id = id_param(params, "run_id")?;
+    let effect_id = id_param(params, "effect_id")?;
+    let effect = effects::get(&context.app.ledger, effect_id).map_err(KernelError::from)?;
+    if effect.run_id != run_id {
+        return Err(KernelError::new(
+            -32003,
+            "ERR_NOT_FOUND",
+            "no effect of this run has this ID",
+        ));
+    }
+    let reconciled =
+        effects::reconcile(&context.app.ledger, effect_id).map_err(KernelError::from)?;
+    to_value(&reconciled)
+}
+
+/// `run.events`: the events of a run after a sequence number, in order. With `follow`, the connection
+/// receives the later events as `run.event` notifications (see `session.rs`).
+pub fn events(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id", "after_seq", "limit", "follow"])?;
+    let run_id = id_param(params, "run_id")?;
+    let after_seq = match params.get("after_seq") {
+        None => 0,
+        Some(value) => value.as_i64().filter(|seq| *seq >= 0).ok_or_else(|| {
+            KernelError::params(&ContractError::new(
+                Code::SchemaRange,
+                "/after_seq",
+                "after_seq must be a whole number of zero or more",
+            ))
+        })?,
+    };
+    let limit = match params.get("limit") {
+        None => DEFAULT_EVENTS,
+        Some(value) => match value.as_u64() {
+            Some(limit) if (1..=MAX_EVENTS).contains(&limit) => {
+                u32::try_from(limit).unwrap_or(DEFAULT_EVENTS)
+            }
+            _ => {
+                return Err(KernelError::params(&ContractError::new(
+                    Code::SchemaRange,
+                    "/limit",
+                    "limit must be between 1 and 500",
+                )));
+            }
+        },
+    };
+    if let Some(follow) = params.get("follow")
+        && !follow.is_boolean()
+    {
+        return Err(KernelError::params(&ContractError::new(
+            Code::SchemaType,
+            "/follow",
+            "follow must be true or false",
+        )));
+    }
+    let events = runs::events_after(&context.app.ledger, run_id, after_seq, limit)
+        .map_err(KernelError::from)?;
+    let last_seq = events.last().map_or(after_seq, |event| event.run_seq);
+    Ok(json!({
+        "run_id": run_id,
+        "events": to_value(&events)?,
+        "last_seq": last_seq,
+    }))
+}
+
+/// A state reason: a lower-case word of letters, digits and underscores, at most 64 characters, that starts
+/// with a letter (the pattern of `StateReason` in schemas/run.schema.json).
+fn is_state_reason(text: &str) -> bool {
+    let mut chars = text.chars();
+    text.len() <= 64
+        && chars.next().is_some_and(|first| first.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }

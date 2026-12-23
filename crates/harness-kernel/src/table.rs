@@ -197,12 +197,12 @@ pub const METHODS: &[Spec] = &[
     // run.*
     row("run.submit", OWNER_SYSTEM, Global, true, Registered),
     row("run.get", WORKER_READ, Run, false, Registered),
-    row("run.events", WORKER_READ, Run, false, Missing("M1.1c")),
-    row("run.cancel", OWNER_SYSTEM, Run, true, Missing("M1.1c")),
-    row("run.resume", OWNER_SYSTEM, Run, true, Missing("M1.1c")),
-    row("run.review", OWNER_SYSTEM, Run, false, Missing("M1.1c")),
-    row("run.receipt", WORKER_READ, Run, false, Missing("M1.1c")),
-    row("run.reconcile", OWNER_SYSTEM, Run, true, Missing("M1.1c")),
+    row("run.events", WORKER_READ, Run, false, Registered),
+    row("run.cancel", OWNER_SYSTEM, Run, true, Registered),
+    row("run.resume", OWNER_SYSTEM, Run, true, Registered),
+    row("run.review", OWNER_SYSTEM, Run, false, Registered),
+    row("run.receipt", WORKER_READ, Run, false, Registered),
+    row("run.reconcile", OWNER_SYSTEM, Run, true, Registered),
     // store.*
     row(
         "store.list_artifacts",

@@ -134,6 +134,11 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
         if app.stopping() {
             break;
         }
+        for note in session.pump() {
+            if write_line(&writer, &note).is_err() {
+                return;
+            }
+        }
         match reader.next_line(MAX_LINE) {
             Ok(Next::Line(bytes)) => {
                 last_line = Instant::now();
