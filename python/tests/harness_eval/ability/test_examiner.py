@@ -138,24 +138,22 @@ def talk(*requests: Any) -> list[dict[str, Any]]:
     return [json.loads(line) for line in ran.stdout.splitlines()]
 
 
-def test_the_program_gives_judges_and_counts(tmp_path: Path) -> None:
+def test_the_program_gives_and_judges(tmp_path: Path) -> None:
     good = done(tmp_path, "small_change", 1)
     judged = {
         "do": "grade", "family": "small_change", "index": 1, "work": str(good.work),
         "final_text": good.final_text, "ended": "completed", "calls_together": 0,
     }  # fmt: skip
-    opened, given, said, bound = talk(
+    opened, given, said = talk(
         {"do": "open", "seed": SEED.hex()},
         {"do": "exercise", "family": "small_change", "index": 1},
         judged,
-        {"do": "bound", "passed": 8, "attempts": 8},
     )
     assert opened["ok"]["sha256"] == suite_digest()
     assert [one["name"] for one in opened["ok"]["families"]] == list(FAMILIES)
     assert all(one["token_limit"] > 0 for one in opened["ok"]["families"])
     assert given["ok"]["prompt"] == exercise(SEED, "small_change", 1)["prompt"]
     assert said == {"ok": {"passed": True, "why": ""}}
-    assert bound["ok"] == lower_bound(8, 8)
 
 
 def test_the_program_says_what_is_wrong_and_goes_on(tmp_path: Path) -> None:
@@ -172,11 +170,10 @@ def test_the_program_says_what_is_wrong_and_goes_on(tmp_path: Path) -> None:
         {**folder, "work": "relative", "calls_together": 0},
         {**folder, "work": str(tmp_path / "missing"), "calls_together": 0},
         {**folder, "work": str(tmp_path)},
-        {"do": "bound", "passed": 2, "attempts": 1},
-        {"do": "bound", "passed": 1, "attempts": 1},
+        {"do": "exercise", "family": "repair", "index": 0},
     )
     assert [one.get("error", "fine") for one in codes] == [
         "ERR_EXAM_CLOSED", "ERR_EXAM_SEED", "ERR_EXAM_SEED", "fine", "ERR_EXAM_REQUEST",
         "ERR_EXAM_REQUEST", "ERR_EXAM_REQUEST", "ERR_EXAM_REQUEST", "ERR_EXAM_WORK",
-        "ERR_EXAM_WORK", "ERR_EXAM_REQUEST", "ERR_EXAM_REQUEST", "fine",
+        "ERR_EXAM_WORK", "ERR_EXAM_REQUEST", "fine",
     ]  # fmt: skip

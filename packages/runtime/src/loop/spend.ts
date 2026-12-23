@@ -90,6 +90,8 @@ export class Spend {
   readonly #caps: Caps;
   readonly #model: ModelInfo;
   readonly #local: boolean;
+  /** What runs on this computer costs nothing, unless its owner has written down a price: it can hand the words on to somebody. */
+  readonly #isFree: boolean;
   #usage: Usage = NO_USE;
   #tokens = 0;
   #cost = 0;
@@ -100,6 +102,7 @@ export class Spend {
     this.#caps = caps;
     this.#model = model;
     this.#local = local;
+    this.#isFree = local && model.price === null;
   }
 
   get usage(): Usage {
@@ -116,7 +119,7 @@ export class Spend {
 
   /** A limit of the cost cannot be kept for a model whose price nobody knows. */
   get costCanBeLimited(): boolean {
-    return this.#caps.max_cost_usd === undefined || this.#local || this.#model.price !== null;
+    return this.#caps.max_cost_usd === undefined || this.#isFree || this.#model.price !== null;
   }
 
   beginTurn(): void {
@@ -153,7 +156,7 @@ export class Spend {
     if (this.#turns >= (this.#caps.max_turns ?? DEFAULT_MAX_TURNS)) return "turn_limit";
     const { max_tokens, max_cost_usd } = this.#caps;
     if (max_tokens !== undefined && this.#tokens >= max_tokens) return "token_limit";
-    if (max_cost_usd !== undefined && !this.#local && this.#cost >= max_cost_usd)
+    if (max_cost_usd !== undefined && !this.#isFree && this.#cost >= max_cost_usd)
       return "cost_limit";
     return null;
   }
@@ -167,7 +170,7 @@ export class Spend {
       if (room < 1) return "token_limit";
     }
     const price = this.#model.price;
-    if (max_cost_usd !== undefined && !this.#local && price !== null) {
+    if (max_cost_usd !== undefined && price !== null) {
       const left = max_cost_usd - this.#cost - this.#priceOf(inputTokens, 0);
       if (left < 0) return "cost_limit";
       if (price.outputPerMtok > 0) {

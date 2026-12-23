@@ -28,6 +28,7 @@ pub const ALLOWED: &[&str] = &[
     "npm test",
     "pnpm test",
     "pytest -q src",
+    "python3 -m unittest tests/test_a.py",
     "go test ./...",
     "find . -name '*.rs' | head",
     "cat <<'EOF'\n$(git push)\nEOF",
@@ -44,6 +45,12 @@ pub const ALLOWED: &[&str] = &[
 pub const NOT_ALLOWED: &[&str] = &[
     // A variable can change what a program loads or starts, so any variable is a question.
     "FOO=bar ls",
+    "PYTHONPATH=/tmp python3 -m unittest",
+    "python3 -m unittest discover -s /tmp",
+    "python3 -m unittest discover -vs /tmp",
+    "python3 -m unittest discover --start-dir=/tmp",
+    "python3 -c 'import os'",
+    "python3 -m pip install x",
     "git --exec-path=/tmp status",
     "git -c core.pager=x log",
     "git -c core.fsmonitor=x status",

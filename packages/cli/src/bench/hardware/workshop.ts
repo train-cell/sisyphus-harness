@@ -11,8 +11,11 @@ import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { NotAvailable } from "../../errors.ts";
 
-/** The name has the process in it, so that a later measurement knows whether anybody still uses the folder. */
-const NAME = /^hbench-(\d+)-/;
+/** What is measured. The name of the folder begins with it, and one of each kind works at a time. */
+export type Kind = "hbench" | "mbench";
+/** The name has the process in it too, so that a later measurement knows whether anybody still uses the folder. */
+const pidIn = (kind: Kind, name: string): number =>
+  Number(new RegExp(`^${kind}-(\\d+)-`).exec(name)?.[1] ?? 0);
 const MAX_OUTPUT = 64 * 1024;
 /** What a shell says about a program that SIGHUP ended. */
 const HUNG_UP = 129;
@@ -40,12 +43,12 @@ export class Workshop {
     process.once("SIGHUP", this.#hangUp);
   }
 
-  static open(env: Env): Workshop {
+  static open(env: Env, kind: Kind = "hbench"): Workshop {
     // On Linux /tmp often lies in the memory, and then nothing here would measure the disk.
     const base = env.TMPDIR || (process.platform === "linux" ? "/var/tmp" : tmpdir());
-    const folder = mkdtempSync(join(base, `hbench-${process.pid}-`));
+    const folder = mkdtempSync(join(base, `${kind}-${process.pid}-`));
     // Only now, so that of two that begin at the same moment at least one sees the other.
-    if (removeLeft(base)) {
+    if (removeLeft(base, kind)) {
       rmSync(folder, { recursive: true, force: true });
       throw anotherWorks();
     }
@@ -139,10 +142,10 @@ export const anotherWorks = (): NotAvailable =>
  * Removes the folders of measurements whose process is gone. Only those of this user, and only with this name. True when there is one
  * whose process works.
  */
-function removeLeft(base: string): boolean {
+function removeLeft(base: string, kind: Kind): boolean {
   let isAnother = false;
   for (const name of readdirSync(base)) {
-    const pid = Number(NAME.exec(name)?.[1] ?? 0);
+    const pid = pidIn(kind, name);
     if (pid === 0) continue;
     const folder = join(base, name);
     try {

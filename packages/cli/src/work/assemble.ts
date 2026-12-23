@@ -20,11 +20,13 @@ import { connectHooks, runWithHooks, toolHooks } from "@harness/hooks";
 import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { type JsonValue, KernelClient } from "@harness/protocol";
+import type { ProfileSettings } from "@harness/router";
 import {
   FlagSet,
   type History,
   KernelRunStore,
   type Observer,
+  type ProviderAdapter,
   type RunDeps,
   type RunGrant,
   type RunResult,
@@ -74,6 +76,10 @@ export interface WorkOptions {
   readonly observe?: Observer;
   readonly history?: History;
   readonly goalMessage?: string;
+  /** For a measurement: whoever wants to see how fast the model answers stands between it and the run. */
+  readonly around?: (provider: ProviderAdapter) => ProviderAdapter;
+  /** For a measurement: tries a form of edits that the profile of the model does not have. */
+  readonly editFormat?: ProfileSettings["edit_format"];
 }
 
 export interface WorkResult extends RunResult {
@@ -129,7 +135,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     throw new NotAvailable(
       `this run stays on this computer, and ${model.name} sends its words to another one`,
     );
-  const provider = adapterOf(model, { appHome, grant });
+  const plain = adapterOf(model, { appHome, grant });
+  const provider = options.around?.(plain) ?? plain;
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
   const rows = await storedFlags(system);
@@ -174,7 +181,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     record: store,
     settings,
     approver,
-    editFormat: code.format(profile.settings.edit_format),
+    editFormat: code.format(options.editFormat ?? profile.settings.edit_format),
     watch: code.watch,
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });

@@ -1,3 +1,21 @@
+export { mostCost } from "./ability/cost.ts";
+export {
+  type AbilityFamily,
+  type AbilityResult,
+  type ExamFamily,
+  isStillOpen,
+  lowerBound,
+  mayGoLarge,
+  resultOf,
+  type Step,
+  stepsOf,
+} from "./ability/exam.ts";
+export {
+  type EditFormat,
+  type FormatTrial,
+  otherFormats,
+  proposedProfile,
+} from "./ability/propose.ts";
 export { RouterError } from "./errors.ts";
 export {
   CAREFUL,

@@ -54,6 +54,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `key delete NAME` | forgets it |
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
+| `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
+| `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
 | `doctor` | checks the setup and changes nothing |
 | `demo` | the offline demo |
 
@@ -187,6 +189,30 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 - Without `price` the cost is unknown. It is then shown as unknown, never as zero. A model on another computer needs its price, because
   nobody could keep a limit without it. Some providers ask more for very long requests: then write the higher price.
 - The chosen model is never exchanged for another one. When it does not answer, the run stops and says so.
+
+### What a model may change here
+
+A model works on your projects at every level. Changes of the harness itself are another matter: a model that is not measured, or that
+did not pass, may not propose any. This measures it:
+
+```sh
+sisyphus bench model local-11434/qwen3:8b
+sisyphus bench model work/big-model --max-cost 5 --yes
+```
+
+It gets up to 59 new exercises as real runs in small projects that go away afterwards, and programs judge the work, never another
+model. A model on this computer begins at once, when the computer has room. For one that costs money, or that works on another
+computer, the command first shows the most that it can cost and asks. `--max-cost` ends it at that amount, and then there is no result.
+
+| Level | What it may propose |
+| --- | --- |
+| 0 | nothing. So does each model that nobody has measured |
+| 1 | small things: a skill, a setting, a hook |
+| 2 | also the code of the harness |
+
+Two families of exercises decide about level 1: small changes, and tasks without a solution, where the right answer is to say so. Larger
+changes decide about level 2. Of eight exercises at most one may go wrong. The result counts for exactly this version of the model: after
+an update, or for another quantization, it is measured again. `models` shows the level of each model, and `doctor` that of the chosen one.
 
 ### Profiles
 

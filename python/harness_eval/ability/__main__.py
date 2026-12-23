@@ -2,9 +2,8 @@
 
 The first line opens it: `{"do": "open", "seed": "<hex>"}`. The seed comes this way and not as an
 argument, because every process of the user can read the arguments of the others. After that:
-`exercise {family, index}`, `grade {family, index, work, final_text, ended, calls_together}` and
-`bound {passed, attempts}`. An answer is `{"ok": …}` or `{"error": CODE, "detail": …}`. The end of
-stdin ends the program.
+`exercise {family, index}` and `grade {family, index, work, final_text, ended, calls_together}`.
+An answer is `{"ok": …}` or `{"error": CODE, "detail": …}`. The end of stdin ends the program.
 """
 
 from __future__ import annotations
@@ -17,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 from harness_eval.ability.examiner import Attempt, ExamError, Examiner
-from harness_eval.ability.suite import lower_bound
 
 Request = dict[str, Any]
 
@@ -57,19 +55,9 @@ def _grade(examiner: Examiner, request: Request) -> Any:
     return examiner.grade(family, index, attempt)
 
 
-def _bound(_: Examiner, request: Request) -> Any:
-    try:
-        return lower_bound(_value(request, "passed", int), _value(request, "attempts", int))
-    except ValueError as error:
-        if isinstance(error, ExamError):
-            raise
-        raise ExamError("ERR_EXAM_REQUEST", str(error)) from error
-
-
 ANSWERS: dict[str, Callable[[Examiner, Request], Any]] = {
     "exercise": _exercise,
     "grade": _grade,
-    "bound": _bound,
 }
 
 
@@ -90,7 +78,7 @@ def _answer(examiner: Examiner | None, line: str) -> tuple[Examiner, Any]:
         return examiner, examiner.suite()
     what = ANSWERS.get(str(request.get("do")))
     if what is None:
-        raise ExamError("ERR_EXAM_REQUEST", "`do` has to be exercise, grade or bound")
+        raise ExamError("ERR_EXAM_REQUEST", "`do` has to be exercise or grade")
     return examiner, what(examiner, request)
 
 
