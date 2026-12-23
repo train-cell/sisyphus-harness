@@ -1,9 +1,8 @@
-"""Helpers for the Python kernel client tests: a scripted fake kernel and the real kernel in a temporary home.
-
-The fake answers the way its script says, so that bad lines, late answers and lost connections can be tested
-without the binary. The scripts are the same as in packages/protocol/test/client/support/fake-kernel.ts, and the
-shared case file is read by both test suites.
-"""
+"""Helpers for the Python kernel client tests: a scripted fake kernel and the real kernel in a
+temporary home.  The fake answers the way its script says, so that bad lines, late answers and
+lost connections can be tested without the binary. The scripts are the same as in
+packages/protocol/test/client/support/fake-kernel.ts, and the shared case file is read by both
+test suites."""
 
 from __future__ import annotations
 
@@ -49,12 +48,15 @@ def kernel_binary() -> Path:
     named = os.environ.get("HARNESS_KERNEL_BIN")
     path = Path(named) if named else REPO_ROOT / ".cache/target/debug/harness-kernel"
     if not path.exists():
-        raise RuntimeError("the kernel binary is missing; build it with scripts/check.sh --only build-rust")
+        raise RuntimeError(
+            "the kernel binary is missing; build it with scripts/check.sh --only build-rust"
+        )
     return path
 
 
 def make_home(long: bool = False) -> Path:
-    """A fresh app home. A short name keeps the socket path below the 103 bytes that the system allows."""
+    """A fresh app home. A short name keeps the socket path below the 103 bytes that the system
+    allows."""
     base = Path(tempfile.mkdtemp(prefix="hk-"))
     _made.append(base)
     home = base / ("x" * 110) if long else base / "home"
@@ -76,11 +78,12 @@ def prepare_tokens(home: Path) -> None:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as handle:
             handle.write(f"{secrets.token_hex(32)}\n")
-        os.chmod(path, 0o600)
+        path.chmod(0o600)
 
 
 def accepts(socket_path: Path) -> bool:
-    """True when the socket accepts a connection. It sends nothing, so the kernel's reply counter does not move."""
+    """True when the socket accepts a connection. It sends nothing, so the kernel's reply counter
+    does not move."""
     probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         probe.connect(str(socket_path))
@@ -92,7 +95,8 @@ def accepts(socket_path: Path) -> bool:
 
 
 def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes]:
-    """Starts the kernel and waits until its socket accepts connections. `fault` is a HARNESS_FAULT value."""
+    """Starts the kernel and waits until its socket accepts connections. `fault` is a HARNESS_FAULT
+    value."""
     env = {key: value for key, value in os.environ.items() if key != "HARNESS_FAULT"}
     if fault is not None:
         env["HARNESS_FAULT"] = fault
@@ -175,7 +179,9 @@ def _reply(request_id: object, result: object) -> bytes:
     return _line({"jsonrpc": "2.0", "id": request_id, "result": result})
 
 
-def _failure(request_id: object, rpc_code: int, data_code: str, details: dict[str, object] | None = None) -> bytes:
+def _failure(
+    request_id: object, rpc_code: int, data_code: str, details: dict[str, object] | None = None
+) -> bytes:
     error: dict[str, object] = {
         "code": rpc_code,
         "message": "fake failure",
@@ -199,7 +205,9 @@ def _big_answer() -> bytes:
 
 
 class FakeKernel:
-    """A scripted socket at `<home>/run/kernel.sock`. The owner token file must already exist there."""
+    """A scripted socket at `<home>/run/kernel.sock`.
+
+    The owner token file must already exist there."""
 
     def __init__(self, home: Path, script: str) -> None:
         if script not in SCRIPTS:
@@ -280,7 +288,9 @@ class FakeKernel:
             self.seen[method] = count + 1
         self._answer(conn, request, method, count)
 
-    def _answer(self, conn: socket.socket, request: dict[str, object], method: str, count: int) -> None:
+    def _answer(
+        self, conn: socket.socket, request: dict[str, object], method: str, count: int
+    ) -> None:
         request_id = request["id"]
         ping = method == "kernel.ping"
         script = self.script
@@ -289,7 +299,13 @@ class FakeKernel:
         if script == "notify":
             conn.sendall(_line({"jsonrpc": "2.0", "method": "kernel.keepalive", "params": {}}))
             conn.sendall(
-                _line({"jsonrpc": "2.0", "method": "run.event", "params": {"run_id": "run-n", "run_seq": 1}})
+                _line(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "run.event",
+                        "params": {"run_id": "run-n", "run_seq": 1},
+                    }
+                )
             )
         elif script == "half_line":
             conn.sendall(b'{"jsonrpc":"2.0","id":"')
@@ -305,7 +321,11 @@ class FakeKernel:
         elif script == "too_large":
             if ping:
                 padding = "x" * FOUR_MIB
-                conn.sendall(f'{{"jsonrpc":"2.0","id":"{request_id}","result":{{"pong":"{padding}"}}}}\n'.encode())
+                conn.sendall(
+                    (
+                        f'{{"jsonrpc":"2.0","id":"{request_id}","result":{{"pong":"{padding}"}}}}\n'
+                    ).encode()
+                )
                 return
         elif script == "bad_answer":
             if ping:
@@ -325,7 +345,9 @@ class FakeKernel:
         elif script == "slow_first":
             if ping and not self._slow_used:
                 self._slow_used = True
-                threading.Timer(0.8, self._late, args=(conn, _reply(request_id, {"pong": True}))).start()
+                threading.Timer(
+                    0.8, self._late, args=(conn, _reply(request_id, {"pong": True}))
+                ).start()
                 return
         elif script == "reply_too_large":
             if method == "run.events":
@@ -368,10 +390,7 @@ class FakeKernel:
             except OSError:
                 continue
         self._server.close()
-        try:
-            os.unlink(self._path)
-        except OSError:
-            pass
+        self._path.unlink(missing_ok=True)
 
 
 def _answer_plain(conn: socket.socket, request_id: object, method: str) -> None:

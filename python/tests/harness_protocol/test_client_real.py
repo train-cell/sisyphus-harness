@@ -1,4 +1,5 @@
-"""The Python kernel client against the real kernel binary, for the wire behavior only the real kernel shows."""
+"""The Python kernel client against the real kernel binary, for the wire behavior only the real
+kernel shows."""
 
 from __future__ import annotations
 
@@ -7,10 +8,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-
-from harness_protocol.client import KernelClient, KernelError
-
-from .client_support import (
+from harness_protocol.client import JsonObject, KernelClient, KernelError
+from tests.harness_protocol.client_support import (
     CASE_FILE,
     kill_kernel,
     make_home,
@@ -52,17 +51,25 @@ def test_a_closed_client_refuses_calls_without_sending(kernel_home: Path) -> Non
 
 
 def test_reads_the_events_of_a_run_after_a_sequence_number(kernel_home: Path) -> None:
-    system_call(kernel_home, "ledger.session_create", {
-        "session_id": "sess-7",
-        "surface": "tui",
-        "mode": "ask",
-        "model_profile": "default",
-        "project_id": "proj-alpha",
-    })
+    system_call(
+        kernel_home,
+        "ledger.session_create",
+        {
+            "session_id": "sess-7",
+            "surface": "tui",
+            "mode": "ask",
+            "model_profile": "default",
+            "project_id": "proj-alpha",
+        },
+    )
     with KernelClient.connect(kernel_home, "owner") as client:
-        template: dict[str, object] = json.loads(CASE_FILE.read_text(encoding="utf-8"))["contract_template"]
-        contract = {**template, "run_id": "run-events"}
+        template: JsonObject = json.loads(CASE_FILE.read_text(encoding="utf-8"))[
+            "contract_template"
+        ]
+        contract: JsonObject = {**template, "run_id": "run-events"}
         submitted = client.call("run.submit", {"command_id": "cmd-events", "contract": contract})
-        assert submitted["run"]["run_id"] == "run-events"
+        run = submitted["run"]
+        assert isinstance(run, dict)
+        assert run["run_id"] == "run-events"
         events = client.call("run.events", {"run_id": "run-events", "after_seq": 0})
         assert events == {"run_id": "run-events", "events": [], "last_seq": 0}

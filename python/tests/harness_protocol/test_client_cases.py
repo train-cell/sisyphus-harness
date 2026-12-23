@@ -1,8 +1,6 @@
-"""Runs the cases of cases.json against the Python client.
-
-The TypeScript suite reads the same file (packages/protocol/test/client/support/shared-cases.ts), so both clients
-must answer every case alike (plan H1). A case that fails says which step and which value differed.
-"""
+"""Runs the cases of cases.json against the Python client.  The TypeScript suite reads the same file
+(packages/protocol/test/client/support/shared-cases.ts), so both clients must answer every case
+alike (plan H1). A case that fails says which step and which value differed."""
 
 from __future__ import annotations
 
@@ -12,14 +10,13 @@ import subprocess
 import traceback
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, cast
 
 import pytest
-
-from harness_protocol.client import KernelClient, KernelError, Token
-
-from .client_support import (
+from harness_protocol.client import KernelClient, KernelError, Principal, Token
+from tests.harness_protocol.client_support import (
     CASE_FILE,
     FakeKernel,
     kill_kernel,
@@ -63,7 +60,8 @@ def expand(value: Json) -> Json:
 
 
 def contains(actual: Json, expected: Json) -> bool:
-    """True when every key of `expected` has the same value in `actual`. Values compare as JSON text."""
+    """True when every key of `expected` has the same value in `actual`. Values compare as JSON
+    text."""
     if isinstance(expected, dict):
         if not isinstance(actual, dict):
             return False
@@ -74,7 +72,8 @@ def contains(actual: Json, expected: Json) -> bool:
 
 
 class Run:
-    """The state of one case: the home, the kernel or fake that serves it and the clients that are open."""
+    """The state of one case: the home, the kernel or fake that serves it and the clients that are
+    open."""
 
     def __init__(self) -> None:
         self.home: Path | None = None
@@ -159,7 +158,7 @@ def run_step(run: Run, step: dict[str, Any]) -> None:
 
 
 def connect_step(run: Run, spec: dict[str, Any]) -> None:
-    principal = str(spec["as"])
+    principal = cast(Principal, str(spec["as"]))
     expect = spec.get("expect")
     try:
         if "token" in spec:
@@ -204,14 +203,14 @@ def calls_step(run: Run, step: dict[str, Any]) -> None:
                 check_outcome(run, _settle(future.result), spec["expect"])
         return
     for spec in copies:
-        check_outcome(run, _settle(lambda spec=spec: send(spec)), spec["expect"])
+        check_outcome(run, _settle(partial(send, spec)), spec["expect"])
 
 
 def _settle(call: Callable[[], object]) -> tuple[bool, Any]:
-    """Runs a call and keeps either its answer or its error, so that the case file can compare both."""
+    """Runs a call and keeps its answer or its error, so the case file can compare both."""
     try:
         return True, call()
-    except Exception as error:
+    except KernelError as error:
         return False, error
 
 
@@ -225,32 +224,41 @@ def check_outcome(run: Run, outcome: tuple[bool, Any], expect: dict[str, Any]) -
     if not ok:
         raise AssertionError(f"expected an answer, got {value!r}")
     if "result" in expect and not contains(value, expect["result"]):
-        raise AssertionError(f"the answer {json.dumps(value)} does not contain {json.dumps(expect['result'])}")
+        raise AssertionError(
+            f"the answer {json.dumps(value)} does not contain {json.dumps(expect['result'])}"
+        )
 
 
 def check_error(run: Run, error: object, expect: dict[str, Any]) -> None:
-    if not isinstance(error, KernelError):
+    failure = error if isinstance(error, KernelError) else None
+    if failure is None:
         raise AssertionError(f"expected a KernelError with {expect['code']}, got {error!r}")
-    if error.code != expect["code"]:
-        raise AssertionError(f"code {error.code}, expected {expect['code']}")
-    if error.outcome != expect["outcome"]:
-        raise AssertionError(f"outcome {error.outcome}, expected {expect['outcome']}")
-    if "retry" in expect and error.retry != expect["retry"]:
-        raise AssertionError(f"retry {error.retry}, expected {expect['retry']}")
-    if "rpc_code" in expect and error.rpc_code != expect["rpc_code"]:
-        raise AssertionError(f"rpc code {error.rpc_code}, expected {expect['rpc_code']}")
-    check_no_token(run, error)
+    if failure.code != expect["code"]:
+        raise AssertionError(f"code {failure.code}, expected {expect['code']}")
+    if failure.outcome != expect["outcome"]:
+        raise AssertionError(f"outcome {failure.outcome}, expected {expect['outcome']}")
+    if "retry" in expect and failure.retry != expect["retry"]:
+        raise AssertionError(f"retry {failure.retry}, expected {expect['retry']}")
+    if "rpc_code" in expect and failure.rpc_code != expect["rpc_code"]:
+        raise AssertionError(f"rpc code {failure.rpc_code}, expected {expect['rpc_code']}")
+    check_no_token(run, failure)
 
 
 def check_no_token(run: Run, error: KernelError) -> None:
-    """A token must not show in any text of an error: its message, its JSON, its repr or its traceback."""
+    """A token must not show in any text of an error: its message, its JSON, its repr or its
+    traceback."""
     secrets_found: list[str] = []
     if run.home is not None:
         for name in ("owner.token", "system.token"):
             path = run.home / "run" / name
             if path.exists():
                 secrets_found.append(path.read_text(encoding="utf-8").strip())
-    texts = [str(error), repr(error), json.dumps(error.to_json()), "".join(traceback.format_exception(error))]
+    texts = [
+        str(error),
+        repr(error),
+        json.dumps(error.to_json()),
+        "".join(traceback.format_exception(error)),
+    ]
     for secret in secrets_found:
         if secret and any(secret in text for text in texts):
             raise AssertionError("a token appears in the text of an error")

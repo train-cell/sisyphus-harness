@@ -1,4 +1,5 @@
-"""Token files for the Python kernel client: read only when owned by this user with mode 0600 (plan H1)."""
+"""Token files for the Python kernel client: read only when owned by this user with mode 0600 (plan
+H1)."""
 
 from __future__ import annotations
 
@@ -6,10 +7,8 @@ import os
 from pathlib import Path
 
 import pytest
-
 from harness_protocol.client import KernelError, Token, read_token
-
-from .client_support import make_home, prepare_tokens, remove_homes
+from tests.harness_protocol.client_support import make_home, prepare_tokens, remove_homes
 
 SECRET_HEX = "ab" * 32
 
@@ -24,7 +23,7 @@ def write_token(home: Path, name: str, text: str, mode: int = 0o600) -> Path:
     path = home / "run" / name
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-    os.chmod(path, mode)
+    path.chmod(mode)
     return path
 
 

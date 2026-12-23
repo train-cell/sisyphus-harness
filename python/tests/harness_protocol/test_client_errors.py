@@ -1,4 +1,5 @@
-"""The one error class of the Python kernel client: stable codes, outcome, retry class, and no secrets (plan H1)."""
+"""The one error class of the Python kernel client: stable codes, outcome, retry class, and no
+secrets (plan H1)."""
 
 from __future__ import annotations
 
