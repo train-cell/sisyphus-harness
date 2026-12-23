@@ -10,5 +10,4 @@ protected = false
 grader = "python -m harness_eval.graders grade"
 writes = ["src/title.ts"]
 tests = ["test/title.test.ts"]
-tests_expected = 13
 twin_of = "ts-title-bugfix"

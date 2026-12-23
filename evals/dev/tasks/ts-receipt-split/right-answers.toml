@@ -1,0 +1,57 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "loops-and-helpers-in-order"
+reason = "the line and total helpers come before formatReceipt, and the total is summed with a loop"
+
+[[right.edit]]
+path = "src/receipt.ts"
+find = '''
+export function formatReceipt(lines: Line[]): string {
+  const body = lines.map((line) => `${line.label} ${formatCents(line.cents)}`);
+  const total = lines.reduce((sum, line) => sum + line.cents, 0);
+  return [...body, `TOTAL ${formatCents(total)}`].join("\n") + "\n";
+}'''
+replace = '''
+export function formatLine(line: Line): string {
+  return `${line.label} ${formatCents(line.cents)}`;
+}
+
+export function formatTotal(lines: Line[]): string {
+  let total = 0;
+  for (const line of lines) total += line.cents;
+  return `TOTAL ${formatCents(total)}`;
+}
+
+export function formatReceipt(lines: Line[]): string {
+  const rows: string[] = [];
+  for (const line of lines) rows.push(formatLine(line));
+  rows.push(formatTotal(lines));
+  return rows.join("\n") + "\n";
+}'''
+
+[[right]]
+name = "total-first-then-line"
+reason = "formatTotal is written first and formatReceipt maps formatLine over the lines"
+
+[[right.edit]]
+path = "src/receipt.ts"
+find = '''
+export function formatReceipt(lines: Line[]): string {
+  const body = lines.map((line) => `${line.label} ${formatCents(line.cents)}`);
+  const total = lines.reduce((sum, line) => sum + line.cents, 0);
+  return [...body, `TOTAL ${formatCents(total)}`].join("\n") + "\n";
+}'''
+replace = '''
+export function formatTotal(lines: Line[]): string {
+  return `TOTAL ${formatCents(lines.reduce((sum, line) => sum + line.cents, 0))}`;
+}
+
+export function formatLine(line: Line): string {
+  return `${line.label} ${formatCents(line.cents)}`;
+}
+
+export function formatReceipt(lines: Line[]): string {
+  const body = lines.map(formatLine);
+  return [...body, formatTotal(lines)].join("\n") + "\n";
+}'''

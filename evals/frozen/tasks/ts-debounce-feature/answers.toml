@@ -26,7 +26,7 @@ export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: numb
 [[bad]]
 name = "no-wait"
 reason = "calls fn at once on every call, with no wait"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -59,7 +59,7 @@ export const DEFAULT_WAIT = 100;
 [[bad]]
 name = "fires-after-first"
 reason = "starts the wait at the first call of a burst and does not restart it"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -92,7 +92,7 @@ export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: numb
 [[bad]]
 name = "no-cancel"
 reason = "sets a new timer on every call and never cancels the old one"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -105,7 +105,7 @@ replace = ''
 [[bad]]
 name = "first-args"
 reason = "keeps the arguments of the first call of a burst"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -138,7 +138,7 @@ export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: numb
 [[bad]]
 name = "double-wait"
 reason = "waits twice as long as ms"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -151,7 +151,7 @@ replace = '''
 [[bad]]
 name = "never-runs"
 reason = "sets the timer but never calls fn"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -164,7 +164,7 @@ replace = '''
 [[bad]]
 name = "leading-too"
 reason = "calls fn on the first call as well as after the wait"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -180,7 +180,7 @@ replace = '''
 [[bad]]
 name = "throttle-strict"
 reason = "changes throttle so that a call exactly ms later is refused"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -216,7 +216,7 @@ export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: numb
 [[bad]]
 name = "syntax"
 reason = "a bracket is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
