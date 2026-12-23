@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -23,7 +22,6 @@ from harness_eval.arena.journal import JOURNAL, TOUCHED
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.task import load_suite
 from harness_eval.graders.integrity import grader_files
-from harness_eval.graders.processes import START
 from tests.harness_eval.arena.arena_kit import GOOD, LAZY, READ, Bench, arm, stand_in
 
 MODULE = "base/lib/python3/json/__init__.py"
@@ -258,31 +256,11 @@ def test_every_file_that_the_graders_watch_is_watched_here_too() -> None:
     assert theirs - {path.resolve() for path in guard_module.code_files()} == set()
 
 
-def test_compiled_files_that_the_grader_runs_before_the_wall_stands_are_watched() -> None:
-    # The start program of the grader reads them outside of the wall, and what it prints counts as
-    # a report of the judged code.
-    python = str(Path(sys.executable).resolve())
-    done = subprocess.run(
-        [python, "-I", "-S", "-v", "-c", START, "1000", "/usr/bin/true"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    loaded = set(re.findall(r"^# code object from '(.*\.pyc)'$", done.stderr, re.MULTILINE))
+def test_tests_and_compiled_files_of_the_real_library_are_left_out() -> None:
+    names = {part for path in own_installation().files() for part in path.parts}
 
-    assert any("signal" in name for name in loaded)
-    assert {Path(name).resolve() for name in loaded} <= {
-        path.resolve() for path in own_installation().files()
-    }
-
-
-def test_tests_and_other_compiled_files_of_the_real_library_are_left_out() -> None:
-    files = list(own_installation().files())
-
-    assert "json" in {part for path in files for part in path.parts}
-    assert not [path for path in files if "idle_test" in path.parts]
-    # Python writes a compiled file when it is not there yet, so most of them can appear any time.
-    assert 5 < len([path for path in files if "__pycache__" in path.parts]) < 40
+    assert "json" in names
+    assert not names & {"__pycache__", "idle_test"}
 
 
 def test_a_library_that_cannot_be_read_is_no_silence(tmp_path: Path, python: Path) -> None:

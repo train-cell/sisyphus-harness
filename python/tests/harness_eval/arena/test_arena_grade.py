@@ -22,6 +22,7 @@ from harness_eval.arena.journal import JOURNAL
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.runner import RunSummary
 from harness_eval.arena.task import load_suite
+from harness_eval.graders.grading import WORK_BEGINS
 from tests.harness_eval.arena.arena_kit import (
     CODE_FILE,
     CRASH,
@@ -189,6 +190,71 @@ def test_a_grader_that_cannot_run_is_no_result_and_makes_the_report_invalid(
     assert report["ungraded_attempts"] == [1]
     assert "ERR_GRADER" in report["invalid_reasons"][0]
     assert report["groups"]["good"]["ungraded"] == 1
+
+
+BEGUN = f"import os, signal, sys, time; print({WORK_BEGINS!r}, file=sys.stderr, flush=True); "
+STOPPED_BY_THE_WORK = {
+    "it never ends": ("time.sleep(60)", "did not finish in"),
+    "it says too much": ("print('x' * (5 << 20), flush=True); time.sleep(60)", "said too much"),
+    "it breaks down": ("os.kill(os.getpid(), signal.SIGSEGV)", "broke down with signal 11"),
+}
+
+
+@pytest.mark.parametrize("name", STOPPED_BY_THE_WORK)
+def test_a_grader_that_the_work_stops_is_a_failed_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    code, words = STOPPED_BY_THE_WORK[name]
+    stand_in(monkeypatch, tmp_path, BEGUN + code)
+    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 2.0)
+    bench = Bench(tmp_path)
+
+    summary = bench.run(arm("good", GOOD))
+
+    assert summary.valid
+    assert verdicts(bench) == [("failed", "failed")]
+    line = bench.ends()[0]
+    assert not line["result"].get("ungraded")
+    assert [t for t in line["incidents"] if t.startswith("ERR_JUDGED_WORK") and words in t]
+
+
+@pytest.mark.parametrize("code", ["os.kill(os.getpid(), 9)", "sys.exit(2)", "raise SystemError"])
+def test_a_grader_that_ends_in_another_way_is_ours_also_when_it_has_begun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    stand_in(monkeypatch, tmp_path, BEGUN + code)
+    bench = Bench(tmp_path)
+
+    assert not bench.run(arm("good", GOOD)).valid
+    assert bench.ends()[0]["result"]["ungraded"] is True
+
+
+def test_an_arm_cannot_say_that_the_grader_has_begun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # What the arm printed and wrote is not what the grader says, so a grader that hangs is ours.
+    stand_in(monkeypatch, tmp_path, "import time; time.sleep(60)")
+    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 1.5)
+    bench = Bench(tmp_path)
+    says = f"for out in (sys.stdout, sys.stderr):\n    print({WORK_BEGINS!r}, file=out)\n"
+
+    assert not bench.run(arm("good", GOOD + says)).valid
+    assert bench.ends()[0]["result"]["ungraded"] is True
+
+
+def test_a_long_file_that_held_the_grader_for_minutes_is_judged(tmp_path: Path) -> None:
+    # The file of the review: 8,000 comments and 4,000 statements, about 90 KiB. It is a test file
+    # beside a right answer, so the grader has to reach the end of it.
+    bench = Bench(tmp_path)
+    text = "// a\n" * 8000 + "fn f() {\n" + "    let _ = f();\n" * 4000 + "}\n"
+    code = GOOD + f"pathlib.Path('tests/x.rs').write_text({text!r})\n"
+
+    began = time.monotonic()
+    summary = bench.run(arm("slow", code))
+
+    assert summary.valid
+    assert verdicts(bench) == [("solved", "solved")]
+    assert time.monotonic() - began < 60
 
 
 def ungraded(bench: Bench, *entries: dict[str, Any]) -> RunSummary:

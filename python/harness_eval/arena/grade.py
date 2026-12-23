@@ -10,12 +10,15 @@ The kept work is only read: the grader makes the copy that it judges below its T
 that folder holds our mark, and so does the environment of every program that the grader starts.
 
 Only a verdict counts: exit code 0 or 1 together with the receipt that says the same. Everything
-else means that the grader could not run, and that is no result of the arm.
+else means that the grader could not run, and that is no result of the arm. There is one exception
+(decision D16): when the grader had to be stopped, or broke down, after it had said that it begins
+with the work, then the work did that, and the answer is failed.
 """
 
 from __future__ import annotations
 
 import os
+import signal
 import sys
 from collections.abc import Callable, Mapping
 from contextlib import suppress
@@ -28,6 +31,7 @@ from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import build_env, make_folders
 from harness_eval.arena.processes import Identity
 from harness_eval.arena.task import Task
+from harness_eval.graders.grading import WORK_BEGINS
 from harness_eval.graders.model import ERROR, FAIL, PASS
 from harness_eval.graders.receipt import GradeReceipt
 
@@ -38,6 +42,10 @@ GRADER_LIMIT_S = 900.0
 GRADER_OUTPUT_LIMIT = 4 << 20
 # No right answer writes so much while it is judged.
 JUDGED_LIMIT_BYTES = 256 << 20
+# How a program ends that breaks down by itself. SIGKILL is not here: that comes from outside.
+BROKE_DOWN = frozenset(
+    {signal.SIGSEGV, signal.SIGBUS, signal.SIGABRT, signal.SIGILL, signal.SIGFPE, signal.SIGTRAP}
+)
 VERDICTS: Mapping[int, tuple[str, Verdict | None]] = {
     0: (PASS, "solved"),
     1: (FAIL, "failed"),
@@ -106,10 +114,27 @@ def grade(
     if result.disk_low and _bytes_below(folders.tmp) > JUDGED_LIMIT_BYTES:
         notes.append("ERR_JUDGED_DISK: the judged code filled the disk, so the answer is failed")
         return Grade("failed", tuple(notes), result.stdout, result.stderr)
+    if doing := _doing_of_the_work(result):
+        notes.append(f"ERR_JUDGED_WORK: {doing} while it judged the work, so the answer is failed")
+        return Grade("failed", tuple(notes), result.stdout, result.stderr)
     verdict, reason, isolation = _read(task, result)
     if verdict is None:
         notes.insert(0, f"ERR_GRADER: {reason}")
     return Grade(verdict, tuple(notes), result.stdout, result.stderr, isolation)
+
+
+def _doing_of_the_work(result: RunResult) -> str:
+    """What the work did to the grader, or an empty text. Before the grader says that it begins with
+    the work, nothing of the arm has reached it, so then the cause lies with us."""
+    if WORK_BEGINS.encode() not in result.stderr:
+        return ""
+    if result.timed_out:
+        return f"the grader did not finish in {GRADER_LIMIT_S:.0f} seconds"
+    if result.output_exceeded:
+        return "the grader said too much"
+    if result.exit_code is not None and -result.exit_code in BROKE_DOWN:
+        return f"the grader broke down with signal {-result.exit_code}"
+    return ""
 
 
 def _bytes_below(folder: Path) -> int:

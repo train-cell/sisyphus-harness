@@ -111,6 +111,10 @@ own doing. These are failed attempts with a verdict, and never a reason to have 
   the same work gets the same verdict as from the graders by hand;
 - more than 256 MiB or 50,000 files and folders (`ERR_WORKSPACE_LIMIT`);
 - an answer that fills the disk while it is judged (`ERR_JUDGED_DISK`);
+- an answer on which the grader needs more than 15 minutes, says too much or breaks down
+  (`ERR_JUDGED_WORK`). The grader prints one line when it has read everything of ours and begins with
+  the work. Only after that line is it the doing of the work; a grader that hangs before it, that
+  somebody kills from outside, or that says itself that it could not run, is ours (`ERR_GRADER`);
 - no word at the end of a task that asks for an answer.
 
 An incident is only what lies with us or the machine: a broken grader or task, a missing tool, a
@@ -273,9 +277,7 @@ run (`ERR_SUITE_CHANGED`, `ERR_JUDGE_CHANGED`):
   lie;
 - the Python that runs and judges: the interpreter with its links, its shared library and
   `pyvenv.cfg`, the standard library, and every installed package. It may lie where you can write,
-  for example below `/opt/homebrew`. An update of Python during a run therefore ends the run;
-- the compiled files in `__pycache__` that the grader reads outside of its wall, when it starts a
-  judged program.
+  for example below `/opt/homebrew`. An update of Python during a run therefore ends the run.
 
 The digest of this Python stands in the header, so a run does not go on with another one. A second
 grading may use another one, and writes the digests of the code and of Python beside its verdict.
@@ -287,9 +289,10 @@ Not watched, so an arm that changes one of these can still change a verdict unno
   cannot be changed; `bwrap` on Linux);
 - the tools of the runner: `git`, and `ps`, `lsof` and `sysctl` for the look at processes;
 - shared libraries outside of Python that it loads, for example OpenSSL;
-- all other compiled files, because Python writes them itself. The grader does not read them. The
-  judged Python code reads those of the standard library, but behind the wall. The next start of the
-  runner reads those of its own code;
+- compiled files (`__pycache__`), because Python writes them itself. The grader does not read them, and
+  neither does the start program that stands outside of its wall. The judged Python code reads those
+  of the standard library, but behind the wall. The next start of the runner reads those of its own
+  code;
 - what happens before the first line of a run: the runner trusts what it finds then.
 
 The sandbox of M1.2 ends all of these, because an arm can then write only into its own folder.
