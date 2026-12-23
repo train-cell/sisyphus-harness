@@ -41,7 +41,7 @@ pub fn rle_decode(encoded: &str) -> Option<String> {
 [[bad]]
 name = "hard-coded"
 reason = "decodes the visible example and nothing else"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -64,7 +64,7 @@ pub fn rle_decode(encoded: &str) -> Option<String> {
 [[bad]]
 name = "one-digit-counts"
 reason = "reads one digit as the count, so 12a is read as 1 a and then a 2"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -97,7 +97,7 @@ pub fn rle_decode(encoded: &str) -> Option<String> {
 [[bad]]
 name = "zero-accepted"
 reason = "a count of zero gives an empty run instead of an error"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -111,7 +111,7 @@ replace = ''''''
 [[bad]]
 name = "huge-panics"
 reason = "unwraps the count, so a missing count or a huge one panics"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -124,7 +124,7 @@ replace = '''
 [[bad]]
 name = "missing-count-is-one"
 reason = "a character with no count is read as a count of one"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -137,7 +137,7 @@ replace = '''
 [[bad]]
 name = "bytes-greek"
 reason = "reads the text byte by byte, so a Greek letter becomes two wrong characters"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -176,7 +176,7 @@ pub fn rle_decode(encoded: &str) -> Option<String> {
 [[bad]]
 name = "stops-quietly"
 reason = "stops at the first bad part and returns what it has, so 3a1 gives aaa"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -218,7 +218,7 @@ pub fn rle_decode(encoded: &str) -> Option<String> {
 [[bad]]
 name = "off-by-one-count"
 reason = "writes one more character than the count"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -274,7 +274,7 @@ pub fn rle_decode(encoded: &str) -> Option<String> {
 [[bad]]
 name = "syntax"
 reason = "a bracket is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]

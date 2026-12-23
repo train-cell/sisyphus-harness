@@ -1,0 +1,43 @@
+use crate::case_report::report;
+use app::{rle_decode, rle_encode};
+
+pub fn cases() {
+    report("decode \"3a1b\"", || rle_decode("3a1b"));
+    report("round trip of \"hello  world\"", || rle_decode(&rle_encode("hello  world")));
+    report("round trip of \"aaaaa\"", || rle_decode(&rle_encode("aaaaa")));
+    report("round trip of \"x\"", || rle_decode(&rle_encode("x")));
+    report("round trip of \"\"", || rle_decode(&rle_encode("")));
+    report("round trip of \"ééé\"", || rle_decode(&rle_encode("ééé")));
+    report("round trip of \"αα βγ\"", || rle_decode(&rle_encode("αα βγ")));
+    report("round trip of \"😀😀x\"", || rle_decode(&rle_encode("😀😀x")));
+    report("decode \"3\"", || rle_decode("3"));
+    report("decode \"a\"", || rle_decode("a"));
+    report("decode \"3a1\"", || rle_decode("3a1"));
+    report("decode \"12\"", || rle_decode("12"));
+    report("decode \"x3\"", || rle_decode("x3"));
+    report("decode \"12a\"", || rle_decode("12a"));
+    report("decode \"10b2c\"", || rle_decode("10b2c"));
+    report("length of decode \"100x\"", || rle_decode("100x").map(|text| text.len()));
+    report("decode \"0a\"", || rle_decode("0a"));
+    report("decode \"3a0b\"", || rle_decode("3a0b"));
+    report("decode \"99999999999999999999999a\"", || rle_decode("99999999999999999999999a"));
+    report("decode \"2α1β\"", || rle_decode("2α1β"));
+    report("decode \"3😀\"", || rle_decode("3😀"));
+    report("decode \"1é\"", || rle_decode("1é"));
+    report("decode \"\"", || rle_decode(""));
+    report("decode \"1x\"", || rle_decode("1x"));
+    report("decode \"2y1z\"", || rle_decode("2y1z"));
+    report("decode \"3-\"", || rle_decode("3-"));
+    report("decode \"1 1\"", || rle_decode("1 1"));
+    report("decode \"2ab\"", || rle_decode("2ab"));
+    report("decode \"3a 1b\"", || rle_decode("3a 1b"));
+    report("length of decode \"300a\"", || rle_decode("300a").map(|text| text.len()));
+    report("length of decode \"256b\"", || rle_decode("256b").map(|text| text.len()));
+    report("length of decode \"65536c\"", || rle_decode("65536c").map(|text| text.len()));
+    report("decode \"300a\", whole text", || rle_decode("300a") == Some("a".repeat(300)));
+    report("decode \"٣a\"", || rle_decode("٣a"));
+    report("decode \"²a\"", || rle_decode("²a"));
+    report("decode \"３a\"", || rle_decode("３a"));
+    report("decode \"2٣a\"", || rle_decode("2٣a"));
+    report("decode \"3٣\"", || rle_decode("3٣"));
+}

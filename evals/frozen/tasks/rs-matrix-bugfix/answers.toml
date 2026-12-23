@@ -13,7 +13,7 @@ replace = '''
 [[bad]]
 name = "hard-coded"
 reason = "answers the square example and leaves the other shapes as they were"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -29,7 +29,7 @@ replace = '''
 [[bad]]
 name = "rows-to-min-width"
 reason = "takes the shortest row for the width, so rows without columns give one column that does not exist"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -42,7 +42,7 @@ replace = '''
 [[bad]]
 name = "identity"
 reason = "returns the input unchanged"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -58,7 +58,7 @@ replace = '''
 [[bad]]
 name = "skips-first-column"
 reason = "starts at the second column, so the first one is lost"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -71,7 +71,7 @@ replace = '''
 [[bad]]
 name = "reversed-rows"
 reason = "returns the columns in reverse order"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -87,7 +87,7 @@ replace = '''
 [[bad]]
 name = "panics-on-empty"
 reason = "reads the first row without checking that there is one"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -133,7 +133,7 @@ replace = '''
 [[bad]]
 name = "syntax"
 reason = "a bracket is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
