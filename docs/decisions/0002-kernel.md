@@ -276,6 +276,25 @@ or the next such command, decides an open intent:
 
 `docs/decisions/guards.md` has the order of a command in the sandbox.
 
+## The folder of a run
+
+A contract names the folder of its project, and what a name leads to can change: a command of another run turns a link, or puts another
+folder in its place. The app home holds the settings of every run, the kill switch and the tokens, and the file tools run outside of the
+sandbox. So the kernel decides about the folder itself, and not about its name (`project_folder.rs`, `places.rs`).
+
+- **No run works in the app home**, in a part of it or in a folder around it. `run.submit` refuses such a root with `ERR_PATH_PROTECTED`, also
+  one that is not there yet, and every call that judges an action of a run looks again. The home of the user is such a folder when the app
+  home lies in it. Real paths are compared, and the device and inode of each folder above: a link, capitals, another way to write an accent
+  and `/System/Volumes/Data` are the same place.
+- **A run stays in the folder that it was made for.** `run.submit` keeps its real path, device and inode with the run (`runs.folder_json`,
+  migration 4). Each call compares them, and another folder is `ERR_PATH_CHANGED`. When no folder was there, no tool works for the run: whoever
+  made the folder later could have made a link. A new run is the way out in each case.
+- A system may give a disk another device number after a restart of the computer. Then an old run is refused as well, and a new one is made.
+- **No run is made in a folder that a running command has open** beside its project (`tools`, `path`, `results`), or around one. The command
+  could read everything in the new project, also its `.env`, and a program of the project would run under a name of the owner's `PATH`. The
+  answer is `ERR_PAUSED`, and the same request is good when the command has ended. A command notes what it opens and a run is made under one
+  lock (`workers::giving`), so of the two one always sees the other. From then on the folder is one of a project, and no setting opens it.
+
 ## What the owner opens for commands
 
 `config/sandbox.json` in the app home says what every command of a run may use beside its project. All members are optional, and
@@ -292,10 +311,11 @@ without the file a command has `/usr/bin:/bin:/usr/sbin:/sbin` and nothing else.
   commands with `ERR_SETTINGS_INVALID`; every other call goes on.
 - No setting opens the app home, a part of it or a folder above it, a place with keys, or a folder of any project. The kernel compares real
   paths, so another spelling or a link is the same place. Folders of projects are the ones that runs and sessions have named, also those of
-  this project: another run of it may work in a second worktree. One that is a home as a whole is left out: no command runs there, and all
-  tools of the owner lie below it.
+  this project: another run of it may work in a second worktree. Only the home of the user and the folders above it are left out: no run works
+  there, and all tools of the owner lie below it. A project in a private place of the system closes that place, like `/opt/homebrew`.
 - **No name leads through such a place either.** A run changes the links in its project, so a link there would open whatever folder the run
-  likes. For the same reason no name has a `..`.
+  likes. For the same reason no name has a `..`, and a link whose text goes into a project and out again is refused. The kernel goes along a
+  name once and uses the folder that it has reached: with two looks a run could change the way between them.
 - `path` leads into no project and not into `results`, because a program written there would run under a name that the rules allow. A folder
   that is not there now is left out, since somebody could make it while the command runs. When none is there, no command runs: with an empty
   `PATH` programs look into the folder where they start.
@@ -441,8 +461,9 @@ them in the transaction of the event. The body of an entry stays the text for pe
 - **A run that has ended** has no worker to give it to, but its effects can be open: a cancel does not undo what was dispatched, and the
   worker may still say what came of it. Once it is lost, the kernel marks what is still prepared or dispatched as `unknown` by itself and
   ends the lease, so that `run.reconcile` works without a new start. The run keeps its end, its receipt and its last event. A command of the
-  run that is still ending in the sandbox is waited for, because it writes down its own outcome. The list of these runs is in memory only: a
-  start does the same for all.
+  run that is still ending in the sandbox is waited for, because it writes down its own outcome. A charge that was only reserved becomes
+  uncertain in the same step, also when no effect was open. When the ledger is busy the kernel tries again every five seconds. The list of
+  these runs is in memory only: a start does the same for all.
 
 ## An unused kernel
 

@@ -69,9 +69,14 @@ share a lock. The end of the connection ends all of them.
 ## What a yes is bound to
 
 The kernel builds the action itself, when it asks and again right before the command starts: the request, the time limit, the folder of the
-project, mode and editable scope of the contract and its revision, the version of the rules, the commit of the project (read from the files
-of git, without starting git), the SHA-256 of every project file that the command names, and what `config/sandbox.json` opens for it, by the
-real folders. A difference is `ERR_APPROVAL_DRIFT`.
+project with its real path, device and inode, mode and editable scope of the contract and its revision, the version of the rules, the commit
+of the project (read from the files of git, without starting git), the SHA-256 of every file that the command names in the project or in its
+folder for results, and what `config/sandbox.json` opens for it, by the real folders. A difference is `ERR_APPROVAL_DRIFT`.
+
+Every run of a project can write in its folder for results, so a program there is bound like a file of the project. The kernel puts the places
+of `$CARGO_TARGET_DIR` and the like into a name. It cannot follow every name that a shell makes up (`$(…)`, `${…}`, `*`, a name after
+`cd "$X"`, a variable that the command itself may change). Such names stand in the question as ones that are not bound (`files`, under the
+empty name). So does a result that has another name outside of the folder.
 
 **Limit: a file that a named file opens is not bound.** `sh x.sh` binds `x.sh`, and `make` binds nothing, because its text does not name the
 `Makefile`. The same holds for `package.json`, for a module that a script loads, for a file over 64 MiB (its length is bound) and for names
