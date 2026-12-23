@@ -284,7 +284,7 @@ without the file a command has `/usr/bin:/bin:/usr/sbin:/sbin` and nothing else.
 | Member | Meaning |
 |---|---|
 | `tools` | Folders that a command may read and whose programs it may run. It cannot write there |
-| `path` | The folders of `PATH`, in their order. One that is not there is ignored by the system |
+| `path` | The folders of `PATH`, in their order, without `..`. One that is not there is ignored by the system |
 | `environment` | More variables, from the list of the sandbox (`plan.rs`). None of it is a stored secret |
 | `results` | A folder in which each project gets one of its own for results and caches of build tools. It stays from one command to the next. A run in mode `plan` gets none |
 

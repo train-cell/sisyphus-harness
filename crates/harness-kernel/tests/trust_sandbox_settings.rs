@@ -192,6 +192,10 @@ fn no_setting_opens_the_app_home_a_place_with_keys_or_a_place_of_a_project() {
     for place in [
         root.as_path(),
         &root.join("νέο/bin"),
+        // Where this leads shows only once somebody has made the folder in the middle.
+        &home
+            .marker("λείπει/..")
+            .join(root.strip_prefix(root.parent().unwrap()).unwrap()),
         &other.join("bin"),
         &link,
         &app,
