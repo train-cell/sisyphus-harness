@@ -1,6 +1,6 @@
 /** The beginning of a run: its session, its contract and the right to work on it. */
 import { randomUUID } from "node:crypto";
-import type { KernelClient } from "@harness/protocol";
+import type { KernelClient, MethodResults } from "@harness/protocol";
 import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
@@ -54,6 +54,10 @@ export interface Earlier {
   readonly contract: TaskContract;
   /** The model that it worked with. */
   readonly model: string;
+  /** It was forked from another conversation and has no run of its own yet. */
+  readonly isFork: boolean;
+  /** The project itself, also when the conversation works in a copy of it. */
+  readonly home: string | null;
 }
 
 /** The conversation that somebody wants to go on with: by its ID, or the last one of the project. */
@@ -85,9 +89,31 @@ export async function earlier(
     );
   }
   const { runs } = await system.call("run.list", { session_id: session.session_id, limit: 1 });
-  const last = runs[0];
-  if (last === undefined)
+  const last = runs[0]?.run_id ?? (await runBefore(system, session));
+  if (last === null)
     throw new UsageError("this conversation has no run, so there is nothing to go on with");
-  const { contract } = await system.call("run.get", { run_id: last.run_id });
-  return { tree, contract, model: session.model_profile };
+  const { contract } = await system.call("run.get", { run_id: last });
+  return {
+    tree,
+    contract,
+    model: session.model_profile,
+    isFork: runs.length === 0,
+    home: session.repo_root,
+  };
+}
+
+/** The run from which a fork was made. A fork of a fork looks further back. */
+async function runBefore(
+  system: KernelClient,
+  fork: MethodResults["ledger.session_get"],
+): Promise<string | null> {
+  for (let at = fork; at.parent_session_id !== null; ) {
+    const session_id = at.parent_session_id;
+    const turn = at.forked_from_turn ?? 0;
+    const { nodes } = await new SessionTrees(system).read(session_id);
+    const own = nodes.findLast((node) => node.run_id !== null && node.entry.turn_index <= turn);
+    if (own !== undefined) return own.run_id;
+    at = await system.call("ledger.session_get", { session_id });
+  }
+  return null;
 }

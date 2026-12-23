@@ -1,7 +1,7 @@
 /** Why a run went as it did: who did the work, what it had, what it used of its limits, and what it did not do. */
 import type { ContractTypes } from "@harness/protocol";
-import type { Told, TurnContext } from "../commands/inspect.ts";
 import type { Story } from "../work/story.ts";
+import type { Told, TurnContext } from "../work/turns.ts";
 import { count, duration, type Look, wrapped } from "./look.ts";
 import { costText } from "./receipt.ts";
 import { contextText } from "./story.ts";

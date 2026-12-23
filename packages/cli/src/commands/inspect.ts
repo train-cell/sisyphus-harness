@@ -1,35 +1,14 @@
 /** `inspect RUN` and `explain RUN`: what a run did turn by turn, and why it cost what it cost (plan H12). Both only read. */
-import type { ContractTypes, JsonValue, KernelClient, MethodResults } from "@harness/protocol";
+import type { KernelClient } from "@harness/protocol";
 import { numberOf } from "../arguments.ts";
-import { codeOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { findRun } from "../runs.ts";
 import { contextText, storyText, turnText } from "../show/story.ts";
 import { whyText } from "../show/why.ts";
-import { type Story, storyOf } from "../work/story.ts";
-
-type Run = ContractTypes["Run"];
-type Snapshot = MethodResults["ledger.get_turn_snapshots"];
-
-export interface Told {
-  readonly run: Run;
-  readonly story: Story;
-  /** The session from which this conversation was forked. */
-  readonly forked_from: { readonly session_id: string; readonly turn: number } | null;
-}
-
-export interface TurnContext {
-  /** Tokens in each part of the context, as the kernel counted them. */
-  readonly tokens: JsonValue;
-  readonly branch: string | null;
-  readonly commit: string | null;
-  readonly changed_files: number;
-  readonly messages: number;
-  readonly hooks: JsonValue;
-  readonly compaction: JsonValue | null;
-}
+import { storyOf } from "../work/story.ts";
+import { contextOf, type Told } from "../work/turns.ts";
 
 export const inspect: Command = {
   name: "inspect",
@@ -99,36 +78,3 @@ const plain = ({ run, story, forked_from }: Told) => ({
   usage: run.receipt?.usage ?? null,
   ...story,
 });
-
-/** What the model had before a turn. Null when nothing was kept of it. */
-async function contextOf(
-  system: KernelClient,
-  { run, story }: Told,
-  turn: number,
-): Promise<TurnContext | null> {
-  let kept: Snapshot;
-  try {
-    kept = await system.call("ledger.get_turn_snapshots", {
-      session_id: run.session_id,
-      turn_index: (story.follows?.turn ?? 0) + turn,
-    });
-  } catch (error) {
-    if (codeOf(error) === "ERR_NOT_FOUND") return null;
-    throw error;
-  }
-  const pinned = kept.pinned_state as unknown as ContractTypes["PinnedSessionState"];
-  // Two branches of one session count their turns alike. The snapshot is the one of the branch that came first.
-  if (pinned.active_contract !== undefined && pinned.active_contract.run_id !== run.run_id)
-    return null;
-  const refs = kept.messages_manifest as unknown as readonly { readonly position: number }[];
-  return {
-    tokens: kept.context_budget,
-    branch: pinned.git_branch,
-    commit: pinned.git_head_sha,
-    changed_files: pinned.modified_files.length,
-    // The first place is the prompt.
-    messages: Math.max(0, new Set(refs.map(({ position }) => position)).size - 1),
-    hooks: kept.hooks_executed,
-    compaction: kept.compaction_diff,
-  };
-}

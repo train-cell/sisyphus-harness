@@ -7,6 +7,7 @@ import type { ExitCode } from "../exit.ts";
 import { hasPerson, readAll } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { shortId } from "../runs.ts";
+import { count } from "../show/look.ts";
 import { attend } from "../work/attend.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
@@ -15,7 +16,7 @@ import { goalIn, MODE_HELP, type Mode, modeOf } from "../work/contract.ts";
 import { copyFor } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
-import { projectAt } from "../work/project.ts";
+import { type FoundProject, projectAt } from "../work/project.ts";
 import { adapterOf, chooseModel } from "../work/provider.ts";
 
 const GOAL_BYTES = 1 << 20;
@@ -72,18 +73,20 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const mode = given.options.mode === undefined && before !== null ? modeIn(before) : modeOf(given);
   // A conversation that began in a copy goes on there.
   const base = before === null ? found : await projectAt(before.contract.project.root, io.env);
-  const copy =
-    mode === "worktree" && before === null
-      ? await copyFor(found, shortId({ run_id }), io.env)
-      : null;
-  const project = copy?.project ?? {
+  const kept: FoundProject = {
     ...base,
     ref: before === null ? base.ref : before.contract.project,
   };
-  if (copy !== null && found.changed.length > 0) {
+  // Two conversations never share a copy, so a fork gets its own.
+  const needsCopy =
+    mode === "worktree" && (before === null || before.isFork || modeIn(before) !== "worktree");
+  const home = before?.home ?? found.ref.root;
+  const copy = needsCopy ? await copyFor(kept, shortId({ run_id }), io.env, home) : null;
+  const project = copy?.project ?? kept;
+  if (copy !== null && kept.changed.length > 0) {
     output.note(
       look.warn(
-        `${found.changed.length} changed files are in no commit, so the copy does not have them`,
+        `${count(kept.changed.length, "changed file is", "changed files are")} in no commit, so the copy does not have ${kept.changed.length === 1 ? "it" : "them"}`,
       ),
     );
   }
@@ -107,7 +110,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(before === null ? {} : { tree: before.tree }),
     ...(copy === null
       ? {}
-      : { copy: { folder: copy.folder, branch: copy.branch, original: found.ref.root } }),
+      : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
   });
   const job: Job = {
     grant,

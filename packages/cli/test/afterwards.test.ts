@@ -155,3 +155,56 @@ describe("inspect and explain", () => {
     expect((await shop.cli(["inspect"])).exit).toBe(2);
   });
 });
+
+describe("fork", () => {
+  it("goes another way from an earlier turn, with new grants, and names what it cannot bring back", async () => {
+    await shop.scene([
+      writes("β.txt", "δύο\n"),
+      writes("γ.txt", "τρία\n", "c2"),
+      says(text("Έγραψα δύο αρχεία.")),
+    ]);
+    const first = await shop.cli(["run", "Γράψε δύο αρχεία", "-m", "accept-edits", "--json"]);
+    expect(first.exit).toBe(0);
+    const made = await shop.cli(["fork", "last", "--turn", "1", "--json"]);
+    expect(made.exit).toBe(0);
+    const fork = made.json() as { session_id: string; is_partial: boolean; gaps: string[] };
+    expect(fork.is_partial).toBe(true);
+    expect(fork.gaps).toEqual([expect.stringContaining("The files are the ones of now")]);
+
+    const server = await shop.modelSays([writes("δ.txt", "τέσσερα\n"), says(text("Αλλιώς."))]);
+    const words = ["run", "Κάνε το αλλιώς", "--session", fork.session_id, "-m", "worktree"];
+    const other = await shop.cli([...words, "--json"]);
+    expect(other.exit).toBe(0);
+    expect(other.err).toContain("2 changed files are in no commit");
+    const sent = JSON.stringify(server.player.requests[0]);
+    expect(sent).toContain("β.txt");
+    expect(sent).not.toContain("γ.txt");
+    expect(sent).not.toContain("Έγραψα δύο αρχεία.");
+    // It works in a copy, and the first conversation has nothing of it.
+    expect(existsSync(shop.inProject("δ.txt"))).toBe(false);
+    const runs = (await shop.at.system.call("run.list", { limit: 2 })).runs;
+    expect(new Set(runs.map(({ session_id }) => session_id)).size).toBe(2);
+    expect((await shop.cli(["inspect", "last"])).out).toContain("forked after turn 1");
+
+    const inWork = await shop.modelSays([says(text("Πάλι."))]);
+    const again = (await shop.cli(["fork", "last", "--json"])).json() as { session_id: string };
+    const deeper = await shop.cli(["run", "Και πάλι", "--session", again.session_id]);
+    expect([deeper.exit, inWork.player.requests.length]).toEqual([0, 1]);
+    // The copy of the fork lies beside the project and not inside another copy.
+    expect(deeper.err).toMatch(/works in .+έργο \d+-sisyphus\/[0-9a-f]+ on/);
+    expect(deeper.err).not.toMatch(/-sisyphus\/.+-sisyphus\//);
+  });
+
+  it("refuses a turn that is not there and a run without one", async () => {
+    await shop.scene([says(text("Ναι."))]);
+    await shop.cli(["run", "Τι κάνει;"]);
+    const done = await shop.cli(["fork", "last", "--turn", "7"]);
+    expect([done.exit, done.err]).toEqual([2, expect.stringContaining("the turns 1 to 1")]);
+    await closeReplays();
+    await shop.cli(["run", "Τι κάνει;", "--json"]);
+    const { sessions } = await shop.at.system.call("ledger.session_list", { limit: 500 });
+    expect((await shop.cli(["fork", "nobody"])).exit).toBe(2);
+    const after = await shop.at.system.call("ledger.session_list", { limit: 500 });
+    expect(after.sessions).toHaveLength(sessions.length);
+  });
+});

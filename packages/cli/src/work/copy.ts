@@ -14,12 +14,18 @@ export interface Copy {
   readonly folder: string;
 }
 
-export async function copyFor(original: FoundProject, name: string, env: Env): Promise<Copy> {
+/** `beside` is the project itself. `original` can be a copy of it, and then the new one begins with the commit of that copy. */
+export async function copyFor(
+  original: FoundProject,
+  name: string,
+  env: Env,
+  beside = original.ref.root,
+): Promise<Copy> {
   const { ref, base, isGit } = original;
   if (!isGit) throw new UsageError(`${ref.root} has no git, so it can have no copy with a branch`);
   if (base === null)
     throw new UsageError(`${ref.root} has no commit yet, so there is nothing to copy`);
-  const folder = `${ref.root}-${BRAND.command}/${name}`;
+  const folder = `${beside}-${BRAND.command}/${name}`;
   const branch = `${BRAND.command}/${name}`;
   if (existsSync(folder)) throw new UsageError(`${folder} is there already`);
   // Hooks of the repository are programs. Nobody has allowed them, and a copy needs none.

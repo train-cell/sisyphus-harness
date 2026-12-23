@@ -1,7 +1,7 @@
 /** A run turn by turn, in words. */
 import { visible } from "@harness/tools/text";
-import type { Told, TurnContext } from "../commands/inspect.ts";
 import type { Call, Turn } from "../work/story.ts";
+import type { Told, TurnContext } from "../work/turns.ts";
 import { count, duration, fit, type Look, localTime, table, wrapped } from "./look.ts";
 import { receiptText, usageText } from "./receipt.ts";
 
