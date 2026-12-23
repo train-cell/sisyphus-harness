@@ -17,6 +17,9 @@ export interface FoundProject {
   readonly changed: readonly string[];
 }
 
+/** The folder holds projects and is none. */
+export class ManyProjects extends UsageError {}
+
 export async function projectAt(
   folder: string,
   env: Readonly<Record<string, string | undefined>>,
@@ -27,7 +30,7 @@ export async function projectAt(
   const root = await rootOf(place);
   const home = await realpath(env.HOME ?? homedir()).catch(() => null);
   if (root === parse(root).root || root === home || home?.startsWith(`${root}/`) === true) {
-    throw new UsageError(
+    throw new ManyProjects(
       `${root} is not one project but the place of all of them. Go into the project, or name it with --project`,
     );
   }

@@ -12,6 +12,7 @@ import { attend } from "../work/attend.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
+import { chooseProject } from "../work/choose.ts";
 import { goalIn, MODE_HELP, type Mode, modeOf } from "../work/contract.ts";
 import { copyFor } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
@@ -55,7 +56,7 @@ ${WORKING_HELP}
 async function start(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const goal = await goalOf(invocation);
-  const found = await projectAt(textOf(given, "project") ?? io.cwd, io.env);
+  const found = await chooseProject(invocation, textOf(given, "project"), goal);
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
   // Everything that can be wrong is looked at before the kernel begins anything.
