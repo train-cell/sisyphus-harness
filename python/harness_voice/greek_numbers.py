@@ -291,7 +291,7 @@ def in_words(text: str) -> str:
     text = re.sub(rf"(?<!\w)#(?=\d+{end})", "νούμερο ", text)
     text = re.sub(rf"(?<![\w)])[-−](?={number}(?![\w/:-]|[.,]\d))", "μείον ", text)
     text = re.sub(rf"(?<![\w)])\+(?={number}(?![\w/:]|[.,]\d))", "συν ", text)
-    text = re.sub(rf"(?<=\d)\s?[×x]\s?(?={number}{end})", " επί ", text)
+    text = re.sub(rf"(?<=\d)\s?[×x*]\s?(?={number}{end})", " επί ", text)
     text = re.sub(
         rf"(?<![\w.,/:-])({number})\s?([-–/])\s?({number})(?![\w/:-]|[.,]\d)", _pair, text
     )  # fmt: skip

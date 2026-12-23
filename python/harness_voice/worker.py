@@ -46,8 +46,6 @@ SAY_SECONDS: Final = 60.0
 
 class VoiceWorker:
     def __init__(self, app_home: Path) -> None:
-        # The programs work in another folder, so every path that they get has to be whole.
-        app_home = app_home.absolute()
         self._folder = SoundFolder(app_home)
         self._folder.sweep()
         self._hearing: list[Transcriber]

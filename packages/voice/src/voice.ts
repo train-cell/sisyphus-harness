@@ -131,7 +131,7 @@ export class Voice {
         throw VoiceError.failed("the answer has another form");
       }
       const note = passedOver(answer, isGreek(text));
-      const sound = { form, data: new Uint8Array(Buffer.from(data, "base64")) };
+      const sound: Spoken = { form, data: new Uint8Array(Buffer.from(data, "base64")) };
       return note === "" ? { text, sound } : { text, sound, note };
     } catch (error) {
       const { code, el, en } = asVoiceError(error);

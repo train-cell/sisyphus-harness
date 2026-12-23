@@ -57,7 +57,8 @@ def become(command: list[str], memory: int, size: int) -> None:
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
         if memory and sys.platform != "darwin":
-            resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
+            # What a program can write to. What it only reserves is no memory yet.
+            resource.setrlimit(resource.RLIMIT_DATA, (memory, memory))
         os.execv(command[0], command)
     finally:
         os._exit(127)
