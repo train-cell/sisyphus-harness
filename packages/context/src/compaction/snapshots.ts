@@ -60,14 +60,20 @@ export class KernelSnapshots implements SnapshotStore {
   readonly #hooks: HooksOfTurn;
   /** Handles of what was kept before, by project and digest. A message is sent to the kernel once. */
   readonly #kept = new Map<string, readonly string[]>();
+  readonly #isKept: (handle: string) => boolean;
 
-  /** Without `hooks` every turn is saved as one without hooks. */
+  /**
+   * Without `hooks` every turn is saved as one without hooks. `isKept` knows the handles that the record of the run has in the same project:
+   * a message stands there before it is sent to the model, and it is not written a second time.
+   */
   constructor(
     kernel: Pick<KernelClient, "call">,
     evidence: EvidenceStore,
     hooks: HooksOfTurn = () => [],
+    isKept: (handle: string) => boolean = () => false,
   ) {
     this.#hooks = hooks;
+    this.#isKept = isKept;
     this.#kernel = kernel;
     this.#evidence = evidence;
   }
@@ -145,7 +151,10 @@ export class KernelSnapshots implements SnapshotStore {
     const text = JSON.stringify(value);
     const content_sha256 = sha256(text);
     const key = `${projectId}\n${content_sha256}`;
-    const handles = this.#kept.get(key) ?? (await this.#evidence.keep(projectId, text));
+    // The handle of a text in one piece is its digest.
+    const own = `evidence://${content_sha256}`;
+    const known = this.#kept.get(key) ?? (this.#isKept(own) ? [own] : undefined);
+    const handles = known ?? (await this.#evidence.keep(projectId, text));
     this.#kept.set(key, handles);
     return handles.map((handle) => ({ position, role, content_sha256, handle }));
   }

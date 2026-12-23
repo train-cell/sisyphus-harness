@@ -67,3 +67,35 @@ it("a turn is saved with the hooks that ran in it, and with none when nobody tel
   await new KernelSnapshots(kernel, new MemoryEvidence()).save(input);
   expect(saved).toEqual([[ran], []]);
 });
+
+it("a message that the record of the run keeps already is named and not sent again", async () => {
+  const saved: { messages_manifest: { handle: string; content_sha256: string }[] }[] = [];
+  const kernel = {
+    call: async (_method: string, params: (typeof saved)[0]) => void saved.push(params),
+  } as unknown as KernelClient;
+  const sent: string[] = [];
+  const memory = new MemoryEvidence();
+  const evidence = {
+    keep: (project: string, text: string) => {
+      sent.push(text);
+      return memory.keep(project, text);
+    },
+    read: memory.read.bind(memory),
+  };
+  const conversation = conversationOf();
+  const input = {
+    conversation,
+    turnIndex: 1,
+    tokenizerProfileId: "letters",
+    usage,
+    pinned: pinnedOf(),
+  };
+  await new KernelSnapshots(kernel, evidence).save(input);
+  const all = sent.splice(0);
+  expect(all).toHaveLength(conversation.messages.length + 1);
+  const known = new Set(saved[0]?.messages_manifest.slice(1).map(({ handle }) => handle));
+  await new KernelSnapshots(kernel, evidence, undefined, (handle) => known.has(handle)).save(input);
+  // Only the prefix stands in no event.
+  expect(sent).toEqual([all[0]]);
+  expect(saved[1]).toEqual(saved[0]);
+});

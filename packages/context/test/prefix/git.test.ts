@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { gitIn, readGit } from "../../src/git.ts";
+import { type GitRunner, gitIn, readGit, SharedLook } from "../../src/git.ts";
 
 let folder = "";
 const git = (...args: string[]) =>
@@ -80,5 +80,94 @@ describe("the state of a repository", () => {
     } finally {
       delete process.env.GIT_DIR;
     }
+  });
+});
+
+describe("one look for everybody who asks at the same moment", () => {
+  const counted = () => {
+    let asked = 0;
+    const runner: GitRunner = async () => {
+      asked += 1;
+      return `# branch.oid ${"a".repeat(40)}\0# branch.head main\0? file ${asked}\0`;
+    };
+    return { runner, asked: () => asked };
+  };
+
+  it("asks git once for three of them, also when they ask together", async () => {
+    const { runner, asked } = counted();
+    const look = new SharedLook(runner);
+    const [first, second] = await Promise.all([look.read(), look.read()]);
+    expect([await look.read(), second]).toEqual([first, first]);
+    expect(asked()).toBe(1);
+  });
+
+  it("looks again after a tool, which may have changed a file", async () => {
+    const { runner, asked } = counted();
+    const look = new SharedLook(runner);
+    await look.read();
+    look.forget();
+    expect((await look.read())?.changed).toEqual(["file 2"]);
+    expect(asked()).toBe(2);
+  });
+
+  it("does not keep a look that began before the tool ended", async () => {
+    const { runner } = counted();
+    const look = new SharedLook(runner);
+    const early = look.read();
+    look.forget();
+    const late = look.read();
+    expect([(await early)?.changed, (await late)?.changed]).toEqual([["file 1"], ["file 2"]]);
+    expect((await look.read())?.changed).toEqual(["file 2"]);
+  });
+
+  it("looks again after a second, because the person works there too", async () => {
+    let now = 5;
+    const { runner, asked } = counted();
+    const look = new SharedLook(runner, () => now);
+    await look.read();
+    now += 999;
+    await look.read();
+    expect(asked()).toBe(1);
+    now += 1;
+    await look.read();
+    expect(asked()).toBe(2);
+  });
+
+  it("can look ahead while something else is written, once at a time", async () => {
+    let asked = 0;
+    const waiting: (() => void)[] = [];
+    const look = new SharedLook(async () => {
+      asked += 1;
+      const mine = `? file ${asked}\0`;
+      await new Promise<void>((done) => waiting.push(done));
+      return mine;
+    });
+    look.ahead();
+    look.forget();
+    look.ahead();
+    // The second one waits for whoever needs it: a large repository is not asked by many at once.
+    expect(asked).toBe(1);
+    const needed = look.read();
+    expect(asked).toBe(2);
+    for (const done of waiting) done();
+    expect((await needed)?.changed).toEqual(["file 2"]);
+    look.forget();
+    look.ahead();
+    expect(asked).toBe(3);
+    waiting.at(-1)?.();
+    expect((await look.read())?.changed).toEqual(["file 3"]);
+    expect(asked).toBe(3);
+  });
+
+  it("does not keep an error", async () => {
+    let isBroken = true;
+    const { runner } = counted();
+    const look = new SharedLook(async (args) => {
+      if (isBroken) throw new Error("git is broken");
+      return runner(args);
+    });
+    await expect(look.read()).rejects.toThrow("git is broken");
+    isBroken = false;
+    expect((await look.read())?.branch).toBe("main");
   });
 });
