@@ -13,13 +13,8 @@ import { validate } from "../validate.ts";
 import { PROTOCOL_VERSION } from "../version.ts";
 import { contract } from "./checks.ts";
 import { KernelError } from "./errors.ts";
-import {
-  type EventSource,
-  type FollowOptions,
-  followEvents,
-  pollSource,
-  type RunEvent,
-} from "./follow.ts";
+import { type FollowOptions, followEvents, type RunEvent } from "./follow.ts";
+import { KEEPALIVE_LOST_MS, liveSource } from "./live.ts";
 import { METHODS, type MethodName, type ParamsOf, type ResultOf } from "./methods.ts";
 import { readToken, type Token, type TokenName } from "./token.ts";
 import { assertSocketPath, Wire } from "./wire.ts";
@@ -106,12 +101,14 @@ async function openHandshaken(
 export class KernelClient {
   #wire: Wire;
   #handshake: Handshake;
-  readonly #open: () => Promise<{ wire: Wire; handshake: Handshake }>;
+  readonly #open: (notify: Notify) => Promise<{ wire: Wire; handshake: Handshake }>;
   readonly #subscribers = new Map<string, Set<(params: JsonValue) => void>>();
   #userClosed = false;
+  /** Set when a call or a follow got ERR_STALE_LEASE: the client stops and never connects again by itself. */
+  #stale: KernelError | undefined;
 
   private constructor(
-    open: () => Promise<{ wire: Wire; handshake: Handshake }>,
+    open: (notify: Notify) => Promise<{ wire: Wire; handshake: Handshake }>,
     first: { wire: Wire; handshake: Handshake },
   ) {
     this.#open = open;
@@ -119,37 +116,37 @@ export class KernelClient {
     this.#handshake = first.handshake;
   }
 
-  /** Connects as the owner, the system or anonymously. The token file is read again at every reconnect. */
+  /** Connects as the owner, the system or anonymously. The token file is read again for each connection. */
   static async connect(options: ConnectOptions): Promise<KernelClient> {
     const socketPath = join(options.appHome, "run", "kernel.sock");
     assertSocketPath(socketPath);
     const deadlineMs = options.deadlineMs ?? DEFAULT_CONNECT_DEADLINE_MS;
-    let client: KernelClient | undefined;
-    const notify: Notify = (method, params) => {
-      if (client !== undefined) client.#dispatch(method, params);
-    };
-    const open = async (): Promise<{ wire: Wire; handshake: Handshake }> => {
+    const open = async (notify: Notify): Promise<{ wire: Wire; handshake: Handshake }> => {
       const token =
         options.as === "anonymous"
           ? null
           : await readToken(options.appHome, TOKEN_FILE[options.as]);
       return openHandshaken(socketPath, token, deadlineMs, notify);
     };
-    client = new KernelClient(open, await open());
+    let client: KernelClient | undefined;
+    const first = await open((method, params) => {
+      if (client !== undefined) client.#dispatch(method, params);
+    });
+    client = new KernelClient(open, first);
     return client;
   }
 
-  /** Connects with a token that the caller holds. A reconnect uses the same token. */
+  /** Connects with a token that the caller holds: a token value or a run token. */
   static async connectWith(options: ConnectWithOptions): Promise<KernelClient> {
     assertSocketPath(options.socketPath);
     const deadlineMs = options.deadlineMs ?? DEFAULT_CONNECT_DEADLINE_MS;
-    let client: KernelClient | undefined;
-    const notify: Notify = (method, params) => {
-      if (client !== undefined) client.#dispatch(method, params);
-    };
-    const open = (): Promise<{ wire: Wire; handshake: Handshake }> =>
+    const open = (notify: Notify): Promise<{ wire: Wire; handshake: Handshake }> =>
       openHandshaken(options.socketPath, options.token, deadlineMs, notify);
-    client = new KernelClient(open, await open());
+    let client: KernelClient | undefined;
+    const first = await open((method, params) => {
+      if (client !== undefined) client.#dispatch(method, params);
+    });
+    client = new KernelClient(open, first);
     return client;
   }
 
@@ -166,7 +163,7 @@ export class KernelClient {
   }
 
   get closed(): boolean {
-    return this.#userClosed || this.#wire.closed;
+    return this.#userClosed || this.#wire.closed || this.#stale !== undefined;
   }
 
   /** Ends the connection. Open calls fail with unknown_outcome; later calls are refused. */
@@ -181,6 +178,7 @@ export class KernelClient {
     params: ParamsOf<M>,
     options: CallOptions = {},
   ): Promise<ResultOf<M>> {
+    this.#refuseIfStopped();
     const spec = METHODS[method];
     let checked: JsonValue;
     try {
@@ -196,6 +194,7 @@ export class KernelClient {
         decode: (value) => spec.result(value, "") as ResultOf<M>,
       });
     } catch (error) {
+      if (error instanceof KernelError && error.code === "ERR_STALE_LEASE") this.#stop(error);
       if (
         options.resolveLargeAnswer !== undefined &&
         error instanceof KernelError &&
@@ -218,34 +217,39 @@ export class KernelClient {
   }
 
   /**
-   * The events of a run after `fromSeq`, in order, until the signal ends. It reconnects after a lost connection and
-   * raises FollowResetError when an event is missing.
+   * The events of a run after `fromSeq`, in order, until the signal ends or the run's stream ends (a done or error
+   * event). The events come as notifications of a connection of the follow's own, after the catch-up answer. A
+   * follow reconnects after a lost connection; it never does after ERR_STALE_LEASE.
    */
   follow(
     runId: string,
     fromSeq: number,
     options: FollowOptions = {},
   ): AsyncGenerator<RunEvent, void, undefined> {
-    const pollMs = options.pollMs ?? 250;
-    const source: EventSource = pollSource(
-      (afterSeq, signal) =>
-        this.call(
-          "run.events",
-          { run_id: runId, after_seq: afterSeq, limit: 100 },
-          { signal },
-        ).then((answer) => answer.events),
-      (signal) => this.#reconnect(signal),
-      pollMs,
+    const source = liveSource(
+      async (notify) => {
+        this.#refuseIfStopped();
+        return (await this.#open(notify)).wire;
+      },
+      runId,
+      {
+        keepAliveMs: options.keepAliveMs ?? KEEPALIVE_LOST_MS,
+        deadlineMs: DEFAULT_CALL_DEADLINE_MS,
+        onStale: (error) => this.#stop(error),
+      },
     );
     return followEvents(source, runId, fromSeq, options);
   }
 
-  #dispatch(method: string, params: JsonValue): void {
-    for (const handler of this.#subscribers.get(method) ?? []) handler(params);
-  }
-
-  /** Opens a new connection after the old one is gone. Refused after close(). */
-  async #reconnect(signal: AbortSignal): Promise<void> {
+  /** Refuses a call after close(), or after ERR_STALE_LEASE. Nothing is sent. */
+  #refuseIfStopped(): void {
+    if (this.#stale !== undefined) {
+      throw new KernelError({
+        code: "ERR_STALE_LEASE",
+        message: "this client stopped after ERR_STALE_LEASE; connect again",
+        outcome: "not_sent",
+      });
+    }
     if (this.#userClosed) {
       throw new KernelError({
         code: "ERR_CLOSED",
@@ -253,17 +257,16 @@ export class KernelClient {
         outcome: "not_sent",
       });
     }
-    if (signal.aborted) {
-      throw new KernelError({
-        code: "ERR_ABORTED",
-        message: "the reconnect was aborted",
-        outcome: "not_sent",
-      });
-    }
-    const next = await this.#open();
+  }
+
+  /** Stops the client after ERR_STALE_LEASE: its connection is closed and it never connects again by itself. */
+  #stop(error: KernelError): void {
+    this.#stale ??= error;
     this.#wire.close();
-    this.#wire = next.wire;
-    this.#handshake = next.handshake;
+  }
+
+  #dispatch(method: string, params: JsonValue): void {
+    for (const handler of this.#subscribers.get(method) ?? []) handler(params);
   }
 
   async #resolveLarge<M extends MethodName>(

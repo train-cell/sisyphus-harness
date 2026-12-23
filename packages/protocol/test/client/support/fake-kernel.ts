@@ -246,7 +246,8 @@ export async function startFakeKernel(
           count,
           write,
           notify: (method, params) => {
-            if (socket.writable) socket.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+            if (socket.writable)
+              socket.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
           },
           close: () => socket.end(),
         });

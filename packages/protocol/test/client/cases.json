@@ -727,9 +727,7 @@
     ],
     "mode": "worktree",
     "editable_scope": [],
-    "tool_classes": [
-      "read"
-    ],
+    "tool_classes": ["read"],
     "privacy": {
       "local_only": true,
       "allowed_providers": []

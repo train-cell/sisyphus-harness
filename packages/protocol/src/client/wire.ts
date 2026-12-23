@@ -92,6 +92,7 @@ export class Wire {
   #closed = false;
   /** The code that a call made after the connection ended gets. */
   #closedCode = "ERR_CLOSED";
+  readonly #closeListeners: Array<(code: string) => void> = [];
 
   private constructor(socket: Socket, onNotify: (method: string, params: JsonValue) => void) {
     this.#socket = socket;
@@ -160,6 +161,16 @@ export class Wire {
 
   get closed(): boolean {
     return this.#closed;
+  }
+
+  /** The code the connection ended with; undefined while it is open. */
+  get closeCode(): string | undefined {
+    return this.#closed ? this.#closedCode : undefined;
+  }
+
+  /** Calls `listener` with the code once, when the connection ends. A subscriber that has no open call hears it here. */
+  onClose(listener: (code: string) => void): void {
+    this.#closeListeners.push(listener);
   }
 
   /** Sends one request and resolves with its checked answer. */
@@ -364,6 +375,7 @@ export class Wire {
       this.#settle(entry, { ok: false, error: make(entry) });
     }
     this.#entries.clear();
+    for (const listener of this.#closeListeners) listener(code);
   }
 }
 

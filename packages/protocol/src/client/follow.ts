@@ -1,28 +1,52 @@
 /**
- * Following a run in order (plan Appendix C, "No gap between catch-up and live display"). The engine does not know
- * where events come from: a source delivers the events after a sequence number. Today the source reads `run.events`
- * (poll). When the kernel sends `run.event` notifications, only the source changes. The engine drops repeats,
- * reconnects after a lost connection and goes on after the last sequence number, and raises a typed reset when a
- * sequence number is missing.
+ * Following a run in order (plan Appendix C, "No gap between catch-up and live display"). A follow opens its own
+ * connection and calls `run.events` with `follow: true`. The answer is the catch-up; the kernel then sends each later
+ * event as a `run.event` notification, a `run.reset` when the cursor has expired, and a `kernel.keepalive` every 30
+ * seconds. The engine drops repeats, raises a typed reset when a sequence number is missing, ends after a terminal
+ * event, and reconnects after a lost connection: no message for `keepAliveMs` counts as lost. It never reconnects
+ * after ERR_STALE_LEASE, which ends the follow with that error.
  */
 import type { ContractTypes } from "../contracts.generated.ts";
 import { KernelError } from "./errors.ts";
 
 export type RunEvent = ContractTypes["RunEvent"];
+export type Run = ContractTypes["Run"];
+
+/**
+ * The events after the last one the follow had are not delivered: the run as of `cursor` is `snapshot`, and the
+ * follow goes on from `cursor`. Redraw from the snapshot.
+ */
+export interface RunReset {
+  readonly run_id: string;
+  readonly cursor: number;
+  readonly snapshot: Run;
+}
+
+/** One message of a subscription: an event, a reset, or a keep-alive. */
+export type LiveMessage =
+  | { readonly kind: "event"; readonly event: RunEvent }
+  | { readonly kind: "reset"; readonly reset: RunReset }
+  | { readonly kind: "alive" };
+
+/** One connection's subscription. `next` waits for the next message; it throws when the connection is lost. */
+export interface Subscription {
+  next(signal: AbortSignal): Promise<LiveMessage>;
+  close(): void;
+}
+
+/** Where the messages come from: a subscription that starts after a sequence number. */
+export interface EventSource {
+  subscribe(afterSeq: number, signal: AbortSignal): Promise<Subscription>;
+}
 
 export interface FollowOptions {
   readonly signal?: AbortSignal;
-  /** How long a poll waits when no new event came. Default 250 ms. */
-  readonly pollMs?: number;
   /** How many lost connections in a row are retried. Default 10. */
   readonly reconnectAttempts?: number;
-}
-
-/** Where the events come from. `next` returns the events after `afterSeq`, or an empty list when none came yet. */
-export interface EventSource {
-  next(afterSeq: number, signal: AbortSignal): Promise<readonly RunEvent[]>;
-  /** Makes the source usable again after a lost connection. */
-  reopen(signal: AbortSignal): Promise<void>;
+  /** A connection with no message for this long is lost. Default 90 seconds, the kernel sends one every 30. */
+  readonly keepAliveMs?: number;
+  /** Called for each reset. The events between the last one the follow had and the reset are not delivered. */
+  readonly onReset?: (reset: RunReset) => void;
 }
 
 /** The sequence jumped: an event that the follow needed is missing. Read the run again and follow from there. */
@@ -38,6 +62,9 @@ export class FollowResetError extends KernelError {
     this.name = "FollowResetError";
   }
 }
+
+/** Event types that end the stream of a run. */
+export const TERMINAL_EVENTS: ReadonlySet<string> = new Set(["done", "error"]);
 
 /** Failures that a new connection can cure. A closed client, a protocol violation or a refusal is not one. */
 const TRANSPORT = new Set([
@@ -58,46 +85,36 @@ export async function* followEvents(
   let last = fromSeq;
   let failures = 0;
   while (!signal.aborted) {
-    let batch: readonly RunEvent[];
+    let subscription: Subscription | undefined;
     try {
-      batch = await source.next(last, signal);
-      failures = 0;
+      subscription = await source.subscribe(last, signal);
+      for (;;) {
+        const message = await subscription.next(signal);
+        failures = 0;
+        if (message.kind === "alive") continue;
+        if (message.kind === "reset") {
+          last = Math.max(last, message.reset.cursor);
+          options.onReset?.(message.reset);
+          continue;
+        }
+        const event = message.event;
+        if (event.run_seq <= last) continue;
+        if (event.run_seq !== last + 1) throw new FollowResetError(runId, last + 1, event.run_seq);
+        last = event.run_seq;
+        yield event;
+        if (TERMINAL_EVENTS.has(event.event_type)) return;
+      }
     } catch (error) {
       if (signal.aborted) return;
-      if (!(error instanceof KernelError) || !TRANSPORT.has(error.code) || failures >= limit)
+      if (!(error instanceof KernelError) || !TRANSPORT.has(error.code) || failures >= limit) {
         throw error;
+      }
       failures += 1;
       await pause(Math.min(1000, 20 * 2 ** failures), signal);
-      await source.reopen(signal).catch((again: unknown) => {
-        if (signal.aborted) return;
-        if (!(again instanceof KernelError) || !TRANSPORT.has(again.code)) throw again;
-      });
-      continue;
-    }
-    for (const event of batch) {
-      if (event.run_seq <= last) continue;
-      if (event.run_seq !== last + 1) throw new FollowResetError(runId, last + 1, event.run_seq);
-      last = event.run_seq;
-      yield event;
-      if (signal.aborted) return;
+    } finally {
+      subscription?.close();
     }
   }
-}
-
-/** A source that reads `run.events`. It waits `pollMs` when nothing new came. */
-export function pollSource(
-  fetch: (afterSeq: number, signal: AbortSignal) => Promise<readonly RunEvent[]>,
-  reopen: (signal: AbortSignal) => Promise<void>,
-  pollMs: number,
-): EventSource {
-  return {
-    async next(afterSeq, signal) {
-      const events = await fetch(afterSeq, signal);
-      if (events.length === 0) await pause(pollMs, signal);
-      return events;
-    },
-    reopen,
-  };
 }
 
 /** Waits `ms`, or less when the signal ends first. It never throws. */

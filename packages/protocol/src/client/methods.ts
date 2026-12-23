@@ -7,6 +7,7 @@
 import type { ContractTypes } from "../contracts.generated.ts";
 import { ContractError } from "../errors.ts";
 import {
+  bool,
   type Check,
   contract,
   int,
@@ -30,7 +31,7 @@ export interface MethodParams {
   "kernel.health": Record<string, never>;
   "run.submit": { command_id: string; contract: TaskContract };
   "run.get": { run_id: string };
-  "run.events": { run_id: string; after_seq?: number; limit?: number };
+  "run.events": { run_id: string; after_seq?: number; limit?: number; follow?: boolean };
   "run.cancel": CancelRequest;
   "run.resume": { command_id: string; run_id: string };
   "run.receipt": { run_id: string };
@@ -48,7 +49,13 @@ export interface MethodResults {
   "kernel.health": { status: string; instance_id: string; server_version: string; clients: number };
   "run.submit": { run: Run; run_token: string };
   "run.get": Run;
-  "run.events": { run_id: string; events: RunEvent[]; last_seq: number };
+  "run.events": {
+    run_id: string;
+    events: RunEvent[];
+    last_seq: number;
+    head_seq?: number;
+    reset?: { cursor: number; snapshot: Run };
+  };
   "run.cancel": { run: Run };
   "run.resume": { run: Run };
   "run.receipt": { run_id: string; receipt: ResultReceipt | null };
@@ -117,10 +124,20 @@ export const METHODS: { readonly [M in MethodName]: MethodSpec<M> } = {
         run_id: contract("Id"),
         after_seq: optional(int),
         limit: optional(int),
+        follow: optional(bool),
       },
       true,
     ),
-    result: object({ run_id: str, events: list(contract("RunEvent")), last_seq: int }, false),
+    result: object(
+      {
+        run_id: str,
+        events: list(contract("RunEvent")),
+        last_seq: int,
+        head_seq: optional(int),
+        reset: optional(object({ cursor: int, snapshot: contract("Run") }, true)),
+      },
+      false,
+    ),
   },
   "run.cancel": {
     writes: true,
