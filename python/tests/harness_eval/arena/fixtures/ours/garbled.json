@@ -1,0 +1,20 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "ours",
+    "case": "garbled",
+    "source": "python/harness_protocol/run_generated.py (ResultReceipt, Usage)",
+    "read_on": "2026-12-23",
+    "note": "terminal_state outside the enum"
+  },
+  "exit_code": 0,
+  "stdout": "{\"run_id\": \"run-synthetic-1\", \"terminal_state\": \"exploded\", \"checks\": [], \"evidence\": [], \"base_revision\": null, \"approvals\": [], \"outstanding_effects\": [], \"started_utc\": \"2026-01-01T00:00:00Z\", \"finished_utc\": \"2026-01-01T00:01:00Z\", \"usage\": {\"input_uncached_tokens\": 800, \"input_cached_tokens\": 200, \"output_tokens\": 90, \"cost_usd\": null}, \"corrections\": [], \"rollback_available\": false}",
+  "stderr": "",
+  "expected": {
+    "complete": false,
+    "usage": null,
+    "turns": null,
+    "tool_errors": null,
+    "final_text": null
+  }
+}

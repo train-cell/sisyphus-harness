@@ -1,0 +1,20 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "claude_code",
+    "case": "truncated",
+    "source": "https://code.claude.com/docs/en/headless.md",
+    "read_on": "2026-12-23",
+    "note": "object cut before its end"
+  },
+  "exit_code": null,
+  "stdout": "{\"type\":\"result\",\"subtype\":\"succ",
+  "stderr": "",
+  "expected": {
+    "complete": false,
+    "usage": null,
+    "turns": null,
+    "tool_errors": null,
+    "final_text": null
+  }
+}

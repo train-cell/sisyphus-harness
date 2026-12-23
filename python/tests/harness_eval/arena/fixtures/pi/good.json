@@ -1,0 +1,24 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "pi",
+    "case": "good",
+    "source": "https://docs.earendil.com/pi/latest/json",
+    "read_on": "2026-12-23",
+    "note": "JSONL; usage on message_update; run ends with agent_end"
+  },
+  "exit_code": 0,
+  "stdout": "{\"type\":\"session\",\"version\":1,\"id\":\"synthetic-1\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"cwd\":\"/work\"}\n{\"type\":\"turn_start\"}\n{\"type\":\"message_update\",\"usage\":{\"input\":900,\"output\":80,\"cacheRead\":300,\"cacheWrite\":0,\"totalTokens\":1280}}\n{\"type\":\"turn_end\"}\n{\"type\":\"agent_end\"}\n",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "usage": {
+      "input_uncached_tokens": null,
+      "input_cached_tokens": 300,
+      "output_tokens": 80
+    },
+    "turns": 1,
+    "tool_errors": null,
+    "final_text": null
+  }
+}

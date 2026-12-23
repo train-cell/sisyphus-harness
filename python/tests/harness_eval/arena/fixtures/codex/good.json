@@ -1,0 +1,24 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "codex",
+    "case": "good",
+    "source": "https://learn.chatgpt.com/docs/non-interactive-mode.md",
+    "read_on": "2026-12-23",
+    "note": "JSONL; turn.completed carries usage"
+  },
+  "exit_code": 0,
+  "stdout": "{\"type\":\"thread.started\",\"thread_id\":\"synthetic-1\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1000,\"cached_input_tokens\":400,\"output_tokens\":120,\"reasoning_output_tokens\":30}}\n",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "usage": {
+      "input_uncached_tokens": null,
+      "input_cached_tokens": 400,
+      "output_tokens": 120
+    },
+    "turns": 1,
+    "tool_errors": null,
+    "final_text": null
+  }
+}

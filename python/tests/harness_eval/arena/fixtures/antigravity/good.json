@@ -1,0 +1,24 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "antigravity",
+    "case": "good",
+    "source": "https://antigravity.google/docs/cli/headless.md",
+    "read_on": "2026-12-23",
+    "note": "one envelope: status, response, num_turns, usage"
+  },
+  "exit_code": 0,
+  "stdout": "{\"conversation_id\": \"synthetic-1\", \"status\": \"success\", \"response\": \"done\", \"error\": null, \"duration_seconds\": 2.5, \"num_turns\": 3, \"structured_output\": null, \"json_schema\": null, \"usage\": {\"input_tokens\": 1500, \"output_tokens\": 110, \"thinking_tokens\": 40, \"cache_read_tokens\": 600, \"total_tokens\": 2250}}",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "usage": {
+      "input_uncached_tokens": null,
+      "input_cached_tokens": 600,
+      "output_tokens": 110
+    },
+    "turns": 3,
+    "tool_errors": null,
+    "final_text": "done"
+  }
+}

@@ -59,7 +59,9 @@ def make_suite(root: Path, task_ids: tuple[str, ...] = ("task-one",), limit: int
         (folder / "prompt.md").write_text(
             "Η συνάρτηση `total` πρέπει να αθροίζει. Διόρθωσέ την.\n", encoding="utf-8"
         )
-        (folder / "repo" / "total.py").write_text("def total(xs):\n    return 0\n", encoding="utf-8")
+        (folder / "repo" / "total.py").write_text(
+            "def total(xs):\n    return 0\n", encoding="utf-8"
+        )
         (folder / "grader" / "grade.py").write_text(GRADER, encoding="utf-8")
     return root
 
@@ -130,8 +132,16 @@ def ends(out: Path) -> list[dict[str, Any]]:
     return [line for line in journal_lines(out) if line["event"] == "end"]
 
 
-def run(suite: Path, arms_file: Path, out: Path, tmp: Path, *, settings: RunSettings = SETTINGS,
-        allow_live: frozenset[str] = frozenset(), watch: tuple[Path, ...] = ()) -> RunSummary:
+def run(
+    suite: Path,
+    arms_file: Path,
+    out: Path,
+    tmp: Path,
+    *,
+    settings: RunSettings = SETTINGS,
+    allow_live: frozenset[str] = frozenset(),
+    watch: tuple[Path, ...] = (),
+) -> RunSummary:
     arms = load_arms(arms_file)
     return run_suite(
         load_suite(suite),
@@ -296,11 +306,20 @@ def test_other_settings_are_refused(tmp_path: Path, change: dict[str, Any]) -> N
 def test_a_changed_arm_version_is_refused(tmp_path: Path) -> None:
     suite = make_suite(tmp_path / "suite")
     out = tmp_path / "out"
-    run(suite, write_arms(tmp_path / "a.json", [arm_entry("ok", OK, "1.0.0")]), out, tmp_path / "tmp")
+    run(
+        suite,
+        write_arms(tmp_path / "a.json", [arm_entry("ok", OK, "1.0.0")]),
+        out,
+        tmp_path / "tmp",
+    )
 
     with pytest.raises(ArenaError) as refused:
-        run(suite, write_arms(tmp_path / "b.json", [arm_entry("ok", OK, "1.0.1")]), out,
-            tmp_path / "tmp")
+        run(
+            suite,
+            write_arms(tmp_path / "b.json", [arm_entry("ok", OK, "1.0.1")]),
+            out,
+            tmp_path / "tmp",
+        )
 
     assert refused.value.code == "ERR_RUN_MISMATCH"
 
@@ -341,8 +360,9 @@ def test_an_arm_without_a_recorded_version_is_refused(tmp_path: Path) -> None:
 @pytest.mark.parametrize("adapter", ["codex", "claude_code", "pi", "hermes", "antigravity"])
 def test_a_foreign_arm_is_refused_without_allow_live(tmp_path: Path, adapter: str) -> None:
     suite = make_suite(tmp_path / "suite")
-    path = write_arms(tmp_path / "arms.json", [{"name": adapter, "version": "1.0.0",
-                                                  "adapter": adapter}])
+    path = write_arms(
+        tmp_path / "arms.json", [{"name": adapter, "version": "1.0.0", "adapter": adapter}]
+    )
     out = tmp_path / "out"
 
     with pytest.raises(ArenaError) as refused:
@@ -354,8 +374,13 @@ def test_a_foreign_arm_is_refused_without_allow_live(tmp_path: Path, adapter: st
 
 def test_a_generic_arm_that_starts_a_foreign_program_is_refused_too(tmp_path: Path) -> None:
     suite = make_suite(tmp_path / "suite")
-    entry = {"name": "sneaky", "version": "1.0.0", "adapter": "generic",
-             "command": ["codex", "exec", "{prompt}"], "stdin": None}
+    entry = {
+        "name": "sneaky",
+        "version": "1.0.0",
+        "adapter": "generic",
+        "command": ["codex", "exec", "{prompt}"],
+        "stdin": None,
+    }
     path = write_arms(tmp_path / "arms.json", [entry])
 
     with pytest.raises(ArenaError) as refused:
@@ -367,8 +392,9 @@ def test_a_generic_arm_that_starts_a_foreign_program_is_refused_too(tmp_path: Pa
 def test_allow_live_alone_does_not_run_a_foreign_arm_whose_route_is_not_permitted(
     tmp_path: Path,
 ) -> None:
-    path = write_arms(tmp_path / "arms.json", [{"name": "codex", "version": "1.0.0",
-                                                  "adapter": "codex"}])
+    path = write_arms(
+        tmp_path / "arms.json", [{"name": "codex", "version": "1.0.0", "adapter": "codex"}]
+    )
 
     with pytest.raises(ArenaError) as refused:
         check_gate(load_arms(path), frozenset({"codex"}))
@@ -379,8 +405,12 @@ def test_allow_live_alone_does_not_run_a_foreign_arm_whose_route_is_not_permitte
 def test_a_foreign_arm_passes_the_gate_only_with_allow_live_and_a_stated_route(
     tmp_path: Path,
 ) -> None:
-    entry = {"name": "codex", "version": "1.0.0", "adapter": "codex",
-             "permitted_route": "owner's own key, documented in the run record"}
+    entry = {
+        "name": "codex",
+        "version": "1.0.0",
+        "adapter": "codex",
+        "permitted_route": "owner's own key, documented in the run record",
+    }
     path = write_arms(tmp_path / "arms.json", [entry])
 
     check_gate(load_arms(path), frozenset({"codex"}))
@@ -394,12 +424,34 @@ def test_resume_after_sigkill_keeps_every_attempt_and_stops_the_orphan(tmp_path:
     arms = write_arms(tmp_path / "arms.json", [arm_entry("slow", slow)])
     out = tmp_path / "out"
     tmp = tmp_path / "tmp"
-    command = [sys.executable, "-m", "harness_eval.arena", "run", "--suite", str(suite),
-               "--arms-file", str(arms), "--repeat", "1", "--out", str(out),
-               "--tmp-base", str(tmp), "--seed", "7", "--grace-s", "0.5"]
+    command = [
+        sys.executable,
+        "-m",
+        "harness_eval.arena",
+        "run",
+        "--suite",
+        str(suite),
+        "--arms-file",
+        str(arms),
+        "--repeat",
+        "1",
+        "--out",
+        str(out),
+        "--tmp-base",
+        str(tmp),
+        "--seed",
+        "7",
+        "--grace-s",
+        "0.5",
+    ]
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[3] / "python")}
-    runner = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, start_new_session=True)
+    runner = subprocess.Popen(
+        command,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
     started = time.monotonic()
     while time.monotonic() - started < 60:
         pids = [line for line in journal_text_lines(out) if line["event"] == "pid"]
@@ -431,9 +483,25 @@ def test_the_command_line_runs_two_scripted_arms_and_reports(tmp_path: Path) -> 
     arms = write_arms(tmp_path / "arms.json", [arm_entry("ok", OK), arm_entry("fail", FAIL)])
     out = tmp_path / "out"
 
-    code = cli_main(["run", "--suite", str(suite), "--arms-file", str(arms),
-                     "--arms", "ok,fail", "--repeat", "2", "--out", str(out),
-                     "--tmp-base", str(tmp_path / "tmp"), "--seed", "7"])
+    code = cli_main(
+        [
+            "run",
+            "--suite",
+            str(suite),
+            "--arms-file",
+            str(arms),
+            "--arms",
+            "ok,fail",
+            "--repeat",
+            "2",
+            "--out",
+            str(out),
+            "--tmp-base",
+            str(tmp_path / "tmp"),
+            "--seed",
+            "7",
+        ]
+    )
 
     assert code == 0
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))

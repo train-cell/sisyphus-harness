@@ -1,0 +1,20 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "pi",
+    "case": "truncated",
+    "source": "https://docs.earendil.com/pi/latest/json",
+    "read_on": "2026-12-23",
+    "note": "cut before agent_end: the run did not finish"
+  },
+  "exit_code": null,
+  "stdout": "{\"type\":\"turn_start\"}\n{\"type\":\"message_update\",\"usage\":{\"input\":900,\"output\":8",
+  "stderr": "",
+  "expected": {
+    "complete": false,
+    "usage": null,
+    "turns": null,
+    "tool_errors": null,
+    "final_text": null
+  }
+}

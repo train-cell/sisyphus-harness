@@ -1,0 +1,20 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "claude_code",
+    "case": "good",
+    "source": "https://code.claude.com/docs/en/headless.md",
+    "read_on": "2026-12-23",
+    "note": "one result object; usage names not verified, so usage unknown"
+  },
+  "exit_code": 0,
+  "stdout": "{\"type\": \"result\", \"subtype\": \"success\", \"is_error\": false, \"result\": \"done\", \"session_id\": \"synthetic-1\", \"total_cost_usd\": 0.01}",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "usage": null,
+    "turns": null,
+    "tool_errors": null,
+    "final_text": "done"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "hermes",
+    "case": "truncated",
+    "source": "https://hermesagent.com/docs/reference/cli-commands",
+    "read_on": "2026-12-23",
+    "note": "final record cut"
+  },
+  "exit_code": null,
+  "stdout": "{\"type\":\"status\",\"message\":\"start\"}\n{\"type\":\"result\",\"tokens\":{\"input\":700",
+  "stderr": "",
+  "expected": {
+    "complete": false,
+    "usage": null,
+    "turns": null,
+    "tool_errors": null,
+    "final_text": null
+  }
+}
