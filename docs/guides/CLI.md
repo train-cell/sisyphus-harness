@@ -1,0 +1,315 @@
+# The command line (`sisyphus`)
+
+How to work with the harness from a terminal, a script or a CI job. Built in M1.9 (plan §7.7, H12). The program is
+`packages/cli/src/bin.ts`. It needs Node 26 and the built kernel (`scripts/setup.sh`). `packages/cli/test/guide.test.ts` reads this
+guide: every command, option, exit code and example in it is checked against the program.
+
+Each command explains itself with `--help`.
+
+## The first ten minutes
+
+```bash
+sisyphus doctor                     # what works here, what is missing, and the next step
+sisyphus demo --offline             # a whole task on made-up projects, without a model, an account or a network
+sisyphus models find                # ask this computer for model servers
+sisyphus models use ollama/NAME     # choose one of them
+sisyphus run --mode plan "Explain what this project does"
+sisyphus run "Fix the failing test in src/dates"
+```
+
+`run` works in the folder that you are in, or in `--project DIR`. The first words of the program answer four questions: which project
+and branch, what the run may do, what it is doing, and what proves the result.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `run GOAL...` | does a task. With `-` the goal comes from standard input |
+| `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
+| `review RUN` | what a run may do, what it has changed, and what waits for you |
+| `approve ID` | allows one action that a run has asked for |
+| `deny ID` | refuses it |
+| `cancel RUN` | stops a run |
+| `resume RUN` | goes on with a run that was cut off. No call is made twice |
+| `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
+| `inspect RUN` | what a run did, turn by turn |
+| `fork RUN` | another way from an earlier turn. It gets no approval of the first way |
+| `history` | the runs of this computer |
+| `sessions` | the conversations of this computer |
+| `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
+| `import home` | takes over your own instructions, skills and commands of other agents, item by item |
+| `hooks` | the hooks that are here, and which of them run |
+| `hooks approve ID` | lets one hook run |
+| `hooks withdraw ID` | lets it run no more |
+| `flags` | the features that can be switched on and off |
+| `flags set FLAG VALUE` | switches one |
+| `sandbox` | what the commands of a run can use beside the project |
+| `sandbox open FOLDER...` | lets commands read folders and run the programs in them |
+| `sandbox close FOLDER...` | takes them away again |
+| `models` | the models that are set up |
+| `models find PORT...` | asks model servers on this computer for their list |
+| `models use PROVIDER/MODEL` | chooses the model for the next runs |
+| `key set NAME` | keeps a key in the kernel, under a name |
+| `key status NAME` | whether it is stored |
+| `key delete NAME` | forgets it |
+| `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
+| `doctor` | checks the setup and changes nothing |
+| `demo` | the offline demo |
+
+RUN is an ID, the beginning of one, or `last`.
+
+## A task
+
+```bash
+sisyphus run --mode accept-edits --check "npm test" --scope src "Διόρθωσε τις ημερομηνίες"
+sisyphus run --mode worktree --budget small "Try another parser"
+echo "Fix the typo in README.md" | sisyphus run --json -
+sisyphus run --continue "And now add a test for it"
+sisyphus run --detach "Update the changelog"
+sisyphus watch last
+```
+
+**Modes.** `ask` asks before every change, and you get it when you name none. `plan` changes nothing. `accept-edits` changes files of the
+project without a question. `worktree` does the same in a copy of its own, on a branch of its own. In every mode a command that is
+not on the list of known harmless ones is asked about, and key files stay closed.
+
+**Checks.** `--check` is a command that has to pass at the end, and can be given more than once. Without it the harness looks for the
+tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run whose check did not run never counts as
+a success.
+
+**Budget.** A run ends when one limit is reached. The money counts only for a model with a price.
+
+| `--budget` | Tokens | Turns | Minutes | USD |
+|---|---|---|---|---|
+| small | 200,000 | 20 | 10 | 0.25 |
+| balanced | 1,000,000 | 60 | 45 | 1.00 |
+| large | 5,000,000 | 200 | 240 | 5.00 |
+
+`--max-tokens`, `--max-turns`, `--max-minutes` and `--max-cost` set one limit by itself.
+
+**Questions.** At a terminal the run asks you and waits. Without one it never says yes by itself: the action is not done, and the exit
+code is 3 when the task needed it. With `--wait-minutes N` it waits so long for an answer from another terminal. A detached run waits
+60 minutes when you name no number:
+
+```bash
+sisyphus run --detach --wait-minutes 30 "Bring the dependencies up to date"
+sisyphus review last
+sisyphus approve 8F3A-01BC
+sisyphus deny 8F3A-01BC
+```
+
+An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
+
+## Scripts and CI
+
+- `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.
+- Everything for people (progress, questions, warnings) goes to standard error.
+- `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output.
+- Ctrl-C asks the run to stop, and the program waits until its commands have ended. In `watch` it only stops the watching.
+- A key is never an argument, because other programs can read arguments: `key set` asks for it unseen, or reads it from a pipe.
+
+```bash
+sisyphus run --json --mode plan "List the TODO comments" > result.json
+sisyphus watch last --jsonl --after 0
+sisyphus history --json --limit 5
+```
+
+| Code | Meaning |
+|---|---|
+| 0 | completed |
+| 1 | a check failed, or the run did not reach its goal |
+| 2 | the request is not valid |
+| 3 | input or an approval is needed |
+| 4 | denied |
+| 5 | the budget is used up |
+| 6 | something that is needed is not available |
+| 7 | a person must look at what happened before it goes on |
+| 130 | interrupted |
+
+A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`.
+
+## Files
+
+Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Folders have the rights 0700 and files 0600.
+
+| Place | What it holds |
+|---|---|
+| `config/models.json` | the model servers and the chosen model |
+| `config/sandbox.json` | the folders that commands may use |
+| `config/mcp.json` | your own MCP servers |
+| `config/hooks.json` | which hooks you have approved. The program writes it |
+| `config/rules.toml` | your own permission rules |
+| `instructions/`, `skills/`, `commands/`, `hooks/` | what counts in every project |
+| `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
+
+### Models
+
+```json config/models.json
+{
+  "default": "local/qwen3-coder",
+  "providers": [
+    {
+      "id": "local",
+      "dialect": "openai",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "models": [{ "id": "qwen3-coder", "context_window": 65536, "max_output_tokens": 8192 }]
+    },
+    {
+      "id": "cloud",
+      "dialect": "anthropic",
+      "base_url": "https://models.example",
+      "secret": "cloud-key",
+      "models": [
+        {
+          "id": "big-model",
+          "context_window": 200000,
+          "max_output_tokens": 16000,
+          "price": {
+            "input_per_mtok": 5,
+            "cached_input_per_mtok": 0.5,
+            "output_per_mtok": 25,
+            "as_of": "2026-01-05"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `dialect` is `openai` or `anthropic`: the form in which the server speaks.
+- `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file.
+- Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
+- Without `price` the cost is unknown. It is then shown as unknown, never as zero.
+- The chosen model is never exchanged for another one. When it does not answer, the run stops and says so.
+
+### Commands in the sandbox
+
+A command of a run has no network, writes only in the project, and finds the programs of the system. Node.js, Rust or Python from
+another place have to be opened once:
+
+```bash
+sisyphus sandbox open               # asks about the folders in the PATH of this terminal
+sisyphus sandbox open /opt/tools/bin
+sisyphus sandbox
+```
+
+```json config/sandbox.json
+{
+  "tools": ["/opt/tools"],
+  "path": ["/opt/tools/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+}
+```
+
+`tools` can be read, `path` is where programs are found. Folders with keys, the folder of this program and other projects stay closed,
+whatever is written here.
+
+### What a project brings along
+
+`AGENTS.md`, `CLAUDE.md`, skills (`SKILL.md`), commands and MCP servers of the project are read in place. `sisyphus import` shows them.
+A goal that begins with `/NAME` sends the command or the skill with that name:
+
+```bash
+sisyphus import
+sisyphus import home --list
+sisyphus run "/release-notes since the last tag"
+```
+
+What lies in your home folder for other programs is read only by `sisyphus import home`. It shows each item, copies the ones that you
+choose, leaves the originals as they are, and copies no keys.
+
+## Flags
+
+Everything that a run can do without is off until you switch it on. `sisyphus flags set FLAG on --model ID` does it for one model only.
+
+| Flag | What it does |
+|---|---|
+| `context.compaction` | makes room when the window of the model fills up. Without it a full window ends the run |
+| `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
+| `context.follow_up_rules` | asks, or changes the project, when a message says so |
+| `context.model_summary` | lets a model write the summary of a compaction, instead of the rules |
+| `context.read_cache` | gives the result of a read again while nothing has changed |
+| `hooks.enabled` | runs the hooks that you have approved |
+| `runtime.check_repair` | how many times a failed check goes back to the model (0 to 10) |
+| `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
+| `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
+| `tools.deferral` | shows rare tools with one line only, until the model asks for them |
+
+```bash
+sisyphus flags set hooks.enabled on
+sisyphus flags set runtime.check_repair 2
+sisyphus flags set context.compaction on --model qwen3-coder
+```
+
+## Hooks
+
+A hook is a small program that is asked at certain moments of a run. It lies in a folder with its name, with `hook.json` and one script:
+
+```json hook.json
+{
+  "hook_id": "no-lock-files",
+  "event": "PreToolUse",
+  "priority": 50,
+  "security": true,
+  "timeout_ms": 2000,
+  "command": ["node", "guard.mjs"],
+  "tool_pattern": "write|edit"
+}
+```
+
+It reads one JSON object from standard input:
+
+```json input
+{
+  "event": "PreToolUse",
+  "session_id": "sess-7",
+  "tool_class": "edit",
+  "tool_name": "edit",
+  "arguments": { "path": "pnpm-lock.yaml" }
+}
+```
+
+It answers with one JSON object on standard output, and `action` and `reason` are both needed:
+
+```json answer
+{ "action": "deny", "reason": "Lock files are written by their own program." }
+```
+
+The whole script for that:
+
+```js
+import { readFileSync } from "node:fs";
+
+const { arguments: given } = JSON.parse(readFileSync(0, "utf8"));
+const isLock = /(?:^|\/)(?:pnpm-lock\.yaml|Cargo\.lock|uv\.lock)$/.test(given.path ?? "");
+const answer = isLock
+  ? { action: "deny", reason: "Lock files are written by their own program." }
+  : { action: "allow", reason: "No lock file." };
+process.stdout.write(JSON.stringify(answer));
+```
+
+- `action` is `allow`, `deny`, `ask` or `modify`. `modify` needs `changed_arguments` and is only for `PreToolUse` and `SubagentStart`.
+- No hook can allow more than the permissions do. It can only make less of it.
+- A hook of `PreToolUse` that crashes, answers late or answers something else counts as `deny`.
+- It runs in the sandbox, without network. It is approved for exactly its text: after a change it is asked for again.
+
+```bash
+sisyphus hooks
+sisyphus hooks approve no-lock-files
+sisyphus flags set hooks.enabled on
+```
+
+Two hooks come with the program and are off as well: `protected-path` and `secret-in-command`.
+
+## The offline demo
+
+`sisyphus demo` makes a temporary home with small projects, gives a Greek task there, and lets a judge look at what came out. A second
+run does the task wrongly on purpose, and the judge has to see it. The answers are recorded: the demo shows how the program works, and
+says nothing about how good a model is.
+
+## When something does not work
+
+- `sisyphus doctor` names each thing that is missing, with the next step.
+- A run that was cut off (a crash, a closed computer) is in `sisyphus history --open`. `sisyphus resume RUN` goes on from its record.
+- `sisyphus explain RUN` says why a run ended as it did. `sisyphus inspect RUN --turn 3` shows one turn, with what the model had before it.
+- How fast the harness itself is on this computer: `scripts/bench_local.sh`, and `docs/SPEED.md`.
