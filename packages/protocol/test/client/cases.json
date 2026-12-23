@@ -635,6 +635,73 @@
           }
         }
       ]
+    },
+    {
+      "id": "fake-stale-lease-stops-the-client",
+      "server": "fake",
+      "script": "stale_lease",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "error": {
+                  "code": "ERR_STALE_LEASE",
+                  "outcome": "unknown_outcome"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "error": {
+                  "code": "ERR_STALE_LEASE",
+                  "outcome": "not_sent"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fake-run-token-connects-as-a-worker",
+      "server": "fake",
+      "script": "plain",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner",
+            "token": "v1.7b7d.0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "ok": true,
+                "result": {
+                  "pong": true
+                }
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "contract_template": {
@@ -660,7 +727,9 @@
     ],
     "mode": "worktree",
     "editable_scope": [],
-    "tool_classes": ["read"],
+    "tool_classes": [
+      "read"
+    ],
     "privacy": {
       "local_only": true,
       "allowed_providers": []

@@ -79,6 +79,21 @@ export async function killKernel(kernel: RunningKernel): Promise<void> {
   await kernel.exited;
 }
 
+/**
+ * Asks the kernel of a home to shut down, then waits until it has exited. A home is only removed after this, so
+ * that the kernel does not write into it while it is being removed.
+ */
+export async function stopKernelAt(appHome: string): Promise<void> {
+  // intentionally ignored: a home with no running kernel has no socket to ask, so there is nothing to stop
+  await systemCall(appHome, "kernel.shutdown", {}).catch(() => undefined);
+  const socketPath = join(appHome, "run", "kernel.sock");
+  const until = Date.now() + 10_000;
+  while (await accepts(socketPath)) {
+    if (Date.now() > until) throw new Error("the kernel did not stop within 10 seconds");
+    await new Promise((done) => setTimeout(done, 25));
+  }
+}
+
 /** True when the socket accepts a connection. It sends nothing, so the kernel's reply counter does not move. */
 async function accepts(socketPath: string): Promise<boolean> {
   return new Promise<boolean>((resolveAccept) => {

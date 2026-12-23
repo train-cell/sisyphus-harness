@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -25,7 +26,9 @@ REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 CASE_FILE: Final[Path] = REPO_ROOT / "packages/protocol/test/client/cases.json"
 FOUR_MIB: Final[int] = 4 << 20
 BLOB_TEXT_BYTES: Final[int] = 5 << 20
+RUN_TOKEN: Final[re.Pattern[str]] = re.compile(r"v1\.[0-9a-f]+\.[0-9a-f]{64}")
 SCRIPTS: Final[tuple[str, ...]] = (
+    "stale_lease",
     "plain",
     "half_line",
     "garbage",
@@ -218,6 +221,7 @@ class FakeKernel:
         self._blob = _big_answer()
         self._blob_digest = hashlib.sha256(self._blob).hexdigest()
         self._slow_used = False
+        self._held_id: object | None = None
         self._lock = threading.Lock()
         self._conns: set[socket.socket] = set()
         self._path = home / "run" / "kernel.sock"
@@ -265,7 +269,7 @@ class FakeKernel:
     def _handshake(self, conn: socket.socket, request: dict[str, object]) -> bool:
         params = request.get("params")
         token = params.get("session_token") if isinstance(params, dict) else None
-        if token is not None and token != self._owner:
+        if token is not None and token != self._owner and RUN_TOKEN.fullmatch(str(token)) is None:
             conn.sendall(_failure(request["id"], -32001, "ERR_UNAUTHENTICATED"))
             return False
         conn.sendall(
@@ -332,11 +336,19 @@ class FakeKernel:
                 conn.sendall(_reply(request_id, {"pong": "yes"}))
                 return
         elif script == "two_answers":
+            # The first ping is answered twice once the second is on the wire, so both calls are open then.
             if ping:
                 if count == 0:
-                    line = _reply(request_id, {"pong": True})
+                    self._held_id = request_id
+                elif self._held_id is not None:
+                    line = _reply(self._held_id, {"pong": True})
                     conn.sendall(line + line)
+                    self._held_id = None
                 return
+        elif script == "stale_lease":
+            conn.sendall(_failure(None, -32002, "ERR_STALE_LEASE"))
+            conn.shutdown(socket.SHUT_RDWR)
+            return
         elif script == "unknown_id":
             if ping and count == 0:
                 conn.sendall(_reply("never-sent", {"pong": True}))

@@ -7,16 +7,13 @@ import { ensureKernel } from "../../src/client/ensure.ts";
 import { KernelError } from "../../src/client/errors.ts";
 import type { FakeKernel } from "./support/fake-kernel.ts";
 import { fakeHome } from "./support/fixtures.ts";
-import { kernelBinary, makeHome, removeHomes, systemCall } from "./support/real-kernel.ts";
+import { kernelBinary, makeHome, removeHomes, stopKernelAt } from "./support/real-kernel.ts";
 
 const servers: FakeKernel[] = [];
 const homes: string[] = [];
 afterEach(async () => {
   for (const server of servers.splice(0)) await server.close();
-  for (const home of homes.splice(0)) {
-    // intentionally ignored: a kernel that already stopped has no socket to answer, and this is teardown only
-    await systemCall(home, "kernel.shutdown", {}).catch(() => undefined);
-  }
+  for (const home of homes.splice(0)) await stopKernelAt(home);
   await removeHomes();
 });
 

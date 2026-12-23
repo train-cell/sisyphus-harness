@@ -20,7 +20,8 @@ export type Script =
   | "drop_write"
   | "reply_too_large"
   | "silent"
-  | "notify";
+  | "notify"
+  | "stale_lease";
 
 /** What a custom hook sees: the request, the connection number (from 1) and how it may answer. */
 export interface Hook {
@@ -47,6 +48,8 @@ export interface Request {
 }
 
 const FOUR_MIB = 4 << 20;
+/** A run token has the form v1.<hex payload>.<hex mac>; the fake does not check the mac. */
+const RUN_TOKEN = /^v1\.[0-9a-f]+\.[0-9a-f]{64}$/;
 const BLOB_TEXT_BYTES = 5 << 20;
 
 const reply = (id: string, result: unknown): string =>
@@ -91,6 +94,8 @@ export async function startFakeKernel(
   const blob = bigAnswer();
   const blobDigest = createHash("sha256").update(blob).digest("hex");
   let slowUsed = false;
+  // The id of the first ping of the two-answers script, held until the second ping is on the wire.
+  let held: string | undefined;
 
   const answerPlain = (socket: Socket, request: Request): void => {
     if (request.method === "kernel.ping") {
@@ -142,11 +147,15 @@ export async function startFakeKernel(
         }
         break;
       case "two_answers":
-        // The first ping is answered twice; the second is never answered.
+        // The first ping is answered twice, once the second ping is on the wire, so that both calls are open
+        // when the duplicate arrives. The second ping is never answered.
         if (ping) {
           if (count === 0) {
-            const line = reply(request.id, { pong: true });
+            held = request.id;
+          } else if (held !== undefined) {
+            const line = reply(held, { pong: true });
             socket.write(line + line);
+            held = undefined;
           }
           return;
         }
@@ -199,6 +208,10 @@ export async function startFakeKernel(
           return;
         }
         break;
+      case "stale_lease":
+        // The kernel refuses a subscriber whose lease has moved on: a failure without an ID, then the close.
+        socket.end(failure(null, -32002, "ERR_STALE_LEASE"));
+        return;
       case "plain":
         break;
     }
@@ -236,7 +249,7 @@ export async function startFakeKernel(
           handshaken = true;
           if (custom?.(hook(0)) === true) continue;
           const token = request.params.session_token;
-          if (token !== undefined && token !== owner) {
+          if (typeof token === "string" && token !== owner && !RUN_TOKEN.test(token)) {
             socket.write(failure(request.id, -32001, "ERR_UNAUTHENTICATED"));
             socket.destroy();
             return;
