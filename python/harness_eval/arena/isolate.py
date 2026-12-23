@@ -6,7 +6,7 @@ folder of the run, which holds nothing of another attempt, and then the temporar
 and the results are never above it. The environment is built from an allowlist.
 
 This is not an operating-system sandbox: a program can still read whatever its user may read. The
-guide lists what that means; the sandbox of M1.7 ends it.
+guide lists what that means; the sandbox of M1.2 ends it.
 """
 
 from __future__ import annotations
