@@ -40,8 +40,8 @@ One kernel serves one app home: it holds `run/kernel.lock` for its whole life. A
 for an answer of the holder; the same protocol major ends it with exit code 0, another one with 4. Only the holder of the lock removes a
 leftover socket. The kernel stops on SIGTERM, SIGINT, `kernel.shutdown`, after `--idle-exit`, and when the file at its socket path is gone
 or is not its own: nobody could reach it, and it would keep the lock from the next one. It looks once a second, and it removes only its
-own socket. `ensureKernel` of the TypeScript client starts a kernel that outlives its caller, because other programs use it too, and it
-passes no `--idle-exit`: who stops an unused kernel is decided with the first surface.
+own socket. `ensureKernel` of the TypeScript client starts a kernel that outlives its caller, because other programs use it too, and that
+stops by itself when nobody uses it (see "An unused kernel").
 
 ## Durable changes
 
@@ -52,8 +52,8 @@ passes no `--idle-exit`: who stops an unused kernel is decided with the first su
   command row and the change commit in one transaction, so a crash leaves both or neither. For `run.submit` the run does not exist
   yet: the kernel looks for the command first and creates run and command in one transaction.
 - **Leases.** `lease_epoch` grows when a worker takes over a run. A write with an old epoch gives `ERR_STALE_LEASE`.
-- **State events.** A change of a run's state that has no event of its own (a transition, a resume, an unknown effect, the recovery of a
-  start) writes a `status` event with `state` and, when there is one, `state_reason`, in the same transaction. So a follower hears of it.
+- **State events.** A change of a run's state that has no event of its own (a transition, a resume, a take-over, an unknown effect, the
+  recovery of a start) writes a `status` event with `state` and, when there is one, `state_reason`, in the same transaction. So a follower hears of it.
 - **Budget.** A reservation that its worker left open (a new lease, a resume or a restart) becomes `uncertain`: the call may have been made. It
   stays counted at its estimate, tokens and cost, and only a settle with measured numbers ends it. A refund is for the holder of the
   reservation. A run that has ended reserves nothing.
@@ -140,8 +140,8 @@ The peer's user ID must be ours. Another protocol major is refused before anythi
 **Run token:** `v1.<payload>.<mac>`; the payload names run, project, lease epoch and expiry (scopes come with the grants); HMAC-SHA-256 with a secret that is
 created at each kernel start and lives only in memory. A new lease epoch or a restart makes old tokens useless. `run.submit` returns the first
 token of a run once. `run.resume` by the owner or the system starts a new lease epoch and returns a new token, so another worker
-can take over a run that waits, is paused or is reconciled. A run whose worker died while it was `running` cannot be taken over yet: that needs
-the liveness check and comes with M1.3 (`runs::take_lease` is ready for it).
+can take over a run that waits, is paused or is reconciled. A run whose worker died while it worked is given away by `run.take_over`
+(see "A lost worker").
 
 **Cancel.** `run.cancel` takes a free text, at most 500 characters, for people. The kernel sets the typed reason itself from the caller's principal
 (`user_cancelled`, `system_cancelled`, `worker_cancelled`) and keeps the text in the event.
@@ -163,7 +163,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 |---|---|---|
 | -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_INTERNAL` |
 | -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED` |
-| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER` |
+| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED` |
 | -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
@@ -192,17 +192,20 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 41 reads, 45 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 45 reads, 55 writes with a
 `command_id`, one same-key write and three `not_safe` methods.
 
-- `command_id` (45 writes, every write except the four below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (55 writes, every write except the four below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
   `ERR_COMMAND_CONFLICT`. A refused first call keeps no command, so the next call with that ID runs. A write that creates a record
   without an ID gets a new ID each time it runs; with a command ID, a repeat gives the same new ID back. A run token is never
   stored: a repeat of `run.submit` or `run.resume` makes it again from the stored run. After a restart the secret is new, so
-  `run_token` is the one member of a repeated answer that differs, and it is the one that works.
+  `run_token` is the one member of a repeated answer that differs, and it is the one that works (as long as the lease of the run has not
+  ended, see "A lost worker"). The principal of a worker is its run
+  with its lease epoch (a digest of the run ID when the name would be too long for the table), so the commands of a lost worker are never answered to the next one: a repeated `run.dispatch_effect` would tell
+  it "dispatched" for an effect that the lost worker may have sent.
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
   same digest. The method takes no command ID; a `command_id` sent with it is ignored.
 - `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`): a repeat is not safe, and the table gives the reason. The command log
@@ -298,6 +301,10 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
 - `synchronous=FULL` ends a commit with `fsync`, which on macOS does not wait until the drive has written it. So the ledger also sets
   `fullfsync` for every write but a diagnostic, and `checkpoint_fullfsync` always: an answer that was given stays true after a loss of
   power, and the file is never half written. The store flushes its files and folders the same way (`File::sync_all`).
+- A blob waits for the drive once, not once for the file and once for the folder: `fsync` gives the file to the drive, then it gets its
+  name, and the full flush of the folder waits. On macOS that flush also covers what was given to the drive before ("data that had
+  been fsync'd on the same device before is guaranteed to be persisted", fcntl(2)), and the row comes after it. So a row never names a
+  file that a loss of power could take. The texts of one event share this flush.
 - Diagnostics (token frames, telemetry, spans: `Space::Diagnostic`) commit without that wait, as Appendix A allows. A loss of power may
   take the last ones, always from the end, and never a write of the other kind that was answered. A follower whose cursor is then ahead of
   the run gets a reset.
@@ -359,9 +366,83 @@ is handled at one place.
 
 ## Not in this build
 
-- Two run ends are not written by this build: `crashed` (a worker that died with its lease) and `closed by reconcile` (a run that
-  reconcile closes). M1.3 brings them, with their rows; M1.1 has no open row for them.
 - Automatic promotion. The switch and its conditions are there (`guards.killswitch_status` shows them), and nothing asks it before M4.4.
+
+## What a worker writes
+
+Appendix B names no method with which the runtime writes about its run. M1.3 adds six (the table test lists them by name, and refuses
+every other name that Appendix B does not have). The first four are for the worker of a run only. The run and the lease epoch come from
+its token: a request names no epoch, and an effect or a receipt of another run is refused, also when both runs have the same epoch.
+
+| Method | What it does |
+|---|---|
+| `run.append_event` | One event of the run, with the state that the run moves to, the effects that it prepares and the message that it names, in one transaction. The answer has the event's `run_seq`, the state, the IDs of the effects, the handle of the message and the ID of its entry |
+| `run.dispatch_effect` | `prepared` → `dispatched`. The worker acts only after it has the answer |
+| `run.settle_effect` | `confirmed`, or `unknown`: the run then reconciles. Allowed also after the run has ended, and on low disk |
+| `run.finish` | Ends the run with the receipt of its worker |
+| `run.take_over`, `run.close` | For the owner and the system, see "A lost worker" |
+
+- **Only the ledger says how a run stands.** An event of a worker cannot have the type `done`, nor the members `state`, `state_reason`,
+  `terminal_state`, `cancel_note` or `pruned` in its payload: a follower believes them. The ledger adds `state` and `state_reason` itself when
+  the event moves the run. A state reason is checked against its contract.
+- **Text of the model** is no event of `run.append_event`: it goes through `ledger.append_stream_event`, which cuts it into frames and
+  drops it first on low disk. The payload of an event is at most 64 KiB; longer content goes into the blob store with a handle.
+- **The message of an event** (`message`: `content`, `entry`) is kept with it. The files are written first; the rows of both texts, the
+  entry of the session and the event are one transaction, so the record has all of it or nothing, and the drive is waited for
+  twice (the files, the commit). The run gives the session and the project, never the request. A run enters only a session of its own
+  project (`home` for a session without one). No answer tells a worker that a session, an entry or an effect of somebody else exists: it is
+  the same `ERR_NOT_FOUND` as for an ID that nobody has. The ledger writes the names into the payload, as
+  `message` (a list with one handle) and `entry_id`, and refuses a payload that has them already. Each text has at most one mebibyte: the
+  runtime keeps a longer message with `store.put_blob` before, and names its pieces itself.
+- **An effect** is prepared or dispatched only while the run works: not while it waits, is paused or reconciles. An effect in an event cannot
+  name an approval; only the use of the approval prepares it (M1.2). At most 1,000 effects of a run are open at the same time, because
+  its receipt must be able to list them.
+- **A run goes on from `reconciling`** only when none of its effects is open, by whatever way it goes on. It may end before that, with a
+  receipt that names them.
+- **The receipt of a worker** must list the open effects with their states, the used approvals and the base revision as the ledger has them.
+  A receipt that hides an unknown effect is refused, so nobody closes a run and forgets what is still to be looked at.
+
+The order around an effect is: prepare (with the event `tool_start`), dispatch, act, settle. Fault point `kernel.effect.after_dispatch` sits
+between the commit of the dispatch and its answer. A repeated dispatch answers as the first time, so only the process that asked may
+repeat it, and only before it has acted. A kill there leaves an effect that was not sent and that nobody can tell from one that
+was, so it is `unknown` after the start and is never sent again; somebody looks and reconciles it.
+
+## A lost worker
+
+- **Sign of life.** A worker lives as long as a connection with the token of its lease is open. The system closes the sockets of a process
+  that dies, however it dies, so no clock of a worker is asked and no heartbeat is written: a slow worker, a sleeping computer or a long
+  model call never costs a run, as long as its token is valid. A token is valid until the deadline of the contract, or for 24 hours by the
+  clock of the computer when there is none; then the kernel closes the connection. After its last connection has ended, a worker has 5 seconds to connect again (`workers::GRACE`); the
+  same time is given to whoever has just got a token. A worker keeps its connection open with a subscription to its own run, which is
+  also how it hears that somebody has cancelled the run.
+- The list of the signs of life is in memory only. After a restart every run token is useless, so no earlier worker holds a run.
+- **A start that finds an effect which may have happened** marks it `unknown` and ends the lease of its run. A repeated `run.submit` then
+  still gives a token, but of the lease that has ended: a repeat of the first `run.dispatch_effect` under that lease would answer
+  "dispatched" for an effect that is now `unknown`. The worker asks for the run again with `run.take_over`. A run with no such effect
+  keeps its lease, and a repeated submit gives a token that works.
+- **`run.take_over`** (owner, system) gives a run in `accepted`, `queued`, `running`, `verifying` or `reconciling` whose worker is lost to the
+  caller, with a new lease epoch and its token. The old worker is refused with `ERR_STALE_LEASE` from then on, if it lives after all. What it had prepared or
+  dispatched becomes `unknown`, and the run goes to `reconciling`; without such an effect the run stays in its state. The reason is
+  `worker_lost`. While the worker lives the answer is `ERR_WORKER_ALIVE`, also for the second of two callers that take the same run. Nothing
+  forces a run from a living worker: a person cancels the run instead. One call at a time gives a run away (`workers::giving`), because the
+  sign of life of a new lease begins only after its commit.
+- **`run.resume`** is the same for a run that waits or is paused: a worker that waits still holds its run, so the answer is
+  `ERR_WORKER_ALIVE` while it lives. What it had prepared or dispatched becomes `unknown`, and the run then goes to `reconciling` with the
+  reason `worker_lost`; without such an effect it goes to `queued`.
+- **A run that reconciles** has a worker as well: the one that looks at its effects. It can be lost too, and after a restart there is none, so
+  `run.take_over` gives such a run to a worker that looks and goes on by itself. Its effects stay `unknown` until somebody has looked. A person
+  can do the same by hand, with `run.reconcile` for each effect and then `run.resume` or `run.close`. Both are refused with `ERR_WORKER_ALIVE`
+  while a worker lives, because that one is about to go on.
+- **`run.close`** (owner, system) ends a run that nobody works on as `failed`, with a receipt that the ledger writes: no check, unknown use,
+  and the open effects. The reason is `crashed` for a run whose worker is lost, and `closed_by_reconcile` for a run that reconciles and has no
+  open effect any more. It works on low disk.
+
+## An unused kernel
+
+Nobody has to stop a kernel. `ensureKernel` starts it with `--idle-exit 1800`: it stops 30 minutes after its last client has gone. A worker
+keeps a connection, so a kernel never stops below a run that somebody works on, and a start costs a fraction of a second and loses
+nothing, because everything is in the ledger. A surface that has been idle longer than that calls `ensureKernel` again before its next call.
+A surface or a service that wants a kernel that stays passes `idleExitSeconds: 0`.
 
 ## Contracts
 
@@ -388,8 +469,8 @@ debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `l
 `store.blob.after_write`, `store.blob.after_rename`, `store.blob.after_take`, `store.switch.after_prepare`, `store.switch.after_replace`, `store.switch.after_switched`,
 `kernel.reply.before_send`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`,
 `kernel.guarded_intent.after_intent`, `kernel.guarded_intent.after_act`, `kernel.sandbox.after_intent`, `kernel.sandbox.after_effect`,
-`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`. A list function returns all of them, and a test kills the kernel at each one. The one method
-that dispatches an effect is `trust.run_sandboxed`; M1.3 brings `kernel.effect.after_dispatch` for the others. A crash around the mark `dispatched` leaves an
+`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.effect.after_dispatch`. A list function returns all of them, and a test
+kills the kernel at each one. A crash around the mark `dispatched` leaves an
 unknown effect that is never dispatched again.
 
 Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends

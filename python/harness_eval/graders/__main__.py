@@ -7,11 +7,12 @@ import dataclasses
 import json
 import logging
 import sys
+import warnings
 from pathlib import Path
 
 from harness_eval.graders import mutants
 from harness_eval.graders.frozen import CONFIRM, FrozenError, freeze, verify_frozen
-from harness_eval.graders.grading import grade
+from harness_eval.graders.grading import WORK_BEGINS, grade
 from harness_eval.graders.model import ERROR, FAIL, PASS, TaskSpec
 from harness_eval.graders.receipt import receipt_of
 from harness_eval.graders.sandbox import NONE
@@ -19,6 +20,13 @@ from harness_eval.graders.selftest import report, self_test
 from harness_eval.graders.spec import TaskSpecError, discover_tasks, load_task
 
 NO_WALL = "no sandbox works on this machine, so judged code could read the right values of its task"
+
+
+def _work_begins() -> None:
+    """From here on Python would also print a warning for each odd line of the work, and the caller
+    stops a grader that says too much."""
+    print(WORK_BEGINS, file=sys.stderr, flush=True)
+    warnings.simplefilter("ignore")
 
 
 def _grade(args: argparse.Namespace) -> int:
@@ -29,7 +37,7 @@ def _grade(args: argparse.Namespace) -> int:
     # What the arm said is judged as it is: bytes that are no text are no reason to stop.
     said = Path(args.transcript).read_bytes() if args.transcript else None
     transcript = None if said is None else said.decode("utf-8", errors="replace")
-    result = grade(Path(task), Path(workspace), transcript)
+    result = grade(Path(task), Path(workspace), transcript, _work_begins)
     print(json.dumps(receipt_of(result).model_dump(mode="json"), ensure_ascii=False, indent=2))
     return {PASS: 0, FAIL: 1, ERROR: 2}[result.verdict]
 

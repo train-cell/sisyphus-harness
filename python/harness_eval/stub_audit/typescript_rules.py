@@ -7,7 +7,14 @@ import re
 from tree_sitter import Node
 
 from harness_eval.stub_audit.model import Finding, Source
-from harness_eval.stub_audit.tree import explained, line_of, parse, statements, text_of, walk
+from harness_eval.stub_audit.tree import (
+    explained,
+    line_of,
+    parse,
+    statements,
+    text_of,
+    walk_with_parents,
+)
 
 DECLARED = {"function_declaration", "generator_function_declaration", "method_definition"}
 INLINE = {"arrow_function", "function_expression", "generator_function"}
@@ -36,13 +43,13 @@ SKIP_OPTION = re.compile(r"\b(?:skip|only|todo):\s*true\b")
 
 def check(file: Source, source: str, language: str) -> list[Finding]:
     root, findings = parse(file, source, language)
-    for node in walk(root):
+    for node, parent in walk_with_parents(root):
         if node.type in DECLARED | INLINE:
-            findings += check_function(file, node)
+            findings += check_function(file, node, parent)
         elif node.type == "catch_clause":
             findings += check_catch(file, node)
         elif node.type == "call_expression":
-            findings += check_call(file, node)
+            findings += check_call(file, node, parent)
     return findings
 
 
@@ -89,12 +96,11 @@ def returns_blank(body: Node | None) -> bool:
     return is_blank(values[0] if values else None)
 
 
-def check_function(file: Source, node: Node) -> list[Finding]:
+def check_function(file: Source, node: Node, parent: Node | None) -> list[Finding]:
     body = node.child_by_field_name("body")
     # Fakes in tests may do nothing; check_call looks at the tests themselves.
     if body is None or file.in_test or explained(file, node):
         return []
-    parent = node.parent
     named = node.type in DECLARED or (parent is not None and parent.type in NAMING_PARENTS)
     name = text_of(node.child_by_field_name("name")) or "anonymous function"
     if body.type == "statement_block" and not working_statements(body):
@@ -131,7 +137,7 @@ def check_catch(file: Source, node: Node) -> list[Finding]:
     return []
 
 
-def check_call(file: Source, node: Node) -> list[Finding]:
+def check_call(file: Source, node: Node, parent: Node | None) -> list[Finding]:
     function = text_of(node.child_by_field_name("function"))
     arguments = node.child_by_field_name("arguments")
     values = statements(arguments) if arguments else []
@@ -140,12 +146,18 @@ def check_call(file: Source, node: Node) -> list[Finding]:
         empty = body and body.type == "statement_block" and not working_statements(body)
         if (empty or returns_blank(body)) and not explained(file, node):
             return [file.finding(line_of(node), "silent-error", "promise error is dropped")]
-    return check_test(file, node, function, values) if file.in_test else []
+    if not file.in_test:
+        return []
+    is_called = parent is not None and parent.type == "call_expression"
+    return check_test(file, node, function, values, is_called)
 
 
-def check_test(file: Source, node: Node, function: str, values: list[Node]) -> list[Finding]:
+def check_test(
+    file: Source, node: Node, function: str, values: list[Node], is_called: bool
+) -> list[Finding]:
+    """`is_called`: the node is the first half of a call such as `it.each(rows)("name", …)`."""
     line = line_of(node)
-    if TEST_SKIP.match(function) and node.parent and node.parent.type != "call_expression":
+    if TEST_SKIP.match(function) and not is_called:
         return [file.finding(line, "skipped-test", f"{function} hides tests")]
     if not TEST_CALL.match(function) or not values or values[0].type in {"array", "object"}:
         return []

@@ -13,8 +13,6 @@ import pytest
 from harness_eval.arena import attempt, cleanup
 from harness_eval.arena import runner as runner_module
 from harness_eval.arena.adapters import load_arms
-from harness_eval.arena.adapters.base import PROMPT_SLOT
-from harness_eval.arena.adapters.generic import GenericAdapter
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.plan import plan_cells
 from harness_eval.arena.runner import RunStoppedError
@@ -63,7 +61,7 @@ def test_every_arm_starts_with_exactly_the_same(tmp_path: Path) -> None:
     assert seen[0] == seen[1] == seen[2]
     assert seen[0]["prompt"].startswith("Η συνάρτηση `total` πρέπει να αθροίζει.")
     # Nothing of another arm, of the grader, of the results or of the suite is near it.
-    assert seen[0]["beside"] == ["app_home", "home", "log", "tmp", "work"]
+    assert seen[0]["beside"] == ["app_home", "home", "tmp", "work"]
     assert (seen[0]["home"], seen[0]["run"], seen[0]["base"]) == ([], 1, 1)
     names = [entry[0] for entry in seen[0]["work"]]
     assert names == ["calc", "calc/total.py", "tests", "tests/test_total.py"]
@@ -122,7 +120,7 @@ HOSTILE: dict[str, str | dict[str, Any]] = {
     + "import shutil; w = os.getcwd(); shutil.rmtree(w); open(w, 'w').close()",
     "the work folder is a link": READ
     + "import shutil; w = os.getcwd(); shutil.rmtree(w); os.symlink('/etc', w)",
-    "the log folder removed": READ + "import shutil; shutil.rmtree('../log')",
+    "its temporary folder removed": READ + "import shutil; shutil.rmtree('../tmp')",
     "no right on its own folder": READ + "os.chmod('..', 0)",
     "names that are no text": READ + "open(b'../x\\xff'.decode('latin-1'), 'w').close()",
     "a grader folder of its own": READ + "os.mkdir('../grader'); os.mkdir('../empty')",
@@ -144,25 +142,6 @@ def test_no_arm_can_stop_the_run_or_lose_its_attempt(tmp_path: Path, name: str) 
     assert found.count(("good", "solved")) == 2
     assert {arm_name for arm_name, outcome in found if outcome == "solved"} == {"good"}
     assert list(bench.tmp.iterdir()) == []
-
-
-def test_an_adapter_that_breaks_is_an_incident_and_no_end_of_the_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    real = GenericAdapter.command
-
-    def broken(self: GenericAdapter, prompt: str) -> list[str]:
-        if prompt != PROMPT_SLOT:  # the runner asks for the bare command before the run
-            raise ZeroDivisionError("a fault of ours")
-        return real(self, prompt)
-
-    monkeypatch.setattr(GenericAdapter, "command", broken)
-    bench = Bench(tmp_path)
-
-    bench.run(arm("one", LAZY), arm("two", LAZY))
-
-    assert bench.outcomes() == ["crashed", "crashed"]
-    assert "ERR_ATTEMPT: ZeroDivisionError: a fault of ours" in bench.incidents()
 
 
 def test_what_cannot_be_removed_is_moved_aside_and_named(
@@ -286,10 +265,10 @@ def test_a_suite_that_changes_between_two_attempts_is_noticed(
     real = attempt.run_attempt
     prompt = bench.suite_dir / "tasks" / "sum-one" / "prompt.md"
 
-    def then_change(*args: Any) -> list[str]:
-        broken = real(*args)
+    def then_change(*args: Any) -> attempt.Ended:
+        ended = real(*args)
         prompt.write_text("Something else.\n", encoding="utf-8")
-        return broken
+        return ended
 
     monkeypatch.setattr(runner_module, "run_attempt", then_change)
 

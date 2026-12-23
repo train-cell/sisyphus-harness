@@ -105,6 +105,29 @@ describe("follow reads the answer, then the live notifications", () => {
     expect(seqs(await collect(client, { keepAliveMs: 5000 }))).toEqual([1, 2, 3, 4]);
   });
 
+  it("gives the answer first, also when live messages come in the same piece as the answer", async () => {
+    const live = (seq: number, type?: string) =>
+      `${JSON.stringify({ jsonrpc: "2.0", method: "run.event", params: event(seq, type) })}\n`;
+    const { client } = await clientWith((hook) => {
+      if (hook.request.method !== "run.events") return false;
+      const first = answer(hook.request.id, [event(1), event(2)], 2);
+      hook.write(`${first}${live(3)}${live(4, "done")}`);
+      return true;
+    });
+    expect(seqs(await collect(client, { keepAliveMs: 5000 }))).toEqual([1, 2, 3, 4]);
+
+    const resets: RunReset[] = [];
+    const { client: behind } = await clientWith((hook) => {
+      if (hook.request.method !== "run.events") return false;
+      const reset = { cursor: 9, snapshot: snapshot(9) };
+      hook.write(`${answer(hook.request.id, [], 9, reset)}${live(10)}${live(11, "done")}`);
+      return true;
+    });
+    const onReset = (reset: RunReset) => resets.push(reset);
+    expect(seqs(await collect(behind, { keepAliveMs: 5000, onReset }))).toEqual([10, 11]);
+    expect(resets).toHaveLength(1);
+  });
+
   it.each([...TERMINAL_EVENTS])(
     "ends by itself after the terminal event %s, and reads nothing after it",
     async (type) => {
@@ -276,10 +299,16 @@ describe("follow reads the answer, then the live notifications", () => {
       return true;
     });
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), 30);
-    expect(seqs(await collect(client, { keepAliveMs: 5000, signal: controller.signal }))).toEqual([
-      1,
-    ]);
+    const seen: RunEvent[] = [];
+    // The end comes only after the first event, however slow the machine is.
+    for await (const item of client.follow(RUN, 0, {
+      keepAliveMs: 60_000,
+      signal: controller.signal,
+    })) {
+      seen.push(item);
+      setTimeout(() => controller.abort(), 30);
+    }
+    expect(seqs(seen)).toEqual([1]);
   });
 });
 

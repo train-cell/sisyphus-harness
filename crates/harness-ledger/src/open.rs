@@ -146,6 +146,9 @@ fn write_marker(marker: &Path, now_ms: i64) -> Result<()> {
 /// What a process that has died left open. Its open effects become `unknown`, and their runs wait for reconciliation: a
 /// crash never repeats an effect that may have happened. Its reservations become `uncertain`: nobody knows whether the
 /// call was made, so the charge stays counted. This works on low disk too, because it uses the reserve.
+///
+/// Every run with such an effect gets a new lease epoch. A repeated submit gives the old worker a token of the epoch that it had,
+/// and under that epoch its first "dispatched" is still kept for a repeat: it would act on an effect that is now unknown.
 fn recover(ledger: &Ledger) -> Result<()> {
     // A read first, so that a start with nothing to recover commits nothing.
     let left_open: bool = ledger.read(|connection| {
@@ -170,6 +173,11 @@ fn recover(ledger: &Ledger) -> Result<()> {
             )?
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
+        transaction.execute(
+            "UPDATE runs SET lease_epoch = lease_epoch + 1
+             WHERE run_id IN (SELECT run_id FROM effects WHERE state IN ('prepared', 'dispatched'))",
+            [],
+        )?;
         transaction.execute(
             "UPDATE effects SET state = 'unknown', updated_at = ?1 WHERE state IN ('prepared', 'dispatched')",
             [&now],
@@ -217,8 +225,8 @@ mod tests {
         ledger
             .write(|tx| {
                 tx.execute_batch(
-                    "INSERT INTO sessions (session_id, surface, mode, model_profile, status, created_at, updated_at)
-                     VALUES ('s1', 'tui', 'ask', 'p', 'active', 'now', 'now');",
+                    "INSERT INTO sessions (session_id, project_id, surface, mode, model_profile, status, created_at, updated_at)
+                     VALUES ('s1', 'p1', 'tui', 'ask', 'p', 'active', 'now', 'now');",
                 )?;
                 Ok(())
             })

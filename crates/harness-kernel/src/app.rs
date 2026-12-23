@@ -7,6 +7,7 @@ use crate::secret_place::{self, SecretPlace};
 use crate::store_ports::{LedgerBlobIndex, LedgerJournal};
 use crate::tokens::{RunSecret, Tokens};
 use crate::trust::Trust;
+use crate::workers::Workers;
 use harness_ledger::sealed_approvals::{self, Mark};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
 use harness_protocol::version::PROTOCOL_VERSION;
@@ -34,6 +35,8 @@ pub struct App {
     pub tokens: Tokens,
     /// Signs the run tokens of this start. Lost at exit, so a restart makes every run token useless.
     pub runs: RunSecret,
+    /// The signs of life of the workers of this start.
+    pub workers: Workers,
     /// Set by SIGTERM, by `kernel.shutdown` or by the idle limit. Every loop stops when it is set.
     pub stop: Arc<AtomicBool>,
     /// Connections that are open now.
@@ -102,6 +105,7 @@ impl App {
             instance_id,
             tokens,
             runs: RunSecret::new(),
+            workers: Workers::default(),
             stop: Arc::new(AtomicBool::new(false)),
             clients: AtomicUsize::new(0),
         };

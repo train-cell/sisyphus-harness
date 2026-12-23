@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::contract;
+use common::{contract, seed_session};
 use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::runs::{self, CommandKey, SubmitRun, TransitionRun};
 use harness_protocol::contracts_generated::run_generated::RunState;
@@ -209,6 +209,45 @@ fn a_worker_with_an_old_lease_loses_its_right_to_write() {
     assert_eq!(fresh_write.value.run_seq, 2);
 }
 
+/// A session that names no project belongs to the home project. It is as unknown to a run of a project as one that is not there.
+#[test]
+fn a_run_enters_only_a_session_of_its_own_project() {
+    let (home, ledger) = setup();
+    seed_session(&home, "session-home");
+    rusqlite::Connection::open(home.ledger_path())
+        .unwrap()
+        .execute(
+            "UPDATE sessions SET project_id = NULL WHERE session_id = 'session-home'",
+            [],
+        )
+        .unwrap();
+    let submit = |project: &str, session: &str| {
+        let run = format!("{project}-{session}");
+        let mut contract = contract(&run, session, "Διόρθωσε", &[("tests", true)]);
+        contract.project.project_id.0 = project.into();
+        let request = SubmitRun {
+            key: key(&run),
+            contract,
+            parent_run_id: None,
+        };
+        runs::submit(&ledger, request).map(|answer| answer.value.state)
+    };
+    assert_eq!(submit("project-one", SESSION).unwrap(), RunState::Accepted);
+    assert_eq!(submit("home", "session-home").unwrap(), RunState::Accepted);
+    for (project, session) in [
+        ("home", SESSION),
+        ("project-one", "session-home"),
+        ("project-one", "session-none"),
+    ] {
+        let refused = submit(project, session).unwrap_err();
+        assert_eq!(refused.code(), "ERR_NOT_FOUND", "{project} {session}");
+        assert_eq!(
+            refused.to_string(),
+            format!("session {session} was not found")
+        );
+    }
+}
+
 #[test]
 fn a_state_outside_the_table_is_refused_and_a_terminal_state_needs_a_receipt() {
     let (_home, ledger) = setup();
@@ -224,6 +263,9 @@ fn a_state_outside_the_table_is_refused_and_a_terminal_state_needs_a_receipt() {
     )
     .unwrap_err();
     assert_eq!(bad.code(), "ERR_INVALID_TRANSITION");
+    // The same for a worker, with an event that has nothing else to be refused for.
+    let bad = runs::append_event(&ledger, &event(0, None, Some(RunState::Paused), vec![]));
+    assert_eq!(bad.unwrap_err().code(), "ERR_INVALID_TRANSITION");
     let terminal = runs::transition(
         &ledger,
         &TransitionRun {
@@ -261,12 +303,12 @@ fn a_resume_starts_a_new_lease_epoch_and_the_old_one_is_stale() {
         principal: "owner".into(),
         command_id: "cmd-resume".into(),
     };
-    let resumed = runs::resume(&ledger, &key, RUN).unwrap();
+    let resumed = runs::resume(&ledger, &key, RUN, |_| true).unwrap();
     assert_eq!(resumed.value.lease_epoch, 2, "a new lease epoch");
     assert_eq!(resumed.value.state, RunState::Queued);
     let stale = runs::append_event(&ledger, &event(1, None, None, vec![])).unwrap_err();
     assert_eq!(stale.code(), "ERR_STALE_LEASE");
-    let again = runs::resume(&ledger, &key, RUN).unwrap();
+    let again = runs::resume(&ledger, &key, RUN, |_| true).unwrap();
     assert_eq!(
         again.value.lease_epoch, 2,
         "the same command gives the stored answer"

@@ -13,14 +13,12 @@ from pathlib import Path
 import pytest
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import (
+    RunPlace,
     build_env,
     check_layout,
     clean_path,
-    close_run_folder,
     make_folders,
     new_mark,
-    open_run_folder,
-    run_folder_of,
 )
 
 ALLOWED = {
@@ -85,7 +83,7 @@ def test_every_attempt_gets_new_private_folders(tmp_path: Path) -> None:
     first, second = (make_folders(tmp_path, new_mark()) for _ in range(2))
 
     assert first.root != second.root
-    for folder in (first.root, first.work, first.home, first.tmp, first.app_home, first.log):
+    for folder in (first.root, first.work, first.home, first.tmp, first.app_home):
         assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     with pytest.raises(FileExistsError):
         make_folders(tmp_path, first.root.name)
@@ -121,20 +119,25 @@ def test_attempts_do_not_run_inside_the_repository_of_the_suite(tmp_path: Path) 
     check_layout(suite, tmp_path / "repository" / "results", tmp_path / "elsewhere")
 
 
-def test_the_folder_of_a_run_is_new_and_goes_away_with_all_it_holds(tmp_path: Path) -> None:
-    folder = run_folder_of(tmp_path / "base", secrets.token_hex(16))
-    open_run_folder(folder)
-    (folder / "attempt-old").mkdir()
-    (folder / "attempt-old" / "answer.toml").write_text("x", encoding="utf-8")
+def test_the_folder_of_a_run_is_new_for_each_attempt_and_goes_away_with_all_it_holds(
+    tmp_path: Path,
+) -> None:
+    place = RunPlace(tmp_path / "base", secrets.token_hex(16))
+    first = place.open()
+    (first / "attempt-old").mkdir()
+    (first / "attempt-old" / "answer.toml").write_text("x", encoding="utf-8")
 
-    with pytest.raises(FileExistsError):
-        open_run_folder(folder)
-    assert close_run_folder(folder) is None
-    assert not folder.exists()
-    assert close_run_folder(folder) is None
+    second = place.open()
+
+    assert (second, second.name) == (first, place.mark)
+    assert list(second.iterdir()) == []
+    assert stat.S_IMODE(second.stat().st_mode) == 0o700
+    assert place.close() == []
+    assert list(place.base.iterdir()) == []
+    assert place.close() == []
 
 
 @pytest.mark.parametrize("token", ["", "..", "../../home", "a" * 31, "A" * 32])
 def test_a_run_token_that_is_not_ours_never_becomes_a_path(tmp_path: Path, token: str) -> None:
     with pytest.raises(ArenaError, match="ERR_JOURNAL_CORRUPT"):
-        run_folder_of(tmp_path, token)
+        RunPlace(tmp_path, token)

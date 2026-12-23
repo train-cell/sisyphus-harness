@@ -53,7 +53,7 @@ The first message must be `kernel.handshake`. The handshake may carry `session_t
 The two files are new at every start (64 hex characters, mode 0600). A token that is not one of these is refused
 with `ERR_UNAUTHENTICATED`, and the connection closes.
 
-A run token is returned once, by `run.submit`, as `run_token`. It has the form `v1.<hex payload>.<hex HMAC-SHA-256>`
+A run token is returned by `run.submit`, `run.resume` and `run.take_over`, as `run_token`. It has the form `v1.<hex payload>.<hex HMAC-SHA-256>`
 with the run ID, project, lease epoch and expiry in the payload. The key lives in memory for one start only, so a
 token from an earlier start is refused. A run token is refused when its expiry has passed (the run's deadline, or
 24 hours after creation when there is none), and when its lease epoch is older than the run's
@@ -158,7 +158,7 @@ The `run.event` example:
 | -32601 | `ERR_UNKNOWN_METHOD` | no such method, or a method this build does not register |
 | -32602 | `ERR_SCHEMA_*`, `ERR_CONTRACT_RULE` | parameters break their contract; `message` names the path |
 | -32001 | `ERR_DENIED`, `ERR_UNAUTHENTICATED` | the caller may not use the method, or has no valid token or handshake. The codes of trust and guards in each of these rows are in the table of decision 0002 |
-| -32002 | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_INVALID_TRANSITION` | state conflicts from the ledger |
+| -32002 | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION` | state conflicts from the ledger |
 | -32003 | `ERR_NOT_FOUND` | not found, or not visible to the caller (the same answer for both) |
 | -32004 | `ERR_TOO_MANY_CLIENTS`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_REPLY_TOO_LARGE`, `ERR_BLOB_TOO_LARGE` | limits. `ERR_TOO_MANY_CLIENTS` (the 65th connection) is not in decision 0002's table; this build adds it. `ERR_REPLY_TOO_LARGE`: the answer was over 4 MiB, so its bytes are kept as a blob of the caller's project and `data.details` gives `sha256` and `size`. Reading that blob is not a method yet. |
 | -32005 | `ERR_RECONCILE_REQUIRED`, `ERR_APPROVAL_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_NEEDS_REVIEW` | needs a person or reconciliation. `ERR_NEEDS_REVIEW` (a repeat of a command whose intent no known store state explains) is not in decision 0002's table; this build adds it |
@@ -172,11 +172,11 @@ with its exact members) and the notifications with their `type`. `params` and `r
 `[T]` for a list. `params` is `null` only for the eight methods that take nothing; `result` is `none` for
 `store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 41
-methods are reads, 45 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set` and
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 45
+methods are reads, 55 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set` and
 `trust.device_pair` are not safe to repeat.
 
-Registered now, by namespace (90 methods):
+Registered now, by namespace (104 methods):
 
 - `kernel.*`: `ping`, `version`, `health`, `resource_status`, `away_mode_set`, `away_mode_status`, `shutdown`. `kernel.handshake` is the protocol's own
   method and is not in the table.
@@ -184,16 +184,19 @@ Registered now, by namespace (90 methods):
   `run_sandboxed` (system only), `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
   `device_revoke`.
 - `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`.
-- `run.*`: `submit`, `get`, `cancel`, `resume`, `receipt`, `events`, `review`, `reconcile`.
-- `ledger.*` (system only): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
+- `run.*`: `submit`, `get`, `cancel`, `resume`, `receipt`, `events`, `review`, `reconcile`; for the worker of the run
+  `append_event`, `dispatch_effect`, `settle_effect`, `finish`; for a run whose worker is lost `take_over`, `close`.
+- `ledger.*` (system only, but the owner may also call `session_search`, `get_entry`, `organ_accounts` and `organ_usage`): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
   `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `write_span`, `query_trace`,
   `save_turn_snapshot`, `get_turn_snapshots`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`,
-  `outbox_ack`, `save_handoff`, `get_latest_handoff`, `append_entry`, `get_branch`, `prune_expired`.
+  `outbox_ack`, `save_handoff`, `get_latest_handoff`, `append_entry`, `get_entry`, `get_branch`, `prune_expired`,
+  `record_organ`, `organ_accounts`, `organ_usage`, `pin_organ` (owner only).
 - `store.*`: `put_blob`, `get_blob`, `stage_candidate`, `get_manifest`, `list_artifacts`, `list_organs`,
   `check_drift`, `rollback`, `approve_and_promote`, `archive_organ`, `restore_organ`.
 - `cron.*`: `register`, `pause`, `resume`, `history`, `list`, `record_execution`.
 - `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`. `ideas.*`: `add`, `resolve`, `list`.
-- `memory.*`: `get_note`, `fts_search`, `index_sync` (system only), `list_probation`.
+- `memory.*`: `get_note`, `fts_search`, `index_sync` (system only), `list_probation`, `approve_probation`, `reject_probation`.
+- `tokenizer.*`: `tokenize_search`.
 - `arena.*`: `register_experiment`, `record_run`, `record_result`, `report`.
 
 `store.approve_and_promote` needs the receipt of the promotion gate, which M4.4 brings: until then it is refused with
@@ -223,6 +226,23 @@ have is refused with `ERR_SCHEMA_UNKNOWN_FIELD`, and nothing is written.
   characters that is kept in the event. The kernel sets the typed `state_reason` from the caller's principal.
 - `run.resume` answers `{run, run_token}`. It takes a new lease epoch and gives a new token. The old token is refused
   with `ERR_STALE_LEASE` for every method, also for a call that was waiting.
+- `run.take_over` answers `{run, run_token}` for a run whose worker is lost, and `ERR_WORKER_ALIVE` while a connection
+  with its token is open or was open in the last 5 seconds. `run.close` ends such a run as `crashed`.
+  A run that reconciles is taken over the same way. While its worker lives, `run.resume` and `run.close` refuse it as well.
+
+## The worker of a run
+
+```json
+{"jsonrpc":"2.0","id":"w-1","method":"run.append_event","params":{"command_id":"cmd-1","run_id":"run-1","event_type":"tool_start","payload":{"tool":"write"},"effects":[{"kind":"file_write","target":"notes.md"}]}}
+{"jsonrpc":"2.0","id":"w-1","result":{"effect_ids":["effect-1"],"run_id":"run-1","run_seq":4,"state":"running"}}
+```
+
+An event may bring the message that it names: `"message":{"content":"…","entry":{"parent_entry_id":null,"turn_index":1,"role":"user","body":"…"}}`.
+Both texts, the entry and the event are kept in one transaction, and the answer has `message` (the handle) and `entry_id`.
+
+Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.settle_effect` with the outcome
+`confirmed` or `unknown`. `run.finish` ends the run with its `ResultReceipt`. The decision is in
+`docs/decisions/0002-kernel.md` ("What a worker writes").
 
 ## Questions, commands and limits
 

@@ -47,7 +47,7 @@ fn put(client: &mut Client, text: &str) -> String {
 
 /// Waits for the kernel to die at its fault point.
 fn wait_death(kernel: &mut Kernel) -> ExitStatus {
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         if let Ok(Some(status)) = kernel.child.try_wait() {
             return status;

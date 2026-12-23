@@ -14,6 +14,7 @@ from harness_eval.arena.bounded import RunResult, run_bounded
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import new_mark
 from harness_eval.arena.processes import Identity
+from harness_eval.arena.streams import Stream
 from tests.harness_eval.arena.arena_kit import alive
 
 CHILD = (
@@ -35,7 +36,7 @@ def go(tmp_path: Path, code: str, **more: Any) -> RunResult:
         "deadline_s": 20.0,
         "grace_s": 0.3,
         "output_limit": 1 << 16,
-        "log_dir": tmp_path / "log",
+        "copy_dir": tmp_path,
         "stdin_text": None,
         "mark": mark,
     }
@@ -47,7 +48,11 @@ def child_pid(tmp_path: Path) -> int:
 
 
 def test_a_program_that_ends_by_itself_keeps_its_code_and_its_output(tmp_path: Path) -> None:
-    code = "import sys\nprint('Καλημέρα')\nprint('λάθος', file=sys.stderr)\nsys.exit(7)"
+    # It stays for a moment: of a program that ends before the first look the memory is unknown.
+    code = (
+        "import sys, time\nprint('Καλημέρα')\nprint('λάθος', file=sys.stderr)\ntime.sleep(1)\n"
+        "sys.exit(7)"
+    )
 
     result = go(tmp_path, code)
 
@@ -111,10 +116,13 @@ def test_a_program_of_the_system_that_left_the_group_is_followed_from_its_parent
 
 
 def test_a_grandchild_that_nobody_saw_is_found_by_its_mark(tmp_path: Path) -> None:
-    # Both parents end at once, faster than the runner looks.
+    # Both parents end at once, faster than the runner looks. It has none of our pipes, which would
+    # be a proof as well, so only the mark is left.
     code = (
         "import os, sys, time\n"
         "if os.fork() == 0:\n    os.setsid()\n    if os.fork() == 0:\n"
+        "        nothing = os.open(os.devnull, os.O_RDWR)\n"
+        "        for number in range(3):\n            os.dup2(nothing, number)\n"
         "        open('child.pid', 'w').write(str(os.getpid()))\n"
         "        os.execv(sys.executable, [sys.executable, '-c', 'import time; time.sleep(60)'])\n"
         "    os._exit(0)\ntime.sleep(0.3)"
@@ -124,6 +132,7 @@ def test_a_grandchild_that_nobody_saw_is_found_by_its_mark(tmp_path: Path) -> No
 
     assert child_pid(tmp_path) in {process.pid for process in result.leftovers}
     assert not alive(child_pid(tmp_path))
+    assert not result.output_held
 
 
 def test_a_child_that_is_just_ending_is_no_leftover(tmp_path: Path) -> None:
@@ -144,7 +153,7 @@ def test_a_flood_is_stopped_at_the_limit_on_both_outputs(tmp_path: Path, stream:
     assert result.output_exceeded
     assert not result.timed_out
     assert len(getattr(result, stream)) == 1 << 16
-    assert (tmp_path / "log" / stream).stat().st_size == 1 << 16
+    assert (tmp_path / stream).stat().st_size == 1 << 16
 
 
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])
@@ -163,16 +172,6 @@ def test_too_much_output_of_a_program_that_ended_first_counts_too(
 
 def test_exactly_the_limit_is_allowed(tmp_path: Path) -> None:
     assert not go(tmp_path, "print('x' * 65535)").output_exceeded
-
-
-def test_a_link_in_the_place_of_a_log_is_not_followed(tmp_path: Path) -> None:
-    (tmp_path / "other.txt").write_text("not of this arm", encoding="utf-8")
-    code = (
-        "import os\nprint('mine', flush=True)\nos.unlink('log/stdout')\n"
-        "os.symlink('../other.txt', 'log/stdout')"
-    )
-
-    assert go(tmp_path, code).stdout == b"mine\n"
 
 
 def test_a_prompt_that_is_not_read_neither_hangs_nor_gets_lost(tmp_path: Path) -> None:
@@ -198,7 +197,7 @@ def test_a_program_that_cannot_start_is_one_clear_error(tmp_path: Path, argv: li
             deadline_s=5,
             grace_s=0,
             output_limit=1 << 16,
-            log_dir=tmp_path / "log",
+            copy_dir=None,
             stdin_text=None,
             mark=new_mark(),
         )
@@ -248,3 +247,47 @@ def test_a_disk_that_fills_up_stops_the_program(
 
     assert result.disk_low
     assert result.seconds < 10
+
+
+def test_the_room_that_comes_back_with_the_end_of_a_program_is_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    free = iter([100, 700])
+    monkeypatch.setattr(bounded, "free_bytes", lambda _: next(free, 700))
+    monkeypatch.setattr(bounded, "disk_is_low", lambda _: True)
+
+    result = go(tmp_path, "import time\ntime.sleep(60)")
+
+    # Files that were removed while they were still open.
+    assert (result.disk_low, result.disk_freed) == (True, 600)
+
+
+def test_a_program_that_ends_has_given_no_room_back(tmp_path: Path) -> None:
+    result = go(tmp_path, "print(1)")
+
+    assert (result.disk_low, result.disk_freed) == (False, 0)
+
+
+def test_no_pipe_stays_open_when_the_list_of_processes_fails_at_the_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[Stream] = []
+    real = Stream
+
+    def keep(*args: Any) -> Stream:
+        opened.append(real(*args))
+        return opened[-1]
+
+    def fail(*args: Any) -> None:
+        raise ArenaError("ERR_PROCESS_TABLE", "no list")
+
+    monkeypatch.setattr(bounded, "Stream", keep)
+    monkeypatch.setattr(bounded, "_watch", fail)
+    monkeypatch.setattr(bounded, "_stop_family", fail)
+
+    # It runs on for a moment, so nothing but us closes the pipes.
+    with pytest.raises(ArenaError, match="no list"):
+        go(tmp_path, "import time\ntime.sleep(3)")
+
+    assert len(opened) == 2
+    assert all(stream.ended(0) for stream in opened)

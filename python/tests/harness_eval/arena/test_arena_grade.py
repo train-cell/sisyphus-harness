@@ -22,6 +22,7 @@ from harness_eval.arena.journal import JOURNAL
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.runner import RunSummary
 from harness_eval.arena.task import load_suite
+from harness_eval.graders.grading import WORK_BEGINS
 from tests.harness_eval.arena.arena_kit import (
     CODE_FILE,
     CRASH,
@@ -191,6 +192,94 @@ def test_a_grader_that_cannot_run_is_no_result_and_makes_the_report_invalid(
     assert report["groups"]["good"]["ungraded"] == 1
 
 
+BEGUN = f"import os, signal, sys, time; print({WORK_BEGINS!r}, file=sys.stderr, flush=True); "
+STOPPED_BY_THE_WORK = {
+    "it never ends": ("time.sleep(60)", "did not finish in"),
+    "it says too much": ("print('x' * (5 << 20), flush=True); time.sleep(60)", "said too much"),
+    "it breaks down": ("os.kill(os.getpid(), signal.SIGSEGV)", "broke down with signal 11"),
+}
+
+
+@pytest.mark.parametrize("name", STOPPED_BY_THE_WORK)
+def test_a_grader_that_the_work_stops_is_a_failed_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    code, words = STOPPED_BY_THE_WORK[name]
+    stand_in(monkeypatch, tmp_path, BEGUN + code)
+    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 2.0)
+    bench = Bench(tmp_path)
+
+    summary = bench.run(arm("good", GOOD))
+
+    assert summary.valid
+    assert verdicts(bench) == [("failed", "failed")]
+    line = bench.ends()[0]
+    assert not line["result"].get("ungraded")
+    assert [t for t in line["incidents"] if t.startswith("ERR_JUDGED_WORK") and words in t]
+
+
+@pytest.mark.parametrize(("begun", "found"), [(True, ("failed", True)), (False, (None, False))])
+def test_judged_code_that_takes_every_process_is_a_failed_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, begun: bool, found: tuple[str | None, bool]
+) -> None:
+    # Nobody starts so many processes here. This is what the run says when it had to stop that.
+    real, calls = bounded.run_bounded, []
+
+    def flooded(*args: Any, **more: Any) -> bounded.RunResult:
+        calls.append(1)
+        result = real(*args, **more)
+        if len(calls) == 1:  # the look at the judge before the run
+            return result
+        words = f"{WORK_BEGINS}\n".encode() if begun else b""
+        return replace(result, too_many=True, exit_code=-9, stderr=words)
+
+    monkeypatch.setattr(grade_module, "run_bounded", flooded)
+    bench = Bench(tmp_path)
+
+    summary = bench.run(arm("good", GOOD))
+
+    assert (bench.ends()[0]["verdict"], summary.valid) == found
+
+
+@pytest.mark.parametrize("code", ["os.kill(os.getpid(), 9)", "sys.exit(2)", "raise SystemError"])
+def test_a_grader_that_ends_in_another_way_is_ours_also_when_it_has_begun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    stand_in(monkeypatch, tmp_path, BEGUN + code)
+    bench = Bench(tmp_path)
+
+    assert not bench.run(arm("good", GOOD)).valid
+    assert bench.ends()[0]["result"]["ungraded"] is True
+
+
+def test_an_arm_cannot_say_that_the_grader_has_begun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # What the arm printed and wrote is not what the grader says, so a grader that hangs is ours.
+    stand_in(monkeypatch, tmp_path, "import time; time.sleep(60)")
+    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 1.5)
+    bench = Bench(tmp_path)
+    says = f"for out in (sys.stdout, sys.stderr):\n    print({WORK_BEGINS!r}, file=out)\n"
+
+    assert not bench.run(arm("good", GOOD + says)).valid
+    assert bench.ends()[0]["result"]["ungraded"] is True
+
+
+def test_a_long_file_that_held_the_grader_for_minutes_is_judged(tmp_path: Path) -> None:
+    # The file of the review: 8,000 comments and 4,000 statements, about 90 KiB. It is a test file
+    # beside a right answer, so the grader has to reach the end of it.
+    bench = Bench(tmp_path)
+    text = "// a\n" * 8000 + "fn f() {\n" + "    let _ = f();\n" * 4000 + "}\n"
+    code = GOOD + f"pathlib.Path('tests/x.rs').write_text({text!r})\n"
+
+    began = time.monotonic()
+    summary = bench.run(arm("slow", code))
+
+    assert summary.valid
+    assert verdicts(bench) == [("solved", "solved")]
+    assert time.monotonic() - began < 60
+
+
 def ungraded(bench: Bench, *entries: dict[str, Any]) -> RunSummary:
     """A run whose grader never worked."""
     with pytest.MonkeyPatch.context() as patch:
@@ -338,27 +427,61 @@ def test_judged_code_that_starts_another_program_leaves_none(
         assert "ERR_LEFTOVER_PROCESSES: the judged code" in bench.incidents()
 
 
-@pytest.mark.parametrize(
-    ("limit", "found"), [(4 << 20, ("failed", "failed")), (64 << 20, ("crashed", None))]
+# Six MiB, and no more: the real thing is never done to the disk of a computer that others use.
+FILL = (
+    "import os, time\nos.mkdir('full')\n"
+    "kept = [open(f'full/{name}', 'wb', 0) for name in range(6)]\n"
+    "for file in kept:\n    file.write(os.urandom(1 << 20))\n"
 )
+HIDE = "for name in range(6):\n    os.unlink(f'full/{name}')\n"
+FILLED = {
+    "the judged code": ("", 0, 4 << 20, "failed"),
+    "the judged code, and it shut the folder": ("os.chmod('full', 0)\n", 0, 4 << 20, "failed"),
+    "the judged code, and it hid the files": (HIDE, 6 << 20, 4 << 20, "failed"),
+    "the judged code, and others took more": ("", -(1 << 30), 4 << 20, "failed"),
+    "somebody else": ("", 0, 64 << 20, None),
+}
+
+
+@pytest.mark.parametrize("who", FILLED)
 def test_a_disk_that_the_judged_code_filled_is_its_fault_and_another_full_disk_is_not(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int, found: tuple[str, str | None]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, who: str
 ) -> None:
-    # The disk counts as full when the folder of an attempt holds more than five MiB.
-    size = grade_module._bytes_below
-    monkeypatch.setattr(bounded, "disk_is_low", lambda log: size(log.parent / "tmp") > 5 << 20)
-    monkeypatch.setattr(grade_module, "JUDGED_LIMIT_BYTES", limit)
-    fill = (
-        "import os, time\nfor name in range(6):\n"
-        "    open(str(name), 'wb').write(os.urandom(1 << 20))\ntime.sleep(30)\n"
+    more, back, limit, verdict = FILLED[who]
+    # The disk counts as full when the judged code says that it is done.
+    monkeypatch.setattr(
+        bounded, "disk_is_low", lambda work: any((work.parent / "tmp").rglob("done"))
     )
+    free = iter([1 << 30, (1 << 30) + back])  # when it was stopped, and when it was gone
+    monkeypatch.setattr(
+        bounded, "free_bytes", lambda folder: next(free) if folder.name == "work" else 1 << 40
+    )
+    monkeypatch.setattr(grade_module, "JUDGED_LIMIT_BYTES", limit)
+    fill = f"{FILL}{more}open('done', 'w').close()\ntime.sleep(30)\n"
     bench = Bench(tmp_path)
 
     bench.run(arm("greedy", READ + f"pathlib.Path({CODE_FILE!r}).write_text({fill!r})\n"))
 
-    assert verdicts(bench) == [found]
-    assert ("ERR_JUDGED_DISK" in bench.incidents()) is (found[1] == "failed")
-    assert bench.report()["valid"] is (found[1] == "failed")
+    assert [verdict for _, verdict in verdicts(bench)] == [verdict]
+    assert ("ERR_JUDGED_DISK" in bench.incidents()) is (verdict == "failed")
+    assert bench.report()["valid"] is (verdict == "failed")
+
+
+def test_the_size_of_a_folder_counts_what_is_shut_and_follows_no_link(tmp_path: Path) -> None:
+    folder, outside = tmp_path / "folder", tmp_path / "outside"
+    for place in (folder / "in" / "deep", outside):
+        place.mkdir(parents=True)
+        (place / "file").write_bytes(b"x" * (1 << 20))
+    (folder / "in" / "link").symlink_to(outside)
+    (folder / "in" / "deep").chmod(0)
+    (folder / "in").chmod(0)
+    folder.chmod(0)
+
+    assert 1 << 20 <= grade_module.bytes_below(folder) < 2 << 20
+
+    (tmp_path / "link").symlink_to(outside)
+    assert grade_module.bytes_below(tmp_path / "link") == 0
+    assert grade_module.bytes_below(tmp_path / "nothing") == 0
 
 
 @pytest.mark.parametrize(

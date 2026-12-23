@@ -18,6 +18,7 @@ pub const POINTS: &[&str] = &[
     "kernel.sandbox.after_effect",
     "kernel.sandbox.after_dispatch",
     "kernel.sandbox.after_run",
+    "kernel.effect.after_dispatch",
 ];
 
 /// Every fault point of this crate, in the order of the code.

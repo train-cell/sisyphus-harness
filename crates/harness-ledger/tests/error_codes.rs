@@ -11,6 +11,7 @@ fn every_variant() -> Vec<LedgerError> {
     vec![
         LedgerError::CommandConflict,
         LedgerError::StaleLease,
+        LedgerError::WorkerAlive,
         LedgerError::InvalidTransition {
             from: "queued".into(),
             to: "accepted".into(),
@@ -48,6 +49,7 @@ fn listed(error: &LedgerError) -> bool {
     match error {
         LedgerError::CommandConflict
         | LedgerError::StaleLease
+        | LedgerError::WorkerAlive
         | LedgerError::InvalidTransition { .. }
         | LedgerError::StaleBase
         | LedgerError::ApprovalExpired
