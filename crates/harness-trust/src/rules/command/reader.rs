@@ -362,7 +362,11 @@ impl Reader<'_> {
                 self.at += 1;
                 copies = true;
             }
-            Some('|' | '!') => self.at += 1,
+            Some('|') if sign == ">" => self.at += 1,
+            Some('|' | '!') => {
+                self.doubt("shells do not agree about the sign after a redirection");
+                self.at += 1;
+            }
             _ => {}
         }
         self.blanks();

@@ -189,6 +189,10 @@ fn what_the_reader_does_not_know_for_sure_is_a_doubt() {
         "echo \"$\\\n(a)\"",
         "echo $\\\n(a)",
         "a &> b c",
+        "<! a b",
+        ">! a b",
+        "a &>! b",
+        "a >>| b",
         "a &>> b c",
     ] {
         assert!(!doubts(text).is_empty(), "{text:?} must leave a doubt");

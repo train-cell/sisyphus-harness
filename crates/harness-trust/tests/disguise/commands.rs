@@ -502,4 +502,8 @@ pub const RING_3: &[&str] = &[
     // For one shell the command after `&>` is another one.
     "ls &> src/a git push",
     "LANG=C ls &>> src/a git push",
+    // For one shell `>!` is one sign, and for the others the file has the name `!` and a command follows.
+    ">! src/a git push",
+    "<! git push",
+    ">! osascript ls",
 ];
