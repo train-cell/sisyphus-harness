@@ -104,6 +104,7 @@ describe("a run", () => {
     expect(stop?.arguments).toEqual({ state: "succeeded" });
     expect(result).toMatchObject({ refused: null, receipt: { terminal_state: "succeeded" } });
     expect(log.records.map(({ turn }) => turn)).toEqual([0, 0, 1, 1, 2]);
+    expect(result.flagsFired).toEqual({});
   });
 
   it("without hooks is the same as without this package", async () => {
@@ -167,6 +168,7 @@ describe("a refusal at the begin", () => {
       { phase: "run_refused", reason: result.refused },
     ]);
     expect(events.at(-1)).toBe("Stop");
+    expect(result.flagsFired).toEqual({ "hooks.enabled": 1 });
   });
 
   it("comes also from a security hook that crashed, and not from another one", async () => {
@@ -243,6 +245,25 @@ describe("a run that another worker left", () => {
     const late = await hooked(everywhere(), { store: other.takeOver() });
     expect(late.events).toEqual(["SessionStart", "Stop"]);
     expect(late.runner.asked[0]?.input.arguments).toMatchObject({ source: "resume" });
+  });
+
+  it("has its hooks after the open effects of the other worker are known", async () => {
+    const clock = new TestClock();
+    const first = new MemoryRunStore(contractOf(), () => clock.now());
+    await first.append({ type: "status", payload: { phase: "started" }, nextState: "running" });
+    const effects = [{ kind: "file_write", target: "note.md" }];
+    const { effectIds } = await first.append({ type: "status", payload: {}, effects });
+    await first.dispatch(effectIds[0] ?? "");
+    const states: string[] = [];
+    const store = first.takeOver();
+    const act = () => {
+      states.push(store.run.state);
+      return allow();
+    };
+    const event = "SessionStart";
+    const { result } = await hooked([{ hook_id: "a", event, act }], { store });
+    expect(states).toEqual(["running"]);
+    expect(result.receipt.terminal_state).toBe("succeeded");
   });
 });
 

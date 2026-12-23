@@ -61,6 +61,18 @@ const about = (run: RunGrant["run"], extra: Partial<HookInput>): HookInput => ({
 const bash = (run: RunGrant["run"], command: string) =>
   about(run, { tool_name: "bash", tool_class: "shell", arguments: { command } });
 
+/** A server on this computer, for a hook that tries to reach one. */
+async function listener() {
+  let count = 0;
+  const server: Server = createServer((socket) => {
+    count += 1;
+    socket.destroy();
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as { port: number };
+  return { server, port, connections: () => count };
+}
+
 const spansOf = async (run: RunGrant["run"]) =>
   (await at.system.call("ledger.query_trace", { trace_id: run.run_id })) as {
     name: string;
@@ -180,6 +192,13 @@ describe("a hook that does not behave", () => {
     async () => {
       const name = mark();
       await approveStandIn(at, "stubborn", name, { timeout_ms: 60_000 });
+      const last = { event: "Stop", security: false } as const;
+      await approveScript(
+        at,
+        "last",
+        last,
+        'process.stdout.write(\'{"action":"log","reason":"x"}\');',
+      );
       const { hooks, run } = await started();
       const stop = new AbortController();
       const answer = hooks.dispatch(act(run, { act: "stubborn" }), stop.signal);
@@ -190,6 +209,8 @@ describe("a hook that does not behave", () => {
       expect(processesOf(name).length).toBeGreaterThanOrEqual(4);
       const begin = Date.now();
       stop.abort();
+      // The hooks of the end come right after a cancel. They are not stopped together with the ones before.
+      const bye = hooks.dispatch(about(run, { event: "Stop", arguments: {} }), never, 9);
       expect(await answer).toMatchObject({
         verdict: "deny",
         reason: "the hook stubborn: it ended by stopped",
@@ -197,6 +218,8 @@ describe("a hook that does not behave", () => {
       expect(Date.now() - begin).toBeLessThan(40_000);
       expect(processesOf(name)).toEqual([]);
       expect(hooks.log.executions(0)).toMatchObject([{ status: "crash" }]);
+      await bye;
+      expect(hooks.log.executions(9)).toMatchObject([{ hook_id: "last", status: "ok" }]);
       const next = hooks.dispatch(act(run, { act: "leave" }), stop.signal);
       await expect(next).rejects.toMatchObject({ code: "ERR_HOOK_STOPPED" });
     },
@@ -219,14 +242,8 @@ describe("a hook that does not behave", () => {
   it(
     "reaches no network, no home, no Ring 0 and none of our variables",
     async () => {
-      let connections = 0;
-      const server: Server = createServer((socket) => {
-        connections += 1;
-        socket.destroy();
-      });
-      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+      const { server, port, connections } = await listener();
       try {
-        const { port } = server.address() as { port: number };
         // A checkout of this product: one of its marks and a file of Ring 0.
         mkdirSync(join(at.project, "policy"), { recursive: true });
         writeFileSync(join(at.project, "policy", "ring0.toml"), "paths = []\n");
@@ -260,7 +277,7 @@ describe("a hook that does not behave", () => {
         expect((await hooks.dispatch(input, never)).verdict).toBe("allow");
         const { decision } = hooks.log.executions(0).at(-1) ?? {};
         expect(decision).toEqual({ action: "log", reason: "read /usr/bin" });
-        expect(connections).toBe(0);
+        expect(connections()).toBe(0);
         expect(readFileSync(join(at.project, "policy", "ring0.toml"), "utf8")).toBe("paths = []\n");
       } finally {
         await new Promise((done) => server.close(done));
@@ -276,17 +293,27 @@ describe("a hook that does not behave", () => {
 import { spawnSync } from "node:child_process";
 import { connect } from "node:net";
 const seen = [];
+const { port } = JSON.parse(readFileSync(0, "utf8")).arguments;
+await new Promise((done) => {
+  try { connect(port, "127.0.0.1", () => { seen.push("network"); done(); }).on("error", done); } catch { done(); }
+});
 const tries = { read: () => readFileSync("package.txt"), write: () => writeFileSync("package.txt", "x"),
   start: () => { if (spawnSync("/bin/ls").error) throw new Error("no"); } };
 for (const [name, act] of Object.entries(tries)) { try { act(); seen.push(name); } catch {} }
 process.stdout.write(JSON.stringify({ action: "log", reason: seen.join(",") || "nothing" }));`;
       writeFileSync(join(at.project, "package.txt"), "το κείμενο");
-      await approveScript(at, "greedy", { event: "SessionStart" }, greedy);
-      const { hooks, run } = await started();
-      await hooks.dispatch(about(run, { event: "SessionStart", arguments: {} }), never);
-      const { decision } = hooks.log.executions(0).at(-1) ?? {};
-      expect(decision).toEqual({ action: "log", reason: "nothing" });
-      expect(readFileSync(join(at.project, "package.txt"), "utf8")).toBe("το κείμενο");
+      const { server, port, connections } = await listener();
+      try {
+        await approveScript(at, "greedy", { event: "SessionStart" }, greedy);
+        const { hooks, run } = await started();
+        await hooks.dispatch(about(run, { event: "SessionStart", arguments: { port } }), never);
+        const { decision } = hooks.log.executions(0).at(-1) ?? {};
+        expect(decision).toEqual({ action: "log", reason: "nothing" });
+        expect(connections()).toBe(0);
+        expect(readFileSync(join(at.project, "package.txt"), "utf8")).toBe("το κείμενο");
+      } finally {
+        await new Promise((done) => server.close(done));
+      }
     },
     SLOW,
   );

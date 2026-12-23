@@ -50,6 +50,7 @@ export class RunHooks {
   readonly #options: RunHooksOptions;
   /** The turn that a hook belongs to when its caller does not say. */
   turn = 0;
+  #fired = 0;
 
   constructor(options: RunHooksOptions) {
     this.#options = options;
@@ -57,6 +58,11 @@ export class RunHooks {
 
   get log(): HookLog {
     return this.#options.log;
+  }
+
+  /** How often a hook has changed what the run did: a refusal, a question or other arguments. */
+  get fired(): number {
+    return this.#fired;
   }
 
   /**
@@ -93,6 +99,7 @@ export class RunHooks {
         problem: judged.problem,
         turn,
       });
+      if (effect.verdict !== "allow" || effect.values !== values) this.#fired += 1;
       if (effect.verdict === "deny") {
         // Nothing beats a refusal, so no later hook is asked.
         return { verdict: "deny", reason: effect.reason, values: first, changed: false };

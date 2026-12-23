@@ -63,6 +63,8 @@ interface Lane {
 export class KernelHookRunner implements HookRunner {
   readonly #options: KernelRunnerOptions;
   readonly #lanes: Lane[] = [];
+  /** Hooks that are being stopped. Until they have ended, every command of the run would be stopped with them. */
+  readonly #ending = new Set<Promise<void>>();
 
   constructor(options: KernelRunnerOptions) {
     this.#options = options;
@@ -114,9 +116,14 @@ export class KernelHookRunner implements HookRunner {
       throw new HookError("ERR_HOOK_CONTRACT", `${text}, so no hook can run in it`);
     }
     const shell = commandText(start.words, start.input);
+    await Promise.all(this.#ending);
     if (signal.aborted) throw new HookError("ERR_HOOK_STOPPED", "it was stopped before it began");
     const ended = new AbortController();
-    const stop = () => void this.#stop(ended.signal);
+    const gone = Promise.withResolvers<void>();
+    const stop = () => {
+      this.#ending.add(gone.promise);
+      void this.#stop(ended.signal);
+    };
     signal.addEventListener("abort", stop, { once: true });
     try {
       const end = await client.call(
@@ -141,6 +148,8 @@ export class KernelHookRunner implements HookRunner {
       };
     } finally {
       ended.abort();
+      this.#ending.delete(gone.promise);
+      gone.resolve();
       signal.removeEventListener("abort", stop);
     }
   }

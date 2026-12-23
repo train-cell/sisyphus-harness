@@ -19,6 +19,7 @@ import {
 } from "@harness/runtime";
 import { codeOf } from "./errors.ts";
 import type { HookEvent } from "./events.ts";
+import { HOOKS_FLAG } from "./flags.ts";
 import type { RunHooks } from "./hooks.ts";
 import type { HookInput } from "./rights.ts";
 import { type Asker, mayGoOn, withHooks } from "./tools.ts";
@@ -51,7 +52,9 @@ export async function runWithHooks(
 ): Promise<HookedResult> {
   const run = new HookedRun(contract, deps, options);
   const result = await runTask(contract, run.deps());
-  return { ...result, refused: run.refused };
+  const { fired } = options.hooks;
+  const own = fired === 0 ? {} : { [HOOKS_FLAG.flag_id]: fired };
+  return { ...result, flagsFired: { ...result.flagsFired, ...own }, refused: run.refused };
 }
 
 /** The input of an event that is about no tool. */

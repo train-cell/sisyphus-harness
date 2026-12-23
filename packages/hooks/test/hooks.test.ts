@@ -118,6 +118,11 @@ describe("answers together", () => {
     }
   });
 
+  it("can end with an empty line, as most programs write it", async () => {
+    const { hooks } = hooksOf([{ hook_id: "a", act: () => `${JSON.stringify(ask())}\n` }]);
+    expect((await hooks.dispatch(inputOf(), never)).verdict).toBe("ask");
+  });
+
   it("asks no later hook after a refusal", async () => {
     const { hooks, runner } = hooksOf([
       { hook_id: "a", act: () => deny("γιατί ναι") },
