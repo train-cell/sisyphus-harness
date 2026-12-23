@@ -156,6 +156,15 @@ METHODS: Final[dict[str, Method]] = {
     "store.get_blob": Method(
         False,
         _get_blob_params,
-        _shape_of({"sha256": _is_str, "size": _is_int, "offset": _is_int, "data_hex": _is_str}),
+        _shape_of(
+            {
+                "sha256": _is_str,
+                "project_id": _is_str,
+                "total": _is_int,
+                "offset": _is_int,
+                "length": _is_int,
+                "data_hex": _is_str,
+            }
+        ),
     ),
 }

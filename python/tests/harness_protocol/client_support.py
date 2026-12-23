@@ -336,7 +336,8 @@ class FakeKernel:
                 conn.sendall(_reply(request_id, {"pong": "yes"}))
                 return
         elif script == "two_answers":
-            # The first ping is answered twice once the second is on the wire, so both calls are open then.
+            # The first ping is answered twice once the second is on the wire,
+            # so both calls are open at that point.
             if ping:
                 if count == 0:
                     self._held_id = request_id
@@ -380,8 +381,10 @@ class FakeKernel:
         chunk = self._blob[offset : offset + length]
         result = {
             "sha256": self._blob_digest,
-            "size": len(self._blob),
+            "project_id": str(params.get("project_id")),
+            "total": len(self._blob),
             "offset": offset,
+            "length": len(chunk),
             "data_hex": chunk.hex(),
         }
         conn.sendall(_reply(request_id, result))

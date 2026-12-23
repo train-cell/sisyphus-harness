@@ -244,7 +244,7 @@ class KernelClient:
                 raise corrupt("a range is not hexadecimal") from None
             if (
                 page["sha256"] != digest
-                or page["size"] != size
+                or page["total"] != size
                 or page["offset"] != offset
                 or len(data) != length
             ):
