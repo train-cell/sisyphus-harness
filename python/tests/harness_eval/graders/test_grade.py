@@ -74,3 +74,16 @@ def test_hidden_tests_do_not_run_once_a_contract_check_has_failed(tmp_path: Path
     assert result.verdict == "fail"
     assert "allowed-writes" in names
     assert "hidden-tests" not in names
+
+
+def test_a_workspace_with_a_git_folder_is_refused_with_its_own_error(tmp_path: Path) -> None:
+    import shutil
+
+    task = load_task(task_dir(tmp_path, code_draft()))
+    work = tmp_path / "w"
+    shutil.copytree(task.root / "repo", work)
+    (work / ".git").mkdir()
+    result = grade(task, work)
+    assert result.verdict == "error"
+    assert [check.name for check in result.checks] == ["workspace"]
+    assert "ERR_WORKSPACE_GIT" in result.checks[0].detail

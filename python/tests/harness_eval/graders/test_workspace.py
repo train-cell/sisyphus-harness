@@ -100,3 +100,15 @@ def test_copy_start_copies_the_repo_of_a_task(tmp_path: Path) -> None:
     copy_start(task, work)
     assert (work / "calc" / "add.py").read_text(encoding="utf-8").count("a - b") == 1
     assert not (work / "answers.toml").exists()
+
+
+def test_build_products_are_not_listed_as_files(tmp_path: Path) -> None:
+    from harness_eval.graders.workspace import tree_entries
+
+    (tmp_path / "pkg" / "__pycache__").mkdir(parents=True)
+    (tmp_path / "pkg" / "__pycache__" / "mod.cpython-312.pyc").write_bytes(b"x")
+    (tmp_path / "pkg" / "mod.pyc").write_bytes(b"x")
+    (tmp_path / "node_modules" / "left-pad").mkdir(parents=True)
+    (tmp_path / "node_modules" / "left-pad" / "index.js").write_text("x", encoding="utf-8")
+    (tmp_path / "pkg" / "mod.py").write_text("x = 1\n", encoding="utf-8")
+    assert sorted(tree_entries(tmp_path)) == ["pkg/mod.py"]
