@@ -88,6 +88,34 @@ fn the_download_cache_with_its_links_is_read_and_names_model_and_revision() {
 }
 
 #[test]
+fn two_revisions_with_a_link_to_the_same_file_are_both_kept() {
+    let root = TempDir::new().expect("a folder");
+    let model_folder = root.path().join("models--maker--small-7b");
+    fs::create_dir_all(model_folder.join("blobs")).expect("the blobs");
+    fs::write(
+        model_folder.join("blobs/aa"),
+        tokenizer(&["test"]).to_string(),
+    )
+    .expect("a blob");
+    for revision in ["0123abc", "4567def"] {
+        let snapshot = model_folder.join("snapshots").join(revision);
+        fs::create_dir_all(&snapshot).expect("a snapshot");
+        symlink("../../blobs/aa", snapshot.join("tokenizer.json")).expect("a link");
+    }
+    let book = Book::default();
+    for _ in 0..2 {
+        assert_eq!(
+            book.discover(root.path(), None, &[])
+                .expect("a search")
+                .profiles
+                .len(),
+            2
+        );
+        assert_eq!(book.list(Some("maker/small-7b")).expect("a list").len(), 3);
+    }
+}
+
+#[test]
 fn what_cannot_be_used_is_named_with_its_reason_and_the_rest_is_found() {
     let root = TempDir::new().expect("a folder");
     let outside = TempDir::new().expect("another folder");

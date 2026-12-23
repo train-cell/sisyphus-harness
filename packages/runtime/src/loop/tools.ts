@@ -56,7 +56,8 @@ interface Batch {
   /** The IDs as the conversation has them, in the order of the calls. */
   readonly ids: readonly string[];
   readonly order: CallOrder;
-  readonly recorded: Set<string>;
+  /** What was written down for each call that has a result, by the ID of the call. */
+  readonly recorded: Map<string, ToolResultMessage>;
 }
 
 const NOT_RUN = "Not run, because the run has ended.";
@@ -92,7 +93,7 @@ export class ToolRunner {
     const ids = message.content.flatMap((part) => (part.type === "toolCall" ? [part.id] : []));
     const changes = checked.calls.map((call) => this.#byName.get(call.name)?.changes ?? true);
     const order = new CallOrder(changes, this.#options.width);
-    this.#batch = { turn, checked, ids, order, recorded: new Set() };
+    this.#batch = { turn, checked, ids, order, recorded: new Map() };
   }
 
   /** Null when the calls of the answer may run. Otherwise the text for each of them, and none runs. */
@@ -113,16 +114,20 @@ export class ToolRunner {
     return (callId) => texts.get(callId) ?? correctionFor(undefined, defect);
   }
 
-  /** Records a result that the loop made itself: of a refused call, or of one that a cancel kept from running. */
-  async recordUnrun(message: ToolResultMessage): Promise<void> {
+  /**
+   * Records a result that the loop made itself: of a refused call, or of one that a cancel kept from running. Gives the result as it was
+   * written down. The loop makes a message of its own for a call that ran, with another time in it.
+   */
+  async recordUnrun(message: ToolResultMessage): Promise<ToolResultMessage> {
     const batch = this.#current();
-    if (batch.recorded.has(message.toolCallId)) return;
+    const written = batch.recorded.get(message.toolCallId);
+    if (written !== undefined) return written;
     const index = batch.ids.indexOf(message.toolCallId);
     const call = batch.checked.calls[index];
     const code = call?.defect?.code ?? batch.checked.defect?.code ?? "ERR_RUN_STOPPED";
     const key = call === undefined ? callKey(message.toolName, "") : refusedCallKey(call);
     const own = call?.defect ?? null;
-    batch.recorded.add(message.toolCallId);
+    batch.recorded.set(message.toolCallId, message);
     await this.#options.journal.result(message, {
       turn: batch.turn,
       index,
@@ -131,6 +136,7 @@ export class ToolRunner {
       callKey: key,
       ...(own === null ? {} : { failureKey: failureKey(key, own.code, "") }),
     });
+    return message;
   }
 
   #current(): Batch {
@@ -287,18 +293,16 @@ export class ToolRunner {
       callKey: outcome === HELD ? "" : key,
       ...(failed === null ? {} : { failureKey: failed }),
     };
-    batch.recorded.add(callId);
-    await journal.result(
-      {
-        role: "toolResult",
-        toolCallId: callId,
-        toolName: job.tool.name,
-        content: [{ type: "text", text }],
-        isError: !outcome.ok,
-        timestamp: this.#options.clock.now(),
-      },
-      note,
-    );
+    const message: ToolResultMessage = {
+      role: "toolResult",
+      toolCallId: callId,
+      toolName: job.tool.name,
+      content: [{ type: "text", text }],
+      isError: !outcome.ok,
+      timestamp: this.#options.clock.now(),
+    };
+    batch.recorded.set(callId, message);
+    await journal.result(message, note);
     return resultOf(text, !outcome.ok);
   }
 

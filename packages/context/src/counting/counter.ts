@@ -41,12 +41,14 @@ export class KernelCounter implements TokenCounter {
   /** The profile that counts, or null when no tokenizer of this model was found. */
   async profile(): Promise<TokenizerReport | null> {
     this.#profile ??= this.#best();
+    let found: TokenizerReport | null = null;
     try {
-      return await this.#profile;
-    } catch (error) {
-      this.#profile = null;
-      throw error;
+      found = await this.#profile;
+    } finally {
+      // Only a profile is kept. Somebody may look for the models later, and the next count asks again.
+      if (found === null) this.#profile = null;
     }
+    return found;
   }
 
   async count(text: string, options: CountOptions = {}): Promise<Counted> {

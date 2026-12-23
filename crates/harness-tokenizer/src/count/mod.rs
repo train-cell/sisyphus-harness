@@ -116,6 +116,7 @@ impl Default for Book {
 struct Known {
     report: ProfileReport,
     parity: Parity,
+    place: PathBuf,
     path: PathBuf,
     sha256: String,
 }
@@ -235,8 +236,11 @@ impl Book {
 
     fn keep(&self, known: Known) -> ProfileReport {
         let report = known.report.clone();
+        let id = &report.profile.profile_id.0;
         let mut book = self.known.lock().unwrap_or_else(PoisonError::into_inner);
-        book.insert(report.profile.profile_id.0.clone(), Arc::new(known));
+        // What stood in the same place before is gone. In the list it would still say `exact`, and nobody could count with it.
+        book.retain(|other, before| other == id || before.place != known.place);
+        book.insert(id.clone(), Arc::new(known));
         report
     }
 
@@ -300,6 +304,7 @@ fn known(model: ModelFiles, parity: Parity) -> Result<Known, (String, ContractEr
     Ok(Known {
         report,
         parity,
+        place: model.place,
         path: model.path,
         sha256: model.tokenizer_sha256,
     })

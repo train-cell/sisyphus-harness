@@ -8,7 +8,6 @@ import {
   type ContextMessage,
   Conversation,
   compactWhenFull,
-  type GitRunner,
   KernelCounter,
   KernelEvidence,
   KernelHandoffs,
@@ -16,8 +15,8 @@ import {
   languageAfter,
   type PinnedState,
   Room,
-  readGit,
   readStateMessage,
+  type SharedLook,
   type StablePrefix,
 } from "@harness/context";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
@@ -29,7 +28,9 @@ export interface RunContextOptions {
   readonly model: ModelInfo;
   readonly flags: ContextFlags;
   readonly prefix: StablePrefix;
-  readonly git: GitRunner;
+  readonly look: SharedLook;
+  /** Whether the record of this run keeps a text with this handle. */
+  readonly isKept: (handle: string) => boolean;
   readonly note: (text: string) => void;
   /** The turns that the session had before this run. A session counts its turns through all its runs. */
   readonly firstTurn: number;
@@ -52,8 +53,11 @@ export function contextDoor(options: RunContextOptions): ContextDoor {
   const { system, contract, model, flags, prefix, note, firstTurn } = options;
   const counter = new KernelCounter(system, model.id);
   // A snapshot is taken before the request of its turn, so it has the hooks that led to it: the ones of the turn before.
-  const snapshots = new KernelSnapshots(system, new KernelEvidence(system), (index) =>
-    options.hooksIn(index - firstTurn - 1),
+  const snapshots = new KernelSnapshots(
+    system,
+    new KernelEvidence(system),
+    (index) => options.hooksIn(index - firstTurn - 1),
+    options.isKept,
   );
   const handoffs = new KernelHandoffs(system);
   /** Sizes by the message itself: the loop hands the same objects over again. */
@@ -167,8 +171,8 @@ export function languageOf(text: string): Language {
   return languageAfter(text, greek * 2 >= latin && greek > 0 ? "el" : "en");
 }
 
-async function stateOf({ contract, git }: RunContextOptions): Promise<PinnedState> {
-  const state = await readGit(git);
+async function stateOf({ contract, look }: RunContextOptions): Promise<PinnedState> {
+  const state = await look.read();
   return {
     project_id: contract.project.project_id,
     repo_root: contract.project.root,

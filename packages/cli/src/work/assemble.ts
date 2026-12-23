@@ -11,6 +11,7 @@ import {
   KernelEvidence,
   Notices,
   readGit,
+  SharedLook,
   withEvidence,
   withNotices,
   withReadCache,
@@ -30,6 +31,7 @@ import {
   runTask,
   SessionMessages,
   type TaskContract,
+  type ToolHost,
   type Values,
 } from "@harness/runtime";
 import {
@@ -185,24 +187,38 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   await store.append({ type: "status", payload: { ...setupOf(options, tools), phase: "setup" } });
   const git = gitIn(root);
   const notices = new Notices();
-  const look = async () => ({ date: today(), git: await readGit(git) });
+  const look = new SharedLook(git);
+  const kept = new Set<string>();
+  const observe: Observer = (seen) => {
+    if (seen.kind === "event") for (const handle of handlesOf(seen.event.payload)) kept.add(handle);
+    options.observe?.(seen);
+  };
   const messages = new SessionMessages(system, contract.session_id);
-  const host = withReadCache({
-    host: withEvidence({
-      host: tools,
-      evidence: new KernelEvidence(system),
+  const host = withLook(
+    look,
+    withReadCache({
+      host: withEvidence({
+        host: tools,
+        evidence: new KernelEvidence(system),
+        flags: contextFlags,
+        maxBytes: settings.outputBytes,
+      }),
       flags: contextFlags,
-      maxBytes: settings.outputBytes,
+      scope: async () => ({
+        // A file can change without git seeing another state of it, so only a clean tree is known.
+        snapshot: await cleanSnapshot(git),
+        policy: digest(JSON.stringify(rows)),
+        model: model.name,
+        toolVersion: "1",
+      }),
+      now: Date.now,
     }),
-    flags: contextFlags,
-    scope: async () => ({
-      // A file can change without git seeing another state of it, so only a clean tree is known.
-      snapshot: await cleanSnapshot(git),
-      policy: digest(JSON.stringify(rows)),
-      model: model.name,
-      toolVersion: "1",
-    }),
-    now: Date.now,
+  );
+  const checks = new CommandChecks({
+    contract,
+    kernel,
+    approver,
+    hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
   });
   const deps: RunDeps = {
     provider,
@@ -211,13 +227,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     host,
     gate: tools,
     store,
-    checks: new CommandChecks({
-      contract,
-      kernel,
-      approver,
-      hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
-    }),
-    steering: withNotices(notices, look, tools.steering()),
+    checks: { run: (check, stop) => checks.run(check, stop).finally(() => look.forget()) },
+    steering: withNotices(
+      notices,
+      async () => ({ date: today(), git: await look.read() }),
+      tools.steering(),
+    ),
     inbox: messages.inboxOf(run.run_id),
     context: contextDoor({
       system,
@@ -225,14 +240,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       model: model.info,
       flags: contextFlags,
       prefix,
-      git,
+      look,
+      isKept: (handle) => kept.has(handle),
       note,
       firstTurn: options.history?.turn ?? 0,
       hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
     }),
     signal,
     flags: new FlagSet(model.info.id, rows),
-    ...(options.observe === undefined ? {} : { observe: options.observe }),
+    observe,
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
   };
@@ -332,6 +348,26 @@ async function startServers(
     if (refused.length > 0) note(`${refused.length} tools of the server ${name} are left out`);
   }
 }
+
+/** After a tool the repository may be another one. The next request needs its state, so git is asked while the result is written down. */
+const withLook = (look: SharedLook, host: ToolHost): ToolHost => ({
+  get tools() {
+    return host.tools;
+  },
+  plan: (call, signal) => host.plan(call, signal),
+  run: (call, signal) =>
+    host.run(call, signal).finally(() => {
+      look.forget();
+      look.ahead();
+    }),
+  ...(host.probe === undefined
+    ? {}
+    : { probe: (effect, signal) => host.probe?.(effect, signal) ?? Promise.resolve("unknown") }),
+});
+
+/** The names under which the record keeps the message of an event. */
+const handlesOf = ({ message }: { readonly [name: string]: unknown }): readonly string[] =>
+  Array.isArray(message) ? (message as string[]) : [];
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 

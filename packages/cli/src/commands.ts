@@ -1,6 +1,7 @@
 /** All commands. One that does not work yet is not here. */
 import type { Command } from "./command.ts";
 import { cancel } from "./commands/cancel.ts";
+import { evalCompare } from "./commands/compare.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
 import { doctor } from "./commands/doctor.ts";
@@ -51,6 +52,7 @@ export const COMMANDS: readonly Command[] = [
   keyStatus,
   keyDelete,
   rollback,
+  evalCompare,
   doctor,
   demo,
   workOn,

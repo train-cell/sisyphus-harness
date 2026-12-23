@@ -62,7 +62,7 @@ export {
   languageAfter,
   readFollowUp,
 } from "./followup/follow-up.ts";
-export { type GitRunner, type GitState, gitIn, readGit } from "./git.ts";
+export { type GitRunner, type GitState, gitIn, readGit, SharedLook } from "./git.ts";
 export { findLiterals, type LiteralKind } from "./literals/find.ts";
 export {
   type Literal,

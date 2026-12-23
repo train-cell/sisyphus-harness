@@ -82,22 +82,37 @@ describe("a count", () => {
     });
   });
 
-  it("goes on without the tokenizer when its file has changed, and says so", async () => {
+  it("goes on without the tokenizer when its file has changed, and with the new one after a search", async () => {
+    const counter = new KernelCounter(system, "words");
+    const count = () => counter.count("μνήμη", { serialized: true });
+    expect(await count()).toMatchObject({ count: { method: "exact" } });
     writeFileSync(file(), tokenizer(["άλλο"]));
-    // The loaded tokenizer is still the one that was compared. Two others push it out.
-    for (const name of ["b", "c"]) {
-      mkdirSync(join(models, name));
-      writeFileSync(join(models, name, "tokenizer.json"), tokenizer([name]));
-      await system.call("tokenizer.discover_local", { root: join(models, name) });
-      const counted = await new KernelCounter(system, name).count(name);
-      expect(counted).toMatchObject({ available: true });
-      expect(counted).not.toHaveProperty("note");
-    }
-    const counted = await new KernelCounter(system, "words").count("μνήμη", { serialized: true });
+    const counted = await count();
     expect(counted).toMatchObject({
       count: { method: "estimated", profile_id: "estimate-without-tokenizer" },
       note: expect.stringContaining("cannot be used now"),
     });
+    const { profiles } = await system.call("tokenizer.discover_local", { root: models });
+    const next = await count();
+    expect(next).toMatchObject({
+      count: { method: "estimated", tokens: 1, profile_id: profiles[0]?.profile.profile_id },
+    });
+    expect(next).not.toHaveProperty("note");
+  });
+
+  it("uses a tokenizer that somebody finds after the first count", async () => {
+    const counter = new KernelCounter(system, "later");
+    const id = async () => {
+      const counted = await counter.count("later");
+      return counted.available ? counted.count.profile_id : counted.reason;
+    };
+    expect(await id()).toBe("estimate-without-tokenizer");
+    expect(await counter.profile()).toBeNull();
+    mkdirSync(join(models, "later"));
+    writeFileSync(join(models, "later", "tokenizer.json"), tokenizer(["later"]));
+    await system.call("tokenizer.discover_local", { root: models });
+    expect(await id()).toBe((await counter.profile())?.profile.profile_id);
+    expect(await id()).toMatch(/^tok-/);
   });
 
   it("is openly not available when nobody can count", async () => {

@@ -202,3 +202,18 @@ describe("the record in memory", () => {
     expect(payloads(store, "context")[0]?.follows).toEqual(follows);
   });
 });
+
+it("the context door gets each message exactly as the record has it, so nobody keeps it twice", async () => {
+  const given: string[][] = [];
+  const { adapter } = await replay("openai", [read("r1"), read("λείπει"), done]);
+  const { store } = await run(adapter, {
+    context: async ({ messages }) => {
+      given.push(messages.map((message) => JSON.stringify(message)));
+      return null;
+    },
+  });
+  const handles = store.events.flatMap(({ payload }) => (payload.message ?? []) as string[]);
+  const kept = await Promise.all(handles.map((handle) => store.read([handle])));
+  expect(given.at(-1)?.length).toBeGreaterThanOrEqual(6);
+  for (const messages of given) for (const message of messages) expect(kept).toContain(message);
+});

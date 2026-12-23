@@ -71,8 +71,15 @@ pub fn guess(text: &str) -> Guess {
             Kind::Greek => (length * 6, (length + accents) * 10),
             Kind::Wide => (bytes * 5, bytes * 10),
             Kind::Sign => (length * 7, length * 10),
-            // One space belongs to the word after it.
-            Kind::Space if length == 1 && first == ' ' => (0, 0),
+            // One space belongs to the word or sign after it. A number never takes it along, and a letter that falls apart
+            // into pieces may not either.
+            Kind::Space if length == 1 && first == ' ' => {
+                match letters.peek().map(|next| kind(*next)) {
+                    Some(Kind::Digit) => (10, 10),
+                    Some(Kind::Greek | Kind::Wide) => (0, 10),
+                    _ => (0, 0),
+                }
+            }
             Kind::Space => (10, length * 10),
         };
         tokens += likely;
@@ -122,6 +129,21 @@ mod tests {
     fn letters_that_fall_apart_into_bytes_are_within_the_bound() {
         for text in ["記憶記憶", "🙂🙂🙂", "ΐΰΐΰ", "0123456789", "}{)(;:"] {
             assert!(guess(text).upper >= text.len() as u64, "{text}");
+        }
+    }
+
+    #[test]
+    fn numbers_between_spaces_are_within_the_bound() {
+        // The patterns of Llama 3, Qwen and GPT-4 give a space to the word or sign after it, and never to a number: "1 2 3"
+        // is five tokens.
+        for (text, tokens) in [
+            ("1 2 3".to_owned(), 5),
+            ("7 ".repeat(400), 800),
+            ("[3, 1, 4], ".repeat(40), 40 * 9),
+            ("| 12 | 7 |\n".repeat(50), 50 * 8),
+        ] {
+            let found = guess(&text);
+            assert!(found.upper >= tokens, "{:.12}: {found:?}", text);
         }
     }
 

@@ -45,7 +45,7 @@ METRICS = (
 
 def start(number: int, name: str = "one", **more: Any) -> Line:
     base = {"event": "start", "attempt": number, "task": "t1", "repetition": 0, "arm": name}
-    return base | {"folder": MARK, "since": 100} | more
+    return base | {"folder": MARK} | more
 
 
 def end(
@@ -78,7 +78,7 @@ def test_the_lines_of_a_sound_run_give_its_state() -> None:
     assert state.done == {("t1", 0, "one")}
     assert [item.record.attempt for item in state.ordered()] == [1]
     assert state.open is not None
-    assert (state.open.number, state.open.mark, state.open.since) == (2, MARK, 100)
+    assert (state.open.number, state.open.mark) == (2, MARK)
     assert [(who.group, who.started) for who in state.open.groups] == [(77, None)]
 
 
@@ -229,7 +229,8 @@ def slow_to_judge(bench: Bench, ending: str = STAY) -> str:
 
 def test_a_runner_that_dies_before_it_could_note_the_arm_leaves_none(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
-    entries = [arm("only", hang_once(bench))]
+    # It prints nothing: an arm that writes to a dead runner gets an error and ends by itself.
+    entries = [arm("only", hang_once(bench).replace("print('first words', flush=True)", "pass"))]
     lost = died_before_the_pid_line(bench, "arm", *entries)
     wait_for(lambda: (bench.root / "in").exists(), "the arm at work")
     assert alive(lost)
@@ -311,12 +312,13 @@ def test_a_judged_program_that_outlives_its_grader_is_found_by_our_mark(tmp_path
 def test_a_runner_that_dies_before_it_could_note_the_grader_leaves_none(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
     entries = [arm("only", slow_to_judge(bench))]
-    left = lasting(died_before_the_pid_line(bench, "grader", *entries), 2)
+    grader = died_before_the_pid_line(bench, "grader", *entries)
     (bench.root / "in").touch()
 
     bench.run(*entries)
 
-    assert [pid for pid in left if alive(pid)] == []
+    # It says that it reads the work now, nobody listens, and so it ends before it runs any of it.
+    assert not alive(grader)
     assert bench.outcomes() == ["crashed", "solved"]
 
 

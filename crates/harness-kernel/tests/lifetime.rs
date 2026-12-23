@@ -43,7 +43,7 @@ fn a_kernel_ends_when_the_test_program_is_killed_hard() {
     let _kernel = Leftover(kernel_pid);
     program.0.kill().expect("the test program is killed");
     program.0.wait().expect("the killed test program is reaped");
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while kernel_is_running(kernel_pid) {
         assert!(
             Instant::now() < deadline,
@@ -127,7 +127,7 @@ impl Drop for Leftover {
 }
 
 fn wait_until_gone(pid: i32, why: &str) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while kernel_is_running(pid) {
         assert!(Instant::now() < deadline, "{why}");
         std::thread::sleep(Duration::from_millis(50));

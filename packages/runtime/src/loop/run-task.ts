@@ -2,6 +2,7 @@
  * One run, from its contract to its receipt (plan 7.1, H4). The vendored loop drives the turns. This file decides what a
  * turn may cost, what is written down, when the run is over, and what the receipt says.
  */
+import { isDeepStrictEqual } from "node:util";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import {
   type AgentContext,
@@ -112,6 +113,8 @@ class TaskRun {
   readonly #sizes = new Sizes();
   /** Messages that are in the record already when the loop takes them. */
   readonly #recorded = new WeakSet<object>();
+  /** Results as they were written down, by the message that the loop made of them. */
+  readonly #written = new WeakMap<object, Message>();
   #tools: ToolRunner | null = null;
   readonly #offered: readonly ToolSpec[];
   readonly #shapes: ReadonlyMap<string, ToolShape>;
@@ -365,8 +368,10 @@ class TaskRun {
   }
 
   /** The conversation that takes the place of this one, written down before anybody gets it. */
-  async #replaced(messages: readonly Message[], turn: number): Promise<Message[] | null> {
+  async #replaced(given: readonly Message[], turn: number): Promise<Message[] | null> {
     const { signal } = this.#control;
+    // Each message as the record has it. Whoever keeps the context then finds it there, and so does a worker that takes the run over.
+    const messages = given.map((message) => this.#written.get(message) ?? message);
     let next: readonly Message[] | null = null;
     try {
       next = (await this.#deps.context?.({ turn, messages, signal })) ?? null;
@@ -441,8 +446,10 @@ class TaskRun {
     if (this.#control.stop !== null && this.#control.stop.kind !== "end") throw new Left();
     const message = event.message;
     const turn = this.#spent().turns;
-    if (message.role === "toolResult") await this.#runner().recordUnrun(message);
-    else if (message.role === "assistant") await this.#onAnswer(message, turn);
+    if (message.role === "toolResult") {
+      const written = await this.#runner().recordUnrun(message);
+      if (isDeepStrictEqual(written.content, message.content)) this.#written.set(message, written);
+    } else if (message.role === "assistant") await this.#onAnswer(message, turn);
     else if (!this.#recorded.has(message)) await this.#onPrompt(message, turn);
   }
 
