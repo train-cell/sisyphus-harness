@@ -226,6 +226,44 @@ fn a_job_runs_once_at_a_time() {
     cron::begin(&ledger, &moment(&registered, LATER, Some(AFTER))).unwrap();
 }
 
+/// Many jobs have the same moment, for example every full hour. The end of one says nothing about the others.
+#[test]
+fn jobs_with_the_same_moment_end_and_fail_each_for_itself() {
+    let (_home, ledger) = fresh();
+    let jobs = ["πρωινή", "nightly"].map(|name| cron::register(&ledger, &job(name)).unwrap());
+    let begun = jobs.each_ref().map(|job| {
+        let mut first = cron::begin(&ledger, &moment(job, SCHEDULED, Some(LATER))).unwrap();
+        if job.name == "nightly" {
+            let take = |tx: &harness_ledger::Transaction<'_>| {
+                cron::take_over_in(tx, &job.job_id, SCHEDULED, 0)
+            };
+            first = ledger.write(take).unwrap();
+        }
+        first
+    });
+    assert_eq!(begun.each_ref().map(|open| open.lease_epoch), [0, 1]);
+    for (open, other) in [(&begun[0], &begun[1]), (&begun[1], &begun[0])] {
+        let before = cron::job(&ledger, &other.job_id).unwrap();
+        let ended = cron::end(&ledger, &ending(open, CronStatus::Failed, None)).unwrap();
+        assert_eq!(ended.exec_id, open.exec_id);
+        assert_eq!(cron::job(&ledger, &other.job_id).unwrap(), before);
+        let failed = cron::job(&ledger, &open.job_id).unwrap();
+        assert_eq!(failed.consecutive_failures, 1);
+    }
+}
+
+#[test]
+fn an_execution_ends_only_with_a_status_of_an_end() {
+    let (_home, ledger) = fresh();
+    let registered = cron::register(&ledger, &job("daily")).unwrap();
+    let begun = cron::begin(&ledger, &moment(&registered, SCHEDULED, Some(LATER))).unwrap();
+    for status in [CronStatus::Running, CronStatus::SkippedMissed] {
+        let refused = cron::end(&ledger, &ending(&begun, status, None));
+        assert_eq!(code(refused), "ERR_CONTRACT_RULE");
+    }
+    assert_eq!(all(&ledger, &registered), [begun]);
+}
+
 #[test]
 fn a_paused_job_claims_nothing_and_resumes_on_its_next_moment() {
     let (_home, ledger) = fresh();
