@@ -9,6 +9,7 @@ import {
   comparePinned,
 } from "../../src/compaction/compact.ts";
 import { cutAt, sizesOf } from "../../src/compaction/cut.ts";
+import { modelWriter } from "../../src/compaction/model-writer.ts";
 import { readStateMessage, stateMessage } from "../../src/compaction/state-message.ts";
 import { extractSummary, type SummaryWriter } from "../../src/compaction/summary.ts";
 import { compactWhenFull } from "../../src/compaction/when-full.ts";
@@ -20,11 +21,13 @@ import { differences, PINNED_FIELDS, type PinnedState } from "../../src/state.ts
 import { pinnedOf } from "../support/contract.ts";
 import { contractCases } from "../support/contracts.ts";
 import {
+  calls,
   conversationOf,
   FAILURE_HANDLE,
   flagRow,
   letterCounter,
   portsOf,
+  result,
   START,
   says,
   usage,
@@ -143,6 +146,28 @@ describe("a compaction", () => {
     const result = done(await compact(input({ keepTokens: 200 }), portsOf()));
     expect(result.conversation.messages.slice(1).map(textOf)).toContain("Success");
     expect(stateOf(result).summary).not.toContain("ακόμη ανοιχτές");
+  });
+
+  it("says how many open failures it does not name, when there are too many", async () => {
+    const many = Array.from({ length: 23 }, (_, at) => [
+      calls(`m${at}`, "bash", { command: `check ${at}` }),
+      result(`m${at}`, "bash", `src/m_${at}.py:${at}: error[E0${at + 100}]`, true),
+    ]).flat();
+    const conversation = conversationOf([...work(), ...many]);
+    const summary = async (writer: SummaryWriter) =>
+      stateOf(done(await compact(input({ conversation, keepTokens: 0 }), portsOf({ writer }))))
+        .summary;
+    const byRules = await summary(extractSummary);
+    expect(byRules).toContain("src/m_22.py:22");
+    expect(byRules).not.toContain("src/m_2.py:2");
+    // One of the work before them is open too.
+    expect(byRules).toContain("- (4 ακόμη)");
+    const byModel = await summary(
+      modelWriter(
+        async ({ user: asked }) => /MUST KEEP\n([\s\S]*?)\n\nBEGIN/.exec(asked)?.[1] ?? "",
+      ),
+    );
+    expect(byModel).toContain("(4 more)");
   });
 
   it("can follow another one, and the first request is still known", async () => {

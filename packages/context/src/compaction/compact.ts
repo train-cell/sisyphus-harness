@@ -18,7 +18,7 @@ import type { StablePrefix } from "../prefix/prefix.ts";
 import type { ContextUsage } from "../slots/reserve.ts";
 import { differences, PINNED_FIELDS, type PinnedState } from "../state.ts";
 import { coveredBy, coverLine, cutAt, sizesOf } from "./cut.ts";
-import { lostFacts, openFailures } from "./facts.ts";
+import { lostFacts, MOST_FAILURES, openFailures } from "./facts.ts";
 import type { Handoff, HandoffStore } from "./handoffs.ts";
 import type { CompactionDiff, SnapshotStore } from "./snapshots.ts";
 import { heldFields, readStateMessage, stateMessage } from "./state-message.ts";
@@ -107,12 +107,17 @@ export async function compact(
   let handoff = await leftBehind(conversation, ports);
   if (handoff === null) {
     const older = messages.slice(0, cut);
-    const failures = openFailures(older, messages.slice(cut));
+    const open = openFailures(older, messages.slice(cut));
+    const failures = open.slice(-MOST_FAILURES);
+    const moreFailures = open.length - failures.length;
     const pinned = await readState(ports);
     const maxChars = Math.min(input.maxSummaryChars ?? MOST_SUMMARY_CHARS, MOST_SUMMARY_CHARS);
     let summary: string;
     try {
-      summary = await ports.writer({ messages: older, pinned, failures, maxChars }, signal);
+      summary = await ports.writer(
+        { messages: older, pinned, failures, moreFailures, maxChars },
+        signal,
+      );
     } catch (error) {
       // A mark of a literal that was changed: the text is not what the messages said.
       if (error instanceof ContextError) return reject(error.code);
@@ -224,6 +229,7 @@ export function comparePinned(
   const diff: ContractTypes["CompactionDiff"] = {
     all_pinned_match: same && fields.length === 0,
     mismatched_fields: [...mismatched],
+    // intentionally fixed: every message before the cut goes to the writer of the summary
     dropped_items: 0,
     summarized_items: summarizedItems,
   };

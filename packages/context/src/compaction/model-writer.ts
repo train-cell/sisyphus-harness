@@ -30,7 +30,8 @@ const systemOf = ({ pinned, maxChars }: SummaryInput) =>
 export function modelWriter(complete: Complete): SummaryWriter {
   return async (input, signal) => {
     // Two texts with two nonces: a quote that is open in one of them must not reach into the other.
-    const failures = input.failures.map(failureLine).join("\n");
+    const more = input.moreFailures === 0 ? [] : [`(${input.moreFailures} more)`];
+    const failures = [...more, ...input.failures.map(failureLine)].join("\n");
     const messages = input.messages.map(told).join("\n\n");
     const [keep, record] = [maskLiterals(failures), maskLiterals(messages)];
     const user = `MUST KEEP\n${keep.text === "" ? "(nothing)" : keep.text}\n\nBEGIN\n${record.text}\nEND`;

@@ -25,8 +25,8 @@ const IN_PATH = /[\p{L}\p{M}\p{N}_@./-]/u;
 const LONGEST_PATH = 400;
 /** The name of a test that failed, as the common test programs write it. */
 const TEST = /(?:FAILED|FAIL|✗|✘|×|---- )\s*([^\s:(]+(?:::[^\s(]+)?)/;
-/** More open failures than this are not read by anybody. The newest ones stay. */
-const MOST = 20;
+/** More open failures than this are not read by anybody. The newest ones are named, and the others are counted. */
+export const MOST_FAILURES = 20;
 const LONGEST_TARGET = 160;
 
 /** The calls of the messages by their ID. IDs repeat between answers, so the last one before a result counts. */
@@ -69,7 +69,7 @@ function placeIn(text: string): string | undefined {
 }
 
 /**
- * The failures in `messages` that no later call has repaired. `later` are the messages after them, which stay as they are:
+ * The failures in `messages` that no later call has repaired, oldest first. `later` are the messages after them, which stay as they are:
  * a call that was made there again says itself how it went.
  */
 export function openFailures(
@@ -95,7 +95,7 @@ export function openFailures(
     });
   }
   for (const call of callsIn(later).values()) open.delete(keyOf(call));
-  return [...open.values()].slice(-MOST);
+  return [...open.values()];
 }
 
 /** What the summary has lost, by name. Empty when nothing is missing. */

@@ -14,6 +14,8 @@ export interface SummaryInput {
   readonly messages: readonly ContextMessage[];
   readonly pinned: PinnedState;
   readonly failures: readonly OpenFailure[];
+  /** Older open failures that are not among them. */
+  readonly moreFailures: number;
   readonly maxChars: number;
 }
 
@@ -45,7 +47,8 @@ const WORDS: Readonly<Record<"el" | "en", Readonly<Record<string, string>>>> = {
 const wordsOf = (language: ContextLanguage) => WORDS[language === "en" ? "en" : "el"];
 
 /** The summary by rules. The same messages give the same text, so a repeat after a crash writes the same handoff. */
-export const extractSummary: SummaryWriter = async ({ messages, pinned, failures, maxChars }) => {
+export const extractSummary: SummaryWriter = async (input) => {
+  const { messages, pinned, failures, moreFailures, maxChars } = input;
   const words = wordsOf(pinned.language_preference);
   const before = messages
     .map((message) => readStateMessage(message))
@@ -54,10 +57,10 @@ export const extractSummary: SummaryWriter = async ({ messages, pinned, failures
   const users = own.filter(({ role }) => role === "user").map(textOf);
   const answer = own.findLast((message) => message.role === "assistant" && saidIn(message) !== "");
 
-  const facts = section(
-    words.failures,
-    failures.map((failure) => `- ${failureLine(failure)}`),
-  );
+  const facts = section(words.failures, [
+    ...(moreFailures === 0 ? [] : [`- (${moreFailures} ${words.more})`]),
+    ...failures.map((failure) => `- ${failureLine(failure)}`),
+  ]);
   // The facts are whole. Everything else shares what is left.
   const room = Math.max(0, Math.min(maxChars, MOST_SUMMARY_CHARS) - facts.length - 600);
   const parts = [
