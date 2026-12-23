@@ -52,8 +52,14 @@ def read_report(path: Path) -> dict[str, Any]:
         found = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError) as error:
         raise RunnerError(f"the report cannot be read: {error}") from error
+    return checked_report(found)
+
+
+def checked_report(found: object) -> dict[str, Any]:
     tests = found.get("tests") if isinstance(found, dict) else None
-    if not isinstance(tests, list) or not isinstance(found.get("token"), str):
+    if not isinstance(found, dict) or not isinstance(tests, list):
+        raise RunnerError("the report has the wrong shape")
+    if not isinstance(found.get("token"), str):
         raise RunnerError("the report has the wrong shape")
     for item in tests:
         is_row = isinstance(item, list) and len(item) == 3

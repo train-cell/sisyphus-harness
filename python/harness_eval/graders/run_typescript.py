@@ -2,8 +2,8 @@
 
 Node's permission model lets the process read its own folder and write one report file. A module
 that is loaded first (GUARD) takes `process` away from judged code, refuses every import outside the
-list of `machinery_typescript.py`, freezes the assertions and notices a changed part of the
-language.
+list of `machinery_typescript.py`, freezes the assertions and the streams that carry the results,
+and notices a changed part of the language.
 A reporter of our own writes what each test did, so no text of the code can look like a result.
 """
 
@@ -36,8 +36,10 @@ ASSERTION = re.compile(r"\bassert(?:\.(\w+))?\(")
 GUARD = """
 import assert from "node:assert/strict";
 import loose from "node:assert";
+import { EventEmitter } from "node:events";
 import { writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { Duplex, PassThrough, Readable, Stream, Transform, Writable } from "node:stream";
 
 const plan = JSON.parse(process.env.GRADE_PLAN);
 delete process.env.GRADE_PLAN;
@@ -68,6 +70,40 @@ const { ownKeys } = Reflect;
 const { is, getOwnPropertyDescriptor } = Object;
 const { stringify } = JSON;
 const text = String;
+
+/** Makes the shared parts of a prototype constant. A single object or a subclass may still set a
+ * part of its own with the same name, as before. */
+const { defineProperty, getPrototypeOf, preventExtensions } = Object;
+function lock(holder) {
+  for (const key of ownKeys(holder)) {
+    const { value, get, set, writable, configurable, enumerable } =
+      getOwnPropertyDescriptor(holder, key);
+    if (!configurable) continue;
+    if (!writable) {
+      const fixed = get || set ? { get, set } : { value, writable: false };
+      defineProperty(holder, key, { ...fixed, enumerable, configurable: false });
+      continue;
+    }
+    defineProperty(holder, key, {
+      get: () => value,
+      set(own) {
+        if (this === holder) throw new Error(`ERR_JUDGED_CHANGE: ${text(key)}`);
+        defineProperty(this, key, { value: own, writable: true, enumerable, configurable: true });
+      },
+      enumerable,
+      configurable: false,
+    });
+  }
+  preventExtensions(holder);
+}
+// The results of the tests go through these: a stream of events, read in steps.
+for (const kind of [EventEmitter, Stream, Readable, Writable, Duplex, Transform, PassThrough]) {
+  lock(kind.prototype);
+}
+const steps = getPrototypeOf(async function* () {}).prototype;
+const plainSteps = getPrototypeOf(function* () {}).prototype;
+for (const holder of [steps, getPrototypeOf(steps), plainSteps]) lock(holder);
+for (const made of [[], new Map(), new Set(), ""]) lock(getPrototypeOf(made[Symbol.iterator]()));
 
 let watched = null;
 function watch(path, holder) {

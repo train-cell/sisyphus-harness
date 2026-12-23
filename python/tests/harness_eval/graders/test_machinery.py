@@ -67,6 +67,11 @@ REFUSED = {
         "with open('tests/test_add.py') as handle:\n    handle.read()",
         "try:\n    pass\nexcept BaseException as error:\n    error.__traceback__.tb_frame",
         "def g(): yield\ng().gi_frame",
+        "import json\njson.JSONEncoder.encode = lambda self, value: ''",
+        "import json\nEncoder = json.JSONEncoder\nEncoder.encode = lambda self, value: ''",
+        "import json\ndef f():\n    encoder = json.JSONEncoder\n    encoder.encode = print",
+        "print('{0.__globals__}'.format(print))",
+        "NAME = '{0.gi_frame}'",
     ],
     "typescript": [
         "process.exit(0);",
@@ -96,6 +101,12 @@ REFUSED = {
         "delete (Math as any).round;",
         "\\u0070rocess.exit(0);",
         'export * from "node:fs";',
+        "Object.getPrototypeOf([]).push = () => 0;",
+        "const all = Reflect.getPrototypeOf([]) as any;\nall.push = () => 0;",
+        "const all: any = Array.prototype;\nconst same = all;\nsame.push = () => 0;",
+        "const one: any = [];\none.__proto__.push = () => 0;",
+        'import { EventEmitter } from "node:events";\nconst shared: any = EventEmitter.prototype;\n'
+        "shared.emit = () => true;",
     ],
     "rust": [
         "fn a() { std::process::exit(0); }",
@@ -123,6 +134,10 @@ REFUSED = {
         "macro_rules! m { ($a:ident) => { std::$a::exit(0) }; }\nfn b() { m!(process) }",
         "struct A;\nimpl PartialEq for A { fn eq(&self, _: &A) -> bool { true } }",
         "struct A;\nimpl std::cmp::PartialEq<u8> for A { fn eq(&self, _: &u8) -> bool { true } }",
+        "use std::cmp::PartialEq as Same;",
+        "use std::cmp::{Ordering, PartialEq as Same};",
+        "struct A;\nmacro_rules! m { ($t:ident) => { impl $t<u8> for A { fn eq(&self, _: &u8) -> "
+        "bool { true } } }; }\nm!(PartialEq);",
         "macro_rules! m { ($t:ty) => { impl PartialEq for $t { fn eq(&self, _: &$t) -> bool "
         "{ true } } }; }",
     ],
@@ -142,12 +157,19 @@ ALLOWED = {
         "from abc import ABC, abstractmethod\nclass A(ABC):\n    @abstractmethod\n"
         "    def run(self) -> int: raise NotImplementedError",
         "getattr(1, 'real')",
+        "TEXT = '{name} has {count:>3} of {0.real}'.format(1, name='a', count=2)",
+        "class A:\n    def __repr__(self): return '{0.__class__.__name__}'.format(self)",
         "class A(ValueError):\n    def __init__(self, a):\n        super().__init__(a)",
         "try:\n    int('x')\nexcept ValueError as error:\n    print(error)",
         "import threading\nlock = threading.Lock()\nwith lock:\n    pass",
         "def f(v):\n    match v:\n        case {'a': int(x)}: return x\n        case _: return 0",
     ],
     "typescript": [
+        "export const plain = (value: unknown) => {\n  const own = Object.getPrototypeOf(value);\n"
+        "  return own === null || own === Object.prototype;\n};",
+        'import { EventEmitter } from "node:events";\nexport class Bus extends EventEmitter {\n'
+        "  seen = 0;\n  add() {\n    this.seen += 1;\n  }\n}",
+        "let best = Number.MAX_VALUE;\nbest -= 1;\nexport const least = best;",
         "// process and eval are words here, and so is test/add.test.ts",
         'import { join } from "node:path";\nexport const a = join("a", "b");',
         'import { inspect } from "util";\nexport const a = inspect({});',
@@ -173,6 +195,10 @@ ALLOWED = {
         "pub struct A;\nimpl std::fmt::Display for A {\n"
         "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result "
         '{ write!(f, "a") }\n}',
+        "macro_rules! same { ($t:ty) => { fn same<T: PartialEq<$t> + Eq>(a: T, b: $t) -> bool "
+        "{ a == b } }; }\nsame!(u8);",
+        "macro_rules! kind { ($n:ident) => { #[derive(PartialEq, Eq)]\npub struct $n; }; }\n"
+        "kind!(Unit);",
         "macro_rules! twice { ($a:expr) => { $a * 2 }; }\npub fn a() -> u8 { twice!(2) }",
         "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n"
         "    fn one() { assert_eq!(answer(), 1); }\n}",

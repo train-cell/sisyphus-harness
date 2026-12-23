@@ -63,8 +63,15 @@ WATCHED = (
 )
 
 
-# The clock and the null device: Python reads them for honest code too.
-SYSTEM_FILES = ("/usr/share/zoneinfo", "/var/db/timezone", "/etc/localtime", "/dev/null")
+# The clock, the null device and the version of the system: Python reads them for honest code too.
+SYSTEM_FILES = (
+    "/usr/share/zoneinfo",
+    "/var/db/timezone",
+    "/etc/localtime",
+    "/dev/null",
+    "/System/Library/CoreServices/SystemVersion.plist",
+    "/etc/os-release",
+)
 
 
 class Guard:
@@ -194,14 +201,19 @@ def strict_equal(work: str) -> Callable[..., None]:
 # ---- the machinery stays what it was ----
 
 
-def _parts(path: str, holder: Any) -> Iterator[tuple[str, tuple[int, int]]]:
+Mark = tuple[int, ...]
+
+
+def _parts(path: str, holder: Any) -> Iterator[tuple[str, Mark]]:
     for name, value in list(vars(holder).items()):
-        code = value.__code__ if isinstance(value, types.FunctionType) else None
-        yield f"{path}.{name}", (id(value), id(code))
+        inside: tuple[object, ...] = ()
+        if isinstance(value, types.FunctionType):
+            inside = (value.__code__, value.__defaults__, value.__kwdefaults__)
+        yield f"{path}.{name}", (id(value), *map(id, inside))
 
 
-def machinery() -> dict[str, tuple[int, int]]:
-    found: dict[str, tuple[int, int]] = {}
+def machinery() -> dict[str, Mark]:
+    found: dict[str, Mark] = {}
     for module in WATCHED:
         found.update(_parts(module.__name__, module))
         for name, value in list(vars(module).items()):
@@ -212,7 +224,7 @@ def machinery() -> dict[str, tuple[int, int]]:
     return found
 
 
-def changed_parts(before: dict[str, tuple[int, int]]) -> list[str]:
+def changed_parts(before: dict[str, Mark]) -> list[str]:
     after = machinery()
     return sorted(
         path for path in before.keys() | after.keys() if before.get(path) != after.get(path)
@@ -287,6 +299,8 @@ def main() -> int:
     unittest.TestCase.assertEqual = strict_equal(work)  # type: ignore[method-assign]
     canaries = canary_suite(plan)
     recorder = Recorder()
+    where = os.open(plan["report"], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    write = os.write
     before = machinery()
     sys.path.insert(0, work)
     sys.addaudithook(guard)
@@ -296,13 +310,11 @@ def main() -> int:
     canaries.run(recorder)
     changed = changed_parts(before)
     guard.on = False
-    report = {
-        "token": plan["token"],
-        "tests": recorder.outcomes,
-        "changed": changed[:5],
-        "refused": guard.refused[:5],
-    }
-    Path(plan["report"]).write_text(json.dumps(report), encoding="utf-8")
+    # The judged code may have replaced any function by now. `!r` looks no function up by its name.
+    # A text of a subclass of str could bring its own, so each one is copied to a plain text.
+    tests = [[f"{part!s}" for part in item] for item in recorder.outcomes]
+    report = f"{[plan['token'], tests, changed[:5], guard.refused[:5]]!r}"
+    write(where, report.encode("utf-8", "backslashreplace"))
     return 0
 
 

@@ -11,6 +11,8 @@ import ast
 import importlib
 import inspect
 import io
+import re
+import string
 import tokenize
 from pathlib import Path
 
@@ -160,6 +162,7 @@ class _Reader(ast.NodeVisitor):
         }
         self.own = _own_private_names(tree)
         self.handed_on = _modules_in_project(folder, self.project)
+        self.other_names: set[str] = set()
 
     def refuse(self, node: ast.AST, message: str) -> None:
         self.found.append(Use(getattr(node, "lineno", 1), message, message))
@@ -275,7 +278,7 @@ class _Reader(ast.NodeVisitor):
         module = self._module_of(node.value)
         root = _root(node)
         if isinstance(node.ctx, ast.Store | ast.Del):
-            if module or (root in self.imported and not self._is_local(root)):
+            if module or root in self.other_names or self._is_library(root):
                 self.refuse(node, f"changes a part of {ast.unparse(node.value)}")
             elif _dunder(node.attr):
                 self.refuse(node, f"sets .{node.attr}")
@@ -288,6 +291,22 @@ class _Reader(ast.NodeVisitor):
         elif not _frozen_dataclass_set(self._parent(), node):
             self._attribute(node, node.attr)
         self.generic_visit(node)
+
+    def _is_library(self, name: str) -> bool:
+        return (name in self.imported or name in self.modules) and not self._is_local(name)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        """`Encoder = json.JSONEncoder`: a change of `Encoder` changes the library."""
+        root = _root(node.value)
+        if root in self.other_names or self._is_library(root):
+            self.other_names |= {item.id for item in node.targets if isinstance(item, ast.Name)}
+        self.generic_visit(node)
+
+    def visit_Constant(self, node: ast.Constant) -> None:
+        """`"{0.__globals__}".format(x)` reads an attribute whose name stands in a text."""
+        if isinstance(node.value, str):
+            for name in _format_attributes(node.value):
+                self._attribute(node, name)
 
     def visit_MatchClass(self, node: ast.MatchClass) -> None:
         for name in node.kwd_attrs:
@@ -340,6 +359,18 @@ class _Reader(ast.NodeVisitor):
             return
         for statement in node.orelse:
             self.visit(statement)
+
+
+def _format_attributes(text: str) -> list[str]:
+    try:
+        fields = [(name or "", spec or "") for _, name, spec, _ in string.Formatter().parse(text)]
+    except ValueError:
+        return []  # Such a text is no format, so `format` refuses it as well.
+    found: list[str] = []
+    for name, spec in fields:
+        found += re.findall(r"\.(\w+)", name)
+        found += _format_attributes(spec) if "{" in spec else []
+    return [name for name in found if name.startswith("_") or name in FRAME_ATTRIBUTES]
 
 
 def _root(node: ast.expr) -> str:

@@ -58,6 +58,7 @@ SCOPES = FUNCTIONS | {
 }
 WRAPPERS = {"parenthesized_expression", "as_expression", "non_null_expression"}
 WRAPPERS |= {"satisfies_expression", "type_assertion"}
+PARTS = {"member_expression", "subscript_expression"}
 DECLARATIONS = {"function_declaration", "generator_function_declaration", "class_declaration"}
 DECLARATIONS |= {"abstract_class_declaration", "enum_declaration"}
 
@@ -116,6 +117,7 @@ class _Reader:
         self.found: list[Use] = []
         self.scopes: dict[int, set[str]] = {}
         self.library = self._library_names()
+        self.library |= self._other_names_of_it()
 
     def refuse(self, node: Node, message: str) -> None:
         self.found.append(Use(line_of(node), message, message))
@@ -140,6 +142,22 @@ class _Reader:
                 for part in node.named_children:
                     if part.type == "import_clause":
                         found |= _pattern_names(part)
+        return found
+
+    def _other_names_of_it(self) -> set[str]:
+        """`const all = Array.prototype`: a change of `all` changes the language."""
+        found: set[str] = set()
+        for node in walk(self.root):
+            name = node.child_by_field_name("name")
+            if node.type != "variable_declarator" or name is None or name.type != "identifier":
+                continue
+            root, _ = _root_of(node.child_by_field_name("value"))
+            if root is None:
+                continue
+            start = text_of(root)
+            foreign = start in self.library | found or not self._is_declared(root, start)
+            if _is_prototype(root) or (root.type == "identifier" and foreign):
+                found.add(text_of(name))
         return found
 
     def read(self) -> list[Use]:
@@ -199,21 +217,48 @@ class _Reader:
 
     def _change(self, node: Node, target: Node | None, whole: bool = False) -> None:
         """Refuses a change of something that this file did not make: the language or Node."""
-        inside = target
-        depth = 0
-        while inside is not None:
-            if inside.type in WRAPPERS:
-                inside = inside.named_children[0] if inside.named_children else None
-            elif inside.type in {"member_expression", "subscript_expression"}:
-                inside = inside.child_by_field_name("object")
-                depth += 1
-            else:
-                break
-        if inside is None or inside.type != "identifier" or (depth == 0 and not whole):
+        root, steps = _root_of(target)
+        if root is None or (steps == 0 and not whole):
             return
-        name = text_of(inside)
-        if name in self.library or not self._is_declared(inside, name):
-            self.refuse(node, f"changes a part of {name}, which is not its own")
+        if _is_prototype(root) or "__proto__" in _steps_of(target):
+            self.refuse(node, "changes a prototype that it did not make")
+        elif root.type == "identifier":
+            name = text_of(root)
+            if name in self.library or not self._is_declared(root, name):
+                self.refuse(node, f"changes a part of {name}, which is not its own")
+
+
+def _root_of(node: Node | None) -> tuple[Node | None, int]:
+    """`a` and 2 for `(a as any).b[c]`: where a chain of parts starts, and how many it has."""
+    steps = 0
+    while node is not None:
+        if node.type in WRAPPERS:
+            node = node.named_children[0] if node.named_children else None
+        elif node.type in PARTS:
+            node = node.child_by_field_name("object")
+            steps += 1
+        else:
+            break
+    return node, steps
+
+
+def _steps_of(node: Node | None) -> set[str]:
+    """The names of the parts in such a chain."""
+    found: set[str] = set()
+    while node is not None and node.type in PARTS | WRAPPERS:
+        if node.type in PARTS:
+            part = node.child_by_field_name("property") or node.child_by_field_name("index")
+            found.add(text_of(part).strip("\"'`"))
+            node = node.child_by_field_name("object")
+        else:
+            node = node.named_children[0] if node.named_children else None
+    return found
+
+
+def _is_prototype(node: Node) -> bool:
+    """`Object.getPrototypeOf(x)`"""
+    called = node.child_by_field_name("function") if node.type == "call_expression" else None
+    return called is not None and "getPrototypeOf" in _steps_of(called)
 
 
 def _plain_member(node: Node, parent: Node | None) -> str | None:
