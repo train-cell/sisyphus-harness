@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { KernelClient } from "../../src/client/client.ts";
 import { KernelError } from "../../src/client/errors.ts";
-import { type Hook } from "./support/fake-kernel.ts";
+import type { Hook } from "./support/fake-kernel.ts";
 import { fakeHome } from "./support/fixtures.ts";
 import { removeHomes } from "./support/real-kernel.ts";
 
@@ -13,7 +13,10 @@ afterEach(async () => {
 });
 
 /** Answers run.events from a script: the n-th call gets the n-th list, and an empty list after the script. */
-function scripted(lists: Array<Array<{ run_seq: number }> | "close">, requests: Array<{ after: number; connection: number }>) {
+function scripted(
+  lists: Array<Array<{ run_seq: number }> | "close">,
+  requests: Array<{ after: number; connection: number }>,
+) {
   return (hook: Hook): boolean => {
     if (hook.request.method !== "run.events") return false;
     const params = hook.request.params as { after_seq: number };
@@ -32,8 +35,13 @@ function scripted(lists: Array<Array<{ run_seq: number }> | "close">, requests: 
       event_type: "status",
       payload: {},
     }));
-    const last = events.length > 0 ? events[events.length - 1]?.run_seq ?? params.after_seq : params.after_seq;
-    hook.write(`${JSON.stringify({ jsonrpc: "2.0", id: hook.request.id, result: { run_id: "run-f", events, last_seq: last } })}\n`);
+    const last =
+      events.length > 0
+        ? (events[events.length - 1]?.run_seq ?? params.after_seq)
+        : params.after_seq;
+    hook.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: hook.request.id, result: { run_id: "run-f", events, last_seq: last } })}\n`,
+    );
     return true;
   };
 }
@@ -50,7 +58,10 @@ describe("follow", () => {
   it("reads the events after its cursor, in order, and drops the ones it has already had", async () => {
     const requests: Array<{ after: number; connection: number }> = [];
     const client = await clientWith(
-      scripted([[{ run_seq: 1 }, { run_seq: 2 }], [{ run_seq: 2 }, { run_seq: 3 }], [], [{ run_seq: 4 }]], requests),
+      scripted(
+        [[{ run_seq: 1 }, { run_seq: 2 }], [{ run_seq: 2 }, { run_seq: 3 }], [], [{ run_seq: 4 }]],
+        requests,
+      ),
     );
     const seen: number[] = [];
     const controller = new AbortController();
@@ -68,7 +79,8 @@ describe("follow", () => {
     const seen: number[] = [];
     const error = await (async () => {
       try {
-        for await (const event of client.follow("run-f", 0, { pollMs: 5 })) seen.push(event.run_seq);
+        for await (const event of client.follow("run-f", 0, { pollMs: 5 }))
+          seen.push(event.run_seq);
         return null;
       } catch (caught) {
         return caught;
@@ -77,12 +89,18 @@ describe("follow", () => {
     expect(seen).toEqual([1]);
     expect(error).toBeInstanceOf(KernelError);
     expect((error as KernelError).code).toBe("ERR_FOLLOW_RESET");
-    expect((error as KernelError).details).toEqual({ run_id: "run-f", expected_seq: 2, received_seq: 3 });
+    expect((error as KernelError).details).toEqual({
+      run_id: "run-f",
+      expected_seq: 2,
+      received_seq: 3,
+    });
   });
 
   it("reconnects after a lost connection and goes on after the last sequence number", async () => {
     const requests: Array<{ after: number; connection: number }> = [];
-    const client = await clientWith(scripted([[{ run_seq: 1 }], "close", [{ run_seq: 2 }]], requests));
+    const client = await clientWith(
+      scripted([[{ run_seq: 1 }], "close", [{ run_seq: 2 }]], requests),
+    );
     const seen: number[] = [];
     const controller = new AbortController();
     for await (const event of client.follow("run-f", 0, { signal: controller.signal, pollMs: 5 })) {

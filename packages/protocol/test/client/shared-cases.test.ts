@@ -3,9 +3,8 @@
  * A case that names the real kernel starts the binary of this worktree in a temporary app home.
  */
 import { afterAll, describe, it } from "vitest";
-
-import { loadCases, runCase } from "./support/shared-cases.ts";
 import { removeHomes } from "./support/real-kernel.ts";
+import { loadCases, runCase } from "./support/shared-cases.ts";
 
 const file = loadCases();
 

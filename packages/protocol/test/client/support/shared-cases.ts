@@ -12,7 +12,13 @@ import { KernelError } from "../../../src/client/errors.ts";
 import { Token } from "../../../src/client/token.ts";
 import type { FakeKernel, Script } from "./fake-kernel.ts";
 import { startFakeKernel } from "./fake-kernel.ts";
-import { killKernel, makeHome, type RunningKernel, startKernel, systemCall } from "./real-kernel.ts";
+import {
+  killKernel,
+  makeHome,
+  type RunningKernel,
+  startKernel,
+  systemCall,
+} from "./real-kernel.ts";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
@@ -73,7 +79,11 @@ class Run {
   fake: FakeKernel | null = null;
   clients: KernelClient[] = [];
   lastClient: KernelClient | null = null;
-  constructor(readonly file: CaseFile) {}
+  readonly file: CaseFile;
+
+  constructor(file: CaseFile) {
+    this.file = file;
+  }
 
   async close(): Promise<void> {
     for (const client of this.clients) client.close();
@@ -158,7 +168,10 @@ async function runStep(run: Run, step: Step): Promise<void> {
   }
 }
 
-async function connectStep(run: Run, spec: { as: string; token?: string; expect?: Expect }): Promise<void> {
+async function connectStep(
+  run: Run,
+  spec: { as: string; token?: string; expect?: Expect },
+): Promise<void> {
   const principal = spec.as as "owner" | "system" | "anonymous";
   const attempt =
     spec.token === undefined
@@ -194,7 +207,9 @@ async function callsStep(run: Run, step: { calls: CallSpec[]; parallel?: boolean
     const params = expandParams(run.file, spec.params);
     const options = {
       ...(spec.deadline_ms === undefined ? {} : { deadlineMs: spec.deadline_ms }),
-      ...(spec.resolve_large === undefined ? {} : { resolveLargeAnswer: { projectId: spec.resolve_large } }),
+      ...(spec.resolve_large === undefined
+        ? {}
+        : { resolveLargeAnswer: { projectId: spec.resolve_large } }),
     };
     return client.call(spec.method as never, params as never, options);
   };
@@ -218,9 +233,14 @@ async function callsStep(run: Run, step: { calls: CallSpec[]; parallel?: boolean
 
 type Settled = { status: "fulfilled"; value: unknown } | { status: "rejected"; reason: unknown };
 
-async function checkOutcome(run: Run, outcome: Settled | PromiseSettledResult<unknown>, expect: Expect): Promise<void> {
+async function checkOutcome(
+  run: Run,
+  outcome: Settled | PromiseSettledResult<unknown>,
+  expect: Expect,
+): Promise<void> {
   if (expect.error !== undefined) {
-    if (outcome.status !== "rejected") throw new Error(`expected ${expect.error.code}, got a value`);
+    if (outcome.status !== "rejected")
+      throw new Error(`expected ${expect.error.code}, got a value`);
     await checkError(run, outcome.reason, expect.error);
     return;
   }
@@ -229,7 +249,9 @@ async function checkOutcome(run: Run, outcome: Settled | PromiseSettledResult<un
     return;
   }
   if (expect.result !== undefined && !contains(outcome.value, expect.result)) {
-    throw new Error(`the answer ${JSON.stringify(outcome.value)} does not contain ${JSON.stringify(expect.result)}`);
+    throw new Error(
+      `the answer ${JSON.stringify(outcome.value)} does not contain ${JSON.stringify(expect.result)}`,
+    );
   }
 }
 
@@ -238,7 +260,8 @@ async function checkError(run: Run, error: unknown, expect: ErrorExpect): Promis
     throw new Error(`expected a KernelError with ${expect.code}, got ${String(error)}`);
   }
   if (error.code !== expect.code) throw new Error(`code ${error.code}, expected ${expect.code}`);
-  if (error.outcome !== expect.outcome) throw new Error(`outcome ${error.outcome}, expected ${expect.outcome}`);
+  if (error.outcome !== expect.outcome)
+    throw new Error(`outcome ${error.outcome}, expected ${expect.outcome}`);
   if (expect.retry !== undefined && error.retry !== expect.retry) {
     throw new Error(`retry ${error.retry}, expected ${expect.retry}`);
   }
@@ -277,7 +300,9 @@ export function expandParams(file: CaseFile, value: Json): Json {
   }
   if (Array.isArray(value)) return value.map((item) => expandParams(file, item));
   if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, expandParams(file, item)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, expandParams(file, item)]),
+    );
   }
   return value;
 }

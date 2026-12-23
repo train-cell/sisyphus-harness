@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { KernelClient } from "../../src/client/client.ts";
-import { removeHomes, makeHome, startKernel, killKernel, systemCall, type RunningKernel } from "./support/real-kernel.ts";
+import {
+  killKernel,
+  makeHome,
+  type RunningKernel,
+  removeHomes,
+  startKernel,
+  systemCall,
+} from "./support/real-kernel.ts";
 
 const running: RunningKernel[] = [];
 const clients: KernelClient[] = [];
@@ -50,7 +57,15 @@ describe("the real kernel", () => {
         base_revision: "0123456789abcdef0123456789abcdef01234567",
         contract_revision: 1,
         goal: "Σίσυφος: διόρθωσε το τεστ",
-        acceptance_checks: [{ check_id: "chk-1", kind: "test", description: "suite passes", target: "test_dates", required: true }],
+        acceptance_checks: [
+          {
+            check_id: "chk-1",
+            kind: "test",
+            description: "suite passes",
+            target: "test_dates",
+            required: true,
+          },
+        ],
         mode: "worktree",
         editable_scope: [],
         tool_classes: ["read"],

@@ -18,7 +18,9 @@ const ROOT = resolve(HERE, "../../../../..");
 export function kernelBinary(): string {
   const path = process.env.HARNESS_KERNEL_BIN ?? join(ROOT, ".cache/target/debug/harness-kernel");
   if (!existsSync(path)) {
-    throw new Error(`the kernel binary is missing; build it with scripts/check.sh --only build-rust`);
+    throw new Error(
+      `the kernel binary is missing; build it with scripts/check.sh --only build-rust`,
+    );
   }
   return path;
 }
@@ -44,7 +46,7 @@ export interface RunningKernel {
   readonly exited: Promise<number | null>;
 }
 
-/** Starts the kernel and waits until its socket answers a ping. `fault` is a HARNESS_FAULT value. */
+/** Starts the kernel and waits until its socket accepts connections. `fault` is a HARNESS_FAULT value. */
 export async function startKernel(appHome: string, fault?: string): Promise<RunningKernel> {
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.HARNESS_FAULT;
@@ -59,7 +61,7 @@ export async function startKernel(appHome: string, fault?: string): Promise<Runn
     if (child.exitCode !== null) {
       throw new Error(`the kernel stopped at start with code ${child.exitCode}`);
     }
-    if (existsSync(socket) && (await answersPing(socket))) break;
+    if (existsSync(socket) && (await accepts(socket))) break;
     if (Date.now() > deadline) {
       child.kill("SIGKILL");
       throw new Error("the kernel did not open its socket within 10 seconds");
@@ -77,23 +79,15 @@ export async function killKernel(kernel: RunningKernel): Promise<void> {
   await kernel.exited;
 }
 
-async function answersPing(socketPath: string): Promise<boolean> {
-  return new Promise<boolean>((resolveAnswer) => {
+/** True when the socket accepts a connection. It sends nothing, so the kernel's reply counter does not move. */
+async function accepts(socketPath: string): Promise<boolean> {
+  return new Promise<boolean>((resolveAccept) => {
     const socket = connect(socketPath);
-    let text = "";
-    socket.setTimeout(1000, () => socket.destroy());
-    socket.on("error", () => resolveAnswer(false));
-    socket.on("connect", () => {
-      socket.write(`${JSON.stringify({ jsonrpc: "2.0", id: "probe", method: "kernel.ping", params: {} })}\n`);
+    socket.once("connect", () => {
+      socket.destroy();
+      resolveAccept(true);
     });
-    socket.on("data", (chunk: Buffer) => {
-      text += chunk.toString("utf8");
-      if (text.includes("\n")) {
-        socket.destroy();
-        resolveAnswer(text.includes('"pong":true'));
-      }
-    });
-    socket.on("close", () => resolveAnswer(false));
+    socket.once("error", () => resolveAccept(false));
   });
 }
 

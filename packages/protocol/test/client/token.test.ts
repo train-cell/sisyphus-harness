@@ -10,7 +10,10 @@ import { readToken, Token } from "../../src/client/token.ts";
 
 const base: string[] = [];
 
-async function homeWithToken(mode: number, content?: string): Promise<{ home: string; token: string }> {
+async function homeWithToken(
+  mode: number,
+  content?: string,
+): Promise<{ home: string; token: string }> {
   const dir = await mkdtemp(join(tmpdir(), "tok-"));
   base.push(dir);
   const home = join(dir, "home");
@@ -48,7 +51,9 @@ describe("token files", () => {
   it("refuses a file that belongs to another user, even with mode 0600", async () => {
     const { home } = await homeWithToken(0o600);
     const other = (process.getuid?.() ?? 0) + 1;
-    const error = await readToken(home, "owner.token", { ownerUid: other }).catch((caught: unknown) => caught);
+    const error = await readToken(home, "owner.token", { ownerUid: other }).catch(
+      (caught: unknown) => caught,
+    );
     expect((error as KernelError).code).toBe("ERR_TOKEN_FILE");
   });
 
@@ -56,7 +61,9 @@ describe("token files", () => {
     const { home } = await homeWithToken(0o600, "not a token\n");
     const damaged = await readToken(home, "owner.token").catch((caught: unknown) => caught);
     expect((damaged as KernelError).code).toBe("ERR_TOKEN_FILE");
-    const empty = await readToken(join(home, "missing"), "owner.token").catch((caught: unknown) => caught);
+    const empty = await readToken(join(home, "missing"), "owner.token").catch(
+      (caught: unknown) => caught,
+    );
     expect((empty as KernelError).code).toBe("ERR_TOKEN_FILE");
     const linked = await homeWithToken(0o600);
     const target = join(linked.home, "run", "owner.token");

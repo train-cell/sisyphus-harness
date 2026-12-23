@@ -37,7 +37,11 @@ describe("KernelError", () => {
   });
 
   it("keeps Greek text as written", () => {
-    const greek = new KernelError({ code: "ERR_NOT_FOUND", message: "δεν βρέθηκε", outcome: "answered" });
+    const greek = new KernelError({
+      code: "ERR_NOT_FOUND",
+      message: "δεν βρέθηκε",
+      outcome: "answered",
+    });
     expect(greek.message).toBe("δεν βρέθηκε");
     expect(greek.retry).toBe("never");
   });

@@ -75,14 +75,15 @@ function bigAnswer(): Buffer {
     event_type: "status",
     payload: { text },
   };
-  return Buffer.from(
-    reply("blob", { run_id: "run-big", events: [event], last_seq: 1 }),
-    "utf8",
-  );
+  return Buffer.from(reply("blob", { run_id: "run-big", events: [event], last_seq: 1 }), "utf8");
 }
 
 /** Starts the fake at `<home>/run/kernel.sock`. The owner token file must already exist there. */
-export async function startFakeKernel(home: string, script: Script, custom?: Custom): Promise<FakeKernel> {
+export async function startFakeKernel(
+  home: string,
+  script: Script,
+  custom?: Custom,
+): Promise<FakeKernel> {
   const socketPath = join(home, "run", "kernel.sock");
   const owner = readFileSync(join(home, "run", "owner.token"), "utf8").trim();
   const seen = new Map<string, number>();
@@ -107,7 +108,9 @@ export async function startFakeKernel(home: string, script: Script, custom?: Cus
       case "silent":
         return;
       case "notify":
-        socket.write(`${JSON.stringify({ jsonrpc: "2.0", method: "kernel.keepalive", params: {} })}\n`);
+        socket.write(
+          `${JSON.stringify({ jsonrpc: "2.0", method: "kernel.keepalive", params: {} })}\n`,
+        );
         socket.write(
           `${JSON.stringify({
             jsonrpc: "2.0",

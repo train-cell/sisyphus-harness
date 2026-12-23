@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { KernelClient } from "../../src/client/client.ts";
 import { KernelError } from "../../src/client/errors.ts";
-import { type FakeKernel } from "./support/fake-kernel.ts";
+import type { FakeKernel } from "./support/fake-kernel.ts";
 import { fakeHome } from "./support/fixtures.ts";
 import { removeHomes } from "./support/real-kernel.ts";
 
@@ -15,7 +15,10 @@ afterEach(async () => {
   await removeHomes();
 });
 
-async function connected(script: Parameters<typeof fakeHome>[0] = "plain", custom?: Parameters<typeof fakeHome>[1]) {
+async function connected(
+  script: Parameters<typeof fakeHome>[0] = "plain",
+  custom?: Parameters<typeof fakeHome>[1],
+) {
   const { home, fake } = await fakeHome(script, custom);
   servers.push(fake);
   const client = await KernelClient.connect({ appHome: home, as: "owner" });
@@ -42,7 +45,12 @@ describe("KernelClient calls", () => {
           `${JSON.stringify({
             jsonrpc: "2.0",
             id: hook.request.id,
-            result: { status: "ok", instance_id: `r${hook.request.id}`, server_version: "0.1.0", clients: 1 },
+            result: {
+              status: "ok",
+              instance_id: `r${hook.request.id}`,
+              server_version: "0.1.0",
+              clients: 1,
+            },
           })}\n`,
         );
       }, delay);
@@ -56,27 +64,33 @@ describe("KernelClient calls", () => {
 
   it("refuses a request with a field the method does not have, before anything is sent", async () => {
     const { client, fake } = await connected();
-    const error = await client.call("run.get", { run_id: "run-1", extra: true } as never).catch((caught: unknown) => caught);
+    const error = await client
+      .call("run.get", { run_id: "run-1", extra: true } as never)
+      .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(KernelError);
     expect((error as KernelError).code).toBe("ERR_SCHEMA_UNKNOWN_FIELD");
     expect((error as KernelError).outcome).toBe("not_sent");
     expect(fake.seen.get("run.get") ?? 0).toBe(0);
   });
 
-  it("accepts an answer with an extra field, as a later minor version may add one", async () => {
+  it("accepts an answer with an extra field, as a later minor version may add one, and returns its declared shape", async () => {
     const { client } = await connected("plain", (hook) => {
       if (hook.request.method !== "kernel.ping") return false;
-      hook.write(`${JSON.stringify({ jsonrpc: "2.0", id: hook.request.id, result: { pong: true, extra: 1 } })}\n`);
+      hook.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: hook.request.id, result: { pong: true, extra: 1 } })}\n`,
+      );
       return true;
     });
-    await expect(client.call("kernel.ping", {})).resolves.toEqual({ pong: true, extra: 1 });
+    await expect(client.call("kernel.ping", {})).resolves.toEqual({ pong: true });
   });
 
   it("gives an abort before the call is sent, and sends nothing", async () => {
     const { client, fake } = await connected("silent");
     const controller = new AbortController();
     controller.abort();
-    const error = await client.call("kernel.ping", {}, { signal: controller.signal }).catch((caught: unknown) => caught);
+    const error = await client
+      .call("kernel.ping", {}, { signal: controller.signal })
+      .catch((caught: unknown) => caught);
     expect((error as KernelError).code).toBe("ERR_ABORTED");
     expect((error as KernelError).outcome).toBe("not_sent");
     expect(fake.seen.get("kernel.ping") ?? 0).toBe(0);
@@ -85,7 +99,9 @@ describe("KernelClient calls", () => {
   it("fails a call that is aborted while it waits, with an unknown outcome", async () => {
     const { client } = await connected("silent");
     const controller = new AbortController();
-    const pending = client.call("kernel.ping", {}, { signal: controller.signal }).catch((caught: unknown) => caught);
+    const pending = client
+      .call("kernel.ping", {}, { signal: controller.signal })
+      .catch((caught: unknown) => caught);
     setTimeout(() => controller.abort(), 30);
     const error = await pending;
     expect((error as KernelError).code).toBe("ERR_ABORTED");
@@ -94,7 +110,9 @@ describe("KernelClient calls", () => {
 
   it("fails a call after its own deadline, with an unknown outcome", async () => {
     const { client } = await connected("silent");
-    const error = await client.call("kernel.ping", {}, { deadlineMs: 50 }).catch((caught: unknown) => caught);
+    const error = await client
+      .call("kernel.ping", {}, { deadlineMs: 50 })
+      .catch((caught: unknown) => caught);
     expect((error as KernelError).code).toBe("ERR_DEADLINE");
     expect((error as KernelError).outcome).toBe("unknown_outcome");
   });

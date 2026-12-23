@@ -9,7 +9,7 @@ describe("line splitting", () => {
   it("joins lines that arrive in pieces", () => {
     const splitter = new LineSplitter();
     expect(decode(splitter.push(Buffer.from('{"a":1}\n{"b"')))).toEqual(['{"a":1}']);
-    expect(decode(splitter.push(Buffer.from(':2}\n')))).toEqual(['{"b":2}']);
+    expect(decode(splitter.push(Buffer.from(":2}\n")))).toEqual(['{"b":2}']);
   });
 
   it("keeps a Greek letter whole when its bytes arrive in two pieces", () => {
@@ -21,7 +21,8 @@ describe("line splitting", () => {
   });
 
   it("accepts a line of exactly 4 MiB and refuses one byte more", () => {
-    const line = (size: number): Buffer => Buffer.concat([Buffer.alloc(size, 0x61), Buffer.from("\n")]);
+    const line = (size: number): Buffer =>
+      Buffer.concat([Buffer.alloc(size, 0x61), Buffer.from("\n")]);
     const splitter = new LineSplitter();
     expect(splitter.push(line(MAX_LINE_BYTES))).toHaveLength(1);
     const refused = (() => {
