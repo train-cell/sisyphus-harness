@@ -1,0 +1,147 @@
+/** The parts of a measurement: the climb, the wait, and the private folder with its programs. */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { climb, levelsFor, SLOWER } from "../src/bench/hardware/ramp.ts";
+import { waitForRoom } from "../src/bench/hardware/wait.ts";
+import { Workshop } from "../src/bench/hardware/workshop.ts";
+
+const folders: string[] = [];
+const open: Workshop[] = [];
+afterEach(async () => {
+  for (const workshop of open.splice(0)) await workshop.close();
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+function base(): string {
+  const folder = mkdtempSync(join(tmpdir(), "bench-test-"));
+  folders.push(folder);
+  return folder;
+}
+
+function workshopIn(folder: string): Workshop {
+  const workshop = Workshop.open({ TMPDIR: folder });
+  open.push(workshop);
+  return workshop;
+}
+
+const never = new AbortController().signal;
+
+describe("how many work at the same time", () => {
+  /** Each one takes 100 ms while there is a core for it, and longer in proportion when there is none. */
+  const machine = (cores: number) => async (atOnce: number) =>
+    Array.from({ length: atOnce }, () => 100 * Math.max(1, atOnce / cores));
+  const always = async () => true;
+
+  it("ends where each one becomes slower", async () => {
+    const levels = levelsFor(18);
+    expect(levels).toEqual([1, 2, 3, 4, 6, 8, 12, 16, 18]);
+    expect(await climb({ levels, run: machine(4), goesOn: always })).toBe(6);
+    expect(await climb({ levels, run: machine(64), goesOn: always })).toBe(18);
+    expect(await climb({ levels, run: machine(1), goesOn: always })).toBe(1);
+    expect(SLOWER).toBeLessThan(2);
+  });
+
+  it("tries no more than there are cores, and never so many that the memory is gone", () => {
+    expect(levelsFor(1)).toEqual([1]);
+    expect(levelsFor(2)).toEqual([1, 2]);
+    expect(Math.max(...levelsFor(128))).toBe(24);
+  });
+
+  it("one that hangs behind does not end the climb, and no time or no room does", async () => {
+    const levels = levelsFor(8);
+    const oneSlow = async (atOnce: number) => [
+      ...Array.from({ length: atOnce }, () => 100),
+      ...(atOnce > 2 ? [5000] : []),
+    ];
+    expect(await climb({ levels, run: oneSlow, goesOn: always })).toBe(8);
+    expect(await climb({ levels, run: oneSlow, goesOn: async (level) => level <= 3 })).toBe(3);
+  });
+});
+
+describe("the wait for room", () => {
+  it("says for what, once for each change, and goes on when nothing is there any more", async () => {
+    const answers = [["load"], ["load"], ["foreground", "memory"], []];
+    const said: string[] = [];
+    await waitForRoom({
+      ask: async () => answers.shift() ?? [],
+      say: (text) => said.push(text),
+      signal: never,
+      everyMs: 1,
+    });
+    expect(said).toHaveLength(2);
+    expect(said[0]).toMatch(/processor.*--now/s);
+    expect(said[1]).toMatch(/your runs.*memory/s);
+  });
+
+  it("does not wait for what the measurement does itself", async () => {
+    const ask = async () => ["load", "gpu", "heat"];
+    const say = () => expect.unreachable("it waits for itself");
+    await waitForRoom({ ask, say, signal: never, everyMs: 1, isOwnWork: true });
+  });
+
+  it("ends at once with Ctrl-C", async () => {
+    const stop = new AbortController();
+    const waits = waitForRoom({
+      ask: async () => ["load"],
+      say: () => stop.abort(),
+      signal: stop.signal,
+      everyMs: 60_000,
+    });
+    await expect(waits).rejects.toThrow(/abort/i);
+  });
+});
+
+describe("the private folder", () => {
+  it("is only for this user, and goes with every program in it", async () => {
+    const place = base();
+    const workshop = workshopIn(place);
+    const [name = ""] = readdirSync(place);
+    expect(name).toContain(String(process.pid));
+    expect(execFileSync("ls", ["-ld", workshop.folder], { encoding: "utf8" })).toMatch(
+      /^drwx------/,
+    );
+    const child = workshop.start("/bin/sleep", ["60"]);
+    writeFileSync(join(workshop.folder, "αρχείο"), "1");
+    await workshop.close();
+    expect(child.signalCode).toBe("SIGKILL");
+    expect(readdirSync(place)).toEqual([]);
+  });
+
+  it("a program ends with the signal, and one that fails says so", async () => {
+    const workshop = workshopIn(base());
+    const { ms, out } = await workshop.run("/bin/echo", ["καλημέρα"], never);
+    expect(out).toBe("καλημέρα\n");
+    expect(ms).toBeGreaterThan(0);
+    await expect(workshop.run("/usr/bin/false", [], never)).rejects.toMatchObject({
+      code: "ERR_BENCH_PROGRAM",
+    });
+    await expect(workshop.run("/not/there", [], never)).rejects.toMatchObject({ code: "ENOENT" });
+    const stop = new AbortController();
+    const long = workshop.run("/bin/sleep", ["60"], stop.signal);
+    stop.abort();
+    await expect(long).rejects.toThrow(/abort/i);
+  });
+
+  it("what a killed measurement left is removed, and the folder of one that works is not", async () => {
+    const place = base();
+    const gone = Number(execFileSync("/bin/sh", ["-c", "echo $$"], { encoding: "utf8" }));
+    const [left, used, other] = [
+      `hbench-${gone}-abc123`,
+      `hbench-${process.ppid}-abc123`,
+      "somebody-else",
+    ].map((name) => join(place, name));
+    for (const folder of [left, used, other]) {
+      mkdirSync(folder ?? "");
+      writeFileSync(join(folder ?? "", "data"), "x");
+    }
+    workshopIn(place);
+    expect([left, used, other].map((folder) => existsSync(folder ?? ""))).toEqual([
+      false,
+      true,
+      true,
+    ]);
+  });
+});

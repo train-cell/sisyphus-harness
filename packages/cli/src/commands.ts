@@ -1,5 +1,6 @@
 /** All commands. One that does not work yet is not here. */
 import type { Command } from "./command.ts";
+import { benchHardware } from "./commands/bench.ts";
 import { cancel } from "./commands/cancel.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { doctor } from "./commands/doctor.ts";
@@ -26,5 +27,6 @@ export const COMMANDS: readonly Command[] = [
   keySet,
   keyStatus,
   keyDelete,
+  benchHardware,
   doctor,
 ];

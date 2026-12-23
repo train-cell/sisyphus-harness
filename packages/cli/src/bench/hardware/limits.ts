@@ -1,0 +1,144 @@
+/**
+ * From readings to limits (plan Appendix J1). One pure function: the same readings give the same limits, and each limit says why.
+ *
+ * Every limit is the lowest of several bounds, so readings that contradict each other lead to the careful answer. The kernel does not
+ * trust the result either: it caps each number by the cores and the memory that it sees itself, and lowers it while there is less room.
+ */
+import type { HardwareProfile, Reading } from "./numbers.ts";
+
+export type Machine = HardwareProfile["machine"];
+export type Limits = HardwareProfile["limits"];
+export type Reason = HardwareProfile["reasons"][number];
+export interface Heat {
+  readonly before: HardwareProfile["heat_before"];
+  readonly after: HardwareProfile["heat_after"];
+}
+
+const GIB = 1024 ** 3;
+/** What the system and the other programs of the person keep: this much, or a quarter of the memory when that is more. */
+const RESERVE = 4 * GIB;
+/** What one of each is planned with. A build or a large test takes far more than the small programs of the measurement. */
+const RUN = GIB / 2;
+const SANDBOX = GIB;
+const TEST_JOB = 2 * GIB;
+/** A model larger than this share of the memory leaves nothing for its context. */
+const MODEL_SHARE = 2 / 3;
+const LEVELS = ["normal", "warning", "critical"];
+
+/** One bound with the sentence that explains it. */
+interface Bound {
+  readonly most: number;
+  readonly from: string | null;
+  readonly says: string;
+}
+
+const clamp = (value: number, low: number, high: number): number =>
+  Math.min(high, Math.max(low, value));
+const gigabytes = (bytes: number): string => `${Math.round(bytes / GIB)} GB`;
+
+export function limitsOf(
+  machine: Machine,
+  readings: readonly Reading[],
+  heat: Heat,
+): { limits: Limits; reasons: Reason[] } {
+  const { cores, memory_bytes: total } = machine;
+  const value = (id: string) => readings.find(({ reading_id }) => reading_id === id)?.value ?? null;
+  const spare = total - Math.max(Math.min(RESERVE, total / 2), total / 4);
+  const isHotter =
+    LEVELS.indexOf(heat.after ?? "") > Math.max(0, LEVELS.indexOf(heat.before ?? ""));
+  const [one, all] = [value("cpu_one_core"), value("cpu_all_cores")];
+  const times = one === null || all === null || one <= 0 ? null : all / one;
+
+  const memoryFor = (each: number, what: string): Bound => ({
+    most: Math.floor(spare / each),
+    from: null,
+    says: `${gigabytes(spare)} of ${gigabytes(total)} of memory are for the harness, and each ${what} may need ${gigabytes(each)}.`,
+  });
+  const coresFor = (atOnce: number | null): Bound[] =>
+    times === null
+      ? []
+      : [
+          {
+            most: Math.round(times),
+            from: "cpu_all_cores",
+            says: `${atOnce === null ? "All" : `${atOnce} ran at once, but all`} cores together did only ${times.toFixed(1)} times the work of one.`,
+          },
+        ];
+  const measured = (id: string, what: string, careful: number): Bound => {
+    const atOnce = value(id);
+    return atOnce === null
+      ? { most: careful, from: null, says: `It was not measured, so this is a careful number.` }
+      : {
+          most: atOnce,
+          from: id,
+          says: `${atOnce} ${what} ran at once before each became slower.`,
+        };
+  };
+
+  const sandboxes = lowest(isHotter, [
+    measured("sandboxes_at_once", "commands in the sandbox", clamp(Math.floor(cores / 2), 2, 8)),
+    { most: cores, from: null, says: `This computer has ${count(cores, "core")}.` },
+    ...coresFor(value("sandboxes_at_once")),
+    memoryFor(SANDBOX, "command"),
+  ]);
+  const testJobs = lowest(isHotter, [
+    measured("test_jobs_at_once", "heavy programs", clamp(Math.floor(cores / 4), 1, 4)),
+    { most: cores - 1, from: null, says: `One of ${count(cores, "core")} stays free for you.` },
+    ...coresFor(value("test_jobs_at_once")),
+    memoryFor(TEST_JOB, "test or build"),
+  ]);
+  // A run works on one command at a time, so more runs than places would only wait for each other.
+  const runs = sandboxes.most;
+  const cron = Math.max(1, Math.floor(runs / 2));
+  const forModel = spare - runs * RUN - testJobs.most * TEST_JOB;
+  const model = Math.floor(clamp(forModel, 0, total * MODEL_SHARE));
+
+  const limits: Limits = {
+    runs,
+    sandboxes: sandboxes.most,
+    test_jobs: testJobs.most,
+    cron_jobs: cron,
+    local_model_bytes: model < GIB ? 0 : model,
+  };
+  const because = (limit: Reason["limit"], text: string, from: string | null = null): Reason => ({
+    limit,
+    reading_id: from,
+    text,
+  });
+  return {
+    limits,
+    reasons: [
+      because("sandboxes", sandboxes.says, sandboxes.from),
+      because("test_jobs", testJobs.says, testJobs.from),
+      because(
+        "runs",
+        "A run works on one command at a time, so there is one run for each place in the sandbox.",
+        sandboxes.from,
+      ),
+      because("cron_jobs", "Half of the runs, so that your own work always finds a place."),
+      because(
+        "local_model_bytes",
+        model < GIB
+          ? `Nothing useful is left of ${gigabytes(total)} of memory when the runs and the tests work.`
+          : `That much of ${gigabytes(total)} of memory is left when the runs and the tests work.`,
+      ),
+      ...(heat.before === null && heat.after === null
+        ? [because(null, "This computer says nothing about its heat, so no limit depends on it.")]
+        : []),
+    ],
+  };
+}
+
+const count = (number: number, what: string): string =>
+  `${number} ${what}${number === 1 ? "" : "s"}`;
+
+/** The lowest bound counts, and the first of equal ones, because a measurement says more than a rule. Never less than one. */
+function lowest(isHotter: boolean, bounds: readonly Bound[]): Bound {
+  const [first, ...others] = bounds;
+  if (first === undefined) throw new TypeError("a limit needs a bound");
+  const bound = others.reduce((low, next) => (next.most < low.most ? next : low), first);
+  const most = Math.max(1, Math.floor(bound.most));
+  if (!isHotter) return { ...bound, most };
+  const says = `${bound.says} Half of it counts, because the computer grew hot.`;
+  return { ...bound, most: Math.ceil(most / 2), says };
+}
