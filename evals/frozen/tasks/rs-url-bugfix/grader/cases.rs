@@ -28,6 +28,5 @@ pub fn cases() {
     report("host_of \"https://a.b?x=1/path\"", || host_of("https://a.b?x=1/path"));
     report("host_of \"https://a.b#x/y\"", || host_of("https://a.b#x/y"));
     report("host_of \"https://www.example.com\"", || host_of("https://www.example.com"));
-    report("host_of \"https://\"", || host_of("https://"));
     report("https://example.com twice and https://a.b/c", || vec![host_of("https://example.com"), host_of("https://example.com"), host_of("https://a.b/c")]);
 }

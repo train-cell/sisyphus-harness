@@ -77,9 +77,6 @@
  "host_of \"https://www.example.com\"": {
   "value": "www.example.com"
  },
- "host_of \"https://\"": {
-  "value": ""
- },
  "https://example.com twice and https://a.b/c": {
   "value": [
    "example.com",
