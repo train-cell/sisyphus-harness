@@ -60,8 +60,8 @@ async function around(): Promise<{
   return { at, temporary, env };
 }
 
-/** The kernel of a computer that the test describes, in the files that Linux has. */
-async function onBusyMachine<T>(work: () => Promise<T>): Promise<T> {
+/** The kernel of a computer with this load that the test describes, in the files that Linux has. */
+async function onMachine<T>(load: string, work: () => Promise<T>): Promise<T> {
   const folder = mkdtempSync(join(tmpdir(), "m-"));
   folders.push(folder);
   mkdirSync(join(folder, "proc"));
@@ -69,7 +69,8 @@ async function onBusyMachine<T>(work: () => Promise<T>): Promise<T> {
     join(folder, "proc/meminfo"),
     `MemTotal: ${totalmem() / 1024} kB\nMemAvailable: ${totalmem() / 2048} kB\n`,
   );
-  writeFileSync(join(folder, "proc/loadavg"), "4000.00 0.05 0.01 1/500 12345\n");
+  writeFileSync(join(folder, "proc/loadavg"), `${load} 0.05 0.01 1/500 12345\n`);
+  mkdirSync(join(folder, "sys/class/power_supply"), { recursive: true });
   process.env.HARNESS_SENSORS = folder;
   try {
     return await work();
@@ -125,7 +126,8 @@ describe("bench hardware", () => {
   it("measures, keeps the profile in the kernel, and leaves nothing behind", {
     timeout: 60_000,
   }, async () => {
-    const { at, temporary, env } = await around();
+    // Its room does not change while the test runs, so the limits are what the kernel then keeps.
+    const { at, temporary, env } = await onMachine("0.00", around);
     let asked = 0;
     const server = createServer((_, answer) => {
       asked += 1;
@@ -162,7 +164,8 @@ describe("bench hardware", () => {
 
     const { newest, at_once } = await at.owner.call("ability.hardware", {});
     expect(newest).toMatchObject({ profile, changed: [] });
-    expect(at_once.basis).toBe("measured");
+    const { local_model_bytes: _, ...numbers } = profile.limits;
+    expect(at_once).toEqual({ basis: "measured", ...numbers });
     // Nothing of the measurement is in the ledger of the person: no session, no run.
     expect((await at.system.call("ledger.session_list", {})).sessions).toEqual([]);
     expect(asked, "no model server was asked for anything").toBe(0);
@@ -208,7 +211,7 @@ describe("bench hardware", () => {
   });
 
   it("waits while the computer is busy, says for what, and goes on with --now", async () => {
-    await onBusyMachine(async () => {
+    await onMachine("4000.00", async () => {
       const { temporary, env } = await around();
       const waits = start(["bench", "hardware"], env);
       await waits.says("Waiting, because other programs keep the processor busy");
