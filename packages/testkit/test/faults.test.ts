@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installEgressGuard } from "../src/egress/guard.ts";
 import { defineFaultPoint, faultPoint, listFaultPoints } from "../src/faults/fault-point.ts";
 import {
@@ -307,7 +307,9 @@ describe("running a program", () => {
     });
     expect(performance.now() - started).toBeLessThan(5000);
     expect(run).toMatchObject({ timedOut: true, signal: "SIGKILL", stdout: "here\n" });
-    expect(() => process.kill(Number(readFileSync(pidFile, "utf8")), 0)).toThrow(/ESRCH/);
+    // A stopped program is gone once the system has collected it, a moment after its end.
+    const grandchild = Number(readFileSync(pidFile, "utf8"));
+    await vi.waitFor(() => expect(() => process.kill(grandchild, 0)).toThrow(/ESRCH/), 5000);
   });
 
   it("does not wait for a grandchild after the program itself has ended", async () => {

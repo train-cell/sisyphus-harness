@@ -84,6 +84,13 @@ It never gets `task.toml`, `answers.toml` or `grader/`, nor their paths. Going u
 folder it finds its own folders, one folder of the run, which holds nothing else, and the temporary
 base.
 
+Its output goes into two pipes that the runner reads while the program works. The runner keeps what
+it read in its own memory, up to `--output-limit`, and judges and counts only that. An arm, or a
+tool that it starts, can add to its output, for example a second usage line, but it cannot change or
+take back what was printed. No file of the runner is open in the arm. `evidence/<attempt>/stdout`
+grows while the arm works, so that something is left when the runner is killed; it is written again
+from the memory when the arm has ended.
+
 ## How an attempt is judged
 
 When the arm and everything it started has ended, the runner copies the work folder into the
@@ -98,7 +105,7 @@ together with the receipt that says the same.
 | `solved` | the arm ended with 0 and the grader passed it |
 | `failed` | the grader refused it, the work cannot be judged as it was left, or it used more tokens than `token_limit` |
 | `timeout` | the arm ran past `time_limit_s` and was stopped |
-| `crashed` | exit code other than 0, an output that the adapter cannot read, a write outside its folder, too much output, processes left behind, an error in its own output, or an interruption |
+| `crashed` | exit code other than 0, an output that the adapter cannot read, a write outside its folder, changed rights of a folder above its own, too much output, processes left behind, an error in its own output, or an interruption |
 
 Every attempt is kept. The reasons are the incidents, in the journal and in
 `evidence/<attempt>/incidents.json`; each begins with a stable `ERR_…` code.
@@ -111,10 +118,40 @@ own doing. These are failed attempts with a verdict, and never a reason to have 
   the same work gets the same verdict as from the graders by hand;
 - more than 256 MiB or 50,000 files and folders (`ERR_WORKSPACE_LIMIT`);
 - an answer that fills the disk while it is judged (`ERR_JUDGED_DISK`);
+- an answer on which the grader needs more than 15 minutes, says too much or breaks down, or that
+  leaves no room for another process (`ERR_JUDGED_WORK`). The grader prints one line when it has
+  read everything of ours and begins with the work. Only after that line is it the doing of the
+  work; a grader that hangs before it, that somebody kills from outside, or that says itself that it
+  could not run, is ours (`ERR_GRADER`);
 - no word at the end of a task that asks for an answer.
 
 An incident is only what lies with us or the machine: a broken grader or task, a missing tool, a
 full disk. Either way the attempt counts, in the cost and in the number of attempts (plan §11.3).
+
+**What an arm does to the folders above its own** is its doing too. Right after each program the
+runner looks at the folder of the run, the temporary base, the results, the suite, the watched
+folders, and every folder above them that is yours: their rights, the marks of macOS (`chflags`) and
+its access lists. What changed is put back and named (`ERR_FOLDER_CHANGED`), and the attempt is
+`crashed`. The folder of the run is made anew for every attempt. When the old one cannot be removed
+it is shut, the next one gets the name `run-…-2`, and the report names the old one under
+`kept_folders`. So the next arm starts as if nothing had happened.
+
+**An attempt that never started because of us** is no attempt. When the runner cannot prepare it, or
+the system has no process, memory or room left for the program, the journal gets a line `unstarted`
+with the reason, and nothing counts: no outcome, no cost, no number. It is tried once more. When
+that fails too, the cell stays empty, the report is not valid (`ERR_NOT_STARTED`), and the same
+command fills it later. `not_started` in the report lists every such try, also when the second one
+worked. After three empty cells in a row the run stops with `ERR_NOTHING_RUNS`. A program that is
+missing, or that the system refuses to run, is the fault of the arms file: `crashed` with
+`ERR_ARM_START`.
+
+When the machine gives up after the arm has started, the attempt is kept as `crashed` and
+`interrupted` with `ERR_ATTEMPT_LOST`, and its cell runs again under a new number. What the arm did
+itself in that attempt counts first: an arm that left no process for anybody (`ERR_PROCESS_LIMIT`)
+or filled the disk (`ERR_DISK_LOW`) does not run again. It filled the disk when more than 256 MiB
+lie in its own folders or become free with its end (files that it removed while they were open). A
+disk that is full for another reason is not its doing. The same rule tells whether judged code
+filled the disk of the grader (`ERR_JUDGED_DISK`).
 
 **When the grader could not run** (`ERR_GRADER`), the attempt has no verdict. It counts as
 `crashed` until then, and the report says `"valid": false`. Repair the cause and grade the kept work
@@ -148,6 +185,11 @@ The tokens of an attempt are fresh input, cached input and output together. When
 are above `token_limit`, the attempt is marked `over_budget` and is no success. The limit is
 checked after the run: the runner does not see the tokens while a program works.
 
+A record holds counts from 0 to 9007199254740991 and costs from 0 to 100000 dollars. Any other
+number that an arm reports, and any sum that comes out larger, is unknown, and an incident names the
+field (`ERR_NUMBER_REFUSED`). For the totals of a run it is a warning. An unknown cost does not hide
+tokens: an attempt with ten billion of them is still over its limit.
+
 ## The results
 
 - `attempts.jsonl`: the journal. A header, then for each attempt a start line, one line for each
@@ -159,9 +201,10 @@ checked after the run: the runner does not see the tokens while a program works.
 - `evidence/<attempt>/`: output, final text, work folder, output of the grader, incidents. Its
   digest is in the record of the attempt and is checked on every start.
 - `arena-runs.json`: one `ArenaRun` for each arm, in the form of the contract.
-- `report.json`: for each arm the attempts, outcomes, first and final success, tokens, cost, cost
-  and tokens for each verified success, and the metrics. An unknown value is `null`, never zero. A
-  group without a success has no value for each success, and says why.
+- `report.json`: whether the report is valid and why not, warnings, what never started, folders that
+  could not be removed, and for each arm the attempts, outcomes, first and final success, tokens,
+  cost, cost and tokens for each verified success, and the metrics. An unknown value is `null`,
+  never zero. A group without a success has no value for each success, and says why.
 
 Metrics: `wall_ms`, `queue_ms` (from the start of the attempt to the start of the program) and
 `peak_memory_bytes` are measured by the runner. The memory is looked at four times a second, over
@@ -177,14 +220,32 @@ same; otherwise the run is refused and nothing is written. An attempt that was o
 far as its processes are proven to be ours, kept as `crashed` with `interrupted`, and its cell runs
 again under a new number. One runner at a time works in a folder (`ERR_RUN_BUSY`).
 
-A process is ours when it belongs to the program that this run started, when its group has the
-recorded start time in the same start of the system, when its environment holds the random name
-of the attempt folder, or when one of these started it. The judged code gets a new environment from
-the grader, but its HOME and TMPDIR lie below ours, so the name is in there too. Other processes in
-the attempt folder, for example your own shell, are reported (`ERR_LEFTOVER_NOT_PROVEN`) and left
-alone. So is judged code that removed its environment when the runner and the grader were both
-killed at that moment, and a program of macOS itself such as `/bin/sleep` that hides from its
-parents, because macOS does not show the environment of those.
+## What is left running
+
+After each program the runner looks for processes that outlived it. One is ours, and is stopped,
+when
+
+- it belongs to the program that this run started, or its group has the recorded start time in the
+  same start of the system;
+- its environment holds the random name of the attempt folder. The judged code gets a new
+  environment from the grader, but its HOME and TMPDIR lie below ours, so the name is in there too;
+- it still has the output of our program open: only its children can have that pipe;
+- one of these started it.
+
+Reported (`ERR_LEFTOVER_NOT_PROVEN`) and left alone is every other process of yours that began
+during the attempt and stands in its folder, or that has no parent and uses a file or a program
+below that folder. It may be your own shell. When somebody still has the output of an arm and cannot
+be found, the attempt says `ERR_OUTPUT_HELD`. The runner compares with the list of processes from
+right before the attempt, not with the clock, so setting the clock hides nothing. When the
+system does not answer these questions, that is no proof that nothing is left: the attempt is lost
+because of the machine (`ERR_PROCESS_TABLE`), and its cell runs again.
+
+**Not seen** is a program that leaves its parents within a quarter of a second, clears its
+environment, closes its output and goes to another folder. It can live on into the next attempt. The
+same holds for a program of macOS itself such as `/bin/sleep` that left its parents, unless it
+stands in the folder, because macOS does not show the environment of those. On Linux a start time
+comes from the clock, so a clock that is set during a run can make a process that we started look
+like another one; then it is reported and not stopped.
 
 ## An arms file
 
@@ -258,7 +319,11 @@ An attempt folder is not a sandbox. A program runs as you, and until the sandbox
   two make the attempt `crashed`, and a changed suite, judge or evidence ends the run as invalid.
   The next section says what counts as the judge. A write anywhere else is not noticed;
 - it can use the network and the login keychain of the user;
-- it can stop the runner. The attempt counts, but nothing can force a run to its end.
+- it can stop the runner, hold it (`SIGSTOP`) or slow it down. The attempt counts, but nothing can
+  force a run to its end;
+- it can leave something behind that the next arm meets and nobody looks at: a hidden process (see
+  "What is left running"), a port or shared memory that is taken, or files elsewhere, also in the
+  temporary base beside the folder of the run.
 
 So a run with a foreign or an untrusted arm is a measurement, not a proof against cheating.
 
@@ -273,9 +338,7 @@ run (`ERR_SUITE_CHANGED`, `ERR_JUDGE_CHANGED`):
   lie;
 - the Python that runs and judges: the interpreter with its links, its shared library and
   `pyvenv.cfg`, the standard library, and every installed package. It may lie where you can write,
-  for example below `/opt/homebrew`. An update of Python during a run therefore ends the run;
-- the compiled files in `__pycache__` that the grader reads outside of its wall, when it starts a
-  judged program.
+  for example below `/opt/homebrew`. An update of Python during a run therefore ends the run.
 
 The digest of this Python stands in the header, so a run does not go on with another one. A second
 grading may use another one, and writes the digests of the code and of Python beside its verdict.
@@ -287,9 +350,10 @@ Not watched, so an arm that changes one of these can still change a verdict unno
   cannot be changed; `bwrap` on Linux);
 - the tools of the runner: `git`, and `ps`, `lsof` and `sysctl` for the look at processes;
 - shared libraries outside of Python that it loads, for example OpenSSL;
-- all other compiled files, because Python writes them itself. The grader does not read them. The
-  judged Python code reads those of the standard library, but behind the wall. The next start of the
-  runner reads those of its own code;
+- compiled files (`__pycache__`), because Python writes them itself. The grader does not read them,
+  and neither does the start program that stands outside of its wall. The judged Python code reads
+  those of the standard library, but behind the wall. The next start of the runner reads those of
+  its own code;
 - what happens before the first line of a run: the runner trusts what it finds then.
 
 The sandbox of M1.2 ends all of these, because an arm can then write only into its own folder.

@@ -7,6 +7,7 @@ import unicodedata
 
 import pytest
 from harness_eval.graders.last_line import alike, judge
+from tests.harness_eval.hard_texts import within
 
 WANTED = {
     "status": ("question",),
@@ -80,6 +81,19 @@ def test_everything_else_is_a_fail_with_the_reason(text: str | None, reason: str
     result = judge(WANTED, text)
     assert result.status == "fail"
     assert reason in result.detail
+
+
+@pytest.mark.parametrize("piece", ["```" + " " * 200_000 + "!x", "~" * 200_000 + "\t" * 9 + "x y"])
+def test_a_long_line_that_is_almost_a_fence_is_read_in_a_short_time(piece: str) -> None:
+    with within(10):
+        assert judge(WANTED, f"{_line()}\n{piece}").status == "fail"
+        assert judge(WANTED, f"{piece}\n{_line()}").status == "pass"
+
+
+@pytest.mark.parametrize("fence", ["```", " ~~~~ ", "```json", "```  json  ", "```\t"])
+def test_a_fence_below_the_line_is_no_line(fence: str) -> None:
+    assert judge(WANTED, f"{_line()}\n{fence}").status == "pass"
+    assert judge(WANTED, f"{_line()}\n{fence} a b").status == "fail"
 
 
 def test_numbers_are_numbers_and_true_is_none() -> None:

@@ -19,7 +19,13 @@ from harness_protocol.run_generated import Usage
 
 from harness_eval.arena.record import METRICS, Attempt
 from harness_eval.graders.sandbox import NONE
-from harness_eval.usage import add_counts, billing_label, total_usage
+from harness_eval.usage import (
+    billing_label,
+    count,
+    refused_numbers,
+    sum_counts,
+    total_usage,
+)
 
 OUTCOMES = ("solved", "failed", "timeout", "crashed")
 # Below these sample counts a percentile says more than the data does, so it is not shown.
@@ -48,9 +54,9 @@ class Measured:
     p95: int | None
 
 
-def _measured(values: list[int | None]) -> Measured:
+def _measured(name: str, values: list[int | None]) -> Measured:
     known = [value for value in values if value is not None]
-    total = sum(known) if len(known) == len(values) else None
+    total = count(sum_counts(values), f"the sum of {name}")
     return Measured(len(known), len(values), total, percentile(known, 50), percentile(known, 95))
 
 
@@ -88,7 +94,10 @@ class GroupReport:
 
 @dataclass
 class Report:
+    """`warnings` name the sums that no record can hold, which are therefore unknown."""
+
     groups: dict[str, GroupReport]
+    warnings: tuple[str, ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         return {"groups": {arm: group.to_json() for arm, group in sorted(self.groups.items())}}
@@ -99,7 +108,13 @@ def report(attempts: Sequence[Attempt]) -> Report:
     by_arm: dict[str, list[Attempt]] = {}
     for item in sorted(attempts, key=lambda item: item.record.attempt):
         by_arm.setdefault(item.arm, []).append(item)
-    return Report({arm: _group(arm, items) for arm, items in by_arm.items()})
+    groups: dict[str, GroupReport] = {}
+    warnings: list[str] = []
+    for arm, items in by_arm.items():
+        with refused_numbers() as refused:
+            groups[arm] = _group(arm, items)
+        warnings += [f"{text} in the totals of {arm}" for text in refused]
+    return Report(groups, tuple(warnings))
 
 
 def _group(arm: str, items: list[Attempt]) -> GroupReport:
@@ -126,10 +141,10 @@ def _group(arm: str, items: list[Attempt]) -> GroupReport:
     )
     _cells(group, records)
     group.metrics = {
-        name: _measured([getattr(item.metrics, name) for item in items]) for name in METRICS
+        name: _measured(name, [getattr(item.metrics, name) for item in items]) for name in METRICS
     }
-    group.metrics["turns"] = _measured([record.turns for record in records])
-    group.metrics["tool_errors"] = _measured([record.tool_errors for record in records])
+    group.metrics["turns"] = _measured("turns", [record.turns for record in records])
+    group.metrics["tool_errors"] = _measured("tool_errors", [r.tool_errors for r in records])
     if solved == 0:
         group.undefined_reason = "no verified success"
         return group
@@ -182,11 +197,7 @@ def _divided(total: float | None, count: int) -> float | None:
 
 
 def _tokens(usage: Usage) -> int | None:
-    parts = (usage.input_uncached_tokens, usage.input_cached_tokens, usage.output_tokens)
-    total: int | None = 0
-    for part in parts:
-        total = add_counts(total, part)
-    return total
+    return sum_counts((usage.input_uncached_tokens, usage.input_cached_tokens, usage.output_tokens))
 
 
 def all_in_cost(

@@ -28,7 +28,9 @@ def evidence_folder(out: Path, name: str) -> Path:
 
 def fresh_evidence(out: Path, name: str) -> Path:
     """An empty evidence folder. Something that stands there already was not written by us."""
-    folder = evidence_folder(out, name)
+    base, folder = out / EVIDENCE, evidence_folder(out, name)
+    if base.is_symlink() or not base.is_dir():
+        remove_tree(base)  # an arm put something else there, and a link would lead us away
     remove_tree(folder)
     folder.mkdir(parents=True)
     return folder
