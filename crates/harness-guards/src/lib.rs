@@ -4,6 +4,7 @@
 //! The rule for every question here: when the answer is not known, it is the careful one.
 
 pub mod autopromote;
+pub mod away;
 pub mod budget;
 mod error;
 mod file;
