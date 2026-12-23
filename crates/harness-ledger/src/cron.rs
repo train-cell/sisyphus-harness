@@ -139,29 +139,71 @@ pub fn claim(
     scheduled_utc: &str,
     started_utc: &str,
 ) -> Result<Option<ExecutionRecord>> {
+    check_moments(scheduled_utc, started_utc)?;
+    let id = ledger.new_id("exec");
+    ledger.write(|tx| claim_in(tx, &id, job_id, scheduled_utc, started_utc))
+}
+
+/// Takes the execution of one scheduled moment in a transaction. `None` when the job is paused or the moment
+/// was taken before.
+fn claim_in(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    job_id: &str,
+    scheduled_utc: &str,
+    started_utc: &str,
+) -> Result<Option<ExecutionRecord>> {
+    let job = load_job(tx, job_id)?;
+    if !job.enabled {
+        return Ok(None);
+    }
+    let inserted = tx.execute(
+        "INSERT INTO cron_executions (exec_id, job_id, scheduled_utc, lease_epoch, started_utc, status, tokens_used, summary_json)
+         VALUES (?1, ?2, ?3, 0, ?4, 'running', 0, '{}')
+         ON CONFLICT(job_id, scheduled_utc) DO NOTHING",
+        params![id, job_id, scheduled_utc, started_utc],
+    )?;
+    if inserted == 0 {
+        return Ok(None);
+    }
+    load_exec(tx, id).map(Some)
+}
+
+/// Records one whole execution of a scheduled moment: the claim and the finish in one transaction, so a crash
+/// leaves either no execution or a finished one. `None` when the moment was taken or the job is paused.
+pub fn record(
+    ledger: &Ledger,
+    job_id: &str,
+    scheduled_utc: &str,
+    started_utc: &str,
+    finished_utc: &str,
+    ok: bool,
+    tokens_used: i64,
+) -> Result<Option<ExecutionRecord>> {
+    check_moments(scheduled_utc, started_utc)?;
+    if !is_utc_text(finished_utc) {
+        return Err(LedgerError::ContractRule {
+            path: "/finished_utc".into(),
+            message: "a finish moment is a UTC time".into(),
+        });
+    }
+    let id = ledger.new_id("exec");
+    ledger.write(|tx| {
+        let Some(started) = claim_in(tx, &id, job_id, scheduled_utc, started_utc)? else {
+            return Ok(None);
+        };
+        finish_in(tx, &started.exec_id, started.lease_epoch, ok, tokens_used, finished_utc).map(Some)
+    })
+}
+
+fn check_moments(scheduled_utc: &str, started_utc: &str) -> Result<()> {
     if !is_utc_text(scheduled_utc) || !is_utc_text(started_utc) {
         return Err(LedgerError::ContractRule {
             path: "/scheduled_utc".into(),
             message: "a scheduled moment is a UTC time".into(),
         });
     }
-    let id = ledger.new_id("exec");
-    ledger.write(|tx| {
-        let job = load_job(tx, job_id)?;
-        if !job.enabled {
-            return Ok(None);
-        }
-        let inserted = tx.execute(
-            "INSERT INTO cron_executions (exec_id, job_id, scheduled_utc, lease_epoch, started_utc, status, tokens_used, summary_json)
-             VALUES (?1, ?2, ?3, 0, ?4, 'running', 0, '{}')
-             ON CONFLICT(job_id, scheduled_utc) DO NOTHING",
-            params![id, job_id, scheduled_utc, started_utc],
-        )?;
-        if inserted == 0 {
-            return Ok(None);
-        }
-        load_exec(tx, &id).map(Some)
-    })
+    Ok(())
 }
 
 /// Finishes an execution. A worker with an old lease epoch is refused.
@@ -173,30 +215,39 @@ pub fn finish(
     tokens_used: i64,
     finished_utc: &str,
 ) -> Result<ExecutionRecord> {
-    ledger.write(|tx| {
-        let current = load_exec(tx, exec_id)?;
-        if current.lease_epoch != lease_epoch {
-            return Err(LedgerError::StaleLease);
-        }
-        if current.status != "running" {
-            return Err(LedgerError::InvalidTransition {
-                from: current.status,
-                to: "finished".into(),
-            });
-        }
-        let status = if ok { "succeeded" } else { "failed" };
-        tx.execute(
-            "UPDATE cron_executions SET status = ?2, tokens_used = ?3, finished_utc = ?4 WHERE exec_id = ?1",
-            params![exec_id, status, tokens_used, finished_utc],
-        )?;
-        tx.execute(
-            "UPDATE cron_jobs SET last_run_utc = ?2,
-                 consecutive_failures = CASE WHEN ?3 THEN 0 ELSE consecutive_failures + 1 END
-             WHERE job_id = ?1",
-            params![current.job_id, current.scheduled_utc, ok],
-        )?;
-        load_exec(tx, exec_id)
-    })
+    ledger.write(|tx| finish_in(tx, exec_id, lease_epoch, ok, tokens_used, finished_utc))
+}
+
+fn finish_in(
+    tx: &rusqlite::Transaction<'_>,
+    exec_id: &str,
+    lease_epoch: i64,
+    ok: bool,
+    tokens_used: i64,
+    finished_utc: &str,
+) -> Result<ExecutionRecord> {
+    let current = load_exec(tx, exec_id)?;
+    if current.lease_epoch != lease_epoch {
+        return Err(LedgerError::StaleLease);
+    }
+    if current.status != "running" {
+        return Err(LedgerError::InvalidTransition {
+            from: current.status,
+            to: "finished".into(),
+        });
+    }
+    let status = if ok { "succeeded" } else { "failed" };
+    tx.execute(
+        "UPDATE cron_executions SET status = ?2, tokens_used = ?3, finished_utc = ?4 WHERE exec_id = ?1",
+        params![exec_id, status, tokens_used, finished_utc],
+    )?;
+    tx.execute(
+        "UPDATE cron_jobs SET last_run_utc = ?2,
+             consecutive_failures = CASE WHEN ?3 THEN 0 ELSE consecutive_failures + 1 END
+         WHERE job_id = ?1",
+        params![current.job_id, current.scheduled_utc, ok],
+    )?;
+    load_exec(tx, exec_id)
 }
 
 /// The executions of a job, newest scheduled moment first.
