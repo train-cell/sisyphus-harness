@@ -1,0 +1,18 @@
+{
+  "name": "@harness/hooks",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hooks around the ten events of a run: approved scripts in the sandbox of the kernel that can refuse, ask or narrow, and never allow more",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@harness/protocol": "workspace:*",
+    "@harness/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@harness/testkit": "workspace:*"
+  }
+}
