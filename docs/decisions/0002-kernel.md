@@ -203,7 +203,7 @@ A client may send a write again, for example after a lost connection. The method
   stored: a repeat of `run.submit` or `run.resume` makes it again from the stored run. After a restart the secret is new, so
   `run_token` is the one member of a repeated answer that differs, and it is the one that works (as long as the lease of the run has not
   ended, see "A lost worker"). The principal of a worker is its run
-  with its lease epoch, so the commands of a lost worker are never answered to the next one: a repeated `run.dispatch_effect` would tell
+  with its lease epoch (a digest of the run ID when the name would be too long for the table), so the commands of a lost worker are never answered to the next one: a repeated `run.dispatch_effect` would tell
   it "dispatched" for an effect that the lost worker may have sent.
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
   same digest. The method takes no command ID; a `command_id` sent with it is ignored.
@@ -331,7 +331,8 @@ its token: a request names no epoch, and an effect or a receipt of another run i
 - **An effect** is prepared or dispatched only while the run works: not while it waits, is paused or reconciles. An effect in an event cannot
   name an approval; only the use of the approval prepares it (M1.2). At most 1,000 effects of a run are open at the same time, because
   its receipt must be able to list them.
-- **A run leaves `reconciling`** only when none of its effects is open, by whatever way it leaves.
+- **A run goes on from `reconciling`** only when none of its effects is open, by whatever way it goes on. It may end before that, with a
+  receipt that names them.
 - **The receipt of a worker** must list the open effects with their states, the used approvals and the base revision as the ledger has them.
   A receipt that hides an unknown effect is refused, so nobody closes a run and forgets what is still to be looked at.
 
@@ -344,7 +345,8 @@ was, so it is `unknown` after the start and is never sent again; somebody looks 
 
 - **Sign of life.** A worker lives as long as a connection with the token of its lease is open. The system closes the sockets of a process
   that dies, however it dies, so no clock of a worker is asked and no heartbeat is written: a slow worker, a sleeping computer or a long
-  model call never costs a run. After its last connection has ended, a worker has 5 seconds to connect again (`workers::GRACE`); the
+  model call never costs a run, as long as its token is valid. A token is valid until the deadline of the contract, or for 24 hours by the
+  clock of the computer when there is none; then the kernel closes the connection. After its last connection has ended, a worker has 5 seconds to connect again (`workers::GRACE`); the
   same time is given to whoever has just got a token. A worker keeps its connection open with a subscription to its own run, which is
   also how it hears that somebody has cancelled the run.
 - The list of the signs of life is in memory only. After a restart every run token is useless, so no earlier worker holds a run.
