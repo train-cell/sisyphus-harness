@@ -1,0 +1,6 @@
+# joinPath uses the trimSlashes helper, so the slash rule lives in one place.
+
+[[calls]]
+file = "src/paths.ts"
+caller = "joinPath"
+callee = "trimSlashes"

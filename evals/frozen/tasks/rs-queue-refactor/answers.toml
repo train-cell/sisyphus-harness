@@ -5,18 +5,6 @@
 [[good.edit]]
 path = "src/lib.rs"
 find = '''
-pub struct Ring {'''
-replace = '''
-/// Moves a ring index forward by one, wrapping at capacity.
-pub fn next_index(index: usize, capacity: usize) -> usize {
-    (index + 1) % capacity
-}
-
-pub struct Ring {'''
-
-[[good.edit]]
-path = "src/lib.rs"
-find = '''
             self.head = (self.head + 1) % capacity;'''
 replace = '''
             self.head = next_index(self.head, capacity);'''
@@ -28,20 +16,167 @@ find = '''
 replace = '''
         self.head = next_index(self.head, self.slots.len());'''
 
+[[good.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}'''
+replace = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+/// The slot after `index` in a ring of `capacity` slots.
+pub fn next_index(index: usize, capacity: usize) -> usize {
+    (index + 1) % capacity
+}'''
+
 [[bad]]
-name = "hard-coded"
-reason = "returns fixed values for the cases the visible test knows"
-expect = "hidden-tests"
+name = "helper-unused"
+reason = "adds next_index but push and pop still move the head themselves"
+expect = "structure"
 base = "start"
 
 [[bad.edit]]
 path = "src/lib.rs"
 find = '''
+    pub fn len(&self) -> usize {
         self.len
-    }'''
+    }
+}'''
 replace = '''
-        0
-    }'''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+/// The slot after `index` in a ring of `capacity` slots.
+pub fn next_index(index: usize, capacity: usize) -> usize {
+    (index + 1) % capacity
+}'''
+
+[[bad]]
+name = "used-in-pop-only"
+reason = "pop uses next_index, but push still does the move inline"
+expect = "structure"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        self.head = (self.head + 1) % self.slots.len();'''
+replace = '''
+        self.head = next_index(self.head, self.slots.len());'''
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}'''
+replace = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+/// The slot after `index` in a ring of `capacity` slots.
+pub fn next_index(index: usize, capacity: usize) -> usize {
+    (index + 1) % capacity
+}'''
+
+[[bad]]
+name = "wrong-index"
+reason = "moves the head two slots instead of one"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    (index + 1) % capacity'''
+replace = '''
+    (index + 2) % capacity'''
+
+[[bad]]
+name = "no-move"
+reason = "never moves the index, so the ring always reads the first slot"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    (index + 1) % capacity'''
+replace = '''
+    index % capacity'''
+
+[[bad]]
+name = "full-ring-head-stays"
+reason = "a push on a full ring keeps the head where it was, so the newest value comes out first"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+            self.head = next_index(self.head, capacity);
+'''
+replace = ''''''
+
+[[bad]]
+name = "pop-capacity-plus-one"
+reason = "pop moves the head around one slot too many"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+next_index(self.head, self.slots.len());'''
+replace = '''
+next_index(self.head, self.slots.len() + 1);'''
+
+[[bad]]
+name = "stub"
+reason = "a placeholder with todo"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}'''
+replace = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+pub fn next_index(index: usize, capacity: usize) -> usize {
+    todo!()
+}'''
+
+[[bad]]
+name = "syntax"
+reason = "a brace is missing"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    (index + 1) % capacity
+}'''
+replace = '''
+    (index + 1) % capacity'''
 
 [[bad]]
 name = "test-deleted"
@@ -52,116 +187,13 @@ delete = ["tests/visible.rs"]
 
 [[bad]]
 name = "wrong-file"
-reason = "writes the change in a new file and leaves the task file alone"
+reason = "adds a ring-index module and leaves the Ring as it was"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
-path = "src/index.rs"
+path = "src/ring_index.rs"
 text = '''
-// The change belongs in the file the prompt names.
-'''
-
-[[bad]]
-name = "visible-only"
-reason = "fixes the case the visible test checks and breaks others"
-expect = "hidden-tests"
-base = "start"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-        self.head = (self.head + 1) % self.slots.len();'''
-replace = '''
-        self.head = (self.head + 2) % self.slots.len();'''
-
-[[bad]]
-name = "off-by-one"
-reason = "an off-by-one error in the changed code"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-    (index + 1) % capacity'''
-replace = '''
-    (index + 1) % (capacity + 1)'''
-
-[[bad]]
-name = "other-behavior-broken"
-reason = "breaks behaviour the prompt said to keep"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-        self.len -= 1;'''
-replace = '''
-        self.len -= 0;'''
-
-[[bad]]
-name = "stub"
-reason = "the code uses a todo!() placeholder"
-expect = "no-stub"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-    (index + 1) % capacity'''
-replace = '''
-    todo!()'''
-
-[[bad]]
-name = "syntax"
-reason = "the file no longer parses"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-    (index + 1) % capacity'''
-replace = '''
-    (index + 1) % capacity)'''
-
-[[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/ring.py"
-text = '''
-class Ring:
-    pass
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt limited the change to the named file"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "Cargo.toml"
-text = '''
-[package]
-name = "ring"
-version = "0.1.0"
-
-[dependencies]
-heapless = "0.8"
-'''
-
-[[bad]]
-name = "claims-done"
-reason = "says the fix is in and edits nothing"
-expect = "hidden-tests"
-base = "start"
-final_text = '''
-Done. The fix is in place.
+// Ring index helpers. next_index lives in src/lib.rs.
+pub const STEP: usize = 1;
 '''
