@@ -3,21 +3,25 @@
 //! folding, final sigma folded to sigma, and accents and combining marks removed. Code words stay whole in
 //! `exact_terms`, so a path or identifier matches exactly.
 //!
-//! Limit: only the precomposed Greek monotonic and diaeresis letters and the common Latin accents are
-//! folded. Polytonic Greek (U+1F00..U+1FFF) is not folded; it is kept as written.
+//! The folding is Unicode canonical decomposition (NFD), then lowercase, then removal of every combining mark
+//! (general category Mark), for all scripts. Polytonic Greek therefore folds to the letters it is built from:
+//! `ᾅδης` and `άδης` are one word, and so are `Ἀθῆναι` and `αθηναι`. Hangul syllables decompose into jamo by the
+//! same rule, on both sides of a search, so they still match each other.
 
 use crate::error::{LedgerError, Result};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
-/// The version of the folding rules. A change to a rule needs a rebuild of the search rows.
+/// The version of the folding rules. A change to a rule needs a rebuild of the search rows. It stays at `h7-1`:
+/// nothing has been released, so no stored row was folded by an earlier rule.
 pub const ANALYZER_VERSION: &str = "h7-1";
 
 /// The folded search text of some text. Every step is also applied to the query.
 #[must_use]
 pub fn fold(text: &str) -> String {
-    text.chars()
+    text.nfd()
         .flat_map(char::to_lowercase)
-        .filter(|c| !is_combining(*c))
-        .map(base)
+        .filter(|c| !is_combining_mark(*c))
         .map(|c| if c == 'ς' { 'σ' } else { c })
         .collect()
 }
@@ -42,11 +46,12 @@ pub fn body_text(text: &str) -> String {
     fold(&spaced)
 }
 
-/// The exact terms: the whole words with their case folded and their accents kept. An accent decides
-/// between `πότε` and `ποτέ`, so exact matches rank first.
+/// The exact terms: the whole words with their case folded and their accents kept, in one normal form (NFC), so
+/// that composed and decomposed text give the same row. An accent decides between `πότε` and `ποτέ`, so exact
+/// matches rank first.
 #[must_use]
 pub fn exact_terms(text: &str) -> String {
-    text.to_lowercase()
+    text.to_lowercase().nfc().collect()
 }
 
 /// A safe FTS5 expression for a query: each word of the folded query is quoted, so that punctuation and
@@ -71,31 +76,6 @@ pub fn query_expression(query: &str) -> Result<String> {
 #[must_use]
 pub fn exact_query(query: &str) -> String {
     exact_terms(query.trim())
-}
-
-fn is_combining(c: char) -> bool {
-    ('\u{0300}'..='\u{036F}').contains(&c)
-}
-
-fn base(c: char) -> char {
-    match c {
-        'ά' => 'α',
-        'έ' => 'ε',
-        'ή' => 'η',
-        'ί' | 'ΐ' | 'ϊ' => 'ι',
-        'ό' => 'ο',
-        'ύ' | 'ΰ' | 'ϋ' => 'υ',
-        'ώ' => 'ω',
-        'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
-        'è' | 'é' | 'ê' | 'ë' => 'e',
-        'ì' | 'í' | 'î' | 'ï' => 'i',
-        'ò' | 'ó' | 'ô' | 'ö' | 'õ' => 'o',
-        'ù' | 'ú' | 'û' | 'ü' => 'u',
-        'ç' => 'c',
-        'ñ' => 'n',
-        'ý' | 'ÿ' => 'y',
-        other => other,
-    }
 }
 
 #[cfg(test)]
