@@ -109,3 +109,16 @@ export function skippedText(jobs: readonly SkippedJob[], language: Language): st
   });
   return [head, ...lines].join("\n");
 }
+
+const STATUS: Record<ContractTypes["CronStatus"], Record<Language, string>> = {
+  running: { el: "τρέχει", en: "running" },
+  succeeded: { el: "ολοκληρώθηκε", en: "done" },
+  failed: { el: "απέτυχε", en: "failed" },
+  cancelled: { el: "ακυρώθηκε", en: "cancelled" },
+  skipped_pressure: { el: "παραλείφθηκε, ο υπολογιστής δεν είχε χώρο", en: "skipped, no room" },
+  skipped_quiet: { el: "παραλείφθηκε, ώρες ησυχίας", en: "skipped, quiet hours" },
+  skipped_missed: { el: "χάθηκε και παραλείφθηκε", en: "missed and skipped" },
+};
+
+export const statusText = (status: ContractTypes["CronStatus"], language: Language): string =>
+  STATUS[status][language];

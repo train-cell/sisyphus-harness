@@ -17,7 +17,7 @@ import {
 } from "./say.ts";
 import { nextMoment } from "./schedule/moments.ts";
 import { quietUntil } from "./schedule/quiet.ts";
-import { Zone } from "./schedule/zone.ts";
+import { localText, Zone } from "./schedule/zone.ts";
 
 type Job = ContractTypes["CronJob"];
 type Execution = ContractTypes["CronExecution"];
@@ -296,7 +296,7 @@ export class Scheduler {
       const execution = await this.#decideMoment(job, status, moment, next, summary);
       this.#held.delete(job.job_id);
       this.#notify({ kind: "skipped", job, execution });
-      onSkipped(execution, next === null ? null : localText(next, job.timezone));
+      onSkipped(execution, next === null ? null : localText(next, new Zone(job.timezone)));
       planned = next;
     };
     while (planned !== null) {
@@ -498,7 +498,3 @@ export class Scheduler {
     return true;
   }
 }
-
-/** The local time of a moment, as a person reads it: 2026-12-24 09:00. */
-export const localText = (utc: number, timezone: string): string =>
-  new Date(utc + new Zone(timezone).offsetAt(utc)).toISOString().slice(0, 16).replace("T", " ");

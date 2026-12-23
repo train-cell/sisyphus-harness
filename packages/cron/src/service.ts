@@ -1,0 +1,362 @@
+/**
+ * Jobs as people deal with them: a proposal that shows its next moments, a yes, a pause, a run now, and the history. The kernel keeps
+ * the jobs and decides who may change them; the scheduler starts them.
+ */
+import type { ContractTypes } from "@harness/protocol";
+import { type Blueprint, blueprintText, parseBlueprint } from "./blueprint.ts";
+import type { Clock } from "./clock.ts";
+import { CronError } from "./errors.ts";
+import { CRON_PROJECT } from "./execution.ts";
+import type { Call } from "./kernel.ts";
+import { noteText } from "./propose/explain.ts";
+import { readSchedule } from "./propose/read.ts";
+import { scheduleText } from "./propose/schedule-text.ts";
+import { type Language, languageOf, statusText } from "./say.ts";
+import { parseExpression } from "./schedule/expression.ts";
+import { momentsAfter, nextMoment, type Trigger } from "./schedule/moments.ts";
+import { checkQuietHours, type QuietHours, quietUntil } from "./schedule/quiet.ts";
+import { localText, Zone } from "./schedule/zone.ts";
+
+type Job = ContractTypes["CronJob"];
+
+/** What a worker of a job has in its environment (`cleanEnvironment`). */
+const JOB_ORIGIN = "cron_run";
+const SHOWN = 3;
+const LONGEST_NAME = 64;
+const YEAR_MS = 366 * 86_400_000;
+/** So many moments hold every time of a day at least once. */
+const ENOUGH_MOMENTS = 1_500;
+const PAGE = 200;
+
+export interface JobWish {
+  readonly name: string;
+  /** When, in words. Either this or `trigger`. */
+  readonly text?: string;
+  readonly trigger?: Trigger;
+  readonly timezone: string;
+  readonly does: Blueprint;
+  readonly quiet_hours?: QuietHours | null;
+  readonly missed_run_policy?: ContractTypes["MissedRunPolicy"];
+  readonly delivery_channel?: string | null;
+  readonly permissions?: Job["permissions"];
+}
+
+/** Everything that a person sees before the yes. Nothing is saved yet. */
+export interface Proposal {
+  readonly job: {
+    readonly name: string;
+    readonly trigger: Trigger;
+    readonly timezone: string;
+    readonly does: Blueprint;
+    readonly quiet_hours: QuietHours | null;
+    readonly missed_run_policy: ContractTypes["MissedRunPolicy"];
+    readonly delivery_channel: string | null;
+    readonly permissions: Job["permissions"];
+  };
+  /** The schedule as a sentence. */
+  readonly schedule: string;
+  /** The next moments at which it runs, on the clock of its time zone. */
+  readonly next: readonly string[];
+  readonly next_utc: readonly string[];
+  /** What was guessed or left out. */
+  readonly notes: readonly string[];
+}
+
+export interface JobLine {
+  readonly job: Job;
+  readonly schedule: string;
+  readonly state: string;
+  readonly next: string | null;
+}
+
+export interface HistoryLine {
+  readonly execution: ContractTypes["CronExecution"];
+  readonly at: string;
+  readonly status: string;
+  readonly text: string | null;
+}
+
+export interface ServiceOptions {
+  readonly call: Call;
+  readonly clock: Clock;
+  /** Where this program was started from. A job never makes, changes or starts jobs. */
+  readonly origin?: string;
+  /** After every change, for example to wake the scheduler. */
+  readonly onChange?: () => void;
+}
+
+export class CronService {
+  readonly #call: Call;
+  readonly #clock: Clock;
+  readonly #isJob: boolean;
+  readonly #onChange: () => void;
+
+  constructor(options: ServiceOptions) {
+    this.#call = options.call;
+    this.#clock = options.clock;
+    this.#isJob = (options.origin ?? process.env.HARNESS_ORIGIN) === JOB_ORIGIN;
+    this.#onChange = options.onChange ?? (() => undefined);
+  }
+
+  propose(wish: JobWish): Proposal {
+    const now = this.#clock.now().getTime();
+    const zone = new Zone(wish.timezone);
+    const language = languageOf(`${wish.text ?? ""} ${wish.name}`);
+    const { trigger, notes } = readTrigger(wish, now, zone, language);
+    const quiet = wish.quiet_hours ?? null;
+    if (quiet !== null) checkQuietHours(quiet);
+    const { moments, note } = shownMoments(trigger, zone, quiet, now, language);
+    return {
+      job: {
+        name: checkName(wish.name),
+        trigger,
+        timezone: zone.name,
+        does: parseBlueprint(wish.does),
+        quiet_hours: quiet,
+        missed_run_policy: wish.missed_run_policy ?? "run_once",
+        delivery_channel: wish.delivery_channel ?? null,
+        permissions: wish.permissions ?? [],
+      },
+      schedule: scheduleText(trigger, zone, language),
+      next: moments.map((moment) => localText(moment, zone)),
+      next_utc: moments.map((moment) => new Date(moment).toISOString()),
+      notes: note === null ? notes : [...notes, note],
+    };
+  }
+
+  /** The yes of a person to what `propose` showed. When its first moment is not the next one any more, it has to be shown again. */
+  async save(proposal: Proposal): Promise<Job> {
+    this.#refuseJobs();
+    let again: Proposal | undefined;
+    try {
+      again = this.propose(proposal.job);
+    } catch (error) {
+      // A timer whose moment has gone by since the person saw it.
+      if (!(error instanceof CronError && error.code === "ERR_CRON_NEVER")) throw error;
+    }
+    if (again === undefined || again.next_utc.join() !== proposal.next_utc.join()) {
+      throw new CronError(
+        "ERR_CRON_PROPOSAL_OLD",
+        "the next moments of this job are not those that were shown; look at them again",
+        "/next_utc",
+      );
+    }
+    const { does, trigger, timezone, ...rest } = again.job;
+    const blueprint = await this.#call("store.put_blob", {
+      project_id: CRON_PROJECT,
+      retention_class: "permanent",
+      data_hex: Buffer.from(blueprintText(does)).toString("hex"),
+    });
+    const job = await this.#call("cron.register", {
+      ...rest,
+      trigger,
+      timezone,
+      origin_kind: "human",
+      blueprint_sha256: blueprint.sha256,
+      next_run_utc: this.#nextOf(trigger, timezone),
+    });
+    this.#onChange();
+    return job;
+  }
+
+  async list(): Promise<JobLine[]> {
+    return (await this.#jobs()).map((job) => {
+      const zone = new Zone(job.timezone);
+      const language = languageOf(job.name);
+      const [on, off] = language === "el" ? ["ενεργή", "σε παύση"] : ["active", "paused"];
+      const isPlanned = job.enabled && job.next_run_utc !== null;
+      return {
+        job,
+        schedule: scheduleText(job.trigger, zone, language),
+        state: job.enabled ? on : off,
+        next: isPlanned ? localText(Date.parse(job.next_run_utc ?? ""), zone) : null,
+      };
+    });
+  }
+
+  async pause(jobId: string): Promise<Job> {
+    this.#refuseJobs();
+    const job = await this.#call("cron.pause", { job_id: jobId });
+    this.#onChange();
+    return job;
+  }
+
+  /** Goes on from now. What came during the pause was not missed, because the person did not want it. */
+  async resume(jobId: string): Promise<Job> {
+    this.#refuseJobs();
+    const job = await this.#job(jobId);
+    const next = this.#nextOf(job.trigger, job.timezone);
+    if (next === null && job.trigger.kind === "once") {
+      throw new CronError(
+        "ERR_CRON_NEVER",
+        "the time of this timer has passed; run it now, or make a new one",
+        "/trigger/at_utc",
+      );
+    }
+    const resumed = await this.#call("cron.resume", {
+      job_id: jobId,
+      ...(next === null ? {} : { next_run_utc: next }),
+    });
+    this.#onChange();
+    return resumed;
+  }
+
+  /** One run at once, in quiet hours too. The schedule stays as it is. */
+  async runNow(jobId: string): Promise<Job> {
+    this.#refuseJobs();
+    const job = await this.#call("cron.trigger_now", { job_id: jobId });
+    this.#onChange();
+    return job;
+  }
+
+  /** Something happened, for example a project was opened. Every active job that waits for it runs once. */
+  async emit(event: string): Promise<string[]> {
+    this.#refuseJobs();
+    if (!/^[a-z][a-z0-9_]{0,63}$/.test(event) || event.endsWith("\n")) {
+      throw new CronError(
+        "ERR_CRON_EVENT",
+        "the name of an event has small letters, digits and _, such as project_opened",
+      );
+    }
+    const waiting = (await this.#jobs()).filter(
+      ({ enabled, trigger }) => enabled && trigger.kind === "event" && trigger.event === event,
+    );
+    for (const { job_id } of waiting) await this.#call("cron.trigger_now", { job_id });
+    if (waiting.length > 0) this.#onChange();
+    return waiting.map((job) => job.job_id);
+  }
+
+  /** Newest first. */
+  async history(jobId: string, limit = 50): Promise<HistoryLine[]> {
+    const job = await this.#job(jobId);
+    const zone = new Zone(job.timezone);
+    const language = languageOf(job.name);
+    const rows = await this.#call("cron.history", { job_id: jobId, limit });
+    return rows.map((execution) => {
+      const { text } = execution.summary as { text?: unknown };
+      return {
+        execution,
+        at: localText(Date.parse(execution.scheduled_utc), zone),
+        status: statusText(execution.status, language),
+        text: typeof text === "string" ? text : null,
+      };
+    });
+  }
+
+  #refuseJobs(): void {
+    if (!this.#isJob) return;
+    throw new CronError("ERR_CRON_FROM_JOB", "a job never makes, changes or starts other jobs");
+  }
+
+  #nextOf(trigger: Trigger, timezone: string): string | null {
+    const next = nextMoment(trigger, new Zone(timezone), this.#clock.now().getTime());
+    return next === null ? null : new Date(next).toISOString();
+  }
+
+  async #jobs(): Promise<Job[]> {
+    const jobs: Job[] = [];
+    for (let cursor: string | null = null; ; ) {
+      const page: { items: Job[]; next_cursor: string | null } = await this.#call("cron.list", {
+        limit: PAGE,
+        cursor,
+      });
+      jobs.push(...page.items);
+      cursor = page.next_cursor;
+      if (cursor === null) return jobs.sort((a, b) => a.name.localeCompare(b.name));
+    }
+  }
+
+  async #job(jobId: string): Promise<Job> {
+    const found = (await this.#jobs()).find((job) => job.job_id === jobId);
+    if (found === undefined) throw new CronError("ERR_NOT_FOUND", "there is no such job");
+    return found;
+  }
+}
+
+function checkName(name: string): string {
+  const plain = name.normalize("NFC").trim();
+  if (plain === "" || [...plain].length > LONGEST_NAME || /\p{Cc}/u.test(plain)) {
+    throw new CronError(
+      "ERR_CRON_NAME",
+      `the name of a job is one line of 1 to ${LONGEST_NAME} characters`,
+      "/name",
+    );
+  }
+  return plain;
+}
+
+function readTrigger(
+  wish: JobWish,
+  now: number,
+  zone: Zone,
+  language: Language,
+): { trigger: Trigger; notes: string[] } {
+  const { text, trigger } = wish;
+  if ((text === undefined) === (trigger === undefined)) {
+    throw new CronError(
+      "ERR_CRON_PHRASE",
+      "a job has one schedule: in words or as fields",
+      "/text",
+    );
+  }
+  if (trigger === undefined) {
+    const read = readSchedule(text ?? "", { now, zone });
+    return { trigger: read.trigger, notes: read.notes.map((note) => noteText(note, language)) };
+  }
+  if (trigger.kind !== "cron_expression") return { trigger, notes: [] };
+  const expression = parseExpression(trigger.expression).text;
+  return { trigger: { kind: "cron_expression", expression }, notes: [] };
+}
+
+/** The first moments that really run. A job that has none is refused before a person waits for it. */
+function shownMoments(
+  trigger: Trigger,
+  zone: Zone,
+  quiet: QuietHours | null,
+  now: number,
+  language: Language,
+): { moments: number[]; note: string | null } {
+  const isGreek = language === "el";
+  if (trigger.kind === "event") return { moments: [], note: null };
+  if (trigger.kind === "once") {
+    const at = nextMoment(trigger, zone, now);
+    if (at === null) {
+      throw new CronError("ERR_CRON_NEVER", "this time has passed", "/trigger/at_utc");
+    }
+    const end = quietUntil(quiet, zone, at);
+    if (end === null) return { moments: [at], note: null };
+    const time = localText(end, zone).slice(11);
+    const note = isGreek
+      ? `Πέφτει σε ώρες ησυχίας, οπότε περιμένει ως τις ${time}.`
+      : `It falls into quiet hours, so it waits until ${time}.`;
+    return { moments: [end], note };
+  }
+  const moments: number[] = [];
+  let seen = 0;
+  let isHeld = false;
+  let first = 0;
+  for (const moment of momentsAfter(trigger, zone, now)) {
+    first ||= moment;
+    seen += 1;
+    const isQuiet = quietUntil(quiet, zone, moment) !== null;
+    if (isQuiet) isHeld = true;
+    else moments.push(moment);
+    if (moments.length === SHOWN) break;
+    if (moments.length === 0 && (seen > ENOUGH_MOMENTS || moment > first + YEAR_MS)) break;
+  }
+  if (moments.length === 0) {
+    throw new CronError(
+      "ERR_CRON_QUIET_HOURS",
+      isGreek
+        ? "Όλες οι ώρες αυτής της εργασίας πέφτουν στις ώρες ησυχίας, οπότε δεν θα έτρεχε ποτέ. Άλλαξε το ένα από τα δύο."
+        : "Every time of this job falls into its quiet hours, so it would never run. Change one of the two.",
+      "/quiet_hours",
+    );
+  }
+  if (!isHeld || quiet === null) return { moments, note: null };
+  const { start_local, end_local } = quiet;
+  const note = isGreek
+    ? `Στις ώρες ησυχίας, ${start_local} έως ${end_local}, δεν τρέχει.`
+    : `It does not run in quiet hours, ${start_local} to ${end_local}.`;
+  return { moments, note };
+}

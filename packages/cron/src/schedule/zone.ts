@@ -67,3 +67,7 @@ export class Zone {
 }
 
 const DAY_MS = 86_400_000;
+
+/** The local time of a moment, as a person reads it: 2026-12-24 09:00. */
+export const localText = (utc: number, zone: Zone): string =>
+  new Date(utc + zone.offsetAt(utc)).toISOString().slice(0, 16).replace("T", " ");
