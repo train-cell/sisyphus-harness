@@ -20,7 +20,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -236,10 +236,12 @@ def run_bounded(
     output_limit: int,
     log_dir: Path,
     stdin_text: str | None,
+    on_start: Callable[[int], None] | None = None,
 ) -> RunResult:
     """Run one command in its own process group with a deadline and bounded output.
 
     Output above the limit or past the deadline stops the group. The logs are cut to the limit.
+    `on_start` gets the group id at once, so a caller can record it before the command ends.
     """
     if not argv or not argv[0]:
         raise IsolationError("ERR_ARM_COMMAND", "the command is empty")
@@ -261,6 +263,8 @@ def run_bounded(
         except OSError as error:
             raise IsolationError("ERR_ARM_START", f"could not start the command: {error}") from None
         pgid = proc.pid
+        if on_start is not None:
+            on_start(pgid)
         feeder = None
         if stdin_text is not None:
             feeder = threading.Thread(target=_feed, args=(proc, stdin_text, refused), daemon=True)
@@ -295,6 +299,19 @@ def run_bounded(
         stdin_refused=bool(refused),
         seconds=time.monotonic() - started,
     )
+
+
+def stop_orphan(pgid: int, grace_s: float) -> None:
+    """Stop a process group left by a runner that died. Only the group id is known here, so a
+    group id reused by another process after the first one ended would be stopped by mistake; the
+    caller records the id from its own journal to keep that window small."""
+    if not _group_exists(pgid):
+        return
+    _send(pgid, signal.SIGTERM)
+    _wait_until_gone(pgid, grace_s)
+    if _group_exists(pgid):
+        _send(pgid, signal.SIGKILL)
+    _wait_until_gone(pgid, GONE_WAIT_S)
 
 
 def snapshot(paths: Iterable[Path]) -> dict[str, Entry]:
