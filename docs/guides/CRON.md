@@ -98,8 +98,8 @@ Three things follow from this:
 - **Kept:** the job shows since when it was asked (`asked_utc`), and exactly one run follows. It starts when the job is free: at once, or
   after the run that goes on. A restart of the scheduler or of the kernel loses nothing, and asking again before the run begins is the same
   request.
-- **Refused:** a paused job has to be resumed first (`ERR_INVALID_TRANSITION`). When the failures pause a job that was asked for, its run
-  comes after the resume.
+- **Refused:** a paused job has to be resumed first (`ERR_INVALID_TRANSITION`). A paused timer whose time has passed cannot be resumed; make a
+  new one. When a job is paused while its asked run still waits, the run comes after the resume.
 
 Quiet hours and the policy for missed moments do not stand against such a run. It still needs a free place and room on the machine, and it
 waits for them as long as it takes. The schedule stays as it is. When a planned moment is due anyway, its run is the one that was asked for,

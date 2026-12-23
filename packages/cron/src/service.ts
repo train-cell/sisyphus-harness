@@ -207,10 +207,11 @@ export class CronService {
     this.#refuseJobs();
     const job = await this.#job(jobId);
     const next = this.#nextOf(job.trigger, job.timezone);
-    if (next === null && job.trigger.kind === "once") {
+    // A run that somebody asked for still waits in such a timer, and it begins with the resume.
+    if (next === null && job.trigger.kind === "once" && job.asked_utc === undefined) {
       throw new CronError(
         "ERR_CRON_NEVER",
-        "the time of this timer has passed; run it now, or make a new one",
+        "the time of this timer has passed; make a new one",
         "/trigger/at_utc",
       );
     }

@@ -196,7 +196,7 @@ describe("a saved job", () => {
     expect(changes).toBe(3);
   });
 
-  it("that was a timer and is over cannot be resumed, but it can run again now", async () => {
+  it("that was a timer and is over cannot be resumed", async () => {
     const job = await service.save(service.propose(wish({ text: "σε 20 λεπτά" })));
     await service.pause(job.job_id);
     lab.clock.advance(3_600_000);

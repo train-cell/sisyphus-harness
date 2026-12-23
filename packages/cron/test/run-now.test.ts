@@ -163,6 +163,30 @@ describe("a run now", () => {
     expect(lab.started).toHaveLength(6);
   });
 
+  it("of a timer that is paused before it begins comes with the resume, also after the time of the timer", async () => {
+    await open("2025-12-23T09:10:00Z");
+    const trigger = { kind: "once", at_utc: "2025-12-23T10:00:00Z" } as const;
+    const job = await lab.job({ name: "timer", trigger, policy: "skip" });
+    const other = await lab.job({ name: "other timer", trigger });
+    lab.waits = ["memory"];
+    const scheduler = lab.scheduler();
+    await service.runNow(job.job_id);
+    await look(scheduler);
+    for (const { job_id } of [job, other]) await service.pause(job_id);
+    lab.clock.sleep(HOUR);
+    lab.waits = [];
+    await look(scheduler);
+    expect(lab.started).toEqual([]);
+    await service.resume(job.job_id);
+    await look(scheduler);
+    expect(await begun(job)).toEqual(["10:10:00 succeeded"]);
+    // Nobody asked for this one, and a paused job cannot be asked for. The refusal names a way that exists.
+    await expect(service.resume(other.job_id)).rejects.toMatchObject({
+      code: "ERR_CRON_NEVER",
+      message: "the time of this timer has passed; make a new one",
+    });
+  });
+
   it("does not wait for a clock that was ahead when it was asked for", async () => {
     // The kernel's clock is years ahead of this one.
     await open("2025-12-23T09:10:00Z");
