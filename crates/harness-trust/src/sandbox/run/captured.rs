@@ -1,5 +1,6 @@
 //! What a run prints, up to its limit.
 
+use super::super::talk::{self, Talk};
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -60,6 +61,41 @@ impl Captured {
                     break;
                 }
             }
+            own.readers.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+
+    /// Reads the output of a program that somebody talks with. Its words go to them and are not kept here.
+    pub(super) fn pass_on(self: &Arc<Self>, talk: &Talk, mut from: impl Read + Send + 'static) {
+        let (own, talk) = (Arc::clone(self), talk.clone());
+        own.readers.fetch_add(1, Ordering::SeqCst);
+        thread::spawn(move || {
+            let mut buffer = [0; 16 * 1024];
+            while let Ok(count @ 1..) = from.read(&mut buffer) {
+                if !talk.keep(&buffer[..count]) {
+                    own.is_over.store(true, Ordering::SeqCst);
+                    break;
+                }
+            }
+            own.readers.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+
+    /// Keeps the first part of the complaints of such a program. It may run for hours, so the rest is forgotten.
+    pub(super) fn read_first(
+        self: &Arc<Self>,
+        stream: usize,
+        mut from: impl Read + Send + 'static,
+    ) {
+        let own = Arc::clone(self);
+        own.readers.fetch_add(1, Ordering::SeqCst);
+        thread::spawn(move || {
+            let mut first = Vec::new();
+            let room = u64::try_from(own.limit).unwrap_or(u64::MAX);
+            // intentionally ignored: a failed read ends like a closed stream.
+            let _ = from.by_ref().take(room).read_to_end(&mut first);
+            own.add(stream, &first);
+            talk::drain(from);
             own.readers.fetch_sub(1, Ordering::SeqCst);
         });
     }

@@ -35,6 +35,10 @@ tempfile = "=3.27.0"
 thiserror = "=2.0.21"
 time = { version = "=0.3.55", features = ["formatting", "parsing", "macros"] }
 toml = { version = "=1.2.3", default-features = false, features = ["std", "serde", "parse"] }
+tree-sitter = "=0.27.3"
+tree-sitter-python = "=0.25.0"
+tree-sitter-rust = "=0.24.2"
+tree-sitter-typescript = "=0.23.2"
 tokenizers = { version = "=1.0.0", default-features = false, features = ["bpe", "convert", "regex", "unicode-scripts", "unigram", "wordlevel", "wordpiece"] }
 unicode-normalization = "=0.1.26"
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }

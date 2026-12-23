@@ -382,3 +382,54 @@ fn a_command_that_names_such_a_file_and_does_more_than_read_is_for_a_person() {
     assert_eq!(engine.check(&shell("cp a src/b")).ring, None);
     assert!(Path::new(&place.project).exists());
 }
+
+/// Nobody answers in an evaluation, so a question about reading is a refusal there. Then no command may give the file another name
+/// either, under which it would be open.
+#[test]
+#[cfg(target_os = "macos")]
+fn what_an_evaluation_may_not_read_gets_no_other_name() {
+    let asked = r#"
+version = 1
+policy_version = "1.0.0"
+[[path]]
+id = "private"
+decision = "ask"
+access = ["read"]
+globs = ["src/deep/private.md"]
+reason = "Private."
+match = ["src/deep/private.md"]
+not_match = ["docs/a.md"]
+"#;
+    for (mode, is_open) in [(RunMode::Worktree, true), (RunMode::SandboxEval, false)] {
+        for line in [
+            "cat src/deep/private.md",
+            "mv src/deep/private.md src/x; cat src/x",
+            "mv src/deep src/y; cat src/y/private.md",
+            "ln src/deep/private.md src/z; cat src/z",
+        ] {
+            let place = place();
+            fs::write(place.project.join("src/deep/private.md"), "ιδιωτικό\n").unwrap();
+            let rights = RunRights {
+                mode,
+                tool_classes: serde_json::from_value(json!(["shell"])).unwrap(),
+                editable_scope: vec![".".to_owned()],
+                organ: None,
+            };
+            let rules = vec![RuleSet::built_in().clone(), RuleSet::parse(asked).unwrap()];
+            let guard = PathGuard::new(&place.project).unwrap();
+            let engine = Engine::new(guard, rules, rights).unwrap();
+            let request = shell("npm test");
+            let mut spec = engine
+                .sandbox_spec(&request, engine.check(&request))
+                .unwrap();
+            line.clone_into(&mut spec.argv[2]);
+            let outcome = run(&spec).unwrap();
+            let seen = String::from_utf8_lossy(&outcome.stdout).into_owned();
+            assert_eq!(
+                seen.contains("ιδιωτικό"),
+                is_open,
+                "{mode:?} {line}: {seen}"
+            );
+        }
+    }
+}

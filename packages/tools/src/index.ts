@@ -1,4 +1,7 @@
 /** Public surface of @harness/tools (plan §7.2, §7.4). */
+export { CodeIntel, type CodeIntelOptions } from "./code-intel/code-intel.ts";
+export type { FormatName } from "./code-intel/formats.ts";
+export { CODE_SOURCE } from "./code-intel/tools.ts";
 export { CORE, CORE_TOOLS } from "./core/names.ts";
 export { define, lineOf } from "./core/tool-search.ts";
 export { type Fate, ToolError } from "./errors.ts";
@@ -7,7 +10,9 @@ export {
   type EditFormat,
   type LineRange,
   lineNumbers,
+  type ShownLine,
 } from "./files/edit-format.ts";
+export type { Change, EditWatch } from "./files/edit-watch.ts";
 export type { TextFile } from "./files/text-file.ts";
 export {
   type CommandAsk,

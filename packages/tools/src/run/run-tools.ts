@@ -23,6 +23,7 @@ import { runStatusTool } from "../core/run-status.ts";
 import { toolSearchTool } from "../core/tool-search.ts";
 import { ToolError } from "../errors.ts";
 import { type EditFormat, lineNumbers } from "../files/edit-format.ts";
+import type { EditWatch } from "../files/edit-watch.ts";
 import type { ToolRegistry } from "../registry.ts";
 import { ALL_OFF, type ToolSettings } from "../settings.ts";
 import { oneLine } from "../text.ts";
@@ -37,7 +38,10 @@ export interface RunToolsOptions extends PipelineOptions {
   /** Where the calls from inside a call are written down. The store that the run itself writes to. */
   readonly record: RunRecord;
   readonly settings?: ToolSettings;
+  /** How this model points at a place in a file. */
   readonly editFormat?: EditFormat;
+  /** Tells the model what an edit has broken. */
+  readonly watch?: EditWatch;
   readonly insideLimits?: Partial<InsideLimits>;
   readonly scriptLimits?: Partial<ScriptLimits>;
 }
@@ -68,8 +72,8 @@ export class RunTools implements ToolHost, ToolGate {
     const changes = contract.mode !== "plan";
     registry.replace(CORE, [
       readTool(kernel, format, settings.outputBytes),
-      editTool(format),
-      writeTool(),
+      editTool(format, options.watch),
+      writeTool(options.watch),
       { ...bashTool(kernel, settings.outputBytes), changes },
       runStatusTool(kernel),
     ]);
