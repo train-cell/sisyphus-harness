@@ -51,6 +51,7 @@ export function read(message: string): Reading {
     if (sentence.words.length > MAX_SENTENCE_WORDS) continue;
     // What somebody else says is told, and not asked for.
     if (sentence.words.some((word) => is(word, lexicon.TELLS))) continue;
+    if (isAboutText(sentence.words)) continue;
     const kept = withoutPhrases(sentence.words, lexicon.HARMLESS, signals);
     const asks = sentence.isQuestion && !isPolite(kept);
     if (asks) signals.add("question");
@@ -59,7 +60,9 @@ export function read(message: string): Reading {
     when ??= asks ? null : scoped.when;
     const found = wishesIn(scoped.words);
     if (!asks) wishes.push(...found);
-    else if (found.length > 0 && kept.some((word) => is(word, lexicon.WHY))) signals.add("why");
+    else if (kept.some((word) => is(word, lexicon.WHY)) && (found.length > 0 || isShort(kept))) {
+      signals.add("why");
+    }
   }
   return { language: isGreek(text) ? "el" : "en", wishes: joined(wishes), signals, when };
 }
@@ -79,6 +82,16 @@ function phraseAt(words: readonly Word[], at: number, phrase: readonly string[])
   }
   return place - at;
 }
+
+/** `Add a note that nobody should use npm`: the wish is a part of the text, and not a word to the harness. */
+function isAboutText(words: readonly Word[]): boolean {
+  const real = words.filter((word) => !isMark(word));
+  return is(real[0], lexicon.PUTS) && real.some((word) => is(word, lexicon.TEXTS));
+}
+
+/** `Why axios?` */
+const isShort = (words: readonly Word[]): boolean =>
+  words.filter((word) => !isMark(word)).length <= 3;
 
 const hasPhrase = (words: readonly Word[], phrases: readonly (readonly string[])[]): boolean =>
   words.some((_, at) => phrases.some((phrase) => phraseAt(words, at, phrase) > 0));
@@ -123,7 +136,9 @@ function noteSignals(words: readonly Word[], asks: boolean, signals: Set<Signal>
     if (isAlone || isGreek(start?.text ?? "") || startsWish(next)) signals.add("denial");
   }
   if (words.some((word) => is(word, lexicon.CONTENT))) signals.add("content");
-  if (words.some((word) => is(word, lexicon.AGAIN))) signals.add("again");
+  if (words.some((word) => is(word, lexicon.AGAIN)) || hasPhrase(words, lexicon.REDO)) {
+    signals.add("again");
+  }
   if (words.some((word) => is(word, lexicon.ALWAYS)) || hasPhrase(words, lexicon.STANDING)) {
     signals.add("standing");
   } else if (words.some((word) => is(word, lexicon.ONE_TIME)) || hasPhrase(words, THIS_TIME)) {
@@ -131,7 +146,9 @@ function noteSignals(words: readonly Word[], asks: boolean, signals: Set<Signal>
   }
   if (asks || hasPhrase(words, lexicon.OWN_MISTAKE)) return;
   if (hasPhrase(words, lexicon.INSISTS)) signals.add("insists");
-  if (saysWrong(words) || hasPhrase(words, lexicon.NOT_ASKED)) signals.add("wrong");
+  if (saysWrong(words) || hasPhrase(words, [...lexicon.NOT_ASKED, ...lexicon.SHOULD_HAVE])) {
+    signals.add("wrong");
+  }
   if (words.some((word) => is(word, lexicon.TAKE_BACK))) signals.add("take_back");
 }
 
@@ -157,7 +174,8 @@ function saysWrong(words: readonly Word[]): boolean {
   const at = real.findIndex((word) => is(word, lexicon.WRONG));
   if (at === 0) return true;
   const isJudged = at > 0 && at <= MAX_BEFORE_WRONG && is(real[at - 1], lexicon.JUDGES);
-  return (isJudged && real[at + 1]?.plain !== "with") || is(real[0], lexicon.TOO);
+  const isTooBig = real[0]?.plain === "πολυ" && is(real[1], lexicon.SIZES);
+  return (isJudged && real[at + 1]?.plain !== "with") || is(real[0], lexicon.TOO) || isTooBig;
 }
 
 /** Takes `when you install packages, …` out of the sentence. */
@@ -237,8 +255,8 @@ const SKIPPED: ReadonlySet<string> = new Set(["with", "to", "με", "σε", "γ�
 function nameBefore(words: readonly Word[], at: number, greek: boolean): string | null {
   let end = at;
   while (isMark(words[end - 1]) || is(words[end - 1], lexicon.FILLERS)) end -= 1;
-  // Greek has the verb at the end too: `yarn ήθελα, όχι pnpm`.
-  if (is(words[end - 1], lexicon.WANT)) end -= 1;
+  // Greek has the verb at the end too: `yarn ήθελα, όχι pnpm`, `pnpm έχουμε, όχι npm`.
+  if (is(words[end - 1], lexicon.WANT) || words[end - 1]?.plain === "εχουμε") end -= 1;
   let start = end;
   while (isInName(words, start - 1)) start -= 1;
   return namesOf(words.slice(start, end), "last", greek);
@@ -254,6 +272,7 @@ function wishesIn(words: readonly Word[]): Wish[] {
   for (const [at, word] of words.entries()) {
     if (word.kind !== "word") continue;
     const wish =
+      dropAt(words, at, greek) ??
       swapAt(words, at, greek) ??
       forbiddenAt(words, at, greek) ??
       onlyAt(words, at) ??
@@ -267,7 +286,8 @@ function wishesIn(words: readonly Word[]): Wish[] {
 }
 
 /** `Answer in Greek`, or a sentence that is only `in Greek`. */
-function languageIn(words: readonly Word[]): Language | null {
+function languageIn(given: readonly Word[]): Language | null {
+  const words = withoutOtherLanguage(given);
   const at = words.findIndex((word) => lexicon.LANGUAGES[word.plain] !== undefined);
   const joint = words[at - 1]?.plain;
   const isJoined = joint === "in" || joint === "στα" || joint === "μου" || joint === "μασ";
@@ -279,6 +299,30 @@ function languageIn(words: readonly Word[]): Language | null {
   const other = words.slice(first + 1, Math.max(at - 1, first + 1)).some(canBeName);
   if (!(speaks && !other) && real.length > 2) return null;
   return lexicon.LANGUAGES[words[at]?.plain ?? ""] ?? null;
+}
+
+/** `…, not English`, `…, όχι στα αγγλικά` adds nothing to the language that is wanted. */
+function withoutOtherLanguage(words: readonly Word[]): readonly Word[] {
+  const at = words.findIndex((word, index) => index > 0 && is(word, lexicon.NOT));
+  if (at < 0) return words;
+  const isJoint = ["in", "στα"].includes(words[at + 1]?.plain ?? "");
+  const end = at + (isJoint ? 2 : 1);
+  const isLanguage = lexicon.LANGUAGES[words[end]?.plain ?? ""] !== undefined;
+  return isLanguage ? [...words.slice(0, at), ...words.slice(end + 1)] : words;
+}
+
+/** `Drop X and use Y`, `replace X with Y`, «βγάλε το X και βάλε Y». Without the other name it is new work. */
+function dropAt(words: readonly Word[], at: number, greek: boolean): Wish | null {
+  if (!is(words[at], lexicon.DROP)) return null;
+  const { name: avoid, end } = nameAfter(words, at + 1, greek);
+  const joint = words[end]?.plain ?? "";
+  if (avoid === null || !["and", "with", "for", "και", "με"].includes(joint)) return null;
+  let next = end + 1;
+  const needsVerb = joint === "and" || joint === "και";
+  if (needsVerb && !is(words[next], lexicon.USE)) return null;
+  if (needsVerb) next += 1;
+  const { name: use } = nameAfter(words, next, greek);
+  return use === null ? null : { kind: "swap", use, avoid };
 }
 
 function swapAt(words: readonly Word[], at: number, greek: boolean): Wish | null {
@@ -347,6 +391,8 @@ function forbiddenAt(words: readonly Word[], at: number, greek: boolean): Wish |
     const path = words.slice(verb + 1).find(isPath) ?? words.slice(0, at).find(isPath);
     return path === undefined ? null : { kind: "leave", path: path.text };
   }
+  // `Να μη χρησιμοποιούν npm` speaks of others.
+  if (/ουνε?$/u.test(words[verb]?.plain ?? "")) return null;
   const uses = is(words[verb], lexicon.USE);
   if (!uses && !(isBare && words[verb]?.kind !== "mark" && canBeName(words[verb]))) return null;
   const { name: avoid, end } = nameAfter(words, uses ? verb + 1 : verb, greek);
@@ -401,8 +447,8 @@ function limitAt(words: readonly Word[], at: number): Wish | null {
     const length = phraseAt(words, at, phrase);
     const number = words[at + length];
     const unit = lexicon.UNITS[words[at + length + 1]?.plain ?? ""];
-    if (length === 0 || unit === undefined || !/^\d{1,4}$/u.test(number?.text ?? "")) continue;
-    const count = Number(number?.text);
+    const count = lexicon.NUMBERS[number?.plain ?? ""] ?? Number(number?.text);
+    if (length === 0 || unit === undefined || !Number.isInteger(count) || count > 9_999) continue;
     return count > 0 ? { kind: "at_most", count, unit } : null;
   }
   return null;
@@ -410,6 +456,11 @@ function limitAt(words: readonly Word[], at: number): Wish | null {
 
 /** `Use X`, `I wanted X`. Only a name by its look counts after a wish, because everything can be wanted. */
 function useAt(words: readonly Word[], at: number, greek: boolean): Wish | null {
+  const wanted = Math.max(0, ...lexicon.SHOULD_HAVE.map((phrase) => phraseAt(words, at, phrase)));
+  if (wanted > 0) {
+    const { name } = nameAfter(words, at + wanted, greek);
+    return name === null || name.split(" ").length > 1 ? null : { kind: "use", use: name };
+  }
   const isWanted = is(words[at], lexicon.WANT);
   if (!isWanted && !is(words[at], lexicon.USE)) return null;
   const before = words.slice(Math.max(0, at - 3), at);

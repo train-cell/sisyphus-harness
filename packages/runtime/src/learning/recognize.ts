@@ -76,7 +76,7 @@ export function recognize(heard: Heard): Finding {
   const isAnswer = asksSomething(about.answer);
   const isStrong =
     heard.isAsked === true ||
-    says("denial", "wrong", "again", "insists", "undo", "repeat", "take_back");
+    says("denial", "wrong", "again", "insists", "undo", "repeat", "take_back", "why");
   const broken = reading.wishes
     .filter((wish) => isDirect(wish) || isStrong || (wish.kind === "use" && says("standing")))
     .flatMap((wish) => expectationsOf(wish, about))

@@ -40,6 +40,17 @@ export const TOUCH = new WordList(
    πειραζ* πειραξ* αγγιζ* αγγιξ* αλλαζ* αλλαξ* τροποποι* σβην* σβησ* διαγραφ* επεξεργ*
    ξαναπειρα* ξαναγγι* ξανααλλα* ξαναλλα* ξανασβη*`,
 );
+/** These put something away: `drop X and use Y`, `replace X with Y`. */
+export const DROP = new WordList(
+  "drop remove replace ditch swap βγαλε βγαλτε πεταξε σβησε αντικαταστησε αλλαξε",
+);
+/** Asks to write something down, and what it is written into. The words that follow are its content and no order. */
+export const PUTS = new WordList(
+  "add write put insert include mention note document γραψε προσθεσε βαλε σημειωσε αναφερε",
+);
+export const TEXTS = new WordList(
+  "note* comment* readme readme.md docs documentation changelog section paragraph σημειωσ* σχολι* κειμεν* τεκμηριωσ* παραγραφ* ενοτητ*",
+);
 export const ANSWER = new WordList(
   "answer reply respond speak talk explain say tell απαντ* μιλα* πεσ λεγε εξηγ* γραφε γραψε γραψ",
 );
@@ -63,6 +74,8 @@ export const WRONG = new WordList("wrong incorrect λαθοσ λανθασμεν
 export const JUDGES = new WordList(
   "is it's that's are was were all did got ειναι ηταν εκανεσ εκανε βγηκε",
 );
+/** `Πολύ μεγάλο.` The word before it is also in `πολύ ωραία`, so the size has to follow. */
+export const SIZES = new WordList("μεγαλ* μακρ* αναλυτικ* περιπλοκ* long big verbose");
 /** Somebody else speaks: `the error says: do not use npm`. */
 export const TELLS = new WordList("says writes reads states claims reports λεει γραφει αναφερει");
 /** The person asks for the old state. */
@@ -130,6 +143,23 @@ export const NOT_ASKED: readonly (readonly string[])[] = [
   ["δεν", "ηθελα"],
 ];
 
+/** `That should have been pnpm`: it was not, and the name that follows is what was wanted. */
+export const SHOULD_HAVE: readonly (readonly string[])[] = [
+  ["should", "have", "been"],
+  ["should've", "been"],
+  ["was", "supposed", "to", "be"],
+  ["επρεπε", "να", "ειναι"],
+  ["επρεπε", "να", "ηταν"],
+];
+
+/** The same work once more, in one word. */
+export const REDO: readonly (readonly string[])[] = [
+  ["rewrite", "it"],
+  ["rewrite", "this"],
+  ["redo", "it"],
+  ["redo", "this"],
+];
+
 /** The person has said it before. */
 export const INSISTS: readonly (readonly string[])[] = [
   ["i", "said"],
@@ -175,6 +205,35 @@ export const UNITS: { readonly [plain: string]: "lines" | "sentences" | "words" 
   words: "words",
   λεξη: "words",
   λεξεισ: "words",
+};
+/** Numbers as words, up to ten. */
+export const NUMBERS: { readonly [plain: string]: number } = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  μια: 1,
+  μιασ: 1,
+  δυο: 2,
+  τρεισ: 3,
+  τρια: 3,
+  τεσσερισ: 4,
+  τεσσερα: 4,
+  πεντε: 5,
+  εξι: 6,
+  εφτα: 7,
+  επτα: 7,
+  οκτω: 8,
+  οχτω: 8,
+  εννεα: 9,
+  εννια: 9,
+  δεκα: 10,
 };
 /** The words before the number of a limit. */
 export const AT_MOST: readonly (readonly string[])[] = [

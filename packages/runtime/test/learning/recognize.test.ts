@@ -2,7 +2,16 @@ import { describe, expect, it } from "vitest";
 import type { Round } from "../../src/learning/history.ts";
 import type { Expectation } from "../../src/learning/lesson.ts";
 import { type Heard, recognize } from "../../src/learning/recognize.ts";
-import { BEFORE, HELD_OUT, roundOf, SECOND_LIST, type Sentence, TRAINING } from "./sentences.ts";
+import {
+  BEFORE,
+  HELD_OUT,
+  LAST_LIST,
+  roundOf,
+  SECOND_LIST,
+  type Sentence,
+  THIRD_LIST,
+  TRAINING,
+} from "./sentences.ts";
 
 const heard = ([before, said]: Sentence) => {
   const last = BEFORE[before];
@@ -21,7 +30,7 @@ const missed = (list: readonly Sentence[]) =>
 
 describe("the list of sentences", () => {
   it("has at least 60 own sentences, half of them no corrections, in Greek and in English", () => {
-    for (const list of [TRAINING, HELD_OUT, SECOND_LIST]) {
+    for (const list of [TRAINING, HELD_OUT, SECOND_LIST, THIRD_LIST, LAST_LIST]) {
       const corrections = list.filter(([, , label]) => label === "correction").length;
       expect(Math.abs(corrections - (list.length - corrections))).toBeLessThanOrEqual(2);
       const greek = list.filter(([, said]) => /\p{Script=Greek}/u.test(said)).length;
@@ -42,6 +51,14 @@ describe("the list of sentences", () => {
       "Σβήσε το axios και γράψ' το με fetch.",
     ]);
     expect(missed(SECOND_LIST)).toEqual(["npm?? pnpm please"]);
+    expect(missed(THIRD_LIST)).toEqual([]);
+  });
+
+  it("misses many corrections in other words, and takes nothing else for one", () => {
+    const seen = LAST_LIST.filter((sentence) => heard(sentence).verdict === "correction");
+    expect(seen.every(([, , label]) => label === "correction")).toBe(true);
+    // Eight of twenty. The rules know forms, and `/learn` is there for the others.
+    expect(seen).toHaveLength(8);
   });
 });
 
