@@ -153,7 +153,7 @@ def damaged_lines(seeds: list[tuple[str, object]]) -> list[str]:
         if index % 100 == 0:
             # Careless decoders drop a byte order mark, and only at the start of the bytes.
             lines.append(f'\ufeff{{"type":"{name}","value":{inner}}}')
-            # Random damage rarely repeats a whole key, and whether it does changes with every new example.
+            # Random damage rarely repeats a whole key. Each new example changes whether it does.
             lines.append(f'{{"type":"{name}","value":{inner},"value":{inner}}}')
     return lines
 
