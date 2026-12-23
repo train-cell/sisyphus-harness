@@ -153,3 +153,76 @@ fn whoever_has_waited_is_asked_again() {
         );
     });
 }
+
+/// Whoever asked is gone, for example killed. Its command does not begin later behind the back of everybody.
+#[test]
+fn a_command_whose_client_is_gone_leaves_the_line() {
+    let (home, _kernel, root, first) = one_place();
+    let mut system = home.system();
+    let lease = run_in(&mut system, "run-other", &root, "ask");
+    let text = "touch late";
+    let mut request = wish("cmd-q2", lease, text);
+    request["run_id"] = json!("run-other");
+    let question = ok(&mut system, "trust.approval_create", request.clone());
+    let approval = question["approval"]["approval_id"].clone();
+    let yes = decision(&approval, true, 0);
+    ok(&mut home.owner(), "trust.approval_resolve", yes);
+    request["approval_id"] = approval;
+    request["command_id"] = json!("cmd-late");
+    std::thread::scope(|scope| {
+        let running = scope.spawn(|| ok(&mut long(&home), "trust.run_sandboxed", first));
+        wait_for(&root.join("began"));
+        let mut gone = home.system();
+        let line = json!({"jsonrpc": "2.0", "id": "late", "method": "trust.run_sandboxed", "params": request});
+        gone.send_raw(&line.to_string());
+        wait_until("it waits", || have_waited(&home, "run-other") == 1);
+        drop(gone);
+        // Its connection ends, and with it its place in the line.
+        std::thread::sleep(Duration::from_millis(500));
+        std::fs::write(root.join("go"), "").unwrap();
+        assert_eq!(running.join().unwrap()["code"], json!(0));
+    });
+    // One more command: with one place it runs after everybody who was before it in the line.
+    let mut last = wish("cmd-last", lease, "ls");
+    last["run_id"] = json!("run-other");
+    assert_eq!(
+        ok(&mut long(&home), "trust.run_sandboxed", last)["code"],
+        json!(0)
+    );
+    let review = ok(&mut system, "run.review", json!({"run_id": "run-other"}));
+    assert_eq!(review["effects"], json!([]), "it never began");
+    assert!(!root.join("late").exists());
+}
+
+/// The warden of a command was killed. The command ends with an error, and its place is there for the next one.
+#[test]
+fn a_place_comes_back_when_the_warden_is_killed() {
+    use nix::sys::signal::{Signal, kill};
+    let (home, kernel, root, first) = one_place();
+    let mut system = home.system();
+    let lease = run_in(&mut system, "run-other", &root, "ask");
+    std::thread::scope(|scope| {
+        let running = scope.spawn(|| refused(&mut long(&home), "trust.run_sandboxed", first));
+        wait_for(&root.join("began"));
+        let own = kernel.child.id().to_string();
+        let wardens = std::process::Command::new("/usr/bin/pgrep")
+            .args(["-P", &own, "-f", "sandbox-warden"])
+            .output()
+            .unwrap();
+        for warden in String::from_utf8_lossy(&wardens.stdout).lines() {
+            kill(
+                nix::unistd::Pid::from_raw(warden.parse().unwrap()),
+                Signal::SIGKILL,
+            )
+            .unwrap();
+        }
+        assert_eq!(running.join().unwrap(), "ERR_SANDBOX_TEARDOWN");
+    });
+    let mut next = wish("cmd-next", lease, "ls");
+    next["run_id"] = json!("run-other");
+    assert_eq!(
+        ok(&mut system, "trust.run_sandboxed", next)["code"],
+        json!(0)
+    );
+    assert_eq!(have_waited(&home, "run-other"), 0);
+}

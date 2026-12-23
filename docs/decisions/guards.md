@@ -116,6 +116,7 @@ As many commands run in the sandbox at the same time as `at_once.sandboxes` says
 - A command asks for its place after everything that can refuse it and before its intent. While it waits nothing is written down, so a stop, a
   cancel or a crash leaves nothing to clean up, and its approval is not used.
 - After a wait everything is asked again: the run may have ended, a rule or a file may have changed.
+- A command whose client has closed its connection, or was killed, leaves the line and never begins. One that runs already goes on to its end.
 - Commands of a person's run go first, then whoever came first. After 30 seconds without a place the answer is `ERR_PAUSED`, which may be sent again.
 - When the number falls, nobody loses a place. One place is always there, however bad it is.
 - A program that answers questions about code (`codeidx.open_server`) takes no place. It lives as long as its run, so it would keep the place

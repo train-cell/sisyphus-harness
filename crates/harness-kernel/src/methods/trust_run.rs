@@ -175,7 +175,7 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
 }
 
 /// A place among the commands that run at the same time. Nothing is written down while it waits, so a command that finds none has
-/// not begun and may come again.
+/// not begun and may come again. One whose client is gone while it waits never begins: nobody would hear what it did.
 fn place<'a>(
     context: &Context<'a>,
     run_id: &str,
@@ -189,6 +189,12 @@ fn place<'a>(
     let asked = Cell::new(0_u32);
     let most = || {
         asked.set(asked.get().saturating_add(1));
+        // The first look is no wait. What finds its place there begins at once, for whomever.
+        if asked.get() > 1 && (context.is_gone)() {
+            return Err(KernelError::paused(
+                "nobody waits for this command any more, and it has not begun",
+            ));
+        }
         if asked.get() == 2 {
             let text = format!("a command of {run_id} waits for a place in the sandbox");
             crate::logs::line(&app.home, &text);

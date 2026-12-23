@@ -41,6 +41,8 @@ pub struct Context<'a> {
     pub command_id: Option<String>,
     /// The number of the connection. Locks belong to it.
     pub connection: u64,
+    /// Whether the client has closed the connection. A call that waits before it begins asks, so that nothing begins for nobody.
+    pub is_gone: &'a dyn Fn() -> bool,
 }
 
 impl Context<'_> {
