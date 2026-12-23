@@ -3,7 +3,7 @@
  * turn has its list for the snapshot. Spans hold digests and numbers only: a reason or an argument can be private text.
  */
 import { createHash } from "node:crypto";
-import { type ContractTypes, canonicalJson, decode, type KernelClient } from "@harness/protocol";
+import { type ContractTypes, decode, type KernelClient } from "@harness/protocol";
 import type { Clock, TaskContract } from "@harness/runtime";
 import type { HookInput } from "./rights.ts";
 
@@ -32,8 +32,6 @@ export interface HookLog {
 
 /** As many as a snapshot can hold. All of them are in the spans. */
 const MAX_IN_SNAPSHOT = 1_024;
-/** A longer change stands in the snapshot without its text. The span has its digest, and the message has the first one. */
-const MAX_CHANGE_BYTES = 2 * 1024;
 /** A snapshot is saved soon after its turn, so older turns are let go. */
 const MAX_TURNS = 64;
 
@@ -51,7 +49,7 @@ export class MemoryHookLog implements HookLog {
     this.#turns.set(turn, list);
     const [oldest] = this.#turns.keys();
     if (this.#turns.size > MAX_TURNS && oldest !== undefined) this.#turns.delete(oldest);
-    list.push(decode("HookExecution", shortened(execution)));
+    list.push(decode("HookExecution", withoutArguments(execution)));
     if (list.length > MAX_IN_SNAPSHOT) list.shift();
   }
 
@@ -60,14 +58,11 @@ export class MemoryHookLog implements HookLog {
   }
 }
 
-function shortened(execution: HookExecution): HookExecution {
-  const { decision } = execution;
-  if (decision?.changed_arguments === undefined) return execution;
-  if (Buffer.byteLength(canonicalJson(decision.changed_arguments)) <= MAX_CHANGE_BYTES) {
-    return execution;
-  }
-  const { changed_arguments: _long, ...rest } = decision;
-  return { ...execution, decision: rest };
+/** A changed argument can hold a secret, and the snapshot is kept. The span has its digest. */
+function withoutArguments(execution: HookExecution): HookExecution {
+  if (execution.decision === undefined) return execution;
+  const { changed_arguments: _values, ...decision } = execution.decision;
+  return { ...execution, decision };
 }
 
 export interface KernelLogOptions {

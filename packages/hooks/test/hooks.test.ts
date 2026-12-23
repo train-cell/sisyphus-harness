@@ -290,7 +290,6 @@ describe("changed arguments", () => {
     expect(first?.afterSha256).toBe(canonicalSha256(next));
     expect(second?.beforeSha256).toBe(first?.afterSha256);
     expect(first?.input.arguments).toEqual(inputOf().arguments);
-    expect(log.executions(0)[0]?.decision?.changed_arguments).toEqual(next);
   });
 
   it("are the arguments of before when nothing is different", async () => {
@@ -443,12 +442,12 @@ describe("text that looks like a decision", () => {
 });
 
 describe("the list for the snapshot", () => {
-  it("leaves out the text of a long change and keeps the last thousand", async () => {
-    const long = { path: "src/a", text: "λ".repeat(2_000) };
-    const { hooks, log } = hooksOf([{ hook_id: "a", act: () => modify(long) }]);
+  it("has no arguments, because a secret could stand in them, and keeps the last thousand", async () => {
+    const values = { path: "src/a", text: "ένα κλειδί" };
+    const { hooks, log } = hooksOf([{ hook_id: "a", act: () => modify(values) }]);
     await hooks.dispatch(inputOf(), never, 3);
     expect(log.executions(3)[0]?.decision).toEqual({ action: "modify", reason: "μικρότερο" });
-    expect(log.records[0]?.execution.decision?.changed_arguments).toEqual(long);
+    expect(log.records[0]?.afterSha256).toBe(canonicalSha256(values));
     for (let count = 0; count < 1_100; count += 1) await hooks.dispatch(inputOf(), never, 4);
     expect(log.executions(4)).toHaveLength(1_024);
     for (let turn = 5; turn < 80; turn += 1) await hooks.dispatch(inputOf(), never, turn);
