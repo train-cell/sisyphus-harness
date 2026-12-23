@@ -10,6 +10,28 @@ const open = async (start: string): Promise<void> => {
   lab = await Lab.open(start);
 };
 
+describe("a scheduler that never hears the answer to a start", () => {
+  it("looks what became of it, so the job goes on and nothing runs twice", async () => {
+    await open("2026-12-23T09:59:00Z");
+    const job = await lab.job({ name: "ωριαία", does: taskText("succeed") });
+    let isLost = false;
+    const scheduler = lab.scheduler();
+    lab.loseAnswer((method, params) => {
+      const isFirst = !isLost && method === "cron.record_execution" && params.status === "running";
+      isLost ||= isFirst;
+      return isFirst;
+    });
+    for (const step of [MINUTE, 5_000, HOUR, 5_000]) {
+      lab.clock.advance(step);
+      await look(scheduler);
+    }
+    expect(isLost).toBe(true);
+    expect(await lab.rows(job)).toEqual(["10:00 succeeded", "11:00 succeeded"]);
+    expect(lab.started).toHaveLength(2);
+    expect(lab.notices.map(({ kind }) => kind)).toContain("taken_over");
+  });
+});
+
 describe("a scheduler that is killed", () => {
   const start = async (goal: "work" | "succeed") => {
     await open("2026-12-23T09:59:00Z");

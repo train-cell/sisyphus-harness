@@ -181,9 +181,19 @@ export class Lab {
 
   /** The kernel, with the runs of this lab in place of its own. */
   #callOf(link: KernelLink): Call {
-    const call = async (method: string, params: { run_id?: string }, options?: object) => {
+    const call = async (
+      method: string,
+      params: { run_id?: string; status?: string },
+      options?: object,
+    ) => {
       if (method !== "run.get" && method !== "run.cancel") {
-        return link.call(method as "kernel.ping", params as never, options);
+        const answer = await link.call(method as "kernel.ping", params as never, options);
+        if (!this.#isLost(method, params)) return answer;
+        throw new KernelError({
+          code: "ERR_CONNECTION",
+          message: "the connection was lost",
+          outcome: "unknown_outcome",
+        });
       }
       const run = this.runs.get(params.run_id ?? "");
       if (run === undefined) {
@@ -194,6 +204,13 @@ export class Lab {
       return { run: this.runs.get(run.run_id) };
     };
     return call as Call;
+  }
+
+  #isLost: (method: string, params: { status?: string }) => boolean = () => false;
+
+  /** The kernel does what it is asked, and for these calls the scheduler never hears the answer. */
+  loseAnswer(isLost: (method: string, params: { status?: string }) => boolean): void {
+    this.#isLost = isLost;
   }
 
   scheduler(options: Partial<SchedulerOptions> = {}): Scheduler {

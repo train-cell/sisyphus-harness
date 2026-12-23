@@ -83,6 +83,8 @@ export class Scheduler {
   readonly #notify: (notice: Notice) => void;
   readonly #active = new Map<string, Active>();
   readonly #held = new Map<string, Held>();
+  /** Jobs whose start got no clear answer: perhaps the kernel has begun them, and nobody follows them. */
+  readonly #unsure = new Set<string>();
   readonly #zones = new Map<string, Zone>();
   /** One tick at a time. */
   #ticking: Promise<Standing> | undefined;
@@ -203,10 +205,9 @@ export class Scheduler {
     this.#lastLook = now;
     try {
       const jobs = await this.#jobs();
-      if (!this.#hasLock) {
-        this.#hasLock = true;
-        for (const job of jobs) await this.#guarded(job, () => this.#takeOver(job));
-      }
+      const open = this.#hasLock ? jobs.filter(({ job_id }) => this.#unsure.has(job_id)) : jobs;
+      this.#hasLock = true;
+      for (const job of open) await this.#guarded(job, () => this.#takeOver(job));
       await this.#settleAll(jobs);
       return "working";
     } catch (error) {
@@ -341,7 +342,9 @@ export class Scheduler {
         }
         return null;
       }
+      this.#unsure.add(job.job_id);
       const execution = await this.#decideMoment(job, "running", moment, next, summary);
+      this.#unsure.delete(job.job_id);
       this.#held.delete(job.job_id);
       this.#notify({ kind: "started", job, execution });
       this.#follow(job, execution, false);
@@ -380,7 +383,10 @@ export class Scheduler {
     const { call, clock } = this.#options;
     if (this.#active.has(job.job_id)) return;
     const [open] = await call("cron.history", { job_id: job.job_id, status: "running", limit: 1 });
-    if (open === undefined) return;
+    if (open === undefined) {
+      this.#unsure.delete(job.job_id);
+      return;
+    }
     const execution = await call("cron.record_execution", {
       job_id: job.job_id,
       scheduled_utc: open.scheduled_utc,
@@ -388,6 +394,7 @@ export class Scheduler {
       status: "running",
       lease_epoch: open.lease_epoch,
     });
+    this.#unsure.delete(job.job_id);
     this.#notify({ kind: "taken_over", job, execution });
     this.#follow(job, execution, true);
   }
