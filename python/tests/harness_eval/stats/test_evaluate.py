@@ -135,7 +135,10 @@ def test_every_attempt_stays_in_the_count_and_in_the_cost() -> None:
     assert after.solved == before.solved - 3
     assert (after.outcomes["timeout"], after.outcomes["crashed"]) == (1, 1)
     assert sum(after.outcomes.values()) == 36
-    assert after.values[Metric.COST].total == before.values[Metric.COST].total
+    old, new = before.values[Metric.COST], after.values[Metric.COST]
+    assert new.total == old.total is not None
+    assert old.per_solved == pytest.approx(old.total / 27)
+    assert new.per_solved == pytest.approx(old.total / 24)
 
 
 def test_an_incident_counts_as_not_solved_and_never_helps_a_claim() -> None:

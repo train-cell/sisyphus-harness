@@ -157,7 +157,7 @@ def _parts(plan: ComparisonPlan, item: Evidence) -> list[tuple[Reason, Reason, f
             )
         ]
     margin = plan.claim.margin
-    excluded = f"only a loss of more than {_points(-item.success.lower())} is excluded"
+    excluded = f"only a loss of more than {_points(max(0.0, -item.success.lower()))} is excluded"
     ratio = f"the upper bound of the {plan.primary} per solved task is {_factor(effect.upper())}"
     return [
         (
