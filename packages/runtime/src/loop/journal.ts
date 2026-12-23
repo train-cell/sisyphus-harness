@@ -7,7 +7,7 @@
  */
 import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { Defect } from "../checks/arguments.ts";
-import type { NewEvent, RunStore, WrittenEvent } from "../kernel/run-store.ts";
+import type { Follows, NewEvent, RunStore, WrittenEvent } from "../kernel/run-store.ts";
 import type { AttemptFailure } from "../retry/policy.ts";
 import { withWholeLetters } from "../text.ts";
 import type { AttemptUse } from "./spend.ts";
@@ -99,6 +99,18 @@ export class Journal {
           ...entry,
           ...(delivers === undefined ? {} : { delivers }),
         },
+      });
+    });
+  }
+
+  /** The conversation is these messages from here on, whatever it was before. */
+  context(messages: readonly Message[], turn: number, follows?: Follows): Promise<void> {
+    return this.#inOrder(async () => {
+      await this.event({
+        type: "status",
+        payload: { phase: "context", turn, messages: messages.length },
+        message: { content: JSON.stringify(messages) },
+        ...(follows === undefined ? {} : { follows }),
       });
     });
   }

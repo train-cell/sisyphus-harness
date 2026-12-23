@@ -31,6 +31,8 @@ export interface UnansweredCall {
 /** The run as the workers before this one left it. */
 export interface Recorded {
   readonly messages: readonly Message[];
+  /** The first words of the user are there. In a run with a history others stand before them. */
+  readonly hasGoal: boolean;
   /** Turns that were begun. */
   readonly turns: number;
   readonly uses: readonly AttemptUse[];
@@ -54,6 +56,7 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
   const uses: AttemptUse[] = [];
   const results: RecordedResult[] = [];
   let turns = 0;
+  let hasGoal = false;
   let unfinishedRequest = false;
   const answers: CountedAnswer[] = [];
   let retries = 0;
@@ -84,6 +87,12 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
     } else if (payload.phase === "input") {
       closeAnswer();
       messages.push(await kept<Message>(store, event));
+      hasGoal ||= payload.role === "user";
+      answer = null;
+    } else if (payload.phase === "context") {
+      // From here on the conversation is this one.
+      closeAnswer();
+      messages.splice(0, messages.length, ...(await kept<Message[]>(store, event)));
       answer = null;
     } else if (payload.phase === "request") {
       turns = Math.max(turns, Number(payload.turn));
@@ -120,6 +129,7 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
   const lastRefused = (answers.at(-1)?.refused ?? null) !== null;
   return {
     messages,
+    hasGoal,
     turns,
     uses,
     unfinishedRequest,
@@ -132,7 +142,7 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
   };
 }
 
-async function kept<T extends Message>(store: RunStore, event: RunEvent): Promise<T> {
+async function kept<T>(store: RunStore, event: RunEvent): Promise<T> {
   const handles = (event.payload as JsonRecord).message;
   if (!Array.isArray(handles)) {
     throw new RuntimeError("ERR_RECORD_GONE", `event ${event.run_seq} names no message`);

@@ -22,6 +22,20 @@ export interface NewEvent {
   readonly effects?: readonly EffectIntent[];
   /** The message that the event names. It is kept together with the event, or not at all. */
   readonly message?: KeptMessage;
+  /** The place in the session that the next entry comes after. The payload gets it too, for a worker that goes on. */
+  readonly follows?: Follows;
+}
+
+/** An entry of the session and its turn. The turns of the entries after it are counted on from there. */
+export interface Follows {
+  readonly entry: string;
+  readonly turn: number;
+}
+
+/** The place that an event of the record names, or null. */
+export function followsIn(event: RunEvent): Follows | null {
+  const { follows } = event.payload as { readonly follows?: Follows };
+  return follows ?? null;
 }
 
 export interface KeptMessage {

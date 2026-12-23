@@ -20,6 +20,8 @@ import {
   digestIn,
   type EffectRef,
   type Entry,
+  type Follows,
+  followsIn,
   handleOf,
   type Interruption,
   type NewEvent,
@@ -79,6 +81,8 @@ export class KernelRunStore implements RunStore {
   readonly #closing = new AbortController();
   #following: Promise<void> = Promise.resolve();
   #lastEntry: string | null = null;
+  /** The turn of the entry that this run goes on from. */
+  #firstTurn = 0;
 
   private constructor(options: KernelRunOptions, worker: KernelClient, system: KernelClient) {
     this.runId = options.grant.run.run_id;
@@ -130,6 +134,7 @@ export class KernelRunStore implements RunStore {
       if (page.events.length === 0 || after >= page.head_seq) break;
     }
     for (const event of events) {
+      this.#goOnFrom(followsIn(event));
       const entry = (event.payload as { readonly entry_id?: unknown }).entry_id;
       if (typeof entry === "string") this.#lastEntry = entry;
     }
@@ -147,7 +152,11 @@ export class KernelRunStore implements RunStore {
         {
           run_id: this.runId,
           event_type: event.type,
-          payload: { ...event.payload, ...pieces } as never,
+          payload: {
+            ...event.payload,
+            ...pieces,
+            ...(event.follows === undefined ? {} : { follows: event.follows }),
+          } as never,
           ...(event.nextState === undefined ? {} : { next_state: event.nextState }),
           ...(event.reason === undefined ? {} : { state_reason: event.reason }),
           ...(event.effects === undefined ? {} : { effects: [...event.effects] }),
@@ -164,6 +173,7 @@ export class KernelRunStore implements RunStore {
         options,
       ),
     );
+    this.#goOnFrom(event.follows ?? null);
     this.#lastEntry = written.entry_id ?? this.#lastEntry;
     return {
       seq: written.run_seq,
@@ -177,13 +187,19 @@ export class KernelRunStore implements RunStore {
     };
   }
 
+  #goOnFrom(follows: Follows | null): void {
+    if (follows === null) return;
+    this.#lastEntry = follows.entry;
+    this.#firstTurn = follows.turn;
+  }
+
   /** An entry follows the one before it in the session. */
   #entry(entry: Entry): MessageEntry {
     const letters = [...entry.text];
     const cut = letters.length > MAX_ENTRY_CHARS;
     return {
       parent_entry_id: this.#lastEntry,
-      turn_index: entry.turn,
+      turn_index: this.#firstTurn + entry.turn,
       role: entry.role,
       body: cut ? letters.slice(0, MAX_ENTRY_CHARS).join("") : entry.text,
     };

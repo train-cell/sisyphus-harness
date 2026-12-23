@@ -133,6 +133,7 @@ export class MemoryRunStore implements RunStore {
     const seq = this.#write(event.type, {
       ...event.payload,
       ...names,
+      ...(event.follows === undefined ? {} : { follows: event.follows }),
       ...(event.nextState === undefined ? {} : { state: event.nextState }),
       ...(event.reason === undefined ? {} : { state_reason: event.reason }),
     });
