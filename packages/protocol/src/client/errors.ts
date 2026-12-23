@@ -63,3 +63,30 @@ export class KernelError extends Error {
     return this.toString();
   }
 }
+
+/** ERR_COMMAND_CONFLICT: the command ID was used with another method or other content. Nothing changed. Never retried. */
+export class CommandConflictError extends KernelError {
+  constructor(init: KernelErrorInit) {
+    super(init);
+    this.name = "CommandConflictError";
+  }
+}
+
+/** ERR_STALE_BASE: the expected revision is not the stored one. Nothing changed. Never retried. */
+export class StaleBaseError extends KernelError {
+  constructor(init: KernelErrorInit) {
+    super(init);
+    this.name = "StaleBaseError";
+  }
+}
+
+const TYPED: Readonly<Record<string, new (init: KernelErrorInit) => KernelError>> = {
+  ERR_COMMAND_CONFLICT: CommandConflictError,
+  ERR_STALE_BASE: StaleBaseError,
+};
+
+/** The error for a kernel code: the typed class when the code has one, otherwise a KernelError. */
+export function kernelErrorFor(init: KernelErrorInit): KernelError {
+  const make = TYPED[init.code] ?? KernelError;
+  return new make(init);
+}

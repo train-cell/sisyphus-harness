@@ -12,7 +12,7 @@ import { connect, type Socket } from "node:net";
 import { ContractError } from "../errors.ts";
 import { type JsonValue, parseStrict } from "../reader.ts";
 import { validate } from "../validate.ts";
-import { KernelError, type Retry } from "./errors.ts";
+import { KernelError, kernelErrorFor, type Retry } from "./errors.ts";
 import { LineSplitter, MAX_LINE_BYTES } from "./framing.ts";
 import type { Repeat } from "./table/shape.ts";
 
@@ -397,7 +397,7 @@ function answerInvalid(method: string, error: unknown): KernelError {
 
 /** The kernel's own failure, with the code and retry class it gave. */
 function fromFailure(error: Envelope["error"]): KernelError {
-  return new KernelError({
+  return kernelErrorFor({
     code: error?.data.code ?? "ERR_INTERNAL",
     message: error?.message ?? "the kernel failed",
     outcome: "answered",

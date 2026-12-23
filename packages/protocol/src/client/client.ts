@@ -1,9 +1,11 @@
 /**
  * The TypeScript client of the kernel (plan H1, Appendix B and C; decision 0002). It opens the socket, makes the
  * handshake, and sends typed calls. Every call is checked before it is sent and its answer before it is returned.
- * The client never repeats a call by itself; it reconnects only for `follow`, which reads.
+ * A call is sent again only when it repeats: a write with a command ID or a key is sent again with the same ID after a
+ * lost connection, until the call's deadline. Reads, not_safe writes and every kernel answer are never repeated by the
+ * client. `follow` reconnects for itself, as it reads.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 
 import type { ContractTypes } from "../contracts.generated.ts";
@@ -12,12 +14,13 @@ import { type JsonValue, parseStrict } from "../reader.ts";
 import { validate } from "../validate.ts";
 import { PROTOCOL_VERSION } from "../version.ts";
 import { contract } from "./checks.ts";
-import { KernelError } from "./errors.ts";
+import { KernelError, kernelErrorFor } from "./errors.ts";
 import { type FollowOptions, followEvents, type RunEvent } from "./follow.ts";
 import { KEEPALIVE_LOST_MS, liveSource } from "./live.ts";
 import { METHODS, type MethodName, type ParamsOf, type ResultOf } from "./methods.ts";
 import { readToken, type Token, type TokenName } from "./token.ts";
-import { assertSocketPath, Wire } from "./wire.ts";
+import type { Repeat } from "./table/shape.ts";
+import { assertSocketPath, type RequestOptions, Wire } from "./wire.ts";
 
 export const CLIENT_NAME = "harness-protocol-ts";
 export const CLIENT_VERSION = "0.1.0";
@@ -104,6 +107,7 @@ export class KernelClient {
   readonly #open: (notify: Notify) => Promise<{ wire: Wire; handshake: Handshake }>;
   readonly #subscribers = new Map<string, Set<(params: JsonValue) => void>>();
   #userClosed = false;
+  #reconnecting: Promise<void> | undefined = undefined;
   /** Set when a call or a follow got ERR_STALE_LEASE: the client stops and never connects again by itself. */
   #stale: KernelError | undefined;
 
@@ -180,30 +184,77 @@ export class KernelClient {
   ): Promise<ResultOf<M>> {
     this.#refuseIfStopped();
     const spec = METHODS[method];
+    // A write that takes a command ID gets one per logical command when the caller gives none. The checked parameters
+    // keep it, so every attempt of this call sends the same command with the same ID.
+    const given = params as { readonly command_id?: string };
+    const withId =
+      spec.repeat === "command_id" && given.command_id === undefined
+        ? { ...params, command_id: randomUUID() }
+        : params;
     let checked: JsonValue;
     try {
-      checked = spec.params(params, "") as unknown as JsonValue;
+      checked = spec.params(withId, "") as unknown as JsonValue;
     } catch (error) {
       throw parameterError(error);
     }
-    try {
-      return await this.#wire.request(method, checked, {
-        deadlineMs: options.deadlineMs ?? DEFAULT_CALL_DEADLINE_MS,
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-        repeat: spec.repeat,
-        decode: (value) => spec.result(value, "") as ResultOf<M>,
-      });
-    } catch (error) {
-      if (error instanceof KernelError && error.code === "ERR_STALE_LEASE") this.#stop(error);
-      if (
-        options.resolveLargeAnswer !== undefined &&
-        error instanceof KernelError &&
-        error.code === "ERR_REPLY_TOO_LARGE"
-      ) {
-        return this.#resolveLarge(method, error, options.resolveLargeAnswer.projectId);
+    const budgetMs = options.deadlineMs ?? DEFAULT_CALL_DEADLINE_MS;
+    const started = Date.now();
+    const decode = (value: unknown): ResultOf<M> => spec.result(value, "") as ResultOf<M>;
+    // Set once an attempt was lost after it may have reached the kernel: a later failure to send is then not the outcome.
+    let mayHaveReached = false;
+    for (let attempt = 0; ; attempt += 1) {
+      const remainingMs = budgetMs - (Date.now() - started);
+      try {
+        return await this.#send(method, checked, {
+          deadlineMs: remainingMs,
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+          repeat: spec.repeat,
+          decode,
+        });
+      } catch (error) {
+        if (error instanceof KernelError && error.code === "ERR_STALE_LEASE") this.#stop(error);
+        if (
+          options.resolveLargeAnswer !== undefined &&
+          error instanceof KernelError &&
+          error.code === "ERR_REPLY_TOO_LARGE"
+        ) {
+          return this.#resolveLarge(method, error, options.resolveLargeAnswer.projectId);
+        }
+        if (!repeatsAfter(spec.repeat, error, remainingMs, options.signal)) {
+          throw mayHaveReached ? outcomeUnknown(error) : error;
+        }
+        if (error instanceof KernelError && error.outcome === "unknown_outcome")
+          mayHaveReached = true;
+        await pause(
+          Math.min(remainingMs, BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] ?? 0),
+        );
       }
-      throw error;
     }
+  }
+
+  /** Sends one call on the open connection. After a lost connection, it opens a new one first. */
+  async #send<T>(method: string, params: JsonValue, options: RequestOptions<T>): Promise<T> {
+    this.#refuseIfStopped();
+    if (this.#wire.closed) await this.#reconnect();
+    return this.#wire.request(method, params, options);
+  }
+
+  /** Opens a new connection after a lost one. Calls that wait for it share the one attempt. */
+  #reconnect(): Promise<void> {
+    this.#reconnecting ??= this.#reopen().finally(() => {
+      this.#reconnecting = undefined;
+    });
+    return this.#reconnecting;
+  }
+
+  async #reopen(): Promise<void> {
+    const opened = await this.#open((method, params) => this.#dispatch(method, params));
+    if (this.#userClosed || this.#stale !== undefined) {
+      opened.wire.close();
+      this.#refuseIfStopped();
+    }
+    this.#wire = opened.wire;
+    this.#handshake = opened.handshake;
   }
 
   /** Subscribes to the notifications of one method. Returns the function that ends the subscription. */
@@ -353,5 +404,53 @@ function corruptBlob(reason: string): KernelError {
     code: "ERR_BLOB_CORRUPT",
     message: `the blob could not be read back: ${reason}`,
     outcome: "answered",
+  });
+}
+
+/** Connection failures before an answer: the call may have reached the kernel, or it never did. */
+const LOST_CODES = new Set([
+  "ERR_CONNECTION_LOST",
+  "ERR_PROTOCOL",
+  "ERR_CONNECT",
+  "ERR_KERNEL_NOT_RUNNING",
+]);
+
+/** The waits between the attempts of a repeated call, in milliseconds. The last one repeats. */
+const BACKOFF_MS = [25, 50, 100, 200, 400, 800];
+
+/**
+ * Whether a failed call is sent again. Only a write that repeats (command_id or same_key) is, and only after its
+ * connection was lost before the kernel answered, while the call's deadline has time left. A kernel answer is never
+ * repeated, typed conflicts included; a not_safe write (kernel.shutdown) never is.
+ */
+function repeatsAfter(
+  repeat: Repeat,
+  error: unknown,
+  remainingMs: number,
+  signal: AbortSignal | undefined,
+): boolean {
+  if (repeat !== "command_id" && repeat !== "same_key") return false;
+  if (!(error instanceof KernelError) || !LOST_CODES.has(error.code)) return false;
+  return remainingMs > 0 && signal?.aborted !== true;
+}
+
+/**
+ * The error of a call that was sent before and then could not be sent again: the kernel may have acted on the first
+ * attempt, so the outcome is unknown, whatever the last attempt said. The command may be sent again with its ID.
+ */
+function outcomeUnknown(error: unknown): unknown {
+  if (!(error instanceof KernelError) || error.outcome !== "not_sent") return error;
+  return kernelErrorFor({
+    code: error.code,
+    message: error.message,
+    outcome: "unknown_outcome",
+    retry: "safe",
+    details: error.details,
+  });
+}
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
   });
 }

@@ -8,6 +8,8 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 
+import { sample } from "./samples.ts";
+
 export type Script =
   | "plain"
   | "half_line"
@@ -18,6 +20,8 @@ export type Script =
   | "too_large"
   | "bad_answer"
   | "drop_write"
+  | "drop_once_write"
+  | "drop_shutdown"
   | "reply_too_large"
   | "silent"
   | "notify"
@@ -53,6 +57,10 @@ const FOUR_MIB = 4 << 20;
 /** A run token has the form v1.<hex payload>.<hex mac>; the fake does not check the mac. */
 const RUN_TOKEN = /^v1\.[0-9a-f]+\.[0-9a-f]{64}$/;
 const BLOB_TEXT_BYTES = 5 << 20;
+
+/** The command ID of a request, when it has one. */
+const commandIdOf = (request: Request): unknown =>
+  (request.params as { readonly command_id?: unknown } | undefined)?.command_id;
 
 const reply = (id: string, result: unknown): string =>
   `${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`;
@@ -101,6 +109,8 @@ export async function startFakeKernel(
   let slowUsed = false;
   // The id of the first ping of the two-answers script, held until the second ping is on the wire.
   let held: string | undefined;
+  // The command ID of the ideas.add that drop_once_write lost; its retry must carry the same one.
+  let lost: unknown;
 
   const answerPlain = (socket: Socket, request: Request): void => {
     if (request.method === "kernel.ping") {
@@ -137,6 +147,23 @@ export async function startFakeKernel(
         return;
       case "drop_write":
         if (request.method === "run.submit" || request.method === "ideas.add") socket.destroy();
+        return;
+      case "drop_once_write":
+        // The first ideas.add is lost on the wire. Its retry is answered only when it carries the same command ID.
+        if (request.method !== "ideas.add") break;
+        if (count === 0) {
+          lost = commandIdOf(request);
+          socket.destroy();
+          return;
+        }
+        if (commandIdOf(request) !== lost) {
+          socket.write(failure(request.id, -32602, "ERR_TEST_OTHER_COMMAND"));
+          return;
+        }
+        socket.write(reply(request.id, sample({ t: "contract", name: "IdeaCard" })));
+        return;
+      case "drop_shutdown":
+        if (request.method === "kernel.shutdown") socket.destroy();
         return;
       case "too_large":
         if (ping) {

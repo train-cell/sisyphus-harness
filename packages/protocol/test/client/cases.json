@@ -309,9 +309,9 @@
       ]
     },
     {
-      "id": "fake-write-is-never-repeated-by-the-client",
+      "id": "fake-command-write-is-sent-again-with-its-command-id",
       "server": "fake",
-      "script": "drop_write",
+      "script": "drop_once_write",
       "steps": [
         {
           "connect": {
@@ -321,30 +321,26 @@
         {
           "calls": [
             {
-              "method": "run.submit",
+              "method": "ideas.add",
               "params": {
-                "command_id": "cmd-drop",
-                "contract": "@contract:run-drop"
+                "source_url": "https://example.com/x",
+                "summary": "s"
               },
               "expect": {
-                "error": {
-                  "code": "ERR_CONNECTION_LOST",
-                  "outcome": "unknown_outcome",
-                  "retry": "safe"
-                }
+                "ok": true
               }
             }
           ]
         },
         {
           "expect_fake_seen": {
-            "run.submit": 1
+            "ideas.add": 2
           }
         }
       ]
     },
     {
-      "id": "fake-not-safe-write-is-never-repeated-by-the-client",
+      "id": "fake-command-write-is-sent-again-until-the-deadline",
       "server": "fake",
       "script": "drop_write",
       "steps": [
@@ -361,6 +357,34 @@
                 "source_url": "https://example.com/x",
                 "summary": "s"
               },
+              "deadline_ms": 300,
+              "expect": {
+                "error": {
+                  "code": "ERR_CONNECTION_LOST",
+                  "outcome": "unknown_outcome",
+                  "retry": "safe"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fake-not-safe-write-is-never-repeated-by-the-client",
+      "server": "fake",
+      "script": "drop_shutdown",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.shutdown",
+              "params": {},
               "expect": {
                 "error": {
                   "code": "ERR_CONNECTION_LOST",
@@ -373,7 +397,7 @@
         },
         {
           "expect_fake_seen": {
-            "ideas.add": 1
+            "kernel.shutdown": 1
           }
         }
       ]
@@ -567,10 +591,12 @@
               },
               "expect": {
                 "error": {
-                  "code": "ERR_CONNECTION_LOST",
-                  "outcome": "unknown_outcome"
+                  "code": "ERR_KERNEL_NOT_RUNNING",
+                  "outcome": "unknown_outcome",
+                  "retry": "safe"
                 }
-              }
+              },
+              "deadline_ms": 400
             }
           ]
         },
