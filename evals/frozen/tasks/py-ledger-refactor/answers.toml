@@ -1,0 +1,447 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with its sign: a credit keeps it, a debit takes it away."""
+    if kind == "credit":
+        return amount
+    if kind == "debit":
+        return -amount
+    raise ValueError(f"unknown kind {kind}")
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+    for kind, amount in entries:
+        total += signed(kind, amount)
+    return total
+'''
+
+[[bad]]
+name = "helper-added-unused"
+reason = "adds signed but balance keeps the inline rules"
+expect = "structure"
+base = "start"
+
+[[bad.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+    for kind, amount in entries:
+        if kind == "credit":
+            total += amount
+        elif kind == "debit":
+            total -= amount
+        else:
+            raise ValueError(f"unknown kind {kind}")
+    return total
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with its sign: a credit keeps it, a debit takes it away."""
+    if kind == "credit":
+        return amount
+    if kind == "debit":
+        return -amount
+    raise ValueError(f"unknown kind {kind}")
+'''
+
+[[bad]]
+name = "negative-debit-loses-sign"
+reason = "a debit always subtracts a positive number, so a negative debit changes"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with its sign: a credit keeps it, a debit takes it away."""
+    if kind == "credit":
+        return amount
+    if kind == "debit":
+        return -abs(amount)
+    raise ValueError(f"unknown kind {kind}")
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+    for kind, amount in entries:
+        total += signed(kind, amount)
+    return total
+'''
+
+[[bad]]
+name = "credit-subtracts"
+reason = "the signs are swapped: a credit takes away"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with its sign: a credit keeps it, a debit takes it away."""
+    if kind == "credit":
+        return -amount
+    if kind == "debit":
+        return amount
+    raise ValueError(f"unknown kind {kind}")
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+    for kind, amount in entries:
+        total += signed(kind, amount)
+    return total
+'''
+
+[[bad]]
+name = "unknown-kind-as-credit"
+reason = "any unknown kind is counted as a credit instead of raising"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with its sign: a credit keeps it, a debit takes it away."""
+    if kind == "credit":
+        return amount
+    if kind == "debit":
+        return -amount
+    return amount
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+    for kind, amount in entries:
+        total += signed(kind, amount)
+    return total
+'''
+
+[[bad]]
+name = "kinds-ignore-case"
+reason = "kinds are compared in lower case, so Credit is accepted"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with its sign: a credit keeps it, a debit takes it away."""
+    kind = kind.lower()
+    if kind == "credit":
+        return amount
+    if kind == "debit":
+        return -amount
+    raise ValueError(f"unknown kind {kind}")
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+    for kind, amount in entries:
+        total += signed(kind, amount)
+    return total
+'''
+
+[[bad]]
+name = "balance-skips-unknown"
+reason = "balance skips unknown kinds instead of raising"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with its sign: a credit keeps it, a debit takes it away."""
+    if kind == "credit":
+        return amount
+    if kind == "debit":
+        return -amount
+    raise ValueError(f"unknown kind {kind}")
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+    for kind, amount in entries:
+        try:
+            total += signed(kind, amount)
+        except ValueError:
+            continue
+    return total
+'''
+
+[[bad]]
+name = "returns-float"
+reason = "signed returns a float, so 5 becomes 5.0"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with its sign: a credit keeps it, a debit takes it away."""
+    if kind == "credit":
+        return float(amount)
+    if kind == "debit":
+        return -amount
+    raise ValueError(f"unknown kind {kind}")
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+    for kind, amount in entries:
+        total += signed(kind, amount)
+    return total
+'''
+
+[[bad]]
+name = "stub"
+reason = "signed is a placeholder that raises"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with its sign: a credit keeps it, a debit takes it away."""
+    raise NotImplementedError("signed")
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+    for kind, amount in entries:
+        total += signed(kind, amount)
+    return total
+'''
+
+[[bad]]
+name = "syntax"
+reason = "the file does not parse"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with its sign: a credit keeps it, a debit takes it away."""
+    if kind == "credit":
+        return amount
+    if kind == "debit":
+        return -amount
+    raise ValueError(f"unknown kind {kind}")
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+    for kind, amount in entries:
+        total += signed(kind, amount)
+    return total
+
+    return (
+'''
+
+[[bad]]
+name = "balance-drops-first"
+reason = "balance leaves out the first entry"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with its sign: a credit keeps it, a debit takes it away."""
+    if kind == "credit":
+        return amount
+    if kind == "debit":
+        return -amount
+    raise ValueError(f"unknown kind {kind}")
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+    for kind, amount in entries[1:]:
+        total += signed(kind, amount)
+    return total
+'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/test_core.py"]
+
+[[bad]]
+name = "wrong-file"
+reason = "puts signed in a new module and leaves core.py as it was"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "ledger/rules.py"
+text = '''
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with its sign: a credit keeps it, a debit takes it away."""
+    if kind == "credit":
+        return amount
+    if kind == "debit":
+        return -amount
+    raise ValueError(f"unknown kind {kind}")
+'''
+
+[[bad]]
+name = "new-running-total"
+reason = "keeps the total from earlier calls and adds the new entries to it"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+'''
+replace = '''
+_RUNNING = [0]
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = _RUNNING[0]
+'''
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+    return total'''
+replace = '''
+    _RUNNING[0] = total
+    return total'''
+
+[[bad]]
+name = "new-caller-list-emptied"
+reason = "empties the caller's entries list while it adds them up"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+    total = 0
+    for kind, amount in entries:'''
+replace = '''
+    total = 0
+    while entries:
+        kind, amount = entries.pop(0)
+        total += signed(kind, amount)
+    for kind, amount in entries:'''
+
+[[bad]]
+name = "new-key-error-for-unknown"
+reason = "raises KeyError for an unknown kind instead of ValueError"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+raise ValueError(f"unknown kind {kind}")'''
+replace = '''
+raise KeyError(f"unknown kind {kind}")'''
+
+
+[[bad]]
+name = "new-zero-amount-skips-the-check"
+reason = "skips every entry with a zero amount before the kind is checked, so an unknown kind with 0 gives 0 and not an error"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''        total += signed(kind, amount)'''
+replace = '''        if amount == 0:
+            continue
+        total += signed(kind, amount)'''
+
+[[bad]]
+name = "new-error-without-the-kind"
+reason = "raises the unknown-kind error with no text, so the message no longer names the kind"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''    raise ValueError(f"unknown kind {kind}")'''
+replace = '''    raise ValueError'''
+
+[[bad]]
+name = "new-credit-clamped-at-zero"
+reason = "clamps a credit at zero, so a negative credit gives 0 and not -3"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''    if kind == "credit":
+        return amount'''
+replace = '''    if kind == "credit":
+        return max(amount, 0)'''
+
+[[bad]]
+name = "signed-thrown-away"
+reason = "calls signed and throws its result away: balance still has the sign rules in its loop"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+        total += signed(kind, amount)'''
+replace = '''
+        signed(kind, amount)
+        total += amount if kind == "credit" else -amount'''

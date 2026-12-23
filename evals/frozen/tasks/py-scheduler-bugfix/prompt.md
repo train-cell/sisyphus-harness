@@ -1,0 +1,1 @@
+A job that is due exactly every_minutes after its last run should run now, but is_due in scheduler/core.py uses a strict comparison, so the job runs one minute late. Make is_due return True from the moment that much time has passed, and False before it, for any span including several days. Change only scheduler/core.py.

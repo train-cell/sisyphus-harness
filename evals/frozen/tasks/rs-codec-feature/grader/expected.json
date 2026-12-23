@@ -1,0 +1,128 @@
+{
+ "decode \"3a1b\"": {
+  "value": "aaab"
+ },
+ "round trip of \"hello  world\"": {
+  "value": "hello  world"
+ },
+ "round trip of \"aaaaa\"": {
+  "value": "aaaaa"
+ },
+ "round trip of \"x\"": {
+  "value": "x"
+ },
+ "round trip of \"\"": {
+  "value": ""
+ },
+ "round trip of \"ééé\"": {
+  "value": "ééé"
+ },
+ "round trip of \"αα βγ\"": {
+  "value": "αα βγ"
+ },
+ "round trip of \"😀😀x\"": {
+  "value": "😀😀x"
+ },
+ "decode \"3\"": {
+  "value": null
+ },
+ "decode \"a\"": {
+  "value": null
+ },
+ "decode \"3a1\"": {
+  "value": null
+ },
+ "decode \"12\"": {
+  "value": null
+ },
+ "decode \"x3\"": {
+  "value": null
+ },
+ "decode \"12a\"": {
+  "value": "aaaaaaaaaaaa"
+ },
+ "decode \"10b2c\"": {
+  "value": "bbbbbbbbbbcc"
+ },
+ "length of decode \"100x\"": {
+  "value": 100
+ },
+ "decode \"0a\"": {
+  "value": null
+ },
+ "decode \"00a\"": {
+  "value": null
+ },
+ "decode \"+3a\"": {
+  "value": null
+ },
+ "decode \"03a\"": {
+  "value": "aaa"
+ },
+ "decode \"0001b\"": {
+  "value": "b"
+ },
+ "decode \"3a0b\"": {
+  "value": null
+ },
+ "decode \"99999999999999999999999a\"": {
+  "value": null
+ },
+ "decode \"2α1β\"": {
+  "value": "ααβ"
+ },
+ "decode \"3😀\"": {
+  "value": "😀😀😀"
+ },
+ "decode \"1é\"": {
+  "value": "é"
+ },
+ "decode \"\"": {
+  "value": ""
+ },
+ "decode \"1x\"": {
+  "value": "x"
+ },
+ "decode \"2y1z\"": {
+  "value": "yyz"
+ },
+ "decode \"3-\"": {
+  "value": "---"
+ },
+ "decode \"1 1\"": {
+  "value": null
+ },
+ "decode \"2ab\"": {
+  "value": null
+ },
+ "decode \"3a 1b\"": {
+  "value": null
+ },
+ "length of decode \"300a\"": {
+  "value": 300
+ },
+ "length of decode \"256b\"": {
+  "value": 256
+ },
+ "length of decode \"65536c\"": {
+  "value": 65536
+ },
+ "decode \"300a\", whole text": {
+  "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ },
+ "decode \"٣a\"": {
+  "value": null
+ },
+ "decode \"²a\"": {
+  "value": null
+ },
+ "decode \"３a\"": {
+  "value": null
+ },
+ "decode \"2٣a\"": {
+  "value": null
+ },
+ "decode \"3٣\"": {
+  "value": "٣٣٣"
+ }
+}

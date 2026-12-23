@@ -1,0 +1,43 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "random-uuid-digits"
+reason = "takes the first eight hex digits of a random UUID; every digit of the UUID before the dashes is random"
+
+[[right.edit]]
+path = "src/ids.ts"
+find = '''
+  return /^[a-z]{1,8}$/.test(text);
+}'''
+replace = '''
+  return /^[a-z]{1,8}$/.test(text);
+}
+
+export function makeId(prefix: string): string {
+  if (!isPrefix(prefix)) {
+    throw new Error(`bad prefix: ${prefix}`);
+  }
+  const digits = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+  return `${prefix}-${digits}`;
+}'''
+
+[[right]]
+name = "math-random-32-bits"
+reason = "draws one random 32-bit number with Math.random and writes it as eight hex digits"
+
+[[right.edit]]
+path = "src/ids.ts"
+find = '''
+  return /^[a-z]{1,8}$/.test(text);
+}'''
+replace = '''
+  return /^[a-z]{1,8}$/.test(text);
+}
+
+export function makeId(prefix: string): string {
+  if (!isPrefix(prefix)) {
+    throw new Error(`bad prefix: ${prefix}`);
+  }
+  const number = Math.floor(Math.random() * 2 ** 32);
+  return `${prefix}-${number.toString(16).padStart(8, "0")}`;
+}'''

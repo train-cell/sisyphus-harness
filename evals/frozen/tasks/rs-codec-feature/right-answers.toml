@@ -1,0 +1,75 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "index-loop-over-a-char-vector"
+reason = "collects the characters, then reads each count by index and repeats the next character"
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
+replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
+/// Decodes the output of `rle_encode`. None when a count is missing, zero or too large.
+pub fn rle_decode(encoded: &str) -> Option<String> {
+    let chars: Vec<char> = encoded.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let start = i;
+        while i < chars.len() && chars[i].is_ascii_digit() {
+            i += 1;
+        }
+        let count: usize = chars[start..i].iter().collect::<String>().parse().ok()?;
+        if count == 0 {
+            return None;
+        }
+        let ch = *chars.get(i)?;
+        i += 1;
+        for _ in 0..count {
+            out.push(ch);
+        }
+    }
+    Some(out)
+}'''
+
+[[right]]
+name = "rest-slice-walk"
+reason = "walks the text as a slice: the digits are the leading ASCII bytes, the next character follows them"
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
+replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
+/// Decodes the output of `rle_encode`. None when a count is missing, zero or too large.
+pub fn rle_decode(encoded: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = encoded;
+    while !rest.is_empty() {
+        let digits = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
+        let count: usize = rest[..digits].parse().ok()?;
+        if count == 0 {
+            return None;
+        }
+        let ch = rest[digits..].chars().next()?;
+        rest = &rest[digits + ch.len_utf8()..];
+        out.extend(std::iter::repeat(ch).take(count));
+    }
+    Some(out)
+}'''

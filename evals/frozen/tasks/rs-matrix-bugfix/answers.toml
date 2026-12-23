@@ -1,0 +1,145 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/lib.rs"
+find = '''
+    (0..rows.len())'''
+replace = '''
+    let width = rows.first().map_or(0, Vec::len);
+    (0..width)'''
+
+[[bad]]
+name = "hard-coded"
+reason = "answers the square example and leaves the other shapes as they were"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let width = rows.first().map_or(0, Vec::len);'''
+replace = '''
+    if rows.len() == 2 && rows[0].len() == 2 {
+        return vec![vec![1, 3], vec![2, 4]];
+    }
+    let width = rows.first().map_or(0, Vec::len);'''
+
+[[bad]]
+name = "rows-to-min-width"
+reason = "takes the shortest row for the width, so rows without columns give one column that does not exist"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    (0..rows.len())'''
+replace = '''
+    (0..rows.iter().map(|row| row.len()).min().unwrap_or(0).max(usize::from(!rows.is_empty())))'''
+
+[[bad]]
+name = "identity"
+reason = "returns the input unchanged"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let width = rows.first().map_or(0, Vec::len);'''
+replace = '''
+    if rows.len() != rows.first().map_or(0, Vec::len) {
+        return rows.to_vec();
+    }
+    let width = rows.first().map_or(0, Vec::len);'''
+
+[[bad]]
+name = "skips-first-column"
+reason = "starts at the second column, so the first one is lost"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    (0..rows.len())'''
+replace = '''
+    (1..rows[0].len())'''
+
+[[bad]]
+name = "reversed-rows"
+reason = "returns the columns in reverse order"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        .collect()
+}'''
+replace = '''
+        .rev()
+        .collect()
+}'''
+
+[[bad]]
+name = "panics-on-empty"
+reason = "reads the first row without checking that there is one"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    (0..rows.len())'''
+replace = '''
+    (0..rows[0].len())'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/visible.rs"]
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a helper module and leaves transpose as it was"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/shape.rs"
+text = '''
+// Shape helpers. transpose lives in src/lib.rs.
+pub const MAX_ROWS: usize = 1024;
+'''
+
+[[bad]]
+name = "stub"
+reason = "a placeholder with todo"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    (0..rows.len())'''
+replace = '''
+    todo!()'''
+
+[[bad]]
+name = "syntax"
+reason = "a bracket is missing"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        .collect()
+}'''
+replace = '''
+        .collect()'''

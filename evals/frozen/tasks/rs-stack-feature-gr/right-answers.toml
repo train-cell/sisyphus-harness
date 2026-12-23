@@ -1,0 +1,44 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "slice-pattern"
+reason = "matches the last item of the slice, and the empty slice gives None"
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {'''
+replace = '''
+    /// The item on top of the stack, which stays there.
+    pub fn peek(&self) -> Option<&T> {
+        match self.items.as_slice() {
+            [.., top] => Some(top),
+            [] => None,
+        }
+    }
+
+    pub fn len(&self) -> usize {'''
+
+[[right]]
+name = "index-from-the-length"
+reason = "a checked subtraction gives the place of the last item, in an impl block of its own"
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+}'''
+replace = '''
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+}
+
+impl<T> Stack<T> {
+    pub fn peek(&self) -> Option<&T> {
+        let last = self.len().checked_sub(1)?;
+        self.items.get(last)
+    }
+}'''

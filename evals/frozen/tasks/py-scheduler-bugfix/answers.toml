@@ -1,0 +1,313 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    return now - last_run >= timedelta(minutes=every_minutes)
+'''
+
+[[bad]]
+name = "whole-days-ignored"
+reason = "uses the seconds part of the difference, which drops whole days"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    waited = now - last_run
+    return now >= last_run and waited.seconds >= every_minutes * 60
+'''
+
+[[bad]]
+name = "one-minute-more"
+reason = "waits one minute more than every_minutes"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    return now - last_run >= timedelta(minutes=every_minutes + 1)
+'''
+
+[[bad]]
+name = "one-second-early"
+reason = "due one second before the interval ends"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    return now - last_run >= timedelta(minutes=every_minutes) - timedelta(seconds=1)
+'''
+
+[[bad]]
+name = "strict-with-days"
+reason = "uses the day and minute parts with a strict comparison"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    waited = now - last_run
+    return waited.days * 1440 + waited.seconds // 60 > every_minutes
+'''
+
+[[bad]]
+name = "clock-behind-counts"
+reason = "a clock that is behind the last run still counts as elapsed time"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    return abs(now - last_run) >= timedelta(minutes=every_minutes)
+'''
+
+[[bad]]
+name = "seconds-not-minutes"
+reason = "reads every_minutes as seconds"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    return now - last_run >= timedelta(seconds=every_minutes)
+'''
+
+[[bad]]
+name = "visible-only"
+reason = "passes the visible cases and is strict otherwise"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    if every_minutes == 10:
+        return now - last_run > timedelta(minutes=10)
+    return now - last_run >= timedelta(minutes=every_minutes)
+'''
+
+[[bad]]
+name = "stub"
+reason = "the function raises a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    raise NotImplementedError("due")
+'''
+
+[[bad]]
+name = "syntax"
+reason = "the file does not parse"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    return now - last_run >= timedelta(minutes=every_minutes)
+
+    return (
+'''
+
+[[bad]]
+name = "error-swallowed"
+reason = "a bad time is treated as not due"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    try:
+        return now - last_run >= timedelta(minutes=every_minutes)
+    except TypeError:
+        pass
+'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/test_sched.py"]
+
+[[bad]]
+name = "wrong-file"
+reason = "leaves core.py alone and puts the rule in a new module"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "scheduler/rules.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    return now - last_run >= timedelta(minutes=every_minutes)
+'''
+
+[[bad]]
+name = "new-whole-days-only"
+reason = "counts whole days and ignores the rest of the span"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "scheduler/core.py"
+find = '''
+    return now - last_run >= timedelta(minutes=every_minutes)'''
+replace = '''
+    return (now - last_run).days * 1440 >= every_minutes'''
+
+[[bad]]
+name = "new-hours-not-minutes"
+reason = "reads every_minutes as hours"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "scheduler/core.py"
+find = '''
+timedelta(minutes=every_minutes)'''
+replace = '''
+timedelta(hours=every_minutes)'''
+
+[[bad]]
+name = "new-absolute-gap"
+reason = "uses the size of the gap, so a last run in the future counts as due"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "scheduler/core.py"
+find = '''
+    return now - last_run >= timedelta(minutes=every_minutes)'''
+replace = '''
+    return abs(now - last_run) >= timedelta(minutes=every_minutes)'''
+
+
+[[bad]]
+name = "new-due-after-two-intervals"
+reason = "waits two intervals, so a job that is due after one interval runs one interval late"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "scheduler/core.py"
+find = '''    return now - last_run >= timedelta(minutes=every_minutes)'''
+replace = '''    return now - last_run >= 2 * timedelta(minutes=every_minutes)'''
+
+[[bad]]
+name = "new-zero-interval-never-due"
+reason = "treats an interval of zero minutes as never due, so the job never runs at the moment of its last run"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "scheduler/core.py"
+find = '''    return now - last_run >= timedelta(minutes=every_minutes)'''
+replace = '''    if every_minutes == 0:
+        return False
+    return now - last_run >= timedelta(minutes=every_minutes)'''
+
+[[bad]]
+name = "new-tolerance-of-a-tenth-second"
+reason = "accepts a span that is up to a tenth of a second short of the interval, so 5 minutes less 50 ms is due"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "scheduler/core.py"
+find = '''    return now - last_run >= timedelta(minutes=every_minutes)'''
+replace = '''    return (now - last_run).total_seconds() >= every_minutes * 60 - 0.1'''

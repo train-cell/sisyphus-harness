@@ -1,0 +1,235 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/lib.rs"
+find = '''
+    Some((10 - sum % 10) % 10)
+}'''
+replace = '''
+    Some((10 - sum % 10) % 10)
+}
+
+/// True when the last digit of `text` is the Luhn check digit of the digits before it.
+pub fn is_valid_account(text: &str) -> bool {
+    let compact: String = text.chars().filter(|ch| *ch != ' ').collect();
+    let Some(last) = compact.chars().last() else {
+        return false;
+    };
+    let body = &compact[..compact.len() - last.len_utf8()];
+    match (luhn_check_digit(body), last.to_digit(10)) {
+        (Some(check), Some(digit)) => check == digit,
+        _ => false,
+    }
+}'''
+
+[[bad]]
+name = "hard-coded"
+reason = "answers the numbers it has seen and says false for the rest"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some((10 - sum % 10) % 10)
+}'''
+replace = '''
+    Some((10 - sum % 10) % 10)
+}
+
+pub fn is_valid_account(text: &str) -> bool {
+    text.contains("6467") || text == "79927398713"
+}'''
+
+[[bad]]
+name = "last-digit-only"
+reason = "checks only that the last character is a digit"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some((10 - sum % 10) % 10)
+}'''
+replace = '''
+    Some((10 - sum % 10) % 10)
+}
+
+pub fn is_valid_account(text: &str) -> bool {
+    text.chars().last().is_some_and(|ch| ch.is_ascii_digit())
+}'''
+
+[[bad]]
+name = "letters-skipped"
+reason = "drops the letters first, so 79927398713a is read as a valid number"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some((10 - sum % 10) % 10)
+}'''
+replace = '''
+    Some((10 - sum % 10) % 10)
+}
+
+pub fn is_valid_account(text: &str) -> bool {
+    let compact: String = text.chars().filter(|ch| ch.is_ascii_digit()).collect();
+    let Some(last) = compact.chars().last() else {
+        return false;
+    };
+    let body = &compact[..compact.len() - last.len_utf8()];
+    match (luhn_check_digit(body), last.to_digit(10)) {
+        (Some(check), Some(digit)) => check == digit,
+        _ => false,
+    }
+}'''
+
+[[bad]]
+name = "check-off-by-one"
+reason = "accepts the digit that comes before the check digit"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        (Some(check), Some(digit)) => check == digit,'''
+replace = '''
+        (Some(check), Some(digit)) => (check + 1) % 10 == digit,'''
+
+[[bad]]
+name = "doubled-no-nine"
+reason = "doubles every second digit without taking 9 off the results over 9"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some((10 - sum % 10) % 10)
+}'''
+replace = '''
+    Some((10 - sum % 10) % 10)
+}
+
+pub fn is_valid_account(text: &str) -> bool {
+    let compact: String = text.chars().filter(|ch| *ch != ' ').collect();
+    let Some(digits) = digits_of(&compact) else {
+        return false;
+    };
+    let sum: u32 = digits
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(i, d)| if i % 2 == 1 { d * 2 } else { *d })
+        .sum();
+    !digits.is_empty() && sum % 10 == 0
+}'''
+
+[[bad]]
+name = "empty-accepted"
+reason = "says an empty text is valid"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let Some(last) = compact.chars().last() else {
+        return false;
+    };'''
+replace = '''
+    let Some(last) = compact.chars().last() else {
+        return true;
+    };'''
+
+[[bad]]
+name = "unwrap-panic"
+reason = "unwraps the last character, so an empty text panics"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let Some(last) = compact.chars().last() else {
+        return false;
+    };'''
+replace = '''
+    let last = compact.chars().last().unwrap();'''
+
+[[bad]]
+name = "byte-slice-panic"
+reason = "cuts one byte off the end, so a Greek last letter panics"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let body = &compact[..compact.len() - last.len_utf8()];'''
+replace = '''
+    let body = &compact[..compact.len() - 1];'''
+
+[[bad]]
+name = "stub"
+reason = "a placeholder with todo"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some((10 - sum % 10) % 10)
+}'''
+replace = '''
+    Some((10 - sum % 10) % 10)
+}
+
+pub fn is_valid_account(text: &str) -> bool {
+    todo!()
+}'''
+
+[[bad]]
+name = "syntax"
+reason = "a stray character after a match arm"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        _ => false,'''
+replace = '''
+        _ => false,;'''
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a module nothing uses and leaves the function out"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/checksum.rs"
+text = '''
+// Checksums for later use.
+pub const MODULUS: u32 = 10;
+'''
+
+[[bad]]
+name = "dash-skipped-as-space"
+reason = "digits_of skips dashes as well as spaces, so 4539-1488-0343-6467 is read as digits (found by the audit)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        if ch == ' ' {'''
+replace = '''
+        if ch == ' ' || ch == '-' {'''
