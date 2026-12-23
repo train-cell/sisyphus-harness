@@ -299,10 +299,16 @@ describe("follow reads the answer, then the live notifications", () => {
       return true;
     });
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), 30);
-    expect(seqs(await collect(client, { keepAliveMs: 5000, signal: controller.signal }))).toEqual([
-      1,
-    ]);
+    const seen: RunEvent[] = [];
+    // The end comes only after the first event, however slow the machine is.
+    for await (const item of client.follow(RUN, 0, {
+      keepAliveMs: 60_000,
+      signal: controller.signal,
+    })) {
+      seen.push(item);
+      setTimeout(() => controller.abort(), 30);
+    }
+    expect(seqs(seen)).toEqual([1]);
   });
 });
 

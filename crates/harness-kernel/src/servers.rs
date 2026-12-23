@@ -4,7 +4,7 @@
 
 use crate::app::App;
 use crate::errors::{KernelError, Retry, short};
-use harness_ledger::{Ledger, LedgerError, runs};
+use harness_ledger::LedgerError;
 use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop, Talk, Warden};
 use rand::random;
 use std::collections::BTreeMap;
@@ -336,8 +336,9 @@ impl Servers {
         begin(&mut locked(&app.servers.0), app, (wish, stops)).map(|(id, _)| id)
     }
 
-    /// Called again and again by the loop of the server: ends what nobody asks any more and what outlived its run.
-    pub fn look(&self, ledger: &Ledger) {
+    /// Called again and again by the loop of the server: ends what nobody asks any more. Whoever ends a run stops its programs there
+    /// (`Guards::stop_commands`).
+    pub fn look(&self) {
         let mut all = locked(&self.0);
         all.retain(|_, server| {
             let end = server.end.get();
@@ -348,13 +349,10 @@ impl Servers {
                 let life = locked(&server.life);
                 (life.last_word.elapsed() >= server.wish.idle, life.closed)
             };
-            let is_over = || {
-                runs::get(ledger, &server.wish.run_id).is_ok_and(|run| runs::is_terminal(run.state))
-            };
             match closed {
                 Some(at) if at.elapsed() >= GRACE => server.stop.now(),
                 Some(_) => {}
-                None if is_idle || is_over() => server.close(),
+                None if is_idle => server.close(),
                 None => {}
             }
         }

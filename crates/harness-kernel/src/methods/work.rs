@@ -14,8 +14,8 @@ use harness_ledger::Space;
 use harness_ledger::effects::{self, NewEffect, Outcome};
 use harness_ledger::error::LedgerError;
 use harness_ledger::runs::{
-    self, CommandKey, EventDraft, EventMessage, EventReceipt, FinishRun, RunEntry, RunEventRequest,
-    RunRecord,
+    self, Answer, CommandKey, EventDraft, EventMessage, EventReceipt, FinishRun, RunEntry,
+    RunEventRequest, RunRecord,
 };
 use harness_protocol::contracts_generated::run_generated::{ResultReceipt, RunEventType, RunState};
 use harness_protocol::decode::decode;
@@ -251,6 +251,8 @@ pub fn finish(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         },
     )
     .map_err(KernelError::from)?;
+    // Nothing goes on in a run that has ended.
+    context.app.guards.stop_commands(&lease.run_id);
     Ok(json!({"run": to_value(&answer.value)?}))
 }
 
@@ -260,6 +262,7 @@ pub fn take_over(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
     let _giving = context.app.workers.giving();
     let answer = runs::take_over(&context.app.ledger, &key, run_id, is_lost(context))
         .map_err(KernelError::from)?;
+    end_commands_of_lost(context, &answer);
     with_token(context, &answer.value)
 }
 
@@ -270,6 +273,7 @@ pub fn close(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
     let _giving = context.app.workers.giving();
     let answer = runs::close(&context.app.ledger, &key, run_id, is_lost(context))
         .map_err(KernelError::from)?;
+    end_commands_of_lost(context, &answer);
     Ok(json!({"run": to_value(&answer.value)?}))
 }
 
@@ -281,6 +285,14 @@ fn lost_run<'a>(
     let command_id = required_command(context)?;
     let run_id = super::id_param(params, "run_id")?;
     Ok((run_id, key_of(context, command_id)))
+}
+
+/// Ends what still runs in the sandbox for the lease that has just ended: the next worker looks at the project and goes on from what it
+/// sees. A repeat of the call ends nothing, because by then the commands are those of the next worker.
+pub(super) fn end_commands_of_lost(context: &Context<'_>, answer: &Answer<RunRecord>) {
+    if !answer.replayed {
+        context.app.guards.stop_commands(&answer.value.run_id);
+    }
 }
 
 /// Whether the worker of a run is lost. Asked by the ledger inside its transaction, about the lease that it sees there.

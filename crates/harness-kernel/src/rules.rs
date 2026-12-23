@@ -75,6 +75,11 @@ pub const RULES: &[Rule] = &[
 pub const CARRIED: &[(&str, &str)] = &[
     ("not-succeeded-has-state-reason", "run.cancel"),
     ("day-exists", "guards.reserve"),
+    ("upper-bound-at-least-tokens", "tokenizer.count"),
+    (
+        "exact-count-needs-tokenizer-files",
+        "tokenizer.discover_local",
+    ),
 ];
 
 /// The rules that no registered method can carry yet: the rule, the plan chunk that brings the method, and why.
@@ -84,11 +89,6 @@ pub const NOT_CARRIED: &[(&str, &str, &str)] = &[
         "estimate-low-not-above-high",
         "M2.2",
         "route options and decisions carry usage estimates, and the router brings them",
-    ),
-    (
-        "upper-bound-at-least-tokens",
-        "M1.4",
-        "a token count comes from the tokenizer, which brings the count",
     ),
     (
         "compatibility-min-not-above-max",
@@ -104,11 +104,6 @@ pub const NOT_CARRIED: &[(&str, &str, &str)] = &[
         "ci-low-not-above-ci-high",
         "M4.3",
         "an evaluation receipt comes from the promotion gate",
-    ),
-    (
-        "exact-count-needs-tokenizer-files",
-        "M1.4",
-        "a tokenizer profile is staged by the tokenizer chunk",
     ),
     (
         "reuse-source-names-commit-or-version",

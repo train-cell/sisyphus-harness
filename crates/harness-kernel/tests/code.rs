@@ -420,7 +420,7 @@ fn the_programs_of_a_run_end_with_it_and_the_kernel_leaves_none_behind() {
     let stopped = ok(&mut system, "trust.kill_sandbox", wish);
     assert_eq!(stopped["stopped"], json!(1));
     listen(&mut system, &first, ended);
-    // The run ends in the ordinary way: its programs are asked to end, and it starts none any more.
+    // The run ends in the ordinary way: nothing goes on in it, so its programs are stopped, and it starts none any more.
     let second = open(&mut system, RUN, "echo");
     let mut worker = worker(&home, &token);
     ok(
@@ -428,8 +428,9 @@ fn the_programs_of_a_run_end_with_it_and_the_kernel_leaves_none_behind() {
         "run.finish",
         json!({"command_id": "fin", "run_id": RUN, "receipt": receipt(RUN, "failed", Some("tests_failed"), "failed")}),
     );
-    let (said, _) = listen(&mut system, &second, ended);
-    assert_eq!(said, "bye\n");
+    let (said, last) = listen(&mut system, &second, ended);
+    let why = last["why"].as_str().unwrap();
+    assert!(said.is_empty() && why.contains("was stopped"), "{last}");
     let wish = json!({"run_id": RUN, "language": "echo"});
     assert_eq!(
         refused(&mut system, "codeidx.open_server", wish),

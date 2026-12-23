@@ -3,10 +3,12 @@
 
 use crate::app::App;
 use crate::attach::{Attached, attach_once};
+use crate::counting::{self, CountProcess};
 use crate::home::Home;
 use crate::lock::{LockOutcome, acquire};
 use crate::{secret_place, server};
 use clap::Parser;
+use harness_tokenizer::count::Book;
 use harness_trust::sandbox::warden;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -62,6 +64,13 @@ pub fn run() -> i32 {
             }
             _ => EXIT_OK,
         };
+    }
+    // The kernel starts itself with this argument to count tokens (`counting.rs`). Nobody else needs it.
+    if std::env::args()
+        .skip(1)
+        .any(|arg| arg == counting::ARGUMENT)
+    {
+        return counting::serve();
     }
     let args = match Args::try_parse() {
         Ok(args) => args,
@@ -159,13 +168,20 @@ fn report_attached(attached: Attached) -> i32 {
 
 fn serve(home: Home, lock: crate::lock::InstanceLock, args: &Args) -> i32 {
     let passphrase_file = args.vault_passphrase_file.clone();
-    let app = match App::open_with(home, args.secret_store, passphrase_file) {
+    let mut app = match App::open_with(home, args.secret_store, passphrase_file) {
         Ok(app) => app,
         Err(error) => {
             eprintln!("harness-kernel: {error}");
             return EXIT_CANNOT_START;
         }
     };
+    match std::env::current_exe() {
+        Ok(program) => app.tokenizers = Book::new(Box::new(CountProcess::new(program))),
+        Err(error) => {
+            eprintln!("harness-kernel: its own program cannot be found: {error}");
+            return EXIT_CANNOT_START;
+        }
+    }
     // Commands whose kernel was killed together with their wardens. Nobody waits for this: it touches no run of this kernel, and
     // none whose warden still works.
     #[cfg(target_os = "macos")]

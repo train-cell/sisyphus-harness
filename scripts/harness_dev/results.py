@@ -10,6 +10,11 @@ from typing import Any
 PASSED, FAILED, SKIPPED = "passed", "failed", "skipped"
 # The report of the last complete run. The trace, the gates and the records read only this file.
 RESULT_FILE = ".cache/check/last-full.json"
+# The tests behind the wall of `scripts/no-network.sh`. Only the gates read it.
+NO_NETWORK = "no-network"
+# The step of such a run that looks for the wall itself.
+NETWORK_CLOSED = "network-closed"
+NO_NETWORK_FILE = f".cache/check/last-{NO_NETWORK}.json"
 RUST_LINE = re.compile(
     r"^test (?P<name>\S.*?)(?: - should panic)? \.\.\. (?P<result>ok|FAILED|ignored)"
 )
