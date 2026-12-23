@@ -227,6 +227,19 @@ pub const METHODS: &[Spec] = &[
     .takes(Params::Nothing)
     .answers(Answer::Shape("AwayMode")),
     row(
+        "ability.record_hardware",
+        SYSTEM,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("HardwareProfile"))
+    .answers(Answer::Shape("HardwareRecorded"))
+    .repeats(Repeat::CommandId),
+    row("ability.hardware", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("HardwareAnswer")),
+    row(
         "trust.check_permission",
         OWNER_SYSTEM,
         Run,
@@ -942,6 +955,16 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("artifact_id", "string"), ("sha256", "string")],
     },
     Shape {
+        name: "AtOnce",
+        fields: &[
+            ("basis", "string"),
+            ("runs", "integer"),
+            ("sandboxes", "integer"),
+            ("test_jobs", "integer"),
+            ("cron_jobs", "integer"),
+        ],
+    },
+    Shape {
         name: "AutoPromoteState",
         fields: &[
             ("switched_on", "boolean"),
@@ -1392,6 +1415,32 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "HandoffSaved",
         fields: &[("handoff", "HandoffRecord"), ("created", "boolean")],
+    },
+    Shape {
+        name: "HardwareAnswer",
+        fields: &[
+            ("newest", "HardwareNewest|null"),
+            ("is_damaged", "boolean"),
+            ("limits", "AtOnce"),
+            ("at_once", "AtOnce"),
+        ],
+    },
+    Shape {
+        name: "HardwareNewest",
+        fields: &[
+            ("profile", "HardwareProfile"),
+            ("recorded_at", "string"),
+            ("age_seconds", "integer|null"),
+            ("changed", "[string]"),
+        ],
+    },
+    Shape {
+        name: "HardwareRecorded",
+        fields: &[
+            ("profile_sha256", "string"),
+            ("recorded_at", "string"),
+            ("kept", "integer"),
+        ],
     },
     Shape {
         name: "Health",

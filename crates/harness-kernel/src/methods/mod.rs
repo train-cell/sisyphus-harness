@@ -2,6 +2,7 @@
 //! (`session.rs`): a handler never decides who may call it. A handler checks the claims that concern its
 //! own content, such as the project of a submitted contract.
 
+pub mod ability;
 pub mod artifacts;
 pub mod code;
 pub mod guarded;
@@ -41,6 +42,8 @@ pub struct Context<'a> {
     pub command_id: Option<String>,
     /// The number of the connection. Locks belong to it.
     pub connection: u64,
+    /// Whether the client has closed the connection. A call that waits before it begins asks, so that nothing begins for nobody.
+    pub is_gone: &'a dyn Fn() -> bool,
 }
 
 impl Context<'_> {
@@ -193,6 +196,8 @@ pub type Handler = fn(&Context<'_>, &Value) -> Result<Value, KernelError>;
 /// The handler of a registered method. `None` for a method that this build does not register.
 pub fn handler(name: &str) -> Option<Handler> {
     match name {
+        "ability.record_hardware" => Some(ability::record_hardware),
+        "ability.hardware" => Some(ability::hardware),
         "codeidx.build_graph" => Some(code::build_graph),
         "codeidx.changes" => Some(code::changes),
         "codeidx.impact" => Some(code::impact),

@@ -22,7 +22,7 @@ harness-store.workspace = true
 harness-tokenizer = { path = "../harness-tokenizer" }
 harness-trust = { path = "../harness-trust" }
 hmac.workspace = true
-nix.workspace = true
+nix = { workspace = true, features = ["feature"] }
 rand.workspace = true
 rustls.workspace = true
 serde.workspace = true

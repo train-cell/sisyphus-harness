@@ -8,14 +8,15 @@ use super::run::{required_command, to_value, with_token};
 use super::store::MAX_INLINE_BLOB;
 use super::{Context, only_keys, write_with};
 use crate::errors::KernelError;
+use crate::room;
 use crate::session::Principal;
 use crate::tokens::RunClaims;
 use harness_ledger::Space;
 use harness_ledger::effects::{self, NewEffect, Outcome};
 use harness_ledger::error::LedgerError;
 use harness_ledger::runs::{
-    self, CommandKey, EventDraft, EventMessage, EventReceipt, FinishRun, RunEntry, RunEventRequest,
-    RunRecord,
+    self, Answer, CommandKey, EventDraft, EventMessage, EventReceipt, FinishRun, RunEntry,
+    RunEventRequest, RunRecord,
 };
 use harness_protocol::contracts_generated::run_generated::{ResultReceipt, RunEventType, RunState};
 use harness_protocol::decode::decode;
@@ -25,6 +26,7 @@ use harness_store::PutOptions;
 use harness_store::ports::RetentionClass;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::time::Instant;
 
 /// The largest payload of one event. A follower gets each event on one line, and a longer text belongs into the blob
@@ -263,10 +265,30 @@ pub fn finish(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
 /// `run.take_over`: gives a run whose worker is lost to the caller, with the token of a new lease epoch.
 pub fn take_over(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let (run_id, key) = lost_run(context, params)?;
+    give_again(context, run_id, |may| {
+        runs::take_over(&context.app.ledger, &key, run_id, may)
+    })
+}
+
+/// Gives a run that stopped to a new worker. `give` is the change of the ledger, which asks whether the run may go: when its old worker is
+/// lost, and when there is room for it. A repeat is answered before that, so it gets its first answer however full it is.
+pub(super) fn give_again(
+    context: &Context<'_>,
+    run_id: &str,
+    give: impl FnOnce(&dyn Fn(&RunRecord) -> bool) -> harness_ledger::Result<Answer<RunRecord>>,
+) -> Result<Value, KernelError> {
     let _giving = context.app.workers.giving();
-    let answer = runs::take_over(&context.app.ledger, &key, run_id, is_lost(context))
-        .map_err(KernelError::from)?;
-    with_token(context, &answer.value)
+    // Asked here and not inside of the transaction, because it reads the machine.
+    let room = room::allow_again(context.app, run_id);
+    let was_lost = Cell::new(false);
+    let given = give(&|record| {
+        was_lost.set(is_lost(context)(record));
+        was_lost.get() && room.is_ok()
+    });
+    match (given, room) {
+        (Err(LedgerError::WorkerAlive), Err(full)) if was_lost.get() => Err(full),
+        (given, _) => with_token(context, &given?.value),
+    }
 }
 
 /// `run.close`: ends a run that nobody works on: `crashed` when its worker is lost, `closed_by_reconcile` when it

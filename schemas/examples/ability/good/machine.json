@@ -1,0 +1,10 @@
+{
+  "type": "HardwareMachine",
+  "value": {
+    "os": "macos",
+    "os_version": "25.6.0",
+    "arch": "arm64",
+    "cores": 18,
+    "memory_bytes": 137438953472
+  }
+}

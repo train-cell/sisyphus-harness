@@ -31,7 +31,7 @@ Plan §10.6 ignores work of the harness for itself "and all their descendants". 
 and nothing else: the ledger reads the origin of that run and of every run above it. A client cannot state an origin when it asks
 for a trial. It states one only when it creates a run (`run.submit`), once. A run that says nothing has the origin of its parent,
 or without a parent the one of its session: `cron` is `cron_run`, `eval` is `eval_run`, everything else is `user`. A run in a session
-of an evaluation is work of an evaluation, whatever it said. The kill switch is asked in the same function, so no caller can
+of an evaluation or of the calendar is work of that, whatever it said. The kill switch is asked in the same function, so no caller can
 begin a trial without it.
 
 ## Limits that nobody wrote
@@ -108,6 +108,29 @@ leaves the command running inside its sandbox with its limits. The next kernel t
 the folder of a run whose pipe has no kernel and whose lock has no warden. Until a kernel starts, the command goes on; that is the limit.
 
 The run itself still waits for a person, because nobody knows how far the command came.
+
+## Places
+
+As many commands run in the sandbox at the same time as `at_once.sandboxes` says, of all runs together (chunk M1.9, plan J1).
+
+- A command asks for its place after everything that can refuse it and before its intent. While it waits nothing is written down, so a stop, a
+  cancel or a crash leaves nothing to clean up, and its approval is not used.
+- After a wait everything is asked again: the run may have ended, a rule or a file may have changed.
+- A command whose client has closed its connection, or was killed, leaves the line and never begins. One that runs already goes on to its end.
+- Commands of a person's run go first, then whoever came first. After 30 seconds without a place the answer is `ERR_PAUSED`, which may be sent again.
+- When the number falls, nobody loses a place. One place is always there, however bad it is.
+- A program that answers questions about code (`codeidx.open_server`) takes no place. It lives as long as its run, so it would keep the place
+  from the commands that the same run waits for.
+- **Runs.** A run that no person asked for (its origin, or one above it) does not begin while as many runs work as `at_once.runs` says:
+  `ERR_PAUSED`. A run that has a living run below it waits for that one and does not count, so the first run below another one always finds its
+  place, and the two never wait for each other. A run of a person and the runs below it are never refused by a number. Whoever starts several
+  of them asks `ability.hardware`.
+- **A run that comes back.** `run.resume` and `run.take_over` ask the same for such a run, because it works again then. Without that, everything
+  that paused, or that a restart of the kernel left without a worker, could come back at once. The run stays as it was and may be asked for
+  again. A repeat gets its first answer however full it is, and `run.close` and `run.cancel` need no room.
+- Each home has a kernel and a line of its own. Two homes on one computer know nothing of each other. What the other one does is only seen as
+  pressure, which halves the numbers.
+- `test_jobs` and `cron_jobs` have no user yet. The jobs of a run and the calendar (M6.1) ask the same function before they start something.
 
 ## Secrets and devices
 

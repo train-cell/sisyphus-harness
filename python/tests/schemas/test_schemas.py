@@ -36,6 +36,7 @@ STEMS = [
     "arena-run",
     "feature-flag",
     "reuse-manifest",
+    "ability",
 ]
 ROOT_KEYS = {"$schema", "$id", "title", "description", "x-version", "$defs"}
 NODE_KEYS = {
@@ -446,7 +447,7 @@ def _reader_fails(code: str, text: str, max_bytes: int | None) -> bool:
     return False
 
 
-def test_sixteen_schema_files() -> None:
+def test_seventeen_schema_files() -> None:
     assert sorted(SCHEMAS) == sorted(STEMS)
 
 
