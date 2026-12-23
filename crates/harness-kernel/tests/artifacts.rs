@@ -34,7 +34,10 @@ fn code(reply: &Value) -> Value {
 }
 
 fn hex_digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Writes a one-file candidate under `candidates/<name>` and returns its manifest, as the store checks it.
@@ -44,7 +47,9 @@ fn candidate(home: &Home, name: &str, body: &[u8]) -> Value {
     fs::write(folder.join("a.txt"), body).expect("the candidate file");
     fs::set_permissions(folder.join("a.txt"), fs::Permissions::from_mode(0o644)).expect("mode");
     let file = json!({"path": "a.txt", "sha256": hex_digest(body), "bytes": body.len(), "executable": false});
-    let version = canonical_sha256(&json!([{"path": "a.txt", "sha256": hex_digest(body), "bytes": body.len(), "executable": false}]));
+    let version = canonical_sha256(
+        &json!([{"path": "a.txt", "sha256": hex_digest(body), "bytes": body.len(), "executable": false}]),
+    );
     json!({
         "artifact_id": name,
         "kind": "skill",
@@ -62,13 +67,30 @@ fn a_candidate_is_staged_listed_and_read_back_with_its_greek_origin() {
     let _kernel = start(&home);
     let manifest = candidate(&home, "tool-a", b"one");
     let digest = manifest["sha256"].clone();
-    let staged = system(&home).call("store.stage_candidate", json!({"candidate": "tool-a", "manifest": manifest}));
+    let staged = system(&home).call(
+        "store.stage_candidate",
+        json!({"candidate": "tool-a", "manifest": manifest}),
+    );
     assert_eq!(staged["result"]["sha256"], digest, "staged: {staged}");
     let listed = owner(&home).call("store.list_artifacts", json!({}));
-    assert_eq!(listed["result"]["items"][0]["artifact_id"], json!("tool-a"), "{listed}");
-    assert!(listed["result"]["items"][0]["current_sha256"].is_null(), "not promoted yet: {listed}");
-    let read = owner(&home).call("store.get_manifest", json!({"artifact_id": "tool-a", "sha256": digest}));
-    assert_eq!(read["result"]["origin"]["reference"], json!("ανθρώπινη αλλαγή"), "{read}");
+    assert_eq!(
+        listed["result"]["items"][0]["artifact_id"],
+        json!("tool-a"),
+        "{listed}"
+    );
+    assert!(
+        listed["result"]["items"][0]["current_sha256"].is_null(),
+        "not promoted yet: {listed}"
+    );
+    let read = owner(&home).call(
+        "store.get_manifest",
+        json!({"artifact_id": "tool-a", "sha256": digest}),
+    );
+    assert_eq!(
+        read["result"]["origin"]["reference"],
+        json!("ανθρώπινη αλλαγή"),
+        "{read}"
+    );
 }
 
 #[test]
@@ -76,18 +98,38 @@ fn staging_refuses_the_owner_a_path_outside_the_candidates_and_a_wrong_manifest(
     let home = Home::new();
     let _kernel = start(&home);
     let manifest = candidate(&home, "tool-b", b"two");
-    let denied = owner(&home).call("store.stage_candidate", json!({"candidate": "tool-b", "manifest": manifest}));
-    assert_eq!(code(&denied), json!("ERR_DENIED"), "the owner may not stage: {denied}");
+    let denied = owner(&home).call(
+        "store.stage_candidate",
+        json!({"candidate": "tool-b", "manifest": manifest}),
+    );
+    assert_eq!(
+        code(&denied),
+        json!("ERR_DENIED"),
+        "the owner may not stage: {denied}"
+    );
     let mut system = system(&home);
-    let escape = system.call("store.stage_candidate", json!({"candidate": "../escape", "manifest": manifest}));
-    assert_eq!(code(&escape), json!("ERR_INVALID_INPUT"), "{escape}");
+    let escape = system.call(
+        "store.stage_candidate",
+        json!({"candidate": "../escape", "manifest": manifest}),
+    );
+    assert_eq!(code(&escape), json!("ERR_ARTIFACT_PATH"), "{escape}");
     let mut extra = manifest.clone();
     extra["surprise"] = json!(true);
-    let unknown = system.call("store.stage_candidate", json!({"candidate": "tool-b", "manifest": extra}));
-    assert_eq!(code(&unknown), json!("ERR_SCHEMA_UNKNOWN_FIELD"), "{unknown}");
+    let unknown = system.call(
+        "store.stage_candidate",
+        json!({"candidate": "tool-b", "manifest": extra}),
+    );
+    assert_eq!(
+        code(&unknown),
+        json!("ERR_SCHEMA_UNKNOWN_FIELD"),
+        "{unknown}"
+    );
     let mut bad = manifest.clone();
-    bad["sha256"] = json!("not-a-digest");
-    let pattern = system.call("store.stage_candidate", json!({"candidate": "tool-b", "manifest": bad}));
+    bad["sha256"] = json!("Z".repeat(64));
+    let pattern = system.call(
+        "store.stage_candidate",
+        json!({"candidate": "tool-b", "manifest": bad}),
+    );
     assert_eq!(code(&pattern), json!("ERR_SCHEMA_PATTERN"), "{pattern}");
 }
 
@@ -98,25 +140,53 @@ fn the_artifact_and_organ_lists_page_with_a_limit_and_a_cursor() {
     let mut system = system(&home);
     for name in ["tool-a", "tool-b", "tool-c"] {
         let manifest = candidate(&home, name, name.as_bytes());
-        let staged = system.call("store.stage_candidate", json!({"candidate": name, "manifest": manifest}));
+        let staged = system.call(
+            "store.stage_candidate",
+            json!({"candidate": name, "manifest": manifest}),
+        );
         assert!(staged.get("result").is_some(), "staged {name}: {staged}");
     }
     let mut owner = owner(&home);
     let first = owner.call("store.list_artifacts", json!({"limit": 2}));
-    assert_eq!(first["result"]["items"].as_array().map(Vec::len), Some(2), "{first}");
-    let cursor = first["result"]["next_cursor"].as_str().expect("a cursor").to_owned();
-    let second = owner.call("store.list_artifacts", json!({"limit": 2, "cursor": cursor}));
-    assert_eq!(second["result"]["items"].as_array().map(Vec::len), Some(1), "{second}");
+    assert_eq!(
+        first["result"]["items"].as_array().map(Vec::len),
+        Some(2),
+        "{first}"
+    );
+    let cursor = first["result"]["next_cursor"]
+        .as_str()
+        .expect("a cursor")
+        .to_owned();
+    let second = owner.call(
+        "store.list_artifacts",
+        json!({"limit": 2, "cursor": cursor}),
+    );
+    assert_eq!(
+        second["result"]["items"].as_array().map(Vec::len),
+        Some(1),
+        "{second}"
+    );
     assert!(second["result"]["next_cursor"].is_null());
-    assert_eq!(code(&owner.call("store.list_artifacts", json!({"limit": 0}))), json!("ERR_CONTRACT_RULE"));
+    assert_eq!(
+        code(&owner.call("store.list_artifacts", json!({"limit": 0}))),
+        json!("ERR_CONTRACT_RULE")
+    );
     let none = owner.call("store.list_organs", json!({}));
     assert_eq!(none["result"]["items"], json!([]), "{none}");
     let archived = system.call("store.archive_organ", json!({"artifact_id": "tool-a"}));
     assert!(archived.get("result").is_some(), "archived: {archived}");
     let organs = owner.call("store.list_organs", json!({}));
     assert_eq!(organs["result"]["items"], json!(["tool-a"]), "{organs}");
-    let denied = owner.call("store.archive_organ", json!({"artifact_id": "tool-b"}));
-    assert_eq!(code(&denied), json!("ERR_DENIED"), "{denied}");
+    let by_owner = owner.call("store.archive_organ", json!({"artifact_id": "tool-b"}));
+    assert_eq!(
+        by_owner["result"]["artifact_id"],
+        json!("tool-b"),
+        "the owner may archive: {by_owner}"
+    );
+    let mut stranger = Client::connect(&home.socket());
+    stranger.handshake(None);
+    let refused = stranger.call("store.archive_organ", json!({"artifact_id": "tool-b"}));
+    assert_eq!(code(&refused), json!("ERR_UNAUTHENTICATED"), "{refused}");
     let restored = system.call("store.restore_organ", json!({"artifact_id": "tool-a"}));
     assert!(restored.get("result").is_some(), "restored: {restored}");
 }
@@ -127,14 +197,23 @@ fn promotion_needs_a_person_for_every_caller_and_a_wrong_input_is_refused_first(
     let _kernel = start(&home);
     let digest = "ab".repeat(32);
     for mut client in [owner(&home), system(&home)] {
-        let asked = client.call("store.approve_and_promote", json!({"artifact_id": "tool-a", "sha256": digest}));
+        let asked = client.call(
+            "store.approve_and_promote",
+            json!({"artifact_id": "tool-a", "sha256": digest}),
+        );
         assert_eq!(code(&asked), json!("ERR_APPROVAL_REQUIRED"), "{asked}");
-        let wrong = client.call("store.approve_and_promote", json!({"artifact_id": "tool-a", "sha256": "xyz"}));
+        let wrong = client.call(
+            "store.approve_and_promote",
+            json!({"artifact_id": "tool-a", "sha256": "xyz"}),
+        );
         assert_eq!(code(&wrong), json!("ERR_SCHEMA_PATTERN"), "{wrong}");
     }
     let mut stranger = Client::connect(&home.socket());
     stranger.handshake(None);
-    let refused = stranger.call("store.approve_and_promote", json!({"artifact_id": "tool-a", "sha256": digest}));
+    let refused = stranger.call(
+        "store.approve_and_promote",
+        json!({"artifact_id": "tool-a", "sha256": digest}),
+    );
     assert_eq!(code(&refused), json!("ERR_UNAUTHENTICATED"), "{refused}");
 }
 
@@ -151,11 +230,17 @@ fn rollback_and_the_drift_check_work_for_the_owner_after_a_restart() {
         second["previous_sha256"] = version_one["sha256"].clone();
         second
     };
-    let one_digest = system(&home).call("store.stage_candidate", json!({"candidate": "tool-d", "manifest": version_one}))["result"]["sha256"]
+    let one_digest = system(&home).call(
+        "store.stage_candidate",
+        json!({"candidate": "tool-d", "manifest": version_one}),
+    )["result"]["sha256"]
         .as_str()
         .expect("a digest")
         .to_owned();
-    let two_digest = system(&home).call("store.stage_candidate", json!({"candidate": "tool-d-two", "manifest": version_two}))["result"]["sha256"]
+    let two_digest = system(&home).call(
+        "store.stage_candidate",
+        json!({"candidate": "tool-d-two", "manifest": version_two}),
+    )["result"]["sha256"]
         .as_str()
         .expect("a digest")
         .to_owned();
@@ -170,13 +255,33 @@ fn rollback_and_the_drift_check_work_for_the_owner_after_a_restart() {
         },
     )
     .expect("the store opens below the socket");
-    store.artifacts.promote("tool-d", &one_digest).expect("version one is live");
-    store.artifacts.promote("tool-d", &two_digest).expect("version two is live");
+    store
+        .artifacts
+        .promote("tool-d", &one_digest)
+        .expect("version one is live");
+    store
+        .artifacts
+        .promote("tool-d", &two_digest)
+        .expect("version two is live");
     drop(store);
     let _restarted = start(&home);
     let mut owner = owner(&home);
     let drift = owner.call("store.check_drift", json!({"artifact_id": "tool-d"}));
     assert_eq!(drift["result"]["drifted"], json!(false), "{drift}");
-    let back = owner.call("store.rollback", json!({"artifact_id": "tool-d", "sha256": one_digest}));
-    assert_eq!(back["result"]["live_sha256"], json!(one_digest), "rolled back: {back}");
+    let back = owner.call(
+        "store.rollback",
+        json!({"artifact_id": "tool-d", "sha256": one_digest}),
+    );
+    assert_eq!(back["result"]["outcome"], json!("rolled_back"), "{back}");
+    assert_eq!(
+        back["result"]["promoted_sha256"],
+        json!(two_digest),
+        "the version it moved from: {back}"
+    );
+    let listed = owner.call("store.list_artifacts", json!({}));
+    assert_eq!(
+        listed["result"]["items"][0]["current_sha256"],
+        json!(one_digest),
+        "the pointer moved back: {listed}"
+    );
 }

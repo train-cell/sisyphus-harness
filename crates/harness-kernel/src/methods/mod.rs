@@ -2,6 +2,7 @@
 //! (`session.rs`): a handler never decides who may call it. A handler checks the claims that concern its
 //! own content, such as the project of a submitted contract.
 
+pub mod artifacts;
 pub mod kernel;
 pub mod ledger;
 pub mod records;
@@ -98,6 +99,15 @@ pub fn handler(name: &str) -> Option<Handler> {
         "run.events" => Some(run::events),
         "store.put_blob" => Some(store::put_blob),
         "store.get_blob" => Some(store::get_blob),
+        "store.list_artifacts" => Some(artifacts::list_artifacts),
+        "store.list_organs" => Some(artifacts::list_organs),
+        "store.get_manifest" => Some(artifacts::get_manifest),
+        "store.stage_candidate" => Some(artifacts::stage_candidate),
+        "store.approve_and_promote" => Some(artifacts::approve_and_promote),
+        "store.rollback" => Some(artifacts::rollback),
+        "store.check_drift" => Some(artifacts::check_drift),
+        "store.archive_organ" => Some(artifacts::archive_organ),
+        "store.restore_organ" => Some(artifacts::restore_organ),
         "ledger.session_create" => Some(ledger::session_create),
         "ledger.session_get" => Some(ledger::session_get),
         "ledger.session_list" => Some(ledger::session_list),

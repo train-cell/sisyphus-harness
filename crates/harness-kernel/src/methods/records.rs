@@ -222,18 +222,18 @@ pub fn ideas_resolve(context: &Context<'_>, params: &Value) -> Result<Value, Ker
 
 /// The limit and cursor of a list. A list without a limit holds 50 records.
 #[derive(Serialize, Deserialize)]
-struct Listing {
+pub(super) struct Listing {
     #[serde(default = "default_limit")]
-    limit: u32,
+    pub(super) limit: u32,
     #[serde(default)]
-    cursor: Option<String>,
+    pub(super) cursor: Option<String>,
 }
 
-fn default_limit() -> u32 {
+pub(super) fn default_limit() -> u32 {
     50
 }
 
-fn reply<R: Serialize>(answer: harness_ledger::Result<R>) -> Result<Value, KernelError> {
+pub(super) fn reply<R: Serialize>(answer: harness_ledger::Result<R>) -> Result<Value, KernelError> {
     let value = answer.map_err(KernelError::from)?;
     serde_json::to_value(&value).map_err(|_| KernelError::internal())
 }

@@ -134,7 +134,7 @@ pub fn get_blob(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
 }
 
 /// The digest named by a parameter: 64 lower-case hexadecimal characters.
-fn sha256_param(params: &Value) -> Result<String, KernelError> {
+pub(super) fn sha256_param(params: &Value) -> Result<String, KernelError> {
     let text = params
         .get("sha256")
         .and_then(Value::as_str)
@@ -161,7 +161,7 @@ fn sha256_param(params: &Value) -> Result<String, KernelError> {
 }
 
 /// A non-negative whole number parameter, `default` when it is absent.
-fn unsigned_param(params: &Value, key: &str, default: u64) -> Result<u64, KernelError> {
+pub(super) fn unsigned_param(params: &Value, key: &str, default: u64) -> Result<u64, KernelError> {
     match params.get(key) {
         None => Ok(default),
         Some(value) => value.as_u64().ok_or_else(|| {
