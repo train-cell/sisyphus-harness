@@ -198,9 +198,12 @@ pub fn end_left_runs(boxes: &Path) {
 /// The folder of a run whose kernel and warden are gone. Before the warden is ready no command was started, and the kernel may be
 /// about to open the pipe. From here on the folder is held, so nobody else looks after it at the same time.
 fn left_run(top: &Path) -> Option<PrivateFolder> {
+    // Asked before the folder is held: a warden that is just starting needs it, and would end without it.
+    if !top.join("ready").exists() {
+        return None;
+    }
     let folder = PrivateFolder::adopt(top).ok()?;
-    let is_left =
-        folder.ready().exists() && matches!(first_look(&folder), Ok((_, Some(Seen::Gone))));
+    let is_left = matches!(first_look(&folder), Ok((_, Some(Seen::Gone))));
     if !is_left {
         // This was only a look.
         folder.leave();
