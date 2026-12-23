@@ -203,8 +203,35 @@ fn what_the_reader_does_not_know_for_sure_is_a_doubt() {
         "a >&'$(b)'",
         "a >&\\$\\(b\\)",
         "a &>> b c",
+        // The names after these can mean another program, and a shell can read a file before its command.
+        "alias g=git\ng push",
+        "command alias ls=x",
+        "hash -p /usr/bin/git ls; ls push",
+        "builtin hash -p /x ls",
+        "enable -f ./x.so ls",
+        "enable -n echo; echo a",
+        "sh -c 'alias g=git'",
+        "BASH_ENV=x bash -c 'ls'",
+        "ENV=x sh -c 'ls'",
+        "env BASH_ENV=x a",
+        "export BASH_ENV=x; bash -c 'ls'",
+        "export A=1 ENV=x",
+        "declare -x BASH_ENV=x",
+        "typeset -x 'ENV=x'",
+        "BASH_ENV+=x a",
+        "export BASH_ENV+=x",
+        "readonly \"BASH_ENV=$x\"",
     ] {
         assert!(!doubts(text).is_empty(), "{text:?} must leave a doubt");
+    }
+    for text in [
+        "export A=1",
+        "grep alias a",
+        "A=1 a ENV=x",
+        "make hash",
+        "BASH_ENVY=1 a",
+    ] {
+        assert!(doubts(text).is_empty(), "{text:?} is clear");
     }
     assert!(!doubts(&"a ".repeat(40_000)).is_empty());
     assert!(!read_argv(&[]).doubts.is_empty());
