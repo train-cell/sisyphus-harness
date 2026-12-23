@@ -280,6 +280,27 @@ def test_a_committed_repository_inside_this_one_is_refused(
     assert "python/inner is a submodule" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("kind", ["repository", "empty repository", "worktree"])
+def test_an_uncommitted_repository_inside_this_one_is_refused(
+    sandbox_repo: Path, kind: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """git names only its folder and none of its files, so a clean answer would be untrue."""
+    inner = sandbox_repo / "python/μέσα"
+    if kind == "worktree":
+        git(sandbox_repo, "worktree", "add", "-q", "--detach", str(inner))
+    else:
+        inner.mkdir()
+        git(inner, "init", "-q")
+    (inner / "a.txt").write_text(PLANTED["github-token"], encoding="utf-8")
+    if kind == "repository":
+        git(inner, "add", "-A")
+        git(inner, "-c", "user.name=a", "-c", "user.email=a@localhost", "commit", "-q", "-m", "x")
+    capsys.readouterr()
+    assert scan_private.main(["--root", str(sandbox_repo)]) != 0
+    said = capsys.readouterr()
+    assert "python/μέσα" in said.out + said.err
+
+
 def test_the_staged_text_counts_not_the_file_on_disk(sandbox_repo: Path) -> None:
     target = sandbox_repo / "key.txt"
     target.write_text(PLANTED["github-token"], encoding="utf-8")

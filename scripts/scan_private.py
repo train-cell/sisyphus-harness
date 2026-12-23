@@ -159,12 +159,16 @@ def scan_item(root: Path, item: Item, policy: Policy, owner: OwnerWords) -> list
     return found + scan_text(item.name, text, policy, owner)
 
 
-def refuse_submodules(root: Path) -> None:
+def refuse_inner_repositories(root: Path) -> None:
     """git keeps only the commit of a repository inside this one, so its files stay unread."""
     for entry in git(root, "ls-files", "--stage", "-z").split("\0"):
         head, _, name = entry.partition("\t")
         if head.startswith(f"{SUBMODULE} "):
             raise CheckError(f"{name} is a submodule; its files cannot be checked here")
+    # Of one that is not committed, or of a worktree, git names the folder and no file.
+    for name in git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0"):
+        if name.endswith("/"):
+            raise CheckError(f"{name} is a repository of its own; its files cannot be checked here")
 
 
 def items_on_disk(root: Path, names: Iterable[str]) -> Iterator[Item]:
@@ -223,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
             count = len(items)
         else:
             if not options.paths:
-                refuse_submodules(root)
+                refuse_inner_repositories(root)
             names = options.paths or tracked_and_new_files(root)
             if not names:
                 raise CheckError(f"found no file in {root}")
