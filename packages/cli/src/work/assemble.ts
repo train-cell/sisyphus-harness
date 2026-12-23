@@ -18,7 +18,7 @@ import {
 import { connectHooks, runWithHooks, toolHooks } from "@harness/hooks";
 import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
-import { type ContractTypes, KernelClient } from "@harness/protocol";
+import { type ContractTypes, type JsonValue, KernelClient } from "@harness/protocol";
 import {
   FlagSet,
   type History,
@@ -50,6 +50,7 @@ import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
 import { contextDoor } from "./context.ts";
 import { adapterOf, type ChosenModel } from "./provider.ts";
+import type { Setup } from "./story.ts";
 
 type FeatureFlag = ContractTypes["FeatureFlag"];
 
@@ -182,6 +183,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     })),
     projectFiles: wordsFor(options),
   });
+  await store.append({ type: "status", payload: { ...setupOf(options, tools), phase: "setup" } });
   const git = gitIn(root);
   const notices = new Notices();
   const look = async () => ({ date: today(), git: await readGit(git) });
@@ -226,6 +228,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       prefix,
       git,
       note,
+      firstTurn: options.history?.turn ?? 0,
     }),
     signal,
     flags: new FlagSet(model.info.id, rows),
@@ -260,6 +263,23 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
         });
   const flagsFired = { ...result.flagsFired, ...contextFlags.uses() };
   return { ...result, flagsFired, unanswered: approver.unanswered };
+}
+
+/** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
+function setupOf(
+  { model, own, setup }: WorkOptions,
+  tools: RunTools,
+): { [name: string]: JsonValue } {
+  const given: Setup = {
+    model: model.name,
+    is_local: model.isLocal,
+    instructions: setup.instructions.map(({ path }) => path),
+    own_instructions: own.instructions.length,
+    skills: setup.skills.filter(({ isOnlyByName }) => !isOnlyByName).map(({ name }) => name),
+    tools: tools.tools.map(({ name }) => name),
+    on_the_shelf: tools.shelf.deferred().map(({ name }) => name),
+  };
+  return { ...given } as unknown as { [name: string]: JsonValue };
 }
 
 /** Files that speak to agents, first the ones of the person. They belong to the prefix, so they stay the same for the whole run. */

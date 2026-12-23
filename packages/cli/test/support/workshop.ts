@@ -1,0 +1,99 @@
+/** A kernel of its own, a project with one commit and a model that says exactly what a test wants. */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ReplayServer } from "@harness/testkit";
+import {
+  kernelBinary,
+  removeHomes,
+  stopKernelAt,
+} from "../../../protocol/test/client/support/real-kernel.ts";
+import { type KernelHome, kernelHome } from "../../../runtime/test/support/kernel-run.ts";
+import { args, call, calls, replay } from "../../../runtime/test/support/replay.ts";
+import { type Around, cli, type Said } from "./terminal.ts";
+
+export class Workshop {
+  readonly at: KernelHome;
+  readonly env: Readonly<Record<string, string>>;
+  /** The project of the scene. */
+  root = "";
+  #count = 0;
+
+  private constructor(at: KernelHome) {
+    this.at = at;
+    this.env = {
+      APP_HOME: at.home,
+      HARNESS_KERNEL_BIN: kernelBinary(),
+      HOME: join(at.home, ".."),
+    };
+    mkdirSync(join(at.home, "config"), { recursive: true, mode: 0o700 });
+  }
+
+  static async open(): Promise<Workshop> {
+    return new Workshop(await kernelHome());
+  }
+
+  async close(): Promise<void> {
+    this.at.system.close();
+    this.at.owner.close();
+    await stopKernelAt(this.at.home);
+    await this.at.kernel.exited;
+    await removeHomes();
+  }
+
+  git(...words: string[]): string {
+    const all = ["-C", this.root, "-c", "user.name=t", "-c", "user.email=t", ...words];
+    return execFileSync("git", all, { encoding: "utf8" });
+  }
+
+  async scene(turns: unknown[]): Promise<ReplayServer> {
+    this.#count += 1;
+    const folder = join(this.at.home, "..", `έργο ${this.#count}`);
+    mkdirSync(folder);
+    this.root = realpathSync(folder);
+    writeFileSync(this.inProject("a.txt"), "ένα\n");
+    writeFileSync(this.inProject("AGENTS.md"), "Γράφε σύντομα.\n");
+    this.git("init", "--quiet", "-b", "main");
+    this.git("add", ".");
+    this.git("commit", "--quiet", "-m", "first");
+    return this.modelSays(turns);
+  }
+
+  async modelSays(turns: unknown[]): Promise<ReplayServer> {
+    const { server } = await replay("openai", turns);
+    const model = { id: "replay-model", context_window: 128_000, max_output_tokens: 4_096 };
+    const provider = {
+      id: "replay",
+      dialect: "openai",
+      base_url: `${server.url}/v1`,
+      models: [model],
+    };
+    this.models({ default: "replay/replay-model", providers: [provider] });
+    return server;
+  }
+
+  models(file: unknown): void {
+    writeFileSync(join(this.at.home, "config", "models.json"), JSON.stringify(file));
+  }
+
+  cli(words: readonly string[], around: Around = {}): Promise<Said> {
+    return cli(words, { env: this.env, cwd: this.root, ...around });
+  }
+
+  inProject(name: string): string {
+    return join(this.root, name);
+  }
+
+  /** Waits until a question is open and gives its short code. */
+  async questionCode(): Promise<string> {
+    for (;;) {
+      const { questions } = await this.at.owner.call("trust.approval_list", {});
+      if (questions[0] !== undefined) return questions[0].short_code;
+      await new Promise((done) => setTimeout(done, 50));
+    }
+  }
+}
+
+export const writes = (path: string, content: string, id = "c1") =>
+  calls(call(id, "write"), args({ path, text: content }));
+export const bash = (command: string, id = "c1") => calls(call(id, "bash"), args({ command }));

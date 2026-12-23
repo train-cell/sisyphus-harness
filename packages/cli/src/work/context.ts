@@ -31,6 +31,8 @@ export interface RunContextOptions {
   readonly prefix: StablePrefix;
   readonly git: GitRunner;
   readonly note: (text: string) => void;
+  /** The turns that the session had before this run. A session counts its turns through all its runs. */
+  readonly firstTurn: number;
 }
 
 const POLICY: CompactionPolicy = {
@@ -45,7 +47,7 @@ const MOST_CHANGED = 10_000;
 const AROUND = 8;
 
 export function contextDoor(options: RunContextOptions): ContextDoor {
-  const { system, contract, model, flags, prefix, note } = options;
+  const { system, contract, model, flags, prefix, note, firstTurn } = options;
   const counter = new KernelCounter(system, model.id);
   const snapshots = new KernelSnapshots(system, new KernelEvidence(system));
   const handoffs = new KernelHandoffs(system);
@@ -107,7 +109,7 @@ export function contextDoor(options: RunContextOptions): ContextDoor {
       { flags, room, policy: POLICY },
       {
         conversation,
-        turnIndex: turn,
+        turnIndex: firstTurn + turn,
         keepTokens: Math.floor(window * KEEP),
         tokenizerProfileId: profile,
         usage,
@@ -125,7 +127,7 @@ export function contextDoor(options: RunContextOptions): ContextDoor {
       const pinned = await readState();
       await snapshots.save({
         conversation,
-        turnIndex: turn,
+        turnIndex: firstTurn + turn,
         tokenizerProfileId: profile,
         usage,
         pinned,

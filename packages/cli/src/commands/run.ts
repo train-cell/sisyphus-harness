@@ -1,9 +1,9 @@
 /** `run GOAL`: a task from its goal to its receipt (plan H12). The same run can be watched, answered and stopped from any other terminal. */
 import { BRAND } from "@harness/protocol";
-import { numberOf, textOf } from "../arguments.ts";
+import { textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
-import { EXIT, type ExitCode } from "../exit.ts";
+import type { ExitCode } from "../exit.ts";
 import { hasPerson, readAll } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { shortId } from "../runs.ts";
@@ -13,14 +13,11 @@ import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { goalIn, MODE_HELP, type Mode, modeOf } from "../work/contract.ts";
 import { copyFor } from "../work/copy.ts";
-import { giveAway, WORKER } from "../work/detach.ts";
+import { WORKER } from "../work/detach.ts";
+import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { projectAt } from "../work/project.ts";
 import { adapterOf, chooseModel } from "../work/provider.ts";
 
-const MINUTE = 60_000;
-/** A detached run waits this long for an answer from another terminal. */
-const DETACHED_MINUTES = 60;
-const MOST_MINUTES = 7 * 24 * 60;
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
 
@@ -33,11 +30,10 @@ export const run: Command = {
     model: { type: "string" },
     check: { type: "string", multiple: true },
     scope: { type: "string", multiple: true },
-    detach: { type: "boolean", short: "d" },
     continue: { type: "boolean", short: "c" },
     session: { type: "string" },
     "no-servers": { type: "boolean" },
-    "wait-minutes": { type: "string" },
+    ...WORKING_OPTIONS,
     ...BUDGET_OPTIONS,
   },
   summary: "do a task: say in your own words what you want",
@@ -50,8 +46,7 @@ ${MODE_HELP}
 ${BUDGET_HELP}
   -c, --continue      go on with the last conversation of the project, within the same limits
   --session ID        go on with this one
-  -d, --detach        work in the background. Come back with: ${BRAND.command} watch RUN
-  --wait-minutes N    how long a question waits for ${BRAND.command} approve when nobody is at this terminal (0, with --detach ${DETACHED_MINUTES})
+${WORKING_HELP}
   --no-servers        without the MCP servers of the project`,
   run: start,
 };
@@ -61,8 +56,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const goal = await goalOf(invocation);
   const found = await projectAt(textOf(given, "project") ?? io.cwd, io.env);
   const isDetached = given.options.detach === true;
-  const minutes = numberOf(given, "wait-minutes") ?? (isDetached ? DETACHED_MINUTES : 0);
-  if (minutes > MOST_MINUTES) throw new UsageError(`--wait-minutes is at most ${MOST_MINUTES}`);
+  const patienceMs = patienceOf(given, isDetached);
   // Everything that can be wrong is looked at before the kernel begins anything.
   const file = await readModels(kernel.appHome);
   const typed = textOf(given, "session") ?? null;
@@ -120,20 +114,11 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     model: model.name,
     after: before?.tree.last?.entry.entry_id ?? null,
     hasServers,
-    patienceMs: minutes * MINUTE,
+    patienceMs,
   };
   if (copy !== null)
     output.note(look.quiet(`· works in ${copy.folder} on the branch ${copy.branch}`));
-  if (!isDetached) return attend(invocation, job);
-  const { log } = await giveAway(job, kernel.appHome, { ...io.env });
-  output.result({ run_id, session_id: grant.run.session_id, log }, () =>
-    [
-      look.good(`✓ ${shortId({ run_id })} works in the background`),
-      look.quiet(`  watch it: ${BRAND.command} watch ${shortId({ run_id })}`),
-      look.quiet(`  stop it:  ${BRAND.command} cancel ${shortId({ run_id })}`),
-    ].join("\n"),
-  );
-  return EXIT.success;
+  return goOn(invocation, job, isDetached);
 }
 
 const modeIn = ({ contract }: Earlier): Mode =>

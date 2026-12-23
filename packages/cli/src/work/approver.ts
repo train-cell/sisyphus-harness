@@ -3,6 +3,7 @@
  * person here, or `approve` in another terminal. Whoever is first has answered. Where nobody can answer, the answer is no, and the run says
  * at its end that a person was missing.
  */
+
 import { setTimeout as pause } from "node:timers/promises";
 import { type ApprovalQuestion, BRAND, type KernelClient } from "@harness/protocol";
 import type { NewEvent, RunGrant } from "@harness/runtime";
@@ -10,6 +11,7 @@ import type { Answer, Approver, Question } from "@harness/tools";
 import { visible } from "@harness/tools/text";
 import { type Look, wrapped } from "../show/look.ts";
 import { questionText } from "../show/question.ts";
+import { decisionOn } from "./decision.ts";
 
 /** Whoever sits at this surface. */
 export interface Sitting {
@@ -142,14 +144,7 @@ export class RunApprover implements Approver {
 
   async #resolve({ approval }: ApprovalQuestion, yes: boolean): Promise<void> {
     const owner = await this.#options.owner();
-    await owner.call("trust.approval_resolve", {
-      approval_id: approval.approval_id,
-      decision: yes ? "approved" : "denied",
-      decided_by: { kind: "owner", id: "owner" },
-      decided_by_surface: "tui",
-      decision_revision: approval.decision_revision,
-      decided_utc: new Date().toISOString(),
-    });
+    await owner.call("trust.approval_resolve", decisionOn(approval, yes));
   }
 
   /** Nobody has answered in the time that the person has given for it. */
