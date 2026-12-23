@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.journal import JOURNAL, LOCK, Journal, Line
-from harness_eval.arena.processes import process_table
+from harness_eval.arena.processes import Family, Process, process_table
 from harness_eval.arena.resume import INTERRUPTED, read_state
 from harness_protocol.arena_run_generated import ArenaAttempt
 from harness_protocol.decode import decode
@@ -215,24 +215,23 @@ def test_the_folder_of_a_killed_attempt_is_gone_before_the_next_arm_starts(tmp_p
     assert seen.strip().endswith(" 1")
 
 
-def test_a_runner_that_dies_before_it_could_note_the_process_leaves_none(tmp_path: Path) -> None:
+def slow_to_judge(bench: Bench) -> str:
+    """The judged code waits when the tests load it, until the file `in` is there."""
+    flag = str(bench.root / "in")
+    slow = f"import os, time\nif not os.path.exists({flag!r}):\n    time.sleep(60)\n{SOLVED}"
+    return READ + f"pathlib.Path({CODE_FILE!r}).write_text({slow!r})\n"
+
+
+def with_its_test(grader: int) -> list[Process]:
+    """The grader and the program of its tests, which runs in a group of its own."""
+    wait_for(lambda: len(Family(grader).look(process_table())) > 1, "the tests")
+    return Family(grader).look(process_table())
+
+
+def test_a_runner_that_dies_before_it_could_note_the_arm_leaves_none(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
     entries = [arm("only", hang_once(bench))]
-    command = bench.command(*entries)
-    # The same program, but it is killed at the moment when it wants to write the line.
-    code = (
-        "import os, sys\nfrom harness_eval.arena import __main__, attempt\n"
-        "def die(*args):\n    print(args[3].group, flush=True)\n    os.kill(os.getpid(), 9)\n"
-        "attempt._journal_group = die\n__main__.main(sys.argv[1:])\n"
-    )
-    died = subprocess.run(
-        [command[0], "-c", code, *command[3:]],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
-    lost = int(died.stdout)
+    lost = died_before_the_pid_line(bench, "arm", *entries)
     wait_for(lambda: (bench.root / "in").exists(), "the arm at work")
     assert alive(lost)
     assert bench.lines("pid") == []
@@ -243,24 +242,46 @@ def test_a_runner_that_dies_before_it_could_note_the_process_leaves_none(tmp_pat
     assert str(lost) in bench.incidents()
 
 
-def test_a_runner_that_is_killed_while_it_grades_leaves_no_grader(tmp_path: Path) -> None:
+def died_before_the_pid_line(bench: Bench, role: str, *entries: dict[str, Any]) -> int:
+    """The runner is killed at the moment when it wants to write the line. Returns the process."""
+    command = bench.command(*entries)
+    code = (
+        "import os, sys\nfrom harness_eval.arena import __main__, attempt\n"
+        "note = attempt._journal_group\n"
+        f"def die(*args):\n    if args[2] != {role!r}:\n        return note(*args)\n"
+        "    print(args[3].group, flush=True)\n    os.kill(os.getpid(), 9)\n"
+        "attempt._journal_group = die\n__main__.main(sys.argv[1:])\n"
+    )
+    died = subprocess.run(
+        [command[0], "-c", code, *command[3:]],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    return int(died.stdout)
+
+
+@pytest.mark.parametrize("noted", [True, False])
+def test_a_runner_that_is_killed_while_it_grades_leaves_no_grader(
+    tmp_path: Path, noted: bool
+) -> None:
     bench = Bench(tmp_path)
-    flag = str(tmp_path / "in")
-    slow = f"import os, time\nif not os.path.exists({flag!r}):\n    time.sleep(60)\n{SOLVED}"
-    # The judged code waits when the tests load it, the first time.
-    entries = [arm("only", READ + f"pathlib.Path({CODE_FILE!r}).write_text({slow!r})\n")]
-    runner = subprocess.Popen(bench.command(*entries))
-    wait_for(lambda: len(bench.lines("pid")) == 2, "the grader")
-    time.sleep(0.7)
-    runner.kill()
-    runner.wait()
-    graders = [line["pgid"] for line in bench.lines("pid") if line["role"] == "grader"]
-    assert alive(graders[0])
-    Path(flag).touch()
+    entries = [arm("only", slow_to_judge(bench))]
+    if noted:
+        runner = subprocess.Popen(bench.command(*entries))
+        wait_for(lambda: len(bench.lines("pid")) == 2, "the grader")
+        left = with_its_test(bench.lines("pid")[1]["pgid"])
+        runner.kill()
+        runner.wait()
+    else:
+        left = with_its_test(died_before_the_pid_line(bench, "grader", *entries))
+    assert all(alive(process.pid) for process in left)
+    (bench.root / "in").touch()
 
     bench.run(*entries)
 
-    assert not [item for item in process_table().values() if item.group == graders[0]]
+    assert [process.pid for process in left if alive(process.pid)] == []
     assert bench.outcomes()[0] == "crashed"
     assert list(bench.tmp.iterdir()) == []
 

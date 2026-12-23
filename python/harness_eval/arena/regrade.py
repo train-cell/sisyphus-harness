@@ -27,6 +27,7 @@ from harness_eval.arena.evidence import (
 from harness_eval.arena.grade import grade
 from harness_eval.arena.isolate import close_run_folder, new_mark, open_run_folder, run_folder_of
 from harness_eval.arena.journal import Journal, locked
+from harness_eval.arena.processes import stop_recorded
 from harness_eval.arena.record import utc_now
 from harness_eval.arena.resume import CellKey, State, check_evidence, read_state
 from harness_eval.arena.runner import RunSummary, write_report
@@ -40,6 +41,14 @@ def _planned(header: Mapping[str, object], suite: Suite) -> set[CellKey]:
         raise ArenaError("ERR_RUN_MISMATCH", "this folder holds a run of another suite")
     repeat = range(same["settings"]["repeat"])
     return {(t.spec.id, turn, arm) for t in suite.tasks for turn in repeat for arm in same["arms"]}
+
+
+def _stop_what_is_left(folder: Path) -> list[str]:
+    """Stop the graders of an earlier grading that was killed: its folder is still there. They began
+    after the last change of that folder, which is the new folder of the grader."""
+    if not folder.is_dir():
+        return []
+    return stop_recorded([], folder.name, int(folder.stat().st_mtime), SETTLE_S)
 
 
 def regrade(suite: Suite, out: Path, host_env: Mapping[str, str]) -> RunSummary:
@@ -62,6 +71,7 @@ def regrade(suite: Suite, out: Path, host_env: Mapping[str, str]) -> RunSummary:
         tasks = {task.spec.id: task for task in suite.tasks}
         info = journal.lines[0]["run"]
         folder = run_folder_of(Path(info["tmp_base"]), info["token"])
+        left = _stop_what_is_left(folder)
         close_run_folder(folder)
         open_run_folder(folder)
         done = 0
@@ -85,7 +95,8 @@ def regrade(suite: Suite, out: Path, host_env: Mapping[str, str]) -> RunSummary:
             place = fresh_evidence(out, name)
             (place / "grader-stdout").write_bytes(found.stdout)
             (place / "grader-stderr").write_bytes(found.stderr)
-            incidents = readable(list(found.incidents))
+            incidents = readable([*left, *found.incidents])
+            left = []
             write_incidents(place, incidents)
             outcome = "failed" if old.over_budget else found.verdict
             data = encode_named("ArenaAttempt", old.record)

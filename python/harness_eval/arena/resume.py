@@ -174,7 +174,10 @@ def close_open_attempt(
     left = state.open
     if left is None:
         return
-    incidents = [INTERRUPTED, *stop_recorded(left.groups, left.mark, left.since, grace_s)]
+    # The random name of the run stands in the environment of the arm, of the grader and of every
+    # program that the grader starts in a group of its own.
+    mark = run_folder.name
+    incidents = [INTERRUPTED, *stop_recorded(left.groups, mark, left.since, grace_s)]
     folder = evidence_folder(out, str(left.number))
     folder.mkdir(parents=True, exist_ok=True)
     for name in ("stdout", "stderr"):

@@ -4,7 +4,9 @@ could not run is never a result of the arm."""
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +15,7 @@ from harness_eval.arena import grade as grade_module
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.grade import grader_command
 from harness_eval.arena.journal import JOURNAL
+from harness_eval.arena.processes import Family, process_table
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.runner import RunSummary
 from harness_eval.arena.task import load_suite
@@ -24,6 +27,7 @@ from tests.harness_eval.arena.arena_kit import (
     READ,
     SOLVED,
     Bench,
+    alive,
     arm,
 )
 
@@ -215,6 +219,31 @@ def test_kept_attempts_are_graded_again_without_running_the_arm(tmp_path: Path) 
     # Both ways to go on are quiet now: nothing is left to do.
     assert again(bench).attempts_run == 0
     assert bench.run(*entries).attempts_run == 0
+
+
+def test_a_second_grading_that_is_killed_leaves_no_grader(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    flag = str(tmp_path / "in")
+    slow = f"import os, time\nif not os.path.exists({flag!r}):\n    time.sleep(60)\n{SOLVED}"
+    ungraded(bench, arm("good", READ + f"pathlib.Path({CODE_FILE!r}).write_text({slow!r})\n"))
+    paths = ["--suite", str(bench.suite_dir), "--out", str(bench.out)]
+    command = [sys.executable, "-m", "harness_eval.arena", "regrade", *paths]
+    runner = subprocess.Popen(command, start_new_session=True)
+    family = Family(runner.pid)
+    end = time.monotonic() + 30
+    while len(family.look(process_table())) < 3:  # the runner, the grader and its test
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    left = [process.pid for process in family.look(process_table()) if process.pid != runner.pid]
+    runner.kill()
+    runner.wait()
+    assert all(alive(pid) for pid in left)
+    Path(flag).touch()
+
+    assert again(bench).valid
+
+    assert [pid for pid in left if alive(pid)] == []
+    assert str(left[0]) in str(bench.lines("grade")[0]["incidents"])
 
 
 def test_a_second_grading_judges_only_untouched_evidence(tmp_path: Path) -> None:
