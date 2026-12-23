@@ -153,6 +153,16 @@ def test_a_fault_of_ours_is_counted_and_is_no_result_of_the_arm() -> None:
     assert result["solved_difference"] is None
 
 
+def test_an_arm_without_any_result_has_no_numbers() -> None:
+    arm = stored("worse")
+    broken = tuple(replace(item, incident=item.arm == "worse") for item in arm.run.attempts)
+    changed = replace(arm, run=replace(arm.run, attempts=broken))
+    told = side_by_side(stored("baseline"), changed, families())["arms"][1]
+    assert told["attempts"] == 0
+    for name in ("tokens", "cost_usd", "wall_ms"):
+        assert told[name] == {"total": None, "per_solved": None, "unknown": 0}
+
+
 def test_the_command_prints_one_json_value(
     bench: Bench, capsys: pytest.CaptureFixture[str]
 ) -> None:

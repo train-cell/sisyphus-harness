@@ -175,10 +175,10 @@ def _arm(arm: ArmOfRun) -> dict[str, Any]:
 
 
 def _sum(values: Sequence[float | None], solved: int) -> dict[str, float | None]:
-    """One unknown value makes the sum unknown. Every attempt counts for a solved task, also those
-    that failed."""
+    """One unknown value makes the sum unknown, and so does an arm without any result: what it used
+    was not zero. Every attempt counts for a solved task, also those that failed."""
     known = [value for value in values if value is not None]
-    total = math.fsum(known) if len(known) == len(values) else None
+    total = math.fsum(known) if values and len(known) == len(values) else None
     return {
         "total": total,
         "per_solved": None if total is None or solved == 0 else total / solved,
