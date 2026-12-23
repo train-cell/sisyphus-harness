@@ -1,7 +1,7 @@
 /** The `trust.*` methods: what one action may do, and the person who is asked about it (trust.rs, plan §6.2, Appendix B). */
 import type { ContractTypes } from "../../contracts.generated.ts";
 import { bool, contract, int, list, nullable, object, oneOf, optional, str } from "../checks.ts";
-import { OWNER, OWNER_SYSTEM, PERSON, type Specs, SYSTEM } from "./shape.ts";
+import { type NoParams, OWNER, OWNER_SYSTEM, PERSON, type Specs, SYSTEM } from "./shape.ts";
 
 type ApprovalDecision = ContractTypes["ApprovalDecision"];
 type ApprovalRecord = ContractTypes["ApprovalRecord"];
@@ -113,6 +113,19 @@ export interface WaitingApprovals {
 export const waitingApprovals = object<WaitingApprovals>({
   questions: list(approvalQuestion),
   answers: list(givenAnswer),
+  tampered: list(str),
+  fault: nullable(str),
+});
+
+/** Every question that waits for a person now, of all runs. */
+export interface OpenQuestions {
+  readonly questions: ApprovalQuestion[];
+  readonly tampered: string[];
+  readonly fault: string | null;
+}
+
+const openQuestions = object<OpenQuestions>({
+  questions: list(approvalQuestion),
   tampered: list(str),
   fault: nullable(str),
 });
@@ -369,6 +382,7 @@ const secretRef = object<SecretRef>({
 
 export interface TrustMethods {
   "trust.approval_create": { params: ApprovalAsk; result: ApprovalQuestion };
+  "trust.approval_list": { params: NoParams; result: OpenQuestions };
   "trust.approval_resolve": { params: ApprovalDecision; result: ApprovalAnswer };
   "trust.check_permission": { params: PermissionAsk; result: PermissionAnswer };
   "trust.check_ring0_path": { params: PathRef; result: Ring0Answer };
@@ -390,6 +404,14 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "ApprovalAsk", result: "ApprovalQuestion" },
     params: approvalAsk,
     result: approvalQuestion,
+  },
+  "trust.approval_list": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: null, result: "OpenQuestions" },
+    params: object<NoParams>({}),
+    result: openQuestions,
   },
   "trust.approval_resolve": {
     principals: PERSON,

@@ -165,6 +165,8 @@ pub(super) fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, KernelEr
 const MAX_EVENTS: u64 = 500;
 /// The page of `run.events` without a limit.
 const DEFAULT_EVENTS: u32 = 100;
+/// How many runs a list has when nobody says how many.
+const DEFAULT_RUNS: u32 = 50;
 
 /// `run.cancel`: parameters are a `CancelRequest`. Ends the run as cancelled, once; a repeat with the same
 /// content answers the same run.
@@ -224,6 +226,33 @@ pub fn receipt(context: &Context<'_>, params: &Value) -> Result<Value, KernelErr
     let run_id = id_param(params, "run_id")?;
     let receipt = runs::receipt(&context.app.ledger, run_id).map_err(KernelError::from)?;
     Ok(json!({"run_id": run_id, "receipt": to_value(&receipt)?}))
+}
+
+/// `run.list`: the runs of this computer in short, the newest first.
+pub fn list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let query: runs::RunQuery = super::decode(params)?;
+    if let Some(project) = query.project_id.as_deref() {
+        context.check_project_claim(project)?;
+    }
+    if query
+        .limit
+        .is_some_and(|limit| !(1..=runs::MAX_RUNS).contains(&limit))
+    {
+        return Err(KernelError::params(&ContractError::new(
+            Code::SchemaRange,
+            "/limit",
+            "limit must be between 1 and 500",
+        )));
+    }
+    let of_caller = runs::RunQuery {
+        project_id: query
+            .project_id
+            .or_else(|| context.caller.project_id.clone()),
+        ..query
+    };
+    let found =
+        runs::list(&context.app.ledger, &of_caller, DEFAULT_RUNS).map_err(KernelError::from)?;
+    Ok(json!({"runs": to_value(&found)?}))
 }
 
 /// `run.review`: what a person needs to decide: the run, its receipt if any, and its effects.

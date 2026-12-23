@@ -4795,6 +4795,104 @@
         "name": "Run"
       }
     },
+    "run.list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RunQuery",
+        "result": "RunPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "project_id": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "Id"
+            }
+          },
+          "session_id": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "Id"
+            }
+          },
+          "open": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "runs": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "run_id": {
+                  "t": "str"
+                },
+                "session_id": {
+                  "t": "str"
+                },
+                "parent_run_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "project_id": {
+                  "t": "str"
+                },
+                "goal": {
+                  "t": "str"
+                },
+                "mode": {
+                  "t": "contract",
+                  "name": "RunMode"
+                },
+                "origin_id": {
+                  "t": "contract",
+                  "name": "OriginId"
+                },
+                "state": {
+                  "t": "contract",
+                  "name": "RunState"
+                },
+                "state_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "created_at": {
+                  "t": "str"
+                },
+                "updated_at": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "run.receipt": {
       "principals": [
         "owner",
@@ -5889,6 +5987,60 @@
           },
           "owner_devices": {
             "t": "list",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "trust.approval_list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "OpenQuestions"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "questions": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "approval": {
+                  "t": "contract",
+                  "name": "ApprovalRecord"
+                },
+                "short_code": {
+                  "t": "str"
+                },
+                "owner_devices": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          },
+          "tampered": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "fault": {
+            "t": "nullable",
             "of": {
               "t": "str"
             }

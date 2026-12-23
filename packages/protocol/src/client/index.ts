@@ -25,7 +25,8 @@ export {
 } from "./errors.ts";
 export { type EventSource, type FollowOptions, FollowResetError, type RunEvent } from "./follow.ts";
 export { METHODS, type MethodName, type MethodParams, type MethodResults } from "./methods.ts";
-export type { EffectRecord } from "./table/run.ts";
+export type { EffectRecord, RunSummary } from "./table/run.ts";
+export type { ApprovalQuestion, OpenQuestions } from "./table/trust.ts";
 export type {
   EffectIntent,
   EffectOutcome,

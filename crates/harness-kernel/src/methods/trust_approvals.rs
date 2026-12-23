@@ -228,6 +228,30 @@ pub(super) fn questions(context: &Context<'_>, run_id: &str) -> Result<Value, Ke
     Ok(json!({"questions": questions, "answers": given, "tampered": tampered, "fault": null}))
 }
 
+/// `trust.approval_list`: every question that waits for a person now, of all runs. A person who has only the ID or the short code of a question
+/// finds it here, with what it would allow.
+pub fn approval_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &[])?;
+    let app = context.app;
+    let open = sealed_approvals::open(&app.ledger)?;
+    if open.good.is_empty() && open.unreadable.is_empty() {
+        return Ok(json!({"questions": [], "tampered": [], "fault": null}));
+    }
+    let approvals = match app.trust.approvals() {
+        Ok(approvals) => approvals,
+        Err(error) => {
+            return Ok(json!({"questions": [], "tampered": [], "fault": error.code().as_str()}));
+        }
+    };
+    let waiting = call(|| approvals.pending(app.ledger.now_ms()))?;
+    let questions: Vec<Value> = waiting
+        .questions
+        .iter()
+        .map(question)
+        .collect::<Result<_, _>>()?;
+    Ok(json!({"questions": questions, "tampered": waiting.tampered, "fault": null}))
+}
+
 /// A device as the ledger has it, so that everybody is told the same time.
 fn device_value(context: &Context<'_>, device_id: &Id) -> Result<Value, KernelError> {
     let stored = devices::get(&context.app.ledger, &device_id.0)?;

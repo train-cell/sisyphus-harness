@@ -281,6 +281,9 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("ApprovalAsk"))
         .answers(Answer::Shape("ApprovalQuestion"))
         .repeats(Repeat::CommandId),
+    row("trust.approval_list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("OpenQuestions")),
     row("trust.approval_resolve", PERSON, Global, true, Registered)
         .takes(Params::Shape("ApprovalDecision"))
         .answers(Answer::Shape("ApprovalAnswer"))
@@ -369,6 +372,10 @@ pub const METHODS: &[Spec] = &[
     row("run.review", OWNER_SYSTEM, Run, false, Registered)
         .takes(Params::Shape("RunRef"))
         .answers(Answer::Shape("ReviewReply")),
+    // Added to Appendix B by M1.9: a person looks for a run or a question without its ID.
+    row("run.list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("RunQuery"))
+        .answers(Answer::Shape("RunPage")),
     row("run.receipt", WORKER_READ, Run, false, Registered)
         .takes(Params::Shape("RunRef"))
         .answers(Answer::Shape("ReceiptReply")),
@@ -1588,6 +1595,14 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "OpenQuestions",
+        fields: &[
+            ("questions", "[ApprovalQuestion]"),
+            ("tampered", "[string]"),
+            ("fault", "string|null"),
+        ],
+    },
+    Shape {
         name: "OrganArchived",
         fields: &[("artifact_id", "string"), ("archived_sha256", "string")],
     },
@@ -1789,6 +1804,19 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("spans_moved", "integer"), ("day_rows_written", "integer")],
     },
     Shape {
+        name: "RunPage",
+        fields: &[("runs", "[RunSummary]")],
+    },
+    Shape {
+        name: "RunQuery",
+        fields: &[
+            ("project_id", "?string"),
+            ("session_id", "?string"),
+            ("open", "?boolean"),
+            ("limit", "?integer"),
+        ],
+    },
+    Shape {
         name: "RunRef",
         fields: &[("run_id", "string")],
     },
@@ -1803,6 +1831,22 @@ pub const SHAPES: &[Shape] = &[
             ("contract", "TaskContract"),
             ("parent_run_id", "?string"),
             ("origin_id", "?string"),
+        ],
+    },
+    Shape {
+        name: "RunSummary",
+        fields: &[
+            ("run_id", "string"),
+            ("session_id", "string"),
+            ("parent_run_id", "string|null"),
+            ("project_id", "string"),
+            ("goal", "string"),
+            ("mode", "string"),
+            ("origin_id", "string"),
+            ("state", "string"),
+            ("state_reason", "string|null"),
+            ("created_at", "string"),
+            ("updated_at", "string"),
         ],
     },
     Shape {

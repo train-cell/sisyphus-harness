@@ -145,6 +145,51 @@ fn a_review_shows_the_questions_of_its_run() {
 }
 
 #[test]
+fn a_person_finds_every_open_question_and_every_run_without_their_ids() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let mut owner = home.owner();
+    let nothing = json!({"questions": [], "tampered": [], "fault": null});
+    assert_eq!(ok(&mut owner, "trust.approval_list", json!({})), nothing);
+    let root = project(&home);
+    let lease = run_in(&mut system, RUN, &root, "ask");
+    let other = run_in(&mut system, "run-other", &root, "ask");
+    let first = ask(&mut system, "cmd-1", RUN, lease, "cp a b");
+    let second = ask(&mut system, "cmd-2", "run-other", other, "cp c d");
+    let open = ok(&mut owner, "trust.approval_list", json!({}));
+    let mut found = open["questions"].as_array().unwrap().clone();
+    found.sort_by_key(|one| one["approval"]["payload"].to_string());
+    assert_eq!(found, [first.clone(), second]);
+    // What was answered waits for nobody.
+    ok(
+        &mut owner,
+        "trust.approval_resolve",
+        decision(&first["approval"]["approval_id"], false, 0),
+    );
+    let left = ok(&mut owner, "trust.approval_list", json!({}));
+    assert_eq!(left["questions"].as_array().unwrap().len(), 1);
+
+    let runs = ok(&mut owner, "run.list", json!({}));
+    let ids: Vec<&Value> = runs["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|run| &run["run_id"])
+        .collect();
+    assert_eq!(ids, [&json!("run-other"), &json!(RUN)]);
+    assert!(runs["runs"][0].get("contract").is_none());
+    assert_eq!(
+        refused(&mut owner, "run.list", json!({"limit": 0})),
+        "ERR_SCHEMA_RANGE"
+    );
+    assert_eq!(
+        ok(&mut owner, "run.list", json!({"open": false}))["runs"],
+        json!([])
+    );
+}
+
+#[test]
 fn a_person_answers_and_a_program_does_not() {
     let home = Home::new();
     let _kernel = start_calm(&home);

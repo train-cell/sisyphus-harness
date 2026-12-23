@@ -192,7 +192,7 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 47 reads, 51 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 49 reads, 51 writes with a
 `command_id`, one same-key write and five `not_safe` methods.
 
 - `command_id` (51 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
@@ -344,6 +344,18 @@ M1.6 adds four methods that Appendix B does not have:
 
 A program of a run ends with the run, with `trust.kill_sandbox`, with the kernel, when a new one of its kind starts, and when nobody has
 said anything for its idle time. Whoever only listens keeps nothing alive. First its input is closed, and five seconds later it is stopped.
+
+## Looking for a run or a question
+
+Appendix B can read a run whose ID is known, and nothing in it finds one. M1.9 adds two reads for the owner and the system. A person at a
+terminal has a short code from a message, or nothing but "the thing I did yesterday".
+
+| Method | What it does |
+|---|---|
+| `run.list` | The runs of this computer, the newest first, by project, session, and whether they have ended (50, at most 500). Each one in short: IDs, the first 200 letters of its goal, mode, origin, state and times. The contract and the receipt come with `run.get` |
+| `trust.approval_list` | Every question that waits for a person now, of all runs, as `run.review` shows it for one run. An answer still goes through `trust.approval_resolve` with the revision that the person has seen. A row that was changed is only named |
+
+A caller that says that it works for one project gets the runs of that project from `run.list`, and is refused for another one.
 
 ## What a worker writes
 

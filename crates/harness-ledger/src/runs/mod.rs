@@ -7,6 +7,7 @@
 mod commands;
 mod events;
 mod finish;
+mod list;
 mod lost;
 mod message;
 mod origins;
@@ -19,6 +20,7 @@ pub use events::{
     replayed_event,
 };
 pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition};
+pub use list::{MAX_RUNS, RunQuery, RunSummary, list};
 pub use lost::{CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, close, take_over};
 pub use message::{EventMessage, RunEntry};
 pub use origins::{foreground, origins, origins_in};
