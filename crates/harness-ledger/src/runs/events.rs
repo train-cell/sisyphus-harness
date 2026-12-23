@@ -61,12 +61,13 @@ pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer
         LedgerError::Internal(error.to_string())
     })?);
     let now = ledger.now();
-    ledger.write(|tx| {
-        if let Some(key) = &request.key {
-            if let Some(stored) = commands::lookup(tx, key, &request.run_id, &digest)? {
-                return Ok(stored);
-            }
+    if let Some(key) = &request.key {
+        // A replay only reads its stored receipt, so it works on low disk too.
+        if let Some(stored) = ledger.read(|connection| commands::lookup(connection, key, &request.run_id, &digest))? {
+            return Ok(stored);
         }
+    }
+    ledger.write(|tx| {
         let record = load(tx, &request.run_id)?;
         if record.lease_epoch != request.lease_epoch {
             return Err(LedgerError::StaleLease);

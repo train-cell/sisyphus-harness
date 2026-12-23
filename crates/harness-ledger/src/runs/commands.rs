@@ -36,12 +36,12 @@ pub(crate) fn request_digest(request: &serde_json::Value) -> String {
 /// The stored receipt of this key, when the key was used before with the same request. A key used with
 /// other content is a conflict.
 pub(crate) fn lookup<T: DeserializeOwned>(
-    transaction: &Transaction<'_>,
+    connection: &rusqlite::Connection,
     key: &CommandKey,
     run_id: &str,
     digest: &str,
 ) -> Result<Option<Answer<T>>> {
-    let stored: Option<(String, Option<String>)> = transaction
+    let stored: Option<(String, Option<String>)> = connection
         .query_row(
             "SELECT request_sha256, receipt_json FROM run_commands
              WHERE principal = ?1 AND run_id = ?2 AND command_id = ?3",

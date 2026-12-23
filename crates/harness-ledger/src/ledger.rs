@@ -107,6 +107,11 @@ impl Ledger {
     /// Runs `work` in one write transaction. The commit happens only when `work` returns `Ok`; any
     /// error rolls everything back. Fault points sit just before and just after the commit.
     pub(crate) fn write<T>(&self, work: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        // Low disk: diagnostics are shed before this point; every other change is refused here, so that
+        // no receipt is produced for a commit that cannot be kept. Reads and recovery are not affected.
+        if self.disk_is_low()? {
+            return Err(LedgerError::LowDisk("free disk space is below the ledger's minimum".into()));
+        }
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let value = work(&transaction)?;

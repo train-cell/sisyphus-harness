@@ -206,7 +206,8 @@ fn transition_error(from: EffectState, to: EffectState) -> Result<LedgerError> {
     })
 }
 
-fn get_in(transaction: &Transaction<'_>, effect_id: &str) -> Result<EffectRecord> {
+/// Reads one effect inside a transaction. Use `get` outside one.
+pub(crate) fn get_in(transaction: &Transaction<'_>, effect_id: &str) -> Result<EffectRecord> {
     get_row(transaction, effect_id)
 }
 

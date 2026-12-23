@@ -83,13 +83,9 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
         "contract": contract_value,
         "parent_run_id": request.parent_run_id,
     }));
-    if let Some(stored) = ledger.write(|tx| lookup(tx, &request.key, &run_id, &digest))? {
+    // A replay only reads its stored receipt, so it works on low disk too.
+    if let Some(stored) = ledger.read(|connection| lookup(connection, &request.key, &run_id, &digest))? {
         return Ok(stored);
-    }
-    if ledger.disk_is_low()? {
-        return Err(LedgerError::LowDisk(
-            "new runs are refused until a receipt can be stored safely".into(),
-        ));
     }
     let now = ledger.now();
     ledger.write(|tx| {
@@ -99,6 +95,9 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
         let taken = exists(tx, "runs", "run_id", &run_id)?;
         if taken {
             return Err(LedgerError::CommandConflict);
+        }
+        if !exists(tx, "sessions", "session_id", &request.contract.session_id.0)? {
+            return Err(LedgerError::NotFound(format!("session {}", request.contract.session_id.0)));
         }
         if let Some(parent) = &request.parent_run_id {
             if !exists(tx, "runs", "run_id", parent)? {

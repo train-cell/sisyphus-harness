@@ -113,3 +113,25 @@ mod tests {
         assert!(SystemClock.now_ms() > 1_577_836_800_000);
     }
 }
+
+/// True when the text has the form the ledger stores: `YYYY-MM-DDTHH:MM:SS.mmmZ`. Comparing two such texts
+/// as strings orders them by time.
+#[must_use]
+pub fn is_utc_text(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == 24
+        && bytes.iter().enumerate().all(|(index, byte)| match index {
+            4 | 7 => *byte == b'-',
+            10 => *byte == b'T',
+            13 | 16 => *byte == b':',
+            19 => *byte == b'.',
+            23 => *byte == b'Z',
+            _ => byte.is_ascii_digit(),
+        })
+}
+
+/// The UTC text that comes `seconds` before a stored time, for cutoffs.
+#[must_use]
+pub fn utc_before(now_ms: i64, seconds: i64) -> String {
+    utc_text(now_ms - seconds * 1000)
+}
