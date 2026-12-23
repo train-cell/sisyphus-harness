@@ -16,6 +16,7 @@ pub mod in_process;
 pub mod kills;
 pub mod machine;
 pub mod sandbox;
+pub mod work;
 
 use serde_json::Value;
 use std::os::unix::fs::PermissionsExt;
@@ -144,9 +145,10 @@ pub fn spawn_with(app_home: &Path, options: &[&str], env: &[(&str, &str)]) -> Ke
     }
 }
 
-/// Waits until a socket accepts a connection, or fails after ten seconds.
+/// Waits until a socket accepts a connection. Only a test that fails waits two minutes: other full checks can make this computer
+/// many times slower.
 pub fn wait_for_socket(path: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         if std::os::unix::net::UnixStream::connect(path).is_ok() {
             return;

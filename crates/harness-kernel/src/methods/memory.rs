@@ -7,7 +7,7 @@ use crate::errors::KernelError;
 use crate::session::Principal;
 use harness_ledger::error::LedgerError;
 use harness_ledger::memory::{self, By, Search, SyncRequest, Word};
-use harness_ledger::{lists, search_text};
+use harness_ledger::{Transaction, lists, search_text};
 use harness_tokenizer::search::{Rules, RulesError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -21,9 +21,35 @@ struct NoteRef {
 
 /// `memory.get_note`: one note.
 pub fn get_note(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: NoteRef| {
+    let answer = ledger_call(context, params, |ledger, request: NoteRef| {
         memory::get(ledger, &request.note_id)
-    })
+    })?;
+    check_answer(context, params, &answer)?;
+    Ok(answer)
+}
+
+/// Refuses a note of an answer when the caller said that it works for another project. A note of another project is as unknown as
+/// one that never was, also in the answer that is kept for a repeat.
+fn check_answer(context: &Context<'_>, params: &Value, note: &Value) -> Result<(), KernelError> {
+    match context.caller.project_id.as_deref() {
+        Some(claimed) if note["project_id"] != claimed => {
+            let note_id = params["note_id"].as_str().unwrap_or_default();
+            Err(LedgerError::NotFound(format!("note {note_id}")).into())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The same before a decision, so that nothing is decided and nothing else is told about the note.
+fn check_claim(
+    context: &Context<'_>,
+    tx: &Transaction<'_>,
+    note_id: &str,
+) -> Result<(), LedgerError> {
+    match context.caller.project_id.as_deref() {
+        Some(claimed) => memory::check_project(tx, note_id, claimed),
+        None => Ok(()),
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -40,20 +66,18 @@ struct NoteSearch {
 
 /// `memory.fts_search`: notes of one project that match a question.
 pub fn fts_search(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: NoteSearch| {
-        let words = widened(&request.query, request.rules.as_ref())?;
-        memory::search(
-            ledger,
-            &Search {
-                project_id: &request.project_id,
-                query: &request.query,
-                words: &words,
-                for_ai: request.for_ai,
-                limit: request.limit,
-                among: request.among.as_deref(),
-            },
-        )
-    })
+    let request: NoteSearch = decode(params)?;
+    context.check_project_claim(&request.project_id)?;
+    let words = widened(&request.query, request.rules.as_ref())?;
+    let asked = Search {
+        project_id: &request.project_id,
+        query: &request.query,
+        words: &words,
+        for_ai: request.for_ai,
+        limit: request.limit,
+        among: request.among.as_deref(),
+    };
+    reply(memory::search(context.app.ledger.as_ref(), &asked))
 }
 
 /// The rules that come with the harness. They are read once, because reading them takes longer than a search.
@@ -141,14 +165,22 @@ struct Approval {
     sessions: Option<Vec<String>>,
 }
 
+#[derive(Serialize)]
+struct Approved {
+    note: memory::NoteRecord,
+    /// Claims that it comes after and that it does not end.
+    still_in_force: Vec<String>,
+}
+
 /// `memory.approve_probation`: confirms a note. The owner decides alone, and the system needs two independent sessions.
 pub fn approve_probation(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let is_owner = matches!(context.principal, Principal::Owner);
-    write(
+    let answer = write(
         context,
         "memory.approve_probation",
         params,
         |ledger, tx, request: Approval| {
+            check_claim(context, tx, &request.note_id)?;
             let by = match request.sessions.as_deref() {
                 Some(_) if is_owner => {
                     return Err(LedgerError::ContractRule {
@@ -160,15 +192,16 @@ pub fn approve_probation(context: &Context<'_>, params: &Value) -> Result<Value,
                 None if is_owner => By::Owner,
                 None => By::System,
             };
-            header(memory::approve_in(
-                ledger,
-                tx,
-                &request.note_id,
-                &request.content_sha256,
-                by,
-            )?)
+            let note =
+                memory::approve_in(ledger, tx, &request.note_id, &request.content_sha256, by)?;
+            json_of(Approved {
+                still_in_force: memory::still_in_force(ledger, tx, &note)?,
+                note,
+            })
         },
-    )
+    )?;
+    check_answer(context, params, &answer["note"])?;
+    Ok(answer)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -184,12 +217,13 @@ pub fn reject_probation(context: &Context<'_>, params: &Value) -> Result<Value, 
         Principal::Owner => By::Owner,
         _ => By::System,
     };
-    write(
+    let answer = write(
         context,
         "memory.reject_probation",
         params,
         |ledger, tx, request: Rejection| {
-            header(memory::reject_in(
+            check_claim(context, tx, &request.note_id)?;
+            json_of(memory::reject_in(
                 ledger,
                 tx,
                 &request.note_id,
@@ -198,10 +232,12 @@ pub fn reject_probation(context: &Context<'_>, params: &Value) -> Result<Value, 
                 by,
             )?)
         },
-    )
+    )?;
+    check_answer(context, params, &answer)?;
+    Ok(answer)
 }
 
-fn header(note: memory::NoteRecord) -> Result<Value, LedgerError> {
-    serde_json::to_value(note)
+fn json_of(answer: impl Serialize) -> Result<Value, LedgerError> {
+    serde_json::to_value(answer)
         .map_err(|_| LedgerError::Internal("a note does not serialize".into()))
 }

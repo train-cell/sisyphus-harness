@@ -205,6 +205,22 @@ fn a_turn_that_two_forks_took_along_is_one_hit_that_names_them() {
 }
 
 #[test]
+fn the_same_words_of_two_speakers_in_one_moment_are_two_hits() {
+    let (_home, ledger) = fresh();
+    begin(&ledger, "session-one", "project-one");
+    let asked = say(&ledger, "session-one", 1, "user", "το ίδιο σχέδιο");
+    let answered = say(&ledger, "session-one", 1, "assistant", "το ίδιο σχέδιο");
+    assert_eq!(asked.created_at, answered.created_at, "one moment");
+    let page = ask(&ledger, ONE, "σχέδιο");
+    let mut found = ids(&page);
+    let mut both = [asked.entry_id, answered.entry_id];
+    found.sort_unstable();
+    both.sort_unstable();
+    assert_eq!(found, both);
+    assert!(page.items.iter().all(|hit| hit.also_in.is_empty()));
+}
+
+#[test]
 fn a_turn_in_very_many_forks_names_the_first_sixteen() {
     let (_home, ledger) = fresh();
     begin(&ledger, "session-one", "project-one");

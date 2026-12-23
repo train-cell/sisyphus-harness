@@ -1,23 +1,32 @@
 //! Runs: submit, read, lease, resume and the receipt (decision 0002, "Durable changes" and plan H1).
 //!
 //! Each function here is one transaction. `transitions` holds the state table, `finish` the moves to a
-//! state that the receipt ends, `events` the run events with their state changes and effects.
+//! state that the receipt ends, `events` the run events with their state changes and effects, `lost` a run without its
+//! worker.
 
 mod commands;
 mod events;
 mod finish;
+mod lost;
+mod message;
 mod origins;
 mod transitions;
 
 pub use crate::stream::{Feed, feed};
 pub use commands::{Answer, CommandKey};
-pub use events::{EventDraft, EventReceipt, RunEventRequest, append_event, events_after};
+pub use events::{
+    EventDraft, EventReceipt, RunEventRequest, append_event, append_event_with, events_after,
+    replayed_event,
+};
 pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition};
+pub use lost::{CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, close, take_over};
+pub use message::{EventMessage, RunEntry};
 pub use origins::{foreground, origins, origins_in};
 pub use transitions::{ALL_STATES, allowed, is_terminal};
 
 pub(crate) use commands::{fresh, lookup, request_digest, store};
 pub(crate) use events::{insert_event, insert_state_event};
+pub(crate) use finish::open_effects;
 
 use crate::clock::utc_input;
 use crate::codec::{canonical, enum_of, from_stored, text_of, to_json};
@@ -28,6 +37,9 @@ use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::decode::decode;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
+
+/// The reserved project of a session that belongs to no project (decision 0002, "No project").
+pub const HOME_PROJECT: &str = "home";
 
 /// A run as the ledger stores it. Its receipt is present only once it has ended.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,9 +132,7 @@ pub fn submit_from(
         if taken {
             return Err(LedgerError::CommandConflict);
         }
-        if !exists(tx, "sessions", "session_id", &request.contract.session_id.0)? {
-            return Err(LedgerError::NotFound(format!("session {}", request.contract.session_id.0)));
-        }
+        check_session(tx, &request.contract)?;
         if let Some(parent) = &request.parent_run_id
             && !exists(tx, "runs", "run_id", parent)?
         {
@@ -155,6 +165,27 @@ pub fn submit_from(
     })
 }
 
+/// The messages of a run go into its session, so the session must be one of the same project. A session of another project is
+/// as unknown to the caller as one that does not exist.
+fn check_session(tx: &Transaction<'_>, contract: &TaskContract) -> Result<()> {
+    let session = &contract.session_id.0;
+    let found: Option<Option<String>> = tx
+        .query_row(
+            "SELECT project_id FROM sessions WHERE session_id = ?1",
+            [session],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match found {
+        Some(project)
+            if project.as_deref().unwrap_or(HOME_PROJECT) == contract.project.project_id.0 =>
+        {
+            Ok(())
+        }
+        _ => Err(LedgerError::NotFound(format!("session {session}"))),
+    }
+}
+
 /// Reads one run.
 pub fn get(ledger: &Ledger, run_id: &str) -> Result<RunRecord> {
     ledger.read(|connection| load(connection, run_id))
@@ -185,9 +216,15 @@ pub fn take_lease(ledger: &Ledger, run_id: &str) -> Result<RunRecord> {
     })
 }
 
-/// Makes a waiting run runnable again: it moves to `queued`. A run that waits for reconciliation can
-/// resume only when none of its effects is still open.
-pub fn resume(ledger: &Ledger, key: &CommandKey, run_id: &str) -> Result<Answer<RunRecord>> {
+/// Makes a waiting run runnable again and gives it to a new worker: it moves to `queued`. A worker that waits still holds its
+/// run, so `lost` is asked, as for `take_over`. What was on its way when the run waited becomes `unknown`, and the new worker
+/// looks at it first. A run that waits for reconciliation can resume only when none of its effects is still open.
+pub fn resume(
+    ledger: &Ledger,
+    key: &CommandKey,
+    run_id: &str,
+    lost: impl FnOnce(&RunRecord) -> bool,
+) -> Result<Answer<RunRecord>> {
     let digest = request_digest(&serde_json::json!({"kind": "resume", "run_id": run_id}));
     ledger.write(|tx| {
         if let Some(stored) = lookup(tx, key, "run.resume", &digest)? {
@@ -212,12 +249,21 @@ pub fn resume(ledger: &Ledger, key: &CommandKey, run_id: &str) -> Result<Answer<
                 "run {run_id} still has effects that are not reconciled"
             )));
         }
+        if !lost(&record) {
+            return Err(LedgerError::WorkerAlive);
+        }
         let now = ledger.now();
+        lost::abandon_effects(tx, run_id, &now)?;
+        let (state, reason) = if finish::open_effects(tx, run_id)? > 0 {
+            (RunState::Reconciling, Some(WORKER_LOST))
+        } else {
+            (RunState::Queued, None)
+        };
         // A resume is a new lease epoch: the worker that held the run before is stale from now on.
         tx.execute(
-            "UPDATE runs SET state = 'queued', state_reason = NULL, lease_epoch = lease_epoch + 1,
-                 updated_at = ?2 WHERE run_id = ?1",
-            params![run_id, now],
+            "UPDATE runs SET state = ?2, state_reason = ?3, lease_epoch = lease_epoch + 1, updated_at = ?4
+             WHERE run_id = ?1",
+            params![run_id, text_of(&state)?, reason, now],
         )?;
         crate::budget::abandon_reservations(tx, Some(run_id))?;
         events::insert_state_event(tx, run_id, Some(&key.command_id), &now)?;

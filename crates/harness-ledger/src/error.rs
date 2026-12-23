@@ -19,6 +19,9 @@ pub enum LedgerError {
     /// A worker with an older lease epoch tried to write.
     #[error("the lease of this run has moved on")]
     StaleLease,
+    /// The worker that holds the lease of the run still lives, so nobody else may take or close the run.
+    #[error("the worker of this run is alive")]
+    WorkerAlive,
     /// The state table does not allow this change.
     #[error("a run cannot move from {from} to {to}")]
     InvalidTransition { from: String, to: String },
@@ -85,6 +88,7 @@ impl LedgerError {
             Self::CommandConflict => "ERR_COMMAND_CONFLICT",
             Self::NeedsReview => "ERR_NEEDS_REVIEW",
             Self::StaleLease => "ERR_STALE_LEASE",
+            Self::WorkerAlive => "ERR_WORKER_ALIVE",
             Self::InvalidTransition { .. } => "ERR_INVALID_TRANSITION",
             Self::StaleBase => "ERR_STALE_BASE",
             Self::ApprovalExpired => "ERR_APPROVAL_EXPIRED",
@@ -108,6 +112,7 @@ impl LedgerError {
         match self {
             Self::CommandConflict
             | Self::StaleLease
+            | Self::WorkerAlive
             | Self::InvalidTransition { .. }
             | Self::StaleBase => -32002,
             Self::NotFound(_) => -32003,
@@ -261,6 +266,7 @@ mod tests {
             (LedgerError::CommandConflict, "ERR_COMMAND_CONFLICT", -32002),
             (LedgerError::NeedsReview, "ERR_NEEDS_REVIEW", -32005),
             (LedgerError::StaleLease, "ERR_STALE_LEASE", -32002),
+            (LedgerError::WorkerAlive, "ERR_WORKER_ALIVE", -32002),
             (
                 LedgerError::InvalidTransition {
                     from: "running".into(),

@@ -30,15 +30,20 @@ afterEach(async () => {
 /** A spawn that counts its calls. `real` starts the binary; otherwise it starts a process that does nothing. */
 function countingSpawn(real: boolean): {
   readonly calls: number;
+  readonly args: readonly string[];
   spawn: (binary: string, args: string[]) => ChildProcess;
 } {
-  const counter = { calls: 0 };
+  const counter = { calls: 0, args: [] as string[] };
   return {
     get calls() {
       return counter.calls;
     },
+    get args() {
+      return counter.args;
+    },
     spawn: (binary, args) => {
       counter.calls += 1;
+      counter.args = args;
       // The pipe ends with this program, and the kernel with the pipe: no test leaves a kernel behind.
       if (real) {
         return spawn(binary, [...args, "--stop-when-stdin-closes"], {
@@ -92,6 +97,37 @@ describe("ensureKernel", () => {
     }
     await vi.waitFor(() => expect(kernelsOf(home)).toEqual([]), { timeout: 8_000, interval: 100 });
   });
+
+  it("starts a kernel that stops by itself when nobody uses it, or stays when the caller asks for it", async () => {
+    const home = await makeHome();
+    homes.push(home);
+    const usual = countingSpawn(true);
+    await ensureKernel({ appHome: home, binary: kernelBinary(), spawn: usual.spawn });
+    expect(usual.args).toEqual(["--app-home", home, "--idle-exit", "1800"]);
+    await stopKernelAt(home);
+    // One second without a client, and it goes; the next call starts another one.
+    const short = countingSpawn(true);
+    const first = await ensureKernel({
+      appHome: home,
+      binary: kernelBinary(),
+      idleExitSeconds: 1,
+      spawn: short.spawn,
+    });
+    await vi.waitFor(() => expect(kernelsOf(home)).toEqual([]), {
+      timeout: 60_000,
+      interval: 100,
+    });
+    const stays = countingSpawn(true);
+    const second = await ensureKernel({
+      appHome: home,
+      binary: kernelBinary(),
+      idleExitSeconds: 0,
+      spawn: stays.spawn,
+    });
+    expect(second.started).toBe(true);
+    expect(second.instanceId).not.toBe(first.instanceId);
+    expect(stays.args.slice(-2)).toEqual(["--idle-exit", "0"]);
+  }, 90_000);
 
   it("starts one kernel when ten callers ask at once", async () => {
     const home = await makeHome();

@@ -6,8 +6,10 @@ a file that names every task of its suite:
 
     {"py-bug": {"time_limit_s": 30, "token_limit": 9000}}
 
-It can only tighten the limits of a task. The time is enforced: the runner stops the arm. The tokens
-are judged after the attempt, because the runner does not see them while a program works.
+It can only tighten the limits of a task, and a name that is there twice is refused. The limits
+stand in the header of the journal, and a run goes on only with the same ones. The time is enforced:
+the runner stops the arm. The tokens are judged after the attempt, because the runner does not see
+them while a program works.
 """
 
 from __future__ import annotations
@@ -27,15 +29,26 @@ Limits = Mapping[str, Mapping[str, int]]
 
 def load_limits(path: Path) -> Limits:
     try:
-        entries: Any = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        entries: Any = json.loads(text, object_pairs_hook=_once)
     except (OSError, ValueError) as error:
-        raise ArenaError("ERR_LIMITS_FILE", "the file of limits is not readable JSON") from error
+        raise ArenaError(
+            "ERR_LIMITS_FILE", "the file of limits is no JSON with each name once"
+        ) from error
     if not isinstance(entries, dict) or not entries or not all(map(_is_limit, entries.values())):
         raise ArenaError(
             "ERR_LIMITS_FILE",
             f"the file of limits has {' and '.join(FIELDS)}, whole numbers from 1, for each task",
         )
     return entries
+
+
+def _once(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """JSON lets the last of two equal names win in silence. A reader may have seen the first."""
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError("a name is there twice")
+    return found
 
 
 def _is_limit(entry: object) -> bool:

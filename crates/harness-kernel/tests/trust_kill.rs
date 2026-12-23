@@ -182,6 +182,12 @@ fn a_command_killed_after_its_effect_is_never_run_again_by_itself() {
         let mut other = scene.run();
         other["command_id"] = json!("cmd-other");
         assert_eq!(
+            refused(&mut system, "trust.run_sandboxed", other.clone()),
+            "ERR_STALE_LEASE",
+            "{point}: the lease of the time before the kill"
+        );
+        other["lease_epoch"] = review["run"]["lease_epoch"].clone();
+        assert_eq!(
             refused(&mut system, "trust.run_sandboxed", other),
             "ERR_COMMAND_CONFLICT",
             "{point}"

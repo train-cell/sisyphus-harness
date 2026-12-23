@@ -274,6 +274,95 @@ fn a_forgotten_note_leaves_no_word_and_no_decision_behind() {
 }
 
 #[test]
+fn a_forgotten_note_takes_the_yes_to_its_earlier_texts_and_projects_along() {
+    let (_home, ledger) = fresh();
+    let first = note("20_semantic/port.md", "Θύρα", "Η θύρα είναι 4400.");
+    let elsewhere = NoteDraft {
+        project_id: "project-two".into(),
+        ..first.clone()
+    };
+    let now = NoteDraft {
+        body: "Η θύρα είναι 4470.".into(),
+        ..first.clone()
+    };
+    let other = note("20_semantic/other.md", "Άλλο", "Μένει όπως είναι.");
+    confirmed(&ledger, &other);
+    let forget = |project: &str| SyncRequest {
+        project_id: project.into(),
+        present: None,
+        notes: None,
+        forget: Some(vec!["note-port".into()]),
+    };
+    for after_it_left in [false, true] {
+        confirmed(&ledger, &elsewhere);
+        confirmed(&ledger, &first);
+        confirmed(&ledger, &now);
+        if after_it_left {
+            // The file was deleted by hand before.
+            sync(&ledger, Some(&[&other]), &[]);
+        }
+        index_sync(&ledger, &forget(PROJECT)).unwrap();
+        for text in [&first, &now] {
+            assert!(put(&ledger, text).probation, "{}", text.body);
+        }
+        if !after_it_left {
+            assert!(put(&ledger, &elsewhere).probation);
+        }
+        index_sync(&ledger, &forget("project-two")).unwrap();
+        index_sync(&ledger, &forget(PROJECT)).unwrap();
+        assert!(!memory::get(&ledger, "note-other").unwrap().probation);
+    }
+    // Another project cannot take the yes away.
+    confirmed(&ledger, &first);
+    index_sync(&ledger, &forget("project-two")).unwrap();
+    assert!(!put(&ledger, &first).probation);
+}
+
+#[test]
+fn a_forgotten_note_is_not_called_gone_while_a_reader_holds_its_words() {
+    let (home, ledger) = fresh();
+    let secret = "κωδικόςσεφ9147";
+    put(
+        &ledger,
+        &note("10_episodic/safe.md", "Χρηματοκιβώτιο", secret),
+    );
+    // Another program looks into the database and does not finish.
+    let mut other = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    let looks = other.transaction().unwrap();
+    let count = |row: &rusqlite::Row<'_>| row.get::<_, i64>(0);
+    looks
+        .query_row("SELECT count(*) FROM memory_notes", [], count)
+        .unwrap();
+    let request = SyncRequest {
+        project_id: PROJECT.into(),
+        present: None,
+        notes: None,
+        forget: Some(vec!["note-safe".into()]),
+    };
+    let words_are_there = || {
+        let state = std::fs::read_dir(home.state_dir()).unwrap();
+        let paths = state.map(|entry| entry.unwrap().path());
+        paths.filter(|path| path.is_file()).any(|path| {
+            let file = std::fs::read(path).unwrap();
+            let bytes = secret.as_bytes();
+            file.windows(bytes.len()).any(|part| part == bytes)
+        })
+    };
+    let refused = index_sync(&ledger, &request).unwrap_err();
+    assert_eq!(refused.code(), "ERR_LOCKED");
+    assert!(words_are_there(), "the test shows what it is about");
+    assert_eq!(
+        memory::get(&ledger, "note-safe").unwrap_err().code(),
+        "ERR_NOT_FOUND",
+        "the index has forgotten it"
+    );
+    looks.finish().unwrap();
+    // The same request once more finishes it.
+    index_sync(&ledger, &request).unwrap();
+    assert!(!words_are_there());
+}
+
+#[test]
 fn a_note_of_another_project_is_not_forgotten_from_here() {
     let (_home, ledger) = fresh();
     let foreign = NoteDraft {

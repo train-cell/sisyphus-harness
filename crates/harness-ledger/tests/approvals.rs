@@ -400,6 +400,38 @@ fn a_pending_denied_or_expired_approval_cannot_be_consumed() {
 }
 
 #[test]
+fn an_approval_gives_a_run_that_has_ended_no_effect() {
+    let (_home, ledger, _clock) = setup();
+    let payload = json!({"path": "src/lib.rs"});
+    let asked = approvals::request(
+        &ledger,
+        &approval("nonce-1", &payload, "src/lib.rs", EXPIRY),
+    )
+    .unwrap();
+    let (id, yes) = (&asked.approval_id, Decision::Approve);
+    approvals::decide(&ledger, id, yes, "owner", "studio").unwrap();
+    let cancel = runs::CancelRun {
+        key: CommandKey {
+            principal: "owner".into(),
+            command_id: "cancel".into(),
+        },
+        run_id: RUN.into(),
+        reason: "user_cancelled".into(),
+        note: None,
+    };
+    runs::cancel(&ledger, &cancel).unwrap();
+    let used = approvals::consume(
+        &ledger,
+        id,
+        0,
+        &digest_of(&payload),
+        Some("rev-1"),
+        &effect("src/lib.rs"),
+    );
+    assert_eq!(used.unwrap_err().code(), "ERR_INVALID_TRANSITION");
+}
+
+#[test]
 fn an_effect_moves_prepared_dispatched_confirmed_and_not_backwards() {
     let (_home, ledger, _clock) = setup();
     let prepared = effects::prepare(&ledger, RUN, 0, &effect("src/lib.rs")).unwrap();

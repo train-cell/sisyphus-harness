@@ -19,17 +19,23 @@ forms are handled.
 - **Decisions are a table of their own** (`memory_decisions`, append only), not columns of the index. So the index can
   be emptied without losing a yes or a no.
 - **Two conversations confirm only what a person said**: separate conversations of a person, in the same project, each with words of
-  the person in it, the origin `user`, and no note about the same subject with other text. Everything else needs the person.
-- **A correction works when it is confirmed.** A proposal ends nothing.
+  the person in it, the origin `user`, and no note that still holds with other text about the same subject or named as the one that is
+  corrected. Everything else needs the person.
+- **A correction works when it is confirmed.** A proposal ends nothing, and neither does a confirmed correction of a proposal end what
+  the proposal wanted to correct. The answer to the approval names such a claim (`still_in_force`).
 - **Search text is folded in one place, by one version** (`fold` in the ledger). Notes that were folded by older rules are
   asked for again.
 - **Word forms are data** (`crates/harness-tokenizer/src/search/rules.json`): families of endings and a list of aliases,
   applied to the question and not to the index. A form counts less than the word itself and the hit says which one matched.
   There is no stemmer: a stem that is wrong hides a note, while a form that is wrong only adds one low in the list.
+- **A score comes from the text alone** (`crates/harness-ledger/src/question.rs`): how often the words are said in it, where, and how long it
+  is. The `bm25` of SQLite is not used, neither for the score nor for the order, because it counts every row of the index: a score would
+  tell how common a word is in other projects and in hidden notes. The price: a rare word of a question weighs as much as a common one.
 - **The search by meaning is a guest.** It uses a model that already answers on this machine and starts none. Without
   it the words still work, and the answer says so.
 - **Forgetting empties what it can and names the rest.** Deleted pages are overwritten, the write-ahead file is
-  emptied, kept answers that name the note are deleted. Backups are named, not deleted.
+  emptied, kept answers that name the note are deleted. Backups are named, not deleted. While another program reads the database,
+  the write-ahead file keeps the words. Then the answer is `ERR_LOCKED` and not success, and the forget stays open until it is finished.
 
 ## Consequences
 

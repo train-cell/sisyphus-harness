@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.guard import code_digest
 from harness_eval.arena.journal import write_atomically
 from harness_eval.arena.task import suite_digest
 from harness_eval.report.arms import arms_digest
@@ -88,6 +89,8 @@ def _outdated(root: Path, record: Record) -> list[str]:
     ]
     if arms_digest(root / ARMS_FOLDER) != record.arms_sha256:
         changed.append(f"the scripts in {ARMS_FOLDER}")
+    if code_digest() != record.runs[0].judge_sha256:
+        changed.append("the code of the runner, the graders and the statistics")
     return [f"{what} changed since the runs of this report" for what in changed]
 
 

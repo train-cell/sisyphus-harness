@@ -17,7 +17,7 @@ fn session(ledger: &Ledger, id: &str, surface: Surface) {
         surface,
         mode: RunMode::Ask,
         model_profile: "profile-one".into(),
-        project_id: None,
+        project_id: Some("project-one".into()),
         repo_root: None,
         worktree_path: None,
         git_branch: None,

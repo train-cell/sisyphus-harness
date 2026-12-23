@@ -7,7 +7,7 @@ use common::notes::{PROJECT, confirmed, find, ids, note, put};
 use common::{START_MS, fresh, fresh_clocked};
 use harness_ledger::Ledger;
 use harness_ledger::entries::{self, NewEntry};
-use harness_ledger::memory::{self, By, NoteDraft, NoteRecord};
+use harness_ledger::memory::{self, By, Layer, NoteDraft, NoteRecord};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
@@ -63,13 +63,17 @@ fn a_yes_covers_the_claim_that_was_read_and_no_other() {
     let (_home, ledger) = fresh();
     let draft = fact("port", "Η θύρα είναι 4470.");
     let first = put(&ledger, &draft);
-    let changes: [fn(&mut NoteDraft); 6] = [
+    let changes: [fn(&mut NoteDraft); 7] = [
         |note| note.body = "Η θύρα είναι 22.".into(),
         |note| note.title = "Θύρα του πελάτη".into(),
         |note| note.about = Some("θύρα".into()),
         |note| note.tags = vec!["πάντα".into()],
         |note| note.valid_from = "2026-12-01T00:00:00.000Z".into(),
         |note| note.replaces = vec!["note-x".into()],
+        |note| {
+            note.layer = Layer::Procedural;
+            note.rel_path = "30_procedural/port.md".into();
+        },
     ];
     for (index, change) in changes.iter().enumerate() {
         put(&ledger, &draft);
@@ -429,6 +433,39 @@ fn sessions_do_not_settle_a_contradiction_and_a_person_does() {
 }
 
 #[test]
+fn sessions_do_not_correct_what_holds_and_a_person_does() {
+    // The claims have no subject, so only the correction itself names the other answer.
+    let (_home, ledger, _) = with_sessions();
+    confirmed(&ledger, &fact("old", "Η θύρα είναι 4400."));
+    let correction = put(
+        &ledger,
+        &NoteDraft {
+            replaces: vec!["note-old".into()],
+            ..fact("new", "Η θύρα είναι 4471.")
+        },
+    );
+    let both = ["sess-1", "sess-2"];
+    assert_eq!(
+        by_sessions(&ledger, &correction, &both),
+        Err("ERR_APPROVAL_REQUIRED")
+    );
+    assert_eq!(seen_by_the_ai(&ledger), ["note-old"]);
+    memory::approve(&ledger, "note-new", &correction.content_sha256, By::Owner).unwrap();
+    assert_eq!(seen_by_the_ai(&ledger), ["note-new"]);
+    // What has ended is no other answer any more, and neither is a note that left the vault.
+    for (name, corrects) in [("next", "note-old"), ("other", "note-gone")] {
+        let next = put(
+            &ledger,
+            &NoteDraft {
+                replaces: vec![corrects.into()],
+                ..fact(name, name)
+            },
+        );
+        assert!(by_sessions(&ledger, &next, &both).is_ok(), "{corrects}");
+    }
+}
+
+#[test]
 fn sessions_confirm_only_what_a_person_said() {
     let (_home, ledger, _) = with_sessions();
     for origin in [
@@ -452,6 +489,37 @@ fn sessions_confirm_only_what_a_person_said() {
             Err("ERR_APPROVAL_REQUIRED"),
             "{origin}"
         );
+    }
+}
+
+#[test]
+fn a_chain_of_forks_that_is_too_long_to_follow_confirms_nothing() {
+    let (home, ledger, note) = with_sessions();
+    let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    let long = |number: i32| format!("sess-long-{number}");
+    raw.execute_batch("BEGIN").unwrap();
+    for number in 1..=1001 {
+        let parent = if number == 1 {
+            "sess-1".to_owned()
+        } else {
+            long(number - 1)
+        };
+        raw.execute(
+            "INSERT INTO sessions (session_id, parent_session_id, project_id, surface, mode, model_profile, status, created_at, updated_at)
+             SELECT ?1, ?2, project_id, surface, mode, model_profile, status, created_at, updated_at
+             FROM sessions WHERE session_id = 'sess-1'",
+            [long(number), parent],
+        )
+        .unwrap();
+    }
+    raw.execute_batch("COMMIT").unwrap();
+    for number in [1, 999, 1000, 1001] {
+        said(&ledger, &long(number), "user");
+    }
+    for last in [1, 999, 1000, 1001] {
+        let sessions = ["sess-1", &long(last)];
+        let done = by_sessions(&ledger, &note, &sessions).map(|note| note.probation);
+        assert_eq!(done, Err("ERR_APPROVAL_REQUIRED"), "{last}");
     }
 }
 
@@ -485,6 +553,32 @@ fn a_person_may_think_again_and_nobody_else_may() {
         Ok(())
     });
     assert!(changed.is_err(), "a decision stays as it was taken");
+}
+
+#[test]
+fn a_note_that_was_turned_down_corrects_nothing() {
+    let (_home, ledger) = fresh();
+    put(
+        &ledger,
+        &note("10_episodic/old.md", "Θύρα", "Η θύρα είναι 4470."),
+    );
+    let wrong = put(
+        &ledger,
+        &NoteDraft {
+            replaces: vec!["note-old".into()],
+            ..note("10_episodic/wrong.md", "Θύρα", "Η θύρα είναι 22.")
+        },
+    );
+    assert_eq!(seen_by_the_ai(&ledger), ["note-wrong"]);
+    memory::reject(
+        &ledger,
+        "note-wrong",
+        &wrong.content_sha256,
+        "όχι",
+        By::Owner,
+    )
+    .unwrap();
+    assert_eq!(seen_by_the_ai(&ledger), ["note-old"]);
 }
 
 #[test]

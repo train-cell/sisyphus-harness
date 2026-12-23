@@ -54,6 +54,29 @@ pub fn approve_in(
     load(tx, note_id)
 }
 
+/// The claims that a confirmed note does not end although it comes after them: they still hold when it begins. A claim with a yes
+/// ends only through a note that has a yes and names it. So when nobody confirmed what corrected it, a correction of that correction
+/// leaves it in force, and whoever decides must learn of it.
+pub fn still_in_force(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    note: &NoteRecord,
+) -> Result<Vec<String>> {
+    let from = ledger.now().max(note.valid_from.clone());
+    let mut statement = tx.prepare_cached(
+        "WITH RECURSIVE earlier (note_id) AS (
+           SELECT r.value FROM memory_notes n, json_each(n.replaces_json) r WHERE n.note_id = ?1
+           UNION
+           SELECT r.value FROM earlier e JOIN memory_notes n ON n.note_id = e.note_id AND n.project_id = ?2,
+                               json_each(n.replaces_json) r)
+         SELECT n.note_id FROM earlier e JOIN memory_notes n ON n.note_id = e.note_id
+         WHERE n.project_id = ?2 AND n.note_id <> ?1 AND NOT n.probation AND (n.valid_to IS NULL OR n.valid_to > ?3)
+         ORDER BY n.note_id",
+    )?;
+    let found = statement.query_map([&note.note_id, &note.project_id, &from], |row| row.get(0))?;
+    Ok(found.collect::<std::result::Result<_, _>>()?)
+}
+
 /// Rejects a note: it ends, with the reason. It stays in the index for a person to see.
 pub fn reject(
     ledger: &Ledger,
@@ -148,11 +171,12 @@ fn decide(
         By::Sessions(sessions) => ("sessions", sessions),
     };
     tx.execute(
-        "INSERT INTO memory_decisions (project_id, content_sha256, decision, decided_by, sessions_json, decided_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO memory_decisions (project_id, content_sha256, note_id, decision, decided_by, sessions_json, decided_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             note.project_id,
             note.content_sha256,
+            note.note_id,
             decision.text(),
             who,
             super::list_text(sessions),
@@ -175,6 +199,7 @@ fn check_sessions(tx: &Transaction<'_>, note: &NoteRecord, sessions: &[String]) 
     let mut roots = BTreeSet::new();
     for session in sessions {
         let mut id = session.clone();
+        let mut is_first = false;
         for _ in 0..MAX_FORKS {
             let (parent, project, surface): (Option<String>, Option<String>, String) = tx
                 .query_row(
@@ -192,8 +217,16 @@ fn check_sessions(tx: &Transaction<'_>, note: &NoteRecord, sessions: &[String]) 
             }
             match parent {
                 Some(parent) => id = parent,
-                None => break,
+                None => {
+                    is_first = true;
+                    break;
+                }
             }
+        }
+        if !is_first {
+            return Err(refuse(format!(
+                "session {session} is a fork of too many forks to tell where it began"
+            )));
         }
         check_somebody_spoke(tx, session)?;
         roots.insert(id);
@@ -220,12 +253,14 @@ fn check_somebody_spoke(tx: &Transaction<'_>, session: &str) -> Result<()> {
     Ok(())
 }
 
-/// Sessions do not settle a question that has another answer already. A person does.
+/// Sessions do not settle a question that has another answer already. A person does. Another answer has the same subject, or this
+/// note names it as the one that it corrects.
 fn check_no_contradiction(ledger: &Ledger, tx: &Transaction<'_>, note: &NoteRecord) -> Result<()> {
     let other: Option<String> = tx
         .query_row(
             "SELECT o.note_id FROM memory_notes n JOIN memory_notes o
-               ON o.project_id = n.project_id AND o.about_key = n.about_key AND o.note_id <> n.note_id
+               ON o.project_id = n.project_id AND o.note_id <> n.note_id
+                 AND (o.about_key = n.about_key OR o.note_id IN (SELECT value FROM json_each(n.replaces_json)))
              WHERE n.note_id = ?1 AND o.content_sha256 <> n.content_sha256
                AND (o.valid_to IS NULL OR o.valid_to > ?2)
              ORDER BY o.note_id LIMIT 1",

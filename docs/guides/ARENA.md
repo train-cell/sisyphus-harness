@@ -191,7 +191,8 @@ file for `--limits` names every task of the suite and can only tighten its limit
 ```
 
 The time is enforced: the runner stops the arm. The tokens are judged after the attempt, see below.
-The limits that held stand in the header of the journal and as `budgets` in `arena-runs.json`.
+The limits that held stand in the header of the journal and as `budgets` in `arena-runs.json`. A run
+that was stopped goes on only with the same file. A task that is in the file twice is refused.
 
 ### Tokens
 

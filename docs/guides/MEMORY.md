@@ -43,35 +43,41 @@ members that it lacks when you ask for it (`adopt`). All values are read as text
 **Hidden from the AI**, whatever else is in the file: everything in a folder named `private`, `ai: false` in
 the header, `#noai` anywhere in the text, a link, a file with a second name (a hard link), and everything outside
 the folder. These files never enter the index. `problems` lists files and folders that could not be read, with the reason
-and without their text.
+and without their text. A file whose broken header still says `ai: false` is not even named.
 
 ## What the AI may use
 
-Notes of the day and working notes count at once. A **fact** or a **procedure** waits first ("probation") and
-is in no result until you confirm it, or until you said the same in two separate conversations and no
-note about the same subject gives another answer. A conversation in which you wrote nothing does not count. You confirm the text that you were shown: when the file changes in between,
-the claim waits again. What you reject stays in the folder and stays away from the AI, also under another
-name. The kernel makes these decisions and keeps them apart from the index, so a rebuilt index changes none
-of them.
+Notes of the day and working notes count at once. A **fact** or a **procedure** waits first ("probation") and is in
+no result until you confirm it, or until you said the same in two separate conversations and no other note that still
+holds has the same subject or is the one that is corrected. So a correction always needs you. A conversation in which you wrote nothing does not count. You confirm the text that
+you were shown: when the file changes in between, the claim waits again, and so it does when you move the file to
+the folder of another layer. What you reject stays in the folder and stays away from the AI, also under another
+name. The kernel makes these decisions and keeps them apart from the index, so a rebuilt index changes none of them.
 
 The yes is for the text, its title, subject, tags, start and project. The end (`valid_to`) is not part of it: whoever takes the end
 out of the file makes the note valid again. When you delete or hide a **correction** by hand, the older claim counts again, because
 the files are the truth. `forget` is the way that does not bring it back.
 
+A claim that you confirmed ends only through a confirmed note that names it. So when you never confirmed its correction, and confirm
+a correction of that correction, the first claim still counts beside the new one; the answer to `confirm` names it and says so.
+
 A vault has at most 20,000 Markdown files. With more, every operation says so and nothing is searched.
 
 ## The search
 
-1. **Words.** Accents, capitals, final sigma and word forms do not matter: `ΘΥΡΕΣ` finds `θύρα`, `caching`
+1. **Words.** Accents, capitals, final sigma and endings do not matter: `ΘΥΡΕΣ` finds `θύρα`, `caching`
    finds `cache`. What you typed exactly comes first, so `ποτέ` comes before `πότε`. Names, paths and codes are
-   also kept whole (`src/index/reader.rs`).
+   also kept whole (`src/index/reader.rs`). A verb that changes inside is not found by its other form: `γράφω`
+   does not find `έγραψα`, and `write` does not find `written`. Two words that only look like forms of each other
+   may both be found (`κωδικός` and `κώδικας`, `news` and `new`), the typed one first.
 2. **Meaning,** only when the words found little or the best two notes contradict each other, and only with an embedding model on this machine that already
    answers. It is off until you name one.
 3. **A closer look** at a few notes, piece by piece, when the best ones are very close or contradict each other.
 
 Every hit names its project, its date, the passage, and why it is where it is. An answer says which step it
 ended with and what was not possible: without a model it says that only words were searched. Hits that contradict
-each other are named together, and none is chosen for you.
+each other are named together, and none is chosen for you. A score comes from the text of the hit alone, so it tells nothing about
+other projects or about notes that are hidden.
 
 A vector never decides what may be seen: every hit is asked of the kernel first, with all rules above.
 
@@ -83,10 +89,10 @@ rules and never used to change them.
 
 | Set | Language | Questions | Right note among the first five | Mean reciprocal rank |
 |---|---|---|---|---|
-| Used for the rules | Greek | 21 | 100% | 0.98 |
-| Used for the rules | English | 21 | 100% | 0.98 |
+| Used for the rules | Greek | 21 | 100% | 0.95 |
+| Used for the rules | English | 21 | 100% | 1.00 |
 | Never seen | Greek | 22 | 95% | 0.95 |
-| Never seen | English | 22 | 91% | 0.88 |
+| Never seen | English | 22 | 91% | 0.89 |
 
 Questions that share no word with their note: 0 of 10, as expected of a search by words. These
 sets are small. They show that Greek is not behind English, not how good the search is on your notes.
@@ -98,9 +104,10 @@ A folder with 5,000 notes, debug build of the kernel, on an Apple M5 Max that wa
 
 | What | Median | 95% |
 |---|---|---|
-| Look for changed files | 23 ms | 32 ms |
-| Search for one word, with that look | 48 ms | 56 ms |
-| Search for word forms | 129 ms | 136 ms |
+| Look for changed files | 29 ms | 40 ms |
+| Search for a rare word, with that look | 30 ms | 40 ms |
+| Search for a word that very many notes have | 70 ms | 106 ms |
+| Search for word forms | 129 ms | 163 ms |
 | Read one changed file in | 120 ms | 132 ms |
 | Read everything for the first time | 6 s | |
 
@@ -131,8 +138,8 @@ The link opens that one entry, also after a summary of the conversation or a for
 - **Filters:** one conversation, role, Git branch, from and until (with a time zone), and how the work ended.
 - Trials that the harness makes with itself are not searched.
 
-Measured with 100,000 entries in a debug build: 4 ms for a rare word, 30 to 40 ms for common words, about 0.6 s of processor time when
-every single entry has all the words, and 2.5 s for 32 such words in 50 forks of one long conversation. A question gives the best
+Measured with 100,000 entries in a debug build: 2 ms for a rare word, 30 to 45 ms for common words, about 0.6 s of processor time when
+every single entry has all the words, and 3.4 s for 32 words, some of them in every entry, beside 50 forks of one long conversation. A question gives the best
 200 places of each step at most, over all its pages.
 
 ## Forget
@@ -141,6 +148,8 @@ every single entry has all the words, and 2.5 s for 32 such words in 50 forks of
 answers. It tells you what may still have them: copies of the database that the harness made earlier, notes that
 were made from it, conversations that showed it, and copies that your system made. A claim that the forgotten note
 had corrected does not come back. A forget that was cut off by a crash is finished at the next start.
+While another program reads the database, the words cannot leave it: `forget` then says `ERR_LOCKED`, and the same request once more
+finishes it.
 
 ## For programs
 

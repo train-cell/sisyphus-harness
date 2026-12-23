@@ -74,6 +74,11 @@ export interface NoteApproval {
   /** Only for the system: the independent sessions in which the claim came up. */
   readonly sessions?: string[] | null;
 }
+export interface ApprovedNote {
+  readonly note: C["NoteHeader"];
+  /** Claims that the note comes after and does not end, because nobody confirmed what corrected them. */
+  readonly still_in_force: string[];
+}
 export interface NoteRejection {
   readonly note_id: string;
   readonly content_sha256: string;
@@ -86,7 +91,7 @@ export interface MemoryMethods {
   "memory.fts_search": { params: NoteSearch; result: C["MemoryHit"][] };
   "memory.get_note": { params: NoteRef; result: C["NoteHeader"] };
   "memory.list_probation": { params: ProbationList; result: Page<C["NoteHeader"]> };
-  "memory.approve_probation": { params: NoteApproval; result: C["NoteHeader"] };
+  "memory.approve_probation": { params: NoteApproval; result: ApprovedNote };
   "memory.reject_probation": { params: NoteRejection; result: C["NoteHeader"] };
 }
 
@@ -174,13 +179,13 @@ export const memorySpecs: Specs<MemoryMethods> = {
     principals: OWNER_SYSTEM,
     writes: true,
     repeat: "command_id",
-    types: { params: "NoteApproval", result: "NoteHeader" },
+    types: { params: "NoteApproval", result: "ApprovedNote" },
     params: object<NoteApproval>({
       note_id: str,
       content_sha256: str,
       sessions: optional(nullable(list(str))),
     }),
-    result: contract("NoteHeader"),
+    result: object<ApprovedNote>({ note: contract("NoteHeader"), still_in_force: list(str) }),
   },
   "memory.reject_probation": {
     principals: OWNER_SYSTEM,

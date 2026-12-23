@@ -4,6 +4,7 @@
 use super::Home;
 use harness_kernel::app::App;
 use harness_kernel::session::Session;
+use harness_kernel::tokens::RunClaims;
 use harness_ledger::runs::{self, EventDraft, RunEventRequest};
 use harness_protocol::contracts_generated::run_generated::RunEventType;
 use serde_json::{Value, json};
@@ -63,6 +64,16 @@ impl World {
                 "capabilities": ["kernel"], "session_token": token}),
         );
         session
+    }
+
+    /// The worker that was given the run.
+    pub fn worker(&self) -> Session {
+        self.with_token(&self.app.runs.mint(&RunClaims {
+            run_id: RUN.into(),
+            project_id: "proj-alpha".into(),
+            lease_epoch: 0,
+            expires_at: i64::MAX,
+        }))
     }
 
     pub fn append(&self, kind: RunEventType) -> i64 {

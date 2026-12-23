@@ -99,6 +99,38 @@ def test_a_run_does_not_go_on_with_other_limits(tmp_path: Path) -> None:
     assert "limits" in done.stderr
 
 
+def test_a_limited_run_does_not_go_on_without_its_limits(tmp_path: Path) -> None:
+    """Leaving the file out would loosen the limits in the middle of a run."""
+    bench = Bench(tmp_path)
+    assert run(bench, arm("good", GOOD), {"sum-one": limit()}).returncode == 0
+    before = (bench.out / "attempts.jsonl").read_bytes()
+
+    done = subprocess.run(
+        bench.command(arm("good", GOOD)), capture_output=True, text=True, check=False
+    )
+
+    assert done.returncode == 2
+    assert done.stderr.startswith("ERR_RUN_MISMATCH: ")
+    assert "limits" in done.stderr
+    assert (bench.out / "attempts.jsonl").read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"sum-one": {"time_limit_s": 30, "token_limit": 9}, "sum-one": '
+        '{"time_limit_s": 30, "token_limit": 5000}}',
+        '{"sum-one": {"time_limit_s": 30, "token_limit": 9, "token_limit": 5000}}',
+    ],
+)
+def test_two_limits_for_one_task_are_refused(tmp_path: Path, text: str) -> None:
+    """The last one would win in silence, and a reader may have seen the first."""
+    path = tmp_path / "limits.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ArenaError, match="ERR_LIMITS_FILE"):
+        load_limits(path)
+
+
 def test_the_digest_of_the_suite_stays_the_same(tmp_path: Path) -> None:
     suite = load_suite(make_suite(tmp_path, "sum-one", "sum-two"))
     path = limits_file(tmp_path, {"sum-one": limit(30, 1), "sum-two": limit(40, 2)})

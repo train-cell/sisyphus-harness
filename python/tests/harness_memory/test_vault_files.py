@@ -248,6 +248,45 @@ def test_a_wish_to_be_hidden_counts_from_the_next_search(lab: Lab) -> None:
     assert lab.found("note-one") == []
 
 
+def test_a_note_that_moves_gets_the_rules_of_its_new_folder(lab: Lab) -> None:
+    """The folder says the layer, and nothing in the file changes when a person moves it."""
+    path = lab.file("10_episodic/a.md", body=WORD)
+    working = lab.file("00_working/w.md", body=WORD)
+    assert lab.found(WORD) == ["a"], "the week of the working note is over"
+    fact = lab.home / "memory/20_semantic/a.md"
+    path.rename(fact)
+    assert lab.found(WORD) == [], "a fact waits for a yes, wherever it was before"
+    lab.yes("note-a")
+    assert lab.found(WORD) == ["a"]
+    rule = lab.home / "memory/30_procedural/a.md"
+    fact.rename(rule)
+    assert lab.found(WORD) == [], "the yes was for a fact"
+    rule.rename(path)
+    working.rename(path.with_name("w.md"))
+    assert lab.found(WORD) == ["a", "w"]
+    # Two names that change places, also for a program that starts later.
+    other = path.with_name("w.md")
+    aside = path.with_name("aside.md")
+    path.rename(aside)
+    other.rename(path)
+    aside.rename(other)
+    lab.again().refresh()
+    places = {name: lab.index.note(f"note-{name}") for name in ("a", "w")}
+    assert {name: note and note["rel_path"] for name, note in places.items()} == {
+        "a": "10_episodic/w.md", "w": "10_episodic/a.md",
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("wish", ["ai: false", "AI : no", '"ai": off', "ai:"])
+def test_a_broken_header_that_asks_to_hide_the_note_is_not_named(lab: Lab, wish: str) -> None:
+    path = lab.home / "memory/20_semantic/η-διάγνωση.md"
+    for end in ("---\nκείμενο\n", ""):
+        path.write_text(f"---\ntitle: Διάγνωση: βαριά\n{wish}\n{end}")
+        assert lab.vault.problems() == []
+    path.write_text("---\ntitle: Διάγνωση: βαριά\nai: true\n---\nai: false\n")
+    assert [problem.code for problem in lab.vault.problems()] == ["ERR_NOTE_HEADER"]
+
+
 def test_what_cannot_be_read_is_named_with_the_reason_and_is_not_in_the_index(lab: Lab) -> None:
     folder = lab.home / "memory/10_episodic"
     lab.file("10_episodic/good.md", body=WORD)

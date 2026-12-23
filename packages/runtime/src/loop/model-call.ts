@@ -1,0 +1,240 @@
+/**
+ * One answer of the model for the vendored loop: the request, its repeats, and the strict check of what came back. The
+ * loop sees one stream, whatever happened below. A text that a failed attempt had already shown is taken back by an
+ * event, and the next attempt starts from the beginning.
+ */
+import type {
+  AssistantMessage,
+  AssistantMessageEvent,
+  AssistantMessageEventStream,
+  ToolCall,
+  TranscriptContext,
+} from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { type CheckedAnswer, type CheckedCall, checkAnswer } from "../checks/answer.ts";
+import type { ToolShape } from "../checks/arguments.ts";
+import type { Clock } from "../clock.ts";
+import type { ModelAttempt, ModelRequest, ProviderAdapter } from "../providers/types.ts";
+import {
+  type AttemptFailure,
+  classify,
+  type RetryRule,
+  type SharedRetries,
+  waitBeforeRetry,
+} from "../retry/policy.ts";
+
+/** A model on this computer may first have to be loaded, so the first sign of an answer may take long. */
+export interface Patience {
+  readonly firstEventMs: number;
+  readonly betweenEventsMs: number;
+}
+export const DEFAULT_PATIENCE: Patience = { firstEventMs: 600_000, betweenEventsMs: 120_000 };
+
+export interface Attempted {
+  readonly attempt: ModelAttempt;
+  /** Bytes of the text and arguments that came, for the estimate of an unknown use. */
+  readonly outputBytes: number;
+}
+
+export interface ModelCall {
+  readonly adapter: ProviderAdapter;
+  readonly request: Omit<ModelRequest, "context" | "signal">;
+  readonly tools: ReadonlyMap<string, ToolShape>;
+  readonly turn: number;
+  readonly rule: RetryRule;
+  readonly shared: SharedRetries;
+  readonly patience: Patience;
+  readonly clock: Clock;
+  readonly random: () => number;
+  /** After every attempt, good or bad: its use counts. */
+  readonly onAttempt: (done: Attempted) => void;
+  /** Before the wait. What it writes must be written before the next attempt begins. */
+  readonly onRetry: (failure: AttemptFailure, made: number, waitMs: number) => Promise<void>;
+  readonly onAnswer: (message: AssistantMessage, checked: CheckedAnswer) => void;
+  readonly onFailure: (failure: AttemptFailure) => void;
+  /** An error of the runtime itself, not of the provider. */
+  readonly onBroken: (error: unknown) => void;
+}
+
+export function streamAnswer(
+  call: ModelCall,
+  context: TranscriptContext,
+  signal: AbortSignal,
+): AssistantMessageEventStream {
+  const out = createAssistantMessageEventStream();
+  let last: AssistantMessage | null = null;
+  // The loop puts the answer into its list while it comes in. A repeat must ask with the list as it was before.
+  const asked: TranscriptContext = { ...context, messages: [...context.messages] };
+  const work = async () => {
+    let started = false;
+    for (let made = 1; ; made += 1) {
+      const quiet = new AbortController();
+      const attempt = call.adapter.stream({
+        ...call.request,
+        context: asked,
+        signal: AbortSignal.any([signal, quiet.signal]),
+      });
+      let stoodStill = false;
+      const giveUp = () => {
+        stoodStill = true;
+        quiet.abort();
+      };
+      let stopTimer = call.clock.after(call.patience.firstEventMs, giveUp);
+      let outputBytes = 0;
+      for await (const event of attempt.events) {
+        stopTimer();
+        stopTimer = call.clock.after(call.patience.betweenEventsMs, giveUp);
+        if (event.type === "done" || event.type === "error") continue;
+        // The loop adds a message for each `start`, so only the first attempt may begin one.
+        if (event.type === "start" && started) continue;
+        started = started || event.type === "start";
+        const same = withTextDelta(event);
+        if ("delta" in same) outputBytes += Buffer.byteLength(same.delta);
+        out.push(same);
+      }
+      stopTimer();
+      last = await attempt.events.result();
+      call.onAttempt({ attempt, outputBytes });
+      if (signal.aborted) return end(out, last, "aborted");
+
+      const wire = attempt.wire();
+      if (last.stopReason === "error" || last.stopReason === "aborted" || !wire.ended) {
+        if (wire.tooLarge) return finish(call, out, withoutContent(last), attempt);
+        const failure = classify(attempt, last.errorMessage ?? "", stoodStill);
+        const wait = waitBeforeRetry(call.rule, failure, made, call.shared, call.random);
+        if (wait === null) {
+          call.onFailure(failure);
+          return end(out, last, "error");
+        }
+        await call.onRetry(failure, made, wait);
+        try {
+          await call.clock.sleep(wait, signal);
+        } catch (error) {
+          if (!signal.aborted) throw error;
+          return end(out, last, "aborted");
+        }
+        continue;
+      }
+      return finish(call, out, last, attempt);
+    }
+  };
+  work().catch((error: unknown) => {
+    call.onBroken(error);
+    end(out, last ?? emptyMessage(call), "aborted");
+  });
+  return out;
+}
+
+/** The vendor adapter passes on whatever a strange server sent as a piece of text. Everybody after it relies on text. */
+function withTextDelta(event: AssistantMessageEvent): AssistantMessageEvent {
+  if (!("delta" in event) || typeof event.delta === "string") return event;
+  return { ...event, delta: JSON.stringify(event.delta) ?? "" };
+}
+
+/** Checks a whole answer and passes it on in the form in which it stays in the conversation. */
+function finish(
+  call: ModelCall,
+  out: AssistantMessageEventStream,
+  given: AssistantMessage,
+  attempt: ModelAttempt,
+): void {
+  const message = withWholeText(given);
+  const checked = checkAnswer(attempt.wire(), call.tools, sayableIn(message));
+  const written = asWritten(message, checked, call.turn);
+  call.onAnswer(written, checked);
+  const reason =
+    written.stopReason === "toolUse" || written.stopReason === "length"
+      ? written.stopReason
+      : "stop";
+  out.push({ type: "done", reason, message: { ...written, stopReason: reason } });
+}
+
+/** The record and the providers take only text without broken letters, and a strange server may send no text at all. */
+function withWholeText(message: AssistantMessage): AssistantMessage {
+  const content = message.content.map((part) => {
+    if (part.type === "thinking" && typeof part.thinking !== "string") {
+      return { ...part, thinking: "" };
+    }
+    if (part.type !== "text") return part;
+    return { ...part, text: typeof part.text === "string" ? part.text.toWellFormed() : "" };
+  });
+  return { ...message, content };
+}
+
+function sayableIn(message: AssistantMessage): boolean {
+  return message.content.some((part) => part.type === "text" && part.text.trim() !== "");
+}
+
+function end(
+  out: AssistantMessageEventStream,
+  message: AssistantMessage,
+  reason: "error" | "aborted",
+): void {
+  out.push({ type: "error", reason, error: { ...message, stopReason: reason } });
+}
+
+/** An answer that was too large is not kept. The model hears that it was, and tries again. */
+function withoutContent(message: AssistantMessage): AssistantMessage {
+  const text = "(This answer was larger than allowed. It was removed.)";
+  return { ...message, content: [{ type: "text", text }], stopReason: "length" };
+}
+
+const SENDABLE_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * The answer with its calls as the wire had them. The vendor adapter repairs broken arguments and joins mixed calls, so
+ * its version of a call is not what the model wrote. A refused answer also stays in the conversation, and a provider
+ * accepts it again only when every call has its own ID, a possible name and an object as arguments.
+ */
+function asWritten(
+  message: AssistantMessage,
+  checked: CheckedAnswer,
+  turn: number,
+): AssistantMessage {
+  const taken = new Set<string>();
+  const written = checked.calls.map(
+    (call, index): ToolCall => ({
+      type: "toolCall",
+      id: ownId(call, index, turn, taken),
+      name: SENDABLE_NAME.test(call.name) ? call.name : "unknown_tool",
+      arguments: call.values,
+    }),
+  );
+  const theirs = message.content.filter((part) => part.type === "toolCall");
+  if (theirs.length !== written.length) {
+    const others = message.content.filter((part) => part.type !== "toolCall");
+    return { ...message, content: [...others, ...written] };
+  }
+  // The same calls, each at its place, with what the provider wants back beside it (a signature).
+  let next = 0;
+  const content = message.content.map((part) => {
+    const mine = part.type === "toolCall" ? written[next++] : undefined;
+    if (part.type !== "toolCall" || mine === undefined) return part;
+    // The strict check has decided. A second opinion of the vendor would make the loop skip a call that others wait for.
+    const { argumentsError: _theirs, ...kept } = part;
+    return { ...kept, ...mine };
+  });
+  return { ...message, content };
+}
+
+function ownId(call: CheckedCall, index: number, turn: number, taken: Set<string>): string {
+  const usable = call.id !== "" && call.defect?.code !== "ERR_CALL_ID_MISSING";
+  let id = usable ? call.id : `call_${turn}_${index + 1}`;
+  while (taken.has(id)) id = `${id}_${index + 1}`;
+  taken.add(id);
+  return id;
+}
+
+function emptyMessage(call: ModelCall): AssistantMessage {
+  const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+  return {
+    role: "assistant",
+    content: [],
+    api: call.adapter.dialects[0] ?? "openai-completions",
+    provider: call.adapter.id,
+    model: call.request.model.id,
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost },
+    stopReason: "aborted",
+    timestamp: call.clock.now(),
+  };
+}

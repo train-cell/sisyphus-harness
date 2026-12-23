@@ -22,6 +22,9 @@ from tests.harness_protocol.client_support import kill_kernel, make_home, remove
 
 PROJECT = "proj-alpha"
 HOUR = "2026-12-01T10:00:00.000Z"
+# How long a test waits for a program to end. Only a test that fails waits so long: other full
+# checks can make this computer many times slower.
+PATIENCE_S = 120
 _numbers = itertools.count(1)
 
 
@@ -150,8 +153,29 @@ class Program:
         return str(self.ask(op, **members)["error"]["code"])
 
     def end(self) -> tuple[int, str]:
-        _, errors = self.process.communicate(timeout=20)
+        _, errors = self.process.communicate(timeout=PATIENCE_S)
         return self.process.returncode, errors.decode()
+
+
+_READER = """
+import sqlite3, sys
+other = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, isolation_level=None)
+other.execute("BEGIN")
+other.execute("SELECT count(*) FROM memory_notes").fetchone()
+print("reads", flush=True)
+sys.stdin.read()
+"""
+
+
+@contextmanager
+def another_reader(home: Path) -> Iterator[None]:
+    """Another program that reads the database and does not finish. It is a program of its own: when
+    this one closes any file of the database, the system drops the locks that it holds there."""
+    command = [sys.executable, "-c", _READER, str(home / "state/ledger.sqlite")]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as reader:
+        assert reader.stdout is not None
+        assert reader.stdout.readline() == b"reads\n"
+        yield
 
 
 lab = pytest.fixture(a_lab)

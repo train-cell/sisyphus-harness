@@ -150,6 +150,7 @@ const OWNER: &[Who] = &[Who::Owner];
 const PERSON: &[Who] = &[Who::Owner, Who::Device];
 const OWNER_SYSTEM: &[Who] = &[Who::Owner, Who::System];
 const SYSTEM: &[Who] = &[Who::System];
+const WORKER: &[Who] = &[Who::Worker];
 const WORKER_READ: &[Who] = &[Who::Owner, Who::System, Who::Worker];
 
 const fn row(
@@ -374,6 +375,31 @@ pub const METHODS: &[Spec] = &[
     row("run.reconcile", OWNER_SYSTEM, Run, true, Registered)
         .takes(Params::Shape("ReconcileRequest"))
         .answers(Answer::Shape("EffectRecord"))
+        .repeats(Repeat::CommandId),
+    // Added to Appendix B by M1.3 (decision 0002, "What a worker writes" and "A lost worker").
+    row("run.append_event", WORKER, Run, true, Registered)
+        .takes(Params::Shape("WorkerEvent"))
+        .answers(Answer::Shape("EventReceipt"))
+        .repeats(Repeat::CommandId),
+    row("run.dispatch_effect", WORKER, Run, true, Registered)
+        .takes(Params::Shape("DispatchRequest"))
+        .answers(Answer::Shape("EffectRecord"))
+        .repeats(Repeat::CommandId),
+    row("run.settle_effect", WORKER, Run, true, Registered)
+        .takes(Params::Shape("SettleRequest"))
+        .answers(Answer::Shape("EffectRecord"))
+        .repeats(Repeat::CommandId),
+    row("run.finish", WORKER, Run, true, Registered)
+        .takes(Params::Shape("FinishRequest"))
+        .answers(Answer::Shape("RunReply"))
+        .repeats(Repeat::CommandId),
+    row("run.take_over", OWNER_SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("RunRef"))
+        .answers(Answer::Shape("RunWithToken"))
+        .repeats(Repeat::CommandId),
+    row("run.close", OWNER_SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("RunRef"))
+        .answers(Answer::Shape("RunReply"))
         .repeats(Repeat::CommandId),
     row(
         "store.list_artifacts",
@@ -647,7 +673,7 @@ pub const METHODS: &[Spec] = &[
         Registered,
     )
     .takes(Params::Shape("NoteApproval"))
-    .answers(Answer::Shape("NoteHeader"))
+    .answers(Answer::Shape("ApprovedNote"))
     .repeats(Repeat::CommandId),
     row(
         "memory.reject_probation",
@@ -859,6 +885,10 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "ApprovedNote",
+        fields: &[("note", "NoteHeader"), ("still_in_force", "[string]")],
+    },
+    Shape {
         name: "ArenaResultRequest",
         fields: &[("arena_run_id", "string"), ("result", "ArenaAttempt")],
     },
@@ -1066,6 +1096,10 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("device_token", "string")],
     },
     Shape {
+        name: "DispatchRequest",
+        fields: &[("run_id", "string"), ("effect_id", "string")],
+    },
+    Shape {
         name: "DriftReport",
         fields: &[
             ("artifact_id", "string"),
@@ -1073,6 +1107,15 @@ pub const SHAPES: &[Shape] = &[
             ("live", "string|null"),
             ("drifted", "boolean"),
             ("detail", "string|null"),
+        ],
+    },
+    Shape {
+        name: "EffectIntent",
+        fields: &[
+            ("kind", "string"),
+            ("target", "string"),
+            ("before_sha256", "?string|null"),
+            ("after_sha256", "?string|null"),
         ],
     },
     Shape {
@@ -1166,6 +1209,17 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "EventReceipt",
+        fields: &[
+            ("run_id", "string"),
+            ("run_seq", "integer"),
+            ("state", "string"),
+            ("effect_ids", "[string]"),
+            ("message", "?string"),
+            ("entry_id", "?string"),
+        ],
+    },
+    Shape {
         name: "EventsReply",
         fields: &[
             ("run_id", "string"),
@@ -1198,6 +1252,10 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "ExperimentRef",
         fields: &[("experiment_id", "string")],
+    },
+    Shape {
+        name: "FinishRequest",
+        fields: &[("run_id", "string"), ("receipt", "ResultReceipt")],
     },
     Shape {
         name: "FlagPage",
@@ -1356,6 +1414,19 @@ pub const SHAPES: &[Shape] = &[
             ("background_waits_for", "[string]"),
             ("away", "AwayMode"),
         ],
+    },
+    Shape {
+        name: "MessageEntry",
+        fields: &[
+            ("parent_entry_id", "?string|null"),
+            ("turn_index", "integer"),
+            ("role", "string"),
+            ("body", "string"),
+        ],
+    },
+    Shape {
+        name: "MessageIntent",
+        fields: &[("content", "?string|null"), ("entry", "?MessageEntry|null")],
     },
     Shape {
         name: "NewEntry",
@@ -1904,6 +1975,14 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "SettleRequest",
+        fields: &[
+            ("run_id", "string"),
+            ("effect_id", "string"),
+            ("outcome", "string"),
+        ],
+    },
+    Shape {
         name: "SinceRequest",
         fields: &[("since_utc", "string")],
     },
@@ -2039,6 +2118,20 @@ pub const SHAPES: &[Shape] = &[
             ("answers", "[GivenAnswer]"),
             ("tampered", "[string]"),
             ("fault", "string|null"),
+        ],
+    },
+    Shape {
+        name: "WorkerEvent",
+        fields: &[
+            ("run_id", "string"),
+            ("event_type", "string"),
+            ("payload", "object"),
+            ("handle", "?string|null"),
+            ("correlation_id", "?string|null"),
+            ("next_state", "?string|null"),
+            ("state_reason", "?string|null"),
+            ("effects", "?[EffectIntent]|null"),
+            ("message", "?MessageIntent|null"),
         ],
     },
 ];

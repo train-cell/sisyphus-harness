@@ -18,6 +18,7 @@ pub mod tokenizer;
 pub mod trust;
 pub mod trust_approvals;
 pub mod trust_run;
+pub mod work;
 
 use crate::app::App;
 use crate::errors::KernelError;
@@ -276,6 +277,12 @@ pub fn handler(name: &str) -> Option<Handler> {
         "run.review" => Some(run::review),
         "run.reconcile" => Some(run::reconcile),
         "run.events" => Some(run::events),
+        "run.append_event" => Some(work::append_event),
+        "run.dispatch_effect" => Some(work::dispatch_effect),
+        "run.settle_effect" => Some(work::settle_effect),
+        "run.finish" => Some(work::finish),
+        "run.take_over" => Some(work::take_over),
+        "run.close" => Some(work::close),
         "store.put_blob" => Some(store::put_blob),
         "store.get_blob" => Some(store::get_blob),
         "store.list_artifacts" => Some(artifacts::list_artifacts),

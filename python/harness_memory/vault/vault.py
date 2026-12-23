@@ -11,7 +11,7 @@ import json
 import secrets
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
@@ -66,6 +66,26 @@ class Remembered:
     is_new: bool
     # Why the note still waits for a decision, or "" when it does not.
     waits: str = ""
+    # When two sessions confirmed it: the claims that it comes after and does not end.
+    still_in_force: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class Confirmed:
+    """What the person said yes to, and what that did not change."""
+
+    note: Json
+    # Claims that the note comes after and does not end: nobody confirmed what corrected them.
+    still_in_force: list[str]
+
+    def explanation(self) -> str:
+        if not self.still_in_force:
+            return "the note counts now"
+        return (
+            "the note counts now. Earlier claims still count beside it:"
+            f" {', '.join(self.still_in_force)}. Nobody confirmed what corrected them. Reject the"
+            " ones that are wrong, or correct them"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,7 +240,7 @@ class Vault:
                 stored, is_new, "it waits for you, or for a second session that says the same"
             )
         try:
-            stored = self.index.confirm_by_sessions(note_id, stored["content_sha256"], sessions)
+            done = self.index.confirm_by_sessions(note_id, stored["content_sha256"], sessions)
         except KernelError as refusal:
             if refusal.code not in (
                 "ERR_APPROVAL_REQUIRED",
@@ -229,7 +249,7 @@ class Vault:
             ):
                 raise
             return Remembered(stored, is_new, f"it waits for you: {refusal.message}")
-        return Remembered(stored, is_new)
+        return Remembered(done["note"], is_new, still_in_force=done["still_in_force"])
 
     # Decide
 
@@ -242,10 +262,10 @@ class Vault:
                 if stored["note_id"] in self._sync.state.by_id
             ]
 
-    def confirm(self, note_id: str, claim_sha256: str) -> Json:
+    def confirm(self, note_id: str, claim_sha256: str) -> Confirmed:
         """The person says yes to the claim that they were shown (its digest)."""
         with self.fresh():
-            return self.index.confirm(note_id, claim_sha256)
+            return Confirmed(**self.index.confirm(note_id, claim_sha256))
 
     def reject(self, note_id: str, claim_sha256: str, reason: str) -> Json:
         """The person says no. The note stays in the vault and is not shown to the AI."""
@@ -397,7 +417,7 @@ class Vault:
         """Sets members in the header of a note. Its text and everything else stay."""
         found = self._note(known)
         self.files.replace(
-            known.stored, header.change(found.text, members).encode(), found.source_sha256
+            known.stored, header.change(found.text, members).encode(), found.bytes_sha256
         )
 
 

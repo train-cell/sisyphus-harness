@@ -362,7 +362,11 @@ impl Reader<'_> {
                 self.at += 1;
                 copies = true;
             }
-            Some('|' | '!') => self.at += 1,
+            Some('|') if sign == ">" => self.at += 1,
+            Some('|' | '!') => {
+                self.doubt("shells do not agree about the sign after a redirection");
+                self.at += 1;
+            }
             _ => {}
         }
         self.blanks();
@@ -378,10 +382,16 @@ impl Reader<'_> {
             });
             return;
         }
-        let is_stream = text
-            .trim_end_matches('-')
-            .chars()
-            .all(|c| c.is_ascii_digit());
+        // `>&2`, `>&-` and `>&2-`.
+        let number = text.strip_suffix('-').unwrap_or(text);
+        let is_stream = read.bare && number.bytes().all(|byte| byte.is_ascii_digit());
+        let is_name = read.bare
+            && !text.starts_with(|sign: char| sign == '-' || sign.is_ascii_digit())
+            && !text.contains(['$', '`']);
+        if copies && !is_stream && !is_name {
+            // One shell ends the sign at the `-`, and one reads the name twice, so that quotes in it protect nothing.
+            self.doubt("the name after >& is not a plain one");
+        }
         if !(copies && is_stream && read.word.fixed) {
             part.files.push((access, read.word));
         }
@@ -447,12 +457,7 @@ impl Reader<'_> {
                     let is_open = (line.len() - line.trim_end_matches('\\').len()) % 2 == 1;
                     let own = &line[..line.len() - usize::from(is_open)];
                     if let Some(before) = &mut joined {
-                        let is_new = before.is_empty() && document.tabs;
-                        before.push_str(if is_new {
-                            own.trim_start_matches('\t')
-                        } else {
-                            own
-                        });
+                        before.push_str(own);
                         if is_end || *before == document.end {
                             self.doubt("a line of the text after << is joined with its end");
                         }

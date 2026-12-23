@@ -308,6 +308,8 @@ describe("the typed table against the real kernel", () => {
     await system.call("memory.index_sync", { project_id: "proj-alpha", notes: [NOTE] });
     const waiting = await owner.call("memory.list_probation", { project_id: "proj-alpha" });
     const claim = { note_id: "n", content_sha256: waiting.items[0]?.content_sha256 ?? "" };
-    expect((await owner.call("memory.approve_probation", claim)).probation).toBe(false);
+    const done = await owner.call("memory.approve_probation", claim);
+    expect(done.note.probation).toBe(false);
+    expect(done.still_in_force).toEqual([]);
   });
 });

@@ -13,7 +13,7 @@ from harness_memory.vault.forget import Forgetter
 from harness_memory.vault.index import Index, Json
 from harness_memory.vault.vault import Vault
 from harness_protocol.client import KernelClient, KernelError
-from tests.harness_memory.memory_support import PROJECT, Lab, claim
+from tests.harness_memory.memory_support import PROJECT, Lab, Program, another_reader, claim
 
 
 def _header(lab: Lab, note: Json) -> header.Header:
@@ -147,7 +147,7 @@ class _Broken:
     def __init__(self, client: KernelClient, at: str, *, after: bool) -> None:
         self.client, self.at, self.after = client, at, after
 
-    def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 5000) -> object:
+    def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 30_000) -> object:
         is_sync = method == "memory.index_sync" and self.at in (params or {})
         is_here = is_sync or method == self.at
         if is_here and not self.after:
@@ -171,6 +171,18 @@ def test_a_lost_kernel_is_an_error_and_never_a_success(lab: Lab, after: bool) ->
 
 
 # Correct
+
+
+@pytest.mark.parametrize("about", ["", "θύρα"])
+def test_two_sessions_do_not_correct_what_the_person_confirmed(lab: Lab, about: str) -> None:
+    old = lab.vault.remember(claim("Η θύρα είναι 4400.", about=about)).note["note_id"]
+    lab.yes(old)
+    program = Vault(lab.home, Index(lab.system))
+    correction = claim("Η θύρα είναι 4470.")
+    assert program.correct(old, correction, session=lab.session()).waits
+    done = program.correct(old, correction, session=lab.session())
+    assert "a person decides" in done.waits
+    assert lab.found("θύρα") == [old.removeprefix("note-")]
 
 
 def test_a_correction_ends_the_old_claim_and_what_was_made_from_it(lab: Lab) -> None:
@@ -289,10 +301,12 @@ def test_a_rebuild_empties_the_index_and_fills_it_again(lab: Lab) -> None:
     asked: list[tuple[str, int]] = []
 
     class Listening:
-        def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 0) -> Any:
+        def call(
+            self, method: str, params: Json | None = None, *, deadline_ms: int = 30_000
+        ) -> Any:
             if params is not None and "present" in params:
                 asked.append((params["project_id"], len(params["present"])))
-            return lab.system.call(method, params, deadline_ms=deadline_ms or 5_000)
+            return lab.system.call(method, params, deadline_ms=deadline_ms)
 
     vault.index = Index(Listening())
     vault.rebuild()
@@ -400,6 +414,27 @@ def test_a_forget_that_was_cut_off_is_finished(lab: Lab, after: bool) -> None:
     assert lab.index.note(note["note_id"]) is None
     assert lab.forgetter.finish_open() == 0
     assert list((lab.home / "memory/10_episodic").iterdir()) == []
+
+
+def test_a_reader_in_the_way_is_named_and_the_forget_is_finished_later(lab: Lab) -> None:
+    word = "κωδικόςκήπου9147"
+    note = lab.vault.remember(claim(f"Είναι {word}.", layer="episodic")).note["note_id"]
+    made = claim("Περίληψη", layer="episodic", title="Π", derived_from=(note,))
+    copy = lab.vault.remember(made).note["note_id"]
+    with another_reader(lab.home):
+        with pytest.raises(MemoryFailure, match="another program reads the database") as failure:
+            lab.forgetter.forget(note)
+        assert failure.value.code == "ERR_LOCKED"
+        assert lab.dropped == [note] and lab.found("κήπου") == []
+        assert _files_with(lab.home, word) != [], "the test shows what it is about"
+        # The memory still starts, and the forget stays open.
+        assert Program(lab.home).end() == (0, "")
+        assert lab.forgetter.finish_open() == 0
+    done = lab.forgetter.forget(note)
+    assert done.made_from_it == [copy] and done.backups == []
+    assert _files_with(lab.home, word) == []
+    with pytest.raises(MemoryFailure, match="there is no note"):
+        lab.forgetter.forget(note)
 
 
 def test_a_start_looks_at_the_notes_only_when_a_forget_is_open(

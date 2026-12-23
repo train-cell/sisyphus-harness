@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from harness_protocol.client import KernelError
+
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault import times
 from harness_memory.vault.index import Json
@@ -66,16 +68,22 @@ class Forgetter:
         self._marks = vault.files.app_home / "state" / "memory-forget"
 
     def forget(self, note_id: str) -> Forgotten:
-        """Forgets one note."""
+        """Forgets one note, or finishes a forget of it that another program was in the way of."""
         if not _ID.match(note_id):
             raise MemoryFailure("ERR_NOT_FOUND", "this is not the ID of a note")
         vault = self._vault
         with vault.fresh():
             found = vault.text(note_id)
             stored = vault.index.note(note_id)
-            if found is None and stored is None:
+            begun = self._marks / note_id
+            if found is not None:
+                project = found.project
+            elif stored is not None:
+                project = str(stored["project_id"])
+            elif begun.is_file():
+                project = begun.read_text("utf-8")
+            else:
                 raise MemoryFailure("ERR_NOT_FOUND", f"there is no note {note_id}")
-            project = found.project if found else str((stored or {})["project_id"])
             made = [
                 other
                 for other, note in vault.notes(project)
@@ -83,18 +91,24 @@ class Forgetter:
             ]
             ended = self._keep_ended(note_id, project)
             self._mark(note_id, project)
-            self._finish(note_id, project)
+            if not self._finish(note_id, project):
+                raise MemoryFailure(
+                    "ERR_LOCKED",
+                    "the note is gone from the vault and the index, but another program reads the"
+                    " database, so its words are still in the file beside it. Close that program"
+                    " and forget the note once more",
+                )
         return Forgotten(note_id, self.backups_with(note_id), made, ended)
 
     def finish_open(self) -> int:
-        """Finishes every forget that was cut off. Returns how many there were."""
+        """Finishes every forget that was cut off. Returns how many were finished. One that another
+        program is in the way of stays open, and the memory works all the same."""
         if not self._open():
             return 0
         done = 0
         with self._vault.fresh():
             for mark in self._open():
-                self._finish(mark.name, mark.read_text("utf-8"))
-                done += 1
+                done += self._finish(mark.name, mark.read_text("utf-8"))
         return done
 
     def _open(self) -> list[Path]:
@@ -110,11 +124,20 @@ class Forgetter:
             file.flush()
             os.fsync(file.fileno())
 
-    def _finish(self, note_id: str, project: str) -> None:
+    def _finish(self, note_id: str, project: str) -> bool:
+        """Returns False when a reader of the database keeps the words in its write-ahead file."""
         self._vault.remove_file(note_id)
-        self._vault.index.forget(project, [note_id])
+        is_done = True
+        try:
+            self._vault.index.forget(project, [note_id])
+        except KernelError as failure:
+            if failure.code != "ERR_LOCKED":
+                raise
+            is_done = False
         self._drop_vectors([note_id])
-        (self._marks / note_id).unlink(missing_ok=True)
+        if is_done:
+            (self._marks / note_id).unlink(missing_ok=True)
+        return is_done
 
     def _keep_ended(self, note_id: str, project: str) -> list[str]:
         """Writes the end into every note that ended because of this one. Without the correction, a

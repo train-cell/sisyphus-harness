@@ -26,6 +26,8 @@ class Jobs:
     texts: list[str] = field(default_factory=list)
     # The same goals as they were written.
     goals: list[str] = field(default_factory=list)
+    # How many jobs are switched on.
+    number: int = 0
     # Why nobody can tell what the jobs need, or "".
     problem: str = ""
 
@@ -43,6 +45,7 @@ def of_jobs(system: Caller) -> Jobs:
     try:
         for job in pages(system, "cron.list"):
             if job["enabled"]:
+                found.number += 1
                 _read(system, job["blueprint_sha256"], found)
     except (KernelError, MemoryFailure, ValueError) as problem:
         found.problem = f"a job cannot be read ({problem})"

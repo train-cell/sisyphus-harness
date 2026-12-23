@@ -216,7 +216,7 @@ The last columns say in how many of the 4 repetitions each arm solved the task.
 | `evals/dev` | 14 | 11 | 2 | `3ed39a7e17730cecbe5e3121f6d5de5b0c56e6003c900327ca73ec00a19d7928` |
 | `evals/frozen` | 22 | 19 | 4 | `f58c0fd30707297e986afdeeaac3a4e5797f96328bb0f9ea7747204c7461dc9b` |
 
-- The real runner (`harness_eval.arena`) and the real graders made and judged every attempt. Their code, with that of the statistics: `c79a212461577dc9e46cb847d1edf82386f48ba75b41a8b09d24c66ce8eea134`.
+- The real runner (`harness_eval.arena`) and the real graders made and judged every attempt. The code of both and of the statistics at the time of the runs: `c79a212461577dc9e46cb847d1edf82386f48ba75b41a8b09d24c66ce8eea134`. `--check` computes the numbers with the code of today and says when it is another one.
 - The arms take turns: each task and repetition starts one arm further. Seed of the order: 1.
 - The arms have the stated version 1.0.0 and print their usage as `openai_responses`. The scripts and their profiles: `f59ff29d753a4f1e3c678063704e911b1b21bf15c7c1c2a6d5c9f4dac13de72f`.
 - Prices: made-up prices of the scripted arms, no provider asks for them, 2026-12-23.

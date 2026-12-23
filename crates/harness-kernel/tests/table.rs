@@ -41,6 +41,12 @@ const ADDED: &[(&str, &str)] = &[
     ("ledger.organ_accounts", "M3.4"),
     ("ledger.pin_organ", "M3.4"),
     ("ledger.organ_usage", "M3.4"),
+    ("run.append_event", "M1.3"),
+    ("run.close", "M1.3"),
+    ("run.dispatch_effect", "M1.3"),
+    ("run.finish", "M1.3"),
+    ("run.settle_effect", "M1.3"),
+    ("run.take_over", "M1.3"),
 ];
 
 /// The names in the table of Appendix B, from the section "Kernel methods" up to "Sandbox" in docs/PLAN.md.

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import shutil
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from harness_eval.graders import freeze
 from harness_eval.report.recorded import Record
@@ -37,3 +41,25 @@ def small_run(folder: Path) -> tuple[Bench, Record]:
         tmp_base=folder / "tmp",
     )
     return bench, make_record(bench, repetitions=1, earlier_repetitions=1)
+
+
+def rewrite(folder: Path, change: Callable[[dict[str, Any]], object]) -> None:
+    path = folder / "record.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    change(data)
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def with_table(folder: Path, name: str, change: Callable[[str], str]) -> None:
+    """Change a table and put its new digest into the record, as somebody would who hides it."""
+    path = folder / name
+    text = change(path.read_text(encoding="utf-8"))
+    path.write_text(text, encoding="utf-8")
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def renew(data: dict[str, Any]) -> None:
+        for run in data["runs"]:
+            if f"{run['part']}-{run['suite']}.jsonl" == name:
+                run["table_sha256"] = digest
+
+    rewrite(folder, renew)
