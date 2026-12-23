@@ -9,9 +9,10 @@
 - an estimate outside the noise band, and no protected task lost;
 - all of it at the level that is left after Holm and after the declared number of looks.
 
-*Worse* needs a loss of success that the bound supports, or a primary ratio whose lower bound is
-above one, outside the band. The band does not excuse a loss of success, the margin does not either,
-and no correction applies: it would only make a loss easier to hide.
+*Worse* needs rows without a problem and a loss of success that the bound supports, or a primary
+ratio whose lower bound is above one, outside the band. The band does not excuse a loss of success,
+the margin does not either, and no correction applies: it would only make a loss easier to hide.
+A proven loss decides before every gain.
 
 *Undecided* is everything else. It is not a pass.
 """
@@ -85,7 +86,7 @@ def _decision(
     verdict: Verdict = "undecided"
     if losses and not item.problems:
         verdict = "worse"
-    elif corrected <= level and not against and not not_yet:
+    elif corrected <= level:  # what stands against it has already made the chance 1
         verdict = "better"
     reasons = [*losses, *against, *not_yet, *for_it, *_side_effects(plan, item, band)]
     return Decision(verdict, tuple(reasons), chance, corrected, level)

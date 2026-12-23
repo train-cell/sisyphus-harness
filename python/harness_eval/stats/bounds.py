@@ -10,10 +10,22 @@ Two bounds are computed, and the one further away from the estimate counts:
 2. *Family jackknife* with Student t and one degree of freedom less than there are families. It is
    the wider one when the noise is loud and the families are few.
 
-Why both: the numbers below are the rates of false claims at a promised 5%, from
-`python/tests/harness_eval/stats/error_rates.py`; the trace of M0.6 has the full table.
+Why these: the largest rate of false claims at a promised 5%, over 16 worlds with a truth exactly on
+or beyond the limit, families of one to three tasks, three repetitions and 50% or 95% solved. The
+worst world loses 10 points in whole families, or has a few families that cost 20 times as much.
 
-MEASURED
+    families        ours   normal approximation   Student t   plain cluster bootstrap
+    5               0.6%          45%                35%               40%
+    10              1.1%          31%                27%               33%
+    14              1.0%          31%                29%               31%
+    18 (36 tasks)   1.7%          30%                28%               30%
+    30 (our suite)  1.8%          17%                17%               17%
+    36              3.0%          23%                22%               22%
+    125             2.2%          10%                10%               10%
+
+`python/tests/harness_eval/stats/error_rates.py` makes the table. The price is power: few families
+support only large effects. With 36 families a saving of 15% is found in about 20% of the
+experiments and one of 30% in 84% or more; with 125 families they are found in 86% and 100%.
 
 The seed is fixed, so the same families always give the same bounds.
 """
@@ -25,7 +37,7 @@ import random
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from itertools import pairwise
 
 from harness_eval.stats.distributions import student_t_quantile, student_t_tail
@@ -56,28 +68,36 @@ class FamilySum:
         return FamilySum(self.tasks, -self.total, self.baseline, self.candidate)
 
 
-class _Side:
+class Side:
     """The lower bound of the effect. The upper bound is the lower bound of the mirrored data."""
 
     def __init__(self, families: Iterable[FamilySum], floor: float) -> None:
-        self._families = sorted(families)
+        self.families = tuple(sorted(families))
+        self.estimate = _effect(self.families)
         self._floor = floor
-        self.estimate = _effect(self._families)
-        self._freedom = len(self._families) - 1
-        self._is_open = len(self._families) < MIN_FAMILIES or not math.isfinite(self.estimate)
-        self._spread = math.inf if self._is_open else _jackknife(self._families)
-        self._draws = [] if self._is_open else sorted(self._unseen_draws())
+        self._freedom = len(self.families) - 1
+
+    @cached_property
+    def _spread(self) -> float:
+        """The standard error, or infinity when there is no sound bound."""
+        if len(self.families) < MIN_FAMILIES or not math.isfinite(self.estimate):
+            return math.inf
+        return _jackknife(self.families)
+
+    @cached_property
+    def _draws(self) -> list[float]:
+        return sorted(self._unseen_draws())
 
     def bound(self, level: float) -> float:
         place = int(level * (DRAWS + 1) + 1e-9)
-        if self._is_open or place < 1 or math.isinf(self._spread):
+        if place < 1 or math.isinf(self._spread):
             return -math.inf
         by_jackknife = self.estimate - student_t_quantile(1 - level, self._freedom) * self._spread
         return min(by_jackknife, self._draws[place - 1])
 
     def p_above(self, threshold: float) -> float:
         """The chance to see this much when the effect is not above the threshold."""
-        if self._is_open or math.isinf(self._spread):
+        if math.isinf(self._spread):
             return 1.0
         by_draws = (1 + bisect_right(self._draws, threshold)) / (DRAWS + 1)
         distance = self.estimate - threshold
@@ -88,7 +108,7 @@ class _Side:
         return max(by_draws, by_jackknife)
 
     def _unseen_draws(self) -> Iterator[float]:
-        families = self._families
+        families = self.families
         count = math.fsum(item.tasks for item in families)
         largest = max(item.tasks for item in families)
         worst = min(self._floor, *(item.total / item.tasks for item in families))
@@ -121,8 +141,8 @@ class Bounds:
     on our side must count against the claim. A side without data has no bound."""
 
     estimate: float
-    low: _Side | None
-    high: _Side | None
+    low: Side | None
+    high: Side | None
 
     @classmethod
     def of(
@@ -139,8 +159,8 @@ class Bounds:
         high = families if high is None else high
         return cls(
             _effect(sorted(families)),
-            _Side(low, floor) if low else None,
-            _Side([item.mirrored() for item in high], floor) if high else None,
+            Side(low, floor) if low else None,
+            Side([item.mirrored() for item in high], floor) if high else None,
         )
 
     def lower(self, level: float = ALPHA) -> float:

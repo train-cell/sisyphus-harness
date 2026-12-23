@@ -7,7 +7,14 @@ from functools import lru_cache
 import pytest
 from harness_eval.stats import AttemptRow, Claim, Comparison, Evaluation, Metric, evaluate
 from harness_eval.stats.verdict import holm
-from tests.harness_eval.stats.synthetic import OPEN_SUITE, change, fixed_rows, plan_for
+from tests.harness_eval.stats.synthetic import (
+    OPEN_SUITE,
+    change,
+    fixed_rows,
+    plan_for,
+    row,
+    tasks_of,
+)
 
 LARGE = (1,) * 125
 SAME = (0.96, 1.0)
@@ -56,7 +63,7 @@ def test_a_cheaper_arm_of_equal_quality_is_better() -> None:
 def test_the_same_arm_again_is_undecided() -> None:
     result = judged({"lean": SAME})
     assert result.verdict == "undecided"
-    assert "gain-not-proven" in codes(result)
+    assert codes(result) == ["gain-inside-noise", "gain-not-proven", "not-worse-proven"]
 
 
 def test_all_solved_against_all_solved_in_36_tasks_proves_nothing_yet() -> None:
@@ -111,11 +118,53 @@ def test_a_loss_that_the_bound_supports_is_worse_whatever_was_saved() -> None:
 
 
 def test_a_supported_loss_inside_the_margin_is_still_worse() -> None:
-    """Six points are inside the margin of ten. The saving does not buy them."""
-    result = judged({"lean": (0.90, 0.3)})
-    assert result.success is not None and result.success.upper is not None
-    assert result.success.upper < 0
+    """Five of 125 tasks are lost and none is won. A loss of ten points is excluded and the saving
+    is proven, so every part of a win is there. The proven loss still decides."""
+    result = judged({"lean": (0.92, 0.3)})
+    assert (result.wins, result.losses) == (0, 5)
+    assert result.success is not None
+    assert result.success.lower is not None and result.success.lower > -0.10
+    assert result.success.upper is not None and result.success.upper < 0
+    assert codes(result) == ["loss-proven", "not-worse-proven", "gain-proven"]
     assert result.verdict == "worse"
+
+
+def _family_rows(siblings: int) -> list[AttemptRow]:
+    """Twelve families that differ in their ratio and in their success; siblings are alike."""
+    found = []
+    for arm in ("ours", "ours again", "lean"):
+        number = 0
+        for index, (task, family) in enumerate(tasks_of((siblings,) * 12)):
+            kind = index // siblings
+            factor = 0.5 + kind / 20 if arm == "lean" else 1.0
+            for repetition in range(3):
+                number += 1
+                solved = arm != "lean" or repetition < 1 + kind % 3
+                found.append(
+                    row(task, family, arm, repetition, attempt=number, solved=solved,
+                        tokens=round(100_000 * factor))
+                )  # fmt: skip
+    return found
+
+
+def test_siblings_change_no_bound_of_any_metric() -> None:
+    """Three equal siblings in each family say what one says, for success and for every ratio."""
+    one, three = (
+        evaluate(_family_rows(size), plan_for((size,) * 12)).of("lean") for size in (1, 3)
+    )
+    assert (one.tasks, three.tasks) == (12, 36)
+    pairs = [(one.success, three.success)]
+    for metric, ratio in one.ratios.items():
+        pairs += [
+            (ratio.per_task, three.ratios[metric].per_task),
+            (ratio.per_solved, three.ratios[metric].per_solved),
+        ]
+    for single, many in pairs:
+        assert single is not None and many is not None
+        assert single.lower is not None and single.upper is not None
+        assert single.lower < single.estimate < single.upper
+        assert many.lower == pytest.approx(single.lower, abs=1e-9)
+        assert many.upper == pytest.approx(single.upper, abs=1e-9)
 
 
 def test_a_loss_that_cannot_be_excluded_is_undecided() -> None:
@@ -218,6 +267,29 @@ def test_a_win_among_many_candidates_needs_more_proof() -> None:
     assert "several-candidates" in codes(many.of("bold"))
     assert many.of("other-3").verdict == "undecided"
     assert codes(many.of("other-3"))[0] == "ERR_STATS_PAIR_MISSING"
+
+
+def test_the_weakest_part_of_a_claim_sets_its_chance() -> None:
+    """The saving is beyond doubt, but seven lost and five won tasks leave some doubt about the
+    margin. The correction for several candidates must start from that doubt."""
+    rows = fixed_rows(LARGE, {**AGAIN, "lean": (0.96, 0.6)})
+    tasks = plan_for(LARGE).tasks
+    for task in tasks[:7]:
+        rows = change(rows, {"arm": "lean", "task": task}, outcome="failed")
+    for task in tasks[-5:]:
+        rows = change(rows, {"arm": "lean", "task": task}, outcome="solved")
+    alone = evaluate(rows, plan_for(LARGE))
+    (evidence,) = alone.evidence
+    saving = evidence.bounds(Metric.TOKENS)
+    assert evidence.success is not None and saving is not None
+    margin, gain = evidence.success.p_above(-0.10), saving.p_below(0.0)
+    assert gain < 0.001 < margin < 0.05
+    assert alone.of("lean").p == margin
+    assert alone.of("lean").verdict == "better"
+    plan = plan_for(LARGE, ["lean", *(f"other-{index}" for index in range(30))])
+    many = evaluate(rows, plan).of("lean")
+    assert many.p_corrected == pytest.approx(31 * margin)
+    assert many.verdict == "undecided"
 
 
 def test_each_look_at_a_growing_sample_gets_its_share() -> None:

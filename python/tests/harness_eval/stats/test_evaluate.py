@@ -2,7 +2,11 @@
 
 import json
 import math
+import os
 import random
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -229,6 +233,29 @@ def test_the_order_of_the_rows_does_not_change_one_byte() -> None:
     for seed in range(3):
         random.Random(seed).shuffle(rows)
         assert evaluate(iter(rows), plan).text().encode() == first.encode()
+
+
+def test_another_process_gives_the_same_bytes() -> None:
+    """The draws are kept in memory, so only a new start shows whether the seed is really fixed."""
+    code = (
+        "import sys\n"
+        "from harness_eval.stats import evaluate\n"
+        "from tests.harness_eval.stats.synthetic import OPEN_SUITE, fixed_rows, plan_for\n"
+        f"rows = fixed_rows(OPEN_SUITE, {ARMS!r})\n"
+        "sys.stdout.buffer.write(evaluate(rows, plan_for(OPEN_SUITE)).text().encode())\n"
+    )
+    python = Path(__file__).parents[3]
+    texts = [
+        subprocess.run(
+            [sys.executable, "-c", code],
+            env={**os.environ, "PYTHONPATH": str(python), "PYTHONHASHSEED": seed},
+            capture_output=True,
+            check=True,
+        ).stdout
+        for seed in ("1", "2")
+    ]
+    assert texts[0] == texts[1]
+    assert texts[0] == judged(fixed_rows(OPEN_SUITE, ARMS), OPEN_SUITE).text().encode()
 
 
 def test_the_result_names_its_method_seed_and_assumptions() -> None:

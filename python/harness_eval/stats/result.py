@@ -100,9 +100,10 @@ class ArmSummary:
 
 @dataclass(frozen=True)
 class Decision:
-    """The verdict with its reasons. `p` is the chance to see so much support for the claim when
-    it is false; `p_corrected` is the same after the correction for the declared candidates, and
-    a win needs it at `level` or below."""
+    """The verdict with its reasons, first what speaks against a win. `p` is the chance to see so
+    much support for the claim when it is false, or 1 when something other than chance stands
+    against it. `p_corrected` is the same after the correction for the declared candidates, and a
+    win needs it at `level` or below."""
 
     verdict: Verdict
     reasons: tuple[Reason, ...]
