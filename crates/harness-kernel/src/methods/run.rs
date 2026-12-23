@@ -65,7 +65,6 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     let contract: TaskContract =
         decode(contract_value).map_err(|error| KernelError::params(&error))?;
     context.check_project_claim(&contract.project.project_id.0)?;
-    let _giving = context.app.workers.giving();
     let parent_run_id = params
         .get("parent_run_id")
         .map(|_| id_param(params, "parent_run_id").map(str::to_owned))
@@ -81,6 +80,7 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
                 "this is no origin",
             ))
         })?;
+    let _giving = context.app.workers.giving();
     let answer = runs::submit_from(
         &context.app.ledger,
         SubmitRun {
@@ -203,7 +203,7 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     only_keys(params, &["run_id"])?;
     let command_id = required_command(context)?;
     let run_id = id_param(params, "run_id")?;
-    let _giving = context.app.workers.giving();
+    let giving = context.app.workers.giving();
     let answer = runs::resume(
         &context.app.ledger,
         &CommandKey {
@@ -214,6 +214,7 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         super::work::is_lost(context),
     )
     .map_err(KernelError::from)?;
+    super::work::end_commands_of_lost(context, &answer.value, giving)?;
     // The resume started a new lease epoch, so the reply carries the token of that epoch.
     with_token(context, &answer.value)
 }

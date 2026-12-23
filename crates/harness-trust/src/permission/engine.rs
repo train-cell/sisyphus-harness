@@ -4,21 +4,23 @@ use super::target::{class_may, covers_path, host_and_port, scopes};
 use super::{CommandLine, Decision, Request, Ring, RunRights};
 use crate::error::{Code, Result, TrustError};
 use crate::paths::{Access, CheckedPath, PathGuard};
-use crate::rules::{Hit, RuleSet, Verdict};
+use crate::rules::{Hit, Pattern, RuleSet, Verdict};
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::organ_generated::PermissionName;
 use harness_protocol::contracts_generated::run_generated::RunMode;
 use serde_json::Value;
 use std::path::Path;
+use std::sync::Arc;
 
 pub(super) const UNKNOWN: &str = "core:unknown";
 pub(super) const PLAN: &str = "core:plan";
 const PLAN_WHY: &str = "this run only plans and changes nothing";
 
 /// Decides for one run in one project.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Engine {
-    pub(super) guard: PathGuard,
+    /// It holds the folder of the project open, so a copy of the engine shares it.
+    pub(super) guard: Arc<PathGuard>,
     pub(super) rules: Vec<RuleSet>,
     pub(super) rights: RunRights,
     policy_version: String,
@@ -44,7 +46,7 @@ impl Engine {
         let base = base.split('-').next().unwrap_or(base);
         let digest: String = digest.chars().take(16).collect();
         Ok(Self {
-            guard,
+            guard: Arc::new(guard),
             policy_version: format!("{base}-r{digest}"),
             rules,
             rights,
@@ -58,14 +60,21 @@ impl Engine {
     }
 
     #[must_use]
-    pub const fn guard(&self) -> &PathGuard {
+    pub fn guard(&self) -> &PathGuard {
         &self.guard
     }
 
     /// The files that no rule set lets anyone read, for the sandbox: patterns with their exceptions.
     #[must_use]
-    pub fn unreadable(&self) -> Vec<(String, Vec<String>)> {
+    pub fn unreadable(&self) -> Vec<Pattern> {
         self.rules.iter().flat_map(RuleSet::unreadable).collect()
+    }
+
+    /// The files that no command changes, for the sandbox (`RuleSet::unwritable`).
+    #[must_use]
+    pub fn unwritable(&self, with_yes: bool) -> Vec<Pattern> {
+        let sets = self.rules.iter();
+        sets.flat_map(|set| set.unwritable(with_yes)).collect()
     }
 
     /// Decides about a request as it came in. What is not known is denied.

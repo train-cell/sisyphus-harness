@@ -8,6 +8,7 @@ pub mod bridge;
 pub mod bwrap;
 mod folder;
 mod git;
+mod kept;
 mod members;
 mod names;
 mod overlay;
@@ -23,14 +24,16 @@ pub mod warden;
 pub use git::git_folders;
 pub use overlay::Overlay;
 pub use plan::Plan;
-pub use run::{End, Outcome, Stop};
+pub use run::{End, Outcome, Prepared, Stop};
 pub use streams::only_streams;
 pub use warden::Warden;
 
 use crate::error::Result;
+use crate::rules::Pattern;
 use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How much a command may use. Every limit is always set.
@@ -85,7 +88,10 @@ pub struct SandboxSpec {
     /// Parts that it can neither read nor change: private and sealed inputs.
     pub hidden: Vec<PathBuf>,
     /// Patterns of files that nobody reads, with their exceptions (`Engine::unreadable`).
-    pub unreadable: Vec<(String, Vec<String>)>,
+    pub unreadable: Vec<Pattern>,
+    /// Patterns of files that stay as they are, with their exceptions (`Engine::unwritable`). What nobody reads is one of them, unless
+    /// the same pattern stands here with other exceptions.
+    pub unwritable: Vec<Pattern>,
     /// Only names from the list in `plan.rs` are accepted.
     pub environment: BTreeMap<String, String>,
     /// The port of the recording proxy on the loopback address. Without it there is no network at all.
@@ -108,6 +114,7 @@ impl SandboxSpec {
             protected: Vec::new(),
             hidden: Vec::new(),
             unreadable: Vec::new(),
+            unwritable: Vec::new(),
             environment: BTreeMap::new(),
             proxy_port: None,
             input: Vec::new(),
@@ -145,11 +152,16 @@ impl Sandbox {
     /// Runs a command to its end, or until its deadline, a limit or `stop`. It returns only when no process of the
     /// sandbox is left.
     pub fn run(&self, spec: &SandboxSpec, stop: &Stop) -> Result<Outcome> {
+        self.prepare(spec, stop)?.run(stop)
+    }
+
+    /// Everything that can refuse a command, up to the moment before it begins. A stop ends each wait in it.
+    pub fn prepare(&self, spec: &SandboxSpec, stop: &Stop) -> Result<Prepared> {
         let plan = Plan::new(spec, &self.closed)?;
-        let folder = folder::PrivateFolder::new()?;
+        let folder = Arc::new(folder::PrivateFolder::new()?);
         let wall = wall::Wall::new(&self.program, &plan, &folder)?;
         let warden = cfg!(target_os = "macos").then_some(&self.warden);
-        run::run(&wall, &plan, &folder, stop, warden)
+        Prepared::new(plan, wall, folder, stop, warden)
     }
 }
 

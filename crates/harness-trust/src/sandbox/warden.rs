@@ -12,8 +12,9 @@
 //!
 //! On Linux `bwrap --die-with-parent` does this.
 
-use super::folder::PrivateFolder;
+use super::folder::{self, PrivateFolder};
 use super::members::{Look, Looks};
+use super::run::Stop;
 use super::streams::only_streams;
 use super::wall::unavailable;
 use crate::error::{Code, Result, io_error};
@@ -27,6 +28,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -69,7 +71,7 @@ impl Warden {
     }
 
     /// Starts the warden of one run. It also removes the folder.
-    pub(super) fn start<'a>(&self, folder: &'a PrivateFolder) -> Result<Watched<'a>> {
+    pub(super) fn start(&self, folder: &Arc<PrivateFolder>) -> Result<Watched> {
         let failed = |error: std::io::Error| {
             io_error(
                 Code::SandboxUnavailable,
@@ -104,30 +106,33 @@ impl Warden {
         Ok(Watched {
             child,
             life: Some(life),
-            folder,
+            folder: Arc::clone(folder),
         })
     }
 }
 
 /// A run that has a warden. When this is dropped without `dismiss`, the warden ends the run.
 #[derive(Debug)]
-pub(super) struct Watched<'a> {
+pub(super) struct Watched {
     child: Child,
     life: Option<File>,
-    folder: &'a PrivateFolder,
+    folder: Arc<PrivateFolder>,
 }
 
-impl Watched<'_> {
-    /// Waits until the warden stands at its end of the pipe. No command starts before that.
-    pub(super) fn wait_until_ready(&mut self) -> Result<()> {
+impl Watched {
+    /// Waits until the warden stands at its end of the pipe. No command starts before that. False when a stop came first.
+    pub(super) fn wait_until_ready(&mut self, stop: &Stop) -> Result<bool> {
         let deadline = Instant::now() + START;
         while !self.folder.ready().exists() {
+            if stop.is_set() {
+                return Ok(false);
+            }
             if !self.is_there() || Instant::now() >= deadline {
                 return Err(unavailable("the warden of the sandbox does not start"));
             }
             thread::sleep(Duration::from_millis(1));
         }
-        Ok(())
+        Ok(true)
     }
 
     pub(super) fn is_there(&mut self) -> bool {
@@ -144,7 +149,7 @@ impl Watched<'_> {
     }
 }
 
-impl Drop for Watched<'_> {
+impl Drop for Watched {
     fn drop(&mut self) {
         drop(self.life.take());
         let deadline = Instant::now() + PATIENCE;
@@ -195,12 +200,15 @@ pub fn end_left_runs(boxes: &Path) {
     });
 }
 
-/// The folder of a run whose kernel and warden are gone. Before the warden is ready no command was started, and the kernel may be
-/// about to open the pipe. From here on the folder is held, so nobody else looks after it at the same time.
+/// The folder of a run whose kernel and warden are gone. From here on the folder is held, so nobody else looks after it at the same time.
 fn left_run(top: &Path) -> Option<PrivateFolder> {
-    // Asked before the folder is held: a warden that is just starting needs it, and would end without it.
+    // Asked before the folder is held. Without a ready warden the kernel may be about to open the pipe, and its warden needs the folder and
+    // would end without it. So then it has to be certain that this kernel is gone. It may have started the check of the wall already.
     if !top.join("ready").exists() {
-        return None;
+        let maker = folder::lock_of_killed(top)?;
+        if folder::remove_unused(top, &maker) {
+            return None;
+        }
     }
     let folder = PrivateFolder::adopt(top).ok()?;
     let is_left = matches!(first_look(&folder), Ok((_, Some(Seen::Gone))));

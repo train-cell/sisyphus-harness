@@ -1,0 +1,84 @@
+# Voice
+
+A voice note becomes a request, and an answer can come back as sound. Everything happens on this computer, with programs and models that
+you have installed yourself. The harness downloads nothing and brings no model. Whenever something is missing or fails, you are asked to
+write, or the answer stays text.
+
+Both parts are off: the flags `voice.hear` and `voice.speak`.
+
+## What you need
+
+| For | One of these | Setting in `$APP_HOME/config/voice.json` |
+|---|---|---|
+| Understanding | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (`whisper-cli`) and a model file | `{"kind": "whisper.cpp", "model": "/models/ggml-small.bin"}` |
+| | MLX-Whisper (`mlx_whisper`) and a model folder | `{"kind": "mlx-whisper", "model": "/models/whisper-small-mlx"}` |
+| | A server on this computer with `/v1/audio/transcriptions` | `{"kind": "server", "url": "http://127.0.0.1:9000", "model": "whisper-small"}` |
+| Speaking | The voices of macOS | `{"kind": "system", "voices": {"el": "Melina", "en": "Samantha"}}` |
+| | Piper with a voice file for each language | `{"kind": "piper", "voices": {"el": "/voices/el.onnx"}}` |
+| | Kokoro (English only) | `{"kind": "kokoro", "model": "…", "voices_file": "…"}` |
+| Voice notes of messengers | `ffmpeg`. A WAV file needs none | |
+
+```json
+{"hearing": [{"kind": "whisper.cpp", "model": "/models/ggml-small.bin"}], "speech": [{"kind": "system"}]}
+```
+
+The first one that is there is used. When that is not the first one of the list, the message says so. `status` says what is missing, and starts
+nothing for that.
+
+- **The program** has to lie in `/usr/bin`, `/usr/local/bin` or `/opt/homebrew/bin`. A program that `pip`, `pipx` or `uv` has put into your home needs a link
+  there, for example `ln -s ~/.local/bin/mlx_whisper /opt/homebrew/bin/`.
+- **The model** can be named with what you know about it: `"model": {"path": "/models/ggml-small.bin", "license": "MIT", "sha256": "…"}`. The digest is what
+  `python -m harness_voice --digest /models/ggml-small.bin` says; it also works for a folder. Then the content is checked before it is used, and another
+  content is refused. Without a digest nothing is checked, and `status` says `"is_checked": false`. The license is yours to look up: it is only written down.
+- **The wall:** `sandbox-exec` of macOS, or `bwrap` on Linux (package `bubblewrap`). Without it no program starts.
+
+## What happens to your voice
+
+- **It does not leave this computer.** Every program runs behind a wall of the system without a network, not even to this computer itself. The one exception
+  is the server that you name yourself: it is asked on `127.0.0.1` only, a redirect is not followed, and what it does with the sound is up to it.
+- **The sound is removed at once**, also after an error, a time-out, a full disk or a kill. It lies only in `$APP_HOME/plugins/voice/tmp`, in a folder for you alone, while
+  a program works on it. When the voice is killed, the guard of the program ends it and removes the sound. Only a kill in the moment between two programs
+  leaves something, until the voice starts again. It is in no log, no cache, no backup and no ledger. If it cannot be removed, you are told where it is.
+- **A file is judged by its content** before a program sees it: WAV, Ogg with Opus or M4A, at most 60 seconds from a phone or a messenger, 10 minutes
+  from this computer, 25 MiB. A film, a playlist or a damaged file is refused. The length is measured again in the sound itself, because a file can lie.
+  WebM, and the M4A that a browser records piece by piece, are not read.
+- **Programs of others** start without a shell, with a clean environment and a deadline (5 minutes to understand, 1 minute for the rest). `ffmpeg` gets
+  one reader, a few decoders and 512 MiB. What they started ends with them, and all of it ends with the voice. A program that leaves its group on purpose is not followed.
+- **You see what was understood** (`Άκουσα: «…»`), word for word. Only marks for noise like `[MUSIC]` are left out. Until you say yes to these words with a key or a
+  button, a request that came as voice may only read and search, because a program can mishear "do not delete". A spoken yes does not count.
+  A heard text is never an approval and never a command like `approve`: only the kernel decides those, from what you have typed.
+
+## Answers
+
+`/voice auto` (as you write or speak), `/voice text`, `/voice audio`, for each chat. Code, tables and addresses are not read aloud: "Ο κώδικας είναι στο κείμενο."
+A Greek answer has words in place of its numbers, because voices read them in different ways: `1.234,56 €` is "χίλια διακόσια τριάντα τέσσερα ευρώ και πενήντα έξι
+λεπτά", `21 μέρες` is "είκοσι μία μέρες". The gender comes from the ending of the next word, so a rare word can get the wrong one. An English answer keeps its numbers.
+A long answer is cut at a sentence, and the whole text is always there. The words go to the voice program in a file, never on its command line.
+
+## Wake word
+
+There is none, and nothing here opens the microphone. Whoever wants one starts `hear` from a program of their own; that program records, and decides when.
+
+## For programs
+
+`python -m harness_voice --app-home "$APP_HOME"`: one JSON request on each line, one answer on each line.
+
+| Operation | Members | Answer |
+|---|---|---|
+| `status` | | what is there, and what is missing |
+| `hear` | `data` (base64) or `path`, `from_channel` | `text`, `language`, `seconds`, `by`, `passed_over` |
+| `say` | `text`, `as_ogg` | `data` (base64), `form`, `words`, `language`, `by`, `passed_over` |
+
+A failure has `code`, `detail` (for a log, without words or names of files), `text_el` and `text_en` (for the person).
+
+## What is tested, and what you have to try
+
+The programs in the tests are stand-ins, and the sounds are made and not recorded. So the tests show that a sound goes the right way and is gone
+afterwards. No real model and no real voice was ever started. To check them:
+
+1. Install one program and one model, and write them into `$APP_HOME/config/voice.json`. `echo '{"id":"1","op":"status"}' | python -m harness_voice --app-home "$APP_HOME"`
+   must say `"missing": ""` for it, and a name for `wall`.
+2. Record three notes with your phone: a Greek one, an English one and a mixed one with a "δεν" or a "not" in it. For each one:
+   `echo '{"id":"1","op":"hear","path":"/whole/path/note.ogg","from_channel":true}' | python -m harness_voice --app-home "$APP_HOME"`. The words must be yours, and `$APP_HOME/plugins/voice/tmp` empty.
+3. `echo '{"id":"1","op":"say","text":"Πέρασαν 21 δοκιμές σε 3,5 λεπτά."}'` in the same way gives `data`; decode it with `base64 -d` into a file and listen to it. Above all this
+   shows whether the program works behind the wall.

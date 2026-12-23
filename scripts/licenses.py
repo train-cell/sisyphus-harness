@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python3.12
 """License gate and reuse manifest (plan §3.2).
 
 Checks that every dependency and every reused file has an allowed license, that every reused file

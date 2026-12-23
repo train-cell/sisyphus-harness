@@ -4710,6 +4710,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "RunRef",
         "result": "RunReply"
@@ -4889,6 +4890,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "FinishRequest",
         "result": "RunReply"
@@ -5061,6 +5063,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "ResumeRequest",
         "result": "RunWithToken"
@@ -5401,6 +5404,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "RunRef",
         "result": "RunWithToken"
@@ -5922,6 +5926,204 @@
           "sha256": {
             "t": "contract",
             "name": "Sha256"
+          }
+        }
+      }
+    },
+    "tokenizer.count": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "CountRequest",
+        "result": "TokenCount"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "profile_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "text": {
+            "t": "str"
+          },
+          "serialized": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
+          },
+          "text_class": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "contract",
+                "name": "TextClass"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "contract",
+        "name": "TokenCount"
+      }
+    },
+    "tokenizer.discover_local": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "DiscoverRequest",
+        "result": "TokenizerDiscovery"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "root": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "samples": {
+            "t": "optional",
+            "of": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "text_class": {
+                    "t": "contract",
+                    "name": "TextClass"
+                  },
+                  "input": {
+                    "t": "str"
+                  },
+                  "tokens": {
+                    "t": "int"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "profiles": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "profile": {
+                  "t": "contract",
+                  "name": "TokenizerProfile"
+                },
+                "parity": {
+                  "t": "enum",
+                  "v": [
+                    "not_tested",
+                    "passed",
+                    "incomplete",
+                    "template_mismatch",
+                    "corrected",
+                    "wrong_tokenizer"
+                  ]
+                },
+                "needs_diagnosis": {
+                  "t": "bool"
+                }
+              }
+            }
+          },
+          "skipped": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "reason": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "tokenizer.list_profiles": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ProfilesOfModel",
+        "result": "TokenizerProfileList"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "model_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "profiles": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "profile": {
+                  "t": "contract",
+                  "name": "TokenizerProfile"
+                },
+                "parity": {
+                  "t": "enum",
+                  "v": [
+                    "not_tested",
+                    "passed",
+                    "incomplete",
+                    "template_mismatch",
+                    "corrected",
+                    "wrong_tokenizer"
+                  ]
+                },
+                "needs_diagnosis": {
+                  "t": "bool"
+                }
+              }
+            }
           }
         }
       }
