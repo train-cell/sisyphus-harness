@@ -121,6 +121,9 @@ without it.
 - Two things of a person can still get another name, and the run names both. A link that was there and showed nothing becomes a small text file with
   its target when a package behind it brings a kept file: an earlier command could have made that link. And a file `HEAD` is put aside when a command
   makes the folders `objects` and `refs` beside it.
+- A command can change capital letters in the name of a kept file (`mv CLAUDE.md claude.md`), because macOS takes both for one name and lets it
+  through. The file and its content stay, and it is still known as the one that was there. A program that looks only for `CLAUDE.md` in a list of
+  names would miss it.
   When kernel and command are killed together, nobody looks for new names after that run.
 - A command cannot make a folder `.github`, `.vscode`, `.cargo`, `.docker` or `.kube` in a project that has none, because such a folder can also
   arrive full. In one that is there it can make every file that is not kept. A command that names the kept file in it (`cp a .github/workflows/b.yml`)

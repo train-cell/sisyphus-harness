@@ -56,6 +56,10 @@ impl<'a> Place<'a> {
         Some(Self { folder, name })
     }
 
+    #[allow(
+        clippy::unnecessary_cast,
+        reason = "the number of a disk has 32 bits on macOS and 64 on Linux"
+    )]
     fn number(&self) -> Option<Number> {
         let stat = fstatat(&self.folder, self.name, AtFlags::AT_SYMLINK_NOFOLLOW).ok()?;
         Some((stat.st_dev as u64, stat.st_ino))
