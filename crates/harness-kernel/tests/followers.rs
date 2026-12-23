@@ -66,6 +66,15 @@ fn a_subscriber_whose_token_has_expired_is_refused() {
     worker.pump().expect("the token is valid");
     std::thread::sleep(std::time::Duration::from_millis(2100));
     world.append(RunEventType::Status);
+    // A call that comes before the connection has noticed is refused as well, and it ends the connection.
+    let ask =
+        json!({"jsonrpc": "2.0", "id": "late", "method": "run.get", "params": {"run_id": RUN}});
+    let reply = worker.handle(ask.to_string().as_bytes());
+    assert_eq!(
+        reply.message["error"]["data"]["code"],
+        json!("ERR_UNAUTHENTICATED")
+    );
+    assert!(reply.close);
     let refused = worker.pump().expect_err("the token has expired");
     assert_eq!(refused.code, "ERR_UNAUTHENTICATED");
 }

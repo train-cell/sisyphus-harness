@@ -170,7 +170,21 @@ fn a_worker_token_is_refused_once_its_run_has_expired() {
         .as_str()
         .expect("a run token is answered")
         .to_owned();
+    let mut early = Client::connect(&home.socket());
+    early.handshake(Some(&token));
+    let ask = json!({"run_id": "run-expiring"});
+    let valid = early.call("run.get", ask.clone());
+    assert_eq!(valid["result"]["run_id"], ask["run_id"], "{valid}");
     sleep(Duration::from_secs(3));
+    // The connection that was opened in time ends as well: it is told why, and it is closed.
+    let late = early.read_raw().expect("the reason");
+    let late: Value = serde_json::from_str(&late).expect("JSON");
+    assert_eq!(
+        late["error"]["data"]["code"],
+        json!("ERR_UNAUTHENTICATED"),
+        "{late}"
+    );
+    assert!(early.read_raw().is_none(), "the connection is closed");
     let mut worker = Client::connect(&home.socket());
     let reply = worker.handshake(Some(&token));
     assert_eq!(

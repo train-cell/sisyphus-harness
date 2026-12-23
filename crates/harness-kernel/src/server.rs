@@ -72,6 +72,7 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
     let listener = UnixListener::bind(&socket)?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
     listener.set_nonblocking(true)?;
+    let me = nix::unistd::geteuid().as_raw();
     let own_socket = file_at(&socket);
     let is_ours = |socket: &Path| own_socket.is_some() && file_at(socket) == own_socket;
     let mut socket_checked = Instant::now();
@@ -82,7 +83,7 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
         match listener.accept() {
             Ok((stream, _)) => {
                 last_activity = Instant::now();
-                accept(app, stream);
+                accept(app, stream, me);
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             Err(error) => {
@@ -134,8 +135,8 @@ fn drain(app: &App) {
     }
 }
 
-fn accept(app: &Arc<App>, stream: UnixStream) {
-    let me = nix::unistd::geteuid().as_raw();
+/// Gives a new connection its thread. Only the user `me`, whose process this is, may talk to the kernel.
+fn accept(app: &Arc<App>, stream: UnixStream, me: u32) {
     match peer_uid(&stream) {
         Ok(uid) if uid == me => {}
         _ => {
@@ -279,6 +280,28 @@ pub fn write_line(mut stream: &UnixStream, message: &Value) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
+
+    /// The user of the other end is read from the socket itself. A connection of another user gets no answer at all and
+    /// takes no place among the clients.
+    #[test]
+    fn a_connection_of_another_user_is_closed_without_an_answer() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = crate::home::Home::prepare(folder.path()).unwrap();
+        let app = Arc::new(App::open(home).unwrap());
+        let me = nix::unistd::geteuid().as_raw();
+        let (mut client, kernel) = UnixStream::pair().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        accept(&app, kernel, me + 1);
+        assert_eq!(client.read(&mut [0; 16]).unwrap(), 0, "closed at once");
+        assert_eq!(app.clients.load(Ordering::SeqCst), 0);
+        let (_client, kernel) = UnixStream::pair().unwrap();
+        accept(&app, kernel, me);
+        assert_eq!(app.clients.load(Ordering::SeqCst), 1);
+        app.request_stop();
+    }
 
     #[test]
     fn a_subscriber_is_never_closed_for_idleness() {
