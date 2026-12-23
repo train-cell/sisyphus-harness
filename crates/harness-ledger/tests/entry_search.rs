@@ -50,6 +50,7 @@ fn a_past_turn_is_found_in_greek_and_english_with_its_exact_place() {
         assert_eq!(hit.role, "assistant");
         assert_eq!(hit.created_at, entry.created_at);
         assert!(hit.also_in.is_empty());
+        assert!(hit.score.reason.starts_with("the words"), "{:?}", hit.score);
         let cut: String = body
             .chars()
             .skip(hit.start)
@@ -429,6 +430,16 @@ fn pages_follow_each_other_without_a_gap_or_a_repeat() {
         }
     }
     assert_eq!(pages, 5);
+    let exactly = EntrySearch {
+        limit: 24,
+        ..question(ONE, query, &words)
+    };
+    let page = search(&ledger, &exactly, no_text).unwrap();
+    assert_eq!(
+        (page.items.len(), page.next_cursor),
+        (24, None),
+        "nothing follows a page that has all"
+    );
     assert_eq!(seen, (0..23).rev().collect::<Vec<i64>>());
 }
 
