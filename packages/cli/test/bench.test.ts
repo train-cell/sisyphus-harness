@@ -150,7 +150,13 @@ describe("bench hardware", () => {
     const values = new Map(profile.readings.map(({ reading_id: id, value }) => [id, value]));
     for (const id of [
       ...["cpu_one_core", "cpu_all_cores", "memory_speed", "disk_write", "process_start"],
-      ...["sandbox_start", "ledger_commit", "test_jobs_at_once", "sandboxes_at_once"],
+      ...[
+        "sandbox_start",
+        "ledger_commit",
+        "test_jobs_at_once",
+        "sandboxes_at_once",
+        "memory_free",
+      ],
     ])
       expect(values.get(id), `${id}: ${JSON.stringify(profile.reasons)}`).toBeGreaterThan(0);
 

@@ -7,6 +7,7 @@ type Limit = Exclude<keyof HardwareProfile["limits"], "local_model_bytes">;
 
 const NAMES: Readonly<Record<string, string>> = {
   memory_total: "Memory",
+  memory_free: "Memory free before",
   cpu_one_core: "Processor, one core",
   cpu_all_cores: "Processor, all cores",
   memory_speed: "Copy in memory",
@@ -40,7 +41,9 @@ function amount(value: number, unit: Reading["unit"]): string {
     case "mb_per_second":
       return value >= 1000 ? `${number(value / 1000)} GB/s` : `${number(value)} MB/s`;
     case "million_steps_per_second":
-      return `${number(value)} million steps/s`;
+      return value >= 1000
+        ? `${number(value / 1000)} billion steps/s`
+        : `${number(value)} million steps/s`;
     case "milliseconds":
       return `${number(value)} ms`;
     case "percent":

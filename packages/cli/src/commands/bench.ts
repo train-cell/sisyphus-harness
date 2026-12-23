@@ -4,7 +4,13 @@ import { performance } from "node:perf_hooks";
 import { BRAND, type KernelClient, validate } from "@harness/protocol";
 import { limitsOf, type Reason } from "../bench/hardware/limits.ts";
 import { FULL, measure, type Pace, thisMachine } from "../bench/hardware/measure.ts";
-import { type HardwareProfile, type Look, nothing, readingOf } from "../bench/hardware/numbers.ts";
+import {
+  type HardwareProfile,
+  type Look,
+  nothing,
+  readingOf,
+  type Unit,
+} from "../bench/hardware/numbers.ts";
 import { waitForRoom } from "../bench/hardware/wait.ts";
 import { profileText } from "../bench/hardware/words.ts";
 import { Workshop } from "../bench/hardware/workshop.ts";
@@ -66,23 +72,22 @@ async function bench(invocation: Invocation, pace: Pace): Promise<ExitCode> {
   return EXIT.success;
 }
 
-/** What says how far the numbers can be believed: a busy computer, or one that ran on its battery. */
+/** What says how far the numbers can be believed: a computer that was busy or short of memory, or one that ran on its battery. */
 function aroundLooks(before: Now, after: Now): Look[] {
-  const load = before.load_per_core;
+  const one = (id: string, unit: Unit, value: number | null, what: string): Look =>
+    value === null
+      ? nothing(id, unit, `the system does not say ${what}`)
+      : readingOf(id, unit, [value]);
   const looks = [
-    load === null
-      ? nothing("load_before", "count", "the system does not say how busy the processor is")
-      : readingOf("load_before", "count", [load]),
+    one("memory_free", "percent", before.memory_free_percent, "how much memory is free"),
+    one("load_before", "count", before.load_per_core, "how busy the processor is"),
   ];
   if (before.power === "none") return looks;
-  const battery = (id: string, percent: number | null) =>
-    percent === null
-      ? nothing(id, "percent", "the system does not say how full the battery is")
-      : readingOf(id, "percent", [percent]);
+  const full = "how full the battery is";
   return [
     ...looks,
-    battery("battery_before", before.battery_percent),
-    battery("battery_after", after.battery_percent),
+    one("battery_before", "percent", before.battery_percent, full),
+    one("battery_after", "percent", after.battery_percent, full),
   ];
 }
 
