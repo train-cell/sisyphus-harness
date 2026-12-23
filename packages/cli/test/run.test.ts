@@ -111,6 +111,23 @@ describe("run", () => {
   });
 });
 
+describe("a conversation that goes on", () => {
+  it("keeps the places of --scope also after a plan in between", async () => {
+    await shop.scene([says(text("Ναι."))]);
+    await run(["Κοίτα", "-m", "accept-edits", "--scope", "μέσα"]);
+    await shop.modelSays([says(text("Το σχέδιο."))]);
+    expect((await run(["Σχεδίασε", "-c", "-m", "plan"])).exit).toBe(0);
+    await shop.modelSays([
+      writes("b.txt", "δύο\n"),
+      writes("μέσα/c.txt", "τρία\n", "c2"),
+      says(text("Ναι.")),
+    ]);
+    await run(["Γράψε", "-c", "-m", "accept-edits"]);
+    expect(existsSync(shop.inProject("b.txt"))).toBe(false);
+    expect(existsSync(shop.inProject("μέσα/c.txt"))).toBe(true);
+  });
+});
+
 describe("a question of a run", () => {
   it("shows the whole command and runs it after a yes", async () => {
     await shop.scene([bash("mkdir δοκιμή && touch δοκιμή/x"), says(text("Έγινε."))]);

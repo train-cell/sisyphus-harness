@@ -118,7 +118,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
         before !== null && named.length === 0 && mode === modeIn(before)
           ? before.contract.acceptance_checks
           : checksFor(mode, named, await testCommandOf(project.ref.root)),
-      scope: before !== null && scope.length === 0 ? before.contract.editable_scope : scope,
+      scope: before !== null && scope.length === 0 ? before.scope : scope,
       ...(before === null ? {} : { tree: before.tree }),
       ...(copy === null
         ? {}

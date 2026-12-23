@@ -52,6 +52,8 @@ export interface Earlier {
   readonly tree: SessionTree;
   /** The contract of its last run. A follow-up keeps its limits. */
   readonly contract: TaskContract;
+  /** What its runs may change. A plan may change nothing, so then it is the one of the run before. */
+  readonly scope: readonly string[];
   /** The model that it worked with. */
   readonly model: string;
   /** It was forked from another conversation and has no run of its own yet. */
@@ -88,14 +90,20 @@ export async function earlier(
       `a run of this conversation has not ended: ${tree.openRuns.join(", ")}. Watch, resume or cancel it first`,
     );
   }
-  const { runs } = await system.call("run.list", { session_id: session.session_id, limit: 1 });
+  const { runs } = await system.call("run.list", { session_id: session.session_id, limit: 500 });
   const last = runs[0]?.run_id ?? (await runBefore(system, session));
   if (last === null)
     throw new UsageError("this conversation has no run, so there is nothing to go on with");
   const { contract } = await system.call("run.get", { run_id: last });
+  const changing = contract.mode === "plan" ? runs.find(({ mode }) => mode !== "plan") : undefined;
+  const limits =
+    changing === undefined
+      ? contract
+      : (await system.call("run.get", { run_id: changing.run_id })).contract;
   return {
     tree,
     contract,
+    scope: limits.editable_scope,
     model: session.model_profile,
     isFork: runs.length === 0,
     home: session.repo_root,
