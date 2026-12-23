@@ -271,3 +271,68 @@ fn an_arena_experiment_is_registered_run_and_reported_through_the_ledger() {
         "a misspelt key is refused: {typo}"
     );
 }
+
+/// The members that the contract of `name` declares, read from the schemas by the protocol crate.
+fn declared_members(name: &str) -> std::collections::BTreeSet<String> {
+    let table = harness_protocol::schema::definitions().expect("the schemas load");
+    let node = table.get(name).unwrap_or_else(|| panic!("no type {name}"));
+    node["properties"]
+        .as_object()
+        .expect("an object type")
+        .keys()
+        .cloned()
+        .collect()
+}
+
+fn members_of(value: &serde_json::Value) -> std::collections::BTreeSet<String> {
+    value
+        .as_object()
+        .expect("an object")
+        .keys()
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn an_idea_card_is_answered_with_every_member_of_its_contract() {
+    // The contract requires `created_at`, which the first version of this answer left out (round two, point 13).
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut owner = owner(&home);
+    let added = owner.call(
+        "ideas.add",
+        json!({"source_url": "https://example.test/idea", "source_version": null, "license": null, "summary": "ιδέα"}),
+    );
+    let card = added["result"].clone();
+    assert_eq!(
+        members_of(&card),
+        declared_members("IdeaCard"),
+        "ideas.add: {added}"
+    );
+    let idea_id = card["idea_id"].as_str().expect("an idea id").to_owned();
+    let listed = owner.call("ideas.list", json!({}));
+    let items = listed["result"]["items"]
+        .as_array()
+        .expect("a page of idea cards");
+    assert!(!items.is_empty(), "the idea is listed: {listed}");
+    for item in items {
+        assert_eq!(
+            members_of(item),
+            declared_members("IdeaCard"),
+            "ideas.list: {listed}"
+        );
+    }
+    let resolved = owner.call(
+        "ideas.resolve",
+        json!({"idea_id": idea_id, "to": "testing", "reason": "δοκιμή"}),
+    );
+    assert_eq!(
+        members_of(&resolved["result"]),
+        declared_members("IdeaCard"),
+        "ideas.resolve: {resolved}"
+    );
+    assert_eq!(
+        resolved["result"]["created_at"], card["created_at"],
+        "the same creation time"
+    );
+}
