@@ -257,6 +257,7 @@ pub fn finish(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
 /// `run.take_over`: gives a run whose worker is lost to the caller, with the token of a new lease epoch.
 pub fn take_over(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let (run_id, key) = lost_run(context, params)?;
+    let _giving = context.app.workers.giving();
     let answer = runs::take_over(&context.app.ledger, &key, run_id, is_lost(context))
         .map_err(KernelError::from)?;
     with_token(context, &answer.value)
@@ -266,6 +267,7 @@ pub fn take_over(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
 /// reconciles and none of its effects is open.
 pub fn close(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let (run_id, key) = lost_run(context, params)?;
+    let _giving = context.app.workers.giving();
     let answer = runs::close(&context.app.ledger, &key, run_id, is_lost(context))
         .map_err(KernelError::from)?;
     Ok(json!({"run": to_value(&answer.value)?}))

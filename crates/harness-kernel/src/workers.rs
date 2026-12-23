@@ -26,9 +26,17 @@ struct Life {
 #[derive(Debug, Default)]
 pub struct Workers {
     leases: Mutex<HashMap<(String, i64), Life>>,
+    /// See `giving`.
+    giving: Mutex<()>,
 }
 
 impl Workers {
+    /// Held by a call that gives a run to somebody or closes a lost one, from before it asks until the new lease has its sign of
+    /// life. Between the commit of the new lease and that sign the run looks lost, and the next caller would take it again.
+    pub fn giving(&self) -> MutexGuard<'_, ()> {
+        self.giving.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// A token of this lease was given to somebody, who has not connected yet.
     pub fn expect(&self, run_id: &str, epoch: i64, now: Instant) {
         self.change(run_id, epoch, now, |_| {});

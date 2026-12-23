@@ -4,13 +4,17 @@
 
 mod common;
 
+use common::in_process::World;
 use common::kills::{assert_proof, doomed_at, killed_at_a_fault_point, wait_death};
 use common::work::{
-    code_of, contract, moves, ok, receipt, submitted, system, token_of, with_effect, worker,
+    code_of, contract, moves, ok, receipt, submitted, system, token_of, until_lost, with_effect,
+    worker,
 };
 use common::{Client, Home, start, wait_for_socket};
 use harness_kernel::workers::GRACE;
+use harness_ledger::runs::{self, CommandKey, SubmitRun};
 use serde_json::{Value, json};
+use std::sync::Barrier;
 use std::time::{Duration, Instant};
 
 fn take_over(client: &mut Client, command: &str, run_id: &str) -> Value {
@@ -18,19 +22,6 @@ fn take_over(client: &mut Client, command: &str, run_id: &str) -> Value {
         "run.take_over",
         json!({"command_id": command, "run_id": run_id}),
     )
-}
-
-/// Calls until the kernel counts the worker as lost. A slow computer only makes this longer.
-fn until_lost(mut call: impl FnMut() -> Value) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        let answer = call();
-        if code_of(&answer) != "ERR_WORKER_ALIVE" {
-            return answer;
-        }
-        assert!(Instant::now() < deadline, "the worker never counts as lost");
-        std::thread::sleep(Duration::from_millis(100));
-    }
 }
 
 #[test]
@@ -245,4 +236,160 @@ fn a_run_of_an_earlier_start_is_taken_over_at_once() {
         "ERR_COMMAND_CONFLICT",
         "one run, one end"
     );
+}
+
+/// The same worker process as before the start: it asks for its run again, as after any lost connection, and repeats the
+/// command that it had no answer to. It must not hear "dispatched" for an effect that the ledger calls unknown.
+#[test]
+fn a_repeat_after_a_start_does_not_say_dispatched_for_an_effect_that_is_unknown() {
+    let home = Home::new();
+    let mut kernel = start(&home);
+    let mut first = system(&home);
+    let old = submitted(&mut first, "run-1");
+    let submit = json!({"command_id": "submit-again", "contract": contract("run-2")});
+    let token = token_of(&first.call("run.submit", submit.clone()));
+    drop(old);
+    let mut before = worker(&home, &token);
+    let effect = with_effect(&mut before, "run-2", "μήνυμα.txt");
+    let send = json!({"command_id": "send-1", "run_id": "run-2", "effect_id": effect});
+    ok(before.call("run.dispatch_effect", send));
+    kernel.stop();
+
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let token = token_of(&system.call("run.submit", submit));
+    let mut again = Client::connect(&home.socket());
+    again.handshake(Some(&token));
+    // The kernel tells a worker without a lease so, and closes. It gets no answer to the repeat.
+    let told = again.read_raw().unwrap_or_default();
+    assert!(told.contains("ERR_STALE_LEASE"), "{told}");
+    let taken = ok(take_over(&mut system, "take", "run-2"));
+    assert_eq!(taken["run"]["state"], json!("reconciling"));
+}
+
+/// A run that waits is still held by the worker that waits.
+#[test]
+fn a_living_worker_that_waits_keeps_its_run() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let token = submitted(&mut system, "run-1");
+    let mut old = worker(&home, &token);
+    ok(old.call("run.append_event", moves("run-1", "running")));
+    ok(old.call("run.append_event", moves("run-1", "waiting_input")));
+    let resume = json!({"command_id": "resume", "run_id": "run-1"});
+    let refused = system.call("run.resume", resume.clone());
+    assert_eq!(code_of(&refused), "ERR_WORKER_ALIVE", "{refused}");
+    ok(old.call("run.append_event", moves("run-1", "running")));
+    ok(old.call("run.append_event", moves("run-1", "waiting_input")));
+    drop(old);
+    let resumed = ok(until_lost(|| system.call("run.resume", resume.clone())));
+    assert_eq!(resumed["run"]["lease_epoch"], json!(1));
+}
+
+/// A run of this ledger that no worker of this start has ever held.
+fn abandoned(world: &World, run_id: &str) {
+    let request = SubmitRun {
+        key: CommandKey {
+            principal: "owner".into(),
+            command_id: format!("submit-{run_id}"),
+        },
+        contract: harness_protocol::decode::decode(&contract(run_id)).expect("a contract"),
+        parent_run_id: None,
+    };
+    runs::submit(&world.app.ledger, request).expect("the run");
+}
+
+fn asks(world: &World, method: &str, params: Value) -> Value {
+    let request = json!({"jsonrpc": "2.0", "id": "req-1", "method": method, "params": params});
+    world
+        .session("system.token")
+        .handle(request.to_string().as_bytes())
+        .message
+}
+
+/// Between the commit of a take-over and the sign of life of its new lease there is a moment in which the run looks lost.
+#[test]
+fn of_many_callers_at_the_same_moment_one_gets_the_run() {
+    const CALLERS: usize = 4;
+    let world = World::new();
+    for round in 0..100 {
+        let run = format!("run-{round}");
+        abandoned(&world, &run);
+        let together = Barrier::new(CALLERS);
+        let answers: Vec<Value> = std::thread::scope(|scope| {
+            let callers: Vec<_> = (0..CALLERS)
+                .map(|caller| {
+                    let (world, run, together) = (&world, &run, &together);
+                    scope.spawn(move || {
+                        let params =
+                            json!({"command_id": format!("take-{run}-{caller}"), "run_id": run});
+                        together.wait();
+                        asks(world, "run.take_over", params)
+                    })
+                })
+                .collect();
+            callers
+                .into_iter()
+                .map(|caller| caller.join().expect("a caller"))
+                .collect()
+        });
+        let given = answers
+            .iter()
+            .filter(|answer| answer.get("result").is_some());
+        assert_eq!(given.count(), 1, "{run}: {answers:?}");
+        let lease = runs::get(&world.app.ledger, &run).unwrap().lease_epoch;
+        assert_eq!(lease, 1, "{run}");
+    }
+}
+
+/// The same rule without luck: while one caller gives a run away, no other call decides who holds it.
+#[test]
+fn a_run_is_given_away_or_closed_by_one_call_at_a_time() {
+    let world = World::new();
+    abandoned(&world, "run-lost");
+    abandoned(&world, "run-closed");
+    abandoned(&world, "run-waits");
+    let waits = harness_ledger::runs::TransitionRun {
+        run_id: "run-waits".into(),
+        lease_epoch: 0,
+        to: harness_protocol::contracts_generated::run_generated::RunState::Running,
+        reason: None,
+    };
+    runs::transition(&world.app.ledger, &waits).unwrap();
+    let to = harness_protocol::contracts_generated::run_generated::RunState::Paused;
+    runs::transition(
+        &world.app.ledger,
+        &harness_ledger::runs::TransitionRun { to, ..waits },
+    )
+    .unwrap();
+    let calls = [
+        (
+            "run.take_over",
+            json!({"command_id": "a", "run_id": "run-lost"}),
+        ),
+        (
+            "run.close",
+            json!({"command_id": "b", "run_id": "run-closed"}),
+        ),
+        (
+            "run.resume",
+            json!({"command_id": "c", "run_id": "run-waits"}),
+        ),
+        (
+            "run.submit",
+            json!({"command_id": "d", "contract": contract("run-new")}),
+        ),
+    ];
+    for (method, params) in calls {
+        std::thread::scope(|scope| {
+            let giving = world.app.workers.giving();
+            let caller = scope.spawn(|| asks(&world, method, params));
+            std::thread::sleep(Duration::from_millis(150));
+            assert!(!caller.is_finished(), "{method} does not wait");
+            drop(giving);
+            let answer = caller.join().expect("the caller");
+            assert!(answer.get("result").is_some(), "{method}: {answer}");
+        });
+    }
 }
