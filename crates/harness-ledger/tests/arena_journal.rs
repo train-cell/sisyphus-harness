@@ -152,9 +152,11 @@ fn arena_results_count_every_attempt_per_arm_and_an_outcome_is_one_of_four() {
         },
     )
     .unwrap();
-    let result = |task: &str, outcome: &str, cost: Option<f64>| NewResult {
+    let result = |attempt: i64, task: &str, outcome: &str, cost: Option<f64>| NewResult {
         task_id: task.into(),
         repetition: 1,
+        attempt,
+        isolation: None,
         outcome: outcome.into(),
         turns: Some(2),
         tool_errors: Some(0),
@@ -163,24 +165,25 @@ fn arena_results_count_every_attempt_per_arm_and_an_outcome_is_one_of_four() {
         usage: Usage {
             input_uncached_tokens: None,
             input_cached_tokens: None,
+            cache_write_tokens: None,
             output_tokens: Some(10),
             reasoning_tokens: None,
             cost_usd: cost,
             cost_source: None,
         },
     };
-    arena::record_result(&ledger, "run-a", &result("task-1", "solved", None)).unwrap();
-    arena::record_result(&ledger, "run-a", &result("task-2", "failed", Some(0.01))).unwrap();
-    arena::record_result(&ledger, "run-a", &result("task-3", "failed", None)).unwrap();
+    arena::record_result(&ledger, "run-a", &result(1, "task-1", "solved", None)).unwrap();
+    arena::record_result(&ledger, "run-a", &result(2, "task-2", "failed", Some(0.01))).unwrap();
+    arena::record_result(&ledger, "run-a", &result(3, "task-3", "failed", None)).unwrap();
     assert_eq!(
-        arena::record_result(&ledger, "run-a", &result("task-1", "solved", None))
+        arena::record_result(&ledger, "run-a", &result(4, "task-1", "solved", None))
             .unwrap_err()
             .code(),
         "ERR_COMMAND_CONFLICT",
         "a task and repetition has one result"
     );
     assert_eq!(
-        arena::record_result(&ledger, "run-a", &result("task-4", "lost", None))
+        arena::record_result(&ledger, "run-a", &result(5, "task-4", "lost", None))
             .unwrap_err()
             .code(),
         "ERR_SCHEMA_ENUM"
@@ -311,4 +314,107 @@ fn a_finished_run_of_the_contract_is_kept_with_its_attempts_and_its_report() {
     let counts = arena::outcome_counts(&ledger, "exp-1").unwrap();
     let outcomes: Vec<(&str, i64)> = counts.iter().map(|row| (row.1.as_str(), row.2)).collect();
     assert_eq!(outcomes, [("solved", 1), ("timeout", 1)]);
+}
+
+/// An interrupted attempt and its rerun share task and repetition, and both are kept, because every attempt counts. A result
+/// is never made again, and a number is never used twice (decision D14).
+#[test]
+fn an_interrupted_attempt_and_its_rerun_are_both_kept_and_a_result_is_final() {
+    let (home, ledger) = fresh();
+    let run = NewArenaRun {
+        arena_run_id: "run-again".into(),
+        experiment_id: None,
+        purpose: "baseline".into(),
+        arm: "arm-a".into(),
+        model_id: "m".into(),
+        suite_id: "suite".into(),
+        suite_sha256: common::hash_of("suite"),
+        started_utc: "2026-12-23T19:00:00.000Z".into(),
+        settings: json!({}),
+        cache_state: "unknown".into(),
+        finished_utc: None,
+        attempts: vec![],
+        report: None,
+    };
+    arena::record_run(&ledger, &run).unwrap();
+    let result = |attempt: i64, task: &str, outcome: &str, wall: Option<&str>| NewResult {
+        task_id: task.into(),
+        repetition: 0,
+        attempt,
+        outcome: outcome.into(),
+        isolation: wall.map(str::to_owned),
+        turns: None,
+        tool_errors: None,
+        wall_ms: None,
+        evidence_sha256: common::hash_of(task),
+        usage: Usage {
+            input_uncached_tokens: Some(900),
+            input_cached_tokens: Some(0),
+            cache_write_tokens: Some(600),
+            output_tokens: Some(10),
+            reasoning_tokens: None,
+            cost_usd: None,
+            cost_source: None,
+        },
+    };
+    let record = |input: &NewResult| arena::record_result(&ledger, "run-again", input);
+    record(&result(1, "task-1", "crashed", None)).unwrap();
+    record(&result(2, "task-1", "crashed", None)).unwrap();
+    let kept = record(&result(3, "task-1", "solved", Some("macos-sandbox-exec"))).unwrap();
+    assert_eq!(kept.isolation.as_deref(), Some("macos-sandbox-exec"));
+    for (again, why) in [
+        (result(4, "task-1", "solved", None), "a second success"),
+        (result(4, "task-1", "failed", None), "another result"),
+        (
+            result(2, "task-2", "solved", None),
+            "a number that is taken",
+        ),
+    ] {
+        let refused = record(&again).expect_err(why);
+        assert_eq!(refused.code(), "ERR_COMMAND_CONFLICT", "{why}");
+    }
+    let zero = record(&result(0, "task-2", "solved", None)).unwrap_err();
+    assert_eq!(zero.code(), "ERR_SCHEMA_RANGE");
+    let connection = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    let mut rows = connection
+        .prepare(
+            "SELECT attempt, outcome, isolation, cache_write_tokens FROM arena_results ORDER BY attempt",
+        )
+        .unwrap();
+    let stored: Vec<(i64, String, Option<String>, i64)> = rows
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let wall = Some("macos-sandbox-exec".to_owned());
+    assert_eq!(
+        stored,
+        [
+            (1, "crashed".to_owned(), None, 600),
+            (2, "crashed".to_owned(), None, 600),
+            (3, "solved".to_owned(), wall, 600),
+        ]
+    );
+    // The same rules hold for a run that arrives as a whole.
+    let whole = |attempts: Vec<NewResult>| {
+        let run = NewArenaRun {
+            arena_run_id: "run-whole".into(),
+            finished_utc: Some("2026-12-23T20:00:00.000Z".into()),
+            attempts,
+            ..run.clone()
+        };
+        arena::record_run(&ledger, &run)
+    };
+    let twice = vec![
+        result(1, "task-1", "failed", None),
+        result(2, "task-1", "solved", None),
+    ];
+    assert_eq!(whole(twice).unwrap_err().code(), "ERR_CONTRACT_RULE");
+    let again = vec![
+        result(1, "task-1", "crashed", None),
+        result(2, "task-1", "solved", None),
+    ];
+    assert_eq!(whole(again).unwrap().attempts.len(), 2);
 }

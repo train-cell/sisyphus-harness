@@ -63,7 +63,7 @@ fn run(purpose: &str) -> Value {
 }
 
 fn result(cost: f64) -> Value {
-    json!({"arena_run_id": "arun-1", "result": {"task_id": "task-1", "repetition": 1, "outcome": "solved",
+    json!({"arena_run_id": "arun-1", "result": {"task_id": "task-1", "repetition": 1, "attempt": 1, "outcome": "solved", "isolation": "none",
         "turns": null, "tool_errors": null, "wall_ms": null, "evidence_sha256": DIGEST.repeat(32),
         "usage": {"cost_usd": cost, "input_uncached_tokens": null, "input_cached_tokens": null,
             "output_tokens": null}}})
