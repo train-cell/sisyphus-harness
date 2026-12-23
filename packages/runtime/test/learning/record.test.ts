@@ -56,6 +56,7 @@ describe("the rounds of a run", () => {
         code: "ERR_COMMAND",
         turn: 3,
       },
+      { kind: "check", tool: "", target: "note", text: "", ok: true, turn: 3 },
     ]);
   });
 
@@ -98,7 +99,7 @@ describe("the rounds of a run", () => {
       },
     });
     const [round] = await roundsOfRun(ran);
-    expect(round?.acts.map((act) => act.target)).toEqual(["ls"]);
+    expect(round?.acts.map((act) => act.target)).toEqual(["ls", "note"]);
     expect(round?.failures).toBe(0);
     expect(JSON.stringify(round)).not.toContain("Learn this");
   });

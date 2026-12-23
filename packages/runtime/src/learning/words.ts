@@ -20,8 +20,9 @@ export interface Sentence {
   readonly isQuestion: boolean;
 }
 
-/** Longer quotes are somebody else's words, or a paste. */
+/** Longer quotes are somebody else's words, or a paste. A command as code may have more words. */
 const MAX_NAME_WORDS = 3;
+const MAX_CODE_WORDS = 8;
 const MAX_NAME_LETTERS = 80;
 
 const PIECES = new RegExp(
@@ -88,7 +89,10 @@ export function sentencesOf(message: string): Sentence[] {
       else if (text !== "") words.push(wordAt(",", at, "mark"));
       if (/[.…]/u.test(dots)) close(".");
       else if (dots.includes(":")) words.push(wordAt(",", at + text.length, "mark"));
-    } else if (quoted !== undefined && isName(quoted)) {
+    } else if (
+      quoted !== undefined &&
+      isName(quoted, code === undefined ? MAX_NAME_WORDS : MAX_CODE_WORDS)
+    ) {
       words.push(wordAt(quoted, at + 1, "name"));
     } else if (mark !== undefined && ENDS.has(mark)) {
       close(mark);
@@ -106,10 +110,10 @@ function quoteIn(groups: { [name: string]: string | undefined }): string | undef
   return groups.greek ?? groups.curly ?? groups.straight ?? groups.single;
 }
 
-function isName(quoted: string): boolean {
+function isName(quoted: string, most: number): boolean {
   const text = quoted.trim();
   if (text === "" || text.length > MAX_NAME_LETTERS) return false;
-  return text.split(/\s+/u).length <= MAX_NAME_WORDS;
+  return text.split(/\s+/u).length <= most;
 }
 
 function wordAt(text: string, start: number, kind: Word["kind"]): Word {

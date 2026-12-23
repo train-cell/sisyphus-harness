@@ -66,11 +66,14 @@ export async function placeFor(search: Search, shelf: Shelf): Promise<Decision> 
       .lessons.filter((lesson) => lesson.project_id === project_id)
       .map((lesson) => ({ item, lesson, relation: relationOf(claim, lesson.claim) })),
   );
+  const known = shelved.find(({ live }) => says(live, claim, project_id));
+  if (known !== undefined) {
+    const where = newestOf(known).artifact_id;
+    return { kind: "stop", reason: "already_known", where };
+  }
   const same = near.find(({ relation }) => relation === "same");
   if (same !== undefined) {
-    const where = newestOf(same.item).artifact_id;
-    const isLive = same.item.live?.lessons.some((lesson) => lesson.line === same.lesson.line);
-    return { kind: "stop", reason: isLive ? "already_known" : "already_waiting", where };
+    return { kind: "stop", reason: "already_waiting", where: newestOf(same.item).artifact_id };
   }
   const opposite = near.find(({ relation }) => relation === "opposite");
   if (opposite !== undefined) {
@@ -92,6 +95,11 @@ export async function placeFor(search: Search, shelf: Shelf): Promise<Decision> 
 export function newestOf({ live, waiting }: Shelved): Version {
   return (waiting ?? live) as Version;
 }
+
+const says = (version: Version | null, claim: Claim, project_id: string): boolean =>
+  version?.lessons.some(
+    (lesson) => lesson.project_id === project_id && relationOf(claim, lesson.claim) === "same",
+  ) === true;
 
 const isSame = (one: Shelved, two: Shelved): boolean =>
   newestOf(one).artifact_id === newestOf(two).artifact_id;

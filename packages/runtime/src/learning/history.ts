@@ -13,10 +13,10 @@ export interface Source {
 
 /** One thing that the harness did with a tool. The output of the tool is not here, and nothing is learned from it. */
 export interface Act {
-  /** `look` changes nothing. `other` is a tool that is neither a command nor a file. */
-  readonly kind: "command" | "write" | "look" | "other";
+  /** `look` changes nothing. `other` is neither a command nor a file. `check` is a required check at the end. */
+  readonly kind: "command" | "write" | "look" | "other" | "check";
   readonly tool: string;
-  /** The command, or the path of the file. */
+  /** The command, the path of the file, or the ID of the check. */
   readonly target: string;
   /** What was written into the file. */
   readonly text: string;

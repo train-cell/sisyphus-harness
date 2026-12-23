@@ -110,6 +110,8 @@ export interface Habit {
   readonly taught: () => unknown[];
   readonly otherwise: () => unknown[];
   readonly broken?: readonly string[];
+  /** The world of each room, when it is no plain shop. */
+  readonly shop?: () => Shop;
 }
 
 export interface Replays extends ReplayPlace {
@@ -153,7 +155,7 @@ export function rooms(habit: Habit, root = COPY): Replays {
           provider,
           modelId: "replay-model",
           systemPrompt: BASE_PROMPT,
-          host: new Shop(habit.broken),
+          host: habit.shop?.() ?? new Shop(habit.broken),
           gate: allowAll,
           checks: passes,
           clock: new TestClock(),

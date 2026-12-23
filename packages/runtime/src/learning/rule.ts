@@ -2,6 +2,7 @@
  * The text of a rule, and how two rules stand to each other. The sentence is always ours: of the person come only the
  * names, and the case that they named. So a rule can be read back, and nothing else of a message gets into it.
  */
+import { canonicalJson } from "@harness/protocol";
 import type { Expectation, Language, Lesson, Unit } from "./lesson.ts";
 import { read, type Wish } from "./wishes.ts";
 import { plain } from "./words.ts";
@@ -138,7 +139,7 @@ export type Relation = "same" | "opposite" | "same_subject" | "none";
 
 /** `mine` is the new rule. */
 export function relationOf(mine: Claim, other: Claim): Relation {
-  if (JSON.stringify(mine) === JSON.stringify(other)) return "same";
+  if (canonicalJson(mine) === canonicalJson(other)) return "same";
   const shared = namesIn(mine).some((name) => namesIn(other).includes(name));
   const bothSpeak =
     (mine.language !== null && other.language !== null) ||

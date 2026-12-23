@@ -97,8 +97,12 @@ export async function roundsOf(
         turn,
       });
     } else if (payload.phase === "check" && payload.required === true) {
-      if (payload.outcome === "passed") round.checked = true;
+      const ok = payload.outcome === "passed";
+      if (ok) round.checked = true;
       else round.failures += 1;
+      const target = String(payload.check_id);
+      const at = round.acts.at(-1)?.turn ?? 0;
+      round.acts.push({ kind: "check", tool: "", target, text: "", ok, turn: at });
     }
   }
   return rounds;

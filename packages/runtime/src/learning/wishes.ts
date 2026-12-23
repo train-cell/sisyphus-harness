@@ -237,6 +237,8 @@ const SKIPPED: ReadonlySet<string> = new Set(["with", "to", "με", "σε", "γ�
 function nameBefore(words: readonly Word[], at: number, greek: boolean): string | null {
   let end = at;
   while (isMark(words[end - 1]) || is(words[end - 1], lexicon.FILLERS)) end -= 1;
+  // Greek has the verb at the end too: `yarn ήθελα, όχι pnpm`.
+  if (is(words[end - 1], lexicon.WANT)) end -= 1;
   let start = end;
   while (isInName(words, start - 1)) start -= 1;
   return namesOf(words.slice(start, end), "last", greek);
