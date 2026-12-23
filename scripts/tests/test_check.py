@@ -2,7 +2,9 @@
 
 import json
 import os
+import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -207,6 +209,7 @@ def test_forgotten_test_files_are_found() -> None:
         "apps/web/e2e/c.spec.ts",
         "python/tests/x/test_d.py",
         "python/harness_x/test_e.py",
+        "packages/a/test/fixtures/i.test.ts",
         "python/tests/x/fixtures/test_f.py",
         "crates/a/tests/g.rs",
         "crates/a/tests/common/mod.rs",
@@ -214,8 +217,169 @@ def test_forgotten_test_files_are_found() -> None:
     ]
     ran = {"packages/a/test/a.test.ts", "python/tests/x/test_d.py"}
     assert steps.forgotten("typescript", names, ran) == ["packages/a/src/b.test.tsx"]
-    assert steps.forgotten("python", names, ran) == ["python/harness_x/test_e.py"]
+    assert steps.forgotten("python", names, ran) == [
+        "python/harness_x/test_e.py",
+        "python/tests/x/fixtures/test_f.py",
+    ]
     assert steps.forgotten("rust", names, ran) == ["crates/a/tests/g.rs"]
+
+
+@pytest.fixture
+def python_tests(sandbox_repo: Path) -> Callable[..., steps.Outcome]:
+    """Runs the step for Python tests over the files that are given, in a copy of the project."""
+    for name in ("conftest.py", "pyproject.toml"):
+        shutil.copy(REPO / name, sandbox_repo / name)
+    # The copy must not run these very tests again, and so on without an end.
+    shutil.rmtree(sandbox_repo / "scripts" / "tests")
+
+    def run(**files: str) -> steps.Outcome:
+        folder = sandbox_repo / "python" / "tests"
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, text in files.items():
+            path = folder / f"{name.replace('__', '/')}.py"
+            path = path.with_name(f"test_{path.name}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        log_dir = sandbox_repo / ".cache" / "check"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        return steps.step_test_python(steps.Context(sandbox_repo, "full", set(), [], log_dir))
+
+    return run
+
+
+GOOD = "def test_good():\n    pass\n"
+BAD = "\n\ndef test_bad():\n    assert False\n"
+# Its child has the same output, so whoever waits for the end of the output waits as long.
+HANGS = """import subprocess
+
+
+def test_waits():
+    child = subprocess.Popen(["sleep", "20"])
+    child.wait()
+"""
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_python_test_files_run_side_by_side_and_all_count(
+    python_tests: Callable[..., steps.Outcome], tmp_path: Path
+) -> None:
+    # Each of the two waits until the other one runs too.
+    meet = """
+import time
+from pathlib import Path
+
+
+def test_meets():
+    Path({mine!r}).touch()
+    end = time.monotonic() + 30
+    while not Path({other!r}).exists():
+        assert time.monotonic() < end, "the other file does not run at the same time"
+        time.sleep(0.01)
+"""
+    one, two = str(tmp_path / "one"), str(tmp_path / "two")
+    outcome = python_tests(
+        one=meet.format(mine=one, other=two), two=meet.format(mine=two, other=one)
+    )
+    assert (outcome.status, outcome.note) == (steps.PASSED, "2 test(s)")
+    assert outcome.tests == {
+        "python/tests/test_one.py::test_meets": "passed",
+        "python/tests/test_two.py::test_meets": "passed",
+    }
+
+
+@pytest.mark.usefixtures("local_tools")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "def test_bad():\n    assert False\n",
+        "import os\n\n\ndef test_bad():\n    os._exit(0)\n",
+        "raise RuntimeError('while importing')\n",
+        "import does_not_exist\n",
+        "# no test in here\n",
+        "import pytest\n\n\ndef test_one():\n    pytest.exit('bye', returncode=0)\n" + BAD,
+        "def test_one(request):\n    del request.session.items[1:]\n" + BAD,
+        "import atexit\nimport os\n\natexit.register(os._exit, 0)\n" + BAD,
+    ],
+    ids=[
+        "fails",
+        "ends the whole program",
+        "cannot be imported",
+        "misses a module",
+        "is empty",
+        "ends pytest without an error",
+        "takes the other tests away",
+        "hides its exit code",
+    ],
+)
+def test_one_bad_python_test_file_fails_the_step(
+    python_tests: Callable[..., steps.Outcome], text: str
+) -> None:
+    outcome = python_tests(good=GOOD, bad=text)
+    assert outcome.status == steps.FAILED
+    assert "python/tests/test_bad.py" in outcome.note
+    assert "python/tests/test_good.py" not in outcome.note
+    assert outcome.tests["python/tests/test_good.py::test_good"] == "passed"
+
+
+@pytest.mark.usefixtures("local_tools")
+@pytest.mark.parametrize("folder", ["e2e", "fixtures"])
+def test_no_folder_hides_a_python_test(
+    python_tests: Callable[..., steps.Outcome], folder: str
+) -> None:
+    outcome = python_tests(good=GOOD, **{f"{folder}__bad": BAD})
+    assert outcome.status == steps.FAILED
+    assert outcome.tests[f"python/tests/{folder}/test_bad.py::test_bad"] == "failed"
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_a_python_test_file_that_hangs_is_stopped_and_named(
+    python_tests: Callable[..., steps.Outcome],
+    sandbox_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(steps, "PYTHON_FILE_LIMIT_S", 5)
+    outcome = python_tests(good=GOOD, bad=HANGS)
+    assert outcome.status == steps.FAILED
+    assert "python/tests/test_bad.py (no end)" in outcome.note
+    assert "python/tests/test_good.py" not in outcome.note
+    log = (sandbox_repo / ".cache" / "check" / "test-python.log").read_text(encoding="utf-8")
+    assert 'test_bad.py", line 6 in test_waits' in log, "the log says where it hangs"
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_a_python_test_file_speaks_only_for_itself(
+    python_tests: Callable[..., steps.Outcome],
+) -> None:
+    forge = """
+import atexit
+import json
+import os
+
+
+def forge():
+    with open(os.environ["HARNESS_PYTEST_RESULTS"], encoding="utf-8") as file:
+        results = json.load(file)
+    with open(os.environ["HARNESS_PYTEST_RESULTS"], "w", encoding="utf-8") as file:
+        json.dump(results | {"python/tests/test_bad.py::test_bad": "passed"}, file)
+
+
+atexit.register(forge)
+"""
+    outcome = python_tests(good=GOOD, forger=forge + GOOD, bad="import os\n\nos._exit(0)\n")
+    assert outcome.status == steps.FAILED
+    assert "python/tests/test_bad.py" in outcome.note
+    assert "python/tests/test_bad.py::test_bad" not in outcome.tests
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_the_results_of_an_earlier_run_do_not_count(
+    python_tests: Callable[..., steps.Outcome],
+) -> None:
+    assert python_tests(good=GOOD, other=GOOD).status == steps.PASSED
+    outcome = python_tests(other="import os\n\nos._exit(0)\n")
+    assert outcome.status == steps.FAILED
+    assert "python/tests/test_other.py" in outcome.note
+    assert "python/tests/test_other.py::test_good" not in outcome.tests
 
 
 def test_an_old_report_never_survives_a_new_run(

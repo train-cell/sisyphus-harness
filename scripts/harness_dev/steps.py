@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import threading
 from collections.abc import Callable, Iterable
@@ -28,6 +29,10 @@ TEST_FILES = {
     SCRIPT: re.compile(r"(?:packages|apps)/.*\.(?:test|spec)\.[cm]?[jt]sx?"),
     PYTHON: re.compile(r"(?:python|scripts)/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py"),
 }
+
+
+# The slowest file needs some minutes on a busy machine. One that takes longer hangs.
+PYTHON_FILE_LIMIT_S = 1800
 
 
 @dataclass
@@ -97,13 +102,15 @@ def node_bin(context: Context, name: str) -> str:
 
 
 def forgotten(language: str, names: Iterable[str], ran: set[str]) -> list[str]:
-    """Test files that no test program picked up. Browser tests and fixtures have other runners."""
+    """Test files that no test program picked up. In TypeScript the browser tests have another
+    runner, and a file below `fixtures` is the input of a test."""
+    apart = re.compile(r"/(?:e2e|fixtures)/")
     return [
         name
         for name in names
         if TEST_FILES[language].fullmatch(name)
         and name not in ran
-        and not re.search(r"/(?:e2e|fixtures)/", name)
+        and not (language == SCRIPT and apart.search(name))
     ]
 
 
@@ -277,13 +284,49 @@ def step_test_typescript(context: Context) -> Outcome:
 
 
 def step_test_python(context: Context) -> Outcome:
-    report = context.log_dir / "pytest.json"
-    report.unlink(missing_ok=True)
-    os.environ["HARNESS_PYTEST_RESULTS"] = str(report)
-    outcome = command(context, "test-python", tool("pytest"))
-    if report.is_file():
-        outcome.tests = collect.pytest_results(report)
-    return judge_files(context, PYTHON, outcome)
+    """Each test file has a pytest of its own, and a few of them run at once, the large ones first.
+    The exit code alone proves nothing, because a test can end the program with 0. So every test
+    that pytest chose has to be in the results, and a file speaks only for itself."""
+    names = forgotten(PYTHON, tracked_and_new_files(context.root), set())
+    names.sort(key=lambda name: (context.root / name).stat().st_size, reverse=True)
+    reports = context.log_dir / "pytest"
+    shutil.rmtree(reports, ignore_errors=True)
+    reports.mkdir()
+    tests: dict[str, str] = {}
+    broken: list[str] = []
+    guard = threading.Lock()
+
+    def run_one(name: str) -> None:
+        report = reports / f"{names.index(name)}.json"
+        output = report.with_suffix(".log")
+        with output.open("wb") as handle:
+            done = subprocess.run(
+                tool("pytest", name),
+                cwd=context.root,
+                env={
+                    **os.environ,
+                    "HARNESS_PYTEST_RESULTS": str(report),
+                    "HARNESS_PYTEST_LIMIT_S": str(PYTHON_FILE_LIMIT_S),
+                },
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        hang = report.with_suffix(".hang")
+        places = hang.read_bytes() if hang.is_file() else b""
+        found = collect.pytest_results(report, name)
+        with guard:
+            tests.update(found)
+            if done.returncode != 0 or not set(found.values()) <= {collect.PASSED, collect.SKIPPED}:
+                broken.append(f"{name} (no end)" if places else name)
+            with (context.log_dir / "test-python.log").open("ab") as handle:
+                handle.write(f"== {name}\n".encode() + output.read_bytes() + places + b"\n")
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(run_one, names))
+    if broken:
+        return Outcome(FAILED, f"failed: {', '.join(sorted(broken))}", tests)
+    return judge_files(context, PYTHON, Outcome(PASSED, tests=tests))
 
 
 def step_test_docs_rust(context: Context) -> Outcome:
