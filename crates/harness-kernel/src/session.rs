@@ -11,6 +11,7 @@ use crate::table::{self, Repeat, Scope, State, Who};
 use crate::tokens::{RunClaims, TokenError};
 use crate::workers::Presence;
 use harness_ledger::runs;
+use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::rpc_generated::Handshake;
 use harness_protocol::decode::decode;
 use harness_protocol::error::{Code, ContractError};
@@ -21,6 +22,9 @@ use std::sync::Arc;
 
 /// The largest line in either direction (decision 0002): 4 MiB.
 pub const MAX_LINE: usize = 4 << 20;
+
+/// The longest principal that a command key holds. A run ID may have as many bytes, so the name of its worker may be too long.
+const MAX_PRINCIPAL: usize = 128;
 
 /// Who is calling, as the token of the handshake says. A caller without a token is `Anonymous`. A worker
 /// carries the claims of its run token: the run, the project and the lease epoch it was made for.
@@ -58,7 +62,14 @@ impl Principal {
         match self {
             // The commands of one lease are not those of the next: a new worker that uses the same IDs again must never
             // get the stored answer "dispatched" for an effect that the lost worker may have sent.
-            Self::Worker(claims) => format!("worker:{}:{}", claims.run_id, claims.lease_epoch),
+            Self::Worker(claims) => {
+                let name = format!("worker:{}:{}", claims.run_id, claims.lease_epoch);
+                if name.len() <= MAX_PRINCIPAL {
+                    return name;
+                }
+                let run = canonical_sha256(&json!(claims.run_id));
+                format!("worker-sha256:{run}:{}", claims.lease_epoch)
+            }
             other => other.kind().to_owned(),
         }
     }

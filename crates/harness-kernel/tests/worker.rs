@@ -4,8 +4,8 @@
 mod common;
 
 use common::work::{
-    begins_write, code_of, contract, moves, ok, receipt, submitted, system, token_of, with_effect,
-    worker,
+    begins_write, code_of, contract, moves, ok, receipt, submitted, system, token_of, until_lost,
+    with_effect, worker,
 };
 use common::{Client, Home, start};
 use serde_json::{Value, json};
@@ -325,4 +325,86 @@ fn a_run_of_one_project_does_not_enter_a_session_of_another() {
     let nobody = submit("submit-2", "sess-of-nobody");
     assert!(nobody.contains("ERR_NOT_FOUND"), "{nobody}");
     assert_eq!(submit("submit-3", "sess-7"), nobody);
+}
+
+/// Every method of a worker, and both that give or end a lost run: a repeat answers the first time, and another request under the
+/// same command is refused and changes nothing.
+#[test]
+fn every_command_about_a_run_is_repeated_or_refused() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    // The longest name that a run can have: the name of its worker in the command log is longer still.
+    let run = "r".repeat(128);
+    submitted(&mut system, "run-1");
+    let submit = json!({"command_id": "submit", "contract": contract(&run)});
+    let mut mine = worker(&home, &token_of(&system.call("run.submit", submit)));
+    let sent = with_effect(&mut mine, &run, "a.txt");
+    let about = |more: Value| {
+        let mut params = json!({"run_id": run});
+        for (member, value) in more.as_object().unwrap() {
+            params[member] = value.clone();
+        }
+        params
+    };
+    let mut twice = |client: &mut Client, method: &str, first: Value, other: Value| {
+        let with = |mut params: Value| {
+            params["command_id"] = json!(format!("cmd-{method}"));
+            params
+        };
+        let answer = until_lost(|| client.call(method, with(first.clone())));
+        assert!(answer.get("result").is_some(), "{method}: {answer}");
+        let again = client.call(method, with(first));
+        assert_eq!(again["result"], answer["result"], "{method}");
+        let before = ok(system.call("run.review", json!({"run_id": run})));
+        let refused = client.call(method, with(other));
+        assert_eq!(code_of(&refused), "ERR_COMMAND_CONFLICT", "{method}");
+        let after = ok(system.call("run.review", json!({"run_id": run})));
+        assert_eq!(before, after, "{method}");
+    };
+    let named = |effect: &str| about(json!({"effect_id": effect}));
+    let outcome = |told: &str| about(json!({"effect_id": sent, "outcome": told}));
+    let ends =
+        |reason: &str| about(json!({"receipt": receipt(&run, "failed", Some(reason), "failed")}));
+    twice(
+        &mut mine,
+        "run.append_event",
+        moves(&run, "verifying"),
+        moves(&run, "running"),
+    );
+    twice(
+        &mut mine,
+        "run.dispatch_effect",
+        named(&sent),
+        named("effect-other"),
+    );
+    twice(
+        &mut mine,
+        "run.settle_effect",
+        outcome("confirmed"),
+        outcome("unknown"),
+    );
+    twice(&mut mine, "run.finish", ends("tests_failed"), ends("other"));
+}
+
+#[test]
+fn a_command_that_gives_or_ends_a_lost_run_is_repeated_or_refused() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    for run in ["run-1", "run-2"] {
+        submitted(&mut system, run);
+    }
+    for method in ["run.take_over", "run.close"] {
+        let about = |run: &str| json!({"run_id": run, "command_id": method});
+        let answer = ok(until_lost(|| system.call(method, about("run-1"))));
+        assert_eq!(ok(system.call(method, about("run-1"))), answer, "{method}");
+        let refused = system.call(method, about("run-2"));
+        assert_eq!(code_of(&refused), "ERR_COMMAND_CONFLICT", "{method}");
+    }
+    let second = ok(system.call("run.get", json!({"run_id": "run-2"})));
+    assert_eq!(
+        (&second["state"], &second["lease_epoch"]),
+        (&json!("accepted"), &json!(0))
+    );
 }
