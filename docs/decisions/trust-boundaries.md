@@ -67,6 +67,7 @@ without it.
 - A tool that needs a new place fails inside the sandbox until the place is added by name. The error of the tool is the first sign.
 - The seal cannot see that the store went back to an older, rightly sealed row. The ledger must never go back (its journal and its
   backups are the answer), and a restored backup should end every open approval. The same holds for the mark of a device.
+- An approval ends by the clock on the wall. When a person sets that clock back, a question and an unused yes live longer by as much.
 - A yes for `sh build.sh` is a yes for that text. The approval does not know what the file says when it runs. What it can do is held by the
   sandbox; whoever wants to bind the content puts the digest of the file into the payload.
 - Apple may change `sandbox_check` or `sandbox-exec`. Then the test of the wall before each run fails, and nothing runs
