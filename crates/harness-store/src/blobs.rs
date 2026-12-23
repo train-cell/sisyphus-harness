@@ -1,8 +1,8 @@
 //! Blob files: `store/blobs/<sha256>`, written once, mode 0600 (plan Appendix A, decision 0002).
 //!
-//! A blob is written to a temporary file in the same folder, fsynced, renamed to its digest and the
-//! folder is fsynced. Every project that stores the same bytes may read them; every read checks the
-//! digest again and the right of the caller, also when the caller already knows the digest.
+//! A blob is written to a temporary file in the same folder, given to the drive, renamed to its digest and the
+//! folder is flushed, which waits for the drive. Every project that stores the same bytes may read them; every
+//! read checks the digest again and the right of the caller, also when the caller already knows the digest.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -36,6 +36,13 @@ pub struct PutOptions<'a> {
     pub retention: RetentionClass,
     /// The largest size in bytes that is accepted. Larger input is refused while it streams.
     pub limit: u64,
+}
+
+/// A written file that has no name yet.
+struct TempBlob {
+    path: PathBuf,
+    sha256: String,
+    bytes: u64,
 }
 
 /// A range of a blob, with the size of the whole blob.
@@ -186,6 +193,34 @@ impl BlobStore {
         self.place(reader, options, |file, chunk| file.write_all(chunk), keep)
     }
 
+    /// `put_with` for several contents and one act of the caller. Their rows and the record that names them are kept
+    /// together or not at all, and the folder is flushed once for all of them. `keep` gets the rows in the same order.
+    pub fn put_all_with<T, E>(
+        &self,
+        contents: &[&[u8]],
+        options: &PutOptions<'_>,
+        keep: impl FnOnce(&[BlobRow]) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<StoreError>,
+    {
+        let mut temps = Vec::with_capacity(contents.len());
+        for content in contents {
+            let mut write = |file: &mut File, chunk: &[u8]| file.write_all(chunk);
+            match self.write_temp(&mut io::Cursor::new(content), options, &mut write) {
+                Ok(temp) => temps.push(temp),
+                Err(error) => {
+                    for temp in &temps {
+                        // intentionally ignored: the caller hears why the put failed, and the next start sweeps what stays
+                        let _ = fsx::remove_file_if_exists(&temp.path);
+                    }
+                    return Err(error.into());
+                }
+            }
+        }
+        self.name_and_keep(&temps, options, keep)
+    }
+
     fn place<T, E>(
         &self,
         mut reader: impl Read,
@@ -196,35 +231,60 @@ impl BlobStore {
     where
         E: From<StoreError>,
     {
-        let (temp, sha256, bytes) = self.write_temp(&mut reader, options, &mut write)?;
+        let temp = self.write_temp(&mut reader, options, &mut write)?;
+        self.name_and_keep(&[temp], options, |rows| keep(&rows[0]))
+    }
+
+    /// Gives written files their names, flushes the folder and lets the caller write their rows.
+    fn name_and_keep<T, E>(
+        &self,
+        temps: &[TempBlob],
+        options: &PutOptions<'_>,
+        keep: impl FnOnce(&[BlobRow]) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<StoreError>,
+    {
         fault::point("store.blob.after_write");
         // The guard covers the rename and the row, so a reclaim never sees a finished file without
         // its row while this put is still running.
         let _guard = lock(&self.guard);
-        let target = self.root.join(&sha256);
-        self.rename_in(&temp, &target, &sha256, bytes)?;
-        fault::point("store.blob.after_rename");
-        let kept = keep(&BlobRow {
-            sha256: sha256.clone(),
-            project_id: options.project.to_string(),
-            bytes,
-            retention: options.retention,
-            created_at: self.clock.now_unix(),
+        let kept = self.rename_in(temps).map_err(E::from).and_then(|()| {
+            fault::point("store.blob.after_rename");
+            let rows: Vec<BlobRow> = temps
+                .iter()
+                .map(|temp| BlobRow {
+                    sha256: temp.sha256.clone(),
+                    project_id: options.project.to_string(),
+                    bytes: temp.bytes,
+                    retention: options.retention,
+                    created_at: self.clock.now_unix(),
+                })
+                .collect();
+            keep(&rows)
         });
-        // Without a row nothing knows the file. On a low disk every refused try would leave one more.
-        if kept.is_err() && self.index.get_blob(&sha256)?.is_none() {
-            fsx::remove_file_if_exists(&target)?;
+        if kept.is_err() {
+            // Without a row nothing knows the file. On a low disk every refused try would leave one more. One file that stays is no
+            // reason to leave the others.
+            for temp in temps {
+                // intentionally ignored: the caller hears why the put was refused, and the next start sweeps what stays
+                let _ = fsx::remove_file_if_exists(&temp.path);
+                if matches!(self.index.get_blob(&temp.sha256), Ok(None)) {
+                    // intentionally ignored: the caller hears why the put was refused, and the next reclaim takes what stays
+                    let _ = fsx::remove_file_if_exists(&self.root.join(&temp.sha256));
+                }
+            }
         }
         kept
     }
 
-    /// Writes the bytes to a temporary file and fsyncs it. Returns its path, its digest and its size.
+    /// Writes the bytes to a temporary file and gives it to the drive. The flush of the folder waits for the drive.
     fn write_temp(
         &self,
         reader: &mut impl Read,
         options: &PutOptions<'_>,
         write: &mut impl FnMut(&mut File, &[u8]) -> io::Result<()>,
-    ) -> Result<(PathBuf, String, u64), StoreError> {
+    ) -> Result<TempBlob, StoreError> {
         check_project(options.project)?;
         let temp = fsx::temp_name(&self.root, "blob");
         let mut file = OpenOptions::new()
@@ -233,9 +293,13 @@ impl BlobStore {
             .mode(PRIVATE_FILE)
             .open(&temp)?;
         let written = copy_in(reader, &mut file, options.limit, write)
-            .and_then(|done| file.sync_all().map(|()| done).map_err(Into::into));
+            .and_then(|done| fsx::hand_over(&file).map(|()| done));
         match written {
-            Ok((digest, bytes)) => Ok((temp, digest, bytes)),
+            Ok((sha256, bytes)) => Ok(TempBlob {
+                path: temp,
+                sha256,
+                bytes,
+            }),
             Err(error) => {
                 fsx::remove_file_if_exists(&temp)?;
                 Err(error)
@@ -243,18 +307,19 @@ impl BlobStore {
         }
     }
 
-    /// Gives the temporary file its name. The same content twice is one file: the new copy is dropped.
-    fn rename_in(
-        &self,
-        temp: &Path,
-        target: &Path,
-        digest: &str,
-        bytes: u64,
-    ) -> Result<(), StoreError> {
-        if self.is_intact(target, digest, bytes)? {
-            return fsx::remove_file_if_exists(temp);
+    /// Gives the temporary files their names. The same content twice is one file: the new copy is dropped. Then the
+    /// folder is flushed once. That waits for the drive, which also persists every file that was given to it before
+    /// (`F_FULLFSYNC` in fcntl(2)), so all of the files are there for good before a row names one of them.
+    fn rename_in(&self, temps: &[TempBlob]) -> Result<(), StoreError> {
+        for temp in temps {
+            let target = self.root.join(&temp.sha256);
+            if self.is_intact(&target, &temp.sha256, temp.bytes)? {
+                fsx::remove_file_if_exists(&temp.path)?;
+            } else {
+                fs::rename(&temp.path, target)?;
+            }
         }
-        fs::rename(temp, target)?;
+        // Also when nothing got a new name: whoever wrote the file before may have died before this step.
         fsx::fsync_dir(&self.root)
     }
 

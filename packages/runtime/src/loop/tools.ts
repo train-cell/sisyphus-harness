@@ -1,0 +1,303 @@
+/**
+ * The calls of one answer: plan, gate, record, run, settle, result (plan 7.1 steps 4 and 5, H1). A change follows one
+ * path, and there is no point on it where a cancel or a crash leaves a change that the record does not know of.
+ */
+import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { AgentTool, AgentToolResult } from "@harness/pi-agent";
+import type { EffectIntent } from "@harness/protocol";
+import { type CheckedAnswer, type CheckedCall, correctionFor } from "../checks/answer.ts";
+import { codeOf, messageOf } from "../errors.ts";
+import type { RunControl } from "./control.ts";
+import { allKnown, closeUndone, fateLines, type Looker, lookAtOpenEffects } from "./effects.ts";
+import { NOT_STOPPED, withGrace } from "./grace.ts";
+import type { ToolResultNote } from "./journal.ts";
+import { CallOrder } from "./order.ts";
+import { shorten } from "./output.ts";
+import type {
+  GateDecision,
+  PlannedCall,
+  TaskContract,
+  ToolCall,
+  ToolGate,
+  ToolOutcome,
+  ToolPlan,
+  ToolSpec,
+} from "./ports.ts";
+import {
+  callKey,
+  DO_SOMETHING_ELSE,
+  failureKey,
+  MAX_IDENTICAL_FAILURES,
+  type Repeats,
+  refusedCallKey,
+} from "./repeats.ts";
+
+export interface ToolRunnerOptions extends Looker {
+  readonly contract: TaskContract;
+  readonly tools: readonly ToolSpec[];
+  readonly gate: ToolGate;
+  readonly control: RunControl;
+  readonly repeats: Repeats;
+  readonly maxOutputBytes: number;
+  readonly width: number;
+}
+
+interface Job {
+  readonly index: number;
+  readonly checked: CheckedCall;
+  readonly tool: ToolSpec;
+}
+
+interface Batch {
+  readonly turn: number;
+  readonly checked: CheckedAnswer;
+  /** The IDs as the conversation has them, in the order of the calls. */
+  readonly ids: readonly string[];
+  readonly order: CallOrder;
+  readonly recorded: Set<string>;
+}
+
+const NOT_RUN = "Not run, because the run has ended.";
+
+export class ToolRunner {
+  readonly #options: ToolRunnerOptions;
+  readonly #byName: ReadonlyMap<string, ToolSpec>;
+  #batch: Batch | null = null;
+
+  constructor(options: ToolRunnerOptions) {
+    this.#options = options;
+    this.#byName = new Map(options.tools.map((tool) => [tool.name, tool]));
+  }
+
+  /** The tools as the vendored loop calls them. All of them are "parallel": the order is kept by `CallOrder`. */
+  forLoop(): AgentTool[] {
+    return this.#options.tools.map((tool) => ({
+      name: tool.name,
+      label: tool.name,
+      description: tool.description,
+      parameters: tool.parameters,
+      executionMode: "parallel",
+      execute: (callId) => this.#execute(callId),
+    }));
+  }
+
+  begin(turn: number, message: AssistantMessage, checked: CheckedAnswer): void {
+    const ids = message.content.flatMap((part) => (part.type === "toolCall" ? [part.id] : []));
+    const changes = checked.calls.map((call) => this.#byName.get(call.name)?.changes ?? true);
+    const order = new CallOrder(changes, this.#options.width);
+    this.#batch = { turn, checked, ids, order, recorded: new Set() };
+  }
+
+  /** Null when the calls of the answer may run. Otherwise the text for each of them, and none runs. */
+  refusal(): ((callId: string) => string) | null {
+    const batch = this.#current();
+    const { defect, calls } = batch.checked;
+    if (defect === null) return null;
+    const texts = new Map<string, string>();
+    for (const [index, id] of batch.ids.entries()) {
+      const call = calls[index];
+      let text = correctionFor(call, defect);
+      if (call !== undefined && call.defect !== null) {
+        const key = refusedCallKey(call);
+        text = this.#counted(key, failureKey(key, call.defect.code, ""), batch.turn, text);
+      }
+      texts.set(id, text);
+    }
+    return (callId) => texts.get(callId) ?? correctionFor(undefined, defect);
+  }
+
+  /** Records a result that the loop made itself: of a refused call, or of one that a cancel kept from running. */
+  async recordUnrun(message: ToolResultMessage): Promise<void> {
+    const batch = this.#current();
+    if (batch.recorded.has(message.toolCallId)) return;
+    const index = batch.ids.indexOf(message.toolCallId);
+    const call = batch.checked.calls[index];
+    const code = call?.defect?.code ?? batch.checked.defect?.code ?? "ERR_RUN_STOPPED";
+    const key = call === undefined ? callKey(message.toolName, "") : refusedCallKey(call);
+    const own = call?.defect ?? null;
+    batch.recorded.add(message.toolCallId);
+    await this.#options.journal.result(message, {
+      turn: batch.turn,
+      index,
+      ok: false,
+      code,
+      callKey: key,
+      ...(own === null ? {} : { failureKey: failureKey(key, own.code, "") }),
+    });
+  }
+
+  #current(): Batch {
+    if (this.#batch === null) throw new TypeError("no answer has been checked yet");
+    return this.#batch;
+  }
+
+  async #execute(callId: string): Promise<AgentToolResult> {
+    const batch = this.#current();
+    const index = batch.ids.indexOf(callId);
+    const checked = batch.checked.calls[index];
+    const tool = checked === undefined ? undefined : this.#byName.get(checked.name);
+    if (checked === undefined || tool === undefined)
+      throw new TypeError("this call was not checked");
+    return batch.order.run(index, async () => {
+      const { control } = this.#options;
+      if (control.stop !== null) return resultOf(NOT_RUN, true);
+      try {
+        const outcome = await this.#perform(batch.turn, { index, checked, tool });
+        if (outcome === null) return resultOf(NOT_RUN, true);
+        return await this.#record(batch, callId, { index, checked, tool }, outcome);
+      } catch (error) {
+        // Failures of tools and of the gate are results. What comes here is a failure of the record.
+        control.broken(error);
+        return resultOf(NOT_RUN, true);
+      }
+    });
+  }
+
+  /** Null when the run ended before the call began. */
+  async #perform(turn: number, job: Job): Promise<ToolOutcome | null> {
+    const { contract, control, gate, host } = this.#options;
+    const { checked, tool } = job;
+    const call: ToolCall = { contract, turn, callId: checked.id, tool, values: checked.values };
+    let plan: ToolPlan;
+    try {
+      plan = await withGrace((signal) => host.plan(call, signal), control.signal, this.#options);
+    } catch (error) {
+      return control.stop === null
+        ? failure(codeOf(error, "ERR_TOOL_PLAN"), messageOf(error))
+        : null;
+    }
+    if (!tool.changes && plan.effects.length > 0) {
+      return failure(
+        "ERR_TOOL_HOST",
+        "A tool that only reads has planned a change. It was not run.",
+      );
+    }
+    // A tool that can change something and does not say what still leaves a trace.
+    const unnamed: EffectIntent = { kind: "tool_call", target: tool.name };
+    const effects = tool.changes && plan.effects.length === 0 ? [unnamed] : plan.effects;
+    const planned: PlannedCall = { ...call, plan: { ...plan, effects } };
+    let decision: GateDecision;
+    try {
+      decision = await withGrace(
+        (signal) => gate.check(planned, signal),
+        control.signal,
+        this.#options,
+      );
+    } catch (error) {
+      decision = {
+        allow: false,
+        code: codeOf(error, "ERR_GATE"),
+        reason: "The permission check failed.",
+      };
+    }
+    if (control.stop !== null) return null;
+    if (!decision.allow) return failure(decision.code, `Not run. ${decision.reason}`);
+    return this.#act(job, planned);
+  }
+
+  async #act(job: Job, call: PlannedCall): Promise<ToolOutcome | null> {
+    const { control, journal, store } = this.#options;
+    const { effectIds } = await journal.event({
+      type: "tool_start",
+      payload: {
+        turn: call.turn,
+        call: job.index,
+        call_id: call.callId,
+        tool: call.tool.name,
+        tool_class: call.tool.toolClass,
+        summary: [...call.plan.summary].slice(0, 2_000).join(""),
+      },
+      ...(call.plan.effects.length === 0 ? {} : { effects: call.plan.effects }),
+    });
+    for (const effectId of effectIds) {
+      if (control.stop === null) await store.dispatch(effectId);
+    }
+    // The last point before the world changes. A run that ended during these writes does not begin the call.
+    if (control.stop !== null) {
+      await closeUndone(this.#options, effectIds);
+      return null;
+    }
+    const outcome = await this.#run(call);
+    if (effectIds.length === 0) return outcome;
+    const fate = outcome.effect ?? (outcome.ok ? "done" : "unknown");
+    if (fate === "none") {
+      await closeUndone(this.#options, effectIds);
+      return outcome;
+    }
+    for (const id of effectIds) await store.settle(id, fate === "done" ? "confirmed" : "unknown");
+    return fate === "unknown" ? this.#lookAfter(outcome) : outcome;
+  }
+
+  /** The tool itself. Without an outcome nobody knows what a change did, so its effects are then unknown. */
+  async #run(call: PlannedCall): Promise<ToolOutcome> {
+    const { control, host } = this.#options;
+    try {
+      return await withGrace((signal) => host.run(call, signal), control.signal, this.#options);
+    } catch (error) {
+      return failure(codeOf(error, "ERR_TOOL_FAILED"), messageOf(error));
+    }
+  }
+
+  async #lookAfter(outcome: ToolOutcome): Promise<ToolOutcome> {
+    const fates = await lookAtOpenEffects(this.#options, outcome.code === NOT_STOPPED);
+    if (!allKnown(fates)) this.#options.control.end("failed", "effect_unknown");
+    const lead = "It was not certain what this call changed, so the runtime looked:";
+    return { ...outcome, text: `${outcome.text}\n${lead}\n${fateLines(fates)}` };
+  }
+
+  async #record(
+    batch: Batch,
+    callId: string,
+    job: Job,
+    outcome: ToolOutcome,
+  ): Promise<AgentToolResult> {
+    const { journal, maxOutputBytes, repeats, store } = this.#options;
+    // A lone half of a surrogate pair is no text, and no provider takes it.
+    const whole = outcome.text.toWellFormed();
+    const long = Buffer.byteLength(whole) > maxOutputBytes;
+    const output = long ? await store.keep(whole) : undefined;
+    let text = shorten(whole, maxOutputBytes, output ?? []).text;
+    const key = callKey(job.tool.name, job.checked.values);
+    const code = (outcome.code ?? "ERR_TOOL_FAILED").toWellFormed();
+    const failed = outcome.ok ? null : failureKey(key, code, whole);
+    if (failed === null) repeats.worked(key);
+    else text = this.#counted(key, failed, batch.turn, `${code}: ${text}`);
+    const note: ToolResultNote = {
+      turn: batch.turn,
+      index: job.index,
+      ok: outcome.ok,
+      ...(outcome.ok ? {} : { code }),
+      ...(output === undefined ? {} : { output }),
+      callKey: key,
+      ...(failed === null ? {} : { failureKey: failed }),
+    };
+    batch.recorded.add(callId);
+    await journal.result(
+      {
+        role: "toolResult",
+        toolCallId: callId,
+        toolName: job.tool.name,
+        content: [{ type: "text", text }],
+        isError: !outcome.ok,
+        timestamp: this.#options.clock.now(),
+      },
+      note,
+    );
+    return resultOf(text, !outcome.ok);
+  }
+
+  /** Counts a failure. The second time the model is told to do something else, and the third time the run ends. */
+  #counted(key: string, failed: string, turn: number, text: string): string {
+    const times = this.#options.repeats.failed(key, failed, turn);
+    if (times >= MAX_IDENTICAL_FAILURES) this.#options.control.end("failed", "repeated_failure");
+    return times > 1 ? `${text}\n${DO_SOMETHING_ELSE}` : text;
+  }
+}
+
+function failure(code: string, text: string): ToolOutcome {
+  return { ok: false, code, text };
+}
+
+function resultOf(text: string, isError: boolean): AgentToolResult {
+  return { content: [{ type: "text", text }], details: undefined, isError };
+}

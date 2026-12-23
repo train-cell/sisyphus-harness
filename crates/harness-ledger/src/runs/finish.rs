@@ -72,6 +72,7 @@ pub fn transition(ledger: &Ledger, request: &TransitionRun) -> Result<RunRecord>
         if !allowed(record.state, request.to) {
             return Err(invalid(record.state, request.to)?);
         }
+        check_reconciled(tx, &record, request.to)?;
         tx.execute(
             "UPDATE runs SET state = ?2, state_reason = ?3, updated_at = ?4 WHERE run_id = ?1",
             params![request.run_id, text_of(&request.to)?, request.reason, now],
@@ -101,6 +102,7 @@ pub fn finish(ledger: &Ledger, request: &FinishRun) -> Result<Answer<RunRecord>>
         check_epoch(&record, request.lease_epoch)?;
         let to: RunState = enum_of(&text_of(&request.receipt.terminal_state)?)?;
         end_run(tx, &record, to, &request.receipt, &now)?;
+        check_account(tx, &record, &request.receipt)?;
         let ended = load(tx, &run_id)?;
         commands::store(tx, &request.key, "run.finish", &digest, &ended, &now)?;
         Ok(commands::fresh(ended))
@@ -134,29 +136,6 @@ pub fn cancel(ledger: &Ledger, request: &CancelRun) -> Result<Answer<RunRecord>>
             return Ok(stored);
         }
         let record = load(tx, &request.run_id)?;
-        let outstanding = open_effect_refs(tx, &request.run_id)?;
-        let approvals = used_approvals(tx, &request.run_id)?;
-        let receipt = serde_json::json!({
-            "run_id": request.run_id,
-            "terminal_state": "cancelled",
-            "state_reason": request.reason,
-            "checks": [],
-            "evidence": [],
-            "base_revision": record.base_revision,
-            "approvals": approvals,
-            "outstanding_effects": outstanding,
-            "started_utc": record.created_at,
-            "finished_utc": now,
-            "usage": {
-                "input_uncached_tokens": null,
-                "input_cached_tokens": null,
-                "output_tokens": null,
-                "cost_usd": null
-            },
-            "corrections": [],
-            "rollback_available": false
-        });
-        let typed: ResultReceipt = decode(&receipt)?;
         // The note comes before the terminal event, so that a follower that stops at the terminal event has it.
         if let Some(note) = &request.note {
             let draft = EventDraft {
@@ -167,12 +146,50 @@ pub fn cancel(ledger: &Ledger, request: &CancelRun) -> Result<Answer<RunRecord>>
             };
             super::insert_event(tx, &record, &draft, None, &now)?;
         }
-        let record = load(tx, &request.run_id)?;
-        end_run(tx, &record, RunState::Cancelled, &typed, &now)?;
+        end_by_kernel(
+            tx,
+            &request.run_id,
+            RunState::Cancelled,
+            &request.reason,
+            &now,
+        )?;
         let ended = load(tx, &request.run_id)?;
         commands::store(tx, &request.key, "run.cancel", &digest, &ended, &now)?;
         Ok(commands::fresh(ended))
     })
+}
+
+/// Ends a run with a receipt that the kernel writes itself: nothing was checked, the use is unknown, and the open
+/// effects are listed so that somebody can reconcile them.
+pub(crate) fn end_by_kernel(
+    tx: &Transaction<'_>,
+    run_id: &str,
+    to: RunState,
+    reason: &str,
+    now: &str,
+) -> Result<()> {
+    let record = load(tx, run_id)?;
+    let receipt: ResultReceipt = decode(&serde_json::json!({
+        "run_id": run_id,
+        "terminal_state": text_of(&to)?,
+        "state_reason": reason,
+        "checks": [],
+        "evidence": [],
+        "base_revision": record.base_revision,
+        "approvals": used_approvals(tx, run_id)?,
+        "outstanding_effects": open_effect_refs(tx, run_id)?,
+        "started_utc": record.created_at,
+        "finished_utc": now,
+        "usage": {
+            "input_uncached_tokens": null,
+            "input_cached_tokens": null,
+            "output_tokens": null,
+            "cost_usd": null
+        },
+        "corrections": [],
+        "rollback_available": false
+    }))?;
+    end_run(tx, &record, to, &receipt, now)
 }
 
 /// Writes the receipt and the terminal state of a run, once. The rules of the receipt are checked first.
@@ -231,6 +248,43 @@ fn end_run(
     Ok(())
 }
 
+/// What the receipt of a worker says about the run must be what the ledger knows: the open effects with their states, the
+/// approvals that were used, and the base. A person decides from the receipt what is still to be looked at.
+fn check_account(tx: &Transaction<'_>, record: &RunRecord, receipt: &ResultReceipt) -> Result<()> {
+    let differs = |path: &str, message: &str| {
+        Err(LedgerError::ContractRule {
+            path: path.into(),
+            message: message.into(),
+        })
+    };
+    let told = to_json(&receipt.outstanding_effects)?;
+    let mut told = told.as_array().cloned().unwrap_or_default();
+    told.sort_by_key(|effect| effect["effect_id"].as_str().map(str::to_owned));
+    if told != open_effect_refs(tx, &record.run_id)? {
+        return differs(
+            "/outstanding_effects",
+            "the receipt must list the open effects of the run as the ledger has them",
+        );
+    }
+    let mut approvals: Vec<String> = receipt.approvals.iter().map(|id| id.0.clone()).collect();
+    approvals.sort();
+    let mut used = used_approvals(tx, &record.run_id)?;
+    used.sort();
+    if approvals != used {
+        return differs(
+            "/approvals",
+            "the receipt must list the approvals that the run used",
+        );
+    }
+    if to_json(&receipt.base_revision)? != to_json(&record.base_revision)? {
+        return differs(
+            "/base_revision",
+            "the receipt must name the base from which the run started",
+        );
+    }
+    Ok(())
+}
+
 /// The rules of success: every required check passed, no effect open and no approval pending.
 fn check_success(
     tx: &Transaction<'_>,
@@ -270,6 +324,25 @@ fn check_success(
     if pending > 0 {
         return Err(LedgerError::ApprovalRequired(format!(
             "run {} has {pending} approval(s) pending",
+            record.run_id
+        )));
+    }
+    Ok(())
+}
+
+/// A run leaves reconciliation only when none of its effects is open. Otherwise its worker could go on, and do again
+/// what may have happened already.
+pub(crate) fn check_reconciled(
+    tx: &Transaction<'_>,
+    record: &RunRecord,
+    to: RunState,
+) -> Result<()> {
+    if record.state == RunState::Reconciling
+        && to != RunState::Reconciling
+        && open_effects(tx, &record.run_id)? > 0
+    {
+        return Err(LedgerError::ReconcileRequired(format!(
+            "run {} still has effects that are not reconciled",
             record.run_id
         )));
     }
@@ -337,7 +410,7 @@ fn check_epoch(record: &RunRecord, epoch: i64) -> Result<()> {
     }
 }
 
-fn validate_reason(reason: &str) -> Result<()> {
+pub(crate) fn validate_reason(reason: &str) -> Result<()> {
     decode::<harness_protocol::contracts_generated::run_generated::StateReason>(
         &serde_json::Value::String(reason.to_owned()),
     )

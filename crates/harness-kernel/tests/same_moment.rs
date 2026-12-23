@@ -5,6 +5,7 @@
 mod common;
 
 use common::kills::{candidate, promote, stage_versions, store_dir, system};
+use common::work::until_lost;
 use common::{Client, Home, start};
 use serde_json::{Value, json};
 use std::sync::Barrier;
@@ -230,7 +231,7 @@ fn the_token_of_a_resume_works_when_the_run_is_older_than_a_token_lives() {
         )
         .expect("the run is made old");
     let params = json!({"command_id": "cmd-wake", "run_id": "run-slept"});
-    let resumed = client.call("run.resume", params.clone());
+    let resumed = until_lost(|| client.call("run.resume", params.clone()));
     let token = resumed["result"]["run_token"].as_str().expect("a token");
     let mut worker = Client::connect(&home.socket());
     let greeted = worker.handshake(Some(token));

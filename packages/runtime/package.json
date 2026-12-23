@@ -1,0 +1,19 @@
+{
+  "name": "@harness/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The agent loop of a run: providers, strict response checks, tools, retries, cancel, flags and the record in the kernel",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.11.0",
+    "@harness/pi-agent": "workspace:*",
+    "@harness/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@harness/testkit": "workspace:*"
+  }
+}
