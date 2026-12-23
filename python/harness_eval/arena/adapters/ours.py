@@ -22,6 +22,7 @@ OURS_ARGV = [COMMAND, "run", "--mode", "worktree", "--project", ".", "--json", "
 class OursAdapter(Adapter):
     name = "ours"
     prompts_on_input = True
+    tells_final_text = False
 
     def command(self, prompt: str) -> list[str]:
         return list(OURS_ARGV)

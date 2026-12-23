@@ -123,12 +123,13 @@ def test_the_digest_changes_with_every_byte_name_and_file(tmp_path: Path) -> Non
     prompt = task / "prompt.md"
     prompt.write_text(prompt.read_text(encoding="utf-8") + " ", encoding="utf-8")
     seen.add(load_suite(root).digest)
-    hidden = task / "grader" / "tests" / "test_hidden_total.py"
-    hidden.write_text(hidden.read_text(encoding="utf-8") + "#", encoding="utf-8")
+    cases = task / "grader" / "cases.py"
+    cases.write_text(cases.read_text(encoding="utf-8") + "#", encoding="utf-8")
     seen.add(load_suite(root).digest)
-    hidden.rename(hidden.with_name("test_other_total.py"))
+    notes = task / "repo" / "notes.txt"
+    notes.write_text("", encoding="utf-8")
     seen.add(load_suite(root).digest)
-    (task / "repo" / "notes.txt").write_text("", encoding="utf-8")
+    notes.rename(notes.with_name("other.txt"))
     seen.add(load_suite(root).digest)
 
     assert len(seen) == 5

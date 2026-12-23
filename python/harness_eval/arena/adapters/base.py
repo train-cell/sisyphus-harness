@@ -131,6 +131,9 @@ class Adapter(ABC):
     foreign: bool = False
     prompts_on_input: bool = False
     usage_dialect: str | None = None
+    # False when the output has no place for the final text. Else a missing text is the arm's own:
+    # it said nothing.
+    tells_final_text: bool = True
 
     @abstractmethod
     def command(self, prompt: str) -> list[str]:

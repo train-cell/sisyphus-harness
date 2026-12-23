@@ -18,6 +18,7 @@ from harness_protocol.decode import encode_named
 from harness_protocol.run_generated import Usage
 
 from harness_eval.arena.record import METRICS, Attempt
+from harness_eval.graders.sandbox import NONE
 from harness_eval.usage import add_counts, billing_label, total_usage
 
 OUTCOMES = ("solved", "failed", "timeout", "crashed")
@@ -62,6 +63,7 @@ class GroupReport:
     over_budget: int = 0
     solved: int = 0
     outcomes: dict[str, int] = field(default_factory=dict)
+    isolation: dict[str, int] = field(default_factory=dict)
     cells: int = 0
     solved_first_try: int = 0
     solved_final: int = 0
@@ -113,6 +115,7 @@ def _group(arm: str, items: list[Attempt]) -> GroupReport:
         over_budget=sum(1 for item in items if item.over_budget),
         solved=solved,
         outcomes={name: outcomes[name] for name in OUTCOMES},
+        isolation=_walls(items),
         usage=usage,
         billing=billing_label(usage),
         input_uncached_total=usage.input_uncached_tokens,
@@ -134,6 +137,30 @@ def _group(arm: str, items: list[Attempt]) -> GroupReport:
     tokens = _tokens(usage)
     group.tokens_per_success = None if tokens is None else tokens / solved
     return group
+
+
+def _walls(items: Sequence[Attempt]) -> dict[str, int]:
+    """How many attempts were judged behind which wall. Where no judged code ran, none stands."""
+    return dict(sorted(Counter(i.isolation for i in items if i.isolation is not None).items()))
+
+
+def isolation_warnings(attempts: Sequence[Attempt]) -> list[str]:
+    """What the walls around the judged code mean for the run. The numbers stay as they are, but a
+    promotion must refuse them (decision D15)."""
+    walls = _walls(attempts)
+    found: list[str] = []
+    if NONE in walls:
+        numbers = [item.record.attempt for item in attempts if item.isolation == NONE]
+        found.append(
+            f"ERR_ISOLATION_NONE: no sandbox stood around the judged code of the attempts {numbers}"
+            ", so it could read the right values; these numbers are no ground for a promotion"
+        )
+    if len(walls) > 1:
+        found.append(
+            "ERR_ISOLATION_DIFFERS: the attempts were not judged behind the same wall: "
+            + ", ".join(f"{name} {count} times" for name, count in walls.items())
+        )
+    return found
 
 
 def _cells(group: GroupReport, records: list[ArenaAttempt]) -> None:

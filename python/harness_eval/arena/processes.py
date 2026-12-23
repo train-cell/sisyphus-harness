@@ -92,7 +92,11 @@ def process_table() -> Table:
             continue
         table[pid] = Process(pid, parent, group, user, memory, calendar.timegm(moment))
     if not table:
-        raise ArenaError("ERR_PROCESS_TABLE", "the list of processes cannot be read")
+        raise ArenaError(
+            "ERR_PROCESS_TABLE",
+            "the list of processes cannot be read. On macOS `ps` does not start inside a sandbox "
+            "whose profile does not let it out: start the runner outside of it",
+        )
     return table
 
 
@@ -187,6 +191,14 @@ def find_marked(table: Table, mark: str, since: int) -> Marked:
     )
 
 
+def _with_children(pids: Iterable[int], table: Table) -> set[int]:
+    """These processes and everything that they and their children started."""
+    members = set(pids)
+    while children := {p.pid for p in table.values() if p.parent in members} - members:
+        members |= children
+    return members
+
+
 @dataclass
 class Family:
     """Follows a program and everything it starts, also what leaves its group."""
@@ -197,16 +209,9 @@ class Family:
 
     def look(self, table: Table) -> list[Process]:
         """The live members now. New children are remembered with their start time."""
-        members = {
-            process.pid
-            for process in table.values()
-            if process.group == self.leader or self._known(process)
-        }
-        grew = True
-        while grew:
-            children = {p.pid for p in table.values() if p.parent in members} - members
-            members |= children
-            grew = bool(children)
+        members = _with_children(
+            (p.pid for p in table.values() if p.group == self.leader or self._known(p)), table
+        )
         for pid in members:
             self.seen.setdefault(pid, table[pid].started)
         if members:
@@ -277,6 +282,8 @@ def _sort(groups: list[Identity], mark: str, since: int) -> tuple[list[Process],
     marked = find_marked(table, mark, since)
     ours.update((process.pid, process) for process in marked.ours)
     doubtful.update((process.pid, process) for process in marked.suspected)
+    # Judged code can take the mark out of its environment, but not change who started it.
+    ours = {pid: table[pid] for pid in sorted(_with_children(ours, table))}
     return list(ours.values()), [item for pid, item in doubtful.items() if pid not in ours]
 
 
@@ -300,3 +307,11 @@ def stop_recorded(groups: list[Identity], mark: str, since: int, grace_s: float)
     if doubtful:
         incidents.append(f"{NOT_PROVEN}: {describe(doubtful)}")
     return incidents
+
+
+def stop_left_in(folder: Path, grace_s: float) -> list[str]:
+    """Stop what a runner that was killed left running in this folder, whose name is random. The
+    programs began after the last change of the folder, which is the new folder of the program."""
+    if not folder.is_dir():
+        return []
+    return stop_recorded([], folder.name, int(folder.stat().st_mtime), grace_s)

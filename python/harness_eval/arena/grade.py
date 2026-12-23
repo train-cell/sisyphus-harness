@@ -1,10 +1,13 @@
-"""Calls the grader on what an arm left (decision D13).
+"""Calls the grader on what an arm left (decisions D13, D15 and D16).
 
 The grader is a program of its own: this Python with `-I`, so that it reads no `PYTHON*` variable,
 no user folder and nothing from its current folder. Its compiled files come from a new empty folder
 and not from the `__pycache__` folders next to the code, where an arm could put its own. It gets a
-new empty current folder, a new HOME and TMPDIR, and a copy of the work folder. Nothing that an arm
-could write is on a path from which the grader loads code or settings.
+new empty current folder, HOME and TMPDIR. Nothing that an arm could write is on a path from which
+the grader loads code or settings.
+
+The kept work is only read: the grader makes the copy that it judges below its TMPDIR. The name of
+that folder holds our mark, and so does the environment of every program that the grader starts.
 
 Only a verdict counts: exit code 0 or 1 together with the receipt that says the same. Everything
 else means that the grader could not run, and that is no result of the arm.
@@ -12,10 +15,10 @@ else means that the grader could not run, and that is no result of the arm.
 
 from __future__ import annotations
 
-import json
-import shutil
+import os
 import sys
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -25,25 +28,33 @@ from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import build_env, make_folders
 from harness_eval.arena.processes import Identity
 from harness_eval.arena.task import Task
+from harness_eval.graders.model import ERROR, FAIL, PASS
+from harness_eval.graders.receipt import GradeReceipt
 
 Verdict = Literal["solved", "failed"]
 GRADER = ["-m", "harness_eval.graders", "grade"]
+# More than all limits of the grader together: two builds, two starts, and the same for its tool.
 GRADER_LIMIT_S = 900.0
 GRADER_OUTPUT_LIMIT = 4 << 20
-VERDICTS: Mapping[int, tuple[str, Verdict]] = {
-    0: ("pass", "solved"),
-    1: ("fail", "failed"),
+# No right answer writes so much while it is judged.
+JUDGED_LIMIT_BYTES = 256 << 20
+VERDICTS: Mapping[int, tuple[str, Verdict | None]] = {
+    0: (PASS, "solved"),
+    1: (FAIL, "failed"),
+    2: (ERROR, None),
 }
 
 
 @dataclass(frozen=True)
 class Grade:
-    """The verdict, or None when the grader could not run, with the reason in the incidents."""
+    """The verdict, or None when the grader could not run, with the reason in the incidents.
+    `isolation` is the wall around the judged code; None means that no judged code ran."""
 
     verdict: Verdict | None
     incidents: tuple[str, ...]
     stdout: bytes = b""
     stderr: bytes = b""
+    isolation: str | None = None
 
 
 def grader_command(task: Path, workspace: Path, transcript: Path, cache: Path) -> list[str]:
@@ -63,23 +74,20 @@ def grade(
     grace_s: float,
     on_start: Callable[[Identity], None] | None = None,
 ) -> Grade:
-    """Grade a kept work folder. It is copied first, so that the evidence stays what it was."""
-    if task.spec.facts is not None and transcript is None:
+    """Grade a kept work folder. `transcript` is what the arm said at its end; None means that its
+    output has no place for that, which is no fault of the arm."""
+    if task.spec.needs_answer and transcript is None:
         return Grade(
             None,
-            ("ERR_GRADER: the task asks for an answer in words, and the output does not say it",),
+            ("ERR_GRADER: the task asks for an answer, and the output of this arm never has one",),
         )
     folders = make_folders(run_folder, mark)
-    folders.work.rmdir()
-    shutil.copytree(workspace, folders.work, symlinks=True)
     text = folders.root / "transcript.txt"
     text.write_text(transcript or "", encoding="utf-8", errors="backslashreplace")
-    empty = folders.root / "empty"
-    empty.mkdir()
     try:
         result = run_bounded(
-            grader_command(task.folder, folders.work, text, folders.root / "compiled"),
-            cwd=empty,
+            grader_command(task.folder, workspace, text, folders.root / "compiled"),
+            cwd=folders.work,
             env=build_env(host_env, root=folders.root),
             deadline_s=GRADER_LIMIT_S,
             grace_s=grace_s,
@@ -91,35 +99,45 @@ def grade(
         )
     except ArenaError as error:
         return Grade(None, (f"ERR_GRADER: {error}",))
-    return _read(task, result)
-
-
-def _read(task: Task, result: RunResult) -> Grade:
     notes: list[str] = []
     if result.leftovers or result.not_proven:
-        # The tests run the code of the arm, so this is its doing and not the grader's.
-        notes.append("ERR_LEFTOVER_PROCESSES: the judged code left processes behind the tests")
-    verdict, reason = _verdict(task, result)
+        # Only judged code can leave something behind, so this is not the doing of the grader.
+        notes.append("ERR_LEFTOVER_PROCESSES: the judged code left processes behind")
+    if result.disk_low and _bytes_below(folders.tmp) > JUDGED_LIMIT_BYTES:
+        notes.append("ERR_JUDGED_DISK: the judged code filled the disk, so the answer is failed")
+        return Grade("failed", tuple(notes), result.stdout, result.stderr)
+    verdict, reason, isolation = _read(task, result)
     if verdict is None:
         notes.insert(0, f"ERR_GRADER: {reason}")
-    return Grade(verdict, tuple(notes), result.stdout, result.stderr)
+    return Grade(verdict, tuple(notes), result.stdout, result.stderr, isolation)
 
 
-def _verdict(task: Task, result: RunResult) -> tuple[Verdict | None, str]:
-    """The verdict, or None and the reason why there is none."""
+def _bytes_below(folder: Path) -> int:
+    """What the files below a folder take on the disk. What cannot be asked for does not count."""
+    total = 0
+    for place, _, names in os.walk(folder):
+        for name in names:
+            with suppress(OSError):
+                total += Path(place, name).lstat().st_blocks * 512
+    return total
+
+
+def _read(task: Task, result: RunResult) -> tuple[Verdict | None, str, str | None]:
+    """The verdict and the wall, or None and the reason why there is no verdict."""
     if result.timed_out:
-        return None, f"the grader did not finish in {GRADER_LIMIT_S:.0f} seconds"
+        return None, f"the grader did not finish in {GRADER_LIMIT_S:.0f} seconds", None
     if result.output_exceeded or result.disk_low:
-        return None, "the grader was stopped: too much output or too little free disk space"
+        return None, "the grader was stopped: too much output or too little free disk space", None
+    ended = f"the grader ended with exit code {result.exit_code}"
     if result.exit_code is None or result.exit_code not in VERDICTS:
-        return None, f"the grader ended with exit code {result.exit_code}"
+        return None, ended, None
     word, verdict = VERDICTS[result.exit_code]
     # Python itself ends with 1 when a program breaks, so the number alone is no verdict.
     try:
-        receipt = json.loads(result.stdout)
-        said = (receipt["task_id"], receipt["verdict"])
-    except (ValueError, KeyError, TypeError, RecursionError):
-        return None, f"exit code {result.exit_code} without a receipt"
-    if said != (task.spec.id, word):
-        return None, f"the receipt does not fit exit code {result.exit_code}"
-    return verdict, ""
+        receipt = GradeReceipt.model_validate_json(result.stdout)
+    except ValueError:
+        return None, f"{ended} and without a receipt", None
+    if (receipt.task_id, receipt.verdict) != (task.spec.id, word):
+        return None, f"{ended}, and the receipt does not fit that", None
+    causes = [f"{item.name}: {item.detail}" for item in receipt.checks if item.status == ERROR]
+    return verdict, "; ".join(causes), receipt.isolation

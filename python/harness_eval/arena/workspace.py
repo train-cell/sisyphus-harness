@@ -1,8 +1,12 @@
-"""The work folder of an arm: how it is made, and how it is copied when the arm has ended.
+"""The work folder of an arm: how it is made, and how it is kept when the arm has ended.
 
 Every arm starts from the same bytes, the same file times and one commit with a fixed author and
 date. The start state may hold no repository of its own: its history could show the answer, and
 its hooks would run when the arm commits.
+
+What the arm leaves is its own doing (decision D16). Work that cannot be read as it was left, or
+that is too much, is a failed attempt; only an error of the machine is an incident. The rule for
+that is the one of the graders, and so is the list of build products.
 """
 
 from __future__ import annotations
@@ -12,24 +16,19 @@ import shutil
 import stat
 import subprocess
 from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import AttemptFolders
+from harness_eval.graders.workspace import WorkError, is_build_product, reading_the_work
 
 GIT_FOLDER = ".git"
-# Products of a build. They are no changes of the arm and never reach a test (decision D13).
-BUILD_PRODUCTS = frozenset({"__pycache__", ".pytest_cache", "node_modules", "target"})
-COMPILED = ".pyc"
 # 2026-01-01T00:00:00Z for every file, so that no time tells which file was edited last.
 FIXED_TIME = 1_767_225_600
 MAX_COPY_BYTES = 256 << 20
-MAX_COPY_FILES = 50_000
+MAX_COPY_ENTRIES = 50_000
 GIT_TIMEOUT_S = 120
-
-
-def is_build_product(name: str) -> bool:
-    return name in BUILD_PRODUCTS or name.endswith(COMPILED)
 
 
 def check_start_state(repo: Path) -> None:
@@ -93,56 +92,63 @@ def prepare_workspace(repo: Path, folders: AttemptFolders, env: Mapping[str, str
     return _git(folders, env, "rev-parse", "HEAD").strip()
 
 
-def _entries(source: Path) -> Iterator[tuple[os.DirEntry[str], Path]]:
-    """Every entry that counts, with its path below the source; folders before their contents."""
-    waiting = [(source, Path())]
-    while waiting:
-        folder, inside = waiting.pop()
-        folder.chmod(0o700)
-        with os.scandir(folder) as found:
-            children = sorted(found, key=lambda child: child.name)
-        for child in children:
-            top_git = inside == Path() and child.name == GIT_FOLDER
-            if top_git or is_build_product(child.name):
-                continue
-            relative = inside / child.name
-            yield child, relative
-            if child.is_dir(follow_symlinks=False):
-                waiting.append((Path(child.path), relative))
-
-
-def copy_work(source: Path, target: Path) -> list[str]:
-    """Copy what the arm left, for the evidence and the grader: without the top `.git` and without
-    build products. Files that are no files (pipes, sockets) are not copied but named. Returns the
-    notes. A folder that is too large or too deep is an error of the arm."""
-    notes: list[str] = []
-    if source.is_symlink() or not source.is_dir():
-        raise ArenaError("ERR_WORKSPACE_UNREADABLE", "the arm replaced or removed its work folder")
-    target.mkdir(parents=True)
-    size = files = 0
+@contextmanager
+def _noted(problems: list[str], name: str) -> Iterator[None]:
+    """What stops the copy of one entry becomes a problem of the work. The next one is copied."""
     try:
-        for child, relative in _entries(source):
-            goal = target / relative
-            info = child.stat(follow_symlinks=False)
-            if stat.S_ISLNK(info.st_mode):
-                goal.symlink_to(Path(child.path).readlink())
-            elif stat.S_ISDIR(info.st_mode):
-                goal.mkdir()
-            elif stat.S_ISREG(info.st_mode):
-                size += info.st_size
-                files += 1
-                if size > MAX_COPY_BYTES or files > MAX_COPY_FILES:
-                    raise ArenaError(
-                        "ERR_WORKSPACE_LIMIT", "the arm left more files than an attempt may keep"
-                    )
-                if not info.st_mode & stat.S_IRUSR:
-                    Path(child.path).chmod(0o600)
-                shutil.copyfile(child.path, goal)
-                goal.chmod(0o755 if info.st_mode & 0o111 else 0o644)
-            else:
-                notes.append(f"ERR_SPECIAL_FILE: {relative.as_posix()} is no file; not copied")
-    except OSError as error:
-        raise ArenaError(
-            "ERR_WORKSPACE_UNREADABLE", f"the work folder cannot be copied: {error.strerror}"
-        ) from error
-    return notes
+        with reading_the_work():
+            yield
+    except WorkError as error:
+        problems.append(f"ERR_WORKSPACE_UNREADABLE: {name}: {error}")
+
+
+def keep_work(source: Path, target: Path) -> list[str]:
+    """Keep what the arm left as evidence, without the top `.git` and without build products. This
+    is what the grader gets, and it takes from there only what it judges. So links and tests of the
+    arm are still here, and there is a limit. Returns why the work cannot be judged, or an empty
+    list; what could be read is kept then too. Raises only when the machine gives up."""
+    problems: list[str] = []
+    target.mkdir(parents=True)
+    with _noted(problems, "the work folder"):
+        if source.is_symlink() or not source.is_dir():
+            raise NotADirectoryError("the arm removed or replaced it")
+        _copy_below(source, target, problems)
+    return problems
+
+
+def _copy_below(source: Path, target: Path, problems: list[str]) -> None:
+    def unreadable(error: OSError) -> None:
+        with _noted(problems, "a folder"):
+            raise error
+
+    size = count = 0
+    for place, folders, files in os.walk(source, onerror=unreadable):
+        inside = Path(place).relative_to(source)
+        left_out = {name for name in (*folders, *files) if is_build_product(name)}
+        if inside == Path():
+            left_out.add(GIT_FOLDER)
+        folders[:] = sorted(set(folders) - left_out)
+        for name in (*folders, *sorted(set(files) - left_out)):
+            path = Path(place, name)
+            with _noted(problems, (inside / name).as_posix()):
+                info = path.lstat()
+                count += 1
+                # A size that a file only claims to have counts too: a copy would write it out.
+                size += info.st_size if stat.S_ISREG(info.st_mode) else 0
+                if count > MAX_COPY_ENTRIES or size > MAX_COPY_BYTES:
+                    problems.append("ERR_WORKSPACE_LIMIT: the arm left more than can be kept")
+                    return
+                _copy_entry(path, info.st_mode, target / inside / name)
+
+
+def _copy_entry(path: Path, mode: int, goal: Path) -> None:
+    if stat.S_ISLNK(mode):
+        goal.symlink_to(path.readlink())
+    elif stat.S_ISDIR(mode):
+        goal.mkdir()
+    elif stat.S_ISREG(mode):
+        shutil.copyfile(path, goal)
+        goal.chmod(0o755 if mode & 0o111 else 0o644)
+    else:
+        # To open a pipe would wait for ever, and the grader refuses such a thing anyway.
+        raise ValueError("it is a pipe, a socket or a device")

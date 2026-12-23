@@ -26,12 +26,12 @@ from harness_eval.arena.evidence import (
 )
 from harness_eval.arena.grade import grade
 from harness_eval.arena.guard import Guard
-from harness_eval.arena.isolate import close_run_folder, new_mark, open_run_folder, run_folder_of
+from harness_eval.arena.isolate import close_run_folder, new_mark, open_run_folder
 from harness_eval.arena.journal import TOUCHED, Journal, locked
-from harness_eval.arena.processes import stop_recorded
+from harness_eval.arena.processes import stop_left_in
 from harness_eval.arena.record import utc_now
 from harness_eval.arena.resume import CellKey, State, check_evidence, read_state
-from harness_eval.arena.runner import RunSummary, write_report
+from harness_eval.arena.runner import RunSummary, folder_of, write_report
 from harness_eval.arena.task import Suite
 
 
@@ -42,14 +42,6 @@ def _planned(header: Mapping[str, object], suite: Suite) -> set[CellKey]:
         raise ArenaError("ERR_RUN_MISMATCH", "this folder holds a run of another suite")
     repeat = range(same["settings"]["repeat"])
     return {(t.spec.id, turn, arm) for t in suite.tasks for turn in repeat for arm in same["arms"]}
-
-
-def _stop_what_is_left(folder: Path) -> list[str]:
-    """Stop the graders of an earlier grading that was killed: its folder is still there. They began
-    after the last change of that folder, which is the new folder of the grader."""
-    if not folder.is_dir():
-        return []
-    return stop_recorded([], folder.name, int(folder.stat().st_mtime), SETTLE_S)
 
 
 def regrade(suite: Suite, out: Path, host_env: Mapping[str, str]) -> RunSummary:
@@ -68,9 +60,8 @@ def regrade(suite: Suite, out: Path, host_env: Mapping[str, str]) -> RunSummary:
         if state.open is not None:
             raise ArenaError("ERR_RUN_OPEN", "an attempt is still open; resume the run first")
         tasks = {task.spec.id: task for task in suite.tasks}
-        info = journal.lines[0]["run"]
-        folder = run_folder_of(Path(info["tmp_base"]), info["token"])
-        left = _stop_what_is_left(folder)
+        folder = folder_of(journal)
+        left = stop_left_in(folder, SETTLE_S)
         close_run_folder(folder)
         open_run_folder(folder)
         guard = Guard(suite)
@@ -118,7 +109,9 @@ def regrade(suite: Suite, out: Path, host_env: Mapping[str, str]) -> RunSummary:
                 evidence=name,
                 evidence_sha256=tree_digest(place),
                 utc=utc_now(),
-                result=replace(old, record=record, ungraded=False).as_json(),
+                result=replace(
+                    old, record=record, ungraded=False, isolation=found.isolation
+                ).as_json(),
             )
             done += 1
         close_run_folder(folder)

@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.arena import grade as grade_module
 from harness_eval.arena.__main__ import main
-from tests.harness_eval.arena.arena_kit import CRASH, GOOD, LAZY, READ, Bench, arm
+from tests.harness_eval.arena.arena_kit import CRASH, GOOD, LAZY, READ, Bench, arm, stand_in
 
 
 def run(command: list[str]) -> subprocess.CompletedProcess[str]:
@@ -29,7 +29,9 @@ def test_two_arms_run_and_the_report_is_valid(tmp_path: Path) -> None:
 
     done = run(bench.command(arm("good", GOOD), arm("lazy", LAZY), more=more))
 
-    assert (done.returncode, done.stderr) == (0, "")
+    assert done.returncode == 0
+    # Only the wall around the judged code is named: there is nothing to warn of.
+    assert re.fullmatch(r"arena: judged code in python runs behind [a-z-]+\n", done.stderr)
     said = json.loads(done.stdout)
     assert (said["attempts_run"], said["attempts_total"], said["valid"]) == (2, 2, True)
     assert said["report"] == str(bench.out / "report.json")
@@ -80,7 +82,7 @@ def test_a_run_that_is_not_valid_ends_with_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     bench = Bench(tmp_path)
-    monkeypatch.setattr(grade_module, "GRADER", ["-c", "import sys; sys.exit(2)"])
+    stand_in(monkeypatch, tmp_path, "raise SystemExit(2)")
     entries = [arm("good", GOOD)]
 
     assert main(bench.command(*entries)[3:]) == 1

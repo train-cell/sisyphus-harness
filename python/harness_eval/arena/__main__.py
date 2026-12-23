@@ -5,7 +5,8 @@
 
 Exit codes: 0 when every attempt was made and the report is valid; 1 when attempts were made and
 the report is not valid, or the run stopped before its end; 2 when the run was refused and nothing
-was started; 130 after Ctrl-C, SIGTERM or SIGHUP. The code and the message are on standard error.
+was started; 130 after Ctrl-C, SIGTERM or SIGHUP. The code and the message are on standard error,
+and before the first attempt the wall that will stand around the judged code.
 After 1 and 130 the same command goes on where the run stopped, unless the report calls it invalid.
 """
 
@@ -103,7 +104,13 @@ def _run(args: argparse.Namespace) -> RunSummary:
         allow_live=frozenset(args.allow_live),
         tmp_base=args.tmp_base,
         host_env=dict(os.environ),
+        tell=_tell,
     )
+
+
+def _tell(text: str) -> None:
+    sys.stderr.write(f"arena: {text}\n")
+    sys.stderr.flush()
 
 
 def _stop(number: int, frame: FrameType | None) -> NoReturn:
@@ -138,7 +145,10 @@ def main(argv: list[str] | None = None) -> int:
         "valid": summary.valid,
         "report": str(summary.report),
         "journal": summary.journal,
+        "warnings": summary.warnings,
     }
+    for text in summary.warnings:
+        _tell(text)
     sys.stdout.write(json.dumps(result, ensure_ascii=False) + "\n")
     return VALID if summary.valid else NOT_VALID
 

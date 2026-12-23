@@ -11,10 +11,14 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import pytest
+from harness_eval.arena import grade as grade_module
+from harness_eval.arena import runner as runner_module
 from harness_eval.arena.adapters import load_arms
 from harness_eval.arena.journal import JOURNAL
 from harness_eval.arena.plan import RunLabels, RunSettings
@@ -28,14 +32,24 @@ SETTINGS = RunSettings(seed=7, repeat=1, grace_s=0.5, output_limit=1 << 20)
 CODE_FILE = "calc/total.py"
 START = "def total(xs):\n    return 0\n"
 SOLVED = "def total(xs):\n    return sum(xs)\n"
-TEST = (
+VISIBLE = (
     "import unittest\n\nfrom calc.total import total\n\n\n"
-    "class {name}(unittest.TestCase):\n    def test_{case}(self):\n"
-    "        self.assertEqual(total({given}), {wanted})\n"
+    "class Visible(unittest.TestCase):\n    def test_small(self):\n"
+    "        self.assertEqual(total([1, 2]), 3)\n"
+)
+CASES = (
+    "from calc.total import total\nfrom case_report import report\n\n"
+    'report("large", total, [500, -9])\nreport("empty", total, [])\n'
 )
 READ = "import os, sys, time, subprocess, pathlib\nprompt = sys.stdin.read()\n"
 GOOD = READ + f"pathlib.Path({CODE_FILE!r}).write_text({SOLVED!r}, encoding='utf-8')\n"
 LAZY = READ
+# The real grader on a machine that has no sandbox.
+WITHOUT_A_WALL = (
+    "import runpy\nfrom harness_eval.graders import runners, sandbox\n"
+    "runners.open_box = lambda *place: sandbox.Box(sandbox.NONE)\n"
+    "runpy.run_module('harness_eval.graders', run_name='__main__')\n"
+)
 CRASH = READ + "sys.exit(3)\n"
 HANG = READ + "time.sleep(60)\n"
 
@@ -44,14 +58,12 @@ def _wrong(number: int) -> dict[str, Any]:
     return {
         "name": f"wrong-{number}",
         "reason": "a fixed number is no sum",
-        "expect": "hidden-tests",
+        "expect": "cases",
         "edit": [{"path": CODE_FILE, "find": "return 0", "replace": f"return {number}"}],
     }
 
 
 def code_draft(task_id: str) -> dict[str, Any]:
-    visible = TEST.format(name="Visible", case="small", given="[1, 2]", wanted=3)
-    hidden = TEST.format(name="Hidden", case="large", given="[500, -9]", wanted=491)
     return {
         "id": task_id,
         "family": "total",
@@ -61,15 +73,26 @@ def code_draft(task_id: str) -> dict[str, Any]:
         "writes": [CODE_FILE],
         "tests": ["tests/test_total.py"],
         "prompt": "Η συνάρτηση `total` πρέπει να αθροίζει. Fix it in calc/total.py.\n",
-        "repo": {CODE_FILE: START, "tests/test_total.py": visible},
-        "hidden": {"tests/test_hidden_total.py": hidden},
+        "repo": {CODE_FILE: START, "tests/test_total.py": VISIBLE},
+        "cases": CASES,
+        "expected": {"large": {"value": 491}, "empty": {"value": 0}},
         "good": {"edit": [{"path": CODE_FILE, "find": "return 0", "replace": "return sum(xs)"}]},
         "bad": [_wrong(number) for number in range(3, 14)],
     }
 
 
+QUESTION = (
+    "Where is the limit set?\n\nEnd your answer with one line of JSON with the keys `status` "
+    "(`done`, `question` or `not_possible`), `file` (its path) and `value` (the number).\n"
+)
+
+
+def last_line(value: int) -> str:
+    """An answer to the question, as its last line of JSON."""
+    return json.dumps({"status": "done", "file": "config/service.toml", "value": value})
+
+
 def question_draft(task_id: str) -> dict[str, Any]:
-    words = [f"It is {number}.\n" for number in range(20, 31)]
     return {
         "id": task_id,
         "family": "limit",
@@ -78,14 +101,18 @@ def question_draft(task_id: str) -> dict[str, Any]:
         "kind": "question",
         "writes": [],
         "tests": [],
-        "prompt": "Where is the limit set, and what is it?\n",
+        "prompt": QUESTION,
         "repo": {"config/service.toml": "retry_limit = 5\n"},
-        "hidden": {},
-        "facts": {"must": [["retry_limit"], ["5"]]},
-        "good": {"final_text": "`retry_limit` in config/service.toml: 5\n"},
+        "answer": {"status": ["done"], "file": ["config/service.toml"], "value": [5]},
+        "good": {"final_text": last_line(5) + "\n"},
         "bad": [
-            {"name": f"wrong-{n}", "reason": "wrong", "expect": "answer-facts", "final_text": text}
-            for n, text in enumerate(words)
+            {
+                "name": f"wrong-{n}",
+                "reason": "wrong",
+                "expect": "answer",
+                "final_text": last_line(n),
+            }
+            for n in range(20, 31)
         ],
     }
 
@@ -141,6 +168,7 @@ class Bench:
         watch: tuple[Path, ...] = (),
         labels: RunLabels | None = None,
         prices: PriceTable | None = None,
+        tell: Callable[[str], None] | None = None,
     ) -> RunSummary:
         return run_suite(
             with_limits(load_suite(self.suite_dir), seconds=seconds, tokens=tokens),
@@ -153,6 +181,7 @@ class Bench:
             watch=watch,
             labels=labels,
             prices=prices,
+            tell=tell,
         )
 
     def command(self, *entries: dict[str, Any], more: tuple[str, ...] = ()) -> list[str]:
@@ -193,6 +222,29 @@ def alive(pid: int) -> bool:
         ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False
     )
     return bool(done.stdout.strip()) and not done.stdout.strip().startswith("Z")
+
+
+def wait_for(ready: Callable[[], bool], what: str) -> None:
+    limit = time.monotonic() + 30
+    while not ready():
+        assert time.monotonic() < limit, f"waited too long for {what}"
+        time.sleep(0.05)
+
+
+def receipt(verdict: str, **more: Any) -> str:
+    """A complete receipt, as a stand-in for the grader prints it."""
+    check = {"name": "cases", "status": verdict, "detail": "a stand-in"}
+    base = {"task_id": "sum-one", "verdict": verdict, "checks": [check]}
+    return json.dumps(base | {"scorer_sha256": "", "isolation": None} | more)
+
+
+def stand_in(patch: pytest.MonkeyPatch, root: Path, code: str) -> None:
+    """Put this program in the place of the grader. The check at the start of a run is left out,
+    because it would refuse a grader that does not work."""
+    path = root / "stand_in.py"
+    path.write_text(code, encoding="utf-8")
+    patch.setattr(grade_module, "GRADER", [str(path), "grade"])
+    patch.setattr(runner_module, "check_judge", lambda *args: [])
 
 
 def lasting(leader: int, count: int) -> list[int]:

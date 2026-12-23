@@ -11,9 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import json
-import subprocess
-import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -35,7 +33,7 @@ from harness_eval.arena.isolate import (
 )
 from harness_eval.arena.journal import HEAD, JOURNAL, Journal, locked, write_atomically
 from harness_eval.arena.plan import Cell, RunLabels, RunSettings, plan_cells
-from harness_eval.arena.processes import process_table
+from harness_eval.arena.preflight import check_judge, check_tools
 from harness_eval.arena.record import arena_runs, identity, new_run, utc_now
 from harness_eval.arena.resume import State, check_evidence, close_open_attempt, read_state
 from harness_eval.arena.task import Suite
@@ -51,25 +49,14 @@ class RunStoppedError(ArenaError):
 
 @dataclass(frozen=True)
 class RunSummary:
+    """`warnings` say what a reader of the numbers must know, although the report is valid."""
+
     attempts_run: int
     attempts_total: int
     valid: bool
     report: Path
     journal: dict[str, Any]
-
-
-def check_tools() -> None:
-    """Refuse to begin when a tool of the runner is missing. Later it would look like a fault of
-    the arms."""
-    process_table()
-    grader = [sys.executable, "-I", "-c", "import harness_eval.graders.__main__"]
-    for name, argv in (("git", ["git", "--version"]), ("the grader", grader)):
-        try:
-            done = subprocess.run(argv, capture_output=True, timeout=60, check=False)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise ArenaError("ERR_TOOL_MISSING", f"{name} does not run here") from error
-        if done.returncode != 0:
-            raise ArenaError("ERR_TOOL_MISSING", f"{name} does not run here")
+    warnings: tuple[str, ...] = ()
 
 
 def run_suite(
@@ -84,10 +71,12 @@ def run_suite(
     labels: RunLabels | None = None,
     prices: PriceTable | None = None,
     watch: tuple[Path, ...] = (),
+    tell: Callable[[str], None] | None = None,
 ) -> RunSummary:
     """Run every cell that has no completed attempt, then write the report of all attempts.
 
-    Nothing is written when the run is refused. One runner at a time works in `out`."""
+    No journal is written when the run is refused. One runner at a time works in `out`. `tell` gets
+    what the user should know before the first attempt starts, such as a missing sandbox."""
     if not arms or len({arm.name for arm in arms}) != len(arms):
         raise ArenaError("ERR_ARM_DUPLICATE", "a run needs arms with different names")
     check_gate(arms, allow_live, clean_path(host_env.get("PATH", "")))
@@ -100,10 +89,17 @@ def run_suite(
     cells = plan_cells(suite.tasks, arms, settings)
     with locked(out):
         journal = Journal(out)
-        state = _open(journal, out, same, arms, tmp_base, cells)
-        run_info = journal.lines[0]["run"]
-        folder = run_folder_of(Path(run_info["tmp_base"]), run_info["token"])
-        _close(journal, out, folder, state, settings.grace_s)
+        state = _read(journal, out, same, cells)
+        if state is not None:
+            _close(journal, out, folder_of(journal), state, settings.grace_s)
+        if state is None or len(state.done) < len(cells) * len(arms):
+            for text in check_judge(suite, out, tmp_base, host_env, settings.grace_s):
+                if tell is not None:
+                    tell(text)
+        if state is None:
+            journal.append("header", identity=same, run=new_run(arms, tmp_base))
+            state = State()
+        folder = folder_of(journal)
         open_run_folder(folder)
         run = Run(
             settings=settings,
@@ -134,6 +130,12 @@ def run_suite(
         return write_report(out, journal, state, made, len(cells) * len(arms))
 
 
+def folder_of(journal: Journal) -> Path:
+    """The temporary folder of the run that this journal belongs to."""
+    info = journal.lines[0]["run"]
+    return run_folder_of(Path(info["tmp_base"]), info["token"])
+
+
 def _close(journal: Journal, out: Path, folder: Path, state: State, grace_s: float) -> None:
     """End the attempt that was left open, and remove the folder of the run."""
     close_open_attempt(journal, out, folder, state, grace_s)
@@ -147,23 +149,17 @@ def _keys(cells: Sequence[Cell]) -> set[tuple[str, int, str]]:
     return {(cell.task.spec.id, cell.repetition, arm.name) for cell in cells for arm in cell.order}
 
 
-def _open(
-    journal: Journal,
-    out: Path,
-    same: Mapping[str, Any],
-    arms: Sequence[Arm],
-    tmp_base: Path,
-    cells: Sequence[Cell],
-) -> State:
-    """Read the journal of an earlier run, or start one."""
+def _read(
+    journal: Journal, out: Path, same: Mapping[str, Any], cells: Sequence[Cell]
+) -> State | None:
+    """The state of an earlier run in this folder, or None when the folder holds no run."""
     journal.load()
     if not journal.lines:
         if any((out / name).exists() for name in (HEAD, EVIDENCE, REPORT)):
             raise ArenaError(
                 "ERR_JOURNAL_CHANGED", f"this folder holds results, but {JOURNAL} is gone or empty"
             )
-        journal.append("header", identity=same, run=new_run(arms, tmp_base))
-        return State()
+        return None
     header = journal.lines[0]
     if header.get("event") != "header" or header.get("identity") != json.loads(json.dumps(same)):
         raise ArenaError(
@@ -222,9 +218,11 @@ def write_report(out: Path, journal: Journal, state: State, made: int, planned: 
     if not complete:
         reasons.append(f"{planned - len(state.done)} of {planned} attempts were not made")
     groups = accounting.report(attempts).to_json()["groups"]
+    warnings = accounting.isolation_warnings(attempts)
     data = {
         "valid": not reasons,
         "invalid_reasons": reasons,
+        "warnings": warnings,
         "attempts": len(attempts),
         "interrupted": sum(1 for item in attempts if item.interrupted),
         "ungraded_attempts": ungraded,
@@ -237,7 +235,7 @@ def write_report(out: Path, journal: Journal, state: State, made: int, planned: 
     records = arena_runs(journal.lines[0], attempts, groups, finished)
     write_atomically(out / RUNS, _pretty(records))
     write_atomically(out / REPORT, _pretty(data))
-    return RunSummary(made, len(attempts), not reasons, out / REPORT, journal.head)
+    return RunSummary(made, len(attempts), not reasons, out / REPORT, journal.head, tuple(warnings))
 
 
 def _pretty(data: object) -> str:

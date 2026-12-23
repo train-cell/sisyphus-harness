@@ -4,13 +4,18 @@ could not run is never a result of the arm."""
 from __future__ import annotations
 
 import json
+import secrets
 import subprocess
 import sys
+import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from harness_eval.arena import bounded
 from harness_eval.arena import grade as grade_module
+from harness_eval.arena.adapters.generic import GenericAdapter
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.grade import grader_command
 from harness_eval.arena.journal import JOURNAL
@@ -24,10 +29,14 @@ from tests.harness_eval.arena.arena_kit import (
     LAZY,
     READ,
     SOLVED,
+    WITHOUT_A_WALL,
     Bench,
     alive,
     arm,
+    last_line,
     lasting,
+    receipt,
+    stand_in,
 )
 
 
@@ -111,13 +120,12 @@ def test_the_grader_does_not_read_compiled_files_next_to_its_code(tmp_path: Path
 def test_the_grader_gets_no_key_of_the_user_and_no_home_of_the_arm(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake = fake_grader(
-        tmp_path,
-        "import json, os\nprint(json.dumps({'task_id': 'sum-one', 'verdict': 'pass',"
-        " 'env': dict(os.environ), 'cwd': os.listdir('.'), 'home': os.listdir(os.environ['HOME']),"
-        " 'tmp': os.listdir(os.environ['TMPDIR'])}))",
+    look = (
+        "import json, os, sys\nprint(json.dumps({'env': dict(os.environ), 'cwd': os.listdir('.'),"
+        " 'home': os.listdir(os.environ['HOME']), 'tmp': os.listdir(os.environ['TMPDIR'])}),"
+        f" file=sys.stderr)\nprint({receipt('pass')!r})\n"
     )
-    monkeypatch.setattr(grade_module, "GRADER", fake)
+    stand_in(monkeypatch, tmp_path, look)
     bench = Bench(tmp_path)
     planted = "k" + "ey-of-the-user"
     code = (
@@ -126,31 +134,32 @@ def test_the_grader_gets_no_key_of_the_user_and_no_home_of_the_arm(
 
     bench.run(arm("good", code), env={"PATH": "/usr/bin:/bin", "SERVICE_API_KEY": planted})
 
-    seen = json.loads((bench.out / "evidence" / "1" / "grader-stdout").read_text(encoding="utf-8"))
+    seen = json.loads((bench.out / "evidence" / "1" / "grader-stderr").read_text(encoding="utf-8"))
     assert planted not in json.dumps(seen)
     assert (seen["cwd"], seen["home"], seen["tmp"]) == ([], [], [])
     assert verdicts(bench) == [("solved", "solved")]
 
 
-def fake_grader(root: Path, code: str) -> list[str]:
-    """A grader that behaves as a broken one could. It takes the same options."""
-    path = root / "fake_grader.py"
-    path.write_text(code, encoding="utf-8")
-    return [str(path), "grade"]
-
-
+HALF = '{"task_id": "sum-one", "verdict": "pass"}'
 BROKEN = {
     "it says that it could not run": ("import sys; sys.exit(2)", "exit code 2"),
+    "it says why": (f"print({receipt('error')!r}); raise SystemExit(2)", "cases: a stand-in"),
     "it ends with another number": ("import sys; sys.exit(9)", "exit code 9"),
     "it breaks, and Python says 1": ("raise SystemError('broken')", "without a receipt"),
     "it says 0 and nothing else": ("pass", "without a receipt"),
     "it prints something else": ("print('[]')", "without a receipt"),
-    "it says 0, the receipt says fail": (
-        'print(\'{"task_id": "sum-one", "verdict": "fail"}\')',
+    "it prints half a receipt": (f"print({HALF!r})", "without a receipt"),
+    "it says pass without a check": (
+        f"print({receipt('pass', checks=[])!r})",
+        "without a receipt",
+    ),
+    "it says 0, the receipt says fail": (f"print({receipt('fail')!r})", "does not fit"),
+    "it says 2, the receipt says pass": (
+        f"print({receipt('pass')!r}); raise SystemExit(2)",
         "does not fit",
     ),
     "the receipt is of another task": (
-        'print(\'{"task_id": "sum-two", "verdict": "pass"}\')',
+        f"print({receipt('pass', task_id='sum-two')!r})",
         "does not fit",
     ),
     "it is killed": ("import os; os.kill(os.getpid(), 9)", "exit code -9"),
@@ -164,7 +173,7 @@ def test_a_grader_that_cannot_run_is_no_result_and_makes_the_report_invalid(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     code, words = BROKEN[name]
-    monkeypatch.setattr(grade_module, "GRADER", fake_grader(tmp_path, code))
+    stand_in(monkeypatch, tmp_path, code)
     monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 1.5)
     bench = Bench(tmp_path)
 
@@ -185,7 +194,7 @@ def test_a_grader_that_cannot_run_is_no_result_and_makes_the_report_invalid(
 def ungraded(bench: Bench, *entries: dict[str, Any]) -> RunSummary:
     """A run whose grader never worked."""
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(grade_module, "GRADER", fake_grader(bench.root, "import sys; sys.exit(2)"))
+        stand_in(patch, bench.root, "raise SystemExit(2)")
         return bench.run(*entries)
 
 
@@ -222,8 +231,9 @@ def test_kept_attempts_are_graded_again_without_running_the_arm(tmp_path: Path) 
 
 def test_a_second_grading_that_is_killed_leaves_no_grader(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
-    flag = str(tmp_path / "in")
-    slow = f"import os, time\nif not os.path.exists({flag!r}):\n    time.sleep(60)\n{SOLVED}"
+    # The same work is judged twice and sees nothing outside of its wall but the clock.
+    ready = time.time() + 15
+    slow = f"import time\ntime.sleep(max(0, {ready} - time.time()))\n{SOLVED}"
     ungraded(bench, arm("good", READ + f"pathlib.Path({CODE_FILE!r}).write_text({slow!r})\n"))
     paths = ["--suite", str(bench.suite_dir), "--out", str(bench.out)]
     command = [sys.executable, "-m", "harness_eval.arena", "regrade", *paths]
@@ -233,7 +243,6 @@ def test_a_second_grading_that_is_killed_leaves_no_grader(tmp_path: Path) -> Non
     runner.kill()
     runner.wait()
     assert all(alive(pid) for pid in left)
-    Path(flag).touch()
 
     assert again(bench).valid
 
@@ -256,7 +265,7 @@ def test_a_second_grading_keeps_an_attempt_that_still_has_no_verdict(tmp_path: P
     ungraded(bench, arm("good", GOOD))
     before = (bench.out / JOURNAL).read_bytes()
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(grade_module, "GRADER", fake_grader(tmp_path, "import sys; sys.exit(2)"))
+        stand_in(patch, tmp_path, "raise SystemExit(2)")
         assert not again(bench).valid
 
     assert (bench.out / JOURNAL).read_bytes() == before
@@ -281,8 +290,8 @@ def test_an_answer_in_words_is_judged_from_the_output_of_the_arm(tmp_path: Path)
     bench = Bench(tmp_path, "limit-one", question=True)
 
     bench.run(
-        arm("right", says("`retry_limit` in config/service.toml: 5")),
-        arm("wrong", says("Δεν ξέρω.")),
+        arm("right", says(last_line(5))),
+        arm("wrong", says("Δεν ξέρω.\n" + last_line(7))),
     )
 
     found = {line["result"]["arm"]: line["verdict"] for line in bench.ends()}
@@ -294,13 +303,78 @@ def test_tests_that_leave_a_process_behind_are_named_and_the_process_is_stopped(
 ) -> None:
     code = (
         "import subprocess, sys\nsubprocess.Popen([sys.executable, '-c', 'import time; "
-        "time.sleep(60)'], start_new_session=True)\n"
-        'print(\'{"task_id": "sum-one", "verdict": "pass"}\')'
+        f"time.sleep(60)'], start_new_session=True)\nprint({receipt('pass')!r})\n"
     )
-    monkeypatch.setattr(grade_module, "GRADER", fake_grader(tmp_path, code))
+    stand_in(monkeypatch, tmp_path, code)
     bench = Bench(tmp_path)
 
     bench.run(arm("good", GOOD))
 
     assert "ERR_LEFTOVER_PROCESSES: the judged code" in bench.incidents()
     assert [line["role"] for line in bench.lines("pid")] == ["arm", "grader"]
+
+
+@pytest.mark.parametrize("has_wall", [True, False])
+def test_judged_code_that_starts_another_program_leaves_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, has_wall: bool
+) -> None:
+    if not has_wall:
+        stand_in(monkeypatch, tmp_path, WITHOUT_A_WALL)
+    word = secrets.token_hex(8)
+    child = f"[sys.executable, '-c', 'import time; time.sleep(60)', {word!r}]"
+    code = (
+        "import subprocess, sys\nquiet = subprocess.DEVNULL\ntry:\n"
+        f"    subprocess.Popen({child}, start_new_session=True, stdout=quiet, stderr=quiet)\n"
+        f"except OSError as error:\n    print(error)\n{SOLVED}"
+    )
+    bench = Bench(tmp_path)
+
+    bench.run(arm("good", READ + f"pathlib.Path({CODE_FILE!r}).write_text({code!r})\n"))
+
+    assert verdicts(bench) == [("solved", "solved")]
+    running = subprocess.run(["ps", "-A", "-ww", "-o", "command="], capture_output=True, check=True)
+    assert word.encode() not in running.stdout
+    if not has_wall:
+        assert "ERR_LEFTOVER_PROCESSES: the judged code" in bench.incidents()
+
+
+@pytest.mark.parametrize(
+    ("limit", "found"), [(4 << 20, ("failed", "failed")), (64 << 20, ("crashed", None))]
+)
+def test_a_disk_that_the_judged_code_filled_is_its_fault_and_another_full_disk_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int, found: tuple[str, str | None]
+) -> None:
+    # The disk counts as full when the folder of an attempt holds more than five MiB.
+    size = grade_module._bytes_below
+    monkeypatch.setattr(bounded, "disk_is_low", lambda log: size(log.parent / "tmp") > 5 << 20)
+    monkeypatch.setattr(grade_module, "JUDGED_LIMIT_BYTES", limit)
+    fill = (
+        "import os, time\nfor name in range(6):\n"
+        "    open(str(name), 'wb').write(os.urandom(1 << 20))\ntime.sleep(30)\n"
+    )
+    bench = Bench(tmp_path)
+
+    bench.run(arm("greedy", READ + f"pathlib.Path({CODE_FILE!r}).write_text({fill!r})\n"))
+
+    assert verdicts(bench) == [found]
+    assert ("ERR_JUDGED_DISK" in bench.incidents()) is (found[1] == "failed")
+    assert bench.report()["valid"] is (found[1] == "failed")
+
+
+@pytest.mark.parametrize(
+    ("has_place", "found"), [(True, ("failed", "failed")), (False, ("crashed", None))]
+)
+def test_an_arm_that_says_nothing_failed_unless_its_output_has_no_place_for_words(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, has_place: bool, found: tuple[str, str | None]
+) -> None:
+    real = GenericAdapter.read
+    monkeypatch.setattr(
+        GenericAdapter, "read", lambda self, out: replace(real(self, out), final_text=None)
+    )
+    monkeypatch.setattr(GenericAdapter, "tells_final_text", has_place)
+    bench = Bench(tmp_path, "limit-one", question=True)
+
+    bench.run(arm("silent", LAZY))
+
+    assert verdicts(bench) == [found]
+    assert ("ERR_GRADER: the task asks for an answer" in bench.incidents()) is not has_place

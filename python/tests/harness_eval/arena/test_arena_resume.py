@@ -7,7 +7,6 @@ import json
 import os
 import signal
 import subprocess
-import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -32,6 +31,7 @@ from tests.harness_eval.arena.arena_kit import (
     alive,
     arm,
     lasting,
+    wait_for,
 )
 
 MARK = "attempt-" + "a" * 32
@@ -57,7 +57,7 @@ def end(number: int, name: str = "one", outcome: str = "solved", **more: Any) ->
     }  # fmt: skip
     result = {
         "arm": name, "record": record, "metrics": dict.fromkeys(METRICS), "interrupted": False,
-        "ungraded": False, "over_budget": None,
+        "ungraded": False, "over_budget": None, "isolation": None,
     }  # fmt: skip
     base = {"event": "end", "attempt": number, "task": "t1", "repetition": 0, "arm": name}
     return base | {"result": result | more}
@@ -111,6 +111,7 @@ WRONG: dict[str, list[Line]] = {
     "a missing field": [{"event": "start", "attempt": 1}],
     "an outcome that does not exist": [start(1), end(1, outcome="perfect")],
     "a mark that is no yes or no": [start(1), end(1, interrupted="no")],
+    "a wall that is no name": [start(1), end(1, isolation=True)],
     "a folder of an attempt that has not ended": [start(1), {"event": "aside", "attempt": 1}],
 }
 
@@ -121,13 +122,6 @@ def test_lines_that_tell_no_possible_story_are_refused(name: str) -> None:
         read_state(WRONG[name], CELLS)
 
     assert refused.value.code == "ERR_JOURNAL_CORRUPT"
-
-
-def wait_for(ready: Callable[[], bool], what: str) -> None:
-    limit = time.monotonic() + 30
-    while not ready():
-        assert time.monotonic() < limit, f"waited too long for {what}"
-        time.sleep(0.05)
 
 
 def killed_while_an_arm_runs(bench: Bench, *entries: dict[str, Any], sig: int) -> int:
@@ -216,11 +210,18 @@ def test_the_folder_of_a_killed_attempt_is_gone_before_the_next_arm_starts(tmp_p
     assert seen.strip().endswith(" 1")
 
 
-def slow_to_judge(bench: Bench) -> str:
-    """The judged code waits when the tests load it, until the file `in` is there."""
-    flag = str(bench.root / "in")
-    slow = f"import os, time\nif not os.path.exists({flag!r}):\n    time.sleep(60)\n{SOLVED}"
-    return READ + f"pathlib.Path({CODE_FILE!r}).write_text({slow!r})\n"
+STAY = "time.sleep(60)\n"
+# The wall lets judged code become another program, and that one shows no name of ours.
+HIDE = "os.execve(sys.executable, [sys.executable, '-c', 'import time; time.sleep(60)'], {})\n"
+
+
+def slow_to_judge(bench: Bench, ending: str = STAY) -> str:
+    """Leaves code that does not end, and good code when the file `in` is there."""
+    flag, slow = str(bench.root / "in"), f"import os, sys, time\n{ending}{SOLVED}"
+    return READ + (
+        f"text = {SOLVED!r} if os.path.exists({flag!r}) else {slow!r}\n"
+        f"pathlib.Path({CODE_FILE!r}).write_text(text)\n"
+    )
 
 
 def test_a_runner_that_dies_before_it_could_note_the_arm_leaves_none(tmp_path: Path) -> None:
@@ -257,28 +258,63 @@ def died_before_the_pid_line(bench: Bench, role: str, *entries: dict[str, Any]) 
     return int(died.stdout)
 
 
-@pytest.mark.parametrize("noted", [True, False])
-def test_a_runner_that_is_killed_while_it_grades_leaves_no_grader(
-    tmp_path: Path, noted: bool
-) -> None:
-    bench = Bench(tmp_path)
-    entries = [arm("only", slow_to_judge(bench))]
-    if noted:
-        runner = subprocess.Popen(bench.command(*entries))
+def judged_when_the_runner_dies(bench: Bench, *entries: dict[str, Any]) -> tuple[int, int]:
+    """Kill the runner while the judged code runs. Returns the grader and the judged program."""
+    runner = subprocess.Popen(bench.command(*entries))
+    try:
         wait_for(lambda: len(bench.lines("pid")) == 2, "the grader")
-        left = lasting(bench.lines("pid")[1]["pgid"], 2)
+        grader = bench.lines("pid")[1]["pgid"]
+        # Each is in a session of its own, so the group of the grader does not hold the other one.
+        judged = [pid for pid in lasting(grader, 2) if pid != grader]
+    finally:
         runner.kill()
         runner.wait()
-    else:
-        left = lasting(died_before_the_pid_line(bench, "grader", *entries), 2)
+    (bench.root / "in").touch()
+    return grader, judged[0]
+
+
+@pytest.mark.parametrize("ending", [STAY, HIDE])
+def test_a_runner_that_is_killed_while_it_grades_leaves_no_grader_and_no_judged_program(
+    tmp_path: Path, ending: str
+) -> None:
+    bench = Bench(tmp_path)
+    entries = [arm("only", slow_to_judge(bench, ending))]
+    left = judged_when_the_runner_dies(bench, *entries)
     assert all(alive(pid) for pid in left)
+
+    bench.run(*entries)
+
+    assert [pid for pid in left if alive(pid)] == []
+    assert bench.outcomes() == ["crashed", "solved"]
+    assert list(bench.tmp.iterdir()) == []
+
+
+def test_a_judged_program_that_outlives_its_grader_is_found_by_our_mark(tmp_path: Path) -> None:
+    # The grader builds the environment of judged code anew. Our mark is in there all the same,
+    # because the folders of the grader lie below its TMPDIR.
+    bench = Bench(tmp_path)
+    entries = [arm("only", slow_to_judge(bench))]
+    grader, judged = judged_when_the_runner_dies(bench, *entries)
+    os.kill(grader, signal.SIGKILL)
+    wait_for(lambda: not alive(grader), "the end of the grader")
+    assert alive(judged)
+
+    bench.run(*entries)
+
+    assert not alive(judged)
+    assert str(judged) in bench.ends()[0]["incidents"][1]
+
+
+def test_a_runner_that_dies_before_it_could_note_the_grader_leaves_none(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    entries = [arm("only", slow_to_judge(bench))]
+    left = lasting(died_before_the_pid_line(bench, "grader", *entries), 2)
     (bench.root / "in").touch()
 
     bench.run(*entries)
 
     assert [pid for pid in left if alive(pid)] == []
-    assert bench.outcomes()[0] == "crashed"
-    assert list(bench.tmp.iterdir()) == []
+    assert bench.outcomes() == ["crashed", "solved"]
 
 
 def test_a_number_that_now_belongs_to_another_program_is_left_alone(tmp_path: Path) -> None:

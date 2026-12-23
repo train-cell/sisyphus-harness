@@ -31,7 +31,7 @@ from harness_eval.arena.evidence import (
     tree_digest,
     write_incidents,
 )
-from harness_eval.arena.grade import grade
+from harness_eval.arena.grade import Verdict, grade
 from harness_eval.arena.guard import Guard
 from harness_eval.arena.isolate import build_env, make_folders, new_mark
 from harness_eval.arena.journal import LOCK, TOUCHED, Journal
@@ -40,7 +40,7 @@ from harness_eval.arena.processes import Identity, describe
 from harness_eval.arena.record import Attempt, Metrics, utc_now
 from harness_eval.arena.task import Task
 from harness_eval.arena.watch import Entry, changed, snapshot
-from harness_eval.arena.workspace import copy_work, prepare_workspace
+from harness_eval.arena.workspace import keep_work, prepare_workspace
 from harness_eval.usage import PriceTable, cost_of
 
 # What an adapter may run into when an output has the right frame and nonsense inside.
@@ -89,11 +89,13 @@ class _Draft:
     notes: list[str] = field(default_factory=list)
     broken: list[str] = field(default_factory=list)
     report: AdapterReport | None = None
+    text: str | None = None
     result: RunResult | None = None
     queue_ms: int | None = None
     start_commit: str | None = None
-    verdict: AttemptOutcome | None = None
+    verdict: Verdict | None = None
     ungraded: bool = False
+    isolation: str | None = None
 
 
 def run_attempt(run: Run, number: int, task: Task, repetition: int, arm: Arm) -> list[str]:
@@ -111,7 +113,8 @@ def run_attempt(run: Run, number: int, task: Task, repetition: int, arm: Arm) ->
     evidence = fresh_evidence(run.out, str(number))
     with _kept(draft):
         _keep(run, mark, evidence, draft)
-        if not draft.crash and not draft.broken and not _timed_out(draft):
+        undecided = draft.verdict is None and not _timed_out(draft)
+        if undecided and not draft.crash and not draft.broken:
             _grade(run, number, task, evidence, draft)
     usage = _usage(run, arm, draft)
     over_budget = _over_budget(task, usage, draft)
@@ -184,6 +187,9 @@ def _run_arm(
     except READ_ERRORS as error:
         report = incomplete(f"the adapter could not read it: {type(error).__name__}")
     draft.report = report
+    draft.text = report.final_text
+    if report.complete and draft.text is None and arm.adapter.tells_final_text:
+        draft.text = ""  # the arm said nothing at its end, and that is what gets judged
     draft.notes += report.notes if report.complete else ()
     if not report.complete:
         draft.crash.append("ERR_OUTPUT_UNREADABLE: " + "; ".join(report.notes))
@@ -246,26 +252,28 @@ def _timed_out(draft: _Draft) -> bool:
 
 
 def _keep(run: Run, mark: str, evidence: Path, draft: _Draft) -> None:
-    """Write the evidence of what the arm did, before anything judges it."""
+    """Write the evidence of what the arm did, before anything judges it. Work that cannot be kept
+    is judged by that: the arm left it so (decision D16)."""
     if draft.result is None:
         return
     (evidence / "stdout").write_bytes(draft.result.stdout)
     (evidence / "stderr").write_bytes(draft.result.stderr)
-    text = draft.report.final_text if draft.report is not None else None
-    if text is not None:
-        (evidence / TRANSCRIPT).write_text(text, encoding="utf-8", errors="backslashreplace")
-    draft.notes += copy_work(run.run_folder / mark / "work", evidence / WORKSPACE)
+    if draft.text is not None:
+        (evidence / TRANSCRIPT).write_text(draft.text, encoding="utf-8", errors="backslashreplace")
+    problems = keep_work(run.run_folder / mark / "work", evidence / WORKSPACE)
+    if problems:
+        draft.notes += problems
+        draft.verdict = "failed"
 
 
 def _grade(run: Run, number: int, task: Task, evidence: Path, draft: _Draft) -> None:
-    assert draft.report is not None
     before = run.look()
     mark = new_mark()
     draft.folders.append(mark)
     found = grade(
         task,
         evidence / WORKSPACE,
-        draft.report.final_text,
+        draft.text,
         run_folder=run.run_folder,
         mark=mark,
         host_env=run.host_env,
@@ -276,6 +284,7 @@ def _grade(run: Run, number: int, task: Task, evidence: Path, draft: _Draft) -> 
     _check_surroundings(run, before, draft)
     draft.verdict = found.verdict
     draft.ungraded = found.verdict is None
+    draft.isolation = found.isolation
     draft.notes += found.incidents
     (evidence / "grader-stdout").write_bytes(found.stdout)
     (evidence / "grader-stderr").write_bytes(found.stderr)
@@ -345,7 +354,14 @@ def _attempt(
     )
     # Only an attempt that nothing else spoiled waits for a second grading.
     ungraded = draft.ungraded and not draft.crash and not draft.broken
-    return Attempt(arm.name, record, metrics, ungraded=ungraded, over_budget=over_budget)
+    return Attempt(
+        arm.name,
+        record,
+        metrics,
+        ungraded=ungraded,
+        over_budget=over_budget,
+        isolation=draft.isolation,
+    )
 
 
 def _clean_up(run: Run, number: int, mark: str) -> None:

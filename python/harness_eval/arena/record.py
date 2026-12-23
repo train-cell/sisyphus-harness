@@ -44,7 +44,8 @@ METRICS = tuple(field.name for field in fields(Metrics))
 @dataclass(frozen=True)
 class Attempt:
     """One try with everything the report needs. `ungraded` means that the grader could not run:
-    the outcome says nothing about the arm until the attempt has been graded again."""
+    the outcome says nothing about the arm until the attempt has been graded again. `isolation` is
+    the wall that stood around the judged code; None means that no judged code ran."""
 
     arm: str
     record: ArenaAttempt
@@ -52,6 +53,7 @@ class Attempt:
     interrupted: bool = False
     ungraded: bool = False
     over_budget: bool | None = None
+    isolation: str | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -61,6 +63,7 @@ class Attempt:
             "interrupted": self.interrupted,
             "ungraded": self.ungraded,
             "over_budget": self.over_budget,
+            "isolation": self.isolation,
         }
 
     @classmethod
@@ -68,6 +71,8 @@ class Attempt:
         """Read a journal line back. A missing or wrong field raises, it is never guessed."""
         if not all(isinstance(data[name], bool) for name in ("interrupted", "ungraded")):
             raise TypeError("interrupted and ungraded are true or false")
+        if not isinstance(data["isolation"], str | None):
+            raise TypeError("isolation is the name of a wall or null")
         return cls(
             arm=data["arm"],
             record=decode(ArenaAttempt, data["record"]),
@@ -75,6 +80,7 @@ class Attempt:
             interrupted=data["interrupted"],
             ungraded=data["ungraded"],
             over_budget=data["over_budget"],
+            isolation=data["isolation"],
         )
 
 

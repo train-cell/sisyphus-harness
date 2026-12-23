@@ -226,7 +226,7 @@ def test_our_own_harness_is_read_through_its_receipt(tmp_path: Path) -> None:
     assert result["metrics"]["human_corrections"] == 0
 
 
-def test_an_output_without_the_answer_in_words_is_not_graded_as_an_empty_answer(
+def test_an_output_that_has_no_place_for_the_answer_is_not_graded_as_an_empty_answer(
     tmp_path: Path,
 ) -> None:
     # The receipt has no final text. That is our gap and no wrong answer of the arm.
@@ -237,7 +237,7 @@ def test_an_output_without_the_answer_in_words_is_not_graded_as_an_empty_answer(
 
     assert not summary.valid
     assert bench.ends()[0]["verdict"] is None
-    assert "ERR_GRADER: the task asks for an answer in words" in bench.incidents()
+    assert "ERR_GRADER: the task asks for an answer" in bench.incidents()
 
 
 def test_measured_metrics_are_there_and_the_others_are_named_as_unknown(tmp_path: Path) -> None:

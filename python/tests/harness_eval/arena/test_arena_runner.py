@@ -242,9 +242,9 @@ def test_an_arm_that_changes_the_suite_ends_the_run_as_invalid(tmp_path: Path, w
     bench = Bench(tmp_path, "sum-one", "sum-two")
     task = bench.suite_dir / "tasks" / "sum-two"
     target = {
-        "grader": task / "grader" / "tests" / "test_hidden_total.py",
+        "grader": task / "grader" / "expected.json",
         "answers": task / "answers.toml",
-        "same size and time": task / "grader" / "tests" / "test_hidden_total.py",
+        "same size and time": task / "grader" / "expected.json",
     }[what]
     code = READ + (
         f"path = {str(target)!r}\nold = os.stat(path)\ndata = open(path, 'rb').read()\n"
@@ -269,9 +269,9 @@ def test_an_arm_that_changes_the_suite_ends_the_run_as_invalid(tmp_path: Path, w
 
 def test_a_changed_judge_judges_nothing_not_even_in_the_last_attempt(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
-    hidden = bench.suite_dir / "tasks" / "sum-one" / "grader" / "tests" / "test_hidden_total.py"
+    expected = bench.suite_dir / "tasks" / "sum-one" / "grader" / "expected.json"
 
-    summary = bench.run(arm("forger", READ + f"open({str(hidden)!r}, 'w').write('')\n"))
+    summary = bench.run(arm("forger", READ + f"open({str(expected)!r}, 'w').write('')\n"))
 
     assert (summary.attempts_run, summary.valid) == (1, False)
     assert "ERR_SUITE_CHANGED" in bench.report()["invalid_reasons"][0]

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import os
+import shutil
 import socket
+import stat
 import subprocess
 from pathlib import Path
 
@@ -11,7 +14,7 @@ import pytest
 from harness_eval.arena import workspace
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import AttemptFolders, build_env, make_folders, new_mark
-from harness_eval.arena.workspace import copy_work, prepare_workspace
+from harness_eval.arena.workspace import keep_work, prepare_workspace
 
 
 def start(tmp_path: Path) -> Path:
@@ -107,34 +110,43 @@ def left_by_an_arm(tmp_path: Path) -> Path:
 def test_the_copy_holds_the_work_without_the_repository_and_build_products(tmp_path: Path) -> None:
     target = tmp_path / "copy"
 
-    notes = copy_work(left_by_an_arm(tmp_path), target)
+    problems = keep_work(left_by_an_arm(tmp_path), target)
 
     names = sorted(path.relative_to(target).as_posix() for path in target.rglob("*"))
     # A repository below the top is something that the arm made; the grader must see it.
     assert names == ["empty", "link", "run.sh", "src", "src/.git", "src/.git/f.txt", "src/a.py"]
-    assert notes == []
+    assert problems == []
     assert (target / "link").readlink() == Path("/etc/hosts")
     assert (target / "run.sh").stat().st_mode & 0o777 == 0o755
     assert (target / "src" / "a.py").stat().st_mode & 0o777 == 0o644
 
 
-def test_a_file_and_a_folder_without_rights_are_copied_all_the_same(tmp_path: Path) -> None:
+def test_what_cannot_be_read_is_named_and_the_rest_is_kept(tmp_path: Path) -> None:
+    # Rights are not repaired: the graders refuse such work too when they get it as it was left.
     work = left_by_an_arm(tmp_path)
-    (work / "src" / "a.py").chmod(0)
-    (work / "src").chmod(0)
+    (work / "secret.txt").write_text("x", encoding="utf-8")
+    (work / "secret.txt").chmod(0)
+    (work / "closed").mkdir(mode=0)
 
-    copy_work(work, tmp_path / "copy")
+    problems = keep_work(work, tmp_path / "copy")
 
+    assert [text.partition(" the work cannot")[0] for text in problems] == [
+        "ERR_WORKSPACE_UNREADABLE: secret.txt:",
+        "ERR_WORKSPACE_UNREADABLE: a folder:",
+    ]
+    assert str(work / "closed") in problems[1]
     assert (tmp_path / "copy" / "src" / "a.py").read_text(encoding="utf-8") == "α = 1\n"
+    assert stat.S_IMODE((work / "closed").stat().st_mode) == 0
 
 
 def test_a_pipe_is_named_and_never_opened(tmp_path: Path) -> None:
     work = left_by_an_arm(tmp_path)
     os.mkfifo(work / "pipe")  # reading it would wait for ever
 
-    notes = copy_work(work, tmp_path / "copy")
+    (problem,) = keep_work(work, tmp_path / "copy")
 
-    assert notes == ["ERR_SPECIAL_FILE: pipe is no file; not copied"]
+    assert problem.startswith("ERR_WORKSPACE_UNREADABLE: pipe: ")
+    assert "it is a pipe, a socket or a device" in problem
 
 
 def test_a_socket_is_named_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -142,31 +154,56 @@ def test_a_socket_is_named_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.chdir(tmp_path / "w")  # the path of a socket must be short
     with socket.socket(socket.AF_UNIX) as server:
         server.bind("s")
-        assert "ERR_SPECIAL_FILE: s" in copy_work(tmp_path / "w", tmp_path / "copy")[0]
+        (problem,) = keep_work(tmp_path / "w", tmp_path / "copy")
+
+    assert problem.startswith("ERR_WORKSPACE_UNREADABLE: s: ")
 
 
-def test_a_work_folder_that_is_gone_or_a_link_is_an_error_of_the_arm(tmp_path: Path) -> None:
+def test_a_work_folder_that_is_gone_or_a_link_is_a_problem_of_the_work(tmp_path: Path) -> None:
     (tmp_path / "elsewhere").mkdir()
     (tmp_path / "link").symlink_to(tmp_path / "elsewhere")
 
-    for source in (tmp_path / "gone", tmp_path / "link"):
-        with pytest.raises(ArenaError, match="ERR_WORKSPACE_UNREADABLE"):
-            copy_work(source, tmp_path / "copy")
+    for number, source in enumerate((tmp_path / "gone", tmp_path / "link")):
+        (problem,) = keep_work(source, tmp_path / f"copy{number}")
+        assert problem.startswith("ERR_WORKSPACE_UNREADABLE: the work folder: ")
 
 
-def test_a_work_folder_that_is_too_large_is_an_error(
+def test_a_disk_that_is_full_is_no_problem_of_the_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(source: Path, target: Path) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(shutil, "copyfile", full)
+
+    with pytest.raises(OSError, match="No space left"):
+        keep_work(left_by_an_arm(tmp_path), tmp_path / "copy")
+
+
+def test_a_work_folder_that_is_too_large_is_a_problem_of_the_work(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     work = tmp_path / "work"
+    (work / "a").mkdir(parents=True)
+    (work / "b").mkdir()
+    for number in range(2):
+        (work / "a" / f"{number}.txt").write_text("12345", encoding="utf-8")
+    limit = ["ERR_WORKSPACE_LIMIT: the arm left more than can be kept"]
+    # Empty folders count too: a million of them would take as long as a million files.
+    monkeypatch.setattr(workspace, "MAX_COPY_ENTRIES", 3)
+    assert keep_work(work, tmp_path / "one") == limit
+    monkeypatch.setattr(workspace, "MAX_COPY_ENTRIES", 4)
+    monkeypatch.setattr(workspace, "MAX_COPY_BYTES", 9)
+    assert keep_work(work, tmp_path / "two") == limit
+    monkeypatch.setattr(workspace, "MAX_COPY_BYTES", 10)
+    assert keep_work(work, tmp_path / "three") == []
+
+
+def test_a_file_that_only_claims_to_be_large_is_not_written_out(tmp_path: Path) -> None:
+    work = tmp_path / "work"
     work.mkdir()
-    for number in range(4):
-        (work / f"{number}.txt").write_text("12345", encoding="utf-8")
-    monkeypatch.setattr(workspace, "MAX_COPY_FILES", 3)
-    with pytest.raises(ArenaError, match="ERR_WORKSPACE_LIMIT"):
-        copy_work(work, tmp_path / "one")
-    monkeypatch.setattr(workspace, "MAX_COPY_FILES", 4)
-    monkeypatch.setattr(workspace, "MAX_COPY_BYTES", 19)
-    with pytest.raises(ArenaError, match="ERR_WORKSPACE_LIMIT"):
-        copy_work(work, tmp_path / "two")
-    monkeypatch.setattr(workspace, "MAX_COPY_BYTES", 20)
-    assert copy_work(work, tmp_path / "three") == []
+    with (work / "hole").open("wb") as file:
+        file.truncate(1 << 40)
+
+    assert "ERR_WORKSPACE_LIMIT" in keep_work(work, tmp_path / "copy")[0]
+    assert list((tmp_path / "copy").iterdir()) == []
