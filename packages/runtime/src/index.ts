@@ -19,6 +19,7 @@ export {
   SessionMessages,
 } from "./interaction/messages.ts";
 export { type ContractFor, type NextTask, runOf, SessionQueue } from "./interaction/queue.ts";
+export { SessionTree, SessionTrees } from "./interaction/tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
 export { KernelRunStore, type RunGrant } from "./kernel/kernel-store.ts";
 export { MemoryRunStore } from "./kernel/memory-store.ts";
@@ -35,7 +36,9 @@ export type {
   AcceptanceCheck,
   CheckResult,
   CheckRunner,
+  ContextDoor,
   GateDecision,
+  History,
   Inbox,
   PlannedCall,
   Steering,

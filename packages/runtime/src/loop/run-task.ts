@@ -4,6 +4,7 @@
  */
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import {
+  type AgentContext,
   type AgentEvent,
   type AgentLoopConfig,
   type AgentMessage,
@@ -20,12 +21,15 @@ import type { ModelInfo, ProviderAdapter } from "../providers/types.ts";
 import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
 import { RunControl } from "./control.ts";
+import { mustBeWhole } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
 import { type Attempted, streamAnswer } from "./model-call.ts";
 import type {
   CheckResult,
   CheckRunner,
+  ContextDoor,
+  History,
   Inbox,
   Steering,
   TaskContract,
@@ -55,6 +59,13 @@ export interface RunDeps {
   readonly inbox?: Inbox;
   /** The waiting message whose text is the goal: a run that began for it delivers it with its first words. */
   readonly goalMessage?: string;
+  /**
+   * The conversation that this run goes on with. Give it again to a worker that takes the run over: until the run has written it
+   * down, nobody else knows it.
+   */
+  readonly history?: History;
+  /** The door for compaction. */
+  readonly context?: ContextDoor;
   /** Cancels the run. Abort it with `Cancelled` to say why. */
   readonly signal?: AbortSignal;
   /** Without it every flag is off. */
@@ -237,13 +248,27 @@ class TaskRun {
       this.#clock.now(),
     );
     const messages = [...recorded.messages, ...left];
+    if (messages.length === 0) messages.push(...(await this.#goOnFromHistory()));
     if (refusal !== null) this.#control.end("failed", refusal);
     if (model === null || this.#control.stop !== null) return;
     await this.#loop(model, messages, recorded);
   }
 
+  /** The system prompt is the one of this run, also when an earlier run of the session had another one. */
+  async #goOnFromHistory(): Promise<Message[]> {
+    const { history, systemPrompt } = this.#deps;
+    if (history === undefined) return [];
+    const { entry, turn } = history;
+    const before = history.messages.filter(({ role }) => role !== "system");
+    const timestamp = this.#clock.now();
+    const messages: Message[] = [{ role: "system", content: systemPrompt, timestamp }, ...before];
+    mustBeWhole(messages);
+    await this.#journal.context(messages, 0, { entry, turn });
+    return messages;
+  }
+
   async #loop(model: ModelInfo, messages: Message[], recorded: Recorded): Promise<void> {
-    const prompts = this.#firstPrompts(messages);
+    const prompts = this.#firstPrompts(messages, recorded.hasGoal);
     const last = messages.at(-1);
     if (prompts.length === 0 && last?.role === "assistant") {
       // The worker before this one had an answer and stopped before the checks, or before it said what was wrong.
@@ -273,13 +298,13 @@ class TaskRun {
   }
 
   /** The system prompt and the goal, as far as they are not in the conversation yet. */
-  #firstPrompts(messages: readonly Message[]): AgentMessage[] {
+  #firstPrompts(messages: readonly Message[], hasGoal: boolean): AgentMessage[] {
     const timestamp = this.#clock.now();
     const prompts: AgentMessage[] = [];
     if (!messages.some((message) => message.role === "system")) {
       prompts.push({ role: "system", content: this.#deps.systemPrompt, timestamp });
     }
-    if (!messages.some((message) => message.role === "user")) {
+    if (!hasGoal) {
       prompts.push({ role: "user", content: this.#contract.goal, timestamp });
     }
     return prompts;
@@ -303,7 +328,7 @@ class TaskRun {
       },
       convertToLlm: (all) => all as Message[],
       toolExecution: "parallel",
-      prepareRequest: async () => this.#beforeRequest(),
+      prepareRequest: async ({ context }) => this.#beforeRequest(context),
       refuseToolCalls: () => {
         const refusal = this.#runner().refusal();
         return refusal === null ? undefined : (call) => refusal(call.id);
@@ -325,15 +350,34 @@ class TaskRun {
   }
 
   /** The last point before money and time are spent on a turn. */
-  async #beforeRequest(): Promise<undefined> {
+  async #beforeRequest(context: AgentContext): Promise<{ context: AgentContext } | undefined> {
     this.#leaveIfStopped();
     const spend = this.#spent();
     const limit = spend.reached();
     if (limit !== null) this.#control.end("budget_exhausted", limit);
     this.#leaveIfStopped();
+    const messages = await this.#replaced(context.messages as Message[], spend.turns + 1);
+    this.#leaveIfStopped();
     spend.beginTurn();
     await this.#journal.event({ type: "status", payload: { phase: "request", turn: spend.turns } });
     this.#leaveIfStopped();
+    return messages === null ? undefined : { context: { ...context, messages } };
+  }
+
+  /** The conversation that takes the place of this one, written down before anybody gets it. */
+  async #replaced(messages: readonly Message[], turn: number): Promise<Message[] | null> {
+    const { signal } = this.#control;
+    let next: readonly Message[] | null = null;
+    try {
+      next = (await this.#deps.context?.({ turn, messages, signal })) ?? null;
+      if (next !== null) mustBeWhole(next);
+    } catch {
+      // The old conversation may be too long by now, so nobody goes on with it. A stop that came first keeps its own reason.
+      this.#control.end("failed", "context_failed");
+    }
+    if (next === null || this.#control.stop !== null) return null;
+    await this.#journal.context(next, turn);
+    return [...next];
   }
 
   #leaveIfStopped(): void {

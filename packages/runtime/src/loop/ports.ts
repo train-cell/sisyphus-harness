@@ -2,6 +2,7 @@
  * What the loop is given from outside: tools, the gate in front of them, the checks at the end and the words of the user.
  * The loop knows no tool and no permission rule itself (plan 5.1): it only passes every call through the gate.
  */
+import type { Message } from "@earendil-works/pi-ai";
 import type { ContractTypes, EffectIntent, JsonValue } from "@harness/protocol";
 import type { ToolShape } from "../checks/arguments.ts";
 import type { EffectRef } from "../kernel/run-store.ts";
@@ -93,3 +94,21 @@ export interface WaitingMessage {
  * it into the conversation. So it comes once, also when a worker is lost in between.
  */
 export type Inbox = () => Promise<readonly WaitingMessage[]>;
+
+/** A place in a session from which a new run goes on: an entry, and the conversation up to it (`SessionTrees`). */
+export interface History {
+  readonly entry: string;
+  /** The turn of the entry. The turns of the new run are counted on from it. */
+  readonly turn: number;
+  readonly messages: readonly Message[];
+}
+
+/**
+ * Asked before every request, for example to compact a conversation that has become too long. A list of messages takes the place
+ * of the conversation for this request and all later ones, also for a worker that takes the run over. Null changes nothing.
+ */
+export type ContextDoor = (at: {
+  readonly turn: number;
+  readonly messages: readonly Message[];
+  readonly signal: AbortSignal;
+}) => Promise<readonly Message[] | null>;
