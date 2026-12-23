@@ -8,6 +8,7 @@ mod events;
 mod finish;
 mod transitions;
 
+pub use crate::stream::{Feed, feed};
 pub use commands::{Answer, CommandKey};
 pub use events::{EventDraft, EventReceipt, RunEventRequest, append_event, events_after};
 pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition};

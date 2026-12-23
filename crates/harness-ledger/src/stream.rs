@@ -15,20 +15,67 @@ pub const FRAME_CODE_POINTS: usize = 64;
 
 /// Events of a run after `after_seq`, at most `limit`, in run order.
 pub fn replay(ledger: &Ledger, run_id: &str, after_seq: i64, limit: u32) -> Result<Vec<RunEvent>> {
+    ledger.read(|connection| events_on(connection, run_id, after_seq, limit))
+}
+
+/// What a reader of one run sees at one committed point, all read under the ledger lock in one go:
+/// the run record of that commit (its `last_seq` is the committed high-water mark), the events after the
+/// reader's cursor in run order, and whether they follow the cursor without a gap.
+///
+/// `contiguous` is false when a row between the cursor and the high-water mark is missing, or when the
+/// cursor is ahead of the high-water mark. Such a reader cannot catch up from rows alone and must start
+/// again from `record`.
+pub struct Feed {
+    pub record: RunRecord,
+    pub events: Vec<RunEvent>,
+    pub contiguous: bool,
+}
+
+/// The feed of a run after `after_seq`, at most `limit` events. See [`Feed`].
+pub fn feed(ledger: &Ledger, run_id: &str, after_seq: i64, limit: u32) -> Result<Feed> {
     ledger.read(|connection| {
-        let mut statement = connection.prepare(
-            "SELECT payload_json FROM stream_events WHERE run_id = ?1 AND run_seq > ?2
-             ORDER BY run_seq LIMIT ?3",
-        )?;
-        let rows = statement.query_map(params![run_id, after_seq, i64::from(limit)], |row| {
-            row.get::<_, String>(0)
-        })?;
-        let mut events = Vec::new();
-        for text in rows {
-            events.push(from_stored::<RunEvent>(&text?)?);
-        }
-        Ok(events)
+        let record = load(connection, run_id)?;
+        let events = events_on(connection, run_id, after_seq, limit)?;
+        let contiguous =
+            after_seq <= record.last_seq && follows(after_seq, &events, record.last_seq);
+        Ok(Feed {
+            record,
+            events,
+            contiguous,
+        })
     })
+}
+
+fn events_on(
+    connection: &rusqlite::Connection,
+    run_id: &str,
+    after_seq: i64,
+    limit: u32,
+) -> Result<Vec<RunEvent>> {
+    let mut statement = connection.prepare(
+        "SELECT payload_json FROM stream_events WHERE run_id = ?1 AND run_seq > ?2
+         ORDER BY run_seq LIMIT ?3",
+    )?;
+    let rows = statement.query_map(params![run_id, after_seq, i64::from(limit)], |row| {
+        row.get::<_, String>(0)
+    })?;
+    let mut events = Vec::new();
+    for text in rows {
+        events.push(from_stored::<RunEvent>(&text?)?);
+    }
+    Ok(events)
+}
+
+/// True when `events`, the rows after `after_seq`, run on one by one without a missing sequence number.
+/// With no rows, the cursor must already be at the high-water mark.
+fn follows(after_seq: i64, events: &[RunEvent], head: i64) -> bool {
+    if events.is_empty() {
+        return head <= after_seq;
+    }
+    events
+        .iter()
+        .enumerate()
+        .all(|(index, event)| event.run_seq == after_seq + 1 + index as i64)
 }
 
 /// Adds token text to a run as frames of at most 64 code points, each one event with its own sequence
