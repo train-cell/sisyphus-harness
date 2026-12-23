@@ -254,6 +254,12 @@ The checks run in this order.
 5. `structure`: when the task has a `structure.toml`.
 6. `answer`: when the task has an `answer.json` (`needs_answer` of the loaded task says so).
 
+A grader that had to be stopped gives no receipt. Its caller then needs to know whose doing that was,
+so the command writes one line to standard error when it has read the task and checked itself, right
+before its first look at the work: `graders: the grader and the task are sound; from here on the work is
+judged`. No code of the work has run before that line. When the grader hangs or breaks down after it, the
+runner of M0.4 calls the work failed (`ERR_JUDGED_WORK`); before it, it is our incident.
+
 The grader runs nothing in the folder itself, and it reads no claim of the arm that the tests passed.
 
 ### Failed, or could not run
@@ -267,6 +273,7 @@ that is not solved cannot leave the count of failures by being unreadable.
 | a file or a folder that its owner cannot read or list, a path that is too long | `fail` |
 | code that is no UTF-8, does not parse or is nested too deeply | `fail` |
 | a link, a pipe or a file above 16 MiB in place of a file | `fail` |
+| a changed code file above 128 KiB, or 256 KiB of them together | `fail` |
 | a program that prints more than 8 MiB or writes a file above 64 MiB | `fail` |
 | a program that does not end, removes its folder or reports nothing | `fail` |
 | read-only files or folders around right work | `pass` |
@@ -419,6 +426,11 @@ of JSON that the prompt asks for in its own language.
   a useful one (`RLIMIT_AS`, `RLIMIT_DATA`, `RLIMIT_RSS`), and none for the number of its files. Code that
   takes all the memory slows the machine until its time is over. The product sandbox of M1.2 has to close
   this.
+- **Much code.** Of the work, one code file may have 128 KiB, and all changed ones together 256 KiB;
+  more fails `no-stub` or `structure` with that reason. The start states have under 200 lines. The
+  rules need a time that grows with the size and not with its square: the slowest text that was found
+  needs 10 seconds (a Rust file of broken raw strings, inside the parser itself). Code that is nested
+  more than 1000 levels deep, or has more than 30 definitions in each other, fails too.
 - **A helper that is called for nothing.** `structure.toml` sees that the caller calls the helper, not
   that it uses the result. In Python a case can put another helper into the module and look whether the
   result follows (`py-report-refactor` does). In TypeScript and Rust no case can do that.

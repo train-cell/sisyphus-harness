@@ -55,6 +55,10 @@ bash "$stage/scripts/setup.sh" >"$main/.cache/land-setup.log" 2>&1 || {
 
 cd "$stage"
 bash scripts/check.sh --full || fail "the full check failed on the merged result"
+if [[ "$chunk" == gate-* ]]; then
+  bash scripts/no-network.sh bash scripts/check.sh --only test-rust,test-typescript,test-python ||
+    fail "the tests without a network failed"
+fi
 python3.12 scripts/harness_dev/record.py "$chunk" --merge "$merge" ${claim:+--claim "$claim"} ||
   fail "the result could not be recorded"
 python3.12 scripts/trace.py || fail "the trace is not complete"
@@ -67,4 +71,7 @@ $trailer"
 git -C "$main" merge -q --ff-only "$(git rev-parse HEAD)" || fail "main changed in the meantime"
 mkdir -p "$main/.cache/check"
 cp "$stage/.cache/check/last-full.json" "$main/.cache/check/last-full.json"
+if [[ "$chunk" == gate-* ]]; then
+  cp "$stage/.cache/check/last-no-network.json" "$main/.cache/check/last-no-network.json"
+fi
 echo "land: $chunk is on main as $merge"

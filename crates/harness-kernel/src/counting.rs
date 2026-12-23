@@ -5,27 +5,43 @@
 //!
 //! It is this same program with another argument. It gets no environment, and it ends when the kernel does, however the
 //! kernel ends: while it waits, the system closes its pipe, and while it works, it sees that it has another parent.
+//!
+//! The kernel does not count on these limits. Whoever asks waits for a turn and for the answer only so long, also when the
+//! process stands still, and then the kernel ends it. The kernel ends nothing but its own child, by the handle of that child.
+//!
+//! What this does not do: the process has the rights of the user. Its limits help against a hostile file, and not against a
+//! file that takes the process over by a fault of the library. For that it has to run in the sandbox (plan 5.4, Appendix B).
 
 use harness_tokenizer::count::{Counted, Found, Here, ReadError, Reader, SearchError};
 use nix::sys::resource::{UsageWho, getrusage};
 use nix::sys::time::TimeValLike;
-use nix::unistd::getppid;
+use nix::unistd::{Pid, getppid};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::time::{Duration, Instant};
 
 /// The argument that makes the program count.
 pub const ARGUMENT: &str = "--count-tokens";
 /// Processor time for one question, so that a busy computer changes nothing. The largest text that the kernel takes and
 /// the largest known tokenizer need about one second together, and a client waits ten.
 const COUNT_TIME: Duration = Duration::from_secs(5);
+/// On a busy computer the clock is faster than that. Shortly before nobody waits any longer, a file that has needed twice the
+/// time of the largest known one is to blame, and not the computer. Else it would hold everybody again at each count.
+const COUNT_CLOCK: Duration = Duration::from_secs(8);
+const KNOWN_TIME: Duration = Duration::from_secs(2);
+/// So long a question waits for its turn: a little longer than the one before it may take.
+const TURN: Duration = Duration::from_secs(6);
+/// So long whoever asks waits in all. A client waits ten seconds, and it has to hear why there is no count.
+const ANSWER_TIME: Duration = Duration::from_secs(9);
 /// A search reads and hashes every tokenizer below a folder.
 const SEARCH_TIME: Duration = Duration::from_secs(60);
+/// The same search by the clock, on a busy computer or a slow disk.
+const SEARCH_ANSWER_TIME: Duration = Duration::from_secs(120);
 /// Two loaded tokenizers of the largest size and a third one that is being read need about half of it.
 const MOST_MEMORY: u64 = 2 << 30;
 /// How often a running question is looked at.
@@ -57,29 +73,58 @@ enum Reply {
     Failed(String),
 }
 
-/// The side of the kernel. One question at a time: the others wait, at most for the time of the one before them.
+/// The side of the kernel. One count at a time, and one search at a time beside it.
 #[derive(Debug)]
 pub struct CountProcess {
     program: PathBuf,
-    running: Mutex<Option<Running>>,
+    /// The process that counts. It stays, because it keeps the tokenizers that it has loaded.
+    counting: Mutex<Option<Running>>,
+    /// A search may take a minute, so it has a process of its own, and nobody who counts waits for it.
+    searching: Mutex<()>,
     /// The digests of the tokenizers at which a process ended, with the reason.
     refused: Mutex<BTreeMap<String, String>>,
 }
 
+type Pipes = (ChildStdin, BufReader<ChildStdout>);
+
 #[derive(Debug)]
 struct Running {
     child: Child,
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
+    /// They are away while a question is asked, and stay away when it got no answer.
+    pipes: Option<Pipes>,
 }
 
 /// Why a process gave no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ended {
     /// It ended itself at a limit.
-    AtLimit(&'static str),
+    TooSlow,
+    TooLarge,
+    /// Its answer has no end.
+    TooLong,
     /// Somebody ended it, or it broke.
     Broken,
+    /// It is still there, or it stands still, and nobody waits any longer.
+    Late,
+    NotStarted,
 }
+
+impl Ended {
+    /// The reason for people. `what` is the search or the tokenizer.
+    fn reason(self, what: &str) -> String {
+        match self {
+            Self::TooSlow => format!("{what} takes too long"),
+            Self::TooLarge => format!("{what} needs too much memory"),
+            Self::TooLong => format!("{what} gives an answer that is too large"),
+            Self::Broken => format!("the counting broke off with {what}"),
+            Self::Late => "the counting gave no answer in time".to_owned(),
+            Self::NotStarted => "the counting cannot be started".to_owned(),
+        }
+    }
+}
+
+const TOKENIZER: &str = "the tokenizer";
+const SEARCH: &str = "the search";
 
 impl CountProcess {
     /// `program` is the kernel itself. The process starts with the first question.
@@ -87,40 +132,90 @@ impl CountProcess {
     pub fn new(program: PathBuf) -> Self {
         Self {
             program,
-            running: Mutex::default(),
+            counting: Mutex::default(),
+            searching: Mutex::default(),
             refused: Mutex::default(),
         }
     }
 
-    /// The process that waits for a question now, if there is one.
+    /// The process that waits for a text now, if there is one.
     pub fn process_id(&self) -> Option<u32> {
-        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        let running = self.counting.lock().unwrap_or_else(PoisonError::into_inner);
         running.as_ref().map(|process| process.child.id())
     }
 
-    fn ask(&self, question: &Question) -> Result<Reply, String> {
-        let mut line = serde_json::to_string(question)
-            .map_err(|_| "the path cannot be written as text".to_owned())?;
-        line.push('\n');
-        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
-        // A process that waited may have been ended by somebody. Then a new one gets the question, once.
+    fn refused(&self) -> MutexGuard<'_, BTreeMap<String, String>> {
+        self.refused.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Asks the process that counts. A reason that lies in the file is kept, and the file is not tried again.
+    fn ask(&self, question: &Question, sha256: &str) -> Result<Reply, String> {
+        let line = line_of(question)?;
+        let began = Instant::now();
+        let mut running =
+            turn(&self.counting, TURN).ok_or("the texts of others are being counted now")?;
+        // Who waited behind the first one with this file does not try it again.
+        if let Some(reason) = self.refused().get(sha256) {
+            return Err(reason.clone());
+        }
+        let mut ended = Ended::Broken;
         for _ in 0..2 {
-            let mut process = match running.take() {
-                Some(process) => process,
-                None => {
-                    Running::start(&self.program).map_err(|_| "the counting cannot be started")?
-                }
+            let (mut process, is_new) = match running.take() {
+                Some(process) => (process, false),
+                None => (
+                    Running::start(&self.program).map_err(|ended| ended.reason(TOKENIZER))?,
+                    true,
+                ),
             };
-            match process.ask(&line) {
+            ended = match process.ask(&line, ANSWER_TIME.saturating_sub(began.elapsed())) {
                 Ok(reply) => {
                     *running = Some(process);
                     return Ok(reply);
                 }
-                Err(Ended::AtLimit(reason)) => return Err(reason.to_owned()),
-                Err(Ended::Broken) => {}
+                Err(ended) => ended,
+            };
+            match ended {
+                // A process that waited may have been ended by somebody.
+                Ended::Broken => {}
+                // The memory is also that of the files before this one. A new process says whether it is this one.
+                Ended::TooLarge if !is_new => {}
+                Ended::Late | Ended::NotStarted => return Err(ended.reason(TOKENIZER)),
+                Ended::TooSlow | Ended::TooLarge | Ended::TooLong => break,
             }
         }
-        Err("the counting broke off with this file".to_owned())
+        let reason = ended.reason(TOKENIZER);
+        self.refused().insert(sha256.to_owned(), reason.clone());
+        Err(reason)
+    }
+
+    /// Asks a new process, which ends afterwards.
+    fn ask_once(&self, question: &Question) -> Result<Reply, String> {
+        let line = line_of(question)?;
+        let _turn =
+            turn(&self.searching, SEARCH_ANSWER_TIME).ok_or("another search is still running")?;
+        Running::start(&self.program)
+            .and_then(|mut process| process.ask(&line, SEARCH_ANSWER_TIME))
+            .map_err(|ended| ended.reason(SEARCH))
+    }
+}
+
+fn line_of(question: &Question) -> Result<String, String> {
+    let mut line = serde_json::to_string(question)
+        .map_err(|_| "the path cannot be written as text".to_owned())?;
+    line.push('\n');
+    Ok(line)
+}
+
+/// The lock, when it gets free in this time.
+fn turn<T>(lock: &Mutex<T>, most: Duration) -> Option<MutexGuard<'_, T>> {
+    let began = Instant::now();
+    loop {
+        match lock.try_lock() {
+            Ok(guard) => return Some(guard),
+            Err(TryLockError::Poisoned(broken)) => return Some(broken.into_inner()),
+            Err(TryLockError::WouldBlock) if began.elapsed() < most => std::thread::sleep(LOOK),
+            Err(TryLockError::WouldBlock) => return None,
+        }
     }
 }
 
@@ -129,12 +224,9 @@ impl Reader for CountProcess {
         let question = Question::Search {
             root: root.to_owned(),
         };
-        match self.ask(&question).map_err(ReadError::Failed)? {
+        match self.ask_once(&question).map_err(ReadError::Failed)? {
             Reply::Found(found) => {
-                self.refused
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .clear();
+                self.refused().clear();
                 Ok(found)
             }
             Reply::NoFolder => Err(SearchError::Root.into()),
@@ -144,8 +236,8 @@ impl Reader for CountProcess {
     }
 
     fn count(&self, path: &Path, sha256: &str, texts: &[&str]) -> Result<Vec<Counted>, ReadError> {
-        let refused = || self.refused.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(reason) = refused().get(sha256) {
+        // Without a turn, because the others need not wait for this answer.
+        if let Some(reason) = self.refused().get(sha256) {
             return Err(ReadError::Failed(reason.clone()));
         }
         let question = Question::Count {
@@ -153,72 +245,79 @@ impl Reader for CountProcess {
             sha256: sha256.to_owned(),
             texts: texts.iter().map(|text| (*text).to_owned()).collect(),
         };
-        match self.ask(&question) {
-            Ok(Reply::Counted(counts)) => Ok(counts),
-            Ok(Reply::Failed(reason)) => Err(ReadError::Failed(reason)),
-            Ok(_) => Err(ReadError::Failed("a count gave no counts".to_owned())),
-            Err(reason) => {
-                refused().insert(sha256.to_owned(), reason.clone());
-                Err(ReadError::Failed(reason))
-            }
+        match self.ask(&question, sha256).map_err(ReadError::Failed)? {
+            Reply::Counted(counts) => Ok(counts),
+            Reply::Failed(reason) => Err(ReadError::Failed(reason)),
+            _ => Err(ReadError::Failed("a count gave no counts".to_owned())),
         }
     }
 }
 
 impl Running {
-    fn start(program: &Path) -> std::io::Result<Self> {
-        let mut child = Command::new(program)
+    fn start(program: &Path) -> Result<Self, Ended> {
+        let started = Command::new(program)
             .arg(ARGUMENT)
             .env_clear()
             .current_dir("/")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .spawn()?;
-        match (child.stdin.take(), child.stdout.take()) {
-            (Some(input), Some(output)) => Ok(Self {
-                child,
-                input,
-                output: BufReader::new(output),
-            }),
-            _ => Err(std::io::Error::other("the process has no pipes")),
-        }
+            .spawn();
+        let mut child = started.map_err(|_| Ended::NotStarted)?;
+        let pipes = child.stdin.take().zip(child.stdout.take());
+        Ok(Self {
+            child,
+            pipes: pipes.map(|(input, output)| (input, BufReader::new(output))),
+        })
     }
 
-    fn ask(&mut self, line: &str) -> Result<Reply, Ended> {
-        let mut answer = Vec::new();
-        let asked = self
-            .input
-            .write_all(line.as_bytes())
-            .and_then(|()| self.input.flush())
-            .and_then(|()| {
-                Read::take(&mut self.output, LONGEST_ANSWER).read_until(b'\n', &mut answer)
-            });
-        if asked.is_ok()
+    /// The answer to one line, when it comes in this time. Another thread talks to the process, so that nothing that the
+    /// process does or leaves out holds the one who asks. The pipes of a process that did not answer are not used again.
+    fn ask(&mut self, line: &str, most: Duration) -> Result<Reply, Ended> {
+        let (mut input, mut output) = self.pipes.take().ok_or(Ended::Broken)?;
+        let line = line.to_owned();
+        let (tell, told) = mpsc::channel();
+        let talk = move || {
+            let mut answer = Vec::new();
+            let asked = input
+                .write_all(line.as_bytes())
+                .and_then(|()| input.flush())
+                .and_then(|()| {
+                    Read::take(&mut output, LONGEST_ANSWER).read_until(b'\n', &mut answer)
+                });
+            // intentionally ignored: when the time is over nobody listens any more, and the pipes close here.
+            let _ = tell.send((asked.is_ok(), answer, (input, output)));
+        };
+        std::thread::Builder::new()
+            .spawn(talk)
+            .map_err(|_| Ended::NotStarted)?;
+        let (asked, answer, pipes) = told.recv_timeout(most).map_err(|_| Ended::Late)?;
+        if asked
             && answer.ends_with(b"\n")
             && let Ok(reply) = serde_json::from_slice(&answer)
         {
+            self.pipes = Some(pipes);
             return Ok(reply);
         }
         if answer.len() as u64 == LONGEST_ANSWER {
-            return Err(Ended::AtLimit("the answer is too large"));
+            return Err(Ended::TooLong);
         }
         // Its output has ended or makes no sense, so it is over. Whoever still runs is ended by `drop`.
-        match self.child.wait_timeout() {
-            Some(TOO_SLOW) => Err(Ended::AtLimit("the tokenizer takes too long")),
-            Some(TOO_LARGE) => Err(Ended::AtLimit("the tokenizer needs too much memory")),
-            _ => Err(Ended::Broken),
-        }
+        Err(match self.child.code_soon() {
+            Some(TOO_SLOW) => Ended::TooSlow,
+            Some(TOO_LARGE) => Ended::TooLarge,
+            _ => Ended::Broken,
+        })
     }
 }
 
-/// The exit code of a process that is about to end.
-trait WaitABit {
-    fn wait_timeout(&mut self) -> Option<i32>;
+trait CodeSoon {
+    /// The exit code of a process that is about to end.
+    fn code_soon(&mut self) -> Option<i32>;
 }
 
-impl WaitABit for Child {
-    fn wait_timeout(&mut self) -> Option<i32> {
+impl CodeSoon for Child {
+    fn code_soon(&mut self) -> Option<i32> {
         for _ in 0..200 {
             match self.try_wait() {
                 Ok(Some(status)) => return status.code(),
@@ -232,8 +331,11 @@ impl WaitABit for Child {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        // intentionally ignored: a process that has ended already cannot be ended again, and then `wait` only collects it.
-        let _ = self.child.kill().and_then(|()| self.child.wait());
+        // Its number is still its own, because nobody but this handle collects it. The wait has an end: a process that hangs
+        // in the system, for example at a disk that is gone, ends only when the system lets it go.
+        if self.child.kill().is_ok() {
+            self.child.code_soon();
+        }
     }
 }
 
@@ -241,12 +343,13 @@ impl Drop for Running {
 #[must_use]
 pub fn serve() -> i32 {
     let here = Here::default();
+    let kernel = getppid();
     let mut output = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let Ok(question) = line.map_err(drop).and_then(|line| read(&line)) else {
             return 1;
         };
-        let reply = within_limits(&question, || answer(&here, &question));
+        let reply = within_limits(kernel, &question, || answer(&here, &question));
         let Ok(mut text) = serde_json::to_string(&reply) else {
             return 1;
         };
@@ -286,14 +389,15 @@ fn answer(here: &Here, question: &Question) -> Reply {
     }
 }
 
-/// Does the work while a second thread looks at the time and the memory, and ends the process at a limit.
-fn within_limits<T>(question: &Question, work: impl FnOnce() -> T) -> T {
-    let most = match question {
-        Question::Search { .. } => SEARCH_TIME,
-        Question::Count { .. } => COUNT_TIME,
+/// Does the work while a second thread looks at the time, the memory and the parent, and ends the process at a limit.
+fn within_limits<T>(kernel: Pid, question: &Question, work: impl FnOnce() -> T) -> T {
+    let (clock, began) = (Instant::now(), used().0);
+    let is_over = |time: Duration| match question {
+        Question::Search { .. } => time > SEARCH_TIME,
+        Question::Count { .. } => {
+            time > COUNT_TIME || time > KNOWN_TIME && clock.elapsed() > COUNT_CLOCK
+        }
     };
-    let began = used().0;
-    let kernel = getppid();
     let (done, over) = mpsc::channel::<()>();
     std::thread::scope(|scope| {
         scope.spawn(move || {
@@ -305,7 +409,7 @@ fn within_limits<T>(question: &Question, work: impl FnOnce() -> T) -> T {
                 if memory > MOST_MEMORY {
                     std::process::exit(TOO_LARGE);
                 }
-                if time.saturating_sub(began) > most {
+                if is_over(time.saturating_sub(began)) {
                     std::process::exit(TOO_SLOW);
                 }
             }

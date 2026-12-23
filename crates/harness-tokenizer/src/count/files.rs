@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 const TOKENIZER: &str = "tokenizer.json";
@@ -29,6 +30,8 @@ pub struct ModelFiles {
     pub revision: String,
     /// The tokenizer, relative to the folder that was searched, with `/` between the names.
     pub relative: String,
+    /// Where the model has its tokenizer. Two models can have a link to the same file there.
+    pub place: PathBuf,
     /// The same file with every link resolved.
     pub path: PathBuf,
     pub tokenizer_sha256: String,
@@ -72,6 +75,7 @@ pub fn search(root: &Path) -> Result<Found, SearchError> {
         names: 0,
         found: Vec::new(),
         skipped: Vec::new(),
+        buffer: Vec::new(),
     };
     search.folder(&search.root.clone(), 0);
     Ok(Found {
@@ -85,6 +89,9 @@ struct Search {
     names: usize,
     found: Vec<ModelFiles>,
     skipped: Vec<Skipped>,
+    /// Every tokenizer is read into this one. The system does not take a large freed one back at once, so with one for each
+    /// file the memory would grow with the number of the models, up to the limit of the process that searches.
+    buffer: Vec<u8>,
 }
 
 impl Search {
@@ -108,7 +115,10 @@ impl Search {
         }
         names.sort_unstable();
         if names.iter().any(|name| name == TOKENIZER) {
-            match self.model(folder) {
+            let mut buffer = std::mem::take(&mut self.buffer);
+            let model = self.model(folder, &mut buffer);
+            self.buffer = buffer;
+            match model {
                 Ok(model) => self.found.push(model),
                 Err(reason) => self.skip(folder, &reason),
             }
@@ -138,23 +148,23 @@ impl Search {
         }
     }
 
-    fn model(&self, folder: &Path) -> Result<ModelFiles, String> {
+    fn model(&self, folder: &Path, bytes: &mut Vec<u8>) -> Result<ModelFiles, String> {
+        let place = folder.join(TOKENIZER);
         let path = self
-            .inside(&folder.join(TOKENIZER))
+            .inside(&place)
             .ok_or("the tokenizer file is outside of the folder")?;
-        let bytes = read(&path, LARGEST_TOKENIZER)?;
-        let special: AddedTokens = serde_json::from_slice(&bytes)
+        read_into(&path, LARGEST_TOKENIZER, bytes)?;
+        let special: AddedTokens = serde_json::from_slice(bytes)
             .map_err(|_| "the tokenizer file is not a tokenizer.json")?;
         let config = self.json(folder, "tokenizer_config.json")?;
         let template = self.template(folder, config.as_ref())?;
-        let relative = folder
-            .join(TOKENIZER)
+        let relative = place
             .strip_prefix(&self.root)
             .ok()
             .and_then(Path::to_str)
             .map(str::to_owned)
             .ok_or("the path cannot be written as text")?;
-        let tokenizer_sha256 = digest(&bytes);
+        let tokenizer_sha256 = digest(bytes);
         let template_sha256 = template.as_ref().map(|text| digest(text.as_bytes()));
         let (model_id, revision) = self.names_of(folder);
         let files = digest(format!("{tokenizer_sha256}{template_sha256:?}").as_bytes());
@@ -162,6 +172,7 @@ impl Search {
             model_id,
             revision: revision.unwrap_or_else(|| format!("files-{}", &files[..12])),
             relative,
+            place,
             path,
             tokenizer_sha256,
             template_sha256,
@@ -259,8 +270,14 @@ fn is_weights(name: &str) -> bool {
         .any(|end| name.ends_with(end))
 }
 
-/// The bytes of an ordinary file up to a size. A pipe or a device would never end.
-pub fn read(path: &Path, largest: u64) -> Result<Vec<u8>, String> {
+fn read(path: &Path, largest: u64) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    read_into(path, largest, &mut bytes)?;
+    Ok(bytes)
+}
+
+/// The bytes of an ordinary file up to a size, instead of what was in `bytes`. A pipe or a device would never end.
+fn read_into(path: &Path, largest: u64, bytes: &mut Vec<u8>) -> Result<(), String> {
     let named = |what: &str| {
         let name = path
             .file_name()
@@ -271,19 +288,38 @@ pub fn read(path: &Path, largest: u64) -> Result<Vec<u8>, String> {
     if !meta.is_file() {
         return Err(named("is not an ordinary file"));
     }
-    let mut bytes = Vec::new();
+    bytes.clear();
     File::open(path)
-        .and_then(|file| file.take(largest + 1).read_to_end(&mut bytes))
+        .and_then(|file| file.take(largest + 1).read_to_end(bytes))
         .map_err(|_| named("cannot be read"))?;
     if bytes.len() as u64 > largest {
         return Err(named("is too large"));
     }
-    Ok(bytes)
+    Ok(())
 }
 
 /// The tokenizer again, for a count.
 pub fn read_tokenizer(path: &Path) -> Result<Vec<u8>, String> {
     read(path, LARGEST_TOKENIZER)
+}
+
+/// What the system says about a file without reading it. The time of the last change of its entry cannot be set by hand, so a
+/// file that still has the same mark still has the same content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mark([i64; 7]);
+
+/// The mark of a file, or none when it cannot be looked at.
+pub fn mark(path: &Path) -> Option<Mark> {
+    let meta = fs::metadata(path).ok()?;
+    Some(Mark([
+        meta.dev().cast_signed(),
+        meta.ino().cast_signed(),
+        meta.size().cast_signed(),
+        meta.mtime(),
+        meta.mtime_nsec(),
+        meta.ctime(),
+        meta.ctime_nsec(),
+    ]))
 }
 
 pub fn digest(bytes: &[u8]) -> String {
