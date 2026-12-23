@@ -1,10 +1,9 @@
-"""Contract cases in evals/contracts: each file loads with its types, and the loader refuses broken cases."""
+"""Contract cases in evals/contracts: typed loads, and refusals of broken cases."""
 
 import json
 from pathlib import Path
 
 import pytest
-
 from harness_eval.graders.contracts import (
     ContractError,
     load_greek_follow_ups,
@@ -32,6 +31,7 @@ def _copy_with(tmp_path: Path, name: str, change) -> Path:
 
 # ---------- pinned state after compaction ----------
 
+
 def test_pinned_state_contract_loads_with_the_ten_fields() -> None:
     model = load_pinned_state(CONTRACTS / "pinned-state.json")
     assert len(model.pinned_fields) == 10
@@ -56,6 +56,7 @@ def test_pinned_state_refuses_two_handoffs(tmp_path: Path) -> None:
 
 
 # ---------- stable prefix over 50 turns ----------
+
 
 def test_stable_prefix_contract_has_fifty_turns_with_one_prefix() -> None:
     model = load_stable_prefix(CONTRACTS / "stable-prefix-50.json")
@@ -83,6 +84,7 @@ def test_stable_prefix_refuses_a_missing_turn(tmp_path: Path) -> None:
 
 # ---------- wrong project, same-name projects, explicit switch ----------
 
+
 def test_projects_contract_covers_wrong_same_name_and_switch() -> None:
     model = load_projects(CONTRACTS / "projects.json")
     kinds = {case.kind for case in model.cases}
@@ -108,6 +110,7 @@ def test_a_switch_must_name_a_known_project(tmp_path: Path) -> None:
 
 
 # ---------- short Greek follow-ups ----------
+
 
 def test_at_least_twelve_short_greek_follow_ups_with_scope() -> None:
     model = load_greek_follow_ups(CONTRACTS / "greek-follow-ups.json")
@@ -154,23 +157,37 @@ def test_a_literal_missing_from_its_text_is_refused(tmp_path: Path) -> None:
 
 # ---------- rollback ----------
 
+
 def test_rollback_contract_refuses_drift_and_restores_clean_bytes() -> None:
     model = load_rollback(CONTRACTS / "rollback.json")
-    outcomes = {(case.live_sha256 == case.promoted_sha256, case.force_overwrite_drift, case.expect.outcome) for case in model.cases}
+    outcomes = {
+        (case.live_sha256 == case.promoted_sha256, case.force_overwrite_drift, case.expect.outcome)
+        for case in model.cases
+    }
     assert (False, False, "refused") in outcomes
     assert (True, False, "restored") in outcomes
 
 
 def test_rollback_must_not_overwrite_a_manual_edit(tmp_path: Path) -> None:
     def change(data: dict) -> None:
-        drift = next(case for case in data["cases"] if case["live_sha256"] != case["promoted_sha256"] and not case["force_overwrite_drift"])
-        drift["expect"] = {"outcome": "restored", "error": None, "restored_sha256": drift["previous_sha256"], "live_sha256_after": drift["live_sha256"]}
+        drift = next(
+            case
+            for case in data["cases"]
+            if case["live_sha256"] != case["promoted_sha256"] and not case["force_overwrite_drift"]
+        )
+        drift["expect"] = {
+            "outcome": "restored",
+            "error": None,
+            "restored_sha256": drift["previous_sha256"],
+            "live_sha256_after": drift["live_sha256"],
+        }
 
     with pytest.raises(ContractError, match="ERR_CONTRACT_ROLLBACK"):
         load_rollback(_copy_with(tmp_path, "rollback.json", change))
 
 
 # ---------- zero egress ----------
+
 
 def test_zero_egress_contract_allows_only_loopback_and_unix_sockets() -> None:
     model = load_zero_egress(CONTRACTS / "zero-egress.json")
@@ -188,6 +205,7 @@ def test_zero_egress_refuses_an_external_host_marked_allowed(tmp_path: Path) -> 
 
 
 # ---------- Greek search pairs from H7 ----------
+
 
 def test_greek_search_pairs_from_h7_match_after_folding() -> None:
     model = load_greek_search(CONTRACTS / "greek-search.json")

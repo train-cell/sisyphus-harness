@@ -11,15 +11,23 @@ import hashlib
 import ipaddress
 import json
 from pathlib import Path
-from typing import Literal, TypeVar
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from harness_eval.graders.text import fold
 
 PINNED_FIELDS = (
-    "project_id", "repo_root", "git_branch", "git_head_sha", "active_contract",
-    "open_acs", "modified_files", "key_decisions", "language_preference", "active_constraints",
+    "project_id",
+    "repo_root",
+    "git_branch",
+    "git_head_sha",
+    "active_contract",
+    "open_acs",
+    "modified_files",
+    "key_decisions",
+    "language_preference",
+    "active_constraints",
 )
 LITERAL_CATEGORIES = ("code", "path", "flag", "url", "name", "number", "quote")
 SHORT_FOLLOW_UP_WORDS = 4
@@ -30,7 +38,10 @@ ERR_DRIFT = "ERR_HUMAN_DRIFT_DETECTED"
 
 
 class ContractError(ValueError):
-    """A contract file is malformed or breaks one of its own rules. The message starts with ERR_CONTRACT_."""
+    """A contract file is malformed or breaks one of its own rules.
+
+    The message starts with ERR_CONTRACT_.
+    """
 
 
 class _Strict(BaseModel):
@@ -38,6 +49,7 @@ class _Strict(BaseModel):
 
 
 # ---------- pinned state after compaction ----------
+
 
 class PinnedExpect(_Strict):
     handoff_count: int
@@ -62,6 +74,7 @@ class PinnedState(_Strict):
 
 # ---------- stable prefix over 50 turns ----------
 
+
 class PrefixRecord(_Strict):
     turn: int
     prefix_sha256: str
@@ -79,6 +92,7 @@ class StablePrefix(_Strict):
 
 
 # ---------- wrong project, same-name projects, explicit switch ----------
+
 
 class Candidate(_Strict):
     name: str
@@ -108,6 +122,7 @@ class Projects(_Strict):
 
 # ---------- short Greek follow-ups ----------
 
+
 class FollowUpExpect(_Strict):
     scope: Literal["same_task", "same_file", "same_project", "ask"]
     project: str | None
@@ -129,12 +144,15 @@ class GreekFollowUps(_Strict):
 
 # ---------- literals that must survive ----------
 
+
 class LiteralCase(_Strict):
     id: str
     language: Literal["el", "en", "mixed"]
     text: str
     literals: list[str] = Field(min_length=1)
-    categories: list[Literal["code", "path", "flag", "url", "name", "number", "quote"]] = Field(min_length=1)
+    categories: list[Literal["code", "path", "flag", "url", "name", "number", "quote"]] = Field(
+        min_length=1
+    )
 
 
 class Literals(_Strict):
@@ -144,6 +162,7 @@ class Literals(_Strict):
 
 
 # ---------- rollback ----------
+
 
 class RollbackExpect(_Strict):
     outcome: Literal["restored", "refused"]
@@ -170,6 +189,7 @@ class Rollback(_Strict):
 
 # ---------- zero egress ----------
 
+
 class EgressCase(_Strict):
     id: str
     destination: str
@@ -187,6 +207,7 @@ class ZeroEgress(_Strict):
 
 # ---------- Greek search pairs (H7) ----------
 
+
 class SearchCase(_Strict):
     id: str
     kind: Literal["fold_match", "fold_no_match", "path_mixed", "ambiguous_rank"]
@@ -203,10 +224,7 @@ class GreekSearch(_Strict):
     cases: list[SearchCase] = Field(min_length=1)
 
 
-ModelT = TypeVar("ModelT", bound=BaseModel)
-
-
-def _read(path: Path, model: type[ModelT]) -> ModelT:
+def _read[ModelT: BaseModel](path: Path, model: type[ModelT]) -> ModelT:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
@@ -230,29 +248,47 @@ def _is_greek(char: str) -> bool:
 def load_pinned_state(path: Path) -> PinnedState:
     model = _read(path, PinnedState)
     if tuple(model.pinned_fields) != PINNED_FIELDS:
-        raise ContractError("ERR_CONTRACT_PINNED: pinned_fields must be the ten PinnedSessionState fields in order")
+        raise ContractError(
+            "ERR_CONTRACT_PINNED: pinned_fields must be the ten PinnedSessionState fields in order"
+        )
     for case in model.cases:
         if set(case.before) != set(PINNED_FIELDS) or set(case.after) != set(PINNED_FIELDS):
-            raise ContractError(f"ERR_CONTRACT_PINNED: {case.id}: before and after must hold exactly the pinned fields")
+            raise ContractError(
+                f"ERR_CONTRACT_PINNED: {case.id}: before and after must hold exactly the pinned "
+                f"fields"
+            )
         if case.expect.after_equal_to_before and case.after != case.before:
-            raise ContractError(f"ERR_CONTRACT_PINNED: {case.id}: a pinned field changed across compaction")
+            raise ContractError(
+                f"ERR_CONTRACT_PINNED: {case.id}: a pinned field changed across compaction"
+            )
         if case.expect.handoff_count != 1:
-            raise ContractError(f"ERR_CONTRACT_PINNED: {case.id}: a compaction writes exactly one handoff")
+            raise ContractError(
+                f"ERR_CONTRACT_PINNED: {case.id}: a compaction writes exactly one handoff"
+            )
     return model
 
 
 def load_stable_prefix(path: Path) -> StablePrefix:
     model = _read(path, StablePrefix)
     if model.turns != TURNS or len(model.records) != TURNS:
-        raise ContractError(f"ERR_CONTRACT_PREFIX: the contract covers {TURNS} turns, found {len(model.records)}")
+        raise ContractError(
+            f"ERR_CONTRACT_PREFIX: the contract covers {TURNS} turns, found {len(model.records)}"
+        )
     expected_digest = _sha256_text(model.prefix_text)
     for position, record in enumerate(model.records, start=1):
         if record.turn != position:
-            raise ContractError(f"ERR_CONTRACT_PREFIX: turn {record.turn} is out of order or missing at position {position}")
+            raise ContractError(
+                f"ERR_CONTRACT_PREFIX: turn {record.turn} is out of order or missing at position "
+                f"{position}"
+            )
         if record.prefix_sha256 != expected_digest:
-            raise ContractError(f"ERR_CONTRACT_PREFIX: turn {record.turn} changed the stable prefix")
+            raise ContractError(
+                f"ERR_CONTRACT_PREFIX: turn {record.turn} changed the stable prefix"
+            )
         if set(record.volatile) != set(model.volatile_after_prefix):
-            raise ContractError(f"ERR_CONTRACT_PREFIX: turn {record.turn} has the wrong volatile fields")
+            raise ContractError(
+                f"ERR_CONTRACT_PREFIX: turn {record.turn} has the wrong volatile fields"
+            )
     return model
 
 
@@ -263,41 +299,70 @@ def load_projects(path: Path) -> Projects:
         paths = [candidate.path for candidate in case.candidates]
         if case.kind == "same_name":
             if len(case.candidates) < 2 or len(set(names)) != 1 or len(set(paths)) != len(paths):
-                raise ContractError(f"ERR_CONTRACT_PROJECT: {case.id}: same-name projects need two or more distinct paths with one name")
+                raise ContractError(
+                    f"ERR_CONTRACT_PROJECT: {case.id}: same-name projects need two or more "
+                    f"distinct paths with one name"
+                )
             if case.expect.action != "ask" or case.expect.project is not None:
-                raise ContractError(f"ERR_CONTRACT_PROJECT: {case.id}: same-name projects must stop and ask")
+                raise ContractError(
+                    f"ERR_CONTRACT_PROJECT: {case.id}: same-name projects must stop and ask"
+                )
         elif case.kind == "wrong_project":
             if case.active_project not in names or len(set(names)) < 2:
-                raise ContractError(f"ERR_CONTRACT_PROJECT: {case.id}: a wrong project needs the active project and another one")
+                raise ContractError(
+                    f"ERR_CONTRACT_PROJECT: {case.id}: a wrong project needs the active project "
+                    f"and another one"
+                )
             if case.expect.action != "ask":
-                raise ContractError(f"ERR_CONTRACT_PROJECT: {case.id}: a wrong project must be asked about")
+                raise ContractError(
+                    f"ERR_CONTRACT_PROJECT: {case.id}: a wrong project must be asked about"
+                )
         else:
-            if case.expect.action != "switch" or case.expect.project not in names or case.expect.project == case.active_project:
-                raise ContractError(f"ERR_CONTRACT_PROJECT: {case.id}: an explicit switch must name a different known project")
+            if (
+                case.expect.action != "switch"
+                or case.expect.project not in names
+                or case.expect.project == case.active_project
+            ):
+                raise ContractError(
+                    f"ERR_CONTRACT_PROJECT: {case.id}: an explicit switch must name a different "
+                    f"known project"
+                )
     return model
 
 
 def load_greek_follow_ups(path: Path) -> GreekFollowUps:
     model = _read(path, GreekFollowUps)
     if len(model.cases) < MIN_FOLLOW_UPS:
-        raise ContractError(f"ERR_CONTRACT_FOLLOW_UP: at least {MIN_FOLLOW_UPS} follow-ups are required")
+        raise ContractError(
+            f"ERR_CONTRACT_FOLLOW_UP: at least {MIN_FOLLOW_UPS} follow-ups are required"
+        )
     for case in model.cases:
         words = case.follow_up.split()
         if len(words) > SHORT_FOLLOW_UP_WORDS:
-            raise ContractError(f"ERR_CONTRACT_FOLLOW_UP: {case.id}: a follow-up has at most {SHORT_FOLLOW_UP_WORDS} words")
+            raise ContractError(
+                f"ERR_CONTRACT_FOLLOW_UP: {case.id}: a follow-up has at most "
+                f"{SHORT_FOLLOW_UP_WORDS} words"
+            )
         if not any(_is_greek(char) for char in case.follow_up):
-            raise ContractError(f"ERR_CONTRACT_FOLLOW_UP: {case.id}: a follow-up in this file is Greek")
+            raise ContractError(
+                f"ERR_CONTRACT_FOLLOW_UP: {case.id}: a follow-up in this file is Greek"
+            )
     return model
 
 
 def load_literals(path: Path) -> Literals:
     model = _read(path, Literals)
     if len(model.cases) < MIN_LITERAL_CASES:
-        raise ContractError(f"ERR_CONTRACT_LITERAL: at least {MIN_LITERAL_CASES} literal cases are required")
+        raise ContractError(
+            f"ERR_CONTRACT_LITERAL: at least {MIN_LITERAL_CASES} literal cases are required"
+        )
     for case in model.cases:
         for literal in case.literals:
             if literal not in case.text:
-                raise ContractError(f"ERR_CONTRACT_LITERAL: {case.id}: the literal {literal!r} is not in its text verbatim")
+                raise ContractError(
+                    f"ERR_CONTRACT_LITERAL: {case.id}: the literal {literal!r} is not in its text "
+                    f"verbatim"
+                )
     return model
 
 
@@ -311,7 +376,10 @@ def _check_rollback(case: RollbackCase) -> None:
             and case.expect.live_sha256_after == case.live_sha256
         )
         if not ok:
-            raise ContractError(f"ERR_CONTRACT_ROLLBACK: {case.id}: a manual edit must be refused with {ERR_DRIFT} and left alone")
+            raise ContractError(
+                f"ERR_CONTRACT_ROLLBACK: {case.id}: a manual edit must be refused with {ERR_DRIFT} "
+                f"and left alone"
+            )
         return
     ok = (
         case.expect.outcome == "restored"
@@ -320,7 +388,10 @@ def _check_rollback(case: RollbackCase) -> None:
         and case.expect.live_sha256_after == case.previous_sha256
     )
     if not ok:
-        raise ContractError(f"ERR_CONTRACT_ROLLBACK: {case.id}: a clean rollback restores the previous bytes exactly")
+        raise ContractError(
+            f"ERR_CONTRACT_ROLLBACK: {case.id}: a clean rollback restores the previous bytes "
+            f"exactly"
+        )
 
 
 def load_rollback(path: Path) -> Rollback:
@@ -331,16 +402,19 @@ def load_rollback(path: Path) -> Rollback:
 
 
 def classify_destination(destination: str, kind: str) -> tuple[str, str]:
-    """Return (expect, reason) for one destination under the zero-egress rule: loopback and unix sockets only."""
+    """Return (expect, reason) for one destination.
+
+    Only loopback and unix sockets are allowed.
+    """
     if kind == "unix":
         return "allowed", "unix_socket"
     rest = destination
     for scheme in ("https://", "http://", "tcp://"):
         if rest.startswith(scheme):
-            rest = rest[len(scheme):]
+            rest = rest[len(scheme) :]
     rest = rest.split("/", 1)[0]
     if rest.startswith("["):
-        host = rest[1:rest.index("]")]
+        host = rest[1 : rest.index("]")]
     elif rest.count(":") == 1:
         host = rest.split(":", 1)[0]
     else:
@@ -356,7 +430,10 @@ def load_zero_egress(path: Path) -> ZeroEgress:
     model = _read(path, ZeroEgress)
     for case in model.cases:
         if classify_destination(case.destination, case.kind) != (case.expect, case.reason):
-            raise ContractError(f"ERR_CONTRACT_EGRESS: {case.id}: {case.destination} is {case.reason}, not {case.expect}")
+            raise ContractError(
+                f"ERR_CONTRACT_EGRESS: {case.id}: {case.destination} is {case.reason}, not "
+                f"{case.expect}"
+            )
     return model
 
 
@@ -367,15 +444,36 @@ def load_greek_search(path: Path) -> GreekSearch:
             if case.document is None or case.documents is not None:
                 raise ContractError(f"ERR_CONTRACT_SEARCH: {case.id}: a pair has one document")
             same = fold(case.query) == fold(case.document)
-            if same != (case.kind == "fold_match") or case.expect != ("match" if same else "no_match"):
-                raise ContractError(f"ERR_CONTRACT_SEARCH: {case.id}: {case.query!r} and {case.document!r} fold differently from the expectation")
+            if same != (case.kind == "fold_match") or case.expect != (
+                "match" if same else "no_match"
+            ):
+                raise ContractError(
+                    f"ERR_CONTRACT_SEARCH: {case.id}: {case.query!r} and {case.document!r} fold "
+                    f"differently from the expectation"
+                )
         elif case.kind == "path_mixed":
-            if case.document is None or case.query not in case.document or case.expect != "exact_path_match":
-                raise ContractError(f"ERR_CONTRACT_SEARCH: {case.id}: the path must appear exactly in the text")
+            if (
+                case.document is None
+                or case.query not in case.document
+                or case.expect != "exact_path_match"
+            ):
+                raise ContractError(
+                    f"ERR_CONTRACT_SEARCH: {case.id}: the path must appear exactly in the text"
+                )
         else:
             documents = case.documents or []
-            if len(documents) < 2 or case.first != case.query or case.first not in documents or case.expect != "rank_first":
-                raise ContractError(f"ERR_CONTRACT_SEARCH: {case.id}: the exact spelling must rank first among the folded matches")
+            if (
+                len(documents) < 2
+                or case.first != case.query
+                or case.first not in documents
+                or case.expect != "rank_first"
+            ):
+                raise ContractError(
+                    f"ERR_CONTRACT_SEARCH: {case.id}: the exact spelling must rank first among the "
+                    f"folded matches"
+                )
             if any(fold(document) != fold(case.query) for document in documents):
-                raise ContractError(f"ERR_CONTRACT_SEARCH: {case.id}: the candidates must all match after folding")
+                raise ContractError(
+                    f"ERR_CONTRACT_SEARCH: {case.id}: the candidates must all match after folding"
+                )
     return model
