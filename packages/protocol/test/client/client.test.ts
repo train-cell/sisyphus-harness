@@ -138,6 +138,27 @@ describe("KernelClient calls", () => {
     expect(error).toMatchObject({ code: "ERR_DEADLINE", outcome: "unknown_outcome" });
   });
 
+  it("names the reason, not the deadline, when no kernel ran until the deadline", async () => {
+    const { client, fake } = await connected("plain", (hook) => {
+      if (hook.request.method !== "ideas.add") return false;
+      hook.close();
+      void fake.close();
+      return true;
+    });
+    // A busy program: a step of its event loop takes 3 ms, so the last attempt to connect is cut off by the deadline.
+    const busy = setInterval(() => {
+      const until = Date.now() + 3;
+      while (Date.now() < until);
+    }, 0);
+    for (const deadlineMs of [80, 120, 200]) {
+      const error = await client
+        .call("ideas.add", IDEA, { deadlineMs })
+        .catch((caught: unknown) => caught);
+      expect(error).toMatchObject({ code: "ERR_KERNEL_NOT_RUNNING", retry: "safe" });
+    }
+    clearInterval(busy);
+  });
+
   it("ends a call that is aborted while it connects again", async () => {
     const { client } = await connected("plain", goneSilent);
     const controller = new AbortController();

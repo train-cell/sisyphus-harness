@@ -206,6 +206,8 @@ export class KernelClient {
     const decode = (value: unknown): ResultOf<M> => spec.result(value, "") as ResultOf<M>;
     // Set once an attempt was lost after it may have reached the kernel: a later failure to send is then not the outcome.
     let mayHaveReached = false;
+    // Why the last attempt could not connect. When the deadline cuts the next one off, this is still the reason.
+    let notReached: KernelError | undefined;
     for (let attempt = 0; ; attempt += 1) {
       const remainingMs = Math.max(0, budgetMs - (Date.now() - started));
       try {
@@ -215,7 +217,13 @@ export class KernelClient {
           repeat: spec.repeat,
           decode,
         });
-      } catch (error) {
+      } catch (caught) {
+        const cutOff =
+          notReached !== undefined &&
+          caught instanceof KernelError &&
+          caught.code === "ERR_DEADLINE" &&
+          caught.outcome === "not_sent";
+        const error = cutOff ? notReached : caught;
         if (error instanceof KernelError && error.code === "ERR_STALE_LEASE") this.#stop(error);
         if (
           options.resolveLargeAnswer !== undefined &&
@@ -224,11 +232,13 @@ export class KernelClient {
         ) {
           return this.#resolveLarge(method, error, options.resolveLargeAnswer.projectId);
         }
-        if (!repeatsAfter(spec.repeat, error, remainingMs, options.signal)) {
+        if (cutOff || !repeatsAfter(spec.repeat, error, remainingMs, options.signal)) {
           throw mayHaveReached ? outcomeUnknown(error) : error;
         }
-        if (error instanceof KernelError && error.outcome === "unknown_outcome")
-          mayHaveReached = true;
+        if (error instanceof KernelError) {
+          if (error.outcome === "unknown_outcome") mayHaveReached = true;
+          if (error.outcome === "not_sent") notReached = error;
+        }
         await pause(
           Math.min(remainingMs, BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] ?? 0),
         );
