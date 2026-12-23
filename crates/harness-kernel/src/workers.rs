@@ -6,7 +6,7 @@
 //! can hold a run, and an empty list is the truth.
 
 use crate::app::App;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,8 @@ pub struct Workers {
     leases: Mutex<HashMap<(String, i64), Life>>,
     /// See `giving`.
     giving: Mutex<()>,
+    /// The leases of runs that ended in this start, as long as their worker may still say what came of its effects.
+    ended: Mutex<BTreeSet<(String, i64)>>,
 }
 
 impl Workers {
@@ -49,6 +51,15 @@ impl Workers {
             .is_none_or(|life| life.open == 0 && now.saturating_duration_since(life.last) >= GRACE)
     }
 
+    /// A run has ended. Its effects may still be open, and its worker may still live (`abandon_ended`).
+    pub fn ended(&self, run_id: &str, epoch: i64) {
+        self.ended_leases().insert((run_id.to_owned(), epoch));
+    }
+
+    fn ended_leases(&self) -> MutexGuard<'_, BTreeSet<(String, i64)>> {
+        self.ended.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn change(&self, run_id: &str, epoch: i64, now: Instant, change: impl FnOnce(&mut Life)) {
         let mut leases = self.lock();
         // What is lost is as good as unknown, so the list holds no more than the leases of the last seconds.
@@ -63,6 +74,40 @@ impl Workers {
     /// The list. No code can panic while it holds the lock, so a poisoned lock holds a whole list.
     fn lock(&self) -> MutexGuard<'_, HashMap<(String, i64), Life>> {
         self.leases.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What the lost workers of ended runs left open becomes `unknown`, so that a person can say what came of it (`run.reconcile`) without
+/// a new start of the kernel. The loop of the server calls this again and again, and it asks the ledger only when a worker is lost.
+pub fn abandon_ended(app: &App) {
+    let now = Instant::now();
+    let is_over = |run_id: &str, epoch: i64| {
+        // A command that ends with its run still writes down how it ended, also when no worker was there to ask for it.
+        app.workers.lost(run_id, epoch, now) && !app.guards.has_command(run_id)
+    };
+    let over: Vec<(String, i64)> = app
+        .workers
+        .ended_leases()
+        .iter()
+        .filter(|(run_id, epoch)| is_over(run_id, *epoch))
+        .cloned()
+        .collect();
+    if over.is_empty() {
+        return;
+    }
+    let _giving = app.workers.giving();
+    for lease in over {
+        let abandoned = harness_ledger::runs::abandon_ended(&app.ledger, &lease.0, |record| {
+            is_over(&record.run_id, record.lease_epoch)
+        });
+        if let Err(error) = abandoned {
+            let text = format!(
+                "the effects of an ended run stay open until the next start: {}",
+                error.code()
+            );
+            crate::logs::line(&app.home, &text);
+        }
+        app.workers.ended_leases().remove(&lease);
     }
 }
 

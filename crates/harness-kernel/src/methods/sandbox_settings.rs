@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::os::unix::fs::DirBuilderExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 const NAME: &str = "sandbox.json";
 /// Keys of the machine, and a second name for every place on the disk of macOS.
@@ -148,10 +148,15 @@ impl SandboxSettings {
     ) -> Result<String, KernelError> {
         let mut folders = Vec::new();
         for named in &self.path {
+            // Where a `..` behind a missing folder leads can change after this look.
+            let is_plain =
+                named.is_absolute() && !named.components().any(|part| part == Component::ParentDir);
             let text = named
                 .to_str()
-                .filter(|text| named.is_absolute() && !text.contains(':'))
-                .ok_or_else(|| invalid("a folder of `path` starts at the root and has no colon"))?;
+                .filter(|text| is_plain && !text.contains(':'))
+                .ok_or_else(|| {
+                    invalid("a folder of `path` starts at the root and has no colon and no `..`")
+                })?;
             let place = real_or_new(named);
             let mut kept = closed.iter().map(PathBuf::as_path).chain(results);
             if kept.any(|other| place.starts_with(other)) {

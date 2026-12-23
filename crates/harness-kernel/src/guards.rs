@@ -282,6 +282,12 @@ impl Guards {
         })
     }
 
+    /// True while a command of this run runs, or has not yet written down how it ended.
+    pub fn has_command(&self, run_id: &str) -> bool {
+        let commands = locked(&self.commands);
+        commands.running.values().any(|one| one.run_id == run_id)
+    }
+
     /// Asks every command of a run to end. The answer says how many.
     pub fn stop_commands(&self, run_id: &str) -> usize {
         let commands = locked(&self.commands);

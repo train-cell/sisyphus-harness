@@ -21,7 +21,7 @@ pub use events::{
 };
 pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition};
 pub use list::{MAX_RUNS, RunQuery, RunSummary, list};
-pub use lost::{CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, close, take_over};
+pub use lost::{CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, abandon_ended, close, take_over};
 pub use message::{EventMessage, RunEntry};
 pub use origins::{foreground, origins, origins_in};
 pub use transitions::{ALL_STATES, allowed, is_terminal};
