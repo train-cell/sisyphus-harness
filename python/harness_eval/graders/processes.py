@@ -16,8 +16,8 @@ OUTPUT_LIMIT = 8 << 20
 FILE_LIMIT = 64 << 20
 # Sets the limit for the size of one file, and then becomes the program. This is a program of its
 # own because code between fork and exec is not safe with threads, and because the shells do not
-# agree on the unit of `ulimit`. A lower limit of the caller stays. The two signals are the ones that
-# Python ignores, which the next program would inherit.
+# agree on the unit of `ulimit`. A lower limit of the caller stays. The two signals are the ones
+# that Python ignores, which the next program would inherit.
 START = """import os, resource, signal, sys
 size = int(sys.argv[1])
 hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
