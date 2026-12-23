@@ -236,6 +236,38 @@ describe("a server that does not do its work", () => {
     }
   });
 
+  it("that speaks by itself and gives no list is not taken for one that finds nothing", async () => {
+    for (const nothing of [{ diagnostics: null }, {}, { diagnostics: "none" }]) {
+      const lies = (method: string, truth: JsonValue) => {
+        if (!method.endsWith("publishDiagnostics")) return truth;
+        const { diagnostics: _none, ...about } = truth as Record<string, JsonValue>;
+        return { ...about, ...nothing };
+      };
+      const { edit } = world({ files: FILES, speaks: "versions", lies });
+      expect(await edit("a.fake", "use x\n")).toContain("gave no list of problems");
+    }
+  });
+
+  it("that the owner no longer allows is missed, and nobody takes that for good news", async () => {
+    let starts = 0;
+    const { edit, servers } = world({
+      files: FILES,
+      open: async (_language, make) => {
+        starts += 1;
+        if (starts === 1) return make();
+        throw new ToolError("ERR_FOLDER_UNTRUSTED", "the owner does not trust this folder", "none");
+      },
+      on: (method, count) => (method.endsWith("diagnostic") && count > 2 ? "dead" : undefined),
+    });
+    expect(await edit("a.fake", "use x\n")).toContain("a.fake:1:1 error");
+    for (const text of ["use y\n", "use z\n"]) {
+      expect(await edit("a.fake", text)).toMatch(
+        /^\[Not known whether .+ does not trust this folder\]$/,
+      );
+    }
+    expect([starts, servers.missing()[0]?.isBroken]).toEqual([2, true]);
+  });
+
   it("that says a problem without a place or in another form is heard all the same", async () => {
     const message = { kind: "markdown", value: "κάτι λείπει" };
     const items = [{ message }, { severity: 1, range: 7 }];

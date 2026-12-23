@@ -17,8 +17,8 @@ interface Seat {
   readonly starts: number[];
   /** Why there will be none in this run. */
   never: string | null;
-  /** There was one, and it ended too often. */
-  isBroken: boolean;
+  /** There was one, or the owner has set one up that does not start. */
+  wasThere: boolean;
   /** Up to here the server knows what has happened to the files. */
   mark: string | null;
 }
@@ -44,7 +44,7 @@ export class LanguageServers {
    * anybody has changed until now.
    */
   async get(name: string, signal: AbortSignal): Promise<LanguageServer | null> {
-    const fresh = { server: null, starts: [], never: null, isBroken: false, mark: null };
+    const fresh = { server: null, starts: [], never: null, wasThere: false, mark: null };
     const seat: Seat = this.#seats.get(name) ?? fresh;
     this.#seats.set(name, seat);
     // Each turn but the last one uses up a start, so this ends.
@@ -65,8 +65,8 @@ export class LanguageServers {
 
   /** Why a language has no server in this run. `isBroken` when there was one, so that its silence is no good news. */
   missing(): { readonly language: string; readonly why: string; readonly isBroken: boolean }[] {
-    return [...this.#seats].flatMap(([language, { never, isBroken }]) =>
-      never === null ? [] : [{ language, why: never, isBroken }],
+    return [...this.#seats].flatMap(([language, { never, wasThere }]) =>
+      never === null ? [] : [{ language, why: never, isBroken: wasThere }],
     );
   }
 
@@ -105,7 +105,7 @@ export class LanguageServers {
     while ((seat.starts[0] ?? now) < now - STARTS_WITHIN_MS) seat.starts.shift();
     if (seat.starts.length >= MOST_STARTS) {
       seat.never = `it has ended ${MOST_STARTS} times in ${STARTS_WITHIN_MS / 60_000} minutes`;
-      seat.isBroken = true;
+      seat.wasThere = true;
       return null;
     }
     seat.starts.push(now);
@@ -143,7 +143,10 @@ export class LanguageServers {
       // Taken before the server reads anything, so that it hears of a change twice rather than never.
       seat.mark = await this.#mark();
       const line = await this.#code.openServer(name);
-      return await LanguageServer.start(line, this.#root, this.#clock, this.#closing.signal);
+      const { signal } = this.#closing;
+      const server = await LanguageServer.start(line, this.#root, this.#clock, signal);
+      seat.wasThere = true;
+      return server;
     } catch (error) {
       if (NONE.includes(codeOf(error, ""))) seat.never = messageOf(error);
       throw error;

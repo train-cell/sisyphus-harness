@@ -297,7 +297,10 @@ export class LanguageServer {
       stop.abort();
     }
     // It has nothing to say about a file that it was never shown.
-    return paths.map((path) => problemsIn(path, this.#published.get(path)?.items ?? []));
+    return paths.map((path) => {
+      const said = this.#published.get(path);
+      return said === undefined ? [] : problemsIn(path, said.items);
+    });
   }
 
   #isCurrent(path: string): boolean {

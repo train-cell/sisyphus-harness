@@ -16,7 +16,7 @@ export interface FakeOptions {
   readonly speaks?: "asked" | "versions" | "plain";
   /** Called for each message. `silent` swallows it, and `dead` ends the server. */
   readonly on?: (method: string, count: number) => "silent" | "dead" | undefined;
-  /** Its answer to a method in place of the true one. */
+  /** What it says in place of the true answer to a method, or in place of what it would say by itself. */
   readonly lies?: (method: string, truth: JsonValue) => JsonValue;
   /** Before every answer about new text it says once more what it thought of the old one. */
   readonly repeatsItself?: boolean;
@@ -151,8 +151,9 @@ export class FakeServer implements Line {
     if (speaks === "asked") return;
     for (const [path, { version }] of this.#open) {
       const about = { uri: this.#uri(path), diagnostics: this.#problems(path) };
-      const params = speaks === "versions" ? { ...about, version } : about;
-      this.#say({ jsonrpc: "2.0", method: "textDocument/publishDiagnostics", params });
+      const truth = speaks === "versions" ? { ...about, version } : about;
+      const method = "textDocument/publishDiagnostics";
+      this.#say({ jsonrpc: "2.0", method, params: this.#options.lies?.(method, truth) ?? truth });
     }
   }
 
