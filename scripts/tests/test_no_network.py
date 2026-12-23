@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -15,8 +16,8 @@ PROBE = [sys.executable, "-I", str(SCRIPTS / "harness_dev" / "network_probe.py")
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has this wall")
 
 
-def behind_the_wall(*command: str) -> subprocess.CompletedProcess[str]:
-    program = str(SCRIPTS / "no-network.sh")
+def behind_the_wall(*command: str, scripts: Path = SCRIPTS) -> subprocess.CompletedProcess[str]:
+    program = str(scripts / "no-network.sh")
     return subprocess.run([program, *command], capture_output=True, text=True, check=False)
 
 
@@ -26,6 +27,35 @@ def test_the_command_runs_without_a_network_and_its_end_is_passed_on() -> None:
     # Once from the check before the command, once from the command itself.
     assert (done.returncode, done.stdout, done.stderr) == (0, said, said)
     assert behind_the_wall("/bin/sh", "-c", "exit 7").returncode == 7
+
+
+def test_the_command_can_see_that_it_runs_behind_the_wall() -> None:
+    """The check gives such a run a report of its own, and the gates ask for it."""
+    assert behind_the_wall("/bin/sh", "-c", 'echo "$HARNESS_NO_NETWORK"').stdout == "1\n"
+
+
+@pytest.mark.parametrize(
+    ("rule", "way"),
+    [
+        ("mDNSResponder", "names over the socket of the system: went through"),
+        ("com.apple.dnssd.service", "names over the Mach service: went through"),
+    ],
+)
+def test_a_wall_that_lets_a_name_lookup_through_runs_nothing(
+    tmp_path: Path, rule: str, way: str
+) -> None:
+    """The probe only knocks at the service that looks names up. It asks for no name."""
+    copy = tmp_path / "scripts"
+    (copy / "harness_dev").mkdir(parents=True)
+    shutil.copy(SCRIPTS / "harness_dev/network_probe.py", copy / "harness_dev")
+    lines = (SCRIPTS / "no-network.sh").read_text(encoding="utf-8").splitlines(keepends=True)
+    left = [line for line in lines if not (line.startswith("(deny ") and rule in line)]
+    assert len(left) == len(lines) - 1
+    shutil.copy(SCRIPTS / "no-network.sh", copy)
+    (copy / "no-network.sh").write_text("".join(left), encoding="utf-8")
+    done = behind_the_wall("/bin/echo", "ran", scripts=copy)
+    assert (done.returncode, done.stdout) == (6, "")
+    assert done.stderr.splitlines()[0] == way
 
 
 def test_programs_with_special_rights_and_a_wall_of_a_test_still_work() -> None:
@@ -48,10 +78,11 @@ def test_no_command_is_an_error_of_use() -> None:
 
 def test_the_probe_finds_a_way_that_is_open(capsys: pytest.CaptureFixture[str]) -> None:
     # Loopback stands in for the world: it is open here, so nothing leaves the machine.
-    assert network_probe.main(["127.0.0.1", "::1", "localhost"]) == 1
+    assert network_probe.main(["127.0.0.1", "::1"]) == 1
     said = capsys.readouterr().out
     for way in ("TCP over IPv4: not refused", "TCP over IPv6: not refused", "UDP: went through"):
         assert way in said
     assert "a child process: not refused" in said
-    assert "a name was looked up" in said
+    assert "names over the socket of the system: went through" in said
+    assert "names over the Mach service: went through" in said
     assert "loopback does not work" not in said

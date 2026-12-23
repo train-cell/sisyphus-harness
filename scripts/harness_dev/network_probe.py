@@ -1,11 +1,15 @@
-"""Tries every way out of this machine and exits 0 only when the system refuses each of them, while
-loopback and Unix sockets work. A time-out is no refusal: then something was sent and got no answer.
+"""Tries the direct ways out of this machine and exits 0 only when the system refuses each of them,
+while loopback and Unix sockets work. A time-out is no refusal: then something was sent and got no
+answer.
 
-The addresses and the name belong to nobody (RFC 5737, 3849 and 2606). A test names others.
+The addresses belong to nobody (RFC 5737 and 3849). A test names others. For names it only knocks at
+both doors of the service of macOS that looks them up, and asks for no name: one that does not exist
+fails on an open network too, and so proves nothing.
 """
 
 from __future__ import annotations
 
+import ctypes
 import errno
 import socket
 import subprocess
@@ -14,7 +18,10 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-NOBODY = ("192.0.2.1", "2001:db8::1", "example.invalid")
+NOBODY = ("192.0.2.1", "2001:db8::1")
+NAME_SOCKET = "/private/var/run/mDNSResponder"
+NAME_SERVICE = b"com.apple.dnssd.service"
+NOT_PRIVILEGED = 1100  # BOOTSTRAP_NOT_PRIVILEGED: the sandbox refused the question.
 PORT = 9
 REFUSED = (errno.EPERM, errno.EACCES)
 CHILD = """import socket, sys
@@ -27,7 +34,22 @@ except PermissionError:
 """
 
 
-def holes(address: str, address_v6: str, name: str) -> list[str]:
+def knock_at_socket() -> None:
+    with socket.socket(socket.AF_UNIX) as one:
+        one.connect(NAME_SOCKET)
+
+
+def knock_at_mach_service() -> None:
+    system = ctypes.CDLL(None)
+    own_port = ctypes.c_uint.in_dll(system, "bootstrap_port")
+    answer = system.bootstrap_look_up(own_port, NAME_SERVICE, ctypes.byref(ctypes.c_uint()))
+    if answer == NOT_PRIVILEGED:
+        raise PermissionError(errno.EPERM, "refused")
+    if answer != 0:
+        raise OSError(errno.ENOENT, f"Mach error {answer}")
+
+
+def holes(address: str, address_v6: str) -> list[str]:
     """The ways out that are open."""
     found: list[str] = []
 
@@ -58,11 +80,9 @@ def holes(address: str, address_v6: str, name: str) -> list[str]:
     )
     if child.stdout != "refused\n":
         found.append("a child process: not refused")
-    try:
-        socket.getaddrinfo(name, PORT)
-    except socket.gaierror:
-        return found
-    return [*found, "a name was looked up"]
+    must_be_refused("names over the socket of the system", knock_at_socket)
+    must_be_refused("names over the Mach service", knock_at_mach_service)
+    return found
 
 
 def faults_inside() -> list[str]:
@@ -86,8 +106,8 @@ def faults_inside() -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    address, address_v6, name = argv or NOBODY
-    found = holes(address, address_v6, name) + faults_inside()
+    address, address_v6 = argv or NOBODY
+    found = holes(address, address_v6) + faults_inside()
     print("\n".join(found) or "every way out is refused; loopback and Unix sockets work")
     return 1 if found else 0
 
