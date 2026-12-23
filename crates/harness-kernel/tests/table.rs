@@ -235,3 +235,19 @@ fn a_command_id_is_taken_only_by_a_write_and_the_three_commands_take_one() {
         assert!(spec.writes, "{} takes a command id and writes", spec.name);
     }
 }
+
+#[test]
+fn no_method_that_is_missing_waits_for_this_chunk() {
+    // Point 2 of round two: every method that the chunk of this part was to bring is registered, so no entry may
+    // still name it as the chunk it waits for.
+    for spec in METHODS {
+        if let State::Missing(reason) = spec.state {
+            assert!(
+                !reason.contains("M1.1c"),
+                "{} waits for M1.1c: {reason}",
+                spec.name
+            );
+            assert!(!reason.is_empty(), "{} gives a reason", spec.name);
+        }
+    }
+}
