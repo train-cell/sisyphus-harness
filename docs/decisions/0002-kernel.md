@@ -276,6 +276,26 @@ or the next such command, decides an open intent:
 
 `docs/decisions/guards.md` has the order of a command in the sandbox.
 
+## What the owner opens for commands
+
+`config/sandbox.json` in the app home says what every command of a run may use beside its project. All members are optional, and
+without the file a command has `/usr/bin:/bin:/usr/sbin:/sbin` and nothing else.
+
+| Member | Meaning |
+|---|---|
+| `tools` | Folders that a command may read and whose programs it may run. It cannot write there |
+| `path` | The folders of `PATH`, in their order. One that is not there is ignored by the system |
+| `environment` | More variables, from the list of the sandbox (`plan.rs`). None of it is a stored secret |
+| `results` | A folder in which each project gets one of its own for results and caches of build tools. It stays from one command to the next. A run in mode `plan` gets none |
+
+- The file is read for each command. It counts only when nobody but the owner can have written it. One that does not count stops
+  commands with `ERR_SETTINGS_INVALID`; every other call goes on.
+- No setting opens the app home, a part of it or a folder above it, a place with keys, or a folder of this project or of another one. The
+  kernel compares real paths, so a link opens nothing. Folders of other projects are the ones that their runs and sessions have named. One
+  that is a home as a whole is left out: no command runs there, and all tools of the owner lie below it.
+- `path` leads into no project, because a program written there would run under a name that the rules allow.
+- The settings stand in the question to a person (`sandbox`), so another file after the yes is a drift.
+
 ## Expected revision
 
 Six writes take an optional `expected`: `flags.set` (the flag's `updated_at`), `profiles.stage` (the profile's `updated_at`),

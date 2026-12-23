@@ -57,7 +57,7 @@ impl Fault {
 
 /// One settings file below `$APP_HOME/config/`.
 #[derive(Debug, Clone)]
-pub(crate) struct Settings {
+pub struct Settings {
     home: PathBuf,
     name: &'static str,
 }
@@ -87,7 +87,8 @@ fn is_kind(found: &FileStat, kind: SFlag) -> bool {
 }
 
 impl Settings {
-    pub(crate) fn new(home: &Path, name: &'static str) -> Self {
+    #[must_use]
+    pub fn new(home: &Path, name: &'static str) -> Self {
         Self {
             home: home.to_path_buf(),
             name,
@@ -129,7 +130,7 @@ impl Settings {
     }
 
     /// What the file says now.
-    pub(crate) fn read<T: DeserializeOwned>(&self) -> std::result::Result<T, Fault> {
+    pub fn read<T: DeserializeOwned>(&self) -> std::result::Result<T, Fault> {
         let text = String::from_utf8(self.text()?).map_err(|_| Fault::NotJson)?;
         // The strict reader refuses a name that is there twice: two readers could believe different ones.
         let value = parse_strict(&text, LONGEST).map_err(|_| Fault::NotJson)?;

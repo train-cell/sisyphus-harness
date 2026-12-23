@@ -191,6 +191,20 @@ pub fn get(ledger: &Ledger, run_id: &str) -> Result<RunRecord> {
     ledger.read(|connection| load(connection, run_id))
 }
 
+/// Every folder that a run or a session of another project has named as its own.
+pub fn folders_of_others(ledger: &Ledger, project_id: &str) -> Result<Vec<String>> {
+    ledger.read(|connection| {
+        let mut statement = connection.prepare_cached(
+            "SELECT json_extract(contract_json, '$.project.root') FROM runs WHERE coalesce(project_id, ?2) <> ?1
+             UNION SELECT repo_root FROM sessions WHERE coalesce(project_id, ?2) <> ?1 AND repo_root IS NOT NULL
+             UNION SELECT worktree_path FROM sessions
+                   WHERE coalesce(project_id, ?2) <> ?1 AND worktree_path IS NOT NULL",
+        )?;
+        let folders = statement.query_map([project_id, HOME_PROJECT], |row| row.get(0))?;
+        Ok(folders.collect::<rusqlite::Result<_>>()?)
+    })
+}
+
 /// The receipt of a run that has ended. `None` while the run is still open.
 pub fn receipt(ledger: &Ledger, run_id: &str) -> Result<Option<ResultReceipt>> {
     Ok(get(ledger, run_id)?.receipt)

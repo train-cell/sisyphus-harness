@@ -116,6 +116,14 @@ impl SandboxSpec {
     }
 }
 
+/// A home or another private place, or a folder above one. The sandbox opens none of these as a whole, not even for a project.
+#[must_use]
+pub fn is_private_as_a_whole(place: &Path) -> bool {
+    plan::closed_places()
+        .iter()
+        .any(|closed| closed.starts_with(place))
+}
+
 /// The sandbox of this machine.
 #[derive(Debug, Clone)]
 pub struct Sandbox {
