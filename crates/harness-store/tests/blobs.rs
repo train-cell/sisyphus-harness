@@ -62,6 +62,19 @@ fn same_content_twice_is_one_file() {
         .expect("second");
     assert_eq!(first, second);
     assert_eq!(blob_files(&env), vec![first.clone()]);
+
+    // One project per blob row: another project cannot store the same bytes.
+    let other = env
+        .store
+        .blobs
+        .put(&b"same bytes"[..], &options("other-project", 1024))
+        .expect_err("another project is refused");
+    assert_eq!(other.code(), ErrorCode::Denied);
+    assert_eq!(
+        blob_files(&env),
+        vec![first.clone()],
+        "the refused put leaves nothing new"
+    );
     assert_eq!(
         env.store.blobs.get(&first, "home").expect("get"),
         b"same bytes"
