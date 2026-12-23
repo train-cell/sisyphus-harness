@@ -1,6 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { findProjects } from "../src/demo/tools.ts";
 import { createSyntheticWorld } from "../src/world/world.ts";
 
 function git(cwd: string, ...args: string[]): string {
@@ -66,6 +78,64 @@ describe("synthetic world", () => {
       expect(world.env.GIT_CONFIG_GLOBAL).toBe("/dev/null");
     } finally {
       await world.cleanup();
+    }
+  });
+
+  it("holds two projects with one Greek name in the two Unicode forms, and both are found", async () => {
+    const world = await createSyntheticWorld();
+    try {
+      const { diary, archiveDiary } = world.projects;
+      expect(diary.name).not.toBe(archiveDiary.name);
+      expect(diary.name.normalize("NFC")).toBe(archiveDiary.name.normalize("NFC"));
+      for (const form of ["NFC", "NFD"])
+        expect(findProjects(world.home, "ημερολόγιο".normalize(form)), form).toEqual([
+          archiveDiary.home,
+          diary.home,
+        ]);
+      expect(git(diary.root, "log", "--format=%s")).toBe("Import work/ημερολόγιο");
+    } finally {
+      await world.cleanup();
+    }
+  });
+
+  it("knows which names lie inside: two dots may start a name", async () => {
+    const world = await createSyntheticWorld();
+    try {
+      expect(world.relative("..αρχείο/α.txt")).toBe("..αρχείο/α.txt");
+      expect(() => world.relative("../α.txt")).toThrow(/ERR_WORLD_OUTSIDE/);
+      expect(() => world.relative("..")).toThrow(/ERR_WORLD_OUTSIDE/);
+    } finally {
+      await world.cleanup();
+    }
+  });
+
+  it("gives programs only the mock gateway", async () => {
+    const world = await createSyntheticWorld();
+    await world.cleanup();
+    expect(world.env.APP_GATEWAY_MODE).toBe("mock");
+  });
+
+  it.each([
+    ["is missing", null, "ERR_WORLD_GIT_MISSING"],
+    ["fails", '#!/bin/sh\n[ "$1" = commit ] && exit 3\nexit 0\n', "ERR_WORLD_GIT"],
+  ])("leaves nothing behind when git %s, and says so", async (_title, program, code) => {
+    const folder = mkdtempSync(join(tmpdir(), "world-test-"));
+    const parent = join(folder, "parent");
+    const bin = join(folder, "bin");
+    mkdirSync(parent);
+    mkdirSync(bin);
+    if (program !== null) {
+      writeFileSync(join(bin, "git"), program);
+      chmodSync(join(bin, "git"), 0o755);
+    }
+    const path = process.env.PATH;
+    process.env.PATH = bin;
+    try {
+      await expect(createSyntheticWorld({ parent })).rejects.toMatchObject({ code });
+      expect(readdirSync(parent)).toEqual([]);
+    } finally {
+      process.env.PATH = path;
+      rmSync(folder, { recursive: true, force: true });
     }
   });
 

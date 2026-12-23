@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import { BRAND } from "@harness/protocol";
 import { TestkitError } from "../errors.ts";
 
+export type ProjectKey = "workNotes" | "archiveNotes" | "ledger" | "diary" | "archiveDiary";
+
 export interface WorldProject {
   /** The folder name, which is also the name that a request uses. */
   name: string;
@@ -25,7 +27,7 @@ export interface SyntheticWorld {
   readonly root: string;
   readonly home: string;
   readonly appHome: string;
-  readonly projects: { workNotes: WorldProject; archiveNotes: WorldProject; ledger: WorldProject };
+  readonly projects: Readonly<Record<ProjectKey, WorldProject>>;
   /** The environment for child programs: nothing from the user's shell except PATH. */
   readonly env: Record<string, string>;
   relative(path: string): string;
@@ -39,20 +41,26 @@ export interface WorldOptions {
   templates?: string;
 }
 
-const DEFAULT_TEMPLATES = fileURLToPath(
+/** Where the project templates are. */
+export const WORLD_TEMPLATES = fileURLToPath(
   new URL("../../../../evals/dev/demo/templates", import.meta.url),
 );
 const PREFIX = "harness-world-";
 
-interface ProjectSpec {
-  key: "workNotes" | "archiveNotes" | "ledger";
+export interface ProjectSpec {
+  key: ProjectKey;
+  /** The path from home, with / separators. */
   home: string;
   template: string;
   branch: string;
   date: string;
 }
 
-const SPECS: ProjectSpec[] = [
+/**
+ * The projects of every world. Two carry the name notes-api. Two carry one Greek name, once with each
+ * accent as part of its letter (NFC) and once as a second character (NFD), as files from macOS have it.
+ */
+export const WORLD_PROJECTS: readonly ProjectSpec[] = [
   {
     key: "workNotes",
     home: "work/notes-api",
@@ -73,6 +81,20 @@ const SPECS: ProjectSpec[] = [
     template: "ledger",
     branch: "main",
     date: "2026-01-07T10:00:00+0000",
+  },
+  {
+    key: "diary",
+    home: `work/${"ημερολόγιο".normalize("NFC")}`,
+    template: "diary",
+    branch: "main",
+    date: "2026-01-08T10:00:00+0000",
+  },
+  {
+    key: "archiveDiary",
+    home: `archive/${"ημερολόγιο".normalize("NFD")}`,
+    template: "diary",
+    branch: "main",
+    date: "2026-01-09T10:00:00+0000",
   },
 ];
 
@@ -95,22 +117,24 @@ function gitEnv(home: string, date: string): Record<string, string> {
 }
 
 function git(cwd: string, env: Record<string, string>, args: string[]): string {
-  return execFileSync("git", args, {
-    cwd,
-    env,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+  try {
+    return execFileSync("git", args, {
+      cwd,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      throw new TestkitError("ERR_WORLD_GIT_MISSING", "the synthetic world needs git");
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new TestkitError("ERR_WORLD_GIT", `git ${args[0]} failed: ${reason}`);
+  }
 }
 
-export async function createSyntheticWorld(options: WorldOptions = {}): Promise<SyntheticWorld> {
-  const root = realpathSync(mkdtempSync(join(options.parent ?? tmpdir(), PREFIX)));
-  const home = join(root, "home");
-  const appHome = join(home, BRAND.homeDir);
-  const templates = options.templates ?? DEFAULT_TEMPLATES;
-  mkdirSync(appHome, { recursive: true });
-  const projects = {} as Record<ProjectSpec["key"], WorldProject>;
-  for (const spec of SPECS) {
+function makeProjects(home: string, templates: string): Record<ProjectKey, WorldProject> {
+  const projects = {} as Record<ProjectKey, WorldProject>;
+  for (const spec of WORLD_PROJECTS) {
     const folder = join(home, spec.home);
     cpSync(join(templates, spec.template), folder, { recursive: true });
     const env = gitEnv(home, spec.date);
@@ -125,10 +149,28 @@ export async function createSyntheticWorld(options: WorldOptions = {}): Promise<
       branch: spec.branch,
     };
   }
+  return projects;
+}
+
+export async function createSyntheticWorld(options: WorldOptions = {}): Promise<SyntheticWorld> {
+  const root = realpathSync(mkdtempSync(join(options.parent ?? tmpdir(), PREFIX)));
+  const home = join(root, "home");
+  const appHome = join(home, BRAND.homeDir);
+  const templates = options.templates ?? WORLD_TEMPLATES;
+  let projects: Record<ProjectKey, WorldProject>;
+  try {
+    mkdirSync(appHome, { recursive: true });
+    projects = makeProjects(home, templates);
+  } catch (error) {
+    // Nobody gets this world, so nobody else could remove it.
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "",
     HOME: home,
     APP_HOME: appHome,
+    APP_GATEWAY_MODE: "mock",
     TZ: "UTC",
     LC_ALL: "C.UTF-8",
     GIT_CONFIG_GLOBAL: "/dev/null",
@@ -144,7 +186,7 @@ export async function createSyntheticWorld(options: WorldOptions = {}): Promise<
     relative(path: string): string {
       const target = isAbsolute(path) ? path : join(home, path);
       const rel = relative(realpathSync(home), target);
-      if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
+      if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
         throw new TestkitError(
           "ERR_WORLD_OUTSIDE",
           "the path is outside the synthetic home folder",

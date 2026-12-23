@@ -52,9 +52,13 @@ export function createRuntime(
   return { ...options, projectRel: null, evidenceCount: 0 };
 }
 
-/** Home-relative folders that hold a package.json and carry this name. Skips app and git folders. */
+/**
+ * Home-relative folders that hold a package.json and carry this name, in either Unicode form: a file
+ * system may store an accent as a second character. Skips app and git folders.
+ */
 export function findProjects(home: string, name: string): string[] {
   const found: string[] = [];
+  const wanted = name.normalize("NFC");
   const skipped = new Set([BRAND.homeDir, ".git", "node_modules"]);
   const walk = (folder: string, depth: number): void => {
     if (depth > 4) return;
@@ -63,7 +67,7 @@ export function findProjects(home: string, name: string): string[] {
     )) {
       if (!entry.isDirectory() || skipped.has(entry.name)) continue;
       const path = join(folder, entry.name);
-      if (entry.name === name && existsSync(join(path, "package.json"))) {
+      if (entry.name.normalize("NFC") === wanted && existsSync(join(path, "package.json"))) {
         found.push(relative(home, path).split(sep).join("/"));
       }
       walk(path, depth + 1);
