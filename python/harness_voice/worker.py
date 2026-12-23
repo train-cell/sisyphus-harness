@@ -252,10 +252,17 @@ def main(arguments: list[str] | None = None) -> int:
         raise SystemExit(128 + number)
 
     ends = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
-    for number in ends:
-        signal.signal(number, stop)
+    earlier = [signal.signal(number, stop) for number in ends]
     try:
-        worker = VoiceWorker(given.app_home)
+        return _work(given.app_home, ends)
+    finally:
+        for number, one in zip(ends, earlier, strict=True):
+            signal.signal(number, one)
+
+
+def _work(app_home: Path, ends: tuple[signal.Signals, ...]) -> int:
+    try:
+        worker = VoiceWorker(app_home)
     except VoiceFailure as failure:
         print(f"harness_voice: {failure.code}: {failure.detail}", file=sys.stderr)
         return 1

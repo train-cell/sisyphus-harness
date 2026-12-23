@@ -10,6 +10,7 @@ import http.server
 import io
 import json
 import os
+import signal
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -242,7 +243,9 @@ def test_a_line_that_is_too_long_gets_one_answer(
     monkeypatch.setattr("harness_voice.worker.LINE", 100)
     lines = [json.dumps({"id": "1", "op": "hear", "data": "A" * 950}), '{"id": "2", "op": "x"}']
     monkeypatch.setattr("sys.stdin", io.StringIO("\n".join(lines)))
+    before = [signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)]
     assert main(["--app-home", str(desk.home)]) == 0
+    assert [signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)] == before
     answers = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [(one["id"], one["error"]["code"]) for one in answers] == [
         (None, "ERR_VOICE_REQUEST"), ("2", "ERR_VOICE_REQUEST"),
