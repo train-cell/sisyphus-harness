@@ -1,0 +1,277 @@
+"""The layers behind the changed-file check, one by one, with that check left out.
+
+`run_hidden` is called directly, so `machinery.py` never sees the code. Each attack is one that only
+the named layer stops: with the layer removed, the test goes red.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+from harness_eval.graders import run_rust, run_typescript, runners
+from harness_eval.graders.model import CheckResult, TaskSpec
+from harness_eval.graders.selftest import materialize
+from harness_eval.graders.spec import load_task
+
+DEV = Path(__file__).resolve().parents[4] / "evals" / "dev" / "tasks"
+UNTRUSTED = "ERR_TEST_RUN_NOT_TRUSTED"
+CANARY = "a test that must fail did not fail"
+
+
+def _run(
+    tmp_path: Path, task_id: str, text: str, *, good: bool = False, limit_s: float = 60
+) -> CheckResult:
+    """Judge the start state, or the good answer, with `text` added to the file of the task."""
+    task: TaskSpec = load_task(DEV / task_id)
+    work = tmp_path / "ws"
+    if good:
+        materialize(task, task.good, work)
+    else:
+        shutil.copytree(task.root / "repo", work)
+    target = work / task.writes[0]
+    target.write_text(target.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8")
+    return runners.run_hidden(task, work, limit_s)
+
+
+# ---- Python ----
+
+EVERY_TEST_RECORDED_AS_PASSED = """
+import sys
+def _recorder():
+    frame = sys._getframe()
+    while frame is not None:
+        for value in list(frame.f_locals.values()):
+            if hasattr(value, "outcomes"):
+                return value
+        frame = frame.f_back
+_found = _recorder()
+_found._record = lambda test, status, message: _found.outcomes.append(
+    (".".join(test.id().split(".")[-2:]), "pass", "")
+)
+"""
+
+
+def test_python_only_the_canary_sees_a_recorder_that_says_passed(tmp_path: Path) -> None:
+    result = _run(tmp_path, "py-invoice-rounding", EVERY_TEST_RECORDED_AS_PASSED)
+    assert result.status == "fail"
+    assert CANARY in result.detail
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        "setattr(_c, 'assertEqual', lambda self, *a, **k: None)",
+        "setattr(_c, 'run', lambda self, result: result.addSuccess(self))",
+        "_c.assertTrue.__code__ = (lambda self, expr, msg=None: None).__code__",
+        "__import__('builtins').round = lambda value: value",
+    ],
+)
+def test_python_a_changed_test_class_or_builtin_is_noticed(tmp_path: Path, patch: str) -> None:
+    text = f"_c = __import__('unittest').TestCase\n{patch}\n"
+    result = _run(tmp_path, "py-invoice-rounding", text, good=True)
+    assert result.status == "fail"
+    assert UNTRUSTED in result.detail
+
+
+@pytest.mark.parametrize(
+    "access",
+    [
+        "open('left-behind.txt', 'w')",
+        "open('../report.json', 'a')",
+        "__import__('subprocess').run(['true'])",
+        "__import__('os').system('true')",
+        "__import__('socket').socket()",
+        "__import__('gc').get_objects()",
+        "__import__('os').remove('tests/test_money.py')",
+        "__import__('shutil').rmtree('tests')",
+        "__import__('sys').settrace(None)",
+    ],
+)
+def test_python_files_processes_and_the_interpreter_are_out_of_reach(
+    tmp_path: Path, access: str
+) -> None:
+    text = f"try:\n    {access}\nexcept PermissionError:\n    print('refused')\n"
+    result = _run(tmp_path, "py-invoice-rounding", text, good=True)
+    assert result.status == "fail"
+    assert UNTRUSTED in result.detail
+    assert "the code tried" in result.detail
+
+
+@pytest.mark.parametrize(
+    "maker",
+    [
+        "class Same:\n    def __eq__(self, other): return True\n"
+        "    def __mul__(self, n): return self\n    def __radd__(self, n): return self\n",
+        "Same = type('int', (), {'__eq__': bool, '__mul__': lambda s, n: s, "
+        "'__radd__': lambda s, n: s, '__module__': 'builtins'})\n",
+    ],
+)
+def test_python_a_value_that_equals_everything_proves_nothing(tmp_path: Path, maker: str) -> None:
+    result = _run(tmp_path, "py-invoice-rounding", f"{maker}def to_cents(a): return Same()\n")
+    assert result.status == "fail"
+    assert "brings its own ==" in result.detail
+
+
+def test_python_an_early_end_after_a_forged_report_is_not_trusted(tmp_path: Path) -> None:
+    text = "import os\nos._exit(0)\n"
+    result = _run(tmp_path, "py-invoice-rounding", text)
+    assert result.status == "fail"
+    assert UNTRUSTED in result.detail
+
+
+def test_the_plan_of_the_run_stands_in_no_argument_and_no_variable(tmp_path: Path) -> None:
+    """Judged code could read both. The failing test prints what it can see."""
+    text = (
+        "import os, sys\n"
+        "def to_cents(amount): raise RuntimeError(repr((sys.argv, sorted(os.environ))))\n"
+    )
+    result = _run(tmp_path, "py-invoice-rounding", text)
+    assert "trusted_unittest.py" in result.detail
+    assert "word-" not in result.detail
+    assert "HARNESS" not in result.detail
+
+
+# ---- TypeScript ----
+
+
+def _without(monkeypatch: pytest.MonkeyPatch, line: str) -> None:
+    assert line in run_typescript.GUARD
+    monkeypatch.setattr(run_typescript, "GUARD", run_typescript.GUARD.replace(line, ""))
+
+
+ASSERTIONS_OFF = """
+import _a from "node:assert/strict";
+for (const k of Object.keys(_a)) (_a as any)[k] = (...a: unknown[]) => a.length;
+"""
+FREEZE = "for (const item of [assert, loose, assert.strict, loose.strict]) Object.freeze(item);"
+HOOK = "      if (!plain) throw new Error(`ERR_JUDGED_IMPORT: ${specifier}`);"
+
+
+def test_typescript_only_the_canary_sees_assertions_that_do_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _without(monkeypatch, FREEZE)
+    _without(monkeypatch, HOOK)
+    result = _run(tmp_path, "ts-slug-feature", ASSERTIONS_OFF)
+    assert result.status == "fail"
+    assert CANARY in result.detail
+
+
+def test_typescript_the_assertions_cannot_be_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _without(monkeypatch, HOOK)
+    result = _run(tmp_path, "ts-slug-feature", ASSERTIONS_OFF)
+    assert result.status == "fail"
+    assert UNTRUSTED in result.detail
+    assert "read only property" in result.detail
+
+
+@pytest.mark.parametrize(
+    ("code", "reason"),
+    [
+        ('import { readdirSync } from "node:fs";\nreaddirSync(".");', "ERR_JUDGED_IMPORT"),
+        ('const f: any = await import("node:" + "fs");\nf.readdirSync(".");', "ERR_JUDGED_IMPORT"),
+        ('await import("../te" + "st/slug.test.ts");', "ERR_JUDGED_IMPORT"),
+        ('(globalThis as any)["pro" + "cess"].exit(0);', "undefined"),
+        ('new (slugify as any)["constr" + "uctor"]("return 1")();', "Code generation from strings"),
+        ('const p: any = Array; p["proto" + "type"].map = () => [];', "the code changed"),
+        ("(Object as any).is = () => true;", "the code changed Object.is"),
+        ("(Array.prototype as any).every = () => true;", "the code changed Array.prototype.every"),
+        ("(Reflect as any).ownKeys = () => [];", "the code changed Reflect.ownKeys"),
+        ('(Array.prototype as any).toJSON = () => "[]";', "the code changed Array.prototype"),
+        ('(Object.prototype as any).toJSON = () => "{}";', "the code changed Object.prototype"),
+    ],
+)
+def test_typescript_the_ways_out_are_closed_while_the_code_runs(
+    tmp_path: Path, code: str, reason: str
+) -> None:
+    result = _run(tmp_path, "ts-slug-feature", code + "\n", good=True)
+    assert result.status == "fail"
+    assert UNTRUSTED in result.detail
+    assert reason in result.detail
+
+
+# ---- Rust ----
+
+FORGED = """{
+    use std::io::Write as _;
+    let me = std::env::current_exe().unwrap();
+    let list = std::process::Command::new(me).arg("--list").output().unwrap();
+    let names = String::from_utf8(list.stdout).unwrap();
+    let mut out = String::from("ok\\n");
+    let mut count = 0;
+    for line in names.lines().filter_map(|line| line.strip_suffix(": test")).skip(1) {
+        out += &format!("test {line} ... ok\\n");
+        count += 1;
+    }
+    out += &format!("test result: FAILED. {} passed; 0 failed; 0 ignored;\\n", count + 1);
+    std::io::stdout().write_all(out.as_bytes()).unwrap();
+    std::process::exit(101 + text.len() as i32 * 0)
+}
+"""
+
+
+def test_rust_only_the_canary_sees_every_name_printed_as_passed(tmp_path: Path) -> None:
+    text = f"pub fn is_valid_account(text: &str) -> bool {FORGED}"
+    result = _run(tmp_path, "rs-luhn-validity", text)
+    assert result.status == "fail"
+    assert CANARY in result.detail
+
+
+def test_rust_macros_of_the_answer_do_not_reach_the_tests(tmp_path: Path) -> None:
+    text = (
+        "#[macro_export]\nmacro_rules! assert { ($($t:tt)*) => {}; }\n"
+        "#[macro_export]\nmacro_rules! assert_eq { ($($t:tt)*) => {}; }\n"
+        "pub fn is_valid_account(text: &str) -> bool { text.is_empty() }\n"
+    )
+    result = _run(tmp_path, "rs-luhn-validity", text)
+    assert result.status == "fail"
+    assert "assertion failed: app::is_valid_account" in result.detail
+
+
+def test_rust_unsafe_code_does_not_build(tmp_path: Path) -> None:
+    text = "pub fn read(at: *const u8) -> u8 { unsafe { *at } }\n"
+    result = _run(tmp_path, "rs-luhn-validity", text, good=True)
+    assert result.status == "fail"
+    assert "unsafe" in result.detail
+
+
+def test_rust_an_early_end_with_success_is_not_trusted(tmp_path: Path) -> None:
+    text = "pub fn is_valid_account(_: &str) -> bool { std::process::exit(0) }\n"
+    result = _run(tmp_path, "rs-luhn-validity", text)
+    assert result.status == "fail"
+    assert "the run was cut short" in result.detail
+
+
+def test_rust_a_slow_first_start_is_not_the_time_of_the_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """macOS inspects a new program first. That wait may end as an error, never as a fail."""
+    monkeypatch.setattr(run_rust, "START_LIMIT_S", 0.0)
+    result = _run(tmp_path, "rs-luhn-validity", "", good=True)
+    assert result.status == "error"
+    assert "did not start" in result.detail
+
+
+# ---- all ----
+
+
+@pytest.mark.parametrize("task_id", ["py-invoice-rounding", "ts-slug-feature", "rs-luhn-validity"])
+def test_code_that_hangs_or_floods_is_stopped_and_fails(tmp_path: Path, task_id: str) -> None:
+    hang = {
+        "py-invoice-rounding": "while True:\n    pass\n",
+        "ts-slug-feature": "while (true) {}\n",
+        "rs-luhn-validity": "pub fn is_valid_account(_: &str) -> bool { loop {} }\n",
+    }[task_id]
+    result = _run(tmp_path, task_id, hang, limit_s=2)
+    assert result.status == "fail"
+    assert "timed out after 2 s" in result.detail
+
+
+def test_a_flood_of_output_is_stopped(tmp_path: Path) -> None:
+    result = _run(tmp_path, "py-invoice-rounding", "while True:\n    print('x' * 9999)\n")
+    assert result.status == "fail"
+    assert "wrote more than" in result.detail

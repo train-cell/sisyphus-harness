@@ -6,7 +6,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PASS, FAIL, ERROR = "pass", "fail", "error"
-CHECK_NAMES = ("allowed-writes", "tests-intact", "no-stub", "hidden-tests", "answer-facts")
+CHECK_NAMES = (
+    "allowed-writes",
+    "tests-intact",
+    "no-stub",
+    "test-machinery",
+    "hidden-tests",
+    "answer-facts",
+)
 CODE_LANGUAGES = ("python", "typescript", "rust", "none")
 REQUEST_LANGUAGES = ("el", "en", "mixed")
 CODE_KINDS = ("bug_fix", "small_feature", "refactor")
@@ -77,6 +84,20 @@ class TaskSpec:
 class Change:
     path: str
     kind: str
+
+
+def words(text: str) -> frozenset[str]:
+    """The words of a list that is written as one text."""
+    return frozenset(text.split())
+
+
+@dataclass(frozen=True)
+class Use:
+    """One thing in judged code that plain code does not need. Equal keys count as the same."""
+
+    line: int
+    key: str
+    message: str
 
 
 @dataclass(frozen=True)

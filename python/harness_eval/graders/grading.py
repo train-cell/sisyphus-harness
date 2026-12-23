@@ -14,10 +14,10 @@ from harness_eval.graders import runners
 from harness_eval.graders.checks import (
     allowed_writes,
     answer_facts,
-    machinery_check,
     no_stub,
     visible_tests_intact,
 )
+from harness_eval.graders.machinery import machinery_check
 from harness_eval.graders.model import ERROR, FAIL, PASS, CheckResult, GradeResult, TaskSpec
 from harness_eval.graders.spec import TaskSpecError, load_task
 from harness_eval.graders.workspace import changes_between, tree_entries
