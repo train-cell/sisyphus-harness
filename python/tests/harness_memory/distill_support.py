@@ -10,7 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from harness_eval.arena.task import load_suite
+from harness_eval.arena.task import Suite, suite_digest
+from harness_eval.graders.authoring import write_task
 from harness_memory.distill import (
     Lesson,
     Limits,
@@ -22,8 +23,9 @@ from harness_memory.distill import (
 )
 from harness_memory.distill.author import Request, Written
 from harness_memory.distill.purse import Need
+from harness_memory.distill.trial import digest_of
 from harness_memory.vault.index import Json
-from tests.harness_eval.arena.arena_kit import CODE_FILE, READ, SOLVED, make_suite
+from tests.harness_eval.arena.arena_kit import CODE_FILE, READ, SOLVED, code_draft
 
 KNOWN, *OTHERS = TASKS = ("sum-one", "sum-two", "sum-three")
 LIMITS = Limits(
@@ -62,6 +64,7 @@ def lesson_json(**members: Any) -> Json:
         "checks": [check],
         "run_id": "run-1",
         "model_id": "teacher",
+        "from_outside": ["network"],
     }
     return base | members
 
@@ -76,7 +79,12 @@ def a_lesson() -> Lesson:
 
 
 def examples(root: Path, *ids: str) -> Path:
-    return make_suite(root / "examples", *(ids or TASKS))
+    """Tasks of one kind. Each of them is asked for in other words."""
+    for task_id in ids or TASKS:
+        draft = code_draft(task_id)
+        draft["prompt"] += f"\nΤο ζητά η ομάδα {task_id}.\n"
+        write_task(root / "examples" / "tasks" / task_id, draft)
+    return root / "examples"
 
 
 def student(code: str, **more: Any) -> Student:
@@ -101,6 +109,28 @@ def student(code: str, **more: Any) -> Student:
     return Student(arm, **more)
 
 
+def program(root: Path, code: str, *, text: str = SKILL) -> list[str]:
+    """The command `run` with everything that it needs, and an author that counts its calls."""
+    root.mkdir(exist_ok=True)
+    if not (root / "examples").exists():
+        examples(root)
+    author = (
+        "import json, sys\nsys.stdin.read()\n"
+        f"open({str(root / 'asked')!r}, 'a').write('x')\n"
+        f"print(json.dumps({{'text': {text!r}, 'tokens': 50, 'cost_usd': 0}}))\n"
+    )
+    (root / "author.py").write_text(author)
+    (root / "lesson.json").write_text(json.dumps(approved()))
+    (root / "student.json").write_text(json.dumps(student(code).arm))
+    given = {
+        "lesson": root / "lesson.json", "suite": root / "examples", "out": root / "work",
+        "student": root / "student.json", "author": f"{sys.executable} {root / 'author.py'}",
+        "tokens": 50_000, "tokens-per-attempt": 1000, "tokens-per-text": 1000,
+    }  # fmt: skip
+    options = [text for name, value in given.items() for text in (f"--{name}", str(value))]
+    return [sys.executable, "-m", "harness_memory.distill", "run", *options]
+
+
 @dataclass
 class Scripted:
     """An author that gives these texts, one in each round."""
@@ -123,7 +153,7 @@ class Pocket:
     aside: dict[str, Need] = field(default_factory=dict)
     ended: list[tuple[str, int | None, float | None]] = field(default_factory=list)
 
-    def set_aside(self, name: str, attempt: int, need: Need) -> str:
+    def set_aside(self, name: str, need: Need) -> str:
         if name not in self.aside:
             if need.tokens > self.left:
                 return f"{need.tokens} tokens are wanted and {self.left} are left"
@@ -142,10 +172,11 @@ class Classroom:
 
     solves: Callable[[str, str, int], bool]
     trials: list[tuple[Path, bool]] = field(default_factory=list)
+    last_words: str = "last words"
 
     def __call__(
-        self, folder: Path, suite: Path, tasks: tuple[str, ...], student: Student, skill: Path, *,
-        repeat: int, seed: int, with_bare: bool,
+        self, folder: Path, suite: Suite, student: Student, skill: Path, *,
+        repeat: int, seed: int, with_bare: bool, tokens: int,
     ) -> Trial:  # fmt: skip
         self.trials.append((folder, with_bare))
         text = (skill / "SKILL.md").read_text()
@@ -153,14 +184,15 @@ class Classroom:
         def tallies(text: str) -> tuple[Tally, ...]:
             runs = range(1, repeat + 1)
             return tuple(
-                Tally(task, sum(self.solves(task, text, run) for run in runs), repeat)
-                for task in tasks
-            )
+                Tally(task.spec.id, sum(self.solves(task.spec.id, text, run) for run in runs),
+                      repeat)
+                for task in suite.tasks
+            )  # fmt: skip
 
         with_skill, without = tallies(text), tallies("") if with_bare else ()
         cells = len(with_skill) + len(without)
-        faults = {it.task: [f"last words of {it.task}"] for it in with_skill if it.solved < repeat}
+        faults = {it.task: [self.last_words] for it in with_skill if it.solved < repeat}
         return Trial(
             with_skill, without, cells * repeat, cells * repeat * 100, 0.001 * cells * repeat,
-            load_suite(suite).digest, faults,
+            suite_digest(suite.root), digest_of(skill), "0" * 64, faults,
         )  # fmt: skip

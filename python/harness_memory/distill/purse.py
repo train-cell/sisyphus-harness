@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Final, Protocol
 
 from harness_protocol.client import KernelError
 
+from harness_memory.distill.place import keep
 from harness_memory.vault.index import Caller, Json
 
 _NOT_ENOUGH: Final = frozenset(
@@ -25,12 +27,15 @@ class Need:
 
 
 class Purse(Protocol):
-    def set_aside(self, name: str, attempt: int, need: Need) -> str:
-        """Why there is not enough, or "" when it was set aside. The same round has the same name,
+    def set_aside(self, name: str, need: Need) -> str:
+        """Why there is not enough, or "" when it was set aside. The same thing has the same name,
         also after a crash, and is set aside only once."""
         ...
 
-    def settle(self, name: str, tokens: int | None, cost_usd: float | None) -> None: ...
+    def settle(self, name: str, tokens: int | None, cost_usd: float | None) -> None:
+        """What it used. The process has asked `set_aside` with this name before. None is unknown,
+        and then everything that was set aside stays charged."""
+        ...
 
 
 class KernelPurse:
@@ -42,11 +47,20 @@ class KernelPurse:
         self._provider = provider_id
         self._entries: dict[str, str] = {}
 
-    def set_aside(self, name: str, attempt: int, need: Need) -> str:
+    def _names(self, name: str) -> tuple[str, int]:
+        """The command of a name, and its number in the run. The kernel takes each number of a run
+        once, and the run counts its own calls from one, so ours are far from there. A run that
+        goes on under another lease asks anew: the kernel answers a command only to its lease."""
+        named = f"{name}-{self._lease['lease_epoch']}"
+        number = int.from_bytes(hashlib.sha256(named.encode()).digest()[:6], "big")
+        return named, (1 << 48) + number
+
+    def set_aside(self, name: str, need: Need) -> str:
+        command, number = self._names(name)
         wish: Json = {
-            "command_id": f"distill-{name}",
+            "command_id": f"distill-{command}",
             **self._lease,
-            "attempt": attempt,
+            "attempt": number,
             "provider_id": self._provider,
             "tokens_high": need.tokens,
             "cost_usd_high": need.cost_usd,
@@ -61,9 +75,8 @@ class KernelPurse:
         return ""
 
     def settle(self, name: str, tokens: int | None, cost_usd: float | None) -> None:
-        """What nobody counted stays charged with everything that was set aside."""
         used: Json = {
-            "command_id": f"distill-end-{name}",
+            "command_id": f"distill-end-{self._names(name)[0]}",
             **self._lease,
             "entry_id": self._entries[name],
             "outcome": "unknown" if tokens is None else "used",
@@ -81,27 +94,24 @@ class LimitPurse:
     def __init__(self, place: Path, tokens: int) -> None:
         self._place = place
         self._tokens = tokens
-        self._charged: dict[str, int] = (
-            json.loads(place.read_text(encoding="utf-8")) if place.is_file() else {}
-        )
 
-    def _keep(self) -> None:
-        beside = self._place.with_suffix(".new")
-        beside.write_text(json.dumps(self._charged), encoding="utf-8")
-        beside.replace(self._place)
+    def _charged(self) -> dict[str, int]:
+        """What is in the file now, and not what was there when this process began."""
+        if not self._place.is_file():
+            return {}
+        found: dict[str, int] = json.loads(self._place.read_text(encoding="utf-8"))
+        return found
 
-    def set_aside(self, name: str, attempt: int, need: Need) -> str:
-        if name in self._charged:
+    def set_aside(self, name: str, need: Need) -> str:
+        charged = self._charged()
+        if name in charged:
             return ""
-        left = self._tokens - sum(self._charged.values())
+        left = self._tokens - sum(charged.values())
         if need.tokens > left:
             return f"{need.tokens} tokens are wanted and {left} are left"
-        self._charged[name] = need.tokens
-        self._keep()
+        keep(self._place, charged | {name: need.tokens})
         return ""
 
     def settle(self, name: str, tokens: int | None, cost_usd: float | None) -> None:
-        """What nobody counted stays charged with everything that was set aside."""
         if tokens is not None:
-            self._charged[name] = tokens
-            self._keep()
+            keep(self._place, self._charged() | {name: tokens})

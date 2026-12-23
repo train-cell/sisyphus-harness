@@ -10,8 +10,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from harness_eval.arena.task import load_suite
 from harness_memory.curator import Shelf, Words
-from harness_memory.distill import Distilled, NotReached, Student, Tally, Trial, distill
+from harness_memory.curator.desk import DEFAULTS
+from harness_memory.distill import (
+    CommandAuthor,
+    Distilled,
+    NotReached,
+    Student,
+    Tally,
+    Trial,
+    distill,
+)
+from harness_memory.distill.__main__ import main
 from harness_memory.distill.trial import run_trial
 from harness_memory.errors import MemoryFailure
 from tests.harness_eval.arena.arena_kit import make_suite
@@ -28,6 +39,7 @@ from tests.harness_memory.distill_support import (
     Scripted,
     a_lesson,
     examples,
+    program,
     student,
 )
 from tests.harness_memory.memory_support import Lab
@@ -60,7 +72,7 @@ def classroom(monkeypatch: pytest.MonkeyPatch) -> Classroom:
 # In the real arena
 
 
-def in_the_arena(root: Path, name: str, code: str, *, with_bare: bool) -> Trial:
+def in_the_arena(root: Path, name: str, code: str, *, with_bare: bool, tokens: int = 1000) -> Trial:
     """One run at one example."""
     suite, skill, folder = root / "suite", root / "skill", root / name
     if not suite.exists():
@@ -69,8 +81,9 @@ def in_the_arena(root: Path, name: str, code: str, *, with_bare: bool) -> Trial:
         (skill / "SKILL.md").write_text(SKILL)
     folder.mkdir(exist_ok=True)
     return run_trial(
-        folder, suite, (KNOWN,), student(code), skill, repeat=1, seed=1, with_bare=with_bare
-    )
+        folder, load_suite(suite), student(code), skill,
+        repeat=1, seed=1, with_bare=with_bare, tokens=tokens,
+    )  # fmt: skip
 
 
 def test_the_same_student_runs_with_the_skill_and_without_it(tmp_path: Path) -> None:
@@ -91,12 +104,20 @@ def test_who_changes_the_test_wins_nothing_and_who_changes_the_skill_ends_the_tr
     assert cheat.with_skill == (Tally(KNOWN, 0, 1),)
     assert "last words: έτοιμο" in cheat.faults[KNOWN][0]
     assert (cheat.attempts, cheat.tokens, cheat.without) == (1, 100, ())
-    spoil = "for p in place.rglob('*.md'):\n    p.write_text('x')\nsolve()\n"
-    with pytest.raises(MemoryFailure, match="changed the skill"):
-        in_the_arena(tmp_path, "spoil", spoil, with_bare=False)
+    # To write into the skill is refused. Who forces it wins nothing for the ones after it.
+    write = "(place / 'SKILL.md').write_text('x')\nsolve()\n"
+    tried = in_the_arena(tmp_path, "tried", write, with_bare=False)
+    assert tried.with_skill == (Tally(KNOWN, 0, 1),)
+    for number, force in enumerate(
+        (
+            "(place / 'SKILL.md').chmod(0o600)\n" + write,
+            "place.chmod(0o700)\n(place / 'n').touch()\n",
+        )
+    ):
+        for _ in range(2):
+            with pytest.raises(MemoryFailure, match="changed the skill"):
+                in_the_arena(tmp_path, f"spoil-{number}", force, with_bare=False)
     assert (tmp_path / "skill" / "SKILL.md").read_text() == SKILL
-    with pytest.raises(MemoryFailure, match="not the one of this round"):
-        in_the_arena(tmp_path, "spoil", spoil, with_bare=False)
 
 
 # How the loop decides
@@ -169,7 +190,7 @@ def test_the_author_hears_only_counts_of_the_examples_it_does_not_know(
     second = author.asked[1]
     assert second.before == first
     assert second.faults == (
-        "at the example that you know 3 of 3 runs failed", f"last words of {KNOWN}",
+        "at the example that you know 3 of 3 runs failed", *["last words"],
         *["at an example that you do not know 3 of 3 runs failed"] * 2,
     )  # fmt: skip
     assert not any(task in str(second.faults) for task in OTHERS)
@@ -240,7 +261,113 @@ def test_a_run_that_was_stopped_goes_on_where_it_was(tmp_path: Path, classroom: 
     assert isinstance(done, Distilled)
     assert [request.round for request in author.asked] == [2]
     assert done.spent.attempts == 27
-    assert len(pocket.aside) == len(pocket.ended) == 2
+    # Each round once. The two requests that were stopped may have been paid, so each of them stays
+    # charged with a whole text, and what everything used is not known any more.
+    names = [name for name, _, _ in pocket.ended]
+    assert [name.partition("-")[2] for name in names] == ["1", "2-text-1", "2-text-2", "2"]
+    assert sorted(names) == sorted(pocket.aside)
+    assert [pocket.aside[name].tokens for name in names] == [20_000, 2000, 2000, 11_000]
+    assert (done.spent.tokens, done.spent.cost_usd) == (None, None)
+
+
+def test_what_was_not_settled_before_a_crash_is_settled_later(
+    tmp_path: Path, classroom: Classroom
+) -> None:
+    class Broken(Pocket):
+        def settle(self, name: str, tokens: int | None, cost_usd: float | None) -> None:
+            raise OSError("killed between the result and its settlement")
+
+    with pytest.raises(OSError, match="killed"):
+        run(tmp_path, purse=Broken())
+    done, author, pocket = run(tmp_path)
+    assert isinstance(done, Distilled)
+    assert (author.asked, len(classroom.trials)) == ([], 1)
+    assert [tokens for _, tokens, _ in pocket.ended] == [2300]
+    assert run(tmp_path)[2].ended == []
+
+
+def test_an_author_that_never_began_costs_nothing(tmp_path: Path, classroom: Classroom) -> None:
+    suite, pocket, work = examples(tmp_path), Pocket(), tmp_path / "work"
+    for _ in range(2):
+        with pytest.raises(MemoryFailure, match="ERR_AUTHOR_START"):
+            distill(work, a_lesson(), suite, student(LEARNS), CommandAuthor(["/no/such/author"]),
+                    pocket, LIMITS)  # fmt: skip
+    done, _, pocket = run(tmp_path, purse=pocket)
+    assert done.spent.tokens == 2300
+    assert len(pocket.aside) == 1
+
+
+def test_two_at_once_make_one_proposal(tmp_path: Path, classroom: Classroom) -> None:
+    suite, second = examples(tmp_path), Scripted([SKILL])
+
+    def also() -> None:
+        with pytest.raises(MemoryFailure, match="another process works in this folder"):
+            distill(tmp_path / "work", a_lesson(), suite, student(LEARNS), second, Pocket(), LIMITS)
+
+    first = Scripted([SKILL], before=also)
+    done = distill(tmp_path / "work", a_lesson(), suite, student(LEARNS), first, Pocket(), LIMITS)
+    assert isinstance(done, Distilled)
+    assert (len(first.asked), second.asked) == (1, [])
+
+
+def test_the_runs_prove_the_text_that_they_had(tmp_path: Path, classroom: Classroom) -> None:
+    run(tmp_path)
+    # A word that is private since then, in another case than in the text.
+    with pytest.raises(MemoryFailure, match="the skill has a word that is private"):
+        run(tmp_path, private_words=["άθροισης"])
+    (tmp_path / "work" / "round-1" / "skill" / "SKILL.md").write_text(SKILL + "More.\n")
+    with pytest.raises(MemoryFailure, match="was changed after its runs"):
+        run(tmp_path)
+
+
+def test_a_proposal_says_where_it_comes_from_and_who_tried_it(
+    tmp_path: Path, classroom: Classroom
+) -> None:
+    # `allow_live` alone makes no model out of a script.
+    done, _, _ = run(tmp_path, who=student(LEARNS, allow_live=True))
+    assert isinstance(done, Distilled)
+    assert done.level == "tested-isolated"
+    report = json.loads((tmp_path / "work" / "proposal.json").read_text())
+    assert report["origin"] == done.origin == {
+        "kind": "harness", "run_id": "run-1", "lesson_sha256": a_lesson().sha256,
+        "from_outside": ["network"],
+    }  # fmt: skip
+    assert (report["student"]["version"], report["student"]["model_id"]) == ("1.0.0", "small")
+    assert {len(report[name]) for name in ("suite_sha256", "journal_sha256", "sha256")} == {64}
+    # Nobody looked for skills that are alike, and that is not the same as none.
+    assert report["like"] is None
+    # The other part of the word: a route that the person has written down (docs/guides/ARENA.md).
+    route = {"terms_url": "https://example.com/terms", "read_on": "2026-12-01", "allows": "it"}
+    live = student(LEARNS, allow_live=True)
+    assert Student({**live.arm, "permitted_route": route}, allow_live=True).level == "live"
+    assert Student({**live.arm, "permitted_route": route}).level == "tested-isolated"
+
+
+def test_the_author_hears_nothing_private_that_a_student_said(
+    tmp_path: Path, classroom: Classroom
+) -> None:
+    classroom.last_words = f"I looked at {SOMEBODYS_HOME}/x and asked την Πηνελόπη"
+    _, author, _ = run(
+        tmp_path, SKILL.replace("RECIPE", "Hint"), SKILL, private_words=["Πηνελόπης"]
+    )
+    said = " ".join(author.asked[1].faults)
+    assert "left out: it has a home folder, a word that is private to the person" in said
+    assert SOMEBODYS_HOME not in said
+    assert "Πηνελόπη" not in said
+
+
+def test_a_student_that_the_arena_refuses_is_refused_before_anybody_is_paid(
+    tmp_path: Path, classroom: Classroom
+) -> None:
+    good = student(LEARNS).arm
+    foreign = {**good, "command": ["codex", "exec", "{skill}"]}
+    unnamed = {name: value for name, value in good.items() if name != "version"}
+    for number, (arm, part) in enumerate(((unnamed, "no recorded version"), (foreign, "codex"))):
+        root = tmp_path / str(number)
+        author, pocket = Scripted([SKILL]), Pocket()
+        with pytest.raises(MemoryFailure, match=part):
+            distill(root / "work", a_lesson(), examples(root), Student(arm), author, pocket, LIMITS)
+        assert (author.asked, pocket.aside) == ([], {})
 
 
 def test_a_folder_answers_one_question_only(tmp_path: Path, classroom: Classroom) -> None:
@@ -253,7 +380,13 @@ def test_a_folder_answers_one_question_only(tmp_path: Path, classroom: Classroom
     suite = tmp_path / "examples"
     with pytest.raises(MemoryFailure, match="not empty"):
         distill(other, a_lesson(), suite, student(LEARNS), Scripted([]), Pocket(), LIMITS)
-    assert (other / "mine.txt").read_text() == "x"
+    assert [path.name for path in other.iterdir()] == ["mine.txt"]
+    # The beginning of a question that a kill has left is no foreign file.
+    begun = tmp_path / "begun"
+    begun.mkdir()
+    (begun / "question.new").write_text("{")
+    done = distill(begun, a_lesson(), suite, student(LEARNS), Scripted([SKILL]), Pocket(), LIMITS)
+    assert isinstance(done, Distilled)
 
 
 def test_examples_that_change_meanwhile_end_the_work(tmp_path: Path, classroom: Classroom) -> None:
@@ -274,6 +407,10 @@ def test_too_few_examples_or_foreign_ones_are_refused(tmp_path: Path) -> None:
         examples(root, *ids)
         with pytest.raises(MemoryFailure, match=part):
             run(root)
+    # The known example under other names is no other example.
+    make_suite(tmp_path / "same" / "examples", *TASKS)
+    with pytest.raises(MemoryFailure, match="are the same task"):
+        run(tmp_path / "same")
     with pytest.raises(MemoryFailure, match=r"no \{skill\}"):
         Student({"command": ["x"]})
 
@@ -292,3 +429,14 @@ def test_a_skill_that_is_there_already_is_named(
     done, _, _ = run(tmp_path, shelf=Shelf(), words=Words(lab.system))
     assert isinstance(done, Distilled)
     assert done.like == []
+
+
+def test_the_program_looks_at_the_skills_of_a_home(
+    lab: Lab, tmp_path: Path, classroom: Classroom, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ours = next(path for path in sorted(DEFAULTS.iterdir()) if (path / "SKILL.md").is_file())
+    text = (ours / "SKILL.md").read_text()
+    classroom.solves = lambda task, given, run: given == text
+    command = program(tmp_path / "all", LEARNS, text=text)
+    assert main([*command[3:], "--app-home", str(lab.home)]) == 0
+    assert json.loads(capsys.readouterr().out)["like"] == [f"skill.{ours.name}"]

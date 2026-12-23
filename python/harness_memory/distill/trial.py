@@ -1,19 +1,34 @@
 """The students. Each of them does a task alone in the arena (plan §11.3): a fresh copy of the start
 state, the real grader, no word about other runs. One arm gets the skill, and the other one an empty
 folder in its place, so the only difference between them is the skill.
+
+What the arena measured is read from its report. Nothing is counted here a second time.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import shutil
+import os
 import subprocess
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
 
+from harness_eval.arena.adapters import load_arms
+from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.gate import check_gate
+from harness_eval.arena.isolate import check_layout, clean_path
+from harness_eval.arena.journal import locked
+from harness_eval.arena.limits import limits_of
+from harness_eval.arena.task import Suite
+from harness_eval.usage import sum_counts, total_usage
+from harness_protocol.decode import decode
+from harness_protocol.run_generated import Usage
+
+from harness_memory.distill.place import Places, keep
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault.index import Json
 
@@ -30,7 +45,7 @@ WORDS: Final = 1500
 @dataclass(frozen=True, slots=True)
 class Student:
     """An arm of the arena (docs/guides/ARENA.md). `{skill}` in its command is the folder of the
-    skill; the empty folder of the other arm stands at the same place."""
+    skill; the other arm gets an empty folder."""
 
     arm: Json
     allow_live: bool = False
@@ -41,9 +56,27 @@ class Student:
         if not isinstance(command, list) or not any(PLACE in str(part) for part in command):
             raise MemoryFailure("ERR_STUDENT", f"the command of the student has no {PLACE}")
 
-    def entry(self, name: str, skill: Path) -> Json:
-        command = [str(part).replace(PLACE, str(skill)) for part in self.arm["command"]]
+    @property
+    def level(self) -> str:
+        """`tested-isolated` for a script: it shows how the loop decides and nothing about a model.
+        A real model needs the word of the person twice, here and in its permitted route."""
+        is_live = self.allow_live and self.arm.get("permitted_route") is not None
+        return "live" if is_live else "tested-isolated"
+
+    def entry(self, name: str, skill: str) -> Json:
+        command = [str(part).replace(PLACE, skill) for part in self.arm["command"]]
         return {**self.arm, "name": name, "command": command}
+
+    def check(self, folder: Path) -> None:
+        """What the arena would refuse later is refused now, before anybody is paid."""
+        place = folder / "student.json"
+        keep(place, [self.entry(WITH, str(folder))])
+        arms = load_arms(place)
+        check_gate(
+            arms,
+            frozenset({WITH} if self.allow_live else ()),
+            clean_path(os.environ.get("PATH", "")),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +97,9 @@ class Trial:
     tokens: int | None
     cost_usd: float | None
     suite_sha256: str
+    # The text that the students had, and the last line of the journal of their runs.
+    skill_sha256: str
+    journal_sha256: str
     # The last words and incidents of the failed attempts, by task. For the example that the author
     # knows.
     faults: dict[str, list[str]] = field(default_factory=dict)
@@ -90,33 +126,35 @@ def digest_of(folder: Path) -> str:
     return total.hexdigest()
 
 
+def check_places(suite: Suite, folder: Path) -> None:
+    """Whether the examples, the results and the attempts can lie apart from each other."""
+    check_layout(suite.root, folder.resolve(), Path(Places.of(folder).root))
+
+
 def run_trial(
-    folder: Path, suite: Path, tasks: tuple[str, ...], student: Student, skill: Path, *,
-    repeat: int, seed: int, with_bare: bool,
+    folder: Path, suite: Suite, student: Student, skill: Path, *,
+    repeat: int, seed: int, with_bare: bool, tokens: int,
 ) -> Trial:  # fmt: skip
-    """Runs every task of the suite with the skill, and also without it when `with_bare`. Called
-    again after a crash it goes on."""
-    given = folder / "given"
-    places = {WITH: given / "1", WITHOUT: given / "2"}
-    if not given.exists():
-        beside = folder / "given.new"
-        shutil.rmtree(beside, ignore_errors=True)
-        shutil.copytree(skill, beside / "1")
-        (beside / "2").mkdir()
-        beside.rename(given)
-    before = digest_of(given)
-    if digest_of(places[WITH]) != digest_of(skill) or any(places[WITHOUT].iterdir()):
-        raise MemoryFailure(
-            "ERR_TRIAL", "the skill that the students got is not the one of this round"
-        )
-    arms = folder / "arms.json"
+    """Runs every task of the suite with the skill, and also without it when `with_bare`. No attempt
+    with more than `tokens` counts as a success. Called again after a crash it goes on."""
+    out, places, before = folder / "arena", Places.of(folder), digest_of(skill)
+    try:
+        with locked(out):
+            places.open(skill)
+    except ArenaError as problem:
+        # When it is busy its attempts are kept, so nothing is lost and nothing is paid twice.
+        is_busy = problem.code == "ERR_RUN_BUSY"
+        said = "the students of an earlier start are still at work" if is_busy else problem.message
+        raise MemoryFailure("ERR_TRIAL", said) from None
+    _is_untouched(places, before)
+    given = {WITH: places.with_skill, WITHOUT: places.without}
     names = [WITH, WITHOUT] if with_bare else [WITH]
-    entries = [student.entry(name, places[name]) for name in names]
-    arms.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
-    out = folder / "arena"
+    keep(folder / "arms.json", [student.entry(name, given[name]) for name in names])
+    keep(folder / "limits.json", _limits(suite, tokens))
     command = [
-        *(sys.executable, "-m", "harness_eval.arena", "run", "--suite", str(suite)),
-        *("--arms-file", str(arms), "--out", str(out), "--tmp-base", str(folder / "tmp")),
+        *(sys.executable, "-m", "harness_eval.arena", "run", "--suite", str(suite.root)),
+        *("--arms-file", str(folder / "arms.json"), "--limits", str(folder / "limits.json")),
+        *("--out", str(out), "--tmp-base", places.attempts, "--suite-id", "distill"),
         *("--repeat", str(repeat), "--seed", str(seed), "--purpose", "candidate"),
     ]
     if student.prices is not None:
@@ -124,20 +162,48 @@ def run_trial(
     if student.allow_live:
         command += [word for name in names for word in ("--allow-live", name)]
     for _ in range(STARTS):
-        done = subprocess.run(
-            command, capture_output=True, text=True, errors="replace", check=False
-        )
-        if done.returncode != 1:
+        ended, said = _in_the_arena(command)
+        if ended != 1:
             break
-    if done.returncode != 0:
-        raise MemoryFailure("ERR_TRIAL", f"the arena did not finish: {done.stderr.strip()[-600:]}")
-    if digest_of(given) != before:
-        # A student that writes into the skill writes for the ones after it.
+    if ended != 0:
+        raise MemoryFailure("ERR_TRIAL", f"the arena did not finish: {said.strip()[-600:]}")
+    _is_untouched(places, before)
+    found = _read(out, suite, repeat, names, before)
+    places.close()
+    return found
+
+
+def _is_untouched(places: Places, skill: str) -> None:
+    """A student that writes into the skill writes for the ones after it."""
+    if digest_of(Path(places.with_skill)) != skill or any(Path(places.without).iterdir()):
         raise MemoryFailure("ERR_TRIAL", "a student changed the skill, so these runs prove nothing")
-    return _read(out, tasks, repeat, names)
 
 
-def _read(out: Path, tasks: tuple[str, ...], repeat: int, names: list[str]) -> Trial:
+def _limits(suite: Suite, tokens: int) -> Mapping[str, Mapping[str, int]]:
+    """The limits of the tasks, and for no attempt more tokens than were set aside for it."""
+    return {
+        task: {**limits, "token_limit": min(limits["token_limit"], tokens)}
+        for task, limits in limits_of(suite).items()
+    }
+
+
+def _in_the_arena(command: list[str]) -> tuple[int, str]:
+    """The arena in a session of its own. When we are stopped, it is asked to end: it stops its
+    student and closes its journal. A kill would leave the student at work."""
+    with subprocess.Popen(
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        text=True, errors="replace", start_new_session=True,
+    ) as arena:  # fmt: skip
+        try:
+            _, said = arena.communicate()
+        except BaseException:
+            arena.terminate()
+            arena.communicate()
+            raise
+        return arena.returncode, said
+
+
+def _read(out: Path, suite: Suite, repeat: int, names: list[str], skill: str) -> Trial:
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     if report.get("valid") is not True:
         raise MemoryFailure("ERR_TRIAL", "the report of the arena is not valid")
@@ -146,18 +212,24 @@ def _read(out: Path, tasks: tuple[str, ...], repeat: int, names: list[str]) -> T
     runs = {str(run["arm"]).split(" ")[0]: run for run in listed}
     if set(runs) != set(names):
         raise MemoryFailure("ERR_TRIAL", "the arena did not run these arms")
-    attempts = [attempt for run in runs.values() for attempt in run["attempts"]]
-    if any(attempt.get("isolation") == "none" for attempt in attempts):
+    groups = [report["groups"][name] for name in names]
+    if any("none" in group["isolation"] for group in groups):
         # Code that was judged without a wall can have read the right answers.
         raise MemoryFailure("ERR_TRIAL", "the work of the students was judged without a wall")
+    tasks = tuple(task.spec.id for task in suite.tasks)
     tallies = {name: _tallies(run["attempts"], tasks, repeat) for name, run in runs.items()}
+    used = total_usage(decode(Usage, group["usage_total"]) for group in groups)
     return Trial(
         with_skill=tallies[WITH],
         without=tallies.get(WITHOUT, ()),
-        attempts=len(attempts),
-        tokens=_sum([_tokens(attempt) for attempt in attempts]),
-        cost_usd=_sum([(attempt.get("usage") or {}).get("cost_usd") for attempt in attempts]),
+        attempts=sum(group["attempts"] for group in groups),
+        tokens=sum_counts(
+            (used.input_uncached_tokens, used.input_cached_tokens, used.output_tokens)
+        ),
+        cost_usd=used.cost_usd,
         suite_sha256=str(runs[WITH]["suite_sha256"]),
+        skill_sha256=skill,
+        journal_sha256=str(report["journal"]["sha256"]),
         faults=_faults(out, runs[WITH]["attempts"]),
     )
 
@@ -174,18 +246,6 @@ def _tallies(attempts: list[Json], tasks: tuple[str, ...], repeat: int) -> tuple
             raise MemoryFailure("ERR_TRIAL", f"{task} has {len(last)} of {repeat} runs")
         found.append(Tally(task, sum(outcome == "solved" for outcome in last.values()), repeat))
     return tuple(found)
-
-
-def _tokens(attempt: Json) -> int | None:
-    usage = attempt.get("usage") or {}
-    names = ("input_uncached_tokens", "input_cached_tokens", "output_tokens")
-    counts = [int(usage[name]) for name in names if usage.get(name) is not None]
-    return sum(counts) if len(counts) == len(names) else None
-
-
-def _sum[Number: (int, float)](values: list[Number | None]) -> Number | None:
-    known = [value for value in values if value is not None]
-    return sum(known) if len(known) == len(values) else None
 
 
 def _faults(out: Path, attempts: list[Json]) -> dict[str, list[str]]:

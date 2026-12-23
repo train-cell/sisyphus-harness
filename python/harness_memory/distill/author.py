@@ -7,10 +7,15 @@ it does not know it hears only that the students failed, so it cannot write for 
 from __future__ import annotations
 
 import json
-import subprocess
+import os
+import secrets
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Final, Protocol
 
+from harness_eval.arena.bounded import run_bounded
+from harness_eval.arena.errors import ArenaError
+from harness_eval.usage.common import count, dollars
 from harness_protocol.errors import ContractError
 from harness_protocol.reader import parse_strict
 
@@ -18,6 +23,11 @@ from harness_memory.distill.lesson import Lesson
 from harness_memory.errors import MemoryFailure
 
 ANSWER_BYTES: Final = 256 * 1024
+# Between the request to end and the end.
+GRACE_SECONDS: Final = 5.0
+# The author did not start, so nobody asked for money.
+NOT_STARTED: Final = "ERR_AUTHOR_START"
+_BEFORE_IT_RAN: Final = frozenset({"ERR_ARM_COMMAND", "ERR_ARM_START", "ERR_NOT_STARTED"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,18 +61,34 @@ class CommandAuthor:
         self._seconds = seconds
 
     def write(self, request: Request) -> Written:
+        """Neither the time nor the size of the answer is without an end, and nothing that the
+        author started is left when this returns."""
+        mark = f"author-{secrets.token_hex(16)}"
         try:
-            done = subprocess.run(
+            done = run_bounded(
                 self._command,
-                input=json.dumps(asdict(request), ensure_ascii=False).encode(),
-                capture_output=True,
-                timeout=self._seconds,
-                check=False,
+                cwd=Path.cwd(),
+                env={**os.environ, "HARNESS_AUTHOR": mark},
+                deadline_s=self._seconds,
+                grace_s=min(GRACE_SECONDS, self._seconds),
+                output_limit=ANSWER_BYTES,
+                copy_dir=None,
+                stdin_text=json.dumps(asdict(request), ensure_ascii=False),
+                mark=mark,
             )
-        except (OSError, subprocess.TimeoutExpired) as problem:
-            raise MemoryFailure("ERR_AUTHOR", f"the author gave no answer: {problem}") from None
-        if done.returncode != 0 or len(done.stdout) > ANSWER_BYTES:
-            raise MemoryFailure("ERR_AUTHOR", f"the author ended with {done.returncode}")
+        except ArenaError as problem:
+            code = NOT_STARTED if problem.code in _BEFORE_IT_RAN else "ERR_AUTHOR"
+            raise MemoryFailure(code, f"the author: {problem.message}") from None
+        if done.timed_out:
+            raise MemoryFailure("ERR_AUTHOR", f"no answer of the author in {self._seconds:g} s")
+        if done.output_exceeded:
+            raise MemoryFailure("ERR_AUTHOR", f"the author said more than {ANSWER_BYTES} bytes")
+        if done.exit_code != 0:
+            raise MemoryFailure(
+                "ERR_AUTHOR",
+                f"the author ended with {done.exit_code}: "
+                + done.stderr.decode("utf-8", "replace").strip()[-300:],
+            )
         try:
             answer = parse_strict(done.stdout.decode())
         except (UnicodeDecodeError, ContractError):
@@ -70,12 +96,6 @@ class CommandAuthor:
         if not isinstance(answer, dict) or not isinstance(answer.get("text"), str):
             raise MemoryFailure("ERR_AUTHOR", "the answer of the author has no text")
         tokens, cost = answer.get("tokens"), answer.get("cost_usd")
-        return Written(
-            str(answer["text"]),
-            tokens
-            if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0
-            else None,
-            float(cost)
-            if isinstance(cost, int | float) and not isinstance(cost, bool) and cost >= 0
-            else None,
-        )
+        if isinstance(cost, bool) or not isinstance(cost, int | float):
+            cost = None
+        return Written(str(answer["text"]), count(tokens), dollars(cost))

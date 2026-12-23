@@ -14,10 +14,13 @@ from harness_memory.distill.author import Request
 from harness_memory.distill.clean import private_in
 from harness_memory.distill.lesson import read_lesson
 from harness_memory.distill.purse import LimitPurse, Need
+from harness_memory.distill.rules import gives_away
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault.index import Json
 from harness_protocol.client import KernelError
 from tests.harness_memory.distill_support import SOMEBODYS_HOME, a_lesson, approved, lesson_json
+from tests.harness_memory.memory_support import Lab
+from tests.harness_protocol.client_support import CASE_FILE
 
 PASSED = {"check_id": "c1", "outcome": "passed", "detail": "", "evidence": "evidence://ab"}
 
@@ -60,6 +63,11 @@ def test_the_person_says_yes_to_this_very_text() -> None:
         ("api_key = 'abcdefgh12'", "a secret with its name"),
         ("κωδικός: μυστικό-123", "a secret with its name"),
         (" ".join(("+30", "210", "555", "0100")), "a phone number"),
+        (" ".join(("τηλ.", "210", "555", "0100")), "a phone number"),
+        ("Bearer " + "abcd1234" * 3, "a secret"),
+        ("postgres" + "://someone:" + "hidden" + "@db/x", "a secret"),
+        ("AI" + "za" + "Sy4" * 11, "a secret"),
+        ("-".join(("", "Users", "nobody", "x")), "a home folder"),
         ("session://sess-1/2/e#1-2", "a conversation"),
         ("ρώτησα την ΠΗΝΕΛΟΠΗ", "a word that is private to the person"),
     ],
@@ -78,14 +86,21 @@ def test_ordinary_work_is_not_called_private() -> None:
         "def total(xs):\n    return sum(xs)", "https://example.org/a?b=c", "2026-12-23 10:00:00",
     ):  # fmt: skip
         assert private_in(text, ["Άννα"]) == [], text
-    assert private_in({"a": ["Άννας"], "β": None}, ["Άννα"]) == []
+    # A name in another case is the same name, and a word that only looks like it is another one.
+    assert private_in({"a": ["της Άννας", None]}, ["Άννα"]) != []
+    assert private_in("του Γιώργου  ΠΑΠΑΔΟΠΟΥΛΟΥ,", ["Γιώργος Παπαδόπουλος"]) != []
+    for name, text in (("Νίκος", "η νίκη"), ("Παύλος", "Παυλίνα"), ("Maria", "mariachi")):
+        assert private_in(text, [name]) == [], text
 
 
 def test_what_is_no_lesson_is_refused() -> None:
-    for wrong in (
+    wrongs: tuple[Any, ...] = (
         {}, approved(goal=" "), approved(steps=[{"did": "x"}]), approved(written="x"),
-        approved(note="x"), approved(checks=[{}]), approved(task_id=""),
-    ):  # fmt: skip
+        approved(note="x"), approved(checks=[{}]), approved(task_id=""), [],
+        # Where words of others came from is said, also when there were none.
+        approved(from_outside=None), approved(from_outside=[1]),
+    )  # fmt: skip
+    for wrong in wrongs:
         assert code_of(wrong) == "ERR_LESSON", wrong
 
 
@@ -95,9 +110,15 @@ def test_what_is_no_lesson_is_refused() -> None:
 class Recorded:
     """The kernel with one finished run, as the runtime writes it (`packages/runtime`)."""
 
-    def __init__(self, state: str = "succeeded") -> None:
-        arguments = {"path": "a.py", "text": "x = 1\ny = 2\n"}
-        call = {"type": "toolCall", "id": "k1", "name": "write", "arguments": arguments}
+    def __init__(
+        self,
+        state: str = "succeeded",
+        tool: str = "write",
+        tool_class: str = "write",
+        arguments: Json | None = None,
+    ) -> None:
+        given = arguments or {"path": "a.py", "text": "x = 1\ny = 2\n"}
+        call = {"type": "toolCall", "id": "k1", "name": tool, "arguments": given}
         said = [
             {"role": "assistant", "content": [{"type": "text", "text": "Γράφω."}, call]},
             {"role": "toolResult", "content": [{"type": "text", "text": "ok, 2 γραμμές"}]},
@@ -108,15 +129,18 @@ class Recorded:
         steps: list[tuple[str, Json]] = [
             ("status", {"phase": "input", "turn": 1}),
             ("status", {"phase": "answer", "turn": 1, "message": [handles[0]]}),
-            ("tool_start", {"call_id": "k1", "tool": "write", "summary": "a.py"}),
+            (
+                "tool_start",
+                {"call_id": "k1", "tool": tool, "tool_class": tool_class, "summary": "a.py"},
+            ),
             (
                 "tool_result",
-                {"call_id": "k1", "tool": "write", "ok": True, "message": [handles[1]]},
+                {"call_id": "k1", "tool": tool, "ok": True, "message": [handles[1]]},
             ),
             ("status", {"phase": "answer", "turn": 2, "message": [handles[2]]}),
             ("done", {}),
         ]
-        self.events = [
+        self.events: list[Json] = [
             {"event_type": kind, "payload": payload, "run_seq": number}
             for number, (kind, payload) in enumerate(steps, 1)
         ]
@@ -132,17 +156,71 @@ class Recorded:
             page = [event for event in self.events if event["run_seq"] > asked["after_seq"]][:2]
             return {"events": page, "last_seq": page[-1]["run_seq"], "head_seq": len(self.events)}
         assert method == "store.get_blob" and asked["project_id"] == "p"
-        return {"data_hex": self.blobs[int(asked["sha256"])].hex()}
+        data = self.blobs[int(asked["sha256"])]
+        return {"data_hex": data.hex(), "total": len(data)}
 
 
 def test_a_run_becomes_a_draft_that_waits_for_its_yes() -> None:
     draft = draft_of_run(Recorded(), "run-1", "task-1", "teacher")
     assert draft["steps"] == [{"did": "write: a.py", "saw": "ok, 2 γραμμές"}]
     assert (draft["written"], draft["answer"]) == (["x = 1\ny = 2\n"], "Έτοιμο.")
+    assert draft["from_outside"] == []
     assert code_of(draft) == "ERR_LESSON_NOT_APPROVED"
     read_lesson(draft | {"approved": {"by": "owner", "sha256": approval_digest(draft)}})
     with pytest.raises(MemoryFailure, match="has not succeeded"):
         draft_of_run(Recorded("failed"), "run-1", "task-1", "teacher")
+
+
+def test_the_solution_is_known_in_whatever_way_it_was_written() -> None:
+    # An edit gives a list of places, and one of them is a single short line.
+    edits = [{"from": 2, "text": "    return sum(xs)"}, {"from": 9, "text": "a = 1\nb = 2"}]
+    arguments = {"path": "calc/total.py", "digest": "ab12", "edits": edits}
+    draft = draft_of_run(Recorded("succeeded", "edit", "edit", arguments), "run-1", "t", "m")
+    assert sorted(draft["written"]) == ["    return sum(xs)", "a = 1\nb = 2"]
+    lesson = read_lesson(approved(written=draft["written"]))
+    assert gives_away("In that place write `return  sum(xs)`.", lesson, ["return 0"])
+    assert not gives_away("Write `return  sum(xs)`.", lesson, ["it was: return sum(xs)"])
+    assert not gives_away("Add the numbers up, and return what comes out.", lesson, ["return 0"])
+    # A command is a way to work. Only a text of several lines in it can be a file.
+    for command, written in (("make test", []), ("cat > a <<E\nx y\nE", ["cat > a <<E\nx y\nE"])):
+        run = Recorded("succeeded", "run", "shell", {"command": command})
+        assert draft_of_run(run, "run-1", "t", "m")["written"] == written
+
+
+def test_a_long_message_is_read_in_all_its_pieces_or_not_at_all() -> None:
+    run = Recorded(arguments={"path": "a.py", "text": "γραμμή ένα\n" * 50})
+    whole = run.blobs[0]
+    # The cut goes through a Greek letter.
+    middle = whole.index("γ".encode()) + 1
+    run.blobs = [whole[:middle], *run.blobs[1:], whole[middle:]]
+    run.events[1]["payload"]["message"] = ["evidence://0", "evidence://3"]
+    assert draft_of_run(run, "run-1", "t", "m")["written"] == ["γραμμή ένα\n" * 50]
+    run.events[1]["payload"]["message"] = ["evidence://0"]
+    with pytest.raises(MemoryFailure, match="is not kept any more"):
+        draft_of_run(run, "run-1", "t", "m")
+
+
+def test_words_of_others_stay_marked() -> None:
+    for tool_class, marks in (("network", ["network"]), ("mcp", ["mcp"]), ("shell", [])):
+        run = Recorded(tool_class=tool_class, arguments={"q": "x"})
+        draft = draft_of_run(run, "run-1", "t", "m")
+        assert draft["from_outside"] == marks
+        value = draft | {"approved": {"sha256": approval_digest(draft)}}
+        assert read_lesson(value).from_outside == tuple(marks)
+        # The mark is part of what the person says yes to.
+        assert code_of(value | {"from_outside": ["none"]}) == "ERR_LESSON_NOT_APPROVED"
+
+
+def test_a_lesson_has_at_most_so_many_steps() -> None:
+    run = Recorded()
+    start: Json = run.events[2]
+    for steps, fits in ((400, True), (401, False)):
+        run.events[2:] = [{**start, "run_seq": number} for number in range(3, 3 + steps)]
+        if fits:
+            assert len(draft_of_run(run, "run-1", "t", "m")["steps"]) == steps
+        else:
+            with pytest.raises(MemoryFailure, match="the run has 401 steps"):
+                draft_of_run(run, "run-1", "t", "m")
 
 
 # The author and the money
@@ -162,7 +240,7 @@ def test_an_author_is_a_program_that_answers_in_json() -> None:
             CommandAuthor([sys.executable, "-c", wrong]).write(request)
         assert caught.value.code == "ERR_AUTHOR"
     slow = "input(); import time; time.sleep(9)"
-    with pytest.raises(MemoryFailure, match="gave no answer"):
+    with pytest.raises(MemoryFailure, match=r"no answer of the author in 0\.5 s"):
         CommandAuthor([sys.executable, "-c", slow], seconds=0.5).write(request)
 
 
@@ -183,7 +261,7 @@ class Budget:
 def test_money_is_set_aside_in_the_kernel_and_what_nobody_counted_stays_charged() -> None:
     kernel = Budget()
     purse = KernelPurse(kernel, run_id="run-1", lease_epoch=3, provider_id="local")
-    assert purse.set_aside("x-1", 1, Need(500, None)) == ""
+    assert purse.set_aside("x-1", Need(500, None)) == ""
     purse.settle("x-1", 120, 0.5)
     purse.settle("x-1", None, None)
     reserve, used, unknown = (params for _, params in kernel.calls)
@@ -196,24 +274,45 @@ def test_money_is_set_aside_in_the_kernel_and_what_nobody_counted_stays_charged(
     assert unknown["outcome"] == "unknown"
     assert "tokens" not in unknown
     empty = KernelPurse(Budget("ERR_BUDGET_EXHAUSTED"), run_id="r", lease_epoch=1, provider_id="p")
-    assert empty.set_aside("x-1", 1, Need(1, None)) == "nothing is left"
+    assert empty.set_aside("x-1", Need(1, None)) == "nothing is left"
     broken = KernelPurse(Budget("ERR_STALE_LEASE"), run_id="r", lease_epoch=1, provider_id="p")
     with pytest.raises(KernelError):
-        broken.set_aside("x-1", 1, Need(1, None))
+        broken.set_aside("x-1", Need(1, None))
+
+
+def test_the_kernel_takes_each_thing_once_also_from_two_students_in_one_run(lab: Lab) -> None:
+    contract = json.loads(CASE_FILE.read_text())["contract_template"]
+    session = lab.session(project=contract["project"]["project_id"])
+    contract |= {"run_id": "run-distill", "session_id": session, "caps": {"max_tokens": 1000}}
+    lab.owner.call("run.submit", {"command_id": "cmd-1", "contract": contract})
+    lease: Json = {"run_id": "run-distill", "lease_epoch": 0, "provider_id": "local"}
+    # A call of the run itself has the number of our first round.
+    lab.system.call(
+        "guards.reserve", lease | {"attempt": 1, "tokens_high": 100, "cost_usd_high": 0.0}
+    )
+    purse = KernelPurse(lab.system, **lease)
+    assert purse.set_aside("one-1", Need(300, 0.0)) == ""
+    assert purse.set_aside("two-1", Need(300, 0.0)) == ""
+    # Another process after a crash: it is the same thing, and it can be settled.
+    again = KernelPurse(lab.system, **lease)
+    assert again.set_aside("one-1", Need(300, 0.0)) == ""
+    again.settle("one-1", 50, 0.0)
+    assert "token" in again.set_aside("one-2", Need(551, 0.0))
+    assert again.set_aside("one-3", Need(550, 0.0)) == ""
 
 
 def test_a_fixed_number_of_tokens_is_a_purse_too(tmp_path: Path) -> None:
     place = tmp_path / "purse.json"
     purse = LimitPurse(place, 1000)
-    assert purse.set_aside("x-1", 1, Need(700, None)) == ""
+    assert purse.set_aside("x-1", Need(700, None)) == ""
     purse.settle("x-1", 200, None)
-    assert purse.set_aside("x-2", 2, Need(800, None)) == ""
-    assert "801 tokens are wanted" in purse.set_aside("x-3", 3, Need(801, None))
+    assert purse.set_aside("x-2", Need(800, None)) == ""
+    assert "801 tokens are wanted" in purse.set_aside("x-3", Need(801, None))
     # After a crash the same round is not charged twice, and what nobody counted stays charged.
     again = LimitPurse(place, 1000)
-    assert again.set_aside("x-2", 2, Need(800, None)) == ""
+    assert again.set_aside("x-2", Need(800, None)) == ""
     again.settle("x-2", None, None)
-    assert again.set_aside("x-3", 3, Need(1, None)) != ""
+    assert again.set_aside("x-3", Need(1, None)) != ""
 
 
 def test_the_program_makes_a_draft_takes_a_yes_and_refuses_the_rest(tmp_path: Path) -> None:

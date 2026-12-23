@@ -49,15 +49,23 @@ def faults_of(
 
 
 def gives_away(text: str, lesson: Lesson, start: Iterable[str]) -> bool:
-    rows = _rows(text)
+    rows, start = _rows(text), tuple(start)
     known = set().union(*map(_rows, start))
     solution = set().union(*map(_rows, lesson.written), _rows(lesson.answer))
     if rows & (solution - known):
         return True
-    answer = " ".join(_WORD.findall(lesson.answer.casefold()))
-    whole = " ".join(_WORD.findall(text.casefold()))
-    is_known = any(answer in " ".join(_WORD.findall(one.casefold())) for one in start)
-    return len(answer) >= ANSWER_LETTERS and answer in whole and not is_known
+    whole = _plain(text)
+    # A solution of one short line has no row, so it counts as a whole.
+    short = {_plain(part) for part in (*lesson.written, lesson.answer) if not _rows(part)}
+    given = [_plain(part) for part in start]
+    return any(
+        len(part) >= ANSWER_LETTERS and part in whole and not any(part in one for one in given)
+        for part in short
+    )
+
+
+def _plain(text: str) -> str:
+    return " ".join(_WORD.findall(text.casefold()))
 
 
 def _rows(text: str) -> set[tuple[str, ...]]:
