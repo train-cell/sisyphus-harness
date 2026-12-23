@@ -159,7 +159,7 @@ export async function main(args: string[]): Promise<number> {
     passed: null,
   };
   if (options.blockedNetwork) {
-    const probe = await probeNetwork();
+    const probe = await probeNetwork(sandbox);
     network = {
       ...network,
       external: probe.external,

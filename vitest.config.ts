@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -7,6 +8,10 @@ export default defineConfig({
     testTimeout: 20_000,
     hookTimeout: 20_000,
     pool: "forks",
-    env: { TZ: "UTC", NO_COLOR: "1", FORCE_COLOR: "0" },
+    // Every test file runs under the egress guard, and only the mock gateway may be selected (plan §13).
+    setupFiles: [
+      fileURLToPath(new URL("./packages/testkit/src/egress/vitest-setup.ts", import.meta.url)),
+    ],
+    env: { TZ: "UTC", NO_COLOR: "1", FORCE_COLOR: "0", APP_GATEWAY_MODE: "mock" },
   },
 });

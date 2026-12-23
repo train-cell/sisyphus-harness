@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { validate } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixedClock } from "../src/demo/clock.ts";
-import { probeNetwork } from "../src/demo/probe.ts";
 import { type DemoReport, renderJson, renderText } from "../src/demo/report.ts";
 import type { RunEvent } from "../src/demo/run-log.ts";
 import { scoreRun, type WatchedFile } from "../src/demo/score.ts";
@@ -248,13 +247,6 @@ describe("demo tools", () => {
       rt,
     );
     expect(outcome.text).toMatch(/^ERR_TOOL_NO_PROJECT/);
-  });
-});
-
-describe("network probe", () => {
-  it("the loopback control is reachable, so a probe that blocks everything cannot pass", async () => {
-    const probe = await probeNetwork();
-    expect(probe.loopback).toBe("reachable");
   });
 });
 

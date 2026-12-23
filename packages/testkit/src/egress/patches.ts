@@ -83,8 +83,9 @@ function guardSockets(rules: EgressRules): () => void {
         if (net.isIP(host) === 0 && !watched.has(this)) {
           watched.add(this);
           this.on("lookup", (_error: Error | null, address: unknown) => {
-            if (typeof address === "string" && address !== "" && !isLoopback(address))
-              this.destroy(rules.refuse(kind, address, port));
+            // Already destroyed: a guard on top of this one has stopped and recorded it.
+            if (this.destroyed || typeof address !== "string" || address === "") return;
+            if (!isLoopback(address)) this.destroy(rules.refuse(kind, address, port));
           });
         }
         return Reflect.apply(original, this, args);
