@@ -73,6 +73,22 @@ describe("the model of a run", () => {
     expect(replay.player.requests).toHaveLength(2);
   });
 
+  it("does not move to another computer in the middle of a conversation without a word", async () => {
+    const { replay } = await scene([says(text("Ένα."))]);
+    expect((await run(["Πρώτο;"])).exit).toBe(0);
+    const price = { input_per_mtok: 1, cached_input_per_mtok: 1, output_per_mtok: 1 };
+    const model = { id: ID, price: { ...price, as_of: "2026-12-01" } };
+    const provider = {
+      ...{ id: "here", dialect: "openai", base_url: "https://models.example/v1" },
+      ...{ secret: "work-key", models: [model] },
+    };
+    shop.models({ providers: [provider] });
+    const refused = await run(["Δεύτερο;", "--continue"]);
+    expect(refused.exit).toBe(3);
+    expect(refused.err).toContain("now it sends the words to models.example");
+    expect(replay.player.requests).toHaveLength(1);
+  });
+
   it("stays the same one while it works, also when somebody chooses another one meanwhile", async () => {
     const { replay } = await scene([bash("sleep 1"), says(text("Τέλος."))]);
     const working = run(["Περίμενε", "-m", "accept-edits"]);

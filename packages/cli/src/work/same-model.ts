@@ -30,10 +30,11 @@ export async function sameModel(
   throw new PersonNeeded(`the conversation waits, and nothing was begun. ${how}`);
 }
 
-function whatChanged(before: Setup, { name, isLocal, facts }: KnownModel): string | null {
+function whatChanged(before: Setup, model: KnownModel): string | null {
+  const { name, isLocal, facts, provider } = model;
   if (before.model !== name) return null;
   if (before.is_local && !isLocal)
-    return `${name} worked on this computer, and now it sends the words to ${facts.sent_to}`;
+    return `${name} worked on this computer, and now it sends the words to ${facts.sent_to ?? new URL(provider.base_url).host}`;
   const now = stampOf(facts);
   // An older record does not say which version it was. Then nobody can say that it has changed.
   const version = before.model_version ?? now.version;

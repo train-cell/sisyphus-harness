@@ -124,6 +124,20 @@ describe("the facts of a model", () => {
     expect(other.version).not.toBe(first.version);
   });
 
+  it("have another version when the same name leads to another address", async () => {
+    const place = { provider: "cloud", baseUrl: "https://models.example/v1", modelId: "big" };
+    const { version } = await readFacts(place, never);
+    for (const baseUrl of ["https://other.example/v1", "https://models.example/other/v1"])
+      expect((await readFacts({ ...place, baseUrl }, never)).version).not.toBe(version);
+    for (const baseUrl of ["https://models.example/v1/", "https://MODELS.example:443/v1"])
+      expect((await readFacts({ ...place, baseUrl }, never)).version).toBe(version);
+    // A server that names the content of the model has said more than an address can.
+    const [one, two] = [await serve(OLLAMA("m", ONE)), await serve(OLLAMA("m", ONE))];
+    const read = ({ baseUrl }: typeof one) =>
+      readFacts({ provider: "local", baseUrl, modelId: "m" }, never);
+    expect((await read(one)).version).toBe((await read(two)).version);
+  });
+
   it("stop when the person stops", async () => {
     const server = await serve({});
     const stopped = AbortSignal.abort(new Error("stop"));

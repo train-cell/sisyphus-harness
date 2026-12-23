@@ -26,8 +26,8 @@ export interface ModelFacts {
   /** The window that the model was trained for. A server often gives less. */
   readonly trained_window: number | null;
   /**
-   * Names this exact model: the revision, or a digest over everything that the server says about it. Another value means another model. The
-   * same value proves no more than the server says.
+   * Names this exact model: the revision, or a digest over its address and everything that the server says about it. Another value means
+   * another model. The same value proves no more than the server says.
    */
   readonly version: string;
   /** The server hands the request on to another computer, and names it. */
@@ -159,8 +159,11 @@ function factsOf(place: ModelPlace, name: string, told: Told): ModelFacts {
   const { revision = null, quantization = null, trained_window = null } = told;
   const context_window = told.context_window ?? null;
   const facts = { revision, quantization, context_window };
+  const { origin, pathname } = new URL(place.baseUrl);
   const digest = canonicalSha256({
     provider: place.provider,
+    // Under the same name another server can have another model, and nobody else would say so.
+    address: `${origin}${pathname.replace(/\/$/, "")}`,
     model_id: place.modelId,
     family: name,
     quantization,
