@@ -6,6 +6,7 @@
 
 use super::Context;
 use crate::errors::KernelError;
+use crate::places::real_or_new;
 use harness_guards::{Fault, Settings};
 use harness_ledger::runs::{self, HOME_PROJECT, RunRecord};
 use harness_protocol::canonical::canonical_sha256;
@@ -48,17 +49,6 @@ pub(super) struct SandboxSettings {
 fn invalid(why: &str) -> KernelError {
     let text = format!("config/{NAME} does not count: {why}");
     KernelError::new(-32005, "ERR_SETTINGS_INVALID", text)
-}
-
-/// The real path as far as it is there, with the names after it as they are.
-fn real_or_new(place: &Path) -> PathBuf {
-    place
-        .ancestors()
-        .find_map(|there| {
-            let real = there.canonicalize().ok()?;
-            Some(real.join(place.strip_prefix(there).ok()?))
-        })
-        .unwrap_or_else(|| place.to_path_buf())
 }
 
 /// The folders that hold a link on the way to a place. Whoever can write in one of them says where the way ends.
@@ -193,6 +183,12 @@ impl SandboxSettings {
             spec.results = Some(own_folder(Path::new(results), run)?);
         }
         Ok(())
+    }
+
+    /// Every folder that is open to a command with these settings beside its project.
+    pub fn folders(&self) -> Vec<PathBuf> {
+        let all = self.tools.iter().chain(&self.path).chain(&self.results);
+        all.map(PathBuf::from).collect()
     }
 }
 
