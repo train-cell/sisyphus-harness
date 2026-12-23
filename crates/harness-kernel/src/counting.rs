@@ -30,6 +30,10 @@ pub const ARGUMENT: &str = "--count-tokens";
 /// Processor time for one question, so that a busy computer changes nothing. The largest text that the kernel takes and
 /// the largest known tokenizer need about one second together, and a client waits ten.
 const COUNT_TIME: Duration = Duration::from_secs(5);
+/// On a busy computer the clock is faster than that. Shortly before nobody waits any longer, a file that has needed twice the
+/// time of the largest known one is to blame, and not the computer. Else it would hold everybody again at each count.
+const COUNT_CLOCK: Duration = Duration::from_secs(8);
+const KNOWN_TIME: Duration = Duration::from_secs(2);
 /// So long a question waits for its turn: a little longer than the one before it may take.
 const TURN: Duration = Duration::from_secs(6);
 /// So long whoever asks waits in all. A client waits ten seconds, and it has to hear why there is no count.
@@ -387,11 +391,13 @@ fn answer(here: &Here, question: &Question) -> Reply {
 
 /// Does the work while a second thread looks at the time, the memory and the parent, and ends the process at a limit.
 fn within_limits<T>(kernel: Pid, question: &Question, work: impl FnOnce() -> T) -> T {
-    let most = match question {
-        Question::Search { .. } => SEARCH_TIME,
-        Question::Count { .. } => COUNT_TIME,
+    let (clock, began) = (Instant::now(), used().0);
+    let is_over = |time: Duration| match question {
+        Question::Search { .. } => time > SEARCH_TIME,
+        Question::Count { .. } => {
+            time > COUNT_TIME || time > KNOWN_TIME && clock.elapsed() > COUNT_CLOCK
+        }
     };
-    let began = used().0;
     let (done, over) = mpsc::channel::<()>();
     std::thread::scope(|scope| {
         scope.spawn(move || {
@@ -403,7 +409,7 @@ fn within_limits<T>(kernel: Pid, question: &Question, work: impl FnOnce() -> T) 
                 if memory > MOST_MEMORY {
                     std::process::exit(TOO_LARGE);
                 }
-                if time.saturating_sub(began) > most {
+                if is_over(time.saturating_sub(began)) {
                     std::process::exit(TOO_SLOW);
                 }
             }
