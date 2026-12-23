@@ -1,0 +1,191 @@
+//! The two decisions about a note that waits: yes and no. A person decides, or two independent sessions of the person in which the
+//! same claim came up (plan §9.1). A decision names the claim that was looked at, so a text that changed meanwhile is refused.
+
+use super::{NoteRecord, load, settle};
+use crate::error::{LedgerError, Result};
+use crate::ledger::Ledger;
+use rusqlite::{OptionalExtension, Transaction, params};
+use std::collections::BTreeSet;
+
+/// Sessions that must have seen a claim before it counts without a person.
+const ENOUGH_SESSIONS: usize = 2;
+/// The steps up from a fork to its first session, at most.
+const MAX_FORKS: usize = 1000;
+
+/// Who decides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By<'a> {
+    /// The person who owns this installation.
+    Owner,
+    /// The sessions in which the claim came up. The ledger checks that they are independent.
+    Sessions(&'a [String]),
+}
+
+/// Confirms a note that waits, so that a search for the AI can show it.
+pub fn approve(
+    ledger: &Ledger,
+    note_id: &str,
+    content_sha256: &str,
+    by: By<'_>,
+) -> Result<NoteRecord> {
+    ledger.write(|tx| approve_in(ledger, tx, note_id, content_sha256, by))
+}
+
+pub fn approve_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    note_id: &str,
+    content_sha256: &str,
+    by: By<'_>,
+) -> Result<NoteRecord> {
+    let note = waiting(tx, note_id, content_sha256, "confirmed")?;
+    let sessions = match by {
+        By::Owner => &[],
+        By::Sessions(sessions) => {
+            check_sessions(tx, &note, sessions)?;
+            check_no_contradiction(ledger, tx, &note)?;
+            sessions
+        }
+    };
+    decide(ledger, tx, &note, "confirmed", by, sessions)?;
+    load(tx, note_id)
+}
+
+/// Rejects a note that waits: it ends, with the reason. It stays in the index for a person to see.
+pub fn reject(
+    ledger: &Ledger,
+    note_id: &str,
+    content_sha256: &str,
+    reason: &str,
+) -> Result<NoteRecord> {
+    ledger.write(|tx| reject_in(ledger, tx, note_id, content_sha256, reason))
+}
+
+pub fn reject_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    note_id: &str,
+    content_sha256: &str,
+    reason: &str,
+) -> Result<NoteRecord> {
+    let note = waiting(tx, note_id, content_sha256, "rejected")?;
+    // The reason is not part of the decision, which outlives the note. A note that is forgotten takes its words with it.
+    tx.execute(
+        "UPDATE memory_notes SET rejected_reason = ?2 WHERE note_id = ?1",
+        [note_id, reason],
+    )?;
+    decide(ledger, tx, &note, "rejected", By::Owner, &[])?;
+    crate::codec::fitting("NoteHeader", load(tx, note_id)?)
+}
+
+fn waiting(
+    tx: &Transaction<'_>,
+    note_id: &str,
+    content_sha256: &str,
+    to: &str,
+) -> Result<NoteRecord> {
+    let note = load(tx, note_id)?;
+    if !note.probation {
+        return Err(LedgerError::InvalidTransition {
+            from: "decided".into(),
+            to: to.into(),
+        });
+    }
+    if note.content_sha256 != content_sha256 {
+        return Err(LedgerError::StaleBase);
+    }
+    Ok(note)
+}
+
+fn decide(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    note: &NoteRecord,
+    decision: &str,
+    by: By<'_>,
+    sessions: &[String],
+) -> Result<()> {
+    let now = ledger.now();
+    let who = match by {
+        By::Owner => "owner",
+        By::Sessions(_) => "sessions",
+    };
+    tx.execute(
+        "INSERT INTO memory_decisions (project_id, content_sha256, decision, decided_by, sessions_json, decided_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            note.project_id,
+            note.content_sha256,
+            decision,
+            who,
+            super::list_text(sessions),
+            now
+        ],
+    )?;
+    settle::settle(tx, &note.project_id, &now)
+}
+
+fn refuse(message: impl Into<String>) -> LedgerError {
+    LedgerError::ApprovalRequired(message.into())
+}
+
+/// Two sessions are independent when the person held both of them in this project and neither is a fork of the other. What a
+/// schedule, an evaluation or the harness itself said counts for nothing: it would confirm its own words.
+fn check_sessions(tx: &Transaction<'_>, note: &NoteRecord, sessions: &[String]) -> Result<()> {
+    if note.origin_id != "user" {
+        return Err(refuse("only what a person said is confirmed by sessions"));
+    }
+    let mut roots = BTreeSet::new();
+    for session in sessions {
+        let mut id = session.clone();
+        for _ in 0..MAX_FORKS {
+            let (parent, project, surface): (Option<String>, Option<String>, String) = tx
+                .query_row(
+                    "SELECT parent_session_id, project_id, surface FROM sessions WHERE session_id = ?1",
+                    [&id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?
+                .ok_or_else(|| LedgerError::NotFound(format!("session {id}")))?;
+            if project.as_deref() != Some(note.project_id.as_str()) {
+                return Err(LedgerError::NotFound(format!("session {session}")));
+            }
+            if matches!(surface.as_str(), "cron" | "eval") {
+                return Err(refuse("a session without a person confirms nothing"));
+            }
+            match parent {
+                Some(parent) => id = parent,
+                None => break,
+            }
+        }
+        roots.insert(id);
+    }
+    if roots.len() < ENOUGH_SESSIONS {
+        return Err(refuse(format!(
+            "a claim needs {ENOUGH_SESSIONS} independent sessions, and here are {}",
+            roots.len()
+        )));
+    }
+    Ok(())
+}
+
+/// Sessions do not settle a question that has another answer already. A person does.
+fn check_no_contradiction(ledger: &Ledger, tx: &Transaction<'_>, note: &NoteRecord) -> Result<()> {
+    let other: Option<String> = tx
+        .query_row(
+            "SELECT o.note_id FROM memory_notes n JOIN memory_notes o
+               ON o.project_id = n.project_id AND o.about_key = n.about_key AND o.note_id <> n.note_id
+             WHERE n.note_id = ?1 AND o.content_sha256 <> n.content_sha256
+               AND (o.valid_to IS NULL OR o.valid_to > ?2)
+             ORDER BY o.note_id LIMIT 1",
+            [&note.note_id, &ledger.now()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match other {
+        Some(id) => Err(refuse(format!(
+            "note {id} gives another answer; a person decides"
+        ))),
+        None => Ok(()),
+    }
+}

@@ -104,6 +104,8 @@ pub(crate) fn configure(connection: &Connection, full_flush: bool) -> Result<()>
     connection.pragma_update(None, "synchronous", "FULL")?;
     connection.pragma_update(None, "fullfsync", full_flush)?;
     connection.pragma_update(None, "checkpoint_fullfsync", full_flush)?;
+    // What is deleted is written over, so a forgotten note is not left behind in a page that nobody uses.
+    connection.pragma_update_and_check(None, "secure_delete", "ON", |_| Ok(()))?;
     let foreign_keys: i64 =
         connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
     if foreign_keys != 1 {

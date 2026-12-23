@@ -9,6 +9,7 @@
 //! same rule and are composed again at the end.
 
 use crate::error::{LedgerError, Result};
+use std::collections::HashMap;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -82,13 +83,28 @@ pub fn exact_terms(text: &str) -> String {
     text.to_lowercase().nfc().collect()
 }
 
+/// The words of a text as the index has them: folded, and split where the index splits them.
+#[must_use]
+pub fn words(text: &str) -> Vec<String> {
+    body_text(text)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A subject in the one form that is compared: `Θύρα του API` and `θυρα  του api` are one subject.
+#[must_use]
+pub fn subject(text: &str) -> String {
+    words(text).join(" ")
+}
+
 /// A safe FTS5 expression for a query: each word of the folded query is quoted, so that punctuation and
 /// operators in the query cannot change its meaning. The words are joined as an AND.
 pub fn query_expression(query: &str) -> Result<String> {
     // Only the letters and digits of each word are kept, so no query character can act as an operator.
-    let words: Vec<String> = body_text(query)
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
+    let words: Vec<String> = words(query)
+        .into_iter()
         .map(|word| format!("\"{word}\""))
         .collect();
     if words.is_empty() {
@@ -114,25 +130,36 @@ const PASSAGE_CHARS: usize = 1000;
 const CHARS_BEFORE: usize = 300;
 const PASSAGE_BEFORE: usize = 8;
 
-/// The passage of a hit: the original text of the body around its first word that matches the query, at most 24
-/// words. Matching is done on the folded text, as in the index. The passage is cut from the body itself, so its
+/// The passage of a hit for the words of a query. See [`passage_with`].
+#[must_use]
+pub fn passage(body: &str, query: &str) -> String {
+    let wanted = words(query)
+        .into_iter()
+        .map(|word| vec![word])
+        .collect::<Vec<_>>();
+    passage_with(body, &wanted)
+}
+
+/// The passage of a hit: at most 24 words of the original text, where the most different words of the question come together.
+/// Each entry of `wanted` holds the folded words that count as one. Matching is done on the folded text, as in the index. The passage is cut from the body itself, so its
 /// capitals, accents and final sigma are the ones the note was written with. A cut end is marked with an ellipsis.
 /// A body with no matching word (its title matched) shows its start.
 #[must_use]
-pub fn passage(body: &str, query: &str) -> String {
+pub fn passage_with(body: &str, wanted: &[Vec<String>]) -> String {
     let spans = word_spans(body);
     if spans.is_empty() {
         return String::new();
     }
-    let wanted: Vec<String> = body_text(query)
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_owned)
-        .collect();
-    let first = spans
+    let matches: Vec<(usize, usize)> = spans
         .iter()
-        .position(|&(start, end)| wanted.contains(&fold(&body[start..end])))
-        .unwrap_or(0);
+        .enumerate()
+        .filter_map(|(index, &(start, end))| {
+            let word = fold(&body[start..end]);
+            let which = wanted.iter().position(|same| same.contains(&word))?;
+            Some((index, which))
+        })
+        .collect();
+    let first = densest(&matches);
     // A note of 24 words or fewer is shown whole; a longer one gets a full window, which is moved back at the end.
     let begin = if spans.len() <= PASSAGE_WORDS {
         0
@@ -161,6 +188,32 @@ pub fn passage(body: &str, query: &str) -> String {
     passage
 }
 
+/// The place of the match from which on the most different words follow in what a passage shows after it. The first such place wins.
+fn densest(matches: &[(usize, usize)]) -> usize {
+    let room = PASSAGE_WORDS - PASSAGE_BEFORE;
+    let mut best = (0, 0);
+    let mut inside: HashMap<usize, usize> = HashMap::new();
+    let mut end = 0;
+    for &(from, which) in matches {
+        while let Some(&(index, word)) = matches.get(end)
+            && index < from + room
+        {
+            *inside.entry(word).or_default() += 1;
+            end += 1;
+        }
+        if inside.len() > best.0 {
+            best = (inside.len(), from);
+        }
+        if let Some(count) = inside.get_mut(&which) {
+            *count -= 1;
+            if *count == 0 {
+                inside.remove(&which);
+            }
+        }
+    }
+    best.1
+}
+
 /// The part of `start..end` that leaves room for the two ellipses in `PASSAGE_CHARS`, with the match in it.
 fn fitting(body: &str, start: usize, end: usize, matched: usize) -> (usize, usize) {
     let room = PASSAGE_CHARS - 2;
@@ -181,7 +234,7 @@ fn fitting(body: &str, start: usize, end: usize, matched: usize) -> (usize, usiz
 
 /// The words of a text, split as the index splits them: a run of letters, digits and marks, cut again where a
 /// capital follows a lower-case letter (`parseRequest`), as `body_text` does. Each word is a byte range of the text.
-fn word_spans(text: &str) -> Vec<(usize, usize)> {
+pub(crate) fn word_spans(text: &str) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut open: Option<usize> = None;
     let mut previous_lower = false;

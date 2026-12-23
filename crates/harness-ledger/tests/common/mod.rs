@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 #![allow(dead_code)]
 
+pub mod notes;
 pub mod runs;
 
 use harness_ledger::{FixedClock, FixedIds, Ledger};
