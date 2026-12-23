@@ -1,0 +1,23 @@
+[package]
+name = "harness-trust"
+description = "Path guard, permission rules, sandbox, secrets broker, redaction and approvals"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[dependencies]
+nix.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
