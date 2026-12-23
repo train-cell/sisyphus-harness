@@ -159,6 +159,21 @@ fn whoever_holds_one_can_only_go_up_in_the_order() {
             );
         }
     }
+    // Of several the last one counts, in whichever order they are named: one between the first and the last could be held by
+    // somebody who waits for the last.
+    let mut several = [lock(Kind::Project, "a"), lock(Kind::Resource, "z")];
+    for _ in 0..2 {
+        several.reverse();
+        let request = Request {
+            names: &[lock(Kind::Artifact, "b")],
+            already_held: &several,
+            owner: "a",
+            wait: NONE,
+            give_up: &|| false,
+        };
+        let refused = locks.acquire(&request).unwrap_err();
+        assert_eq!(refused.code(), Code::LockOrder);
+    }
 }
 
 #[test]
