@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_memory.worker import LINE_LIMIT
+from harness_memory.vault import Vault
+from harness_memory.worker import LINE_LIMIT, Memory
 from tests.harness_memory.memory_support import PROJECT, Lab
 
 REPO = Path(__file__).resolve().parents[3]
@@ -136,6 +137,44 @@ def test_a_wrong_request_is_answered_and_the_next_one_works(program: Program) ->
         assert program.code("remember", claim=claim) == code, claim
     good = CLAIM | {"tags": ["a", "β"], "confidence": 1}
     assert program.ok("remember", claim=good)["is_new"]
+
+
+def test_a_forget_that_was_cut_off_is_finished_at_the_start(lab: Lab) -> None:
+    lab.file("10_episodic/one.md")
+    lab.file("10_episodic/two.md")
+    marks = lab.home / "state/memory-forget"
+    marks.mkdir()
+    (marks / "note-one").write_text(PROJECT)
+    assert Program(lab.home).end() == (0, "")
+    assert [path.name for path in marks.iterdir()] == []
+    assert lab.found("κείμενο") == ["two"]
+
+
+def test_an_emptied_index_is_filled_by_a_rebuild(lab: Lab, program: Program) -> None:
+    lab.file("10_episodic/one.md")
+    assert program.ok("problems") == []
+    lab.index.sync(PROJECT, [])
+    program.ok("rebuild")
+    assert lab.index.note("note-one") is not None
+
+
+def test_a_fault_of_our_own_is_an_answer_without_the_words_of_a_note(
+    lab: Lab, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = Memory(lab.home, lab.system)
+
+    def broken(*_: object, **__: object) -> None:
+        raise ValueError("Η Ελένη έχει αλλεργία")
+
+    monkeypatch.setattr(Vault, "problems", broken)
+    answer = memory.answer(b'{"id": "1", "op": "problems"}')
+    monkeypatch.undo()
+    assert answer["id"] == "1" and answer["error"]["code"] == "ERR_INTERNAL"
+    log = capsys.readouterr().err
+    assert log.startswith("ValueError at test_worker.py:")
+    assert "Ελένη" not in log + str(answer)
+    assert memory.answer(b'{"id": "2", "op": "problems"}') == {"id": "2", "ok": []}
+    memory.close()
 
 
 def test_it_ends_when_nobody_asks_and_when_its_input_closes(lab: Lab) -> None:

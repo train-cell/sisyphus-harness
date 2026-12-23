@@ -8,6 +8,7 @@ import math
 from array import array
 from collections.abc import Iterator
 from itertools import pairwise
+from typing import Any
 
 import pytest
 from harness_memory.errors import MemoryFailure
@@ -247,6 +248,31 @@ def test_a_note_that_changed_is_not_shown_with_its_old_piece(desk: Desk) -> None
     desk.day("auto", "Πάλι το αυτοκίνητο")
     desk.search.learn()
     assert desk.ids("vehicle") == ["auto"]
+
+
+def test_a_note_that_changes_under_every_answer_is_not_shown(desk: Desk) -> None:
+    desk.day("one", "Το αμάξι θέλει λάδια.")
+    desk.day("two", "Το αμάξι είναι στο συνεργείο.")
+    ask = desk.lab.vault.index.search
+    asked: list[Json] = []
+
+    def and_then_somebody_writes(project: str, query: str, **rest: Any) -> list[Json]:
+        hits: list[Json] = ask(project, query, **rest)
+        asked.append({})
+        desk.day("one", f"Το αμάξι θέλει λάδια, {len(asked)} λίτρα.")
+        return hits
+
+    desk.lab.vault.index.search = and_then_somebody_writes  # type: ignore[method-assign]
+    assert desk.ids("αμάξι", mode="keyword") == ["two"]
+    assert len(asked) == 3
+
+
+def test_of_two_equal_notes_the_newer_is_first(desk: Desk) -> None:
+    for name, day in (("a", "2026-12-02"), ("b", "2026-12-04"), ("c", "2026-12-03")):
+        desk.day(name, "Το αμάξι θέλει λάδια.", valid_from=day)
+    desk.search.learn()
+    for mode in ("keyword", "hybrid", "deep"):
+        assert desk.ids("όχημα" if mode != "keyword" else "αμάξι", mode=mode) == ["b", "c", "a"]
 
 
 def test_vectors_of_another_model_are_never_compared(desk: Desk) -> None:

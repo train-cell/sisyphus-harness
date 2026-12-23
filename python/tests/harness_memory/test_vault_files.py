@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from harness_memory.errors import MemoryFailure
-from harness_memory.vault.files import checked_path, is_private
+from harness_memory.vault.files import NOTE_LIMIT, VaultFiles, checked_path, is_private
 from harness_memory.vault.sync import Known, _twins
 from tests.harness_memory.memory_support import PROJECT, Lab, claim
 
@@ -104,6 +104,22 @@ def test_a_file_with_a_second_name_is_not_read(lab: Lab, tmp_path: Path) -> None
     assert lab.found(WORD) == ["twice"]
 
 
+def test_a_note_has_a_largest_size(lab: Lab) -> None:
+    path = lab.file("10_episodic/large.md", body="")
+    path.write_bytes(path.read_bytes().ljust(NOTE_LIMIT, b"x"))
+    lab.vault.refresh()
+    assert lab.vault.problems() == []
+    path.write_bytes(path.read_bytes() + b"x")
+    (problem,) = lab.vault.problems()
+    assert problem.code == "ERR_NOTE_FILE" and "256 KiB" in problem.reason
+
+
+def test_a_vault_can_be_held_in_a_home_that_never_ran(tmp_path: Path) -> None:
+    with VaultFiles(tmp_path).alone():
+        assert (tmp_path / "run/memory.lock").stat().st_mode & 0o777 == 0o600
+    assert (tmp_path / "run").stat().st_mode & 0o777 == 0o700
+
+
 def test_a_wish_to_be_hidden_counts_from_the_next_search(lab: Lab) -> None:
     path = lab.file("10_episodic/one.md", body=WORD)
     lab.file("10_episodic/two.md", body=WORD)
@@ -143,6 +159,7 @@ def test_what_cannot_be_read_is_named_with_the_reason_and_is_not_in_the_index(la
     lab.file("10_episodic/where.md", body=WORD, project="δικό μου έργο")
     lab.file("10_episodic/name.md", body=WORD, id="το όνομά μου")
     lab.file("10_episodic/nan.md", body=WORD, confidence="nan")
+    lab.file("10_episodic/list.md", body=WORD, revision="[a, b]")
     lab.file("10_episodic/proof.md", body=WORD, evidence="κάπου το είδα")
     lab.file("10_episodic/big.md", body=WORD + "x" * 300_000)
     lab.file("10_episodic/latin.md")
@@ -163,6 +180,7 @@ def test_what_cannot_be_read_is_named_with_the_reason_and_is_not_in_the_index(la
         "where.md": "ERR_NOTE_MEMBER",
         "name.md": "ERR_NOTE_MEMBER",
         "proof.md": "ERR_NOTE_MEMBER",
+        "list.md": "ERR_NOTE_MEMBER",
         "big.md": "ERR_NOTE_FILE",
         "latin.md": "ERR_NOTE_FILE",
         "plain.md": "ERR_NOTE_HEADER",

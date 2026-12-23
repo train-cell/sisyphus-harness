@@ -1,0 +1,135 @@
+# The memory
+
+The memory is a folder of Markdown files that you can read, edit and delete with any editor. Everything
+else is made from these files and can be made again.
+
+```text
+$APP_HOME/memory/
+  00_working/     for the work of these days; a note ends after seven days unless it is pinned
+  10_episodic/    what happened on a day
+  20_semantic/    facts
+  30_procedural/  how something is done
+```
+
+## A note
+
+```markdown
+---
+id: note-api-port
+project: my-project
+origin: user
+valid_from: 2026-12-01
+title: Port of the API
+about: port of the API
+tags: [api, network]
+---
+The API listens on port 4470.
+```
+
+`id`, `project`, `origin` and `valid_from` are required; `harness_memory` gives a file without a header the
+members that it lacks when you ask for it (`adopt`). All values are read as text, so `id: 0123` stays `0123`.
+
+| Member | Meaning |
+|---|---|
+| `about` | What the note answers. Two valid notes about the same subject with other text contradict each other |
+| `valid_to` | From this moment on the note is not found. A day means the whole day, in your time zone |
+| `replaces` | Notes that this one corrects. They end when this one is confirmed, and what was made from them ends too |
+| `derived_from` | Notes that this one was made from |
+| `sessions` | Conversations in which the same was said |
+| `evidence` | Handles that support the note |
+| `confidence` | From 0 to 1 |
+| `pinned` | Working notes that are pinned do not end after seven days |
+
+**Hidden from the AI**, whatever else is in the file: everything in a folder named `private`, `ai: false` in
+the header, `#noai` anywhere in the text, a link, a file with a second name (a hard link), and everything outside
+the folder. These files never enter the index. `problems` lists files that could not be read, with the reason
+and without their text.
+
+## What the AI may use
+
+Notes of the day and working notes count at once. A **fact** or a **procedure** waits first ("probation") and
+is in no result until you confirm it, or until you said the same in two separate conversations and no
+confirmed note contradicts it. You confirm the text that you were shown: when the file changes in between,
+the claim waits again. What you reject stays in the folder and stays away from the AI, also under another
+name. The kernel makes these decisions and keeps them apart from the index, so a rebuilt index changes none
+of them.
+
+## The search
+
+1. **Words.** Accents, capitals, final sigma and word forms do not matter: `ΘΥΡΕΣ` finds `θύρα`, `caching`
+   finds `cache`. What you typed exactly comes first, so `ποτέ` comes before `πότε`. Names, paths and codes are
+   also kept whole (`src/index/reader.rs`).
+2. **Meaning,** only when the words found little, and only with an embedding model on this machine that already
+   answers. It is off until you name one.
+3. **A closer look** at a few notes, piece by piece, when the best ones are very close or contradict each other.
+
+Every hit names its project, its date, the passage, and why it is where it is. An answer says which step it
+ended with and what was not possible: without a model it says that only words were searched. Hits that contradict
+each other are named together, and none is chosen for you.
+
+A vector never decides what may be seen: every hit is asked of the kernel first, with all rules above.
+
+### Measured
+
+Two sets of twin questions in Greek and English (`python/tests/harness_memory/questions.toml` and
+`held-out.toml`), typed the way people type, without an embedding model. The second set was written after the
+rules and never used to change them.
+
+| Set | Language | Questions | Right note among the first five | Mean reciprocal rank |
+|---|---|---|---|---|
+| Used for the rules | Greek | 21 | 100% | 0.98 |
+| Used for the rules | English | 21 | 100% | 0.98 |
+| Never seen | Greek | 22 | 95% | 0.95 |
+| Never seen | English | 22 | 91% | 0.88 |
+
+Questions that share no word with their note: 0 of 10, as expected of a search by words. These
+sets are small. They show that Greek is not behind English, not how good the search is on your notes.
+
+The limits in `Limits` (when words are enough, how alike is alike) are careful guesses. They are to be set by the
+experiment on retrieval (plan §11.6, E4) with a real embedding model.
+
+A folder with 5,000 notes, debug build of the kernel, on an Apple M5 Max that was busy with other work:
+
+| What | Median | 95% |
+|---|---|---|
+| Look for changed files | 23 ms | 32 ms |
+| Search for one word, with that look | 48 ms | 56 ms |
+| Search for word forms | 129 ms | 136 ms |
+| Read one changed file in | 120 ms | 132 ms |
+| Read everything for the first time | 6 s | |
+
+## Forget
+
+`forget` removes the file, the entry in the index, its vector and the words of it that the kernel had kept in
+answers. It tells you what may still have them: copies of the database that the harness made earlier, notes that
+were made from it, conversations that showed it, and copies that your system made. A claim that the forgotten note
+had corrected does not come back. A forget that was cut off by a crash is finished at the next start.
+
+## For programs
+
+```console
+python -m harness_memory --app-home "$APP_HOME"
+```
+
+One JSON request on each line of the input, one answer on each line of the output. The program ends when its
+input closes or when nobody asks for five minutes.
+
+```json
+{"id": "1", "op": "search", "project": "my-project", "query": "θύρα του API"}
+{"id": "1", "ok": {"hits": [], "mode": "keyword", "remarks": [], "contradictions": [], "top_score": 0.0, "latency_ms": 5.1}}
+```
+
+| Operation | Members |
+|---|---|
+| `search` | `project`, `query`, `mode` (`auto`, `keyword`, `hybrid`, `deep`), `limit` |
+| `still_there` | `project`, `notes`: which of these notes may still be shown. Ask before a conversation goes on or is forked |
+| `learn` | `most`: makes vectors for some new notes and says how many are left |
+| `remember` | `claim`, `session` |
+| `correct` | `note`, `claim`, `session` |
+| `waiting` | `project` |
+| `inspect` | `note` |
+| `problems`, `rebuild` | |
+| `confirm`, `reject`, `forget`, `adopt` | Only with `--as-owner`, which a program gives when a person sits in front of it |
+
+`--embedding-url http://127.0.0.1:<port>` and `--embedding-model <name>` turn the search by meaning on. The
+address must be this machine, by number. No password is sent and no model is started or loaded.

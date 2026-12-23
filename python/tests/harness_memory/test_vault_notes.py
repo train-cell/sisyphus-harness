@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 from harness_memory.errors import MemoryFailure
@@ -257,6 +258,28 @@ def test_a_rebuilt_index_gives_the_same_answers(lab: Lab) -> None:
     assert _everything(lab) == before
 
 
+def test_a_rebuild_empties_the_index_and_fills_it_again(lab: Lab) -> None:
+    lab.file("10_episodic/one.md")
+    vault = lab.vault
+    vault.refresh()
+    asked: list[tuple[str, int]] = []
+
+    class Listening:
+        def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 0) -> Any:
+            if params is not None and "present" in params:
+                asked.append((params["project_id"], len(params["present"])))
+            return lab.system.call(method, params, deadline_ms=deadline_ms or 5_000)
+
+    vault.index = Index(Listening())
+    vault.rebuild()
+    assert asked[0] == (PROJECT, 0)
+    assert lab.found("κείμενο") == ["one"]
+    # Another program emptied the index, and this one does not know it.
+    lab.index.sync(PROJECT, [])
+    vault.rebuild()
+    assert lab.found("κείμενο") == ["one"]
+
+
 def test_a_project_without_files_leaves_the_index_also_for_a_new_process(lab: Lab) -> None:
     path = lab.file("10_episodic/only.md", body="θύρα", project="proj-beta")
     assert lab.found("θύρα", project="proj-beta") == ["only"]
@@ -316,6 +339,19 @@ def test_a_wrong_claim_does_not_come_back_when_its_correction_is_forgotten(lab: 
     assert "forgotten" in str(_header(lab, old)["ended"])
     lab.vault.rebuild()
     assert lab.found("θύρα") == []
+
+
+def test_a_claim_that_ended_by_itself_is_left_alone_when_its_correction_is_forgotten(
+    lab: Lab,
+) -> None:
+    old = lab.vault.remember(claim("Η θύρα είναι 4400.", valid_to="2026-12-02")).note
+    lab.yes(old["note_id"])
+    path = lab.home / "memory" / old["rel_path"]
+    before = path.read_bytes()
+    new = lab.vault.correct(old["note_id"], claim()).note
+    lab.yes(new["note_id"])
+    assert lab.forgetter.forget(new["note_id"]).kept_ended == []
+    assert path.read_bytes() == before
 
 
 def test_a_proposal_that_is_forgotten_changes_no_other_note(lab: Lab) -> None:
