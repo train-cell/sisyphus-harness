@@ -97,8 +97,10 @@ pub fn abandon_ended(app: &App) {
     }
     let _giving = app.workers.giving();
     for lease in over {
+        let mut waits = false;
         let abandoned = harness_ledger::runs::abandon_ended(&app.ledger, &lease.0, |record| {
-            is_over(&record.run_id, record.lease_epoch)
+            waits = !is_over(&record.run_id, record.lease_epoch);
+            !waits
         });
         if let Err(error) = abandoned {
             let text = format!(
@@ -108,7 +110,7 @@ pub fn abandon_ended(app: &App) {
             crate::logs::line(&app.home, &text);
         }
         // A worker that came back in this moment kept its effects, and it can be lost again.
-        if is_over(&lease.0, lease.1) {
+        if !waits {
             app.workers.ended_leases().remove(&lease);
         }
     }
