@@ -39,6 +39,9 @@ pub fn handler(name: &str) -> Option<Handler> {
     match name {
         "kernel.ping" => Some(kernel::ping),
         "kernel.version" => Some(kernel::version),
+        "kernel.health" => Some(kernel::health),
+        "kernel.shutdown" => Some(kernel::shutdown),
+        "kernel.resource_status" => Some(kernel::resource_status),
         "run.submit" => Some(run::submit),
         "run.get" => Some(run::get),
         "run.cancel" => Some(run::cancel),

@@ -184,3 +184,52 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
         .map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok())
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_output_never_shows_a_token_or_the_secret() {
+        let dir = std::env::temp_dir().join(format!("tokens-debug-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch folder");
+        let tokens = Tokens::create(&dir).expect("tokens are made");
+        let shown = format!("{tokens:?}");
+        assert!(
+            !shown.contains(&tokens.owner) && !shown.contains(&tokens.system),
+            "{shown}"
+        );
+        let secret = RunSecret::new();
+        assert!(format!("{secret:?}").contains("redacted"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_run_token_is_refused_when_it_is_changed_or_expired() {
+        let secret = RunSecret::new();
+        let claims = RunClaims {
+            run_id: "run-1".to_owned(),
+            project_id: "proj-alpha".to_owned(),
+            lease_epoch: 0,
+            expires_at: 1000,
+        };
+        let token = secret.mint(&claims);
+        assert_eq!(secret.verify(&token, 999), Ok(claims.clone()));
+        assert_eq!(secret.verify(&token, 1000), Err(TokenError::Expired));
+        let changed = token.replacen("v1.", "v1.00", 1);
+        assert!(secret.verify(&changed, 0).is_err());
+        let forged = format!("v1.{}.{}", hex_of(b"{}"), "00".repeat(32));
+        assert_eq!(secret.verify(&forged, 0), Err(TokenError::BadMac));
+        assert_eq!(secret.verify("v2.x.y", 0), Err(TokenError::Malformed));
+        assert_eq!(
+            secret.verify(&"v1.".repeat(2000), 0),
+            Err(TokenError::Malformed)
+        );
+        let other = RunSecret::new();
+        assert_eq!(
+            other.verify(&token, 0),
+            Err(TokenError::BadMac),
+            "another start's secret refuses it"
+        );
+    }
+}

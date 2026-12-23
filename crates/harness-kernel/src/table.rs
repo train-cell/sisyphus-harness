@@ -71,27 +71,15 @@ use State::{Missing, Registered};
 pub const METHODS: &[Spec] = &[
     // kernel.*
     row("kernel.ping", ANY, Global, false, Registered),
-    row(
-        "kernel.health",
-        OWNER_SYSTEM,
-        Global,
-        false,
-        Missing("M1.1c"),
-    ),
+    row("kernel.health", OWNER_SYSTEM, Global, false, Registered),
     row("kernel.version", ANY, Global, false, Registered),
-    row(
-        "kernel.shutdown",
-        OWNER_SYSTEM,
-        Global,
-        true,
-        Missing("M1.1c"),
-    ),
+    row("kernel.shutdown", OWNER_SYSTEM, Global, true, Registered),
     row(
         "kernel.resource_status",
         OWNER_SYSTEM,
         Global,
         false,
-        Missing("M1.1c"),
+        Registered,
     ),
     row(
         "kernel.away_mode_set",

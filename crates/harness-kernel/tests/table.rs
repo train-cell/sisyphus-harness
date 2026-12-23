@@ -12,9 +12,6 @@ use std::path::Path;
 
 /// Methods of Appendix B that this build does not register, with the chunk that brings each one.
 const MISSING_UNTIL: &[(&str, &str)] = &[
-    ("kernel.health", "M1.1c"),
-    ("kernel.shutdown", "M1.1c"),
-    ("kernel.resource_status", "M1.1c"),
     ("kernel.away_mode_set", "M6.5"),
     ("kernel.away_mode_status", "M6.5"),
     ("trust.check_permission", "M1.2"),
