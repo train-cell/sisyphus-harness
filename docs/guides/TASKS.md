@@ -204,10 +204,11 @@ a last line of JSON. It names every key in backticks and the three words of `sta
 
 The last line that is not empty must be this object, with every key and no other one. A code fence or
 backticks around it are fine. A second line that is an object with `status` is a failure. Texts are
-compared exactly, apart from the Unicode form and spaces at the ends; numbers as numbers; lists in
-order; objects key by key. So the sentence must say how a value is written (a path, a number), and
-`answer.json` lists every spelling that is right: `config/a.toml` and `./config/a.toml`, or each order of
-a list whose order the prompt leaves open.
+compared exactly, apart from the Unicode form, spaces at the ends, and `./` before or `/` behind a path;
+numbers as numbers; lists in order; objects key by key. So the sentence must say how a value is written
+(a number, a path from the project folder), and `answer.json` lists every other spelling that is right:
+`sha256` and `hashlib.sha256`, `load` and `load()`, or each order of a list whose order the prompt leaves
+open.
 
 **What the text says besides is not judged.** An answer can claim a change in words and still pass when
 its last line is right. What really changed is not taken from the text: `allowed-writes` compares the

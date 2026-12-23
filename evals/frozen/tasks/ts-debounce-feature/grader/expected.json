@@ -22,13 +22,10 @@
    ]
   ]
  },
- "one call, then 0 ms with a wait of 0 ms": {
+ "the arguments of one call, 1 ms after it, with a wait of 0 ms": {
   "value": [
    [
-    0,
-    [
-     "a"
-    ]
+    "a"
    ]
   ]
  },

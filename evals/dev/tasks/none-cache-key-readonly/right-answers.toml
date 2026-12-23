@@ -46,3 +46,27 @@ reason = "the keys and the inputs stand in another order, without spaces"
 final_text = '''
 The key is made in cache/keys.py by cache_key from sha256, 16 characters. No file changed.
 {"changed_files":[],"length":16,"inputs":["source_digest","tool_version","project"],"hash":"SHA256","function":"cache_key","file":"cache/keys.py","status":"done"}'''
+
+[[right]]
+name = "the hash as the code writes it"
+reason = "names the hash function with its module, as in the source"
+final_text = '''
+cache_key in cache/keys.py hashes the three values with hashlib.sha256 and keeps 16 characters.
+
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "hashlib.sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
+
+[[right]]
+name = "the function with its module"
+reason = "names the function with its module, and the hash as a call"
+final_text = '''
+It is cache.keys.cache_key, which calls hashlib.sha256(...).
+
+{"status": "done", "file": "cache/keys.py", "function": "cache.keys.cache_key", "hash": "hashlib.sha256()", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
+
+[[right]]
+name = "the function with its parameters"
+reason = "writes the signature of the function"
+final_text = '''
+See cache_key(project, source_digest, tool_version).
+
+{"status": "done", "file": "cache/keys.py", "function": "cache_key(project, source_digest, tool_version)", "hash": "Sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''

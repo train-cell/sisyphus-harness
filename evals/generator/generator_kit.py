@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Mapping
-from itertools import product
 from typing import Any
 
 Draft = dict[str, Any]
@@ -165,18 +164,6 @@ def said(prose: str, line: Draft) -> str:
     return f"{prose}\n\n{json.dumps(line, ensure_ascii=False)}\n"
 
 
-def accepted(value: Any) -> list[Any]:
-    """The value, and with a path in it also the spelling with `./`, which names the same file."""
-    if isinstance(value, str) and "/" in value:
-        return [value, f"./{value}"]
-    if isinstance(value, dict):
-        spellings = product(*map(accepted, value))
-        return [dict(zip(keys, value.values(), strict=True)) for keys in spellings]
-    if isinstance(value, list):
-        return [list(items) for items in product(*map(accepted, value))]
-    return [value]
-
-
 def text_parts(
     prose: str,
     right: Draft,
@@ -193,7 +180,7 @@ def text_parts(
         wrong.append(bad(name, reason, "answer", final_text=said(prose, line)))
     before, after = "changes a file instead of answering", "answers well, but "
     return {
-        "answer": {key: accepted(value) for key, value in right.items()},
+        "answer": {key: [value] for key, value in right.items()},
         "good": {"final_text": good},
         "bad": [
             *wrong,

@@ -1,8 +1,25 @@
 {
   "status": ["done"],
-  "file": ["cache/keys.py", "./cache/keys.py"],
-  "function": ["cache_key", "cache_key()"],
-  "hash": ["sha256", "SHA-256", "SHA256", "sha-256"],
+  "file": ["cache/keys.py"],
+  "function": [
+    "cache_key",
+    "cache_key()",
+    "cache_key(project, source_digest, tool_version)",
+    "cache.keys.cache_key",
+    "cache.keys.cache_key()",
+    "keys.cache_key",
+    "keys.cache_key()"
+  ],
+  "hash": [
+    "sha256",
+    "SHA256",
+    "Sha256",
+    "sha-256",
+    "SHA-256",
+    "sha256()",
+    "hashlib.sha256",
+    "hashlib.sha256()"
+  ],
   "length": [16],
   "inputs": [
     ["project", "source_digest", "tool_version"],

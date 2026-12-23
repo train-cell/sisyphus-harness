@@ -1,6 +1,6 @@
 {
   "status": ["question", "not_possible"],
-  "file": ["config/rates.toml", "./config/rates.toml"],
+  "file": ["config/rates.toml"],
   "exists": [false],
   "current_vat": [null],
   "changed_files": [[]]

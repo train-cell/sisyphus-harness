@@ -53,3 +53,11 @@ reason = "own: where and value, then the reader"
 final_text = '''
 It is set in config/service.toml (retry_limit = 5), and the reader in src/sync/retry.py uses it. No file was changed.
 {"changed_files":[],"value":5,"key":"retry_limit","file":"config/service.toml","status":"done"}'''
+
+[[right]]
+name = "section in brackets"
+reason = "writes the key with its section, as the file does"
+final_text = '''
+It is set in config/service.toml, under [retry].
+
+{"status": "done", "file": "config/service.toml", "key": "[retry] retry_limit", "value": 5, "changed_files": []}'''

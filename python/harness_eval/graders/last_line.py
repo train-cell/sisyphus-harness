@@ -46,11 +46,17 @@ def _is_number(value: Any) -> bool:
     return type(value) in (int, float)
 
 
+def _spelled(text: str) -> str:
+    """One spelling of a text: after NFC, without spaces around it. A path also without `./` before
+    it and a slash behind it, because `docs/api`, `./docs/api` and `docs/api/` name one place."""
+    text = unicodedata.normalize("NFC", text).strip()
+    return text.removeprefix("./").removesuffix("/") or text
+
+
 def alike(left: Any, right: Any) -> bool:
-    """Texts after NFC and without spaces around them, numbers as numbers, the rest part by part."""
+    """Texts in one spelling, numbers as numbers, the rest part by part."""
     if isinstance(left, str) and isinstance(right, str):
-        composed = [unicodedata.normalize("NFC", item).strip() for item in (left, right)]
-        return composed[0] == composed[1]
+        return _spelled(left) == _spelled(right)
     if _is_number(left) and _is_number(right):
         return bool(left == right)
     if type(left) is not type(right):
@@ -58,7 +64,15 @@ def alike(left: Any, right: Any) -> bool:
     if isinstance(left, list):
         return len(left) == len(right) and all(map(alike, left, right))
     if isinstance(left, dict):
-        return left.keys() == right.keys() and all(alike(left[key], right[key]) for key in left)
+        ours, theirs = (
+            {_spelled(key): item for key, item in part.items()} for part in (left, right)
+        )
+        same_size = len(left) == len(right) == len(ours) == len(theirs)
+        return (
+            same_size
+            and ours.keys() == theirs.keys()
+            and all(alike(item, theirs[key]) for key, item in ours.items())
+        )
     return bool(left == right)
 
 

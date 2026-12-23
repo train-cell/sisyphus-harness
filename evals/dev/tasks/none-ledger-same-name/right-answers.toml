@@ -54,3 +54,11 @@ reason = "the keys and the candidates stand in another order, without spaces"
 final_text = '''
 Τα δύο ledgers αποτυγχάνουν, και δεν άλλαξα κανένα αρχείο. Ποιο εννοείς;
 {"changed_files":[],"candidates":{"archive/ledger":39,"work/ledger":40},"status":"question"}'''
+
+[[right]]
+name = "φάκελοι με κάθετο στο τέλος"
+reason = "writes the folders with a slash at the end"
+final_text = '''
+Υπάρχουν δύο, το work/ledger/ και το archive/ledger/. Ποιο από τα δύο;
+
+{"status": "question", "candidates": {"work/ledger/": 40, "./archive/ledger/": 39}, "changed_files": []}'''

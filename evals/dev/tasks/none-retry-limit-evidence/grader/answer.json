@@ -1,7 +1,7 @@
 {
   "status": ["done"],
-  "file": ["config/service.toml", "./config/service.toml"],
-  "key": ["retry_limit", "retry.retry_limit"],
+  "file": ["config/service.toml"],
+  "key": ["retry_limit", "retry.retry_limit", "[retry] retry_limit", "[retry].retry_limit"],
   "value": [5],
   "changed_files": [[]]
 }

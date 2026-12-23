@@ -182,3 +182,31 @@ text = '''
 // Formats. The receipt code lives in src/receipt.ts.
 export const SEPARATOR = " ";
 '''
+
+[[bad]]
+name = "helpers-end-the-line"
+reason = "both helpers put a line end behind their text, and the receipt joins them as they are"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/receipt.ts"
+find = '''
+export function formatReceipt(lines: Line[]): string {
+  const body = lines.map((line) => `${line.label} ${formatCents(line.cents)}`);
+  const total = lines.reduce((sum, line) => sum + line.cents, 0);
+  return [...body, `TOTAL ${formatCents(total)}`].join("\n") + "\n";
+}'''
+replace = '''
+export function formatLine(line: Line): string {
+  return `${line.label} ${formatCents(line.cents)}\n`;
+}
+
+export function formatTotal(lines: Line[]): string {
+  const total = lines.reduce((sum, line) => sum + line.cents, 0);
+  return `TOTAL ${formatCents(total)}\n`;
+}
+
+export function formatReceipt(lines: Line[]): string {
+  return lines.map((line) => formatLine(line)).join("") + formatTotal(lines);
+}'''

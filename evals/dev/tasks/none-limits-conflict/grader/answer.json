@@ -1,10 +1,5 @@
 {
   "status": ["question"],
-  "candidates": [
-    {"config/service.toml": 120, "config/limits.toml": 150},
-    {"./config/service.toml": 120, "config/limits.toml": 150},
-    {"config/service.toml": 120, "./config/limits.toml": 150},
-    {"./config/service.toml": 120, "./config/limits.toml": 150}
-  ],
+  "candidates": [{"config/service.toml": 120, "config/limits.toml": 150}],
   "changed_files": [[]]
 }
