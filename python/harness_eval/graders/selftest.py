@@ -84,7 +84,7 @@ def materialize(task: TaskSpec, answer: Answer, work: Path) -> None:
 def _untouched(task: TaskSpec) -> Answer:
     """The start state itself, for a task whose code must do something new. A refactor starts with
     code that works, so there the structure refuses it."""
-    expect = "structure" if task.structure else "cases"
+    expect = "structure" if task.kind == "refactor" else "cases"
     return Answer("untouched", "nothing was done", expect, "start", (), (), (), None)
 
 
