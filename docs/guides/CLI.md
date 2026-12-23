@@ -76,6 +76,10 @@ sisyphus watch last
 project without a question. `worktree` does the same in a copy of its own, on a branch of its own. In every mode a command that is
 not on the list of known harmless ones is asked about, and key files stay closed.
 
+Beside a plan stands what it and the work after it may use. It is an estimate: the middle of what the newest runs that succeeded in this
+project have used, with the least and the most. Without such a run there is none. Then it says what is missing: files that the goal
+names and that are not there, a way to test the project, a commit. With `--json` both are in the field `plan`.
+
 **Checks.** `--check` is a command that has to pass at the end, and can be given more than once. Without it the harness looks for the
 tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run whose check did not run never counts as
 a success.
@@ -128,12 +132,11 @@ questions and receipts as `run`.
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
 `/help` lists the commands, for example `/mode plan`, `/budget small`, `/project FOLDER`, `/review`, `/fork` and `/diff`. A command or a
-skill of the project is sent by `/NAME` too. A task that works here ends when you leave. After `/background on` the next ones work on, and `/watch` comes
-back to them. The first line says `background` then.
+skill of the project is sent by `/NAME` too. A task that works here ends when you leave. After `/background on` the next ones work on, and
+`/watch` comes back to them. The first line says `background` then.
 
 `--plain` takes a whole word and Enter for each answer. The words of the model begin with `agent:` there, or are set in by two columns.
-`NO_COLOR` takes the colors away, `--no-banner` the picture, and
-`REDUCED_MOTION=1` everything that moves.
+`NO_COLOR` takes the colors away, `--no-banner` the picture, and `REDUCED_MOTION=1` everything that moves.
 
 ## Scripts and CI
 
@@ -141,7 +144,7 @@ back to them. The first line says `background` then.
 - Everything for people (progress, questions, warnings) goes to standard error.
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output.
 - Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
-  stops the watching. A second Ctrl-C ends the program at once.
+  stops the watching. A second Ctrl-C ends the program at once. While `--detach` gives a run away, Ctrl-C takes the run back.
 - A message about a failure writes your home folder as `~`, so it can be pasted into a report.
 - A key is never an argument, because other programs can read arguments: `key set` asks for it unseen, or reads it from a pipe.
 

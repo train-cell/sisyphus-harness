@@ -1,13 +1,18 @@
 /** Where a run is worked on: at this terminal, or in the background. `run` and `resume` share it. */
+import { randomUUID } from "node:crypto";
 import { BRAND } from "@harness/protocol";
+import type { TaskContract } from "@harness/runtime";
 import { type Given, numberOf } from "../arguments.ts";
+import { messageOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { Interrupted, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { shortId } from "../runs.ts";
+import { planText } from "../show/plan.ts";
 import { attend } from "./attend.ts";
 import type { Job } from "./begin.ts";
 import { giveAway } from "./detach.ts";
+import { type PlanFacts, planFacts } from "./plan.ts";
 
 const MINUTE = 60_000;
 /** A detached run waits this long for an answer from another terminal. */
@@ -28,17 +33,42 @@ export function patienceOf(given: Given, isDetached: boolean): number {
   return minutes * MINUTE;
 }
 
+/** An estimate and what is missing are good to know. The plan itself does not need them, so no error of theirs stops it. */
+async function besidePlan(
+  { kernel, output, look }: Invocation,
+  contract: TaskContract,
+): Promise<PlanFacts | null> {
+  try {
+    const plan = await planFacts(await kernel.system(), contract);
+    // With --json it is a part of the one result.
+    if (output.form !== "json") output.note(look.quiet(planText(plan, contract.caps)));
+    return plan;
+  } catch (error) {
+    output.note(look.quiet(`· nobody knows what this plan may use: ${messageOf(error)}`));
+    return null;
+  }
+}
+
 export async function goOn(
   invocation: Invocation,
   job: Job,
   isDetached: boolean,
 ): Promise<ExitCode> {
-  if (!isDetached) return attend(invocation, job);
   const { io, output, kernel, look } = invocation;
-  const { run_id, session_id } = job.grant.run;
-  const { log } = await giveAway(job, kernel.appHome, { ...io.env });
+  const { run_id, session_id, contract } = job.grant.run;
+  const plan = contract.mode === "plan" ? await besidePlan(invocation, contract) : null;
+  const more = plan === null ? {} : { plan };
+  if (!isDetached) return attend({ ...invocation, more }, job);
   const id = shortId({ run_id });
-  output.result({ run_id, session_id, log }, () =>
+  const { interrupted } = io;
+  const started = interrupted.aborted ? null : await giveAway(job, kernel.appHome, { ...io.env });
+  if (started === null || interrupted.aborted) {
+    // Nobody at this terminal would see what it does, so it does nothing.
+    const owner = await kernel.owner();
+    await owner.call("run.cancel", { command_id: randomUUID(), run_id });
+    throw new Interrupted(`the run ${id} is cancelled, and nobody works on it`);
+  }
+  output.result({ run_id, session_id, log: started.log, ...more }, () =>
     [
       look.good(`✓ ${id} works in the background`),
       look.quiet(`  watch it: ${BRAND.command} watch ${id}`),

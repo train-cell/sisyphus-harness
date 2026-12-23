@@ -32,7 +32,11 @@ export interface Stage extends Lines {
 }
 
 /** `run` and `resume` hand on what they were called with, so a stage reaches this place through them. */
-type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & { readonly stage?: Stage };
+type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & {
+  readonly stage?: Stage;
+  /** What a program gets beside the receipt. */
+  readonly more?: object;
+};
 
 export async function attend(surface: Surface, job: Job): Promise<ExitCode> {
   const { io, output, kernel, look, stage } = surface;
@@ -121,7 +125,7 @@ async function historyOf(
 }
 
 async function tell(
-  { output, kernel, look, io }: Surface,
+  { output, kernel, look, io, more }: Surface,
   run_id: string,
   result: WorkResult,
 ): Promise<ExitCode> {
@@ -129,7 +133,7 @@ async function tell(
   const run = await (await kernel.system()).call("run.get", { run_id });
   if (output.form !== "jsonl") {
     // For a program the answer is in the same value. A person has read it while it came.
-    output.result({ ...receipt, answer }, () => receiptText(receipt, look));
+    output.result({ ...receipt, answer, ...more }, () => receiptText(receipt, look));
   }
   if (refused !== null) output.note(look.warn(`a hook refused this: ${refused}`));
   if (io.interrupted.aborted) return EXIT.interrupted;

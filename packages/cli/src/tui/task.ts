@@ -268,9 +268,11 @@ export class Task {
   askToStop(onError: (error: unknown) => void): void {
     if (this.#isStopping) return;
     this.#isStopping = true;
-    if (this.how === "here") this.stop.abort();
-    else if (this.how === "elsewhere") this.stopLooking();
-    else void this.#begun.promise.then((begun) => this.#cancel(begun)).catch(onError);
+    // One for the background is taken back as long as nobody works on it.
+    this.stop.abort();
+    if (this.how === "elsewhere") this.stopLooking();
+    if (this.how === "background")
+      void this.#begun.promise.then((begun) => this.#cancel(begun)).catch(onError);
   }
 
   async #cancel(begun: Begun | null): Promise<void> {

@@ -81,6 +81,11 @@ async function start(invocation: Invocation): Promise<ExitCode> {
 
   const run_id = newRunId();
   const mode = given.options.mode === undefined && before !== null ? modeIn(before) : modeOf(given);
+  if (mode === "plan" && wordsOf(given.options.scope).length > 0) {
+    throw new UsageError(
+      "a plan changes nothing, so it cannot keep the places of --scope. Name them for the run that does the work",
+    );
+  }
   // A conversation that began in a copy goes on there.
   const base = before === null ? found : await projectAt(before.contract.project.root, io.env);
   const kept: FoundProject = {

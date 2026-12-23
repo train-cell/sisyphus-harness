@@ -217,6 +217,39 @@ describe("a stop before the beginning", () => {
   });
 });
 
+describe("a plan", () => {
+  it("has its estimate and what is missing on the screen, also when it waited", async () => {
+    await shop.scene([says(text("Ένα.")), says(text("Δύο."))]);
+    const at = await again();
+    await at.desk.submit("/mode plan");
+    await at.desk.submit("Σχεδίασε το src/νέο.ts");
+    expect(at.lines.join("\n")).toContain("no estimate: no plan has succeeded in this project yet");
+    expect(at.lines.join("\n")).toContain(
+      "missing: the goal names what is not in the project: src/νέο.ts",
+    );
+    await at.desk.queue("Και το επόμενο");
+    expect(at.lines.join("\n")).toContain("as in the only plan that succeeded in this project");
+  });
+});
+
+describe("a stop while a task is given to the background", () => {
+  it("takes it back before anybody works on it", async () => {
+    await shop.scene([says(text("Δεν το ακούει κανείς."))]);
+    const at = await again();
+    await at.desk.submit("/background");
+    await at.desk.submit("/mode worktree");
+    // The run is there when this is said, and nobody has it yet.
+    at.view.onChange = () => {
+      if (at.lines.at(-1)?.includes("on the branch")) at.desk.stop();
+    };
+    await at.desk.submit("Κάνε το");
+    const [run] = (await shop.at.system.call("run.list", { limit: 1 })).runs;
+    expect(run).toMatchObject({ goal: "Κάνε το", state: "cancelled" });
+    expect(at.lines.join("\n")).toContain("is cancelled, and nobody works on it");
+    expect(existsSync(join(shop.at.home, "logs", `${run?.run_id}.log`))).toBe(false);
+  });
+});
+
 describe("whoever leaves", () => {
   it("hears in the last lines how to come back to a task that has only just begun", async () => {
     await shop.scene([bash("touch x"), says(text("Έγινε."))]);
