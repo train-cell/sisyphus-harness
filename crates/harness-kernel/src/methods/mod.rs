@@ -198,6 +198,9 @@ pub fn handler(name: &str) -> Option<Handler> {
     match name {
         "ability.record_hardware" => Some(ability::record_hardware),
         "ability.hardware" => Some(ability::hardware),
+        "ability.record_model" => Some(ability::record_model),
+        "ability.level" => Some(ability::level),
+        "ability.lower" => Some(ability::lower),
         "codeidx.build_graph" => Some(code::build_graph),
         "codeidx.changes" => Some(code::changes),
         "codeidx.impact" => Some(code::impact),

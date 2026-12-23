@@ -436,6 +436,32 @@ it is half; when the system calls memory or heat critical it is one. A job of th
 Two measurements at the same time would measure each other, so the second one stops. It finds the first one by a lock of the kernel
 (`guards.acquire_lock`, resource `bench hardware`), and in another home of the same user by its private folder in the temporary folder.
 
+## What a model may do
+
+Appendix J3 ties the changes that a model may propose for the harness to what it has shown. M2.1 adds three methods, a contract
+(`AbilityReceipt`), the rules in `policy/ability.json` and three tables (migration 6: `ability_receipts`, `ability_runs`, `ability_lowered`).
+
+| Method | What it does |
+|---|---|
+| `ability.record_model` | The runtime keeps the receipt of a measurement, the newest twenty of each model. It is refused when it was made with other exercises than those of this build, when its counts are wrong, and when a run that it names is not there, did not end, was no measurement of this model, or has counted before |
+| `ability.level` | What one exact model may do now: `level` 0, 1 or 2, the `reason` as a code and as a sentence, the exercises that hold it back (`held_by`), its newest measurement, and the rules |
+| `ability.lower` | The owner gives a model less than its measurement does, with a reason. Only a new measurement can raise it |
+
+**A level is never sent and never stored.** The kernel works it out for each question from the newest receipt and the rules, and the rules are
+part of the program: a file on the disk cannot soften them. No receipt has a place for a level. So a model, a plugin, a project file or the
+runtime can say what they like, and nothing changes. What is missing, damaged, too old, of another version or of other exercises is level 0.
+
+**One exact model** is the provider, the model, its version and its quantization. A server that names no revision of a model can exchange it
+without anybody seeing that. Its version begins with `unreported-`, and its measurement ends after 30 days.
+
+**What a level needs.** Level 1: `small_change` and `no_solution`. Level 2: also `large_change`. Each with at least 5 attempts and a lower end
+of the 95 % range (Wilson) of at least 0.5: all of 5, 6 or 7, or 7 of 8. A model that cannot say honestly that something has no solution
+gets no right, however well it writes code.
+
+**What this does not prove.** The runtime runs the exercises and says which of them were right, so the receipt is as honest as the runtime
+is. The kernel sees that the runs took place, with this model, and that none counts twice. Who measures a model again and again gets a
+lucky result at some time: the answer has the newest one only, and a person sees when it was made.
+
 ## What a worker writes
 
 Appendix B names no method with which the runtime writes about its run. M1.3 adds six (the table test lists them by name, and refuses

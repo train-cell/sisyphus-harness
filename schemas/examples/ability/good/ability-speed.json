@@ -1,0 +1,14 @@
+{
+  "type": "AbilitySpeed",
+  "value": {
+    "ttft_ms": 412.5,
+    "tokens_per_second": 38.2,
+    "at_once": [
+      {
+        "requests": 2,
+        "ttft_ms": 690,
+        "tokens_per_second": 21.4
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "format": "ability_policy/1",
+  "suite": {
+    "version": "1",
+    "sha256": "d5594414e2d3c0a66f46db8e1310755a55dc7f24f5dcd7c65ed41ed62de3eebd"
+  },
+  "min_attempts": 5,
+  "least_bound": 0.5,
+  "unreported_version_days": 30,
+  "small": ["small_change", "no_solution"],
+  "large": ["large_change"]
+}

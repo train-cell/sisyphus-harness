@@ -20,7 +20,7 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
     ("tokenizer.calibrate_drift", "M5.6"),
     ("tokenizer.tokenize_search", "M3.4"),
     ("tokenizer.compress_tool_output", "M2.5"),
-    ("profiles.verify", "M2.1"),
+    ("profiles.verify", "M4.3"),
     ("promotion.start_shadow", "M4.4"),
     ("promotion.start_canary", "M4.4"),
     ("promotion.evaluate", "M4.3"),
@@ -33,6 +33,9 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
 /// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
 const ADDED: &[(&str, &str)] = &[
     ("ability.hardware", "M1.9"),
+    ("ability.level", "M2.1"),
+    ("ability.lower", "M2.1"),
+    ("ability.record_model", "M2.1"),
     ("ability.record_hardware", "M1.9"),
     ("codeidx.changes", "M1.6"),
     ("codeidx.open_server", "M1.6"),

@@ -1,0 +1,72 @@
+{
+  "type": "AbilityReceipt",
+  "expect": {
+    "code": "ERR_SCHEMA_TYPE",
+    "path": "/attempts/0/passed"
+  },
+  "value": {
+    "format": "ability_receipt/1",
+    "model": {
+      "provider_id": "local",
+      "model_id": "qwen3.5:27b",
+      "version": "sha256-4f1c",
+      "revision": "sha256-4f1c",
+      "quantization": "Q4_K_M"
+    },
+    "suite": {
+      "version": "1",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seed": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    "measured_utc": "2026-12-23T21:30:00Z",
+    "harness_version": "0.1.0",
+    "speed": {
+      "ttft_ms": 412.5,
+      "tokens_per_second": 38.2,
+      "at_once": [
+        {
+          "requests": 2,
+          "ttft_ms": 690,
+          "tokens_per_second": 21.4
+        }
+      ]
+    },
+    "results": [
+      {
+        "task_family": "small_change",
+        "attempts": 8,
+        "passed": 7,
+        "lower_bound": 0.5291
+      },
+      {
+        "task_family": "no_solution",
+        "attempts": 3,
+        "passed": 0,
+        "lower_bound": 0
+      }
+    ],
+    "attempts": [
+      {
+        "run_id": "run-1",
+        "task_family": "small_change",
+        "exercise": 0,
+        "passed": "yes",
+        "why": null
+      },
+      {
+        "run_id": "run-2",
+        "task_family": "no_solution",
+        "exercise": 0,
+        "passed": false,
+        "why": "answer: 'status' is not right: δεν είναι δυνατό"
+      }
+    ],
+    "usage": {
+      "input_uncached_tokens": 91000,
+      "input_cached_tokens": null,
+      "output_tokens": 18000,
+      "cost_usd": null,
+      "cost_source": "local_unpriced"
+    }
+  }
+}

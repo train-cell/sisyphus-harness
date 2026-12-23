@@ -3,6 +3,7 @@
 //! One writing connection sits behind a mutex. Every durable change is one typed function that runs in one
 //! transaction. Time comes from a [`Clock`] and random IDs from an [`IdSource`], so tests are repeatable.
 
+pub mod ability;
 pub mod approvals;
 pub mod arena;
 pub mod blobs;
@@ -27,6 +28,7 @@ pub mod ids;
 pub mod journal;
 mod ledger;
 pub mod lists;
+mod measured;
 pub mod memory;
 pub mod migrate;
 mod open;

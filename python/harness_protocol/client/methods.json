@@ -99,6 +99,301 @@
         }
       }
     },
+    "ability.level": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ModelRequest",
+        "result": "ModelLevel"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "provider_id": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "str"
+          },
+          "version": {
+            "t": "str"
+          },
+          "quantization": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "level": {
+            "t": "int"
+          },
+          "reason": {
+            "t": "enum",
+            "v": [
+              "measured",
+              "lowered",
+              "not_measured",
+              "another_version",
+              "other_exercises",
+              "too_old",
+              "damaged",
+              "no_rules"
+            ]
+          },
+          "text": {
+            "t": "str"
+          },
+          "held_by": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "newest": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "receipt": {
+                  "t": "contract",
+                  "name": "AbilityReceipt"
+                },
+                "recorded_at": {
+                  "t": "str"
+                },
+                "age_seconds": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "lowered": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "level": {
+                        "t": "int"
+                      },
+                      "reason": {
+                        "t": "str"
+                      },
+                      "lowered_at": {
+                        "t": "str"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "rules": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "suite": {
+                  "t": "object",
+                  "fields": {
+                    "version": {
+                      "t": "str"
+                    },
+                    "sha256": {
+                      "t": "str"
+                    }
+                  }
+                },
+                "min_attempts": {
+                  "t": "int"
+                },
+                "least_bound": {
+                  "t": "num"
+                },
+                "unreported_version_days": {
+                  "t": "int"
+                },
+                "small": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "large": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ability.lower": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "LevelRequest",
+        "result": "ModelLevel"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "provider_id": {
+              "t": "str"
+            },
+            "model_id": {
+              "t": "str"
+            },
+            "version": {
+              "t": "str"
+            },
+            "quantization": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "level": {
+              "t": "int"
+            },
+            "reason": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "level": {
+            "t": "int"
+          },
+          "reason": {
+            "t": "enum",
+            "v": [
+              "measured",
+              "lowered",
+              "not_measured",
+              "another_version",
+              "other_exercises",
+              "too_old",
+              "damaged",
+              "no_rules"
+            ]
+          },
+          "text": {
+            "t": "str"
+          },
+          "held_by": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "newest": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "receipt": {
+                  "t": "contract",
+                  "name": "AbilityReceipt"
+                },
+                "recorded_at": {
+                  "t": "str"
+                },
+                "age_seconds": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "lowered": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "level": {
+                        "t": "int"
+                      },
+                      "reason": {
+                        "t": "str"
+                      },
+                      "lowered_at": {
+                        "t": "str"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "rules": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "suite": {
+                  "t": "object",
+                  "fields": {
+                    "version": {
+                      "t": "str"
+                    },
+                    "sha256": {
+                      "t": "str"
+                    }
+                  }
+                },
+                "min_attempts": {
+                  "t": "int"
+                },
+                "least_bound": {
+                  "t": "num"
+                },
+                "unreported_version_days": {
+                  "t": "int"
+                },
+                "small": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "large": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "ability.record_hardware": {
       "principals": [
         "system"
@@ -121,6 +416,39 @@
         "t": "object",
         "fields": {
           "profile_sha256": {
+            "t": "str"
+          },
+          "recorded_at": {
+            "t": "str"
+          },
+          "kept": {
+            "t": "int"
+          }
+        }
+      }
+    },
+    "ability.record_model": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "AbilityReceipt",
+        "result": "ModelRecorded"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "contract",
+          "name": "AbilityReceipt"
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "receipt_sha256": {
             "t": "str"
           },
           "recorded_at": {

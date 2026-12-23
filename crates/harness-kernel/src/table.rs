@@ -239,6 +239,17 @@ pub const METHODS: &[Spec] = &[
     row("ability.hardware", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Nothing)
         .answers(Answer::Shape("HardwareAnswer")),
+    row("ability.record_model", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("AbilityReceipt"))
+        .answers(Answer::Shape("ModelRecorded"))
+        .repeats(Repeat::CommandId),
+    row("ability.level", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("ModelRequest"))
+        .answers(Answer::Shape("ModelLevel")),
+    row("ability.lower", OWNER, Global, true, Registered)
+        .takes(Params::Shape("LevelRequest"))
+        .answers(Answer::Shape("ModelLevel"))
+        .repeats(Repeat::CommandId),
     row(
         "trust.check_permission",
         OWNER_SYSTEM,
@@ -776,7 +787,7 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("ProfileStage"))
         .answers(Answer::Shape("ModelProfile"))
         .repeats(Repeat::CommandId),
-    row("profiles.verify", SYSTEM, Global, true, Missing("M2.1"))
+    row("profiles.verify", SYSTEM, Global, true, Missing("M4.3"))
         .answers(Answer::Unset)
         .repeats(Repeat::CommandId),
     row(
@@ -849,6 +860,17 @@ pub const METHODS: &[Spec] = &[
 /// The types that are objects and have no contract type, with their exact members. A member whose type starts
 /// with `?` may be absent; `|null` allows null; `[T]` is a list of `T`. Other names are contract types.
 pub const SHAPES: &[Shape] = &[
+    Shape {
+        name: "AbilityRules",
+        fields: &[
+            ("suite", "ExerciseSuite"),
+            ("min_attempts", "integer"),
+            ("least_bound", "number"),
+            ("unreported_version_days", "integer"),
+            ("small", "[string]"),
+            ("large", "[string]"),
+        ],
+    },
     Shape {
         name: "ActionRequest",
         fields: &[
@@ -1353,6 +1375,10 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "ExerciseSuite",
+        fields: &[("version", "string"), ("sha256", "string")],
+    },
+    Shape {
         name: "ExperimentRef",
         fields: &[("experiment_id", "string")],
     },
@@ -1499,6 +1525,25 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("session_id", "string")],
     },
     Shape {
+        name: "LevelLowered",
+        fields: &[
+            ("level", "integer"),
+            ("reason", "string"),
+            ("lowered_at", "string"),
+        ],
+    },
+    Shape {
+        name: "LevelRequest",
+        fields: &[
+            ("provider_id", "string"),
+            ("model_id", "string"),
+            ("version", "string"),
+            ("quantization", "?string|null"),
+            ("level", "integer"),
+            ("reason", "string"),
+        ],
+    },
+    Shape {
         name: "LimitShown",
         fields: &[("path", "string"), ("value", "any"), ("set_by", "string")],
     },
@@ -1576,6 +1621,43 @@ pub const SHAPES: &[Shape] = &[
             ("foreground_runs", "integer"),
             ("background_waits_for", "[string]"),
             ("away", "AwayMode"),
+        ],
+    },
+    Shape {
+        name: "ModelLevel",
+        fields: &[
+            ("level", "integer"),
+            ("reason", "string"),
+            ("text", "string"),
+            ("held_by", "[string]"),
+            ("newest", "ModelNewest|null"),
+            ("rules", "AbilityRules|null"),
+        ],
+    },
+    Shape {
+        name: "ModelNewest",
+        fields: &[
+            ("receipt", "AbilityReceipt"),
+            ("recorded_at", "string"),
+            ("age_seconds", "integer|null"),
+            ("lowered", "LevelLowered|null"),
+        ],
+    },
+    Shape {
+        name: "ModelRecorded",
+        fields: &[
+            ("receipt_sha256", "string"),
+            ("recorded_at", "string"),
+            ("kept", "integer"),
+        ],
+    },
+    Shape {
+        name: "ModelRequest",
+        fields: &[
+            ("provider_id", "string"),
+            ("model_id", "string"),
+            ("version", "string"),
+            ("quantization", "?string|null"),
         ],
     },
     Shape {
