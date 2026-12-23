@@ -69,6 +69,24 @@ def test_an_arm_with_a_place_of_its_own_wins_nothing(order: Sequence[str]) -> No
     assert tokens is not None and tokens.estimate == pytest.approx(0.6, abs=0.01)
 
 
+def test_one_exchanged_round_is_already_more_than_a_rotation_leaves() -> None:
+    """36 rounds, so each of three arms was at each place 12 times. Two arms change their places in
+    one round: 11 against 13. An incomplete last round leaves a difference of one, not of two."""
+    shape = (1,) * 12
+    rows = fixed_rows(shape, ARMS)
+    assert problems(rows, shape) == ()
+    first = {"task": rows[0].task, "repetition": 0}
+    ours, lean = (
+        next(r for r in rows if r.arm == arm and r.task == first["task"])
+        for arm in ("ours", "lean")
+    )
+    rows = change(rows, {**first, "arm": "ours"}, attempt=lean.attempt)
+    rows = change(rows, {**first, "arm": "lean"}, attempt=ours.attempt)
+    (problem,) = problems(rows, shape)
+    assert problem.code == "ERR_STATS_ORDER"
+    assert "11 of 36" in problem.message and "13" in problem.message
+
+
 def test_one_arm_after_the_other_is_no_alternating_order() -> None:
     rows = sorted(fixed_rows(LARGE, ARMS), key=lambda r: (r.arm, r.attempt))
     assert [p.code for p in problems(list(renumbered(rows)), LARGE)] == ["ERR_STATS_ORDER"]
@@ -106,6 +124,20 @@ def test_a_quick_look_may_still_find_a_loss() -> None:
     first = by_arm(fixed_rows(LARGE, dearer), ("lean", "ours", "ours again"))
     assert evaluate(fixed_rows(LARGE, dearer), plan_for(LARGE)).of("lean").verdict == "worse"
     assert evaluate(first, plan_for(LARGE)).of("lean").verdict == "undecided"
+
+
+def test_a_higher_cost_in_another_run_is_no_verdict() -> None:
+    """The two baselines ran in turns today and give a sound band. The candidate ran last week, and
+    prices, caches and the machine were other ones."""
+    baselines = fixed_rows(LARGE, {arm: ARMS[arm] for arm in ("ours", "ours again")})
+    dearer = [replace(row, run="last week") for row in fixed_rows(LARGE, {"lean": (1.0, 1.5)})]
+    found = evaluate([*baselines, *dearer], plan_for(LARGE))
+    assert found.noise.ratios[Metric.TOKENS] == 1.0
+    lean = found.of("lean")
+    tokens = lean.ratios[Metric.TOKENS].per_solved
+    assert tokens is not None and tokens.lower is not None and tokens.lower > 1
+    assert lean.verdict == "undecided"
+    assert lean.reasons[0].code == "ERR_STATS_OTHER_RUN"
 
 
 def test_an_arm_of_the_run_that_the_plan_does_not_name_is_missed() -> None:
@@ -154,11 +186,15 @@ def _rotated(rows: Sequence[AttemptRow], names: Sequence[str]) -> list[AttemptRo
 
 
 def test_a_rerun_after_an_incident_keeps_the_place_of_the_first_try() -> None:
+    """Five rounds that the baseline began were cut off, and it ran again at the very end. It is
+    still the arm that found a cold machine there."""
     shape = (1,) * 9
     rows = fixed_rows(shape, ARMS)
-    cut = replace(rows[0], outcome="crashed", incident=True)
-    late = replace(rows[0], attempt=len(rows) + 1)
-    assert problems([cut, *rows[1:], late], shape) == ()
+    begun = [row for row in rows if row.arm == "ours" and row.attempt % 3 == 1][:5]
+    cut = [replace(row, outcome="crashed", incident=True) for row in begun]
+    late = [replace(row, attempt=100 + row.attempt) for row in begun]
+    kept = [row for row in rows if row not in begun]
+    assert problems([*cut, *kept, *late], shape) == ()
 
 
 def test_a_warm_cache_makes_no_winner() -> None:

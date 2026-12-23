@@ -14,7 +14,36 @@ computed, and the one further away from the estimate counts:
 2. *Family jackknife* with Student t and one degree of freedom less than there are families. This
    is the ordinary bound, and the only one for a noise band.
 
-MEASURED
+False claims in % of 1,000 experiments, with the truth exactly on the edge of the claim (families x
+repetitions; the largest rate of the worlds in `error_rates.py`):
+
+                                 30x3  30x5  45x3  45x5  60x3  60x5  80x3  80x5 125x3 125x5
+    cheaper, 95% solved           0.0   0.0   0.0   0.0   0.1   0.4   0.9   0.5   2.3   1.3
+    not worse, 95% solved         1.5   2.0   1.5   2.6   2.3   2.7   3.1   1.8   3.3   3.0
+    more solved, 95% solved       0.0   0.0   0.0   0.0   0.2   0.0   0.2   0.2   0.3   0.5
+    no limit, 95% solved         55.5  54.5  41.0  42.2  30.7  30.7  21.7  20.4   6.9   9.7
+    cheaper, 80% solved           0.0   0.0   0.2   0.2   0.3   0.4   0.9   0.6   1.7   1.4
+    not worse, 80% solved         1.6   0.9   2.3   1.4   2.5   2.4   2.9   2.7   2.9   3.4
+    more solved, 80% solved       0.3   0.0   1.2   0.0   0.2   0.2   1.8   0.8   1.8   1.3
+    no limit, 80% solved         54.0  54.3  41.5  42.5  27.7  31.2  20.2  17.9   6.5   8.9
+
+"No limit" is a world where nobody stops an attempt at the limit, and 2% of the families cost 100
+times as much. A sample often shows none of them, and no method can know it. So the claim is about
+work with a limit, and whoever uses the winner must stop an attempt there too.
+
+Whole verdicts "better" in % of 400 experiments, with equal quality and a true saving:
+
+                                 30x3  30x5  45x3  45x5  60x3  60x5  80x3  80x5 125x3 125x5
+    15% cheaper, 95% solved         0     0     0     0     1     0     8     9    74    84
+    30% cheaper, 95% solved         0     0    15    14    85    90    99   100   100   100
+    15% cheaper, 80% solved         0     0     0     0     1     0     9     8    56    62
+    30% cheaper, 80% solved         0     0    14    12    60    69    81    95    96    98
+
+Without any noise the least saving that can be proven is 52% with 30 families, 35% with 45, 26%
+with 60, 20% with 80 and 13% with 125. With a limit of 2 it is 31, 21, 16, 12 and 8%.
+
+A search through worlds of two and three kinds of families, summed over every outcome and not
+simulated, found nothing worse than 4.94%.
 
 The seed is fixed, so the same families always give the same bounds.
 """

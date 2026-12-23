@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from harness_eval.stats import AttemptRow, Evaluation, Metric, ValueSummary, evaluate
-from harness_eval.stats.bounds import DRAWS, SEED
+from harness_eval.stats.bounds import DRAWS, SEED, Side, saving
 from harness_protocol.decode import decode
 from harness_protocol.eval_generated import EvalReceipt
 from tests.harness_eval.stats.synthetic import (
@@ -236,6 +236,25 @@ def test_the_cost_of_every_attempt_stays_with_the_candidate() -> None:
     tokens = again.ratios[Metric.TOKENS]
     assert tokens.geometric_mean == pytest.approx(4 / 3)
     assert tokens.per_solved is not None and tokens.per_solved.estimate == pytest.approx(4 / 3)
+
+
+def test_an_unseen_family_may_cost_as_much_as_the_worst_that_was_seen() -> None:
+    """Two incidents at the limit and then half the usual cost: this family took 8.5 typical values
+    for each repetition, more than one attempt may take. So one that nobody saw may do it too."""
+    rows = fixed_rows(LARGE, {**EQUAL, "lean": (1.0, 0.5)})
+    first = [row for row in rows if row.arm == "lean" and row.task == rows[0].task]
+    cut = [
+        replace(row, attempt=10_000 * number + row.attempt, tokens=4 * tokens_of(0),
+                outcome="crashed", incident=True)
+        for row in first
+        for number in (1, 2)
+    ]  # fmt: skip
+    found = judged([*rows, *cut], LARGE).of("lean").ratios[Metric.TOKENS].per_solved
+    seen = [(8.5, 0.0, 1.0, 1.0), *[(0.5, 1.0, 1.0, 1.0)] * 124]
+    by_hand, too_small = (Side(seen, saving, (most, 0.0, 0.0, 1.0)) for most in (8.5, 4.0))
+    assert found is not None and found.upper is not None
+    assert found.upper == pytest.approx(math.exp(-by_hand.bound(0.05)), rel=1e-3)
+    assert found.upper > 1.05 * math.exp(-too_small.bound(0.05))
 
 
 def test_the_cost_of_our_incidents_never_makes_the_candidate_cheaper() -> None:

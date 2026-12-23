@@ -320,6 +320,26 @@ def test_an_unknown_cost_is_named_also_when_tokens_are_primary() -> None:
     assert "ERR_STATS_UNKNOWN_VALUE" in codes(success)
 
 
+@pytest.mark.parametrize(
+    ("families", "limit", "least"), [(30, 4.0, 52), (60, 4.0, 26), (125, 4.0, 13), (60, 2.0, 16)]
+)
+def test_few_families_can_prove_only_a_large_saving(
+    families: int, limit: float, least: int
+) -> None:
+    """All is solved and every task saves the same share. A kind of family that nobody saw may cost
+    the limit in every attempt and solve nothing, and by hand that leaves the saving `least`."""
+    shape = (1,) * families
+    unseen = 1 - 0.05 ** (1 / families)
+    by_hand = 1 - ((1 - unseen) ** 2 - limit * unseen) / (1 - unseen)
+    assert least - 1 < 100 * by_hand < least
+    for saved, is_proven in ((least - 2, False), (least + 1, True)):
+        arms = {"ours": SOLVED, "ours again": SOLVED, "lean": (1.0, 1 - saved / 100)}
+        rows = fixed_rows(shape, arms, 5)
+        result = evaluate(rows, plan_for(shape, repetitions=5, limit=limit)).of("lean")
+        assert (result.verdict == "better") is is_proven
+        assert ("gain-proven" in codes(result)) is is_proven
+
+
 def test_an_attempt_above_the_limit_makes_the_claim_impossible() -> None:
     """One of 375 attempts. What costs more than the limit once can cost any amount next time."""
     rows = fixed_rows(LARGE, {**AGAIN, "lean": (0.96, 0.6)})
