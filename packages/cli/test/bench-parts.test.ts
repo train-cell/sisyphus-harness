@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -152,23 +153,31 @@ describe("the private folder", () => {
     await expect(long).rejects.toThrow(/abort/i);
   });
 
-  it("what a killed measurement left is removed, and the folder of one that works is not", async () => {
+  const folderOf = (place: string, pid: number) => {
+    const folder = join(place, `hbench-${pid}-abc123`);
+    mkdirSync(folder);
+    writeFileSync(join(folder, "data"), "x");
+    return folder;
+  };
+
+  it("what a killed measurement left is removed, and nothing of anybody else", async () => {
     const place = base();
     const gone = Number(execFileSync("/bin/sh", ["-c", "echo $$"], { encoding: "utf8" }));
-    const [left, used, other] = [
-      `hbench-${gone}-abc123`,
-      `hbench-${process.ppid}-abc123`,
-      "somebody-else",
-    ].map((name) => join(place, name));
-    for (const folder of [left, used, other]) {
-      mkdirSync(folder ?? "");
-      writeFileSync(join(folder ?? "", "data"), "x");
-    }
+    const left = folderOf(place, gone);
+    const other = join(place, "somebody-else");
+    mkdirSync(other);
     workshopIn(place);
-    expect([left, used, other].map((folder) => existsSync(folder ?? ""))).toEqual([
-      false,
-      true,
-      true,
-    ]);
+    expect([left, other].map((folder) => existsSync(folder))).toEqual([false, true]);
+  });
+
+  it("does not open beside a measurement that works, and leaves its folder alone", async () => {
+    const place = base();
+    const used = folderOf(place, process.ppid);
+    expect(() => workshopIn(place)).toThrow(/another measurement/);
+    expect(readdirSync(place)).toEqual([`hbench-${process.ppid}-abc123`]);
+    // Its number went to a program that began later. That one is no measurement, and nobody waits for it for ever.
+    const longAgo = new Date("2026-01-01T00:00:00Z");
+    utimesSync(used, longAgo, longAgo);
+    workshopIn(place);
   });
 });

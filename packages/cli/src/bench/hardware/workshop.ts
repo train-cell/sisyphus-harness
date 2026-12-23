@@ -1,14 +1,15 @@
 /**
  * The private folder of a measurement and every program that it starts. Both are gone when it closes, also after Ctrl-C or with
- * its window, and the next measurement removes what one left behind that was killed.
+ * its window, and the next measurement removes what one left behind that was killed. While one works, no other one opens.
  */
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
+import { NotAvailable } from "../../errors.ts";
 
 /** The name has the process in it, so that a later measurement knows whether anybody still uses the folder. */
 const NAME = /^hbench-(\d+)-/;
@@ -42,7 +43,7 @@ export class Workshop {
   static open(env: Env): Workshop {
     // On Linux /tmp often lies in the memory, and then nothing here would measure the disk.
     const base = env.TMPDIR || (process.platform === "linux" ? "/var/tmp" : tmpdir());
-    removeLeft(base);
+    if (removeLeft(base)) throw anotherWorks();
     return new Workshop(mkdtempSync(join(base, `hbench-${process.pid}-`)));
   }
 
@@ -123,20 +124,32 @@ export class ProgramFailed extends Error {
   }
 }
 
-/** Folders of measurements whose process is gone. Only those of this user, and only with this name. */
-function removeLeft(base: string): void {
+/** Two at the same time would measure each other: each of them finds a slower computer than there is. */
+export const anotherWorks = (): NotAvailable =>
+  new NotAvailable(
+    "another measurement of this computer works already, and two would measure each other. Try again when it has ended",
+  );
+
+/**
+ * Removes the folders of measurements whose process is gone. Only those of this user, and only with this name. True when there is one
+ * whose process works.
+ */
+function removeLeft(base: string): boolean {
+  let isAnother = false;
   for (const name of readdirSync(base)) {
     const pid = Number(NAME.exec(name)?.[1] ?? 0);
-    if (pid === 0 || isAlive(pid)) continue;
+    if (pid === 0) continue;
     const folder = join(base, name);
     try {
       const found = lstatSync(folder);
       if (!found.isDirectory() || found.uid !== process.getuid?.()) continue;
-      rmSync(folder, { recursive: true, force: true });
+      if (!isAlive(pid)) rmSync(folder, { recursive: true, force: true });
+      else if (pid !== process.pid && hasMade(pid, found.mtimeMs)) isAnother = true;
     } catch {
       // intentionally ignored: another measurement removes it at this moment, and the next one looks again
     }
   }
+  return isAnother;
 }
 
 function isAlive(pid: number): boolean {
@@ -146,4 +159,18 @@ function isAlive(pid: number): boolean {
     // A process of somebody else lives too.
     return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
+}
+
+/**
+ * Whether a process that lives has made a folder that was last changed then. The number of a killed one may belong to another program by
+ * now, which began later. Its folder stays, because a clock that was changed looks the same.
+ */
+function hasMade(pid: number, changedMs: number): boolean {
+  const { stdout } = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], {
+    encoding: "utf8",
+    env: { LC_ALL: "C", TZ: "UTC" },
+  });
+  const began = Date.parse(`${stdout?.trim()} UTC`);
+  // Without an answer it counts as the one that made it.
+  return Number.isNaN(began) || began <= changedMs;
 }
