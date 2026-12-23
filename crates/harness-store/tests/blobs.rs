@@ -539,3 +539,20 @@ fn several_contents_are_kept_with_one_act_or_not_at_all() {
     assert_eq!(large.unwrap_err().code(), ErrorCode::BlobTooLarge);
     assert_eq!(blob_files(&env).len(), 1, "no temporary file is left");
 }
+
+/// A file that a loss of power or a person has damaged carries the name of a content that it does not hold.
+#[test]
+fn a_damaged_file_is_made_whole_when_its_content_comes_again() {
+    let env = Env::new();
+    let store = env.store();
+    let text = "ολόκληρο κείμενο".as_bytes();
+    let digest = store.blobs.put(text, &options("home", 1024)).unwrap();
+    let path = env.root.join("blobs").join(&digest);
+    for damaged in [&text[..5], &vec![b'x'; text.len()], b""] {
+        fs::write(&path, damaged).unwrap();
+        assert!(store.blobs.get(&digest, "home").is_err());
+        store.blobs.put(text, &options("home", 1024)).unwrap();
+        assert_eq!(store.blobs.get(&digest, "home").unwrap(), text);
+        assert_eq!(blob_files(&env), [digest.as_str()]);
+    }
+}
