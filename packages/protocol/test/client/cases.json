@@ -743,6 +743,42 @@
       ]
     },
     {
+      "id": "fake-needs-review-is-typed-and-never-repeated",
+      "server": "fake",
+      "script": "needs_review",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "store.put_blob",
+              "params": {
+                "project_id": "proj-alpha",
+                "retention_class": "temporary",
+                "data_hex": "00ff"
+              },
+              "expect": {
+                "error": {
+                  "code": "ERR_NEEDS_REVIEW",
+                  "outcome": "answered",
+                  "retry": "never"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "expect_fake_seen": {
+            "store.put_blob": 1
+          }
+        }
+      ]
+    },
+    {
       "id": "fake-run-token-connects-as-a-worker",
       "server": "fake",
       "script": "plain",

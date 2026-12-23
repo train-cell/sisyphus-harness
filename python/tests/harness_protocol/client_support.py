@@ -31,6 +31,7 @@ BLOB_TEXT_BYTES: Final[int] = 5 << 20
 RUN_TOKEN: Final[re.Pattern[str]] = re.compile(r"v1\.[0-9a-f]+\.[0-9a-f]{64}")
 SCRIPTS: Final[tuple[str, ...]] = (
     "stale_lease",
+    "needs_review",
     "plain",
     "half_line",
     "garbage",
@@ -323,6 +324,11 @@ class FakeKernel:
                     }
                 )
             )
+        elif script == "needs_review":
+            # A store write that the kernel cannot explain answers with the review code.
+            if method == "store.put_blob":
+                conn.sendall(_failure(request_id, -32005, "ERR_NEEDS_REVIEW"))
+                return
         elif script == "half_line":
             conn.sendall(b'{"jsonrpc":"2.0","id":"')
             conn.shutdown(socket.SHUT_WR)

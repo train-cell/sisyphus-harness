@@ -56,9 +56,15 @@ class StaleBaseError(KernelError):
     repeated."""
 
 
+class NeedsReviewError(KernelError):
+    """ERR_NEEDS_REVIEW: a store command stopped where no known state explains it. A person must
+    look at it before this command can be repeated. Never repeated."""
+
+
 _TYPED: Final[dict[str, type[KernelError]]] = {
     "ERR_COMMAND_CONFLICT": CommandConflictError,
     "ERR_STALE_BASE": StaleBaseError,
+    "ERR_NEEDS_REVIEW": NeedsReviewError,
 }
 
 

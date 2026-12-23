@@ -25,7 +25,12 @@ from harness_protocol.client.common import (
     Principal,
     Retry,
 )
-from harness_protocol.client.errors import CommandConflictError, KernelError, StaleBaseError
+from harness_protocol.client.errors import (
+    CommandConflictError,
+    KernelError,
+    NeedsReviewError,
+    StaleBaseError,
+)
 from harness_protocol.client.methods import METHODS
 from harness_protocol.client.socket_path import assert_socket_path
 from harness_protocol.client.token import Token, read_token
@@ -45,6 +50,7 @@ __all__ = [
     "JsonObject",
     "KernelClient",
     "KernelError",
+    "NeedsReviewError",
     "Outcome",
     "Principal",
     "Retry",

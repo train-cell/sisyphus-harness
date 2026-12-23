@@ -25,7 +25,8 @@ export type Script =
   | "reply_too_large"
   | "silent"
   | "notify"
-  | "stale_lease";
+  | "stale_lease"
+  | "needs_review";
 
 /** What a custom hook sees: the request, the connection number (from 1) and how it may answer. */
 export interface Hook {
@@ -247,6 +248,13 @@ export async function startFakeKernel(
         // The kernel refuses a subscriber whose lease has moved on: a failure without an ID, then the close.
         socket.end(failure(null, -32002, "ERR_STALE_LEASE"));
         return;
+      case "needs_review":
+        // A store write whose crash cannot be explained: the kernel answers with the review code and keeps the connection.
+        if (request.method === "store.put_blob") {
+          socket.write(failure(request.id, -32005, "ERR_NEEDS_REVIEW"));
+          return;
+        }
+        break;
       case "plain":
         break;
     }

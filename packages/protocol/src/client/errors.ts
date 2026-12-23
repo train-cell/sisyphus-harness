@@ -80,9 +80,21 @@ export class StaleBaseError extends KernelError {
   }
 }
 
+/**
+ * ERR_NEEDS_REVIEW: a store command stopped where no known state explains it. A person must look at it before this
+ * command can be repeated. Never retried.
+ */
+export class NeedsReviewError extends KernelError {
+  constructor(init: KernelErrorInit) {
+    super(init);
+    this.name = "NeedsReviewError";
+  }
+}
+
 const TYPED: Readonly<Record<string, new (init: KernelErrorInit) => KernelError>> = {
   ERR_COMMAND_CONFLICT: CommandConflictError,
   ERR_STALE_BASE: StaleBaseError,
+  ERR_NEEDS_REVIEW: NeedsReviewError,
 };
 
 /** The error for a kernel code: the typed class when the code has one, otherwise a KernelError. */

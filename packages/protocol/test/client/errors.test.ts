@@ -1,7 +1,7 @@
 import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 
-import { KernelError } from "../../src/client/errors.ts";
+import { KernelError, kernelErrorFor, NeedsReviewError } from "../../src/client/errors.ts";
 
 describe("KernelError", () => {
   const error = new KernelError({
@@ -44,5 +44,22 @@ describe("KernelError", () => {
     });
     expect(greek.message).toBe("δεν βρέθηκε");
     expect(greek.retry).toBe("never");
+  });
+});
+
+describe("typed kernel errors", () => {
+  it("maps ERR_NEEDS_REVIEW to NeedsReviewError, which is a KernelError and is never retried", () => {
+    const error = kernelErrorFor({
+      code: "ERR_NEEDS_REVIEW",
+      message: "the command needs a review before it can be repeated",
+      outcome: "answered",
+      retry: "never",
+      rpcCode: -32005,
+    });
+    expect(error).toBeInstanceOf(NeedsReviewError);
+    expect(error).toBeInstanceOf(KernelError);
+    expect(error.name).toBe("NeedsReviewError");
+    expect(error.code).toBe("ERR_NEEDS_REVIEW");
+    expect(error.retry).toBe("never");
   });
 });

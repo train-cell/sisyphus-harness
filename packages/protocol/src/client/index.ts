@@ -13,6 +13,7 @@ export {
   CommandConflictError,
   KernelError,
   type KernelErrorInit,
+  NeedsReviewError,
   type Outcome,
   type Retry,
   StaleBaseError,

@@ -3,7 +3,8 @@ secrets (plan H1)."""
 
 from __future__ import annotations
 
-from harness_protocol.client import KernelError
+from harness_protocol.client import KernelError, NeedsReviewError
+from harness_protocol.client.errors import typed_error
 
 
 def test_text_names_the_code_and_the_outcome() -> None:
@@ -42,3 +43,16 @@ def test_details_cannot_be_changed_after_the_error_is_made() -> None:
     error = KernelError("ERR_SOCKET_PATH", "too long", outcome="not_sent", details=details)
     details["length"] = 99
     assert error.details == {"length": 3}
+
+
+def test_needs_review_is_a_typed_error_that_is_never_repeated() -> None:
+    error = typed_error(
+        "ERR_NEEDS_REVIEW",
+        "the command needs a review before it can be repeated",
+        outcome="answered",
+        rpc_code=-32005,
+    )
+    assert isinstance(error, NeedsReviewError)
+    assert isinstance(error, KernelError)
+    assert error.code == "ERR_NEEDS_REVIEW"
+    assert error.retry == "never"
