@@ -148,7 +148,8 @@ def test_no_handle_stays_open(lab: Lab) -> None:
         lab.vault.remember(claim(f"Σημείωση {number}.", layer="episodic"))
         with pytest.raises(MemoryFailure):
             lab.vault.files.create("10_episodic/link/x.md", b"x")
-    assert _open_handles() == before
+    # Fewer is fine: something that an earlier test left behind may be collected meanwhile.
+    assert _open_handles() <= before
 
 
 def test_a_note_has_a_largest_size(lab: Lab) -> None:
