@@ -79,7 +79,7 @@ def _answer_block(lines: list[str], data: dict[str, Any], bad: bool) -> None:
 
 def _answers_text(draft: dict[str, Any]) -> str:
     lines = [
-        "# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.",
+        "# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.",
         "",
     ]
     _answer_block(lines, draft.get("good", {}), bad=False)
