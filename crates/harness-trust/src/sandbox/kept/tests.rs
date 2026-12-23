@@ -1,7 +1,7 @@
 //! What counts as brought, and what a search says that did not come to its end.
 
 use super::*;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 
 struct Project {
     _folder: tempfile::TempDir,
@@ -154,4 +154,124 @@ fn a_link_that_shows_a_kept_file_only_later_is_put_aside_then() {
     symlink("../node_modules", &link).unwrap();
     kept.put_aside().unwrap_err();
     assert!(!project.has("src/q"));
+}
+
+/// Two commands can run in one project. While the files of the first are put aside, the second exchanges the folder around them for a link.
+#[test]
+fn nothing_is_put_aside_behind_a_link_that_took_the_place_of_a_folder() {
+    let (project, other) = (Project::new(), Project::new());
+    other.write("CLAUDE.md");
+    let link = project.top.join("src/p");
+    symlink(&other.top, &link).unwrap();
+    assert!(!aside(&link.join("CLAUDE.md"), |_| false));
+    symlink("CLAUDE.md", other.top.join("GEMINI.md")).unwrap();
+    assert!(!aside_link(&link.join("GEMINI.md")));
+    let mut names: Vec<_> = fs::read_dir(&other.top)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["CLAUDE.md", "GEMINI.md", "src"]);
+}
+
+/// Nobody could see what was in it. So nothing in it gets another name, and it is shut again, so that nobody reads it before a person looks.
+#[test]
+fn a_file_in_a_folder_that_was_shut_before_stays_when_a_command_opens_it() {
+    for opened in [0o700, 0o500, 0o755] {
+        let project = Project::new();
+        project.write("docs/shut/CLAUDE.md");
+        let shut = project.top.join("docs/shut");
+        let chmod = |mode| fs::set_permissions(&shut, fs::Permissions::from_mode(mode)).unwrap();
+        chmod(0o000);
+        let kept = project.kept();
+        chmod(opened);
+        let error = kept.put_aside().unwrap_err();
+        assert!(error.message().contains("docs/shut"), "{error}");
+        let mode = fs::metadata(&shut).unwrap().mode() & 0o7777;
+        assert_eq!(mode, 0, "{opened:o}: {error}");
+        chmod(0o700);
+        assert!(project.has("docs/shut/CLAUDE.md"), "{opened:o}: {error}");
+    }
+    // With nothing of this kind in it the command has done no harm, and it stays open.
+    let project = Project::new();
+    project.write("docs/shut/a.md");
+    let shut = project.top.join("docs/shut");
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o000)).unwrap();
+    let kept = project.kept();
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(kept.put_aside(), Ok(()));
+    assert_eq!(fs::metadata(&shut).unwrap().mode() & 0o7777, 0o755);
+}
+
+/// A name in the list can stand for another file a moment later. One that was there before keeps its name.
+#[test]
+fn a_file_that_is_known_by_its_number_is_not_put_aside() {
+    let project = Project::new();
+    project.write("CLAUDE.md");
+    let path = project.top.join("CLAUDE.md");
+    let number = number_at(&path).unwrap();
+    assert!(!aside(&path, |it| it == number));
+    assert!(project.has("CLAUDE.md"));
+    assert!(aside(&path, |it| it != number));
+    assert!(project.has("CLAUDE.md.put-aside"));
+}
+
+/// Git reads `HEAD` as a file. Three folders with such names are parts of a page.
+#[test]
+fn a_folder_with_the_name_head_makes_no_repository() {
+    let project = Project::new();
+    let kept = project.kept();
+    for name in ["head/a.ts", "objects/a.ts", "refs/a.ts", "commondir"] {
+        project.write(&format!("src/{name}"));
+    }
+    assert_eq!(kept.put_aside(), Ok(()));
+    assert!(project.has("src/head/a.ts") && project.kept().git().is_empty());
+}
+
+#[test]
+fn a_look_behind_a_link_that_has_no_end_in_time_says_so() {
+    let project = Project::new();
+    for number in 0..2_000 {
+        project.write(&format!("node_modules/q/{number}"));
+    }
+    let doors = Doors {
+        open: &is_usable,
+        is_new_git: &|_| false,
+    };
+    let link = project.top.join("src/q");
+    symlink("../node_modules/q", &link).unwrap();
+    let mut kept = project.kept();
+    // Only the link is looked at, so the walk through the project itself does not stop first.
+    kept.areas = vec![project.top.join("src")];
+    fs::rename(&link, project.top.join("src/new")).unwrap();
+    let mut limit = Limit {
+        entries: usize::MAX,
+        until: Some(Instant::now()),
+    };
+    assert!(
+        kept.search
+            .below(&kept.areas[0], &doors, &mut limit)
+            .is_whole
+    );
+    let error = kept.put_aside_until(Instant::now()).unwrap_err();
+    assert!(error.message().contains("its end"), "{error}");
+}
+
+/// A link leads out of the scope. What this user has shut there is no work of the command.
+#[test]
+fn a_look_behind_a_link_opens_nothing_where_the_command_could_not_write() {
+    let project = Project::new();
+    project.write("node_modules/q/shut/a");
+    let shut = project.top.join("node_modules/q/shut");
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o000)).unwrap();
+    let mut kept = project.kept();
+    kept.areas = vec![project.top.join("src")];
+    kept.shut.clear();
+    symlink("../node_modules/q", project.top.join("src/q")).unwrap();
+    let outcome = kept.put_aside();
+    let mode = fs::metadata(&shut).unwrap().mode() & 0o7777;
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(mode, 0);
+    let error = outcome.unwrap_err();
+    assert!(error.message().contains("node_modules/q/shut"), "{error}");
 }

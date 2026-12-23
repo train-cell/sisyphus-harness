@@ -32,6 +32,10 @@ without it.
   show it. The first list refuses a project with more than 2,000 folders above kept files, or with 2 million entries. The second list has no limit
   of entries. When it does not come to its end in 60 seconds, or a folder stays shut, or a name cannot be changed, the error says exactly that. What is
   covered and what is not is in [guards](guards.md).
+- **Nothing that was there before a command gets another name.** Files are compared by their number on the disk, not by their spelling. Another
+  command can run in the same project and exchange a folder for a link at any moment, so a name is changed in a folder that was opened step by
+  step, and no step may be a link. Otherwise it could reach files outside the project. Nobody knows what was in a folder that was shut before the
+  command. When it is open afterwards and shows a kept file, it is shut again and named, and nothing in it is touched.
 - **`packages = true` in a path rule lets package managers work.** Below `node_modules` and `site-packages` a refusal or question of that rule does
   not hold for writing. `npm ci` unpacks packages that bring their own `.github`, `.npmrc` or a test key, and nothing of that runs by itself in
   the project around it. Reading keys there stays closed.
@@ -114,6 +118,9 @@ without it.
 - A program that is killed after it has made the folder of a run and before the first file in it (`maker`) leaves an empty folder. Nobody removes
   it, like the folders of versions before this file: they do not say whose they are.
 - A person or an editor that makes a kept file by hand in the same project while a command runs finds it put aside, and the run names it.
+- Two things of a person can still get another name, and the run names both. A link that was there and showed nothing becomes a small text file with
+  its target when a package behind it brings a kept file: an earlier command could have made that link. And a file `HEAD` is put aside when a command
+  makes the folders `objects` and `refs` beside it.
   When kernel and command are killed together, nobody looks for new names after that run.
 - A command cannot make a folder `.github`, `.vscode`, `.cargo`, `.docker` or `.kube` in a project that has none, because such a folder can also
   arrive full. In one that is there it can make every file that is not kept. A command that names the kept file in it (`cp a .github/workflows/b.yml`)

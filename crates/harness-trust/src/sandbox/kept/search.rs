@@ -93,7 +93,7 @@ impl Limit {
 
 /// What a walk does at a door.
 pub(super) struct Doors<'a> {
-    /// Opens a folder that this user has shut. False when it stays shut.
+    /// Whether this folder can be looked into. It may open one that this user has shut.
     pub open: &'a dyn Fn(&Path) -> bool,
     /// Whether this folder with the name `.git` is looked into. What was there before nobody could change.
     pub is_new_git: &'a dyn Fn(&Path) -> bool,
@@ -119,9 +119,10 @@ struct GitParts {
 }
 
 impl GitParts {
-    fn add(&mut self, folded: &str, entry: &fs::DirEntry) {
+    fn add(&mut self, folded: &str, is_folder: bool, entry: &fs::DirEntry) {
         match folded {
-            "head" => self.head = Some(entry.path()),
+            // Git reads it as a file or as a link.
+            "head" if !is_folder => self.head = Some(entry.path()),
             "objects" => self.has_objects = true,
             "refs" => self.has_refs = true,
             "commondir" => self.has_common = true,
@@ -203,21 +204,25 @@ impl Search {
         )
     }
 
-    /// Whether a link shows a file under a name that is kept, although no pattern holds where the file is. What lies elsewhere in the
-    /// project is found there, and no command can change what lies outside of it.
-    pub(super) fn shows_kept(&self, link: &Path, doors: &Doors<'_>, limit: &mut Limit) -> bool {
-        let Ok(real) = link.canonicalize() else {
-            return false;
-        };
-        let is_free = self
-            .results
+    /// Whether this lies in the folder for build tools.
+    pub(super) fn is_result(&self, path: &Path) -> bool {
+        self.results
             .as_ref()
-            .is_some_and(|top| real.starts_with(top))
-            || real.ancestors().any(|folder| self.is_left_out(folder));
-        is_free && real.is_dir() && {
-            let found = self.walk(real, link.to_path_buf(), false, true, doors, limit);
-            !found.names.is_empty()
-        }
+            .is_some_and(|top| path.starts_with(top))
+    }
+
+    /// The first file that a link shows under a name that is kept, although no pattern holds where the file is. None when the link leads to
+    /// no such place: what lies elsewhere in the project is found there, and no command can change what lies outside of it.
+    pub(super) fn behind(
+        &self,
+        link: &Path,
+        doors: &Doors<'_>,
+        limit: &mut Limit,
+    ) -> Option<Found> {
+        let real = link.canonicalize().ok().filter(|real| real.is_dir())?;
+        let is_free =
+            self.is_result(&real) || real.ancestors().any(|folder| self.is_left_out(folder));
+        is_free.then(|| self.walk(real, link.to_path_buf(), false, true, doors, limit))
     }
 
     /// `behind` says that the walk began behind a link. Then it follows the links that it meets, and one name is enough.
@@ -256,7 +261,7 @@ impl Search {
             if behind && !(found.names.is_empty() && seen.insert(step.real.clone())) {
                 continue;
             }
-            let is_open = is_usable(&step.real) || (doors.open)(&step.real);
+            let is_open = (doors.open)(&step.real);
             let Some(entries) = is_open.then(|| fs::read_dir(&step.real).ok()).flatten() else {
                 found.shut.push(step.real);
                 continue;
@@ -277,7 +282,7 @@ impl Search {
                 let kind = entry.file_type();
                 let is_folder = kind.as_ref().is_ok_and(fs::FileType::is_dir);
                 let is_link = kind.is_ok_and(|kind| kind.is_symlink());
-                parts.add(&folded, &entry);
+                parts.add(&folded, is_folder, &entry);
                 if step.is_free && !is_folder && !(is_link && behind) && folded != ".git" {
                     // Most files of a project lie in its packages.
                     continue;
@@ -346,7 +351,7 @@ fn folded(name: &OsStr) -> String {
 }
 
 /// Whether this user can list a folder and go into it.
-fn is_usable(folder: &Path) -> bool {
+pub(super) fn is_usable(folder: &Path) -> bool {
     folder.symlink_metadata().is_ok_and(|meta| {
         meta.uid() != getuid().as_raw() || meta.permissions().mode() & 0o500 == 0o500
     })

@@ -13,11 +13,11 @@ mod search;
 use super::plan::refuse;
 use crate::error::{Code, Result, TrustError};
 use crate::rules::Pattern;
-use aside::{ENDING, aside, aside_link};
-use search::{Doors, Found, Limit, Search};
+use aside::{ENDING, aside, aside_link, set_mode};
+use search::{Doors, Found, Limit, Search, is_usable};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, Metadata};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -49,8 +49,8 @@ pub(super) struct Kept {
     git: BTreeSet<PathBuf>,
     /// Links that showed a kept file already.
     showing: BTreeMap<PathBuf, Number>,
-    /// Folders that nobody could look into. The second list has those of which even that much is not known.
-    shut: HashMap<Number, Changed>,
+    /// Folders that nobody could look into, with their mode. The second list has those of which even that much is not known.
+    shut: HashMap<Number, (Changed, u32)>,
     unknown: HashSet<PathBuf>,
 }
 
@@ -92,7 +92,7 @@ impl Kept {
         };
         // Nothing of the person is opened, and git data that is there stays as it is.
         let doors = Doors {
-            open: &|_| false,
+            open: &is_usable,
             is_new_git: &|_| false,
         };
         let mut limit = Limit {
@@ -101,10 +101,15 @@ impl Kept {
         };
         let mut is_whole = true;
         for area in &kept.areas {
-            let found = kept.search.below(area, &doors, &mut limit);
+            let mut found = kept.search.below(area, &doors, &mut limit);
             is_whole &= found.is_whole;
             for link in found.links {
-                if kept.search.shows_kept(&link, &doors, &mut limit)
+                let Some(mut shown) = kept.search.behind(&link, &doors, &mut limit) else {
+                    continue;
+                };
+                is_whole &= shown.is_whole;
+                found.shut.append(&mut shown.shut);
+                if !shown.names.is_empty()
                     && let Some(number) = number_at(&link)
                 {
                     kept.showing.insert(link, number);
@@ -112,7 +117,10 @@ impl Kept {
             }
             for folder in found.shut {
                 match folder.symlink_metadata() {
-                    Ok(meta) => drop(kept.shut.insert(number_of(&meta), changed(&meta))),
+                    Ok(meta) => {
+                        let as_it_was = (changed(&meta), meta.mode());
+                        kept.shut.insert(number_of(&meta), as_it_was);
+                    }
                     Err(_) => drop(kept.unknown.insert(folder)),
                 }
             }
@@ -200,15 +208,17 @@ impl Kept {
     }
 
     fn put_aside_until(&self, until: Instant) -> Result<()> {
-        // A command can shut a folder to hide what it has put there. One that was shut before stays as it is.
+        // A command can shut a folder to hide what it has put there. One that was shut before stays as it is, and so does all that is in it.
         let open = |folder: &Path| {
-            folder.symlink_metadata().is_ok_and(|meta| {
-                let mode = fs::Permissions::from_mode(meta.mode() & 0o7777 | 0o700);
-                !self.shut.contains_key(&number_of(&meta))
-                    && fs::set_permissions(folder, mode).is_ok()
-            })
+            is_usable(folder)
+                || folder.symlink_metadata().is_ok_and(|meta| {
+                    self.may_be_changed(folder)
+                        && self.was_shut(folder).is_none()
+                        && set_mode(folder, number_of(&meta), meta.mode() | 0o700)
+                })
         };
-        let is_same = |path: &Path| number_at(path).is_some_and(|it| self.files.contains(&it));
+        let is_known = |number: Number| self.files.contains(&number);
+        let is_same = |path: &Path| number_at(path).is_some_and(is_known);
         let doors = Doors {
             open: &open,
             is_new_git: &|folder| !is_same(folder),
@@ -221,22 +231,35 @@ impl Kept {
         for area in &self.areas {
             let found = self.search.below(area, &doors, &mut limit);
             left.is_unfinished |= !found.is_whole;
-            let is_new = |path: &PathBuf| !self.names.contains(path) && !is_same(path);
-            left.came
-                .extend(found.names.iter().filter(|path| is_new(path)).cloned());
-            for link in &found.links {
-                let was_there = self.showing.get(link).copied();
-                let is_known = was_there.is_some() && was_there == number_at(link);
-                if !is_known && self.search.shows_kept(link, &doors, &mut limit) {
-                    left.links.insert(link.clone());
+            let is_new = |path: &&PathBuf| !self.names.contains(*path) && !is_same(path);
+            for path in found.names.iter().filter(is_new) {
+                // It can be a file of the person that nobody could see. When its folder is shut again, nothing reads it.
+                if let Some((folder, number, mode)) = self.was_shut(path) {
+                    set_mode(folder, number, mode);
+                    left.shut.insert(folder.to_path_buf());
+                } else {
+                    left.came.insert(path.clone());
                 }
             }
-            left.is_unfinished |= limit.entries == 0;
+            for link in &found.links {
+                let was_there = self.showing.get(link).copied();
+                if was_there.is_some() && was_there == number_at(link) {
+                    continue;
+                }
+                let Some(shown) = self.search.behind(link, &doors, &mut limit) else {
+                    continue;
+                };
+                left.is_unfinished |= !shown.is_whole;
+                if !shown.names.is_empty() {
+                    left.links.insert(link.clone());
+                }
+                left.shut.extend(self.newly_shut(shown));
+            }
             left.shut.extend(self.newly_shut(found));
         }
         // What is deepest goes first: a folder with another name would give its files another path.
         for path in left.came.iter().rev() {
-            left.stays |= !aside(path);
+            left.stays |= !aside(path, is_known);
         }
         for link in &left.links {
             left.stays |= !aside_link(link);
@@ -245,10 +268,30 @@ impl Kept {
         left.into_result(&self.search)
     }
 
+    /// Where the command could write. Behind a link that it made are other places too.
+    fn may_be_changed(&self, folder: &Path) -> bool {
+        self.areas.iter().any(|area| folder.starts_with(area)) || self.search.is_result(folder)
+    }
+
+    /// The folder on the way to this path that nobody could look into before the command, with the mode that it had.
+    fn was_shut<'a>(&self, path: &'a Path) -> Option<(&'a Path, Number, u32)> {
+        if self.shut.is_empty() {
+            return None;
+        }
+        path.ancestors().find_map(|folder| {
+            let number = number_at(folder)?;
+            let (_, mode) = self.shut.get(&number)?;
+            Some((folder, number, *mode))
+        })
+    }
+
     /// The folders that nobody can look into, without those that were so before and that nobody has touched since.
     fn newly_shut(&self, found: Found) -> impl Iterator<Item = PathBuf> {
         let is_new = |folder: &PathBuf| match folder.symlink_metadata() {
-            Ok(meta) => self.shut.get(&number_of(&meta)) != Some(&changed(&meta)),
+            Ok(meta) => {
+                let was = self.shut.get(&number_of(&meta));
+                was.is_none_or(|(was, _)| *was != changed(&meta))
+            }
             Err(_) => !self.unknown.contains(folder),
         };
         found.shut.into_iter().filter(is_new)
