@@ -16,6 +16,7 @@ pub mod devices;
 mod disk;
 pub mod effects;
 pub mod entries;
+pub mod entry_tree;
 pub mod error;
 pub mod evolution;
 pub mod fault;

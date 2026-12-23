@@ -580,6 +580,9 @@ pub const METHODS: &[Spec] = &[
     row("ledger.get_branch", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("BranchRequest"))
         .answers(Answer::Shape("[EntryRecord]")),
+    row("ledger.session_entries", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("SessionEntries"))
+        .answers(Answer::Shape("EntryNodes")),
     row("ledger.session_search", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("EntrySearch"))
         .answers(Answer::Shape("[EntryHit]")),
@@ -1117,6 +1120,19 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "EntryNode",
+        fields: &[
+            ("seq", "integer"),
+            ("entry", "EntryRecord"),
+            ("run_id", "string|null"),
+            ("message", "[string]|null"),
+        ],
+    },
+    Shape {
+        name: "EntryNodes",
+        fields: &[("nodes", "[EntryNode]"), ("open_runs", "[string]")],
+    },
+    Shape {
         name: "EntryRecord",
         fields: &[
             ("entry_id", "string"),
@@ -1210,6 +1226,7 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("source_id", "string"),
             ("at_turn", "integer"),
+            ("at_entry", "?string|null"),
             ("new_id", "?string|null"),
         ],
     },
@@ -1762,6 +1779,14 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "SecretValue",
         fields: &[("name", "string"), ("value", "string")],
+    },
+    Shape {
+        name: "SessionEntries",
+        fields: &[
+            ("session_id", "string"),
+            ("after", "integer"),
+            ("limit", "integer"),
+        ],
     },
     Shape {
         name: "SessionList",

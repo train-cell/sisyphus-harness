@@ -1874,6 +1874,16 @@
             "at_turn": {
               "t": "int"
             },
+            "at_entry": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "contract",
+                  "name": "Id"
+                }
+              }
+            },
             "new_id": {
               "t": "optional",
               "of": {
@@ -3148,6 +3158,97 @@
           },
           "updated_at": {
             "t": "str"
+          }
+        }
+      }
+    },
+    "ledger.session_entries": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "SessionEntries",
+        "result": "EntryNodes"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "str"
+          },
+          "after": {
+            "t": "int"
+          },
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "nodes": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "seq": {
+                  "t": "int"
+                },
+                "entry": {
+                  "t": "object",
+                  "fields": {
+                    "entry_id": {
+                      "t": "str"
+                    },
+                    "session_id": {
+                      "t": "str"
+                    },
+                    "parent_entry_id": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "str"
+                      }
+                    },
+                    "turn_index": {
+                      "t": "int"
+                    },
+                    "role": {
+                      "t": "str"
+                    },
+                    "content_sha256": {
+                      "t": "str"
+                    },
+                    "created_at": {
+                      "t": "str"
+                    }
+                  }
+                },
+                "run_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "message": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "list",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "open_runs": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
           }
         }
       }

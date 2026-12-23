@@ -118,6 +118,21 @@ export interface OutboxRecord {
   readonly last_error: string | null;
   readonly state: OutboxState;
 }
+/** An entry with its place in the tree of its session. */
+export interface EntryNode {
+  /** Grows with every entry of every branch. */
+  readonly seq: number;
+  readonly entry: EntryRecord;
+  /** The run of this session that wrote it. Null for a copy in a fork, and for an entry that no run wrote. */
+  readonly run_id: string | null;
+  /** The handles of the exact message, in order. */
+  readonly message: string[] | null;
+}
+export interface EntryNodes {
+  readonly nodes: EntryNode[];
+  /** The runs of the session that have not ended, oldest first. */
+  readonly open_runs: string[];
+}
 export interface EntryRecord {
   readonly entry_id: string;
   readonly session_id: string;
@@ -227,7 +242,13 @@ export interface LedgerMethods {
     result: SnapshotRecord;
   };
   "ledger.fork_session": {
-    params: { source_id: string; at_turn: number; new_id?: string | null };
+    params: {
+      source_id: string;
+      at_turn: number;
+      /** The fork gets the path to this entry and no other branch. The turn is the one of the entry. */
+      at_entry?: string | null;
+      new_id?: string | null;
+    };
     result: SessionRecord;
   };
   "ledger.append_stream_event": {
@@ -277,6 +298,11 @@ export interface LedgerMethods {
     result: EntryRecord;
   };
   "ledger.get_branch": { params: { leaf_entry_id: string }; result: EntryRecord[] };
+  /** Every branch of a session, oldest entry first, after a `seq`. */
+  "ledger.session_entries": {
+    params: { session_id: string; after: number; limit: number };
+    result: EntryNodes;
+  };
   "ledger.session_search": {
     params: { session_id: string; query: string; limit: number };
     result: EntryHit[];
@@ -359,6 +385,12 @@ const entryRecord = record<EntryRecord>({
   role: str,
   content_sha256: str,
   created_at: str,
+});
+const entryNode = record<EntryNode>({
+  seq: int,
+  entry: entryRecord,
+  run_id: nullable(str),
+  message: nullable(list(str)),
 });
 
 export const ledgerSpecs: Specs<LedgerMethods> = {
@@ -550,6 +582,7 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
     params: object<LedgerMethods["ledger.fork_session"]["params"]>({
       source_id: str,
       at_turn: int,
+      at_entry: optional(nullable(id)),
       new_id: optional(nullable(str)),
     }),
     result: sessionRecord,
@@ -673,6 +706,18 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
     types: { params: "BranchRequest", result: "[EntryRecord]" },
     params: object<{ leaf_entry_id: string }>({ leaf_entry_id: str }),
     result: list(entryRecord),
+  },
+  "ledger.session_entries": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "SessionEntries", result: "EntryNodes" },
+    params: object<LedgerMethods["ledger.session_entries"]["params"]>({
+      session_id: str,
+      after: int,
+      limit: int,
+    }),
+    result: record<EntryNodes>({ nodes: list(entryNode), open_runs: list(str) }),
   },
   "ledger.session_search": {
     principals: SYSTEM,

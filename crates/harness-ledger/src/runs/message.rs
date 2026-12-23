@@ -4,6 +4,7 @@
 use super::RunRecord;
 use crate::blobs;
 use crate::entries::{self, NewEntry};
+use crate::entry_tree;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::migrate::sha256_hex;
@@ -111,6 +112,7 @@ pub(super) fn keep_in(
                 project_id: Some(message.project_id.clone()),
             },
         )?;
+        entry_tree::wrote_in(tx, &written.entry_id, &run.run_id, payload.get("message"))?;
         payload.insert("entry_id".into(), json!(written.entry_id));
         kept.entry_id = Some(written.entry_id);
     }

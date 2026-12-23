@@ -369,6 +369,20 @@ What a person writes while the agent works, and the end of a job, must reach a r
   `ERR_NOT_FOUND`, and nothing of the event is kept. A message gives no right: it is text in the conversation, and the contract of the run
   stays as it is.
 
+## The session as a tree
+
+A session is a tree of entries (plan §7.6), and a conversation can go on from any of them. Migration 4 (`0004_interaction.sql`) adds two
+columns to `session_entries` for that: the run that wrote the entry, and the handles of the exact message behind it. `runs::message` fills
+them in the transaction of the event. The body of an entry stays the text for people.
+
+- `ledger.session_entries` (M1.8) gives the entries of every branch, oldest first, after a `seq` that grows with every entry. Each has its
+  parent, its run and its message handles. `open_runs` has the runs of the session that have not ended. `ledger.get_branch` needs a leaf
+  that the caller knows, and nothing in Appendix B gives one.
+- `ledger.fork_session` takes `at_entry`: the fork gets the path to that entry and no other branch. Without it the fork has every branch up
+  to the turn, as before. `at_turn` has to be the turn of the entry, so the entries and the turn snapshots of a fork end at the same point.
+  A copy keeps its message handles and not its run: the run, its approvals and its effects belong to the first session, so a fork begins
+  with no right at all.
+
 ## A lost worker
 
 - **Sign of life.** A worker lives as long as a connection with the token of its lease is open. The system closes the sockets of a process

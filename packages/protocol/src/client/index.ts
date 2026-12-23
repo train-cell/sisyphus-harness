@@ -25,6 +25,7 @@ export {
 } from "./errors.ts";
 export { type EventSource, type FollowOptions, FollowResetError, type RunEvent } from "./follow.ts";
 export { METHODS, type MethodName, type MethodParams, type MethodResults } from "./methods.ts";
+export type { EntryNode, EntryRecord, OutboxRecord } from "./table/ledger.ts";
 export type { EffectRecord } from "./table/run.ts";
 export type { ParitySample, TokenizerReport } from "./table/tokens.ts";
 export type {

@@ -4,6 +4,7 @@
 
 use crate::blobs;
 use crate::codec::fitting;
+use crate::entry_tree;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::migrate::sha256_hex;
@@ -110,23 +111,28 @@ pub fn append_in(ledger: &Ledger, tx: &Transaction<'_>, request: &NewEntry) -> R
 
 /// The path from the root to one entry, oldest first. A branch is this path.
 pub fn branch(ledger: &Ledger, leaf_entry_id: &str) -> Result<Vec<EntryRecord>> {
-    ledger.read(|connection| {
-        let mut statement = connection.prepare(
-            "WITH RECURSIVE up(entry_id, depth) AS (
-               SELECT entry_id, 0 FROM session_entries WHERE entry_id = ?1
-               UNION ALL
-               SELECT e.parent_entry_id, up.depth + 1 FROM session_entries e
-               JOIN up ON e.entry_id = up.entry_id WHERE e.parent_entry_id IS NOT NULL)
-             SELECT entry_id FROM up ORDER BY depth DESC",
-        )?;
-        let ids: Vec<String> = statement
-            .query_map([leaf_entry_id], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        if ids.is_empty() {
-            return Err(LedgerError::NotFound(format!("entry {leaf_entry_id}")));
-        }
-        ids.iter().map(|id| load_on(connection, id)).collect()
-    })
+    ledger.read(|connection| branch_on(connection, leaf_entry_id))
+}
+
+pub(crate) fn branch_on(
+    connection: &rusqlite::Connection,
+    leaf_entry_id: &str,
+) -> Result<Vec<EntryRecord>> {
+    let mut statement = connection.prepare(
+        "WITH RECURSIVE up(entry_id, depth) AS (
+           SELECT entry_id, 0 FROM session_entries WHERE entry_id = ?1
+           UNION ALL
+           SELECT e.parent_entry_id, up.depth + 1 FROM session_entries e
+           JOIN up ON e.entry_id = up.entry_id WHERE e.parent_entry_id IS NOT NULL)
+         SELECT entry_id FROM up ORDER BY depth DESC",
+    )?;
+    let ids: Vec<String> = statement
+        .query_map([leaf_entry_id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if ids.is_empty() {
+        return Err(LedgerError::NotFound(format!("entry {leaf_entry_id}")));
+    }
+    ids.iter().map(|id| load_on(connection, id)).collect()
 }
 
 /// Searches the entries of one session. Exact accented matches rank first, then the folded matches.
@@ -159,25 +165,25 @@ pub fn get(ledger: &Ledger, entry_id: &str) -> Result<EntryRecord> {
     ledger.read(|connection| load_on(connection, entry_id))
 }
 
-/// Copies the entries of a session up to a turn into another session, with new IDs and the parents mapped.
-/// The caller holds the transaction. Used by fork.
-pub(crate) fn copy_up_to(
+/// The entries of a session up to a turn, in the order they were written: a parent is always there before its child, whatever the IDs
+/// are.
+pub(crate) fn up_to(tx: &Transaction<'_>, source: &str, at_turn: i64) -> Result<Vec<EntryRecord>> {
+    let mut statement = tx.prepare(
+        "SELECT entry_id FROM session_entries WHERE session_id = ?1 AND turn_index <= ?2 ORDER BY rowid",
+    )?;
+    let ids: Vec<String> = statement
+        .query_map(params![source, at_turn], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    ids.iter().map(|id| load(tx, id)).collect()
+}
+
+/// Copies entries into another session, with new IDs and the parents mapped. The caller holds the transaction. Used by fork.
+pub(crate) fn copy_into(
     ledger: &Ledger,
     tx: &Transaction<'_>,
-    source: &str,
+    rows: Vec<EntryRecord>,
     target: &str,
-    at_turn: i64,
 ) -> Result<()> {
-    let rows: Vec<EntryRecord> = {
-        let mut statement = tx.prepare(
-            // In the order they were written: a parent is always there before its child, whatever the IDs are.
-            "SELECT entry_id FROM session_entries WHERE session_id = ?1 AND turn_index <= ?2 ORDER BY rowid",
-        )?;
-        let ids: Vec<String> = statement
-            .query_map(params![source, at_turn], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        ids.iter().map(|id| load(tx, id)).collect::<Result<_>>()?
-    };
     let mut mapping = std::collections::HashMap::new();
     for row in rows {
         let new_id = ledger.new_id("entry");
@@ -198,6 +204,7 @@ pub(crate) fn copy_up_to(
         )?;
         // The copy keeps the body by itself, also when the first session goes.
         blobs::refer(tx, "fork", &new_id, [row.content_sha256.as_str()])?;
+        entry_tree::copied_in(tx, &row.entry_id, &new_id)?;
         mapping.insert(row.entry_id.clone(), new_id);
     }
     Ok(())
@@ -227,7 +234,7 @@ fn load(tx: &Transaction<'_>, id: &str) -> Result<EntryRecord> {
     load_on(tx, id)
 }
 
-fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<EntryRecord> {
+pub(crate) fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<EntryRecord> {
     connection
         .query_row(
             "SELECT entry_id, session_id, parent_entry_id, turn_index, role, content_sha256, created_at

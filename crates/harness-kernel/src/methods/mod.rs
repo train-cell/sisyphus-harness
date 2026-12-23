@@ -209,6 +209,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.prune_expired" => Some(ledger::prune_expired),
         "ledger.append_entry" => Some(ledger::append_entry),
         "ledger.get_branch" => Some(ledger::get_branch),
+        "ledger.session_entries" => Some(ledger::session_entries),
         "ledger.session_search" => Some(ledger::session_search),
         "flags.set" => Some(records::flags_set),
         "flags.get" => Some(records::flags_get),
