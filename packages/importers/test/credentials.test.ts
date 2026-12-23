@@ -1,0 +1,76 @@
+/** What counts as a credential, and what does not (plan §7.7). Every value here is made up. */
+
+import { isSecretName } from "@harness/mcp";
+import { describe, expect, it } from "vitest";
+import { isPrivateFile, withoutCredentials } from "../src/credentials.ts";
+
+/** Made of pieces, so that no scanner takes this file for a leak. */
+const made = (...parts: string[]) => parts.join("");
+const KEY = made("sk", "-ant-", "a1B2c3D4e5F6g7H8i9J0k1L2");
+const RANDOM = made("q8Zr", "T2vW9x", "K4mN7p");
+
+describe("credentials", () => {
+  it.each([
+    ["by their form", `use ${KEY} here`, "use [key removed] here"],
+    ["behind a word", `api_key = "${RANDOM}"`, 'api_key = "[credential removed]"'],
+    [
+      "in JSON",
+      `{"password": "${RANDOM}", "a": 1}`,
+      '{"password": "[credential removed]", "a": 1}',
+    ],
+    ["in a shell", `export MY_TOKEN=${RANDOM}`, "export MY_TOKEN=[credential removed]"],
+    ["in Greek", `ο κωδικός: ${RANDOM}`, "ο κωδικός: [credential removed]"],
+    [
+      "in an address",
+      `postgres://user:${RANDOM}@db.example/x`,
+      "postgres://user:[credential removed]@db.example/x",
+    ],
+  ])("are taken out %s", (_where, text, expected) => {
+    expect(withoutCredentials(text)).toEqual({ text: expected, lines: [1] });
+  });
+
+  it("leave alone what is a word about them", () => {
+    for (const text of [
+      "Never print a token. The password is in the keychain.",
+      "token: getToken()",
+      `api_key: \${API_KEY}`,
+      'password = "your-password-here"',
+      "TOKEN=<token>",
+      "secret: xxxxxxxxxxxx",
+      "tokens: 2500",
+      "Μην γράφεις ποτέ τον κωδικό σε αρχείο.",
+    ]) {
+      expect(withoutCredentials(text)).toEqual({ text, lines: [] });
+    }
+  });
+
+  it("are named by the line of the file, also after a key with several lines", () => {
+    const key = [
+      made("-----BEGIN ", "PRIVATE KEY-----"),
+      "AAAA",
+      "BBBB",
+      made("-----END ", "PRIVATE KEY-----"),
+    ];
+    const text = ["one", ...key, "two", `token=${RANDOM}`, "three"].join("\n");
+    const { text: clean, lines } = withoutCredentials(text);
+    expect(clean).toBe("one\n[private key removed]\ntwo\ntoken=[credential removed]\nthree");
+    expect(lines).toEqual([2, 7]);
+  });
+
+  it("have names and files of their own", () => {
+    for (const name of [
+      "GITHUB_TOKEN",
+      "x-api-key",
+      "Authorization",
+      "DB_PASSWORD",
+      "SESSION_COOKIE",
+    ])
+      expect([name, isSecretName(name)]).toEqual([name, true]);
+    for (const name of ["PATH", "NODE_ENV", "LOG_LEVEL", "HOME"])
+      expect([name, isSecretName(name)]).toEqual([name, false]);
+    for (const path of [".env", "a/.env.local", "x/id_rsa", "server.pem", ".netrc"])
+      expect([path, isPrivateFile(path)]).toEqual([path, true]);
+    for (const path of [".env.example", "keys.md", "environment.ts"])
+      expect([path, isPrivateFile(path)]).toEqual([path, false]);
+  });
+});

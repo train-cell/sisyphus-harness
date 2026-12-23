@@ -1,0 +1,24 @@
+/** Public surface of @harness/importers (plan §7.7). */
+export { type FoundCommand, withArguments } from "./commands.ts";
+export { type Clean, isPrivateFile, withoutCredentials } from "./credentials.ts";
+export {
+  type Copied,
+  type CopyOptions,
+  copyItems,
+  type HomePreview,
+  type Item,
+  type ItemKind,
+  type ItemState,
+  OWN,
+  previewHome,
+} from "./home.ts";
+export {
+  type Instruction,
+  instructionsOnTheWay,
+  instructionText,
+  MOST_INSTRUCTION_BYTES,
+} from "./instructions.ts";
+export { type ProjectSetup, readProject } from "./project.ts";
+export type { FoundServer } from "./servers.ts";
+export type { FoundSkill } from "./skills.ts";
+export { type Note, Source } from "./source.ts";

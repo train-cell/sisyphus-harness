@@ -64,7 +64,9 @@ export interface HttpSettings extends CommonSettings {
 export type ServerSettings = ProgramSettings | HttpSettings;
 
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,30}[A-Za-z0-9])?$/;
-const SECRET = /key|token|secret|passw|credential|auth|cookie|bearer/i;
+/** Whether a variable, a header or a part of an address with this name may hold a credential. `KEYBOARD` counts too: it costs little. */
+export const isSecretName = (name: string): boolean =>
+  /key|token|secret|passw|credential|auth|cookie|bearer/i.test(name);
 /** An argument whose value is a credential: `--token=x`, or `--token` with the value after it. */
 const SECRET_ARGUMENT =
   /^--?(?:[a-z0-9-]+-)?(?:token|secret|password|passwd|credentials?|(?:api-?)?key)(=.+)?$/i;
@@ -102,7 +104,7 @@ export function checkSettings(settings: ServerSettings): void {
 function credentialIn(settings: ServerSettings): string | null {
   const isProgram = settings.kind === "stdio";
   const named = Object.entries((isProgram ? settings.env : settings.headers) ?? {});
-  const found = named.find(([name, value]) => SECRET.test(name) || byForm(value) !== value);
+  const found = named.find(([name, value]) => isSecretName(name) || byForm(value) !== value);
   if (found !== undefined) return byForm(found[0]);
   if (!isProgram) return byForm(settings.url) === settings.url ? null : "its address";
   const words = [settings.command, ...(settings.args ?? [])];
@@ -119,7 +121,7 @@ function addressProblem(address: string): string | null {
   const url = URL.canParse(address) ? new URL(address) : null;
   if (url === null || !["http:", "https:"].includes(url.protocol)) return "has no usable address";
   if (url.username !== "" || url.password !== "") return "has a password in its address";
-  if ([...url.searchParams.keys()].some((name) => SECRET.test(name)))
+  if ([...url.searchParams.keys()].some((name) => isSecretName(name)))
     return "has a credential in its address. It would be stored as plain text";
   const isOpen = url.protocol === "http:" && !LOOPBACK.test(url.hostname);
   return isOpen ? "is on another computer and needs https" : null;
