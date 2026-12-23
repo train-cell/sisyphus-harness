@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { type McpPipe, type McpPipeHandlers, PipeTransport } from "@earendil-works/pi-mcp";
 import { ToolError } from "@harness/tools";
 import { wordsOf } from "./errors.ts";
+import { lineMeter, logMeter, type Meter } from "./rate.ts";
 
 /** After its input was closed, a server ends by itself in this time, or it is told to. */
 const BY_ITSELF_MS = 500;
@@ -23,6 +24,7 @@ const DRAIN_MS = 200;
 const LOOK_MS = 20;
 /** After the kill. Something that the system itself holds can stay longer, and then nobody claims that it has ended. */
 const AFTER_KILL_MS = 2_000;
+
 export interface ProgramOptions {
   readonly command: string;
   readonly args: readonly string[];
@@ -32,6 +34,8 @@ export interface ProgramOptions {
   readonly maxMessageBytes: number;
   /** After it was told to end, until it is killed. */
   readonly stopMs: number;
+  /** Hears why when the program writes without end. Whoever started it ends it. */
+  readonly onFlood?: (why: string) => void;
 }
 
 export interface ProgramEnd {
@@ -108,8 +112,8 @@ export class ServerProgram {
     });
     child.on("error", () => undefined); // intentionally ignored: a signal that did not arrive shows in the look at the group
     stdin.on("error", () => undefined); // intentionally ignored: a server that is gone shows in its end
-    stdout.on("data", handlers.onStdout);
-    stderr.on("data", handlers.onStderr);
+    stdout.on("data", this.#metered(lineMeter(), handlers.onStdout));
+    stderr.on("data", this.#metered(logMeter(), handlers.onStderr));
     return {
       write: (data) => void stdin.write(data),
       closeStdin: () => void stdin.end(),
@@ -128,6 +132,18 @@ export class ServerProgram {
     };
   }
 
+  /** Passes on what comes. After too much of it nothing is read any more, because the program is being ended. */
+  #metered(meter: Meter, take: (piece: Buffer) => void): (piece: Buffer) => void {
+    let isOver = false;
+    return (piece) => {
+      if (isOver) return;
+      const why = meter(piece);
+      if (why === null) return take(piece);
+      isOver = true;
+      this.#options.onFlood?.(why);
+    };
+  }
+
   /** Whoever the server has left behind ends too. */
   async #clear(group: number): Promise<ProgramEnd> {
     if (!send(group, "SIGTERM")) return { ended: true, killed: this.#killed };
@@ -135,7 +151,7 @@ export class ServerProgram {
     if (await isGoneWithin(group, this.#options.stopMs))
       return { ended: true, killed: this.#killed };
     const now = await membersOf(group);
-    if (now.some((program) => left.includes(program))) {
+    if (isStillOurs(group, left, now)) {
       this.#killed = true;
       send(group, "SIGKILL");
     }
@@ -167,6 +183,19 @@ async function isGoneWithin(group: number, ms: number): Promise<boolean> {
     await pause(LOOK_MS);
   }
   return true;
+}
+
+/**
+ * The proof before a kill, from two lists of the group: somebody is in both. The first program of ours had the number of the
+ * group and has ended, so whoever has that number now is a stranger, and then the group is theirs.
+ */
+export function isStillOurs(
+  group: number,
+  left: readonly string[],
+  now: readonly string[],
+): boolean {
+  const isTaken = [...left, ...now].some((program) => program.startsWith(`${group} ${group} `));
+  return !isTaken && now.some((program) => left.includes(program));
 }
 
 /** The programs of a group, each with the time of its start, so that a number that was used again is another text. */

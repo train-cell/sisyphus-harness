@@ -126,11 +126,13 @@ export const saysYes: Approver = { ask: async () => ({ yes: true }) };
 /** A run with these servers. The kernel allows everything, unless the test says something else. */
 export async function withServers(
   settings: readonly ServerSettings[],
-  options: WorldOptions & { readonly begin?: boolean } & Partial<
-      Pick<McpServersOptions, "fetch">
-    > = {},
+  options: WorldOptions & {
+    readonly begin?: boolean;
+    /** Nobody is there who could say yes to a start. */
+    readonly nobody?: boolean;
+  } & Partial<Pick<McpServersOptions, "fetch">> = {},
 ): Promise<McpWorld> {
-  const { begin = true, fetch, ...rest } = options;
+  const { begin = true, nobody = false, fetch, ...rest } = options;
   const made: McpServers[] = [];
   const at = await world({
     ...rest,
@@ -141,7 +143,8 @@ export async function withServers(
         kernel,
         registry,
         homes: folder(),
-        ...(rest.approver === undefined ? {} : { approver: rest.approver }),
+        // A program never starts without a person, so in most tests there is one.
+        ...(nobody ? {} : { approver: rest.approver ?? saysYes }),
         ...(fetch === undefined ? {} : { fetch }),
       });
       open.push(servers);

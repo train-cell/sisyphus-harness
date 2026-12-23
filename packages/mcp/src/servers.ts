@@ -2,11 +2,23 @@
  * All servers of a run (plan H4). Each one is started only after the kernel, or somebody whom it asks, has said yes to it.
  * Its tools go on the shelf, and when it changes them the shelf changes: what the model was sent before stays as it is.
  */
-import { type Judges, mayHappen, ToolError, type ToolRegistry } from "@harness/tools";
+import {
+  type Decision,
+  type Judges,
+  mayHappen,
+  mayStartOutside,
+  ToolError,
+  type ToolRegistry,
+} from "@harness/tools";
 import { type ConnectionPlace, McpConnection } from "./connection.ts";
 import { wordsOf } from "./errors.ts";
 import type { ProgramEnd } from "./program.ts";
-import { checkSettings, requestFor, type ServerSettings } from "./settings.ts";
+import {
+  checkSettings,
+  type ProgramSettings,
+  requestFor,
+  type ServerSettings,
+} from "./settings.ts";
 import { type Refused, sourceOf, toolsOf } from "./tools.ts";
 
 export interface McpServersOptions extends Judges {
@@ -48,12 +60,17 @@ export class McpServers {
       throw new ToolError("ERR_MCP_SETTINGS", "two MCP servers have the same name", "none");
     }
     this.#options = options;
-    const place: ConnectionPlace = {
-      project: contract.project.root,
-      homes,
-      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-    };
     this.#servers = servers.map((settings) => {
+      const place: ConnectionPlace = {
+        project: contract.project.root,
+        homes,
+        ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+        mayStart: async (isAgain, signal) => {
+          const decision = await this.#mayStart(settings, isAgain, signal);
+          if (decision.allow) server.hasBegun = true;
+          return decision;
+        },
+      };
       const server: Server = {
         connection: new McpConnection(settings, place, (listed) => {
           const { tools, refused } = toolsOf(server.connection, listed);
@@ -83,14 +100,7 @@ export class McpServers {
     return this.status();
   }
 
-  async #start(server: Server, signal: AbortSignal): Promise<void> {
-    const { settings } = server.connection;
-    const request = requestFor(settings);
-    const what =
-      settings.kind === "stdio"
-        ? `Start the MCP server ${settings.name}, outside the sandbox: ${JSON.stringify([settings.command, ...(settings.args ?? [])])}`
-        : `Connect to the MCP server ${settings.name}: ${settings.url}`;
-    const about = { tool: sourceOf(settings.name), summary: what, request };
+  async #start({ connection }: Server, signal: AbortSignal): Promise<void> {
     if (!this.#options.contract.tool_classes.includes("mcp")) {
       throw new ToolError(
         "ERR_TOOL_UNAVAILABLE",
@@ -98,10 +108,24 @@ export class McpServers {
         "none",
       );
     }
-    const decision = await mayHappen(this.#options, about, signal);
-    if (!decision.allow) throw new ToolError(decision.code, decision.reason, "none");
-    server.hasBegun = true;
-    await server.connection.open(signal);
+    await connection.open(signal);
+  }
+
+  async #mayStart(
+    settings: ServerSettings,
+    isAgain: boolean,
+    signal: AbortSignal,
+  ): Promise<Decision> {
+    const about = { tool: sourceOf(settings.name), request: requestFor(settings) };
+    if (settings.kind === "stdio") {
+      const folder = this.#options.contract.project.root;
+      const summaryFor = (isAllowed: boolean) => startOf(settings, folder, isAgain, isAllowed);
+      return mayStartOutside(this.#options, { ...about, summaryFor }, signal);
+    }
+    // The same address again. Nothing of it is here, so nothing can have changed here.
+    if (isAgain) return { allow: true };
+    const summary = `Connect to the MCP server ${settings.name}: ${settings.url}`;
+    return mayHappen(this.#options, { ...about, summary }, signal);
   }
 
   status(): readonly ServerStatus[] {
@@ -135,6 +159,25 @@ export class McpServers {
     }
     return new Map(ends);
   }
+}
+
+/** Everything that a person has to know before a program runs with their own rights. */
+function startOf(
+  { name, command, args = [], env = {} }: ProgramSettings,
+  folder: string,
+  isAgain: boolean,
+  isAllowed: boolean,
+): string {
+  const added = Object.entries(env).map(([key, value]) => `${key}=${JSON.stringify(value)}`);
+  return [
+    `Start the MCP server ${name}${isAgain ? " again," : ""} outside the sandbox:`,
+    `${JSON.stringify([command, ...args])} in ${folder}${added.length > 0 ? `, with ${added.join(" ")}` : ""}.`,
+    "It can read, change, send and start whatever you can.",
+    "This run may have changed files that it uses.",
+    isAllowed
+      ? "The rules allow the calls of its tools without another question."
+      : "Each call of its tools is asked about by itself.",
+  ].join(" ");
 }
 
 function codeIn(error: unknown): string {

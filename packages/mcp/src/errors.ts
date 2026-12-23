@@ -6,7 +6,7 @@ import {
   McpHttpError,
   McpTimeoutError,
 } from "@earendil-works/pi-mcp";
-import { oneLine } from "@harness/tools";
+import { byForm, oneLine } from "@harness/tools";
 
 const MAX_WORDS = 500;
 
@@ -40,7 +40,10 @@ export function failureOf(error: unknown): Failure {
   return { kind: "lost", text };
 }
 
-/** The words of an error in one line. They may come from the server, so they are shown and never obeyed. */
+/**
+ * The words of an error in one line. They may come from the server, so they are shown and never obeyed, and a person reads
+ * them without the credentials that stand in them.
+ */
 export function wordsOf(error: unknown): string {
-  return oneLine(error instanceof Error ? error.message : String(error), MAX_WORDS);
+  return oneLine(byForm(error instanceof Error ? error.message : String(error)), MAX_WORDS);
 }
