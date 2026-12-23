@@ -9,7 +9,8 @@ export function retryAfterMs(
   const text = byName.get("retry-after");
   const seconds = number(text);
   if (seconds !== null) return Math.ceil(seconds * 1000);
-  const date = text === undefined ? Number.NaN : Date.parse(text);
+  // Only the form of HTTP. `Date.parse` alone would read "-5" as a day of the year 2001.
+  const date = /^[A-Z][a-z]{2,8}, .* GMT$/.test(text ?? "") ? Date.parse(text ?? "") : Number.NaN;
   return Number.isNaN(date) ? null : Math.max(0, date - nowMs);
 }
 

@@ -1,0 +1,111 @@
+/**
+ * When a model request may be sent again (plan H8: "a small shared ceiling and backoff"). Asking a model changes nothing
+ * outside, so a request that failed can be repeated. Its tools cannot: they run only after a whole answer, and their
+ * results are in the conversation of the next request, so a repeat never runs a tool again.
+ */
+import type { ContractTypes } from "@harness/protocol";
+import type { ModelAttempt } from "../providers/types.ts";
+
+export type RetryRule = ContractTypes["RetryRule"];
+
+export const FAILURE_CLASSES = [
+  "rate_limit",
+  "overloaded",
+  "server_error",
+  "timeout",
+  "connection",
+  "cut",
+] as const;
+export type FailureClass = (typeof FAILURE_CLASSES)[number];
+
+export const DEFAULT_RETRY: RetryRule = {
+  max_attempts: 2,
+  backoff_base_ms: 500,
+  retry_on: [...FAILURE_CLASSES],
+};
+/** All requests of a run share this many repeats, so that a broken provider ends the run soon. */
+export const DEFAULT_SHARED_RETRIES = 8;
+const MAX_BACKOFF_MS = 30_000;
+/** A provider that asks for a longer wait than this is not available for this run. */
+export const MAX_RETRY_AFTER_MS = 120_000;
+
+export interface AttemptFailure {
+  /** Null: a repeat would fail the same way. */
+  readonly kind: FailureClass | null;
+  /** A state reason of the run, when this failure ends it. */
+  readonly reason: string;
+  readonly status: number | null;
+  readonly retryAfterMs: number | null;
+}
+
+const PERMANENT_LIMIT = /insufficient_quota|billing|credit balance/i;
+
+/** Reads what went wrong from the wire and the HTTP answer, not from the text of an error where that can be avoided. */
+export function classify(
+  attempt: ModelAttempt,
+  errorText: string,
+  stoodStill: boolean,
+): AttemptFailure {
+  const http = attempt.http();
+  const status = http?.status ?? null;
+  const of = (kind: FailureClass | null, reason: string): AttemptFailure => ({
+    kind,
+    reason,
+    status,
+    retryAfterMs: http?.retryAfterMs ?? null,
+  });
+  if (attempt.refused() !== null) return of(null, "provider_not_allowed");
+  // It would grow as large again.
+  if (attempt.wire().tooLarge) return of(null, "answer_too_large");
+  if (stoodStill) return of("timeout", "provider_timeout");
+  if (status === null) return of("connection", "provider_unreachable");
+  if (status >= 200 && status < 300) {
+    // The provider ended the answer itself, for example because of a content filter.
+    if (attempt.wire().finish !== null) return of(null, "provider_stopped");
+    return of("cut", "answer_cut");
+  }
+  if (status === 408) return of("timeout", "provider_timeout");
+  if (status === 429) {
+    return PERMANENT_LIMIT.test(errorText)
+      ? of(null, "provider_quota")
+      : of("rate_limit", "provider_rate_limit");
+  }
+  if (status === 503 || status === 529) return of("overloaded", "provider_overloaded");
+  if (status >= 500) return of("server_error", "provider_error");
+  return of(null, "provider_refused");
+}
+
+/** The repeats that all requests of one run share. */
+export class SharedRetries {
+  #left: number;
+
+  constructor(limit: number = DEFAULT_SHARED_RETRIES) {
+    this.#left = limit;
+  }
+
+  take(): boolean {
+    if (this.#left <= 0) return false;
+    this.#left -= 1;
+    return true;
+  }
+}
+
+/**
+ * How long to wait before the next attempt, or null when there is none. `made` attempts of this request have failed.
+ * `random` is from 0 up to 1: it spreads the repeats of several runs that failed at the same moment.
+ */
+export function waitBeforeRetry(
+  rule: RetryRule,
+  failure: AttemptFailure,
+  made: number,
+  shared: SharedRetries,
+  random: () => number,
+): number | null {
+  if (failure.kind === null || !rule.retry_on.includes(failure.kind)) return null;
+  if (made > rule.max_attempts) return null;
+  if (failure.retryAfterMs !== null && failure.retryAfterMs > MAX_RETRY_AFTER_MS) return null;
+  if (!shared.take()) return null;
+  if (failure.retryAfterMs !== null) return failure.retryAfterMs;
+  const backoff = Math.min(rule.backoff_base_ms * 2 ** (made - 1), MAX_BACKOFF_MS);
+  return Math.round(backoff * (0.5 + random() / 2));
+}
