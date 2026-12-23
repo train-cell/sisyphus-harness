@@ -162,6 +162,8 @@ export class Plain implements Front {
   interrupt(): void {
     const what = this.#desk?.stop() ?? "nothing";
     if (what === "stops") {
+      // The task may end before the second one comes, and the word that is given here still counts then.
+      this.#saidLeave = Date.now();
       this.#line("It stops. Ctrl-C again leaves.");
       return;
     }

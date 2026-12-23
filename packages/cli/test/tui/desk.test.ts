@@ -199,6 +199,40 @@ describe("a stop", () => {
   });
 });
 
+describe("an end that is not smooth", () => {
+  it("has its receipt also when nobody can say what was changed", async () => {
+    const at = await opened([bash("touch x"), says(text("–"))]);
+    const task = at.desk.submit("Φτιάξε το x");
+    await at.asks();
+    writeFileSync(shop.inProject(".git/config"), "[αυτό δεν είναι ρύθμιση\n");
+    at.desk.stop();
+    await task;
+    const why = "fatal: bad config line 1 in file .git/config";
+    expect(at.lines.slice(-3)).toEqual([
+      `note: what was changed cannot be shown: ${why}`,
+      "receipt: cancelled",
+      `note: ${why} (ERR_INTERNAL)`,
+    ]);
+  });
+
+  it("asks a command to stop once, and then lets the person leave", async () => {
+    const at = await opened([says(text("–"))]);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let isAsked = false;
+    const command = at.desk.command((stop) => {
+      stop.addEventListener("abort", () => {
+        isAsked = true;
+      });
+      return promise;
+    });
+    expect(at.desk.stop()).toBe("stops");
+    expect(isAsked).toBe(true);
+    expect(at.desk.stop()).toBe("leave");
+    resolve();
+    await command;
+  });
+});
+
 describe("a task in the background", () => {
   it("is followed here, asks here, and goes on when the screen is closed", async () => {
     const at = await opened([bash("touch x"), says(text("Έγινε."))]);

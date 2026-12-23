@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { KernelEvidence } from "@harness/context";
 import { type ApprovalQuestion, BRAND, type KernelClient } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
+import { oneLine } from "@harness/tools/text";
 import { UsageError } from "../errors.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { readModels } from "../models/settings.ts";
@@ -16,6 +17,7 @@ import { decisionOn } from "../work/decision.ts";
 import { chooseModel } from "../work/provider.ts";
 import { storyOf } from "../work/story.ts";
 import { Before } from "./changes.ts";
+import { onceMore, whyOf } from "./once-more.ts";
 import { LastAnswer } from "./proposal.ts";
 import { rowsOf, rowsOfAsk, type Shown } from "./question.ts";
 import type { View } from "./view.ts";
@@ -151,8 +153,9 @@ export class Task {
   }
 
   async #changes(): Promise<void> {
-    const found = await this.#before?.changes([...this.#written]);
-    if (found !== undefined) this.#options.view.changed(found);
+    const before = this.#before;
+    if (before === null) return;
+    this.#options.view.changed(await onceMore(() => before.changes([...this.#written])));
   }
 
   /** Follows a run that another program works on, to its end. False when nobody looks any more, or when it did not succeed. */
@@ -290,7 +293,10 @@ export class Task {
       const { run, effects } = await owner.call("run.review", { run_id });
       for (const { kind, state, target } of effects)
         if (kind === "file_write" && state !== "prepared") this.#written.add(target);
-      await this.#changes();
+      // What cannot be shown takes nothing away from the result.
+      await this.#changes().catch((error: unknown) =>
+        view.note(`what was changed cannot be shown: ${oneLine(whyOf(error), 200)}`, "warn"),
+      );
       view.ends(run.receipt ?? null);
     } catch {
       // intentionally ignored: whoever works on the task has told why the kernel does not answer

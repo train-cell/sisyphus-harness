@@ -21,6 +21,7 @@ import type { Caps } from "../work/budget.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
 import { Choices } from "./choices.ts";
 import type { Facts } from "./facts.ts";
+import { whyOf } from "./once-more.ts";
 import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
 import { type Completion, completionsOf, slashIn } from "./slash.ts";
@@ -335,6 +336,7 @@ export class Desk {
   /** The first time it asks for a stop. Whoever says it again wants to leave. */
   stop(): "stops" | "leave" | "nothing" {
     if (this.#command !== null) {
+      if (this.#command.signal.aborted) return "leave";
       this.#command.abort();
       return "stops";
     }
@@ -349,6 +351,7 @@ export class Desk {
   /** The screen closes. A task that works here comes to its end first, but not for ever. False: it was still at work. */
   async close(patienceMs: number): Promise<boolean> {
     this.#isClosed = true;
+    this.#command?.abort();
     this.#outlook.close();
     const task = this.#task;
     if (task === null) return true;
@@ -472,7 +475,7 @@ export class Desk {
 
   tell(error: unknown): void {
     if (error instanceof UsageError) this.say(messageOf(error));
-    else this.view.note(`${messageOf(error)} (${codeOf(error)})`, "bad");
+    else this.view.note(`${whyOf(error)} (${codeOf(error)})`, "bad");
   }
 }
 

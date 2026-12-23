@@ -3,6 +3,7 @@ import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 import type { Choices } from "./choices.ts";
 import { type Facts, type FileFacts, fileFacts, kernelFacts } from "./facts.ts";
+import { onceMore } from "./once-more.ts";
 
 const LOOK_AGAIN_MS = 3_000;
 
@@ -30,7 +31,7 @@ export class Outlook {
   async look(): Promise<void> {
     const { io, kernel, choices } = this.#options;
     const { folder, model } = choices;
-    this.#set(await fileFacts(io, kernel.appHome, { folder, model }));
+    this.#set(await onceMore(() => fileFacts(io, kernel.appHome, { folder, model })));
   }
 
   #set(files: FileFacts): void {

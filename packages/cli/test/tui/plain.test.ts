@@ -198,6 +198,15 @@ describe("the plain interface", () => {
     expect(at.said).toEqual(["leave"]);
   });
 
+  it("keeps its word when the task ends between the two", async () => {
+    const at = opened();
+    at.desk.task = HERE;
+    at.plain.interrupt();
+    at.desk.task = null;
+    at.plain.interrupt();
+    expect(at.said).toEqual(["leave"]);
+  });
+
   it("leaves when the input ends", async () => {
     const at = opened();
     at.stdin.end();
