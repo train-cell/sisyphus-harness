@@ -223,6 +223,9 @@ have is refused with `ERR_SCHEMA_UNKNOWN_FIELD`, and nothing is written.
 {"jsonrpc":"2.0","id":"w-1","result":{"effect_ids":["effect-1"],"run_id":"run-1","run_seq":4,"state":"running"}}
 ```
 
+An event may bring the message that it names: `"message":{"content":"…","entry":{"parent_entry_id":null,"turn_index":1,"role":"user","body":"…"}}`.
+Both texts, the entry and the event are kept in one transaction, and the answer has `message` (the handle) and `entry_id`.
+
 Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.settle_effect` with the outcome
 `confirmed` or `unknown`. `run.finish` ends the run with its `ResultReceipt`. The decision is in
 `docs/decisions/0002-kernel.md` ("What a worker writes").

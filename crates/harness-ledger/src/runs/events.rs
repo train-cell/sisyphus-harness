@@ -1,6 +1,7 @@
 //! Run events: a state change, its event and its pending effects commit together (plan Appendix A, "Event
 //! and snapshot"). The run sequence has no gaps inside a run, and the global `seq_id` is only for storage.
 
+use super::message::{EventMessage, Kept, keep_in};
 use super::{Answer, CommandKey, RunRecord, allowed, commands, is_terminal, load};
 use crate::blobs;
 use crate::codec::{canonical, text_of, to_json};
@@ -56,6 +57,12 @@ pub struct EventReceipt {
     pub state: RunState,
     /// The IDs of the effects that the event prepared, in the order of the request.
     pub effect_ids: Vec<String>,
+    /// The handle of the message that was kept with the event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The entry of the session that was kept with the event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_id: Option<String>,
 }
 
 /// The members of a payload with which the ledger itself tells the state and the end of a run. A follower believes
@@ -112,18 +119,46 @@ fn check_request(request: &RunEventRequest) -> Result<()> {
 /// Appends one event to a run, with its state change and its effects, in one transaction. The new state and its reason
 /// stand in the payload of the event, so a follower hears of the change.
 pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer<EventReceipt>> {
-    let digest = super::request_digest(
-        &serde_json::to_value(request).map_err(|error| LedgerError::Internal(error.to_string()))?,
-    );
+    append_event_with(ledger, request, None)
+}
+
+/// The digest of a request, which its command keeps.
+fn digest_of(request: &RunEventRequest, message: Option<&EventMessage>) -> Result<String> {
+    let mut asked = to_json(request)?;
+    if let Some(message) = message {
+        asked["message"] = to_json(message)?;
+    }
+    Ok(super::request_digest(&asked))
+}
+
+/// The answer that this command got before, if it is a repeat. It only reads, so it works on low disk too, and before
+/// the files of a message are written again.
+pub fn replayed_event(
+    ledger: &Ledger,
+    request: &RunEventRequest,
+    message: Option<&EventMessage>,
+) -> Result<Option<Answer<EventReceipt>>> {
+    let Some(key) = &request.key else {
+        return Ok(None);
+    };
+    let digest = digest_of(request, message)?;
+    ledger.read(|connection| commands::lookup(connection, key, "run.append_event", &digest))
+}
+
+/// `append_event`, with the message that the event names. The caller has written the files of its texts.
+pub fn append_event_with(
+    ledger: &Ledger,
+    request: &RunEventRequest,
+    message: Option<&EventMessage>,
+) -> Result<Answer<EventReceipt>> {
+    let digest = digest_of(request, message)?;
     check_request(request)?;
+    if let Some(message) = message {
+        message.check(&request.draft.payload)?;
+    }
     let now = ledger.now();
-    if let Some(key) = &request.key {
-        // A replay only reads its stored receipt, so it works on low disk too.
-        if let Some(stored) = ledger
-            .read(|connection| commands::lookup(connection, key, "run.append_event", &digest))?
-        {
-            return Ok(stored);
-        }
+    if let Some(stored) = replayed_event(ledger, request, message)? {
+        return Ok(stored);
     }
     ledger.write(|tx| {
         // The same command may have come in between the read above and this transaction.
@@ -172,6 +207,10 @@ pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer
                 payload.insert("state_reason".into(), reason.as_str().into());
             }
         }
+        let kept = match (message, draft.payload.as_object_mut()) {
+            (Some(message), Some(payload)) => keep_in(ledger, tx, &record, message, payload)?,
+            _ => Kept::default(),
+        };
         let command_id = request.key.as_ref().map(|key| key.command_id.as_str());
         let run_seq = insert_event(tx, &record, &draft, command_id, &now)?;
         let state = match request.next_state {
@@ -189,6 +228,8 @@ pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer
             run_seq,
             state,
             effect_ids,
+            message: kept.message,
+            entry_id: kept.entry_id,
         };
         if let Some(key) = &request.key {
             commands::store(tx, key, "run.append_event", &digest, &receipt, &now)?;

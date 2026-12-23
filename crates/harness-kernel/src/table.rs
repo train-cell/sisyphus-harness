@@ -909,6 +909,8 @@ pub const SHAPES: &[Shape] = &[
             ("run_seq", "integer"),
             ("state", "string"),
             ("effect_ids", "[string]"),
+            ("message", "?string"),
+            ("entry_id", "?string"),
         ],
     },
     Shape {
@@ -1043,6 +1045,19 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "Listing",
         fields: &[("limit", "?integer"), ("cursor", "?string|null")],
+    },
+    Shape {
+        name: "MessageEntry",
+        fields: &[
+            ("parent_entry_id", "?string|null"),
+            ("turn_index", "integer"),
+            ("role", "string"),
+            ("body", "string"),
+        ],
+    },
+    Shape {
+        name: "MessageIntent",
+        fields: &[("content", "?string|null"), ("entry", "?MessageEntry|null")],
     },
     Shape {
         name: "NewEntry",
@@ -1470,6 +1485,7 @@ pub const SHAPES: &[Shape] = &[
             ("next_state", "?string|null"),
             ("state_reason", "?string|null"),
             ("effects", "?[EffectIntent]|null"),
+            ("message", "?MessageIntent|null"),
         ],
     },
 ];

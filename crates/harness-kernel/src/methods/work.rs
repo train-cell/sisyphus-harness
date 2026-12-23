@@ -5,6 +5,7 @@
 //! another lease. The ledger checks the epoch again inside its transaction.
 
 use super::run::{required_command, to_value, with_token};
+use super::store::MAX_INLINE_BLOB;
 use super::{Context, only_keys, write_with};
 use crate::errors::KernelError;
 use crate::session::Principal;
@@ -12,11 +13,16 @@ use crate::tokens::RunClaims;
 use harness_ledger::Space;
 use harness_ledger::effects::{self, NewEffect, Outcome};
 use harness_ledger::error::LedgerError;
-use harness_ledger::runs::{self, CommandKey, EventDraft, FinishRun, RunEventRequest, RunRecord};
+use harness_ledger::runs::{
+    self, CommandKey, EventDraft, EventMessage, EventReceipt, FinishRun, RunEntry, RunEventRequest,
+    RunRecord,
+};
 use harness_protocol::contracts_generated::run_generated::{ResultReceipt, RunEventType, RunState};
 use harness_protocol::decode::decode;
 use harness_protocol::error::{Code, ContractError};
 use harness_protocol::{canonical_json, validate};
+use harness_store::PutOptions;
+use harness_store::ports::RetentionClass;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Instant;
@@ -49,6 +55,13 @@ struct EffectIntent {
     after_sha256: Option<String>,
 }
 
+/// The message that the event names. The run gives the project and the session.
+#[derive(Serialize, Deserialize)]
+struct MessageIntent {
+    content: Option<String>,
+    entry: Option<RunEntry>,
+}
+
 #[derive(Serialize, Deserialize)]
 struct WorkerEvent {
     run_id: String,
@@ -59,15 +72,22 @@ struct WorkerEvent {
     next_state: Option<RunState>,
     state_reason: Option<String>,
     effects: Option<Vec<EffectIntent>>,
+    message: Option<MessageIntent>,
 }
 
-/// `run.append_event`: one event of the run, with the state that the run moves to and the effects that it prepares, in
-/// one transaction. The answer names the effects.
+/// `run.append_event`: one event of the run, with the state that the run moves to, the effects that it prepares and the
+/// message that it names, in one transaction. The answer names the effects, the message and its entry.
 pub fn append_event(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let lease = lease(context)?;
     if let Some(effects) = params.get("effects").and_then(Value::as_array) {
         for effect in effects {
             only_keys(effect, &["kind", "target", "before_sha256", "after_sha256"])?;
+        }
+    }
+    if let Some(message) = params.get("message").filter(|message| !message.is_null()) {
+        only_keys(message, &["content", "entry"])?;
+        if let Some(entry) = message.get("entry").filter(|entry| !entry.is_null()) {
+            only_keys(entry, &["parent_entry_id", "turn_index", "role", "body"])?;
         }
     }
     let request: WorkerEvent = super::decode(params)?;
@@ -84,36 +104,68 @@ pub fn append_event(context: &Context<'_>, params: &Value) -> Result<Value, Kern
             "the payload is larger than 64 KiB; store the content and name its handle",
         )));
     }
-    let answer = runs::append_event(
-        &context.app.ledger,
-        &RunEventRequest {
-            key: context.command_id.clone().map(|id| key_of(context, id)),
-            run_id: lease.run_id.clone(),
-            lease_epoch: lease.lease_epoch,
-            draft: EventDraft {
-                event_type: request.event_type,
-                payload: request.payload,
-                handle: request.handle,
-                correlation_id: request.correlation_id,
-            },
-            next_state: request.next_state,
-            state_reason: request.state_reason,
-            effects: request
-                .effects
-                .unwrap_or_default()
-                .into_iter()
-                .map(|effect| NewEffect {
-                    kind: effect.kind,
-                    target: effect.target,
-                    before_sha256: effect.before_sha256,
-                    after_sha256: effect.after_sha256,
-                    approval_id: None,
-                })
-                .collect(),
+    let message = request.message.map(|message| EventMessage {
+        project_id: lease.project_id.clone(),
+        content: message.content,
+        entry: message.entry,
+    });
+    let event = RunEventRequest {
+        key: context.command_id.clone().map(|id| key_of(context, id)),
+        run_id: lease.run_id.clone(),
+        lease_epoch: lease.lease_epoch,
+        draft: EventDraft {
+            event_type: request.event_type,
+            payload: request.payload,
+            handle: request.handle,
+            correlation_id: request.correlation_id,
         },
-    )
-    .map_err(KernelError::from)?;
-    to_value(&answer.value)
+        next_state: request.next_state,
+        state_reason: request.state_reason,
+        effects: request
+            .effects
+            .unwrap_or_default()
+            .into_iter()
+            .map(|effect| NewEffect {
+                kind: effect.kind,
+                target: effect.target,
+                before_sha256: effect.before_sha256,
+                after_sha256: effect.after_sha256,
+                approval_id: None,
+            })
+            .collect(),
+    };
+    to_value(&write_event(context, &event, message.as_ref())?)
+}
+
+/// Writes the files of the message first, then its rows and the event in one transaction. So the record never names a
+/// text that is not there, and a refused event leaves no file.
+fn write_event(
+    context: &Context<'_>,
+    event: &RunEventRequest,
+    message: Option<&EventMessage>,
+) -> Result<EventReceipt, KernelError> {
+    let ledger = &context.app.ledger;
+    let write = || runs::append_event_with(ledger, event, message).map_err(KernelError::from);
+    let Some(message) = message else {
+        return Ok(write()?.value);
+    };
+    // A repeat needs no file, so it also works on a full disk.
+    if let Some(answer) =
+        runs::replayed_event(ledger, event, Some(message)).map_err(KernelError::from)?
+    {
+        return Ok(answer.value);
+    }
+    let options = PutOptions {
+        project: &message.project_id,
+        retention: RetentionClass::Session,
+        limit: u64::try_from(MAX_INLINE_BLOB).unwrap_or(u64::MAX),
+    };
+    let answer = context
+        .app
+        .store
+        .blobs
+        .put_all_with(&message.texts(), &options, |_| write())?;
+    Ok(answer.value)
 }
 
 #[derive(Serialize, Deserialize)]

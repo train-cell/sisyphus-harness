@@ -305,7 +305,7 @@ its token: a request names no epoch, and an effect or a receipt of another run i
 
 | Method | What it does |
 |---|---|
-| `run.append_event` | One event of the run, with the state that the run moves to and the effects that it prepares, in one transaction. The answer has the event's `run_seq`, the state and the IDs of the effects |
+| `run.append_event` | One event of the run, with the state that the run moves to, the effects that it prepares and the message that it names, in one transaction. The answer has the event's `run_seq`, the state, the IDs of the effects, the handle of the message and the ID of its entry |
 | `run.dispatch_effect` | `prepared` → `dispatched`. The worker acts only after it has the answer |
 | `run.settle_effect` | `confirmed`, or `unknown`: the run then reconciles. Allowed also after the run has ended, and on low disk |
 | `run.finish` | Ends the run with the receipt of its worker |
@@ -316,6 +316,11 @@ its token: a request names no epoch, and an effect or a receipt of another run i
   the event moves the run. A state reason is checked against its contract.
 - **Text of the model** is no event of `run.append_event`: it goes through `ledger.append_stream_event`, which cuts it into frames and
   drops it first on low disk. The payload of an event is at most 64 KiB; longer content goes into the blob store with a handle.
+- **The message of an event** (`message`: `content`, `entry`) is kept with it. The files are written first; the rows of both texts, the
+  entry of the session and the event are one transaction, so the record has all of it or nothing, and a turn waits for the drive only
+  once for each message. The run gives the session and the project, never the request. The ledger writes the names into the payload, as
+  `message` (a list with one handle) and `entry_id`, and refuses a payload that has them already. Each text has at most one mebibyte: the
+  runtime keeps a longer message with `store.put_blob` before, and names its pieces itself.
 - **An effect** is prepared or dispatched only while the run works: not while it waits, is paused or reconciles. An effect in an event cannot
   name an approval; only the use of the approval prepares it (M1.2). At most 1,000 effects of a run are open at the same time, because
   its receipt must be able to list them.

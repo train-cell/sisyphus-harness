@@ -8,13 +8,18 @@ mod commands;
 mod events;
 mod finish;
 mod lost;
+mod message;
 mod transitions;
 
 pub use crate::stream::{Feed, feed};
 pub use commands::{Answer, CommandKey};
-pub use events::{EventDraft, EventReceipt, RunEventRequest, append_event, events_after};
+pub use events::{
+    EventDraft, EventReceipt, RunEventRequest, append_event, append_event_with, events_after,
+    replayed_event,
+};
 pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition};
 pub use lost::{CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, close, take_over};
+pub use message::{EventMessage, RunEntry};
 pub use transitions::{ALL_STATES, allowed, is_terminal};
 
 pub(crate) use commands::{fresh, lookup, request_digest, store};
