@@ -36,7 +36,9 @@ export function fits(when: When | null, request: ReplayRequest, requestNumber: n
       .filter((item) => item.role === "tool")
       .map((item) => item.text);
     const texts = [last?.text ?? "", ...toolTexts];
-    if (!texts.some((text) => text.includes(when.contains ?? ""))) return false;
+    // File names of macOS and some editors give Greek accents as a second character (NFD).
+    const wanted = when.contains.normalize("NFC");
+    if (!texts.some((text) => text.normalize("NFC").includes(wanted))) return false;
   }
   return true;
 }

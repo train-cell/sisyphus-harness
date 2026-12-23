@@ -46,6 +46,21 @@ describe("cassette validation", () => {
     expect(codeOf(bad)).toBe("ERR_CASSETTE_CHUNK");
   });
 
+  it("refuses tool arguments after a text: they would belong to no tool call", () => {
+    const chunks = [
+      { type: "tool_call", id: "c", name: "t" },
+      { type: "text", text: "a" },
+      { type: "tool_args", text: "{}" },
+    ];
+    expect(codeOf({ ...base, turns: [{ chunks, finish: "tool_use" }] })).toBe("ERR_CASSETTE_CHUNK");
+  });
+
+  it("refuses chunks before an HTTP error: such an answer has no content, so they would vanish", () => {
+    const chunks = [{ type: "text", text: "a" }];
+    const bad = { ...base, turns: [{ chunks, finish: { error: { status: 500 } } }] };
+    expect(codeOf(bad)).toBe("ERR_CASSETTE_CHUNK");
+  });
+
   it("refuses an unknown finish value", () => {
     const bad = { ...base, turns: [{ chunks: [], finish: "maybe" }] };
     expect(codeOf(bad)).toBe("ERR_CASSETTE_FINISH");

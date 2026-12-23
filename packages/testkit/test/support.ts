@@ -1,5 +1,4 @@
 import type {
-  Api,
   AssistantMessageEvent,
   Message,
   Model,
@@ -14,6 +13,19 @@ export const testModel: Model<"openai-completions"> = {
   api: "openai-completions",
   provider: "replay",
   baseUrl: "http://127.0.0.1:1/v1",
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  reasoning: false,
+  contextWindow: 128_000,
+  maxTokens: 4_096,
+};
+
+export const anthropicModel: Model<"anthropic-messages"> = {
+  id: "replay-model",
+  name: "Replay model (test)",
+  api: "anthropic-messages",
+  provider: "replay",
+  baseUrl: "http://127.0.0.1:1",
   input: ["text"],
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   reasoning: false,
@@ -48,5 +60,3 @@ export function lastOf(events: AssistantMessageEvent[]): AssistantMessageEvent {
   if (last === undefined) throw new Error("the stream gave no event");
   return last;
 }
-
-export type ApiName = Api;

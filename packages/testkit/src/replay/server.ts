@@ -158,6 +158,16 @@ function anthropicTools(raw: unknown): NeutralTool[] {
   }));
 }
 
+/** The options that a cassette test may ask about, under the names of the in-process stream. */
+function optionsOf(source: "openai" | "anthropic", body: Json): Record<string, unknown> {
+  const found: Record<string, unknown> = {
+    maxTokens: body.max_completion_tokens ?? body.max_tokens,
+    temperature: body.temperature,
+    reasoning: source === "openai" ? body.reasoning_effort : body.thinking,
+  };
+  return Object.fromEntries(Object.entries(found).filter(([, value]) => value !== undefined));
+}
+
 function requestFrom(source: "openai" | "anthropic", body: Json): ReplayRequest {
   const messages = Array.isArray(body.messages) ? body.messages : [];
   if (source === "openai") {
@@ -166,7 +176,7 @@ function requestFrom(source: "openai" | "anthropic", body: Json): ReplayRequest 
       model: String(body.model ?? ""),
       messages: openaiMessages(messages),
       tools: openaiTools(body.tools),
-      options: {},
+      options: optionsOf(source, body),
     };
   }
   return {
@@ -174,19 +184,32 @@ function requestFrom(source: "openai" | "anthropic", body: Json): ReplayRequest 
     model: String(body.model ?? ""),
     messages: anthropicMessages(body.system, messages),
     tools: anthropicTools(body.tools),
-    options: {},
+    options: optionsOf(source, body),
   };
 }
+
+const ANTHROPIC_ERRORS: Readonly<Record<number, string>> = {
+  401: "authentication_error",
+  403: "permission_error",
+  404: "not_found_error",
+  413: "request_too_large",
+  429: "rate_limit_error",
+  529: "overloaded_error",
+};
 
 function errorBody(
   source: "openai" | "anthropic",
   finish: Extract<Finish, { kind: "error" }>,
 ): Json {
+  const { status } = finish;
+  // Clients read the type too: a refused key must not look like a fault of the server.
   if (source === "anthropic") {
-    const type = finish.status === 429 ? "rate_limit_error" : "api_error";
+    const type =
+      ANTHROPIC_ERRORS[status] ?? (status >= 500 ? "api_error" : "invalid_request_error");
     return { type: "error", error: { type, message: finish.message } };
   }
-  const type = finish.status === 429 ? "rate_limit_error" : "server_error";
+  const type =
+    status === 429 ? "rate_limit_error" : status >= 500 ? "server_error" : "invalid_request_error";
   return { error: { message: finish.message, type, code: String(finish.status) } };
 }
 
@@ -222,7 +245,8 @@ export async function startReplayServer(
       played = player.next(requestFrom(source, body));
     } catch (error) {
       const code = error instanceof TestkitError ? error.code : "ERR_REPLAY";
-      sendJson(response, 503, {
+      // Not 5xx: clients try those again, and a cassette that is used up stays used up.
+      sendJson(response, 400, {
         error: { code, message: error instanceof Error ? error.message : "replay failed" },
       });
       return;
@@ -320,9 +344,12 @@ async function writeEvents(
   cut: boolean,
   sleep: (ms: number, signal: AbortSignal | undefined) => Promise<void>,
 ): Promise<void> {
+  // Nobody reads the rest after the client has gone or the server was closed, so nobody waits for it.
+  const gone = new AbortController();
+  response.once("close", () => gone.abort());
   response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
   for (const event of events) {
-    if (event.delayMs > 0) await sleep(event.delayMs, undefined);
+    if (event.delayMs > 0) await sleep(event.delayMs, gone.signal);
     if (response.destroyed) return;
     response.write(event.text);
   }

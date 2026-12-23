@@ -20,7 +20,7 @@ import {
 import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
 import { ContractError, parseStrict } from "@harness/protocol";
 import { TestkitError } from "../errors.ts";
-import type { Cassette, Finish, Turn } from "./cassette.ts";
+import type { Cassette, Finish } from "./cassette.ts";
 import { message, type NeutralMessage, type ReplayRequest, textOf } from "./neutral.ts";
 import { type PlayedTurn, ReplayPlayer } from "./player.ts";
 import { argumentText, type Block, blocksOf, type Piece, type ToolBlock } from "./script.ts";
@@ -58,6 +58,7 @@ export function defaultSleep(ms: number, signal: AbortSignal | undefined): Promi
 }
 
 class Aborted extends Error {}
+const ABORTED = "ERR_ABORTED: the request was aborted";
 
 function neutralOf(item: Message): NeutralMessage {
   switch (item.role) {
@@ -113,8 +114,12 @@ function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Reads tool arguments with the strict reader. A bad text is kept as argumentsError, as Pi does. */
+/**
+ * Reads tool arguments with the strict reader. A bad text is kept as argumentsError, as Pi does. No
+ * text at all is a call without arguments, for Pi's adapters too.
+ */
 export function readArguments(raw: string): { arguments: JsonObject; argumentsError?: string } {
+  if (raw.trim() === "") return { arguments: {} };
   try {
     const value: unknown = parseStrict(raw);
     if (isJsonObject(value)) return { arguments: value };
@@ -170,7 +175,7 @@ async function playBlocks(
     if (block.kind === "tool") {
       await playTool(out, message, block, lastAndCut, clock, signal);
     } else {
-      await playText(out, message, block.kind, block.pieces, clock, signal);
+      await playText(out, message, block.kind, block.pieces, lastAndCut, clock, signal);
     }
   }
 }
@@ -180,6 +185,7 @@ async function playText(
   message: AssistantMessage,
   kind: "text" | "thinking",
   pieces: Piece[],
+  cutInside: boolean,
   clock: Clock,
   signal: AbortSignal | undefined,
 ): Promise<void> {
@@ -211,6 +217,7 @@ async function playText(
       });
     }
   }
+  if (cutInside) return;
   if (kind === "text")
     out.push({ type: "text_end", contentIndex: index, content: readText(), partial: message });
   else
@@ -218,8 +225,8 @@ async function playText(
 }
 
 /**
- * A tool call that the connection cut inside its arguments is never finished: its end event would say
- * that the arguments were complete. Earlier calls in the same turn arrived whole.
+ * A block that the connection cut is never finished: its end event would say that it arrived whole.
+ * The blocks before it did.
  */
 async function playTool(
   out: AssistantMessageEventStream,
@@ -268,7 +275,6 @@ function failure(
   started: number,
   reason: "error" | "aborted",
   text: string,
-  usageSource: Turn["usage"],
 ): AssistantMessageEvent {
   const error: AssistantMessage = {
     role: "assistant",
@@ -276,7 +282,7 @@ function failure(
     api: model.api,
     provider: model.provider,
     model: model.id,
-    usage: piUsage(usageSource ? normalizeUsage(usageSource) : NO_COUNTS),
+    usage: piUsage(NO_COUNTS),
     stopReason: reason,
     errorMessage: text,
     timestamp: started,
@@ -293,6 +299,11 @@ async function play(
   signal: AbortSignal | undefined,
 ): Promise<void> {
   const started = clock.now();
+  if (signal?.aborted) {
+    // Nothing was sent, so no turn is used and no request is recorded.
+    out.push(failure(model, started, "aborted", ABORTED));
+    return;
+  }
   let played: PlayedTurn;
   try {
     played = player.next(request);
@@ -304,7 +315,6 @@ async function play(
         started,
         "error",
         `${code}: ${error instanceof Error ? error.message : "replay failed"}`,
-        null,
       ),
     );
     return;
@@ -312,7 +322,7 @@ async function play(
   const turn = played.turn;
   const finish = turn.finish;
   if (finish.kind === "error") {
-    out.push(failure(model, started, "error", providerError(finish), turn.usage));
+    out.push(failure(model, started, "error", providerError(finish)));
     return;
   }
   const message: AssistantMessage = {
@@ -322,7 +332,8 @@ async function play(
     provider: model.provider,
     model: model.id,
     responseId: `replay-${played.requestNumber}`,
-    usage: piUsage(turn.usage ? normalizeUsage(turn.usage) : NO_COUNTS),
+    // The counts come at the end of an answer. An answer that breaks off has none.
+    usage: piUsage(NO_COUNTS),
     stopReason: "stop",
     timestamp: started,
   };
@@ -330,7 +341,9 @@ async function play(
   try {
     await playBlocks(out, message, blocksOf(turn), finish.kind === "cut", clock, signal);
     if (finish.kind === "cut") {
-      const text = "ERR_PROVIDER_CUT: the connection ended before the response was complete";
+      // "terminated" is the word of Node for a dropped connection. Pi reads it as worth a retry.
+      const text =
+        "ERR_PROVIDER_CUT: terminated: the connection ended before the response was complete";
       markCut(message, text);
       message.stopReason = "error";
       message.errorMessage = text;
@@ -339,12 +352,13 @@ async function play(
     }
     const reason = stopReasonOf(finish.kind);
     message.stopReason = reason;
+    if (turn.usage !== null) message.usage = piUsage(normalizeUsage(turn.usage));
     out.push({ type: "done", reason, message });
   } catch (error) {
     if (!(error instanceof Aborted)) throw error;
-    markCut(message, "ERR_ABORTED: the request was aborted");
+    markCut(message, ABORTED);
     message.stopReason = "aborted";
-    message.errorMessage = "ERR_ABORTED: the request was aborted";
+    message.errorMessage = ABORTED;
     out.push({ type: "error", reason: "aborted", error: message });
   }
 }
@@ -367,7 +381,7 @@ export function createReplayStream(
     const out = createAssistantMessageEventStream();
     const request = requestOf(model, context, requestOptions);
     play(out, player, request, model, clock, requestOptions?.signal).catch((error: unknown) => {
-      out.push(failure(model, clock.now(), "error", `ERR_REPLAY_INTERNAL: ${String(error)}`, null));
+      out.push(failure(model, clock.now(), "error", `ERR_REPLAY_INTERNAL: ${String(error)}`));
     });
     return out;
   };

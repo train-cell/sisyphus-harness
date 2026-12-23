@@ -278,9 +278,59 @@ describe("replay stream: time and abort", () => {
     const last = lastOf(events);
     expect(last).toMatchObject({ type: "error", reason: "aborted" });
   });
+
+  it("reports no usage for an aborted answer: the count comes at its end", async () => {
+    const controller = new AbortController();
+    const replay = createReplayStream(
+      cassetteOf([
+        { chunks: [{ type: "text", text: "a", delay_ms: 5 }], finish: "stop", usage: openai },
+      ]),
+      { sleep: async () => controller.abort() },
+    );
+    const last = lastOf(
+      await collect(replay(testModel, userContext("x"), { signal: controller.signal })),
+    );
+    expect(last).toMatchObject({ type: "error", error: { usage: { totalTokens: 0 } } });
+  });
+
+  it.each([
+    ["with content", { chunks: [{ type: "text", text: "a" }], finish: "stop" }],
+    ["without content", { chunks: [], finish: "stop" }],
+    ["that is an HTTP error", { chunks: [], finish: { error: { status: 429 } } }],
+  ])(
+    "sends nothing when the signal was aborted before: a turn %s stays unused",
+    async (_t, turn) => {
+      const replay = createReplayStream(cassetteOf([turn]));
+      const events = await collect(
+        replay(testModel, userContext("x"), { signal: AbortSignal.abort() }),
+      );
+      expect(lastOf(events)).toMatchObject({ type: "error", reason: "aborted" });
+      expect(replay.player.requests).toEqual([]);
+      expect(replay.player.remaining()).toBe(1);
+    },
+  );
 });
 
 describe("replay stream: choosing turns and recording requests", () => {
+  it("finds Greek text of a when in both Unicode forms", async () => {
+    for (const form of ["NFC", "NFD"]) {
+      const replay = createReplayStream(
+        cassetteOf([
+          { when: { contains: "άλλο" }, chunks: [], finish: "stop" },
+          { when: { contains: "Σύνοψη".normalize("NFC") }, chunks: [], finish: "stop" },
+          { when: { contains: "Σύνοψη".normalize("NFD") }, chunks: [], finish: "stop" },
+        ]),
+      );
+      await collect(replay(testModel, userContext("Σύνοψη τώρα".normalize(form))));
+      await collect(replay(testModel, userContext("Σύνοψη τώρα".normalize(form))));
+      const turns = replay.player.requests.map((entry) => [entry.matched, entry.turnIndex]);
+      expect(turns, form).toEqual([
+        [true, 1],
+        [true, 2],
+      ]);
+    }
+  });
+
   it("plays the first unused turn whose when fits, else the next unused one, and records the request", async () => {
     const replay = createReplayStream(
       cassetteOf([

@@ -11,6 +11,11 @@ export interface Counts {
   inputCached: number | null;
   /** Input tokens that were not read from the cache, cache writes included. */
   inputFresh: number | null;
+  /**
+   * What Anthropic calls input_tokens: neither read from the cache nor written to it. It is known also
+   * when the cache numbers, and so the total, are not.
+   */
+  inputUncached: number | null;
   cacheWrite: number | null;
   /** Output tokens, reasoning included where the provider adds it to the output. */
   output: number | null;
@@ -21,6 +26,7 @@ export const NO_COUNTS: Counts = {
   inputTotal: null,
   inputCached: null,
   inputFresh: null,
+  inputUncached: null,
   cacheWrite: null,
   output: null,
   reasoning: null,
@@ -44,6 +50,7 @@ export function normalizeUsage(spec: UsageSpec): Counts {
         inputTotal: total,
         inputCached: cached,
         inputFresh: minus(total, cached),
+        inputUncached: null,
         cacheWrite: null,
         output: c.completion_tokens ?? null,
         reasoning: c.reasoning_tokens ?? null,
@@ -52,11 +59,13 @@ export function normalizeUsage(spec: UsageSpec): Counts {
     case "anthropic": {
       const cached = c.cache_read_input_tokens ?? null;
       const write = c.cache_creation_input_tokens ?? null;
-      const fresh = cached === null || write === null ? null : (c.input_tokens ?? 0) + write;
+      const uncached = c.input_tokens ?? null;
+      const fresh = plus(uncached, write);
       return {
         inputTotal: plus(fresh, cached),
         inputCached: cached,
         inputFresh: fresh,
+        inputUncached: uncached,
         cacheWrite: write,
         output: c.output_tokens ?? null,
         reasoning: null,
@@ -70,6 +79,7 @@ export function normalizeUsage(spec: UsageSpec): Counts {
         inputTotal: total,
         inputCached: cached,
         inputFresh: minus(total, cached),
+        inputUncached: null,
         cacheWrite: null,
         output: plus(c.candidatesTokenCount ?? null, thoughts ?? 0),
         reasoning: thoughts,
@@ -85,10 +95,23 @@ export function normalizeUsage(spec: UsageSpec): Counts {
   }
 }
 
-/** The pi usage shape has no null. Unknown counts become zero there, and the receipt keeps them null. */
+/**
+ * The input tokens that no cache number covers. A total whose cache part is unknown stays here in full,
+ * as Pi's own adapters do it: a known number must not get lost. Null only when nothing is known.
+ */
+function besideTheCache(counts: Counts): number | null {
+  if (counts.inputUncached !== null) return counts.inputUncached;
+  if (counts.inputTotal === null) return null;
+  return counts.inputTotal - (counts.inputCached ?? 0) - (counts.cacheWrite ?? 0);
+}
+
+/**
+ * The pi usage shape has no null: an unknown count is zero there. So it cannot say whether a cache was
+ * used, and a price must come from the counts, which keep the null.
+ */
 export function piUsage(counts: Counts): Usage {
   const cacheWrite = counts.cacheWrite ?? 0;
-  const input = Math.max(0, (counts.inputFresh ?? 0) - cacheWrite);
+  const input = besideTheCache(counts) ?? 0;
   const cacheRead = counts.inputCached ?? 0;
   const output = counts.output ?? 0;
   return {
@@ -96,6 +119,7 @@ export function piUsage(counts: Counts): Usage {
     output,
     cacheRead,
     cacheWrite,
+    ...(counts.reasoning === null ? {} : { reasoning: counts.reasoning }),
     totalTokens: input + cacheRead + cacheWrite + output,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, totalFromProvider: false },
   };
@@ -109,13 +133,22 @@ function dropNulls(fields: Record<string, number | null>): Record<string, number
   return out;
 }
 
-/** The usage object an endpoint sends, built from the numbers. Unknown counts are left out. */
+/** The total of the input, or the sum of its known parts when Anthropic left a cache number out. */
+function knownInput(counts: Counts): number | null {
+  if (counts.inputTotal !== null || counts.inputUncached === null) return counts.inputTotal;
+  return counts.inputUncached + (counts.inputCached ?? 0) + (counts.cacheWrite ?? 0);
+}
+
+/**
+ * The usage object an endpoint sends, built from the numbers. Unknown counts are left out. Counts that
+ * come from the dialect of the endpoint are sent as they were.
+ */
 export function wireUsage(
   endpoint: "openai" | "anthropic",
   counts: Counts,
 ): Record<string, unknown> {
   if (endpoint === "openai") {
-    const total = counts.inputTotal;
+    const total = knownInput(counts);
     const output = counts.output;
     const body: Record<string, unknown> = dropNulls({
       prompt_tokens: total,
@@ -129,7 +162,7 @@ export function wireUsage(
     return body;
   }
   return dropNulls({
-    input_tokens: minus(counts.inputFresh, counts.cacheWrite),
+    input_tokens: besideTheCache(counts),
     cache_read_input_tokens: counts.inputCached,
     cache_creation_input_tokens: counts.cacheWrite,
     output_tokens: counts.output,

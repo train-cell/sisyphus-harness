@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { parseCassette, type UsageSpec } from "../src/replay/cassette.ts";
 import { type ReplayServer, startReplayServer } from "../src/replay/server.ts";
+import { defaultSleep } from "../src/replay/stream.ts";
 import { normalizeUsage } from "../src/replay/usage.ts";
 import { cassetteOf } from "./support.ts";
 
@@ -278,6 +279,50 @@ describe("replay server: OpenAI-compatible stream", () => {
     expect(waits).toEqual([3000, 7000]);
   });
 
+  /** Asks for a slow answer and says what the server did with its wait. */
+  async function slowAnswer(): Promise<{ waiting: Promise<AbortSignal>; ended: Promise<void> }> {
+    const waiting = Promise.withResolvers<AbortSignal>();
+    const ended = Promise.withResolvers<void>();
+    server = await startReplayServer(
+      cassetteOf([{ chunks: [{ type: "text", text: "a", delay_ms: 60_000 }], finish: "stop" }]),
+      {
+        sleep: async (ms, signal) => {
+          if (signal === undefined) throw new Error("the wait cannot be stopped");
+          waiting.resolve(signal);
+          await defaultSleep(ms, signal);
+          ended.resolve();
+        },
+      },
+    );
+    return { waiting: waiting.promise, ended: ended.promise };
+  }
+
+  it("stops waiting when the client goes away", async () => {
+    const { waiting, ended } = await slowAnswer();
+    const controller = new AbortController();
+    const asked = fetch(`${server?.url}/v1/chat/completions`, {
+      method: "POST",
+      body: JSON.stringify(openaiBody()),
+      signal: controller.signal,
+    }).then((response) => response.text());
+    const signal = await waiting;
+    controller.abort();
+    await expect(asked).rejects.toThrow();
+    await ended;
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("stops waiting when it is closed", async () => {
+    const { waiting, ended } = await slowAnswer();
+    const asked = post("/v1/chat/completions", openaiBody()).then((response) => response.text());
+    const failed = expect(asked).rejects.toThrow();
+    await waiting;
+    await server?.close();
+    server = undefined;
+    await ended;
+    await failed;
+  });
+
   it("refuses a body that is not a stream request and an exhausted cassette with stable codes", async () => {
     server = await startReplayServer(
       cassetteOf([{ chunks: [{ type: "text", text: "a" }], finish: "stop" }]),
@@ -288,7 +333,8 @@ describe("replay server: OpenAI-compatible stream", () => {
     );
     await (await post("/v1/chat/completions", openaiBody())).text();
     const exhausted = await post("/v1/chat/completions", openaiBody());
-    expect(exhausted.status).toBe(503);
+    // Not 5xx: clients try those again, and no later try can find a turn.
+    expect(exhausted.status).toBe(400);
     expect(((await exhausted.json()) as { error: { code: string } }).error.code).toBe(
       "ERR_REPLAY_EXHAUSTED",
     );

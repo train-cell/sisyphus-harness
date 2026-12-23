@@ -4,7 +4,7 @@
  */
 import type { Turn } from "./cassette.ts";
 import { type Block, blocksOf, type ToolBlock } from "./script.ts";
-import { type Counts, wireUsage } from "./usage.ts";
+import { type Counts, NO_COUNTS, wireUsage } from "./usage.ts";
 
 export interface WireEvent {
   delayMs: number;
@@ -180,7 +180,9 @@ export function anthropicStream(input: StreamInput): WireEvent[] {
   const inputUsage =
     input.counts === null ? undefined : wireUsage("anthropic", { ...input.counts, output: null });
   const outputUsage =
-    input.counts === null ? undefined : { output_tokens: input.counts.output ?? 0 };
+    input.counts === null
+      ? undefined
+      : wireUsage("anthropic", { ...NO_COUNTS, output: input.counts.output });
   const events: WireEvent[] = [
     anthropicEvent(
       "message_start",
@@ -200,8 +202,11 @@ export function anthropicStream(input: StreamInput): WireEvent[] {
       0,
     ),
   ];
-  blocksOf(turn).forEach((block, index) => {
+  const blocks = blocksOf(turn);
+  blocks.forEach((block, index) => {
     events.push(...anthropicBlockStart(block, index), ...anthropicPieces(block, index));
+    // The cut is inside the last block. A stop event would say that this block arrived whole.
+    if (input.cut && index === blocks.length - 1) return;
     events.push(anthropicEvent("content_block_stop", { type: "content_block_stop", index }, 0));
   });
   if (input.cut) return events;

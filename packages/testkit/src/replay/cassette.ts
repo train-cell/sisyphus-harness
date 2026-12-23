@@ -49,7 +49,7 @@ export interface When {
   /** Request number in this run, counted from 1. */
   turn: number | null;
   lastRole: (typeof LAST_ROLES)[number] | null;
-  /** Text that the last message holds, or that any tool result holds. */
+  /** Text that the last message holds, or that any tool result holds. Both Unicode forms fit. */
   contains: string | null;
 }
 
@@ -191,7 +191,10 @@ function finishOf(value: unknown, path: string): Finish {
         );
   const message =
     error.message === undefined
-      ? "the provider returned an error"
+      ? status === 429 || status >= 500
+        ? "the provider returned an error"
+        : // Clients take the text above for a passing fault and try again. These errors stay.
+          "the provider refused the request"
       : asText(error.message, `${path}/error/message`, "ERR_CASSETTE_FINISH", 500);
   return { kind: "error", status, retryAfterMs, message };
 }
@@ -236,22 +239,29 @@ function turnOf(value: unknown, path: string, index: number): Turn {
   );
   let open = false;
   chunks.forEach((chunk, number) => {
-    if (chunk.type === "tool_call") open = true;
+    if (chunk.type !== "tool_args") open = chunk.type === "tool_call";
     if (chunk.type === "tool_args" && !open) {
       fail(
         "ERR_CASSETTE_CHUNK",
         `${path}/chunks/${number}`,
-        "tool arguments come before their tool call",
+        "tool arguments must follow their tool call directly",
       );
     }
   });
   if (item.finish === undefined)
     fail("ERR_CASSETTE_FINISH", `${path}/finish`, "every turn needs a finish");
+  const finish = finishOf(item.finish, `${path}/finish`);
+  if (finish.kind === "error" && chunks.length > 0)
+    fail(
+      "ERR_CASSETTE_CHUNK",
+      `${path}/chunks`,
+      "an HTTP error has no content; use the finish cut for an answer that breaks off",
+    );
   return {
     index,
     when: item.when === undefined ? null : whenOf(item.when, `${path}/when`),
     chunks,
-    finish: finishOf(item.finish, `${path}/finish`),
+    finish,
     usage: item.usage === undefined ? null : usageOf(item.usage, `${path}/usage`),
   };
 }
