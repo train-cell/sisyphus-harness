@@ -27,7 +27,7 @@ import type { ToolRegistry } from "../registry.ts";
 import { ALL_OFF, type ToolSettings } from "../settings.ts";
 import { oneLine } from "../text.ts";
 import type { Seen, Tool } from "../tool.ts";
-import { InsideCalls, type InsideLimits, type RunRecord } from "./inside.ts";
+import { InsideCalls, type InsideLimits, type RunRecord, tooManyCalls } from "./inside.ts";
 import { Pipeline, type PipelineOptions, type Prepared } from "./pipeline.ts";
 import { Shelf } from "./shelf.ts";
 
@@ -135,8 +135,12 @@ export class RunTools implements ToolHost, ToolGate {
       },
     );
     await inside.settled();
-    const { broken, recordFailure } = inside;
+    const { broken, recordFailure, isFlooded } = inside;
     if (recordFailure !== null) throw recordFailure.error;
+    if (broken === null && isFlooded) {
+      const { code, message } = tooManyCalls(this.#limits.calls);
+      return { ok: false, code, text: `${message} It was ended.`, effect: "done" };
+    }
     if (broken === null) return outcome;
     const code = broken.code ?? "ERR_TOOL_FAILED";
     const text = `A change inside this call had no certain outcome, so the call ended there. ${code}: ${broken.text}`;

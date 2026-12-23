@@ -170,6 +170,26 @@ describe("a file that is there", () => {
     },
   );
 
+  it("does not lose a credential that whoever writes was not shown", async () => {
+    const key = `ghp_${"a1B2".repeat(9)}`;
+    const before = `name=δοκιμή\nkey=${key}\n`;
+    const { call, root } = await world({ files: { "a.ini": before } });
+    const script = `
+      const file = await tools.read({ path: "a.ini" });
+      const text = file.text.replace("name", "title");
+      return await tools.write({ path: "a.ini", digest: file.digest, text });`;
+    expect((await call("code", { script })).code).toBe("ERR_EDIT_INVALID");
+    const shown = (await call("read", { path: "a.ini" })).text.split("2|")[1] ?? "";
+    expect(shown).toContain("removed]");
+    const edits = [{ from: 2, text: `${shown} # σχόλιο` }];
+    const edited = await call("edit", { path: "a.ini", digest: digest(before), edits });
+    expect(edited.code).toBe("ERR_EDIT_INVALID");
+    expect(read(root, "a.ini")).toBe(before);
+    const other = [{ from: 1, text: "title=δοκιμή" }];
+    await call("edit", { path: "a.ini", digest: digest(before), edits: other });
+    expect(read(root, "a.ini")).toBe(`title=δοκιμή\nkey=${key}\n`);
+  });
+
   it("is not replaced when nobody may write it", async () => {
     const { call, root } = await world({ files: { "a.txt": "one\n" } });
     chmodSync(join(root, "a.txt"), 0o444);

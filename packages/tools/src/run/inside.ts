@@ -34,6 +34,8 @@ export interface InsideDeps {
 }
 
 const MAX_SUMMARY = 500;
+/** After the first refused call a script can still give back what it has. One that goes on calling is ended. */
+const CALLS_AFTER_LIMIT = 20;
 
 export class InsideCalls {
   readonly #deps: InsideDeps;
@@ -41,6 +43,7 @@ export class InsideCalls {
   readonly #stop = new AbortController();
   readonly #open = new Set<Promise<unknown>>();
   #count = 0;
+  #isFlooded = false;
   #broken: Outcome | null = null;
   #recordFailure: { readonly error: unknown } | null = null;
 
@@ -67,6 +70,11 @@ export class InsideCalls {
     return this.#recordFailure;
   }
 
+  /** It went on calling long after its last allowed call, so it was ended. */
+  get isFlooded(): boolean {
+    return this.#isFlooded;
+  }
+
   /** Waits for every call that was begun, also for one whose answer nobody took. */
   async settled(): Promise<void> {
     while (this.#open.size > 0) await Promise.allSettled([...this.#open]);
@@ -86,8 +94,11 @@ export class InsideCalls {
     this.#count += 1;
     const number = this.#count;
     if (number > limits.calls) {
-      const text = `more than ${limits.calls} calls from inside one call. Ask for more at once instead.`;
-      throw new ToolError("ERR_CALLS_TOO_MANY", text, "none");
+      if (number > limits.calls + CALLS_AFTER_LIMIT) {
+        this.#isFlooded = true;
+        this.#stop.abort();
+      }
+      throw tooManyCalls(limits.calls);
     }
     const own = options.signal === undefined ? [] : [options.signal];
     const both = AbortSignal.any([signal, this.#stop.signal, ...own]);
@@ -191,6 +202,11 @@ export class InsideCalls {
       },
     });
   }
+}
+
+export function tooManyCalls(limit: number): ToolError {
+  const text = `more than ${limit} calls from inside one call. Ask for more at once instead.`;
+  return new ToolError("ERR_CALLS_TOO_MANY", text, "none");
 }
 
 function mayGoOn(signal: AbortSignal): void {

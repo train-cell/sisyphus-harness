@@ -14,6 +14,7 @@ import {
   withEndsOf,
 } from "../files/text-file.ts";
 import { type KernelAccess, wholeBlob } from "../kernel/access.ts";
+import { removedIn } from "../run/redact.ts";
 import { firstBytes } from "../text.ts";
 import type {
   Action,
@@ -172,6 +173,7 @@ export function editTool(format: EditFormat): Tool {
       const file = await readTextFile(place);
       if (file === null) throw missing(place);
       const { text, changed } = format.apply(file, values);
+      keepsCredentials(file, text);
       const bytes = bytesOf(file, text);
       const after = sha256Of(bytes);
       if (after === file.sha256) {
@@ -224,6 +226,7 @@ export function writeTool(): Tool {
       }
       if (file !== null && !isDigestOf(values.digest, file.sha256)) throw stale(place);
       const text = withEndsOf(file, String(values.text));
+      if (file !== null) keepsCredentials(file, text);
       const bytes = bytesOf(file ?? { hasMark: false }, text);
       const after = sha256Of(bytes);
       const count = linesOf(text).length;
@@ -296,6 +299,13 @@ function request(
   place: Place,
 ): ActionRequest {
   return { permission, tool_class: toolClass, paths: [place.absolute] };
+}
+
+/** Whoever read the file got other words for a credential in it. Written back, they would take its place. */
+function keepsCredentials(file: TextFile, text: string): void {
+  if (removedIn(text) <= removedIn(file.text)) return;
+  const why = `Nothing was written: ${file.place.relative} has a credential that you were not shown, and the text has "removed" in its place. Edit only the other lines.`;
+  throw new ToolError("ERR_EDIT_INVALID", why, "none");
 }
 
 function missing(place: Place): ToolError {
