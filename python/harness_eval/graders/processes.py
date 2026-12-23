@@ -27,6 +27,10 @@ signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
 os.execv(sys.argv[2], sys.argv[2:])
 """
+# It runs outside of the wall, and what it prints counts as a report of the judged code. So it reads
+# nothing that somebody could have put there: no settings, no packages of the user, and no compiled
+# file, because nothing lies below this prefix. Python then compiles its own library, in 15 ms.
+START_COMMAND = ("-I", "-S", "-B", "-X", "pycache_prefix=/dev/null", "-c", START, str(FILE_LIMIT))
 CHUNK = 1 << 16
 # With summer time: in UTC an answer that counts the seconds of a day looks right. It is a name,
 # because Node takes no other form (`EET-2EEST,M3.5.0/3,M10.5.0/4`) and then uses the zone of the
@@ -63,7 +67,7 @@ def run(args: list[str], cwd: Path, limit_s: float, env: dict[str, str]) -> Ran:
     """Run a program in a process group of its own, with a limit for its time, its output and the
     size of a file. The whole group ends with its time."""
     child = subprocess.Popen(
-        [str(Path(sys.executable).resolve()), "-I", "-S", "-c", START, str(FILE_LIMIT), *args],
+        [str(Path(sys.executable).resolve()), *START_COMMAND, *args],
         cwd=cwd,
         env=env,
         stdin=subprocess.DEVNULL,

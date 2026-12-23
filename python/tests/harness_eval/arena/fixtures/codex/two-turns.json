@@ -1,0 +1,29 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "codex",
+    "case": "good",
+    "source": "https://learn.chatgpt.com/docs/non-interactive-mode.md",
+    "read_on": "2026-12-23",
+    "note": "two turns: each turn.completed counts its own turn",
+    "hand_calculation": "fresh = (100 - 40) + (200 - 150) = 110; cached = 40 + 150 = 190; written = 50 + 10 = 60; output = 7 + 5 = 12"
+  },
+  "exit_code": 0,
+  "stdout": "{\"type\":\"thread.started\",\"thread_id\":\"synthetic-1\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":100,\"cached_input_tokens\":40,\"cache_write_input_tokens\":50,\"output_tokens\":7,\"reasoning_output_tokens\":3}}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_3\",\"type\":\"agent_message\",\"text\":\"Έγινε: η total αθροίζει.\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":200,\"cached_input_tokens\":150,\"cache_write_input_tokens\":10,\"output_tokens\":5,\"reasoning_output_tokens\":0}}\n",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": false,
+    "usage": {
+      "input_uncached_tokens": 110,
+      "input_cached_tokens": 190,
+      "cache_write_tokens": 60,
+      "output_tokens": 12
+    },
+    "turns": null,
+    "tool_errors": 0,
+    "final_text": "Έγινε: η total αθροίζει.",
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "codex",
+    "case": "truncated",
+    "source": "https://learn.chatgpt.com/docs/non-interactive-mode.md",
+    "read_on": "2026-12-23",
+    "note": "cut inside the last line"
+  },
+  "exit_code": null,
+  "stdout": "{\"type\":\"thread.started\",\"thread_id\":\"synthetic-1\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_1\",\"type\":\"command_execution\",\"command\":\"python -m unittest\",\"aggregated_output\":\"\",\"exit_code\":1,\"status\":\"failed\"}}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_1\",\"type\":\"command_execution\",\"command\":\"python -m unittest\",\"aggregated_output\":\"\",\"exit_code\":0,\"status\":\"completed\"}}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_3\",\"type\":\"agent_message\",\"text\":\"Έγινε: η total αθροίζει.\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":24763,\"cached_input_tokens\":24448,\"output_tokens\":122,",
+  "stderr": "",
+  "expected": {
+    "complete": false,
+    "error": false,
+    "usage": null,
+    "turns": null,
+    "tool_errors": null,
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}
