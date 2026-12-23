@@ -11,15 +11,19 @@ const scriptOf = (name: string) =>
   readFileSync(new URL(`../../../defaults/hooks/${name}/guard.mjs`, import.meta.url), "utf8");
 
 function answerOf(name: string, input: unknown) {
-  const words = ["--permission", "--input-type=module", "-e", scriptOf(name), "--"];
+  return runScript(scriptOf(name), input).answer;
+}
+
+function runScript(script: string, input: unknown) {
+  const words = ["--permission", "--input-type=module", "-e", script, "--"];
   const done = spawnSync(process.execPath, words, {
     input: typeof input === "string" ? input : JSON.stringify(input),
     encoding: "utf8",
     env: {},
     cwd: fileURLToPath(new URL("../../../", import.meta.url)),
   });
-  if (done.status !== 0) return { action: "crash", reason: "" };
-  return decode("HookDecision", JSON.parse(done.stdout));
+  if (done.status !== 0) return { answer: { action: "crash", reason: "" }, errors: done.stderr };
+  return { answer: decode("HookDecision", JSON.parse(done.stdout)), errors: done.stderr };
 }
 
 const command = (text: string, extra: Partial<HookInput> = {}) =>
@@ -112,12 +116,17 @@ describe("secret-in-command", () => {
     }
   });
 
+  /** The time of the processor, because the clock on the wall also counts what other programs do. */
   it("answers in time for the longest input that a hook can get", () => {
+    const measured = `${scriptOf("secret-in-command")}
+const { user, system } = process.cpuUsage();
+process.stderr.write(String((user + system) / 1_000));`;
     for (const piece of ["a.", "eyJ-", "x://", "token ", "κωδικός", "sk-a "]) {
       const text = piece.repeat(Math.floor(60_000 / Buffer.byteLength(piece)));
-      const begin = performance.now();
-      expect(ask(text).action).toBe("allow");
-      expect(performance.now() - begin).toBeLessThan(1_500);
+      const { answer, errors } = runScript(measured, command(text));
+      expect(answer.action).toBe("allow");
+      expect(errors).toMatch(/^[\d.]+$/);
+      expect(Number(errors)).toBeLessThan(1_500);
     }
   });
 });
