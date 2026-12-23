@@ -68,7 +68,8 @@ fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
         (Verdict::Ask, Some(approval_id)) => {
             let stored = sealed_approvals::load(&app.ledger, approval_id)?
                 .ok_or_else(|| harness_ledger::LedgerError::NotFound("approval".into()))?;
-            let action = judge.action(&ask.command, &Addressee::of(&stored.record))?;
+            let to = Addressee::of(&stored.row.record);
+            let action = judge.action(&ask.command, &to, decision.ring)?;
             // Whether it is a yes, and to this, is decided when it is used, before the command starts.
             let approval = (Id(approval_id.clone()), action);
             (Some(approval), decision.answered(Answerer::Person, true))
