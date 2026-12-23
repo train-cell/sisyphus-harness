@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Home, fake, kernel_binary, mode_of, spawn, start};
+use common::{Home, fake, kernel_binary, mode_of, spawn, start, wait_for_socket};
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -150,4 +150,33 @@ fn an_idle_kernel_exits_by_itself_when_asked_to() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(!home.socket().exists());
+}
+
+#[test]
+fn a_start_that_finds_the_lock_held_takes_it_once_the_holder_lets_go() {
+    // The holder's socket closes before its lock is released, as with a dying kernel. The start sees the lock held
+    // and tries the socket; the lock is freed after that. The start must take the lock, not give up.
+    let home = Home::new();
+    let holder = fake::hold_lock_until_a_client_tries_the_socket(&home, Duration::from_millis(200));
+    let mut kernel = spawn(&home);
+    holder.join().expect("the holder thread ends");
+    wait_for_socket(&home.socket());
+    assert!(
+        matches!(kernel.child.try_wait(), Ok(None)),
+        "the kernel is serving, not exited"
+    );
+    assert_eq!(kernel.stop(), Some(0));
+}
+
+#[test]
+fn a_start_that_finds_the_lock_held_and_no_answer_exits_three_after_the_wait() {
+    let home = Home::new();
+    let _holder = fake::hold_lock_until_a_client_tries_the_socket(&home, Duration::from_secs(60));
+    let started = Instant::now();
+    let output = run_once(&home, &[]);
+    assert_eq!(output.status.code(), Some(3));
+    assert!(
+        started.elapsed() >= Duration::from_secs(4),
+        "the start waited before it gave up"
+    );
 }

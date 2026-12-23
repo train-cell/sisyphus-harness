@@ -2,14 +2,14 @@
 //! running, 2 usage, 3 cannot start (home refused or socket missing), 4 version conflict.
 
 use crate::app::App;
-use crate::attach::{Attached, attach};
+use crate::attach::{Attached, attach_once};
 use crate::home::Home;
 use crate::lock::{LockOutcome, acquire};
 use crate::server;
 use clap::Parser;
 use std::io::Write;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_USAGE: i32 = 2;
@@ -38,9 +38,14 @@ pub fn run() -> i32 {
     if std::env::args().skip(1).any(|arg| arg == "--methods") {
         // A closed pipe (`| head -1`) is not an error of the listing: the write is ignored, and the exit is 0.
         let mut out = std::io::stdout().lock();
-        let _ = writeln!(out, "{}", crate::catalog::catalog());
-        let _ = out.flush();
-        return EXIT_OK;
+        let written = writeln!(out, "{}", crate::catalog::catalog()).and_then(|()| out.flush());
+        return match written {
+            Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+                eprintln!("harness-kernel: the method listing could not be written: {error}");
+                EXIT_CANNOT_START
+            }
+            _ => EXIT_OK,
+        };
     }
     let args = match Args::try_parse() {
         Ok(args) => args,
@@ -64,34 +69,60 @@ fn start(args: &Args) -> i32 {
             return EXIT_CANNOT_START;
         }
     };
-    match acquire(&home.run_dir()) {
-        Ok(LockOutcome::Acquired(lock)) => serve(home, lock, args.idle_exit),
-        Ok(LockOutcome::Held) => match attach(&home.socket()) {
-            Ok(Attached::Compatible { server_version }) => {
-                println!(
-                    "harness-kernel {server_version} is already running (protocol {}.{})",
-                    crate::PROTOCOL_VERSION.major,
-                    crate::PROTOCOL_VERSION.minor
-                );
-                EXIT_OK
-            }
-            Ok(Attached::Conflict { reason }) => {
-                eprintln!(
-                    "harness-kernel: {reason}; this build speaks protocol major {}: version conflict",
-                    crate::PROTOCOL_VERSION.major
-                );
-                EXIT_VERSION_CONFLICT
-            }
+    start_or_attach(home, args.idle_exit)
+}
+
+/// How long a start waits, when another instance holds the lock, for the lock to be freed or for the holder to answer.
+const HOLDER_WAIT: Duration = Duration::from_secs(5);
+/// The pause between two rounds of trying the lock and the socket.
+const ROUND: Duration = Duration::from_millis(50);
+
+/// Takes the lock, or attaches to the instance that holds it. Each round tries both, in that order: a dying instance
+/// closes its socket before it releases its lock, so a lock that is free a moment later is found by the next round.
+/// Only when neither happens before the deadline does the start give up.
+fn start_or_attach(home: Home, idle_exit: u64) -> i32 {
+    let deadline = Instant::now() + HOLDER_WAIT;
+    loop {
+        match acquire(&home.run_dir()) {
+            Ok(LockOutcome::Acquired(lock)) => return serve(home, lock, idle_exit),
+            Ok(LockOutcome::Held) => {}
             Err(error) => {
+                eprintln!("harness-kernel: the instance lock failed: {error}");
+                return EXIT_CANNOT_START;
+            }
+        }
+        match attach_once(&home.socket()) {
+            Ok(attached) => return report_attached(attached),
+            Err(error) if Instant::now() >= deadline => {
                 eprintln!(
                     "harness-kernel: another instance holds the lock but does not answer: {error}"
                 );
-                EXIT_CANNOT_START
+                return EXIT_CANNOT_START;
             }
-        },
-        Err(error) => {
-            eprintln!("harness-kernel: the instance lock failed: {error}");
-            EXIT_CANNOT_START
+            // intentionally ignored: a refused or dropped connection means the holder has not opened its socket yet.
+            Err(_) => {}
+        }
+        std::thread::sleep(ROUND);
+    }
+}
+
+/// Reports a running instance: the same protocol major exits zero, another one is a version conflict.
+fn report_attached(attached: Attached) -> i32 {
+    match attached {
+        Attached::Compatible { server_version } => {
+            println!(
+                "harness-kernel {server_version} is already running (protocol {}.{})",
+                crate::PROTOCOL_VERSION.major,
+                crate::PROTOCOL_VERSION.minor
+            );
+            EXIT_OK
+        }
+        Attached::Conflict { reason } => {
+            eprintln!(
+                "harness-kernel: {reason}; this build speaks protocol major {}: version conflict",
+                crate::PROTOCOL_VERSION.major
+            );
+            EXIT_VERSION_CONFLICT
         }
     }
 }

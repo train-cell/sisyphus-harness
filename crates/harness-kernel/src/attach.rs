@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// What the running kernel said about itself.
 #[derive(Debug, PartialEq, Eq)]
@@ -19,23 +19,13 @@ pub enum Attached {
     Conflict { reason: String },
 }
 
-/// How long a second start waits for the running kernel to open its socket.
+/// The longest a handshake may take once connected.
 const CONNECT_WAIT: Duration = Duration::from_secs(5);
 
-/// Connects, handshakes without a token and reads the answer. The socket may not be open yet, so the
-/// connection is retried for a few seconds.
-pub fn attach(socket: &Path) -> io::Result<Attached> {
-    let deadline = Instant::now() + CONNECT_WAIT;
-    let stream = loop {
-        match UnixStream::connect(socket) {
-            Ok(stream) => break stream,
-            Err(error) if Instant::now() < deadline => {
-                let _ = error;
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(error) => return Err(error),
-        }
-    };
+/// Connects once, handshakes without a token and reads the answer. A refused connection is an error here: the
+/// caller decides how long to try again (see `cli.rs`), because the lock may be freed before the socket opens.
+pub fn attach_once(socket: &Path) -> io::Result<Attached> {
+    let stream = UnixStream::connect(socket)?;
     stream.set_read_timeout(Some(CONNECT_WAIT))?;
     stream.set_write_timeout(Some(CONNECT_WAIT))?;
     let request = json!({
