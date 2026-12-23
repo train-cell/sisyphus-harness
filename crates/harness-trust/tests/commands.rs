@@ -229,6 +229,18 @@ fn a_find_with_many_commands_is_for_a_person_and_stays_small() {
     assert!(many.parts.len() < 100, "{}", many.parts.len());
 }
 
+/// A substitution that ends on the line of the `<<` cannot be cut by its text, and is no doubt.
+#[test]
+fn a_substitution_beside_a_document_is_clear() {
+    for text in [
+        "cat <<E $(a)\nx\nE\nb",
+        "cat <<E; echo `a`\nx\nE",
+        "echo \"$(cat <<'E'\nit's\nE\n)\"",
+    ] {
+        clear(text);
+    }
+}
+
 fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
