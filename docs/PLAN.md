@@ -2524,3 +2524,65 @@ One card per chunk. **After** lists what must be merged first. **Owns** lists th
 | **M8.4** | M2.8 | `docs/BENCHMARKS.md`, `evals/experiments/final/` | One command rebuilds the report. Pending live results are marked | §11 |
 | **M8.5** · optional | M8.1 | `crates/harness-trust/src/windows/` | Named pipe and sandbox build in CI configuration, marked untested | B |
 | **M8.6** · optional | M5.5 | `packages/organ-sdk/src/hub/` | Poisoned plugin blocked, evidence repeated locally, no central account needed | §12, §16.5 |
+
+## Appendix J · Additions by the Owner (2026-12-23)
+
+The owner added these while the harness was being built. They bind like the rest of the plan. Where they are stricter than an earlier section, they win. They never loosen one.
+
+### J1 · Hardware benchmark
+
+`sisyphus bench hardware` measures what this computer can do, in under a minute and without the network.
+
+- **Measures:** processor (one core and all cores), memory (total, free, speed), disk (write and flush), start of a program inside the sandbox, a commit of the ledger, and how speed falls while several jobs run at once. Heat and battery are read before and after.
+- **Result:** how many runs, sandboxes, test jobs and scheduled jobs may work at the same time, and the size of a local model that fits beside them. Each number names the measurement behind it.
+- **Use:** the harness takes the lower of the measured limit and what the live pressure allows. Without a measurement it uses careful defaults and says so.
+- **Rules:** it waits while the user works or memory is short, it can be stopped at any time, and it never starts, stops or changes a model or a service of the user. A result counts for this machine and this system version only. It holds no serial number, host name or user name.
+
+### J2 · Model benchmark
+
+`sisyphus bench model <model>` measures what a model can do inside this harness. It extends the probe of §8.1.
+
+- **Speed:** time to the first token, tokens per second, and how both change with several requests at once.
+- **Ability:** tool calls, exact edits, instructions in Greek and English, repair over several steps, small changes to the harness (a skill, a hook), large changes (code of the core), and whether the model gives up properly on a task that cannot be solved.
+- **Proof:** programs grade the answers, never another model. Tasks are generated anew with a seed, so that they cannot be learned by heart, and repeated. The careful end of the measured range decides. A run that broke off proves nothing.
+- **Cost:** the largest possible cost is shown first. A paid model is measured only after an explicit yes.
+- **Identity:** a result belongs to one exact model, revision, quantization and version of the test set. When one of them changes, the model counts as unmeasured again.
+
+### J3 · Rights by measured ability
+
+The measured level of a model limits which changes to the harness it may propose. It comes on top of the rings (§6.1) and never replaces a gate or an approval.
+
+| Level | How a model gets it | Changes it may propose |
+|---|---|---|
+| **0 · Unmeasured** | No valid result, a failed result, or stopped by the brake (J4) | None. It may report a problem |
+| **1 · Small changes** | Passes the tasks for small changes and for giving up properly | Ring 2A and Ring 2B: skills, settings, hooks and the like, one small change at a time |
+| **2 · Large changes** | Also passes the tasks for changes of the core | Ring 1 as well |
+
+- The measurement decides, never the name or the price of a model. A strong local model can reach level 2, and a famous one without a result has level 0.
+- A change has the lowest level of all models that wrote a part of it. The critic needs at least the level that the change needs. Otherwise the change waits for the owner.
+- Ring 0 has no level. No model may change it.
+- The kernel checks the level when a change is staged and again when it is promoted. A model, a plugin or a file of the project cannot set it. The owner may lower a level, and only a measurement can raise it.
+- The choice of a model for normal work is not touched. A model of level 0 can still work on the user's projects.
+
+### J4 · Brake against getting worse
+
+A model that is caught in a loop must not damage the harness a little more with each round.
+
+- **In a row:** after three failed changes in a row by one model (rejected or rolled back), that model goes to level 0. It stays there until it passes a new measurement or the owner lets it go on. After five in a row by any models, all changes stop until the owner has looked.
+- **Per day:** each level has a daily limit of promoted changes, smaller for level 1.
+- **Circles:** a change that brings back an earlier content, or repeats a rejected one in other words, is refused.
+- **Sum of small losses:** every change is compared with the version before it and also with the last good state. When the sum falls below the limit, everything since that state is rolled back together.
+- **Last good state:** a state that passed the full suite is kept as an anchor. `sisyphus restore --last-good` brings it back in one step, without any model, and also while the kill switch is on. Files that a person has edited since are never overwritten. They are shown.
+- **Fail closed:** when the counters or the anchor cannot be read, no change is promoted.
+
+### J5 · Scenarios and work
+
+| Scenario | From | Required result |
+|---|---|---|
+| **A5 · Measured computer** | M1 | One command measures the computer without the network and without touching a model of the user, and its limits are the ones that the harness then keeps |
+| **A6 · Measured model** | M2 | Replayed strong, weak, lying and endlessly looping models get the levels 2, 1, 0 and 0. A changed revision has no level |
+| **A7 · Rights by ability** | M4 | The kernel refuses a Ring 1 change of a level 1 model, any change of an unmeasured model, and a level that was set by a model, a plugin or a project file |
+| **A8 · Brake** | M4 | A model that proposes harmful changes without end is stopped after three, a long chain of small losses is undone back to the last good state byte for byte, and edits of a person survive |
+| **A9 · Visible to the user** | M7 | Studio shows the limits of the computer, the level of each model with its evidence, why a change was not allowed, and the way back to the last good state |
+
+Built by: J1 in M1.9, J2 in M2.1, J3 in M4.3 (kernel and gate) and M4.2 (proposer), J4 in M4.4, the pages in M7.4 and M7.5, the guide in M8.3.
