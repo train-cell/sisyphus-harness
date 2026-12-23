@@ -1,0 +1,116 @@
+/**
+ * The test that a lesson becomes, and the two replays that decide about it (plan §9.2). The test is plain data and code of
+ * ours judges it, so no model says of itself that it has learned.
+ */
+import { canonicalSha256 } from "@harness/protocol";
+import { RuntimeError } from "../errors.ts";
+import { MemoryRunStore } from "../kernel/memory-store.ts";
+import type { TaskContract } from "../loop/ports.ts";
+import { type RunDeps, runTask } from "../loop/run-task.ts";
+import type { Round } from "./history.ts";
+import { type Done, holds } from "./judge.ts";
+import type { Expectation } from "./lesson.ts";
+import { recordedIn, roundsOf } from "./record.ts";
+
+export interface LessonTest {
+  readonly test_id: string;
+  /** What the harness is asked to do. It has nothing personal in it. */
+  readonly request: string;
+  /** The request needs work, so an answer in words alone does not pass. */
+  readonly needs_work: boolean;
+  readonly expects: readonly Expectation[];
+}
+
+/** `about` is the round that went wrong. */
+export function testOf(request: string, expects: readonly Expectation[], about: Round): LessonTest {
+  const needs_work = didWork(about);
+  const test_id = `lesson-${canonicalSha256({ request, needs_work, expects }).slice(0, 16)}`;
+  return { test_id, request, needs_work, expects };
+}
+
+const didWork = (done: Done): boolean =>
+  done.acts.some((act) => act.ok && (act.kind === "command" || act.kind === "write"));
+
+export function passes(test: LessonTest, done: Done): boolean {
+  if (done.ended !== "succeeded" || (test.needs_work && !didWork(done))) return false;
+  return test.expects.every((item) => holds(item, done));
+}
+
+/** Runs a request once, in a place where nothing real can be touched. `guidance` is the text of the lesson, or null. */
+export type Replayer = (
+  order: { readonly request: string; readonly guidance: string | null },
+  signal: AbortSignal,
+) => Promise<Done>;
+
+/** A place for one replay, with its own copy of the project. */
+export interface Room {
+  /** The project here is the copy. */
+  readonly contract: Omit<TaskContract, "run_id" | "session_id" | "goal">;
+  readonly deps: Omit<RunDeps, "store" | "signal" | "steering" | "observe">;
+  close(): Promise<void>;
+}
+
+export interface ReplayPlace {
+  /** The real project. A room in it is refused. */
+  readonly root: string;
+  open(signal: AbortSignal): Promise<Room>;
+}
+
+/** Replays with the real loop. The record stays in memory, so a replay is never taken for work of the person. */
+export function replayIn(place: ReplayPlace): Replayer {
+  return async ({ request, guidance }, signal) => {
+    signal.throwIfAborted();
+    const room = await place.open(signal);
+    try {
+      const { root } = room.contract.project;
+      if (isBelow(root, place.root) || isBelow(place.root, root)) {
+        throw new RuntimeError("ERR_LEARN_ROOM", "a replay needs its own copy of the project");
+      }
+      const contract: TaskContract = {
+        ...room.contract,
+        run_id: "replay",
+        session_id: "replay",
+        goal: request,
+      };
+      const now = room.deps.clock;
+      const store = new MemoryRunStore(contract, now === undefined ? undefined : () => now.now());
+      const { systemPrompt } = room.deps;
+      await runTask(contract, {
+        ...room.deps,
+        systemPrompt: guidance === null ? systemPrompt : `${systemPrompt}\n\n${guidance}`,
+        store,
+        signal,
+      });
+      signal.throwIfAborted();
+      const round = (await roundsOf(recordedIn(store)))[0];
+      if (round === undefined)
+        throw new RuntimeError("ERR_LEARN_REPLAY", "the replay did not begin");
+      return round;
+    } finally {
+      await room.close();
+    }
+  };
+}
+
+const isBelow = (folder: string, root: string): boolean =>
+  `${folder.replace(/\/+$/u, "")}/`.startsWith(`${root.replace(/\/+$/u, "")}/`);
+
+export type Outcome =
+  /** Fails without the lesson and passes with it. */
+  | "helps"
+  /** It passes without the lesson too, so there is nothing to teach. */
+  | "passes_without"
+  | "does_not_help";
+
+export async function tryLesson(
+  test: LessonTest,
+  { before, after }: { readonly before: string | null; readonly after: string },
+  replay: Replayer,
+  signal: AbortSignal,
+): Promise<Outcome> {
+  const { request } = test;
+  if (passes(test, await replay({ request, guidance: before }, signal))) return "passes_without";
+  return passes(test, await replay({ request, guidance: after }, signal))
+    ? "helps"
+    : "does_not_help";
+}

@@ -1,0 +1,182 @@
+/**
+ * Reads the rounds of a conversation out of the record of its runs. What a person said comes only from messages that the
+ * record names as theirs. The output of a tool is never read: of a call only the arguments, and whether it worked.
+ */
+import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
+import type { JsonValue, KernelClient } from "@harness/protocol";
+import { RuntimeError } from "../errors.ts";
+import type { MemoryRunStore } from "../kernel/memory-store.ts";
+import { digestIn, PIECE_BYTES, type Run, type RunEvent } from "../kernel/run-store.ts";
+import { saidIn } from "../loop/journal.ts";
+import type { Act, Round } from "./history.ts";
+
+/** One run as the record has it. */
+export interface RecordedRun {
+  readonly run: Run;
+  /** Without the frames of model text. */
+  readonly events: readonly RunEvent[];
+  /** The kept content of these handles. */
+  read(handles: readonly string[]): Promise<string>;
+}
+
+/**
+ * True when a message that came in during the run is from the person. The loop puts its own words there too, and so do
+ * finished jobs, so without this question none of them counts as the word of a person.
+ */
+export type IsOfPerson = (runId: string, seq: number) => boolean;
+
+type Payload = { readonly [name: string]: unknown };
+
+/** A round while it is read. */
+type Open = { -readonly [name in keyof Round]: Round[name] } & { acts: Act[] };
+
+/** `earlierGoal` is the goal of the run that this one goes on from: a follow-up has it in front of its own words. */
+export async function roundsOf(
+  { run, events, read }: RecordedRun,
+  earlierGoal: string | null = null,
+  isOfPerson: IsOfPerson = () => false,
+): Promise<Round[]> {
+  const rounds: Open[] = [];
+  const calls = new Map<string, { values: Payload; toolClass: string | null }>();
+  const messageOf = async (payload: Payload): Promise<Message | null> => {
+    const handles = payload.message;
+    if (!Array.isArray(handles) || handles.length === 0) return null;
+    return JSON.parse(await read(handles as string[])) as Message;
+  };
+  for (const { event_type, payload: given, run_seq } of events) {
+    const payload = given as Payload;
+    const turn = typeof payload.turn === "number" ? payload.turn : 0;
+    const round = rounds.at(-1);
+    if (payload.phase === "input") {
+      const isHeard =
+        payload.role === "user" || (payload.role === "steer" && isOfPerson(run.run_id, run_seq));
+      const message = isHeard ? await messageOf(payload) : null;
+      if (message === null) continue;
+      const text = textOf(message);
+      rounds.push({
+        run_id: run.run_id,
+        said: rounds.length === 0 ? ownWords(text, earlierGoal) : text,
+        source: {
+          session: run.session_id,
+          turn,
+          entry: typeof payload.entry_id === "string" ? payload.entry_id : null,
+        },
+        acts: [],
+        answer: "",
+        undone: [],
+        failures: 0,
+        checked: false,
+        ended: run.state,
+      });
+    } else if (round === undefined) {
+      // The work before the first word of the person, for example a start that failed.
+    } else if (payload.phase === "answer") {
+      const message = (await messageOf(payload)) as AssistantMessage | null;
+      if (message === null || payload.refused !== undefined) continue;
+      const said = saidIn(message);
+      if (said.trim() !== "") round.answer = said;
+      for (const part of message.content) {
+        if (part.type !== "toolCall") continue;
+        calls.set(`${turn} ${part.id}`, { values: part.arguments as Payload, toolClass: null });
+      }
+    } else if (event_type === "tool_start") {
+      const call = calls.get(`${turn} ${payload.call_id}`);
+      if (call !== undefined) call.toolClass = String(payload.tool_class);
+    } else if (event_type === "tool_result") {
+      const call = calls.get(`${turn} ${payload.call_id}`);
+      // A call that never began did nothing. A refusal is a decision, and no failure to learn from.
+      if (call === undefined || call.toolClass === null) continue;
+      const ok = payload.ok === true;
+      if (!ok) round.failures += 1;
+      const code = typeof payload.code === "string" ? { code: payload.code } : {};
+      round.acts.push({
+        ...actOf(call.toolClass, call.values),
+        tool: String(payload.tool),
+        ok,
+        ...code,
+        turn,
+      });
+    } else if (payload.phase === "check" && payload.required === true) {
+      if (payload.outcome === "passed") round.checked = true;
+      else round.failures += 1;
+    }
+  }
+  return rounds;
+}
+
+/** What the person wrote now. */
+function ownWords(goal: string, earlierGoal: string | null): string {
+  if (earlierGoal === null || !goal.startsWith(`${earlierGoal}\n\n`)) return goal;
+  return goal.slice(earlierGoal.length + 2);
+}
+
+function textOf({ content }: Message): string {
+  if (typeof content === "string") return content;
+  return content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+}
+
+const LOOKS: ReadonlySet<string> = new Set(["read", "search"]);
+
+function actOf(toolClass: string, values: Payload): Pick<Act, "kind" | "target" | "text"> {
+  if (typeof values.command === "string") {
+    return { kind: "command", target: values.command, text: "" };
+  }
+  const { path, ...rest } = values;
+  const target = typeof path === "string" ? path : "";
+  if (LOOKS.has(toolClass)) return { kind: "look", target, text: "" };
+  const kind = target === "" ? "other" : "write";
+  return { kind, target, text: textsIn(rest as JsonValue).join("\n") };
+}
+
+/** Every text in the arguments of a call, for example each part of an edit. */
+function textsIn(value: JsonValue): string[] {
+  if (typeof value === "string") return [value];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.values(value).flatMap((item) => textsIn(item as JsonValue));
+}
+
+/** A run that was kept in memory. */
+export function recordedIn(store: MemoryRunStore): RecordedRun {
+  return {
+    run: store.run,
+    events: store.events.filter((event) => event.event_type !== "token_delta"),
+    read: (handles) => store.read(handles),
+  };
+}
+
+const EVENTS_PER_PAGE = 500;
+
+/** A run in the kernel. It fails when a part of the record is no longer there. */
+export async function recordedInKernel(system: KernelClient, runId: string): Promise<RecordedRun> {
+  const run = await system.call("run.get", { run_id: runId });
+  const events: RunEvent[] = [];
+  for (let after = 0; ; ) {
+    const page = await system.call("run.events", {
+      run_id: runId,
+      after_seq: after,
+      limit: EVENTS_PER_PAGE,
+    });
+    if (page.reset !== undefined) {
+      throw new RuntimeError("ERR_LEARN_RECORD", "the older events of this run are gone");
+    }
+    events.push(...page.events.filter((event) => event.event_type !== "token_delta"));
+    if (page.last_seq <= after || page.last_seq >= page.head_seq) break;
+    after = page.last_seq;
+  }
+  const project_id = run.contract.project.project_id;
+  const read = async (handles: readonly string[]): Promise<string> => {
+    const pieces: Buffer[] = [];
+    for (const handle of handles) {
+      const sha256 = digestIn(handle);
+      const blob = await system.call("store.get_blob", {
+        sha256,
+        project_id,
+        offset: 0,
+        length: PIECE_BYTES,
+      });
+      pieces.push(Buffer.from(blob.data_hex, "hex"));
+    }
+    return Buffer.concat(pieces).toString("utf8");
+  };
+  return { run, events, read };
+}

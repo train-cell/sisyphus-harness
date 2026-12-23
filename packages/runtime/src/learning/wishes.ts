@@ -178,7 +178,7 @@ function cutWhen(
 
 // ---- names
 
-const canBeName = (word: Word | undefined): word is Word =>
+const canBeName = (word: Word | undefined): boolean =>
   word !== undefined &&
   (word.kind === "name" || (word.kind === "word" && !lexicon.endsName(word.plain)));
 

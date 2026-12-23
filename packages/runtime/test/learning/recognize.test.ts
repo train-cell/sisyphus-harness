@@ -137,10 +137,8 @@ describe("what happened decides, not the words alone", () => {
 
   it("goes back over corrections to the request that began the work", () => {
     const first = BEFORE.npm;
-    const corrected: Round = {
-      ...roundOf("Βάλε pnpm, όχι npm.", [{ ...first.acts[0], target: "pnpm install" }], "Έγινε."),
-      run_id: "run-2",
-    } as Round;
+    const acts = first.acts.map((act) => ({ ...act, target: "pnpm install" }));
+    const corrected = roundOf("Βάλε pnpm, όχι npm.", acts, "Έγινε.");
     const again = hear([first, corrected], { said: "Όχι, συγγνώμη, yarn, όχι pnpm." });
     expect(again).toMatchObject({ verdict: "correction", about: corrected, request: first });
     expect(again.lesson?.expects[0]).toMatchObject({ kind: "uses", term: "yarn" });

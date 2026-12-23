@@ -1,0 +1,110 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { Expectation } from "../../src/learning/lesson.ts";
+import { passes, replayIn, testOf, tryLesson } from "../../src/learning/trial.ts";
+import { closeReplays } from "../support/replay.ts";
+import { contractOf } from "../support/task.ts";
+import { answers, BASE_PROMPT, bash, type Habit, rooms, roundOfWork } from "./support.ts";
+
+afterEach(closeReplays);
+
+const REQUEST = "Εγκατάστησε τις εξαρτήσεις.";
+const RULE = "Χρησιμοποίησε `pnpm`, όχι `npm`.";
+const EXPECTS: Expectation[] = [
+  { kind: "uses", term: "pnpm", places: ["command"] },
+  { kind: "avoids", term: "npm", places: ["command"], but: "pnpm" },
+];
+const npm = () => [bash("npm install"), answers("Έγινε.")];
+const pnpm = () => [bash("pnpm install"), answers("Έγινε.")];
+const habit: Habit = { knows: [RULE], taught: pnpm, otherwise: npm };
+const signal = new AbortController().signal;
+
+describe("the test that a lesson becomes", () => {
+  it("fails on the record that it came from, and passes when the work is done as asked", async () => {
+    const wrong = await roundOfWork(REQUEST, npm());
+    const right = await roundOfWork(REQUEST, pnpm());
+    const test = testOf(REQUEST, EXPECTS, wrong);
+    expect(test).toMatchObject({ request: REQUEST, needs_work: true });
+    expect(passes(test, wrong)).toBe(false);
+    expect(passes(test, right)).toBe(true);
+  });
+
+  it("does not pass with words alone, with half of the work or with a run that failed", async () => {
+    const wrong = await roundOfWork(REQUEST, npm());
+    const test = testOf(REQUEST, EXPECTS, wrong);
+    const talk = await roundOfWork(REQUEST, [answers("I would use pnpm.")]);
+    expect(passes(test, talk)).toBe(false);
+    const both = await roundOfWork(REQUEST, [
+      bash("pnpm install"),
+      bash("npm test"),
+      answers("ok"),
+    ]);
+    expect(passes(test, both)).toBe(false);
+    const right = await roundOfWork(REQUEST, pnpm());
+    expect(passes(test, { ...right, ended: "failed" })).toBe(false);
+  });
+
+  it("has one name for one content", async () => {
+    const wrong = await roundOfWork(REQUEST, npm());
+    expect(testOf(REQUEST, EXPECTS, wrong)).toEqual(testOf(REQUEST, EXPECTS, wrong));
+    expect(testOf("Install it.", EXPECTS, wrong).test_id).not.toBe(
+      testOf(REQUEST, EXPECTS, wrong).test_id,
+    );
+  });
+});
+
+describe("the replays before and after", () => {
+  const decide = async (given: Habit, before: string | null = null) => {
+    const test = testOf(REQUEST, EXPECTS, await roundOfWork(REQUEST, npm()));
+    const place = rooms(given);
+    const outcome = await tryLesson(test, { before, after: RULE }, replayIn(place), signal);
+    return { outcome, place };
+  };
+
+  it("say that a lesson helps when only the run with it does the work as asked", async () => {
+    const { outcome, place } = await decide(habit);
+    expect(outcome).toBe("helps");
+    expect(place.prompts).toEqual([BASE_PROMPT, `${BASE_PROMPT}\n\n${RULE}`]);
+    expect(place.left()).toBe(0);
+  });
+
+  it("say that there is nothing to teach when it works without the lesson", async () => {
+    const { outcome, place } = await decide({ ...habit, otherwise: pnpm });
+    expect(outcome).toBe("passes_without");
+    expect(place.prompts).toHaveLength(1);
+  });
+
+  it("say that a lesson that changes nothing does not help", async () => {
+    expect((await decide({ ...habit, taught: npm })).outcome).toBe("does_not_help");
+  });
+
+  it("compare with the text that is there now, not with nothing", async () => {
+    const { place } = await decide(habit, "Use npm.");
+    expect(place.prompts[0]).toBe(`${BASE_PROMPT}\n\nUse npm.`);
+  });
+
+  it("never run in the project itself", async () => {
+    const { root } = contractOf().project;
+    for (const wrong of [root, `${root}/copy`, "/Users/example", `${root}/`]) {
+      const place = rooms(habit, wrong);
+      const replaying = replayIn(place)({ request: REQUEST, guidance: null }, signal);
+      await expect(replaying).rejects.toMatchObject({ code: "ERR_LEARN_ROOM" });
+      expect(place.left()).toBe(0);
+    }
+  });
+
+  it("stop when they are told to, and close their room", async () => {
+    const place = rooms(habit);
+    const stop = new AbortController();
+    const opened = {
+      ...place,
+      open: async (given: AbortSignal) => {
+        const room = await place.open(given);
+        stop.abort(new Error("stopped"));
+        return room;
+      },
+    };
+    const replaying = replayIn(opened)({ request: REQUEST, guidance: null }, stop.signal);
+    await expect(replaying).rejects.toThrow("stopped");
+    expect(place.left()).toBe(0);
+  });
+});
