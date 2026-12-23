@@ -422,6 +422,36 @@ def test_code_that_changes_during_the_check_fails_it(
     assert check.main(["--full", "--root", str(sandbox_repo)]) == 1
     report = json.loads((sandbox_repo / results.RESULT_FILE).read_text(encoding="utf-8"))
     assert report["ok"] is False and report["dirty"] is True
+    assert report["steps"]["same-files"]["status"] == steps.FAILED
+
+
+@pytest.mark.parametrize(
+    ("behind_the_wall", "name"), [("1", "last-no-network.json"), ("", "last-partial.json")]
+)
+def test_a_run_without_a_network_has_a_report_of_its_own(
+    sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch, behind_the_wall: str, name: str
+) -> None:
+    (sandbox_repo / ".git/info/exclude").write_text(".cache\n", encoding="utf-8")
+    passed = steps.Outcome(steps.PASSED, tests={"a.py::x": "passed"})
+    monkeypatch.setattr(check, "STEPS", (steps.Step("one", lambda _context: passed),))
+    monkeypatch.setenv("HARNESS_NO_NETWORK", behind_the_wall)
+    assert check.main(["--only", "one", "--root", str(sandbox_repo)]) == 0
+    written = [path.name for path in (sandbox_repo / ".cache/check").glob("last-*.json")]
+    assert written == [name]
+    report = json.loads((sandbox_repo / ".cache/check" / name).read_text(encoding="utf-8"))
+    assert report["ok"] is True and f"last-{report['mode']}.json" == name
+
+
+def test_a_change_during_a_run_without_a_network_fails_it(
+    sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def edit(context: steps.Context) -> steps.Outcome:
+        (context.root / "scripts/env.sh").write_text("# other\n", encoding="utf-8")
+        return steps.Outcome(steps.PASSED)
+
+    monkeypatch.setattr(check, "STEPS", (steps.Step("edit", edit),))
+    monkeypatch.setenv("HARNESS_NO_NETWORK", "1")
+    assert check.main(["--only", "edit", "--root", str(sandbox_repo)]) == 1
 
 
 def test_a_crashing_step_counts_as_failed(tmp_path: Path) -> None:

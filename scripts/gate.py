@@ -3,7 +3,8 @@
 
 Every clause of the gate, every scenario and every further check of the milestone (Appendix H14) is
 printed with the tests that prove it. It exits 0 only when all chunks of the milestone are done and
-proven, every clause is proven, and the last full check passed on exactly this committed code.
+proven, every clause is proven, and the last full check passed on exactly this committed code, and
+so did the tests without a network. Checks that wait for a real model, person or device are named.
 """
 
 from __future__ import annotations
@@ -16,8 +17,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness_dev import plan_trace
-from harness_dev.plan_trace import Evidence, Row
+from harness_dev.plan_trace import Evidence, Results, Row
 from harness_dev.repo import DEFAULT_ROOT, CheckError
+from harness_dev.results import NO_NETWORK, NO_NETWORK_FILE
+
+NETWORK_STEPS = ("test-rust", "test-typescript", "test-python")
+RUN_WITHOUT = f"run scripts/no-network.sh scripts/check.sh --only {','.join(NETWORK_STEPS)}"
 
 
 def gate_report(root: Path, milestone: str) -> tuple[list[str], list[str]]:
@@ -28,6 +33,7 @@ def gate_report(root: Path, milestone: str) -> tuple[list[str], list[str]]:
     traces = plan_trace.read_traces(root)
     # All finished chunks are checked again: a gate stands on the whole code, not on one file.
     problems = evidence.problems_with_results(final=True) + plan_trace.verify(root, False, None)[0]
+    problems += problems_without_network(root)
     lines: list[str] = []
     for chunk in (item for item in plan.cards if item.startswith(milestone + ".")):
         state = traces[chunk].status if chunk in traces else "missing"
@@ -51,7 +57,24 @@ def gate_report(root: Path, milestone: str) -> tuple[list[str], list[str]]:
     for row in [*own.rows, *helpful]:
         lines += describe(row, evidence)
     problems += plan_trace.uncovered(wanted, [*own.rows, *helpful], plan)
+    live = sorted({name for row in [*own.rows, *helpful] if row.is_live for name in row.covers})
+    lines.append(f"pending live: {f'{len(live)} ({", ".join(live)})' if live else 'none'}")
     return lines, sorted(set(problems))
+
+
+def problems_without_network(root: Path) -> list[str]:
+    """Why nothing shows that the tests of this code pass without a network."""
+    last = Results.load(root, NO_NETWORK_FILE)
+    if last is None:
+        return [f"there is no result of the tests without a network; {RUN_WITHOUT}"]
+    problems = last.doubts(root, True, "last run without a network", RUN_WITHOUT)
+    if last.mode != NO_NETWORK:
+        problems.append(f"{NO_NETWORK_FILE} is not a run without a network; {RUN_WITHOUT}")
+    return problems + [
+        f"{name} did not pass without a network; {RUN_WITHOUT}"
+        for name in NETWORK_STEPS
+        if last.steps.get(name) != "passed"
+    ]
 
 
 def describe(row: Row, evidence: Evidence) -> list[str]:

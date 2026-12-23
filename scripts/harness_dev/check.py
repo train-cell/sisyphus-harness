@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from collections.abc import Iterable
@@ -26,7 +27,7 @@ from harness_dev.repo import (
     git,
     has_uncommitted_changes,
 )
-from harness_dev.results import RESULT_FILE
+from harness_dev.results import NO_NETWORK, RESULT_FILE
 from harness_dev.steps import (
     FAILED,
     NOT_APPLICABLE,
@@ -207,13 +208,18 @@ def main(argv: list[str] | None = None) -> int:
     context = Context(root, mode, languages, changed, log_dir)
     # A run with chosen steps is never the proof of a whole run, whatever its mode.
     label = "partial" if options.only else mode
+    if options.only and os.environ.get("HARNESS_NO_NETWORK") == "1":
+        label = NO_NETWORK  # `scripts/no-network.sh` started it, and the gates ask for this run.
     # Whatever happens now, no older report may pass for the result of this run.
     report_path(root, label).unlink(missing_ok=True)
     started, before = time.monotonic(), tree_of(root)
     finished = run_steps(steps, context)
+    if options.full or label == NO_NETWORK:
+        same = tree_of(root) == before
+        note = "" if same else "files changed while the check ran"
+        finished["same-files"] = (Outcome(PASSED if same else FAILED, note), 0.0)
+        print(f"{finished['same-files'][0].status:<15}same-files  {note}")
     failed = [name for name, (outcome, _s) in finished.items() if outcome.status == FAILED]
-    if options.full and tree_of(root) != before:
-        failed.append("files changed while the check ran")
     context.mode = label
     write_report(context, finished, not failed, before)
     if options.full and not options.only:

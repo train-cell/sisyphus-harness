@@ -6,8 +6,10 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
+import gate
 import pytest
 from harness_dev import record
 from harness_dev.plan import load_plan
@@ -19,19 +21,26 @@ import json, os, sys
 from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "scripts"))
-from harness_dev.repo import code_tree
+from harness_dev.repo import code_tree, git
 mode = os.environ.get("FAKE_CHECK", "ok")
+alone = "--only" in sys.argv
+if alone and mode == "network-fail":
+    sys.exit(1)
+if alone and os.environ.get("HARNESS_NO_NETWORK") != "1":
+    sys.exit("this run needs the wall")
 if mode == "litter":
     (root / "docs/left-over.md").write_text("x")
 if mode == "no-report":
     sys.exit(0)
+names = sys.argv[-1].split(",") if alone else ["fake"]
 report = {
-    "mode": "full", "ok": mode != "fail", "dirty": False, "code_tree": code_tree(root),
-    "steps": {"fake": {"status": "failed" if mode == "fail" else "passed"},
-              "demo": {"status": "not-applicable"}},
+    "mode": "no-network" if alone else "full", "ok": mode != "fail", "dirty": False,
+    "code_tree": code_tree(root), "commit": git(root, "rev-parse", "HEAD").strip(),
+    "steps": {name: {"status": "failed" if mode == "fail" else "passed"} for name in names}
+    | {"demo": {"status": "not-applicable"}},
     "tests": {"a.py::x": "passed", "a.py::y": "passed"},
 }
-target = root / ".cache/check/last-full.json"
+target = root / f".cache/check/last-{report['mode']}.json"
 target.parent.mkdir(parents=True, exist_ok=True)
 target.write_text(json.dumps(report))
 sys.exit(mode == "fail")
@@ -45,15 +54,21 @@ def git(root: Path, *args: str) -> str:
 
 
 def write_trace(root: Path, **header: str) -> None:
+    anchors = load_plan(root / "docs/PLAN.md").anchors_of_chunk("M0.1")
+    write_rows(root, "M0.1", list(anchors), **header)
+
+
+def write_rows(root: Path, name: str, anchors: list[str], **header: str) -> None:
     lines = {"Status": "building", "Reviews": "two readers", "Verified": "ran it"} | header
+    proof = "text | `scripts/land.sh` | `check:fake` | pass"
     rows = "".join(
-        f"| M0.1-R{number} | §19.3 | {anchor} | text | `scripts/land.sh` | `check:fake` | pass |\n"
-        for number, anchor in enumerate(load_plan(root / "docs/PLAN.md").anchors_of_chunk("M0.1"))
+        f"| {name}-R{number} | §19.3 | {anchor} | {proof} |\n"
+        for number, anchor in enumerate(anchors)
     )
     head = "".join(f"{key}: {value}\n" for key, value in lines.items() if value)
     folder = root / "docs/trace"
     folder.mkdir(exist_ok=True)
-    (folder / "M0.1.md").write_text(f"# M0.1\n\n{head}\n{HEAD}{rows}", encoding="utf-8")
+    (folder / f"{name}.md").write_text(f"# {name}\n\n{head}\n{HEAD}{rows}", encoding="utf-8")
 
 
 @pytest.fixture
@@ -64,7 +79,8 @@ def project(sandbox_repo: Path) -> Path:
     (root / "scripts/fake_check.py").write_text(FAKE_CHECK, encoding="utf-8")
     (root / "scripts/setup.sh").write_text("exit ${FAKE_SETUP:-0}\n", encoding="utf-8")
     (root / "scripts/check.sh").write_text(
-        'exec python3.12 "$(dirname "$0")/fake_check.py"\n', encoding="utf-8"
+        '#!/usr/bin/env bash\nexec python3.12 "$(dirname "$0")/fake_check.py" "$@"\n',
+        encoding="utf-8",
     )
     handoff = f"# Handoff\n\n{record.START}\n{record.END}\n\nLast words.\n"
     (root / "docs/HANDOFF.md").write_text(handoff, encoding="utf-8")
@@ -200,6 +216,36 @@ def test_a_plain_folder_in_place_of_the_stage_is_never_cleaned(project: Path) ->
     assert (folder / "keep.txt").is_file() and ignored.is_file()
     assert git(project, "rev-parse", "HEAD") == before
     assert git(project, "symbolic-ref", "--short", "HEAD") == "main"
+
+
+@pytest.fixture
+def last_gate(project: Path) -> Path:
+    """Every chunk of M0 is on main, and the finished branch build/gate-M0 waits for its landing."""
+    plan = load_plan(project / "docs/PLAN.md")
+    chunks = [name for name in plan.cards if name.startswith("M0.")]
+    merge = commit(project, " ".join(chunks))
+    for name in chunks:
+        write_rows(project, name, list(plan.anchors_of_chunk(name)), Status="done", Merge=merge)
+    write_ledger(project, *chunks)
+    commit(project, "records")
+    git(project, "checkout", "-q", "-b", "build/gate-M0")
+    write_rows(project, "gate-M0", list(plan.anchors_of_gate("M0", set())))
+    commit(project, "gate-M0: proof")
+    git(project, "checkout", "-q", "main")
+    return project
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the wall without a network")
+def test_a_gate_lands_with_its_tests_run_without_a_network(last_gate: Path) -> None:
+    before = git(last_gate, "rev-parse", "main")
+    refused = land(last_gate, "gate-M0", FAKE_CHECK="network-fail")
+    assert refused.returncode != 0 and "without a network failed" in refused.stderr
+    assert git(last_gate, "rev-parse", "main") == before
+    done = land(last_gate, "gate-M0")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Status: done" in (last_gate / "docs/trace/gate-M0.md").read_text(encoding="utf-8")
+    # The gate still passes on main, where the evidence was committed after the check.
+    assert gate.gate_report(last_gate, "M0")[1] == []
 
 
 @pytest.fixture
