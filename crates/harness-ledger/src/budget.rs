@@ -147,9 +147,7 @@ pub fn reserve_in(
     if duplicate > 0 {
         return Err(LedgerError::CommandConflict);
     }
-    for level in &used.tree {
-        check_limits(level, request)?;
-    }
+    fits_the_runs(&used, request)?;
     rule(&used)?;
     let entry_id = ledger.new_id("budget");
     tx.execute(
@@ -173,6 +171,24 @@ pub fn reserve_in(
 pub fn use_of(ledger: &Ledger, run_id: &str, provider_id: &str) -> Result<Use> {
     let now_ms = ledger.now_ms();
     ledger.read(|connection| use_on(connection, run_id, provider_id, now_ms))
+}
+
+/// A place in the list of entries. What comes after it is newer, whatever the clock says.
+pub fn place(ledger: &Ledger) -> Result<i64> {
+    ledger.read(|connection| {
+        Ok(connection.query_row(
+            "SELECT COALESCE(max(rowid), 0) FROM budget_entries",
+            [],
+            |row| row.get(0),
+        )?)
+    })
+}
+
+/// Everything that was reserved after a place.
+pub fn totals_after(connection: &Connection, place: i64) -> Result<Totals> {
+    let mut statement =
+        connection.prepare("SELECT kind, tokens, cost_usd FROM budget_entries WHERE rowid > ?1")?;
+    totals_of(&mut statement, params![place])
 }
 
 fn use_on(connection: &Connection, run_id: &str, provider_id: &str, now_ms: i64) -> Result<Use> {
@@ -365,7 +381,13 @@ impl Totals {
     }
 }
 
-/// Refuses the reservation when the tree of this run, with it added, would pass a limit of the run.
+/// Refuses a reservation that would pass a limit of tokens or money of the run or of a run above it.
+pub fn fits_the_runs(used: &Use, request: &Reservation) -> Result<()> {
+    used.tree
+        .iter()
+        .try_for_each(|level| check_limits(level, request))
+}
+
 fn check_limits(level: &Level, request: &Reservation) -> Result<()> {
     let caps = &level.run.contract.caps;
     if let Some(limit) = caps.max_tokens {
@@ -417,15 +439,17 @@ fn totals_of<P: rusqlite::Params>(
     for row in rows {
         let (kind, tokens, cost) = row?;
         let tokens = tokens.unwrap_or(0);
-        match enum_of::<BudgetEntryKind>(&kind)? {
-            BudgetEntryKind::Reserved => totals.reserved_tokens += tokens,
-            BudgetEntryKind::Settled => totals.settled_tokens += tokens,
-            BudgetEntryKind::Uncertain => totals.uncertain_tokens += tokens,
+        let sum = match enum_of::<BudgetEntryKind>(&kind)? {
+            BudgetEntryKind::Reserved => &mut totals.reserved_tokens,
+            BudgetEntryKind::Settled => &mut totals.settled_tokens,
+            BudgetEntryKind::Uncertain => &mut totals.uncertain_tokens,
             BudgetEntryKind::Refunded => {
                 totals.refunded_entries += 1;
                 continue;
             }
-        }
+        };
+        // A sum that turned around at its end would be below every limit.
+        *sum = sum.saturating_add(tokens);
         match cost {
             Some(value) => totals.cost_known_usd += value,
             None => totals.unknown_cost_entries += 1,

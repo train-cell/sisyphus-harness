@@ -146,3 +146,18 @@ fn a_charge_keeps_its_day_when_it_is_settled_after_midnight() {
     let settled = budget::get(&ledger, &entry.entry_id).unwrap();
     assert_eq!((settled.day_utc, settled.tokens), (entry.day_utc, 7));
 }
+
+/// What began at a moment is counted by its place in the list, so a clock that jumps hides nothing.
+#[test]
+fn entries_after_a_place_are_counted_without_a_clock() {
+    let (_home, ledger, clock) = world(&[("run-one", None, None)]);
+    let after = |place| ledger.write(|tx| budget::totals_after(tx, place)).unwrap();
+    assert_eq!(budget::place(&ledger).unwrap(), 0);
+    budget::reserve(&ledger, &wish("run-one", 1, "p", Some(1.0))).unwrap();
+    let place = budget::place(&ledger).unwrap();
+    assert_eq!(after(place), budget::Totals::default());
+    clock.advance(-3 * DAY);
+    budget::reserve(&ledger, &wish("run-one", 2, "q", Some(2.0))).unwrap();
+    assert_eq!(after(place).cost_known_usd, 2.0);
+    assert_eq!(after(place).tokens(), 10);
+}

@@ -1,5 +1,6 @@
 //! One error type with a stable code. A message is for people. It names no secret and no path.
 
+use harness_ledger::LedgerError;
 use thiserror::Error;
 
 /// The stable codes of this crate.
@@ -68,6 +69,52 @@ impl Code {
             Self::Internal => "ERR_INTERNAL",
         }
     }
+
+    /// The JSON-RPC number of the family that the code belongs to (decision 0002, "Error codes").
+    #[must_use]
+    pub const fn rpc_code(self) -> i32 {
+        match self {
+            Self::Denied
+            | Self::EvolutionOff
+            | Self::GrowthOff
+            | Self::AutopromoteOff
+            | Self::Ring0Unsealed
+            | Self::OriginIgnored => -32001,
+            Self::LockOrder => -32002,
+            Self::Locked
+            | Self::BudgetExhausted
+            | Self::PriceUnknown
+            | Self::TrialLimit
+            | Self::Cooldown
+            | Self::Paused
+            | Self::AwayRefused => -32004,
+            Self::SettingsInvalid | Self::Unavailable => -32005,
+            Self::InvalidInput => -32602,
+            Self::Internal => -32603,
+        }
+    }
+
+    /// Every code, for the test that compares them with the decision.
+    pub const ALL: [Self; 18] = [
+        Self::Denied,
+        Self::InvalidInput,
+        Self::EvolutionOff,
+        Self::GrowthOff,
+        Self::AutopromoteOff,
+        Self::Ring0Unsealed,
+        Self::Locked,
+        Self::LockOrder,
+        Self::BudgetExhausted,
+        Self::PriceUnknown,
+        Self::SettingsInvalid,
+        Self::OriginIgnored,
+        Self::TrialLimit,
+        Self::Cooldown,
+        Self::Paused,
+        Self::AwayRefused,
+        Self::Unavailable,
+        Self::Internal,
+    ];
 }
 
 /// A refusal or a fault.
@@ -94,6 +141,17 @@ impl GuardError {
     #[must_use]
     pub fn message(&self) -> &str {
         &self.message
+    }
+}
+
+/// A refusal inside a transaction of the ledger, so that nothing of it is written.
+impl From<GuardError> for LedgerError {
+    fn from(error: GuardError) -> Self {
+        Self::Refused {
+            code: error.code.as_str(),
+            rpc: error.code.rpc_code(),
+            message: error.message,
+        }
     }
 }
 
