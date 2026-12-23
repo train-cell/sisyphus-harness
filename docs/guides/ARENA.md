@@ -2,140 +2,210 @@
 
 The arena runs the same tasks through several arms (ways of running an agent) and records every
 attempt, so that a claim about one arm can be checked against the others. This guide covers the
-M0.4 runner. It does not cover statistics or reports across runs (M0.6).
+runner (M0.4). Statistics and comparisons across runs belong to M0.6.
 
 ## Run it
 
 ```bash
-python -m harness_eval.arena run \
-  --suite path/to/suite \
+.venv/bin/python -m harness_eval.arena run \
+  --suite evals/dev \
   --arms-file path/to/arms.json \
-  --repeat 3 \
-  --seed 7 \
+  --repeat 3 --seed 7 \
   --out path/to/run-folder
 ```
 
-- `--arms a,b` runs only the named arms from the file. Default: all of them.
-- `--repeat N` runs each task N times per arm.
-- `--out` holds `attempts.jsonl` (the journal), `evidence/<attempt>/` (stdout, stderr, grader
-  output, incidents) and `report.json`. Use a new folder for each run.
-- `--tmp-base` is where attempt folders are made (default: a `harness-arena` folder in the system
-  temporary folder). Each attempt folder is removed when its attempt ends.
-- `--grace-s` (default 5) is how long a stopped process group has after SIGTERM before SIGKILL.
-- `--output-limit` (default 1 MiB) bounds stdout and stderr of an arm.
-- `--allow-live ARM` lets one foreign arm start its program. See "Foreign arms" below.
+Start the Python of the environment directly, as above. `uv run python -m …` works too, but the
+`uv` process keeps the whole command line, and an arm can read it (see "What an arm can still do").
 
-Exit code 0: the run finished and `report.json` was written. Exit code 2: a refusal stopped the
-run before anything ran; the code and message are on standard error.
+| Option | Meaning |
+|---|---|
+| `--suite` | a folder with `tasks/<id>/` |
+| `--arms-file`, `--arms a,b` | the arms, and a choice of them (default: all) |
+| `--out` | the results; a new folder for each run, outside the suite |
+| `--repeat`, `--seed` | attempts for each task and arm, and the seed of the order |
+| `--tmp-base` | where attempt folders are made; outside the repository of the suite (default: `harness-arena` in the system's temporary folder) |
+| `--grace-s` | seconds between SIGTERM and SIGKILL (default 5) |
+| `--output-limit` | bytes that an arm may write to stdout, and to stderr (default 1 MiB) |
+| `--prices` | a dated price table; without it every cost is unknown |
+| `--purpose`, `--experiment-id`, `--suite-id`, `--cache-state` | labels for the record |
+| `--allow-live ARM` | lets one foreign arm start its program; see "Foreign arms" |
 
-## A suite
+Exit codes:
 
-A suite is a folder with `tasks/<task-id>/`. Each task folder holds:
+| Code | Meaning |
+|---|---|
+| 0 | every attempt was made and the report is valid. Failed attempts are results, not errors |
+| 1 | attempts were made, but the report is not valid, or the run stopped before its end |
+| 2 | the run was refused; no arm was started. The reason is on standard error |
+| 130 | stopped by Ctrl-C, SIGTERM or SIGHUP; the arm was stopped too |
 
-- `task.toml`: `id`, `family`, `code_language` (python, typescript, rust or other),
-  `request_language` (el, en or mixed), `kind` (bug_fix, feature, refactor, question, test or
-  docs), `prompt_file`, `time_limit_s`, `token_limit`, `grader_command` (a list; `{grader}` is
-  replaced by the grader folder of the attempt), `protected`.
-- the prompt file (UTF-8; Greek is fine),
-- `repo/`: the start state, copied into each attempt and committed there as its first commit,
-- `grader/`: the grader files. They are copied in only after the arm has ended, so the arm never
-  sees them.
+After 1 and 130 the same command goes on where the run stopped, unless the run is marked invalid
+because its judge, its suite or its evidence was changed. Then only a new folder helps.
 
-Task ids must be ASCII (letters, digits, `_`, `.`, `:`, `-`). Greek belongs in the prompt, not in
-the id. Duplicate ids are an error. Symbolic links inside a suite are refused.
+## A task
 
-The suite digest covers every file under `tasks/`. A run records it; a later run on a changed
-suite is refused, so results from two versions of a suite are never mixed.
+The task format is the one of the graders (see `docs/guides/` of the task set). The arena has no
+format of its own: it reads each task with `harness_eval.graders.spec.load_task`, and checks
+`evals/frozen` against `FROZEN.sha256` first. In addition it refuses a start state that brings a
+`.git` entry at any depth (its history and hooks would reach the arm) or build products, and any
+symbolic link in a suite.
 
-## An arms file
+The suite digest covers every file below `tasks/`. It is checked before each attempt, after each
+arm and after each grading.
 
-A JSON list. Each entry needs a `name` (unique) and a `version` (recorded in the run; a changed
-version on a later run is refused).
+## What an arm gets
 
-```json
-[
-  {"name": "solves", "version": "1.0.0", "adapter": "generic",
-   "command": ["python3", "scripts/solve.py"], "stdin": "prompt"},
-  {"name": "ours", "version": "0.4.0", "adapter": "ours"}
-]
+- A copy of `repo/` as its work folder: every file has the same fixed time, and the folder is one
+  git commit with a fixed author and date. Its id is in the journal and is the same for every arm.
+- The text of the prompt, as an argument or on standard input.
+- Its own new HOME, TMPDIR and APP_HOME, and an environment made of fixed values, the search path
+  and the language settings of the host. No other variable of the user reaches it. The search path
+  loses its relative entries and the folder of the runner's own environment.
+
+It never gets `task.toml`, `answers.toml` or `grader/`, nor their paths. Going up from its work
+folder it finds its own folders, one folder of the run, which holds nothing else, and the temporary
+base.
+
+## How an attempt is judged
+
+When the arm and everything it started has ended, the runner copies the work folder into the
+evidence, without the top `.git` and without `__pycache__`, `.pytest_cache`, `node_modules`,
+`target` and `*.pyc`. The grader gets a second copy of that, in new folders, and runs as
+`<this Python> -I -X pycache_prefix=<new folder> -m harness_eval.graders grade --task … --workspace
+… --transcript …`. Its exit code counts only together with the receipt that says the same.
+
+| Outcome | Meaning |
+|---|---|
+| `solved` | the arm ended with 0 and the grader passed it |
+| `failed` | the grader refused it, or it used more tokens than `token_limit` |
+| `timeout` | the arm ran past `time_limit_s` and was stopped |
+| `crashed` | exit code other than 0, an output that the adapter cannot read, a write outside its folder, too much output, processes left behind, an error in its own output, or an interruption |
+
+Every attempt is kept. The reasons are the incidents, in the journal and in
+`evidence/<attempt>/incidents.json`; each begins with a stable `ERR_…` code.
+
+**When the grader could not run** (`ERR_GRADER`), the attempt has no verdict, and the report says
+`"valid": false`. Repair the cause and grade the kept work again. The arm does not run again:
+
+```bash
+.venv/bin/python -m harness_eval.arena regrade --suite evals/dev --out path/to/run-folder
 ```
 
-Adapters:
+The tokens of an attempt are fresh input, cached input and output together. When the known counts
+are above `token_limit`, the attempt is marked `over_budget` and is no success. The limit is
+checked after the run: the runner does not see the tokens while a program works.
 
-| Adapter | What it runs | Usage |
-|---|---|---|
-| `generic` | the `command` you list; `{prompt}` in it is replaced by the prompt; `stdin: "prompt"` writes the prompt to standard input | unknown |
-| `ours` | `sisyphus run --mode worktree --project . --json -` with the prompt on standard input | from the printed receipt |
-| `ours-all-off` | the same, with a flag that turns every optional flag off (`--all-off`, an assumption) | from the printed receipt |
-| `codex` | `codex exec --json <prompt>` | from `turn.completed` (cache: convention not stated) |
-| `claude_code` | `claude -p <prompt> --output-format json --bare` | unknown (usage fields not verified) |
-| `pi` | `pi --mode json <prompt>` | from the last message with usage (cache: not stated) |
-| `hermes` | `hermes -q <prompt> --oneshot --format stream-json` | from the final `result` record (cache: not stated) |
-| `antigravity` | `agy -p <prompt> --output-format json` | from the envelope (cache: not stated) |
+## The results
 
-An adapter reads its output only if the output is complete. A truncated or garbled output makes
-the attempt `crashed`, and its usage is unknown, never zero.
+- `attempts.jsonl`: the journal. A header, then for each attempt a start line, one line for each
+  process group and one end line. Each line holds the SHA-256 of the line before it.
+- `attempts.head`: the number of lines and the hash of the last one. A changed, removed, doubled or
+  cut line is refused (`ERR_JOURNAL_CHANGED`). Somebody who writes the journal and the head anew
+  together is not noticed by these files alone: the command prints the last hash; keep it somewhere
+  else when it matters.
+- `evidence/<attempt>/`: output, final text, work folder, output of the grader, incidents. Its
+  digest is in the record of the attempt and is checked on every start.
+- `arena-runs.json`: one `ArenaRun` for each arm, in the form of the contract.
+- `report.json`: for each arm the attempts, outcomes, first and final success, tokens, cost, cost
+  and tokens for each verified success, and the metrics. An unknown value is `null`, never zero. A
+  group without a success has no value for each success, and says why.
 
-`version_command` for each adapter is written to the run header. The runner never runs it.
-
-## Foreign arms
-
-`codex`, `claude_code`, `pi`, `hermes`, `antigravity` and any `generic` command whose program is one
-of those (or `agy`) are foreign. A foreign arm:
-
-1. is refused unless its name is also given with `--allow-live`;
-2. is refused unless the arms file states a `permitted_route` for it (a sentence saying how the
-   arm is allowed to run). Without one, the arm runs nowhere. The default is "not permitted to run
-   here".
-
-The plan (§8.6) says third-party apps may not use a Claude subscription, and that starting the
-user's own unmodified `claude` as an external worker is checked separately before it is switched
-on (M2.6). The M0.4 build never starts a foreign program; the tests start only their own scripts.
-
-## Outcomes
-
-Each attempt ends with one outcome:
-
-- `solved`: the arm finished cleanly and the grader exited 0.
-- `failed`: the arm finished cleanly and the grader exited non-zero.
-- `timeout`: the arm, or the grader, ran past the task's `time_limit_s`. The group was stopped.
-- `crashed`: the arm exited non-zero, wrote outside its attempt folder, exceeded the output limit,
-  left processes running after it ended, or printed output the adapter could not read. The grader
-  is not run.
-
-Every attempt is kept, including crashed and interrupted ones. Incidents (for example
-`ERR_OUTSIDE_WRITE: <path>`) are in the journal and in `evidence/<attempt>/incidents.json`.
+Metrics: `wall_ms`, `queue_ms` (from the start of the attempt to the start of the program) and
+`peak_memory_bytes` are measured by the runner. The memory is looked at four times a second, over
+the program and all its children, so a short peak can be missed. `turns`, `tool_errors`,
+`first_token_ms`, `human_corrections` and `false_blocks` are known only when the output of the arm
+says them. Each metric shows how many attempts had a value; a median needs 5, a 95th percentile 20.
 
 ## Resume
 
-The journal is written with a flush and a sync after every line. If the runner is killed, run the
-same command with the same `--out` again:
+Run the same command again. The journal must be whole, and suite, arms (with version, command and
+model), settings, labels, prices, computer and the code of the runner and the graders must be the
+same; otherwise the run is refused and nothing is written. An attempt that was open is stopped as
+far as its processes are proven to be ours, kept as `crashed` with `interrupted`, and its cell runs
+again under a new number. One runner at a time works in a folder (`ERR_RUN_BUSY`).
 
-- an attempt with a start line and no end line is stopped (its process group, if known), kept as
-  `crashed` with an `interrupted` incident, and its cell runs again under a new attempt number;
-- a completed cell is not run again;
-- a different suite digest, arm version or setting is refused (`ERR_RUN_MISMATCH`) before anything
-  runs.
+A process is ours when it belongs to the program that this run started, when its group has the
+recorded start time in the same start of the system, or when its environment holds the random name
+of the attempt folder. Other processes in the attempt folder, for example your own shell, are
+reported (`ERR_LEFTOVER_NOT_PROVEN`) and left alone. macOS does not show the environment of its own
+programs such as `/bin/sleep`, so one of those that hides from its parents is reported only.
 
-A partly written last line is ignored and cut off.
+## An arms file
 
-## The report
+```json
+[
+  {"name": "script", "version": "1.0.0", "adapter": "generic",
+   "command": ["python3", "/path/to/solve.py"], "stdin": "prompt",
+   "usage_dialect": "openai_responses", "model_id": "model-a", "local": false},
+  {"name": "ours", "version": "0.4.0", "adapter": "ours", "model_id": "model-a"}
+]
+```
 
-`report.json` has one group per arm: attempts, solved, outcome counts, solved on the first try and
-in the end, usage totals, cost totals, cost per success and tokens per success, and wall-time
-percentiles when there are enough known samples. A value that cannot be known is `null` with an
-undefined reason; it is never shown as zero.
+`version` is what you state. The runner does not measure it and says so in the record ("stated,
+not measured"); the command that would print it is recorded too. `local: true` marks a model on
+this computer: its cost is "not billed", which is not the same as free.
 
-## Limits and assumptions
+A `generic` arm runs any command; `{prompt}` in it is replaced by the prompt. Without
+`usage_dialect` its whole output is its answer and its tokens are unknown. With it, it prints
+`{"usage": …}` for each call of a model, exactly as the provider sent it, one per line, and
+`{"final_text": "…"}` as the last line. The dialects are `anthropic_messages`, `gemini_generate`,
+`local_openai_compatible`, `ollama_native`, `openai_chat`, `openai_responses` and
+`openrouter_chat`; `harness_eval/usage/dialects.py` cites the page for each.
 
-- Isolation is not a sandbox. It keeps each attempt in its own folder with its own home and
-  temporary folders, a clean environment, a process group and a snapshot of the watched folders
-  (the suite and the run folder). A process that leaves its group, or that writes outside the
-  watched folders, is not stopped.
-- The token limit in `task.toml` is read but not enforced by M0.4.
-- The `ours` command, how its prompt reaches it, and the `--all-off` flag are assumptions. Check
-  them before any measured run.
-- Cache conventions (whether cached tokens are included in the input count) are not stated by
-  Codex, Pi, Hermes or Antigravity. Their adapters keep the cache-read count and leave the other
-  input count unknown.
-- No live run has been made. The build tests use only the runner's own scripts.
+A price table:
+
+```json
+{"source": "https://example.com/pricing", "as_of": "2026-12-01", "prices": {
+  "model-a": {"input_per_mtok": 3, "cached_per_mtok": 0.3, "output_per_mtok": 15,
+              "cache_write_per_mtok": {"5m": 3.75, "1h": 6}},
+  "model-b": {"input_per_mtok": 1, "cached_per_mtok": 0.1, "output_per_mtok": 4,
+              "writes_billed_as_input": true}}}
+```
+
+A cache write whose price, count or duration is unknown makes the cost unknown, never cheaper.
+
+## Foreign arms
+
+`codex`, `claude_code`, `pi`, `hermes`, `antigravity` and every `generic` command that names one of
+these programs, in any argument, are foreign. A foreign arm runs only when its name is given with
+`--allow-live` **and** its entry has a route:
+
+```json
+"permitted_route": {"terms_url": "https://…", "read_on": "2026-12-23", "allows": "what they allow"}
+```
+
+The gate reads words. A renamed copy of such a program, or a script that starts one, is **not**
+recognized: whoever writes the arms file answers for it. The Claude subscription is never assumed
+as a route (plan §8.6). The build never started a foreign program; the recorded outputs in the
+tests are synthetic and follow the public pages.
+
+Each command has the smallest documented rights with which the agent can edit files and run
+commands in its folder. No command uses a flag that switches all protection off. Pages read on
+2026-12-23:
+
+| Adapter | Command | Why these rights |
+|---|---|---|
+| `codex` | `codex exec --json --sandbox workspace-write <prompt>` | the default sandbox only reads: [non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode.md) |
+| `claude_code` | `claude -p <prompt> --output-format json --bare --permission-mode acceptEdits --allowedTools Bash` | without them a tool that needs a confirmation is denied: [headless](https://code.claude.com/docs/en/headless.md) |
+| `pi` | `pi --mode json <prompt>` | it asks for no confirmation: [JSON mode](https://docs.earendil.com/pi/latest/json) |
+| `hermes` | `hermes chat --oneshot -q <prompt> --format stream-json` | the page does not say what happens to a confirmation without a person: [commands](https://hermesagent.com/docs/reference/cli-commands) |
+| `antigravity` | `agy -p <prompt> --output-format json --mode auto` | `auto` allows edits and safe commands: [headless](https://antigravity.google/docs/cli/headless.md) |
+
+## What an arm can still do
+
+An attempt folder is not a sandbox. A program runs as you, and until the sandbox of M1.7:
+
+- it can read everything that you can read. It can search the disk for the tasks and their answers,
+  and list processes and open files. The runner keeps the paths out of its own command line, and
+  out of the arguments and the environment of the arm, but not out of reach;
+- it can write everywhere. A write into the suite, the results, the code of the runner and the
+  graders or the Python environment is noticed; the first two make the attempt `crashed`, and a
+  changed judge or evidence ends the run as invalid. A write anywhere else is not noticed;
+- it can use the network and the login keychain of the user.
+
+So a run with a foreign or an untrusted arm is a measurement, not a proof against cheating.
+
+Not checked: the `ours` command, how the prompt reaches it and the `--all-off` flag are assumptions
+until the product exists, and its receipt has no final text, so it cannot be graded on tasks that
+ask for an answer in words. No live run of a foreign program was made. The runner was tested on
+macOS; the Linux parts were not run.
