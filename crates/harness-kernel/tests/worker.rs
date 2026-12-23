@@ -4,7 +4,8 @@
 mod common;
 
 use common::work::{
-    begins_write, code_of, moves, ok, receipt, submitted, system, with_effect, worker,
+    begins_write, code_of, contract, moves, ok, receipt, submitted, system, token_of, with_effect,
+    worker,
 };
 use common::{Client, Home, start};
 use serde_json::{Value, json};
@@ -251,4 +252,77 @@ fn a_run_cannot_succeed_while_a_required_check_is_missing_or_an_effect_is_open()
     }]);
     let ended = ok(finish("told", told));
     assert_eq!(ended["run"]["state"], json!("failed"));
+}
+
+/// An error names what the caller asked for, and never whether somebody else has it.
+#[test]
+fn an_error_does_not_tell_what_another_run_or_session_has() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let first = submitted(&mut system, "run-1");
+    let mut first = worker(&home, &first);
+    let effect = with_effect(&mut first, "run-1", "a.txt");
+    let said = json!({"run_id": "run-1", "event_type": "status", "payload": {},
+        "message": {"entry": {"turn_index": 1, "role": "user", "body": "μυστικό"}}});
+    let entry = ok(first.call("run.append_event", said))["entry_id"].clone();
+
+    ok(system.call(
+        "ledger.session_create",
+        json!({"session_id": "sess-8", "surface": "tui", "mode": "ask", "model_profile": "default", "project_id": "proj-beta"}),
+    ));
+    let mut foreign = contract("run-2");
+    foreign["session_id"] = json!("sess-8");
+    foreign["project"]["project_id"] = json!("proj-beta");
+    let made = system.call(
+        "run.submit",
+        json!({"command_id": "submit-2", "contract": foreign}),
+    );
+    let mut second = worker(&home, &token_of(&made));
+
+    let asks = [
+        ("run.dispatch_effect", effect.clone()),
+        ("run.settle_effect", effect),
+        ("run.append_event", entry.as_str().unwrap().to_owned()),
+    ];
+    let mut told = |method: &str, id: &str| {
+        let params = match method {
+            "run.dispatch_effect" => json!({"run_id": "run-2", "effect_id": id}),
+            "run.settle_effect" => {
+                json!({"run_id": "run-2", "effect_id": id, "outcome": "confirmed"})
+            }
+            _ => json!({"run_id": "run-2", "event_type": "status", "payload": {},
+                "message": {"entry": {"parent_entry_id": id, "turn_index": 1, "role": "user", "body": "x"}}}),
+        };
+        second.call(method, params)["error"]
+            .to_string()
+            .replace(id, "<id>")
+    };
+    for (method, theirs) in asks {
+        let nobody = told(method, "nobody-has-this");
+        assert!(nobody.contains("ERR_NOT_FOUND"), "{method}: {nobody}");
+        assert_eq!(told(method, &theirs), nobody, "{method}");
+    }
+}
+
+/// The session is where the messages of a run go, so a run enters only a session of its own project.
+#[test]
+fn a_run_of_one_project_does_not_enter_a_session_of_another() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    submitted(&mut system, "run-1");
+    let mut submit = |command: &str, session: &str| {
+        let mut foreign = contract("run-2");
+        foreign["session_id"] = json!(session);
+        foreign["project"]["project_id"] = json!("proj-beta");
+        let answer = system.call(
+            "run.submit",
+            json!({"command_id": command, "contract": foreign}),
+        );
+        answer["error"].to_string().replace(session, "<session>")
+    };
+    let nobody = submit("submit-2", "sess-of-nobody");
+    assert!(nobody.contains("ERR_NOT_FOUND"), "{nobody}");
+    assert_eq!(submit("submit-3", "sess-7"), nobody);
 }

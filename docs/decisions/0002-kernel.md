@@ -322,7 +322,9 @@ its token: a request names no epoch, and an effect or a receipt of another run i
   drops it first on low disk. The payload of an event is at most 64 KiB; longer content goes into the blob store with a handle.
 - **The message of an event** (`message`: `content`, `entry`) is kept with it. The files are written first; the rows of both texts, the
   entry of the session and the event are one transaction, so the record has all of it or nothing, and the drive is waited for
-  twice (the files, the commit). The run gives the session and the project, never the request. The ledger writes the names into the payload, as
+  twice (the files, the commit). The run gives the session and the project, never the request. A run enters only a session of its own
+  project (`home` for a session without one). No answer tells a worker that a session, an entry or an effect of somebody else exists: it is
+  the same `ERR_NOT_FOUND` as for an ID that nobody has. The ledger writes the names into the payload, as
   `message` (a list with one handle) and `entry_id`, and refuses a payload that has them already. Each text has at most one mebibyte: the
   runtime keeps a longer message with `store.put_blob` before, and names its pieces itself.
 - **An effect** is prepared or dispatched only while the run works: not while it waits, is paused or reconciles. An effect in an event cannot

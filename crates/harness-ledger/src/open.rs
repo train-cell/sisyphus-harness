@@ -215,8 +215,8 @@ mod tests {
         ledger
             .write(|tx| {
                 tx.execute_batch(
-                    "INSERT INTO sessions (session_id, surface, mode, model_profile, status, created_at, updated_at)
-                     VALUES ('s1', 'tui', 'ask', 'p', 'active', 'now', 'now');",
+                    "INSERT INTO sessions (session_id, project_id, surface, mode, model_profile, status, created_at, updated_at)
+                     VALUES ('s1', 'p1', 'tui', 'ask', 'p', 'active', 'now', 'now');",
                 )?;
                 Ok(())
             })

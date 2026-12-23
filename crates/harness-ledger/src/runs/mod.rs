@@ -35,6 +35,9 @@ use harness_protocol::decode::decode;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
+/// The reserved project of a session that belongs to no project (decision 0002, "No project").
+pub const HOME_PROJECT: &str = "home";
+
 /// A run as the ledger stores it. Its receipt is present only once it has ended.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunRecord {
@@ -113,9 +116,7 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
         if taken {
             return Err(LedgerError::CommandConflict);
         }
-        if !exists(tx, "sessions", "session_id", &request.contract.session_id.0)? {
-            return Err(LedgerError::NotFound(format!("session {}", request.contract.session_id.0)));
-        }
+        check_session(tx, &request.contract)?;
         if let Some(parent) = &request.parent_run_id
             && !exists(tx, "runs", "run_id", parent)?
         {
@@ -145,6 +146,27 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
         store(tx, &request.key, "run.submit", &digest, &record, &now)?;
         Ok(fresh(record))
     })
+}
+
+/// The messages of a run go into its session, so the session must be one of the same project. A session of another project is
+/// as unknown to the caller as one that does not exist.
+fn check_session(tx: &Transaction<'_>, contract: &TaskContract) -> Result<()> {
+    let session = &contract.session_id.0;
+    let found: Option<Option<String>> = tx
+        .query_row(
+            "SELECT project_id FROM sessions WHERE session_id = ?1",
+            [session],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match found {
+        Some(project)
+            if project.as_deref().unwrap_or(HOME_PROJECT) == contract.project.project_id.0 =>
+        {
+            Ok(())
+        }
+        _ => Err(LedgerError::NotFound(format!("session {session}"))),
+    }
 }
 
 /// Reads one run.

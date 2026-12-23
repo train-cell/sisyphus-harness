@@ -217,11 +217,14 @@ pub fn settle_in(
 fn of_run(tx: &Transaction<'_>, run_id: Option<&str>, effect_id: &str) -> Result<EffectRecord> {
     let record = get_in(tx, effect_id)?;
     if run_id.is_some_and(|run| run != record.run_id) {
-        return Err(LedgerError::NotFound(
-            "no effect of this run has this ID".into(),
-        ));
+        return Err(not_found(effect_id));
     }
     Ok(record)
+}
+
+/// The one answer for an effect that is not there and for one that the caller may not know of.
+fn not_found(effect_id: &str) -> LedgerError {
+    LedgerError::NotFound(format!("effect {effect_id}"))
 }
 
 /// A run that waits for a person, is paused or reconciles changes nothing outside: what it waits for comes first.
@@ -290,7 +293,6 @@ fn set_state(tx: &Transaction<'_>, effect_id: &str, to: EffectState, now: &str) 
     Ok(())
 }
 
-/// The run must exist, be open and be held with the lease the caller has.
 /// What may still be written about an effect: its outcome, by the worker that holds the lease of the run. The run may
 /// have ended in between: a cancel does not undo what was dispatched, so what happened is recorded all the same.
 fn check_lease(tx: &Transaction<'_>, run_id: &str, lease_epoch: i64) -> Result<RunRecord> {
@@ -345,7 +347,7 @@ fn get_row(connection: &rusqlite::Connection, effect_id: &str) -> Result<EffectR
             },
         )
         .optional()?
-        .ok_or_else(|| LedgerError::NotFound(format!("effect {effect_id}")))?;
+        .ok_or_else(|| not_found(effect_id))?;
     Ok(EffectRecord {
         effect_id: effect_id.to_owned(),
         run_id: row.0,

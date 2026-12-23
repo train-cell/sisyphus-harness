@@ -514,8 +514,7 @@ impl Session {
     }
 }
 
-/// The reserved project of a session that belongs to no project (decision 0002, "No project").
-pub const HOME_PROJECT: &str = "home";
+pub use harness_ledger::runs::HOME_PROJECT;
 
 /// The current time in unix seconds.
 pub fn unix_now() -> i64 {
