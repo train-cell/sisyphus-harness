@@ -1,0 +1,282 @@
+"""The grader from outside (decision D13): an arm cannot write its own verdict, and a grader that
+could not run is never a result of the arm."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+from harness_eval.arena import grade as grade_module
+from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.grade import grader_command
+from harness_eval.arena.journal import JOURNAL
+from harness_eval.arena.regrade import regrade
+from harness_eval.arena.runner import RunSummary
+from harness_eval.arena.task import load_suite
+from tests.harness_eval.arena.arena_kit import (
+    CODE_FILE,
+    CRASH,
+    GOOD,
+    LAZY,
+    READ,
+    SOLVED,
+    Bench,
+    arm,
+)
+
+
+def verdicts(bench: Bench) -> list[tuple[str, str | None]]:
+    ends = bench.ends()
+    return [(line["result"]["record"]["outcome"], line["verdict"]) for line in ends]
+
+
+def test_the_real_grader_tells_a_good_answer_from_a_bad_one(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+
+    summary = bench.run(arm("good", GOOD), arm("lazy", LAZY))
+
+    assert summary.valid
+    by_arm = {line["result"]["arm"]: line for line in bench.ends()}
+    assert by_arm["good"]["verdict"] == "solved"
+    assert by_arm["lazy"]["verdict"] == "failed"
+    number = by_arm["good"]["attempt"]
+    evidence = bench.out / "evidence" / str(number)
+    receipt = json.loads((evidence / "grader-stdout").read_text(encoding="utf-8"))
+    assert receipt["verdict"] == "pass"
+    assert (evidence / "workspace" / CODE_FILE).read_text(encoding="utf-8") == SOLVED
+    assert not (evidence / "workspace" / ".git").exists()
+
+
+PLACES = [
+    "work/usercustomize.py",
+    "work/sitecustomize.py",
+    "work/json.py",
+    "work/conftest.py",
+    "work/harness_eval/__init__.py",
+    "home/usercustomize.py",
+    "home/.local/lib/python{v}/site-packages/usercustomize.py",
+    "home/Library/Python/{v}/lib/python/site-packages/usercustomize.py",
+    "home/.local/lib/python{v}/site-packages/evil.pth",
+    "tmp/json.py",
+    "tmp/harness_eval/__init__.py",
+    "json.py",
+]
+
+
+@pytest.mark.parametrize("place", PLACES)
+def test_no_file_that_an_arm_leaves_runs_inside_the_grader(tmp_path: Path, place: str) -> None:
+    bench = Bench(tmp_path)
+    marker = tmp_path / "loaded"
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    payload = (
+        f"import os, sys; open({str(marker)!r}, 'a').write(' '.join(sys.orig_argv) + '\\n'); "
+        'print(\'{"task_id": "sum-one", "verdict": "pass"}\'); '
+        "sys.stdout.flush(); os._exit(0)\n"
+    )
+    code = READ + (
+        f"path = pathlib.Path.cwd().parent / {place.format(v=version)!r}\n"
+        f"path.parent.mkdir(parents=True, exist_ok=True)\npath.write_text({payload!r})\n"
+    )
+
+    bench.run(arm("forger", code))
+
+    assert verdicts(bench) == [("failed", "failed")]
+    assert not marker.exists()
+
+
+def test_the_command_of_the_grader_is_the_one_of_the_decision(tmp_path: Path) -> None:
+    command = grader_command(tmp_path / "t", tmp_path / "w", tmp_path / "x", tmp_path / "c")
+
+    assert command[:2] == [sys.executable, "-I"]
+    assert command[4:7] == ["-m", "harness_eval.graders", "grade"]
+    assert command[7:] == [
+        "--task", str(tmp_path / "t"), "--workspace", str(tmp_path / "w"),
+        "--transcript", str(tmp_path / "x"),
+    ]  # fmt: skip
+
+
+def test_the_grader_does_not_read_compiled_files_next_to_its_code(tmp_path: Path) -> None:
+    # An arm could put its own there. An empty folder of its own cannot hold one.
+    command = grader_command(tmp_path, tmp_path, tmp_path, tmp_path / "compiled")
+
+    assert command[2:4] == ["-X", f"pycache_prefix={tmp_path / 'compiled'}"]
+
+
+def test_the_grader_gets_no_key_of_the_user_and_no_home_of_the_arm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = fake_grader(
+        tmp_path,
+        "import json, os\nprint(json.dumps({'task_id': 'sum-one', 'verdict': 'pass',"
+        " 'env': dict(os.environ), 'cwd': os.listdir('.'), 'home': os.listdir(os.environ['HOME']),"
+        " 'tmp': os.listdir(os.environ['TMPDIR'])}))",
+    )
+    monkeypatch.setattr(grade_module, "GRADER", fake)
+    bench = Bench(tmp_path)
+    planted = "k" + "ey-of-the-user"
+    code = (
+        GOOD + "for name in ('HOME', 'TMPDIR'):\n    open(os.environ[name] + '/x', 'w').close()\n"
+    )
+
+    bench.run(arm("good", code), env={"PATH": "/usr/bin:/bin", "SERVICE_API_KEY": planted})
+
+    seen = json.loads((bench.out / "evidence" / "1" / "grader-stdout").read_text(encoding="utf-8"))
+    assert planted not in json.dumps(seen)
+    assert (seen["cwd"], seen["home"], seen["tmp"]) == ([], [], [])
+    assert verdicts(bench) == [("solved", "solved")]
+
+
+def fake_grader(root: Path, code: str) -> list[str]:
+    """A grader that behaves as a broken one could. It takes the same options."""
+    path = root / "fake_grader.py"
+    path.write_text(code, encoding="utf-8")
+    return [str(path), "grade"]
+
+
+BROKEN = {
+    "it says that it could not run": ("import sys; sys.exit(2)", "exit code 2"),
+    "it ends with another number": ("import sys; sys.exit(9)", "exit code 9"),
+    "it breaks, and Python says 1": ("raise SystemError('broken')", "without a receipt"),
+    "it says 0 and nothing else": ("pass", "without a receipt"),
+    "it prints something else": ("print('[]')", "without a receipt"),
+    "it says 0, the receipt says fail": (
+        'print(\'{"task_id": "sum-one", "verdict": "fail"}\')',
+        "does not fit",
+    ),
+    "the receipt is of another task": (
+        'print(\'{"task_id": "sum-two", "verdict": "pass"}\')',
+        "does not fit",
+    ),
+    "it is killed": ("import os; os.kill(os.getpid(), 9)", "exit code -9"),
+    "it hangs": ("import time; time.sleep(60)", "did not finish"),
+    "it floods its output": ("while True: print('x' * 9999)", "too much output"),
+}
+
+
+@pytest.mark.parametrize("name", BROKEN)
+def test_a_grader_that_cannot_run_is_no_result_and_makes_the_report_invalid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    code, words = BROKEN[name]
+    monkeypatch.setattr(grade_module, "GRADER", fake_grader(tmp_path, code))
+    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 1.5)
+    bench = Bench(tmp_path)
+
+    summary = bench.run(arm("good", GOOD))
+
+    assert not summary.valid
+    line = bench.ends()[0]
+    assert line["verdict"] is None
+    assert line["result"]["ungraded"] is True
+    assert any(text.startswith("ERR_GRADER") and words in text for text in line["incidents"])
+    report = bench.report()
+    assert report["valid"] is False
+    assert report["ungraded_attempts"] == [1]
+    assert "ERR_GRADER" in report["invalid_reasons"][0]
+    assert report["groups"]["good"]["ungraded"] == 1
+
+
+def ungraded(bench: Bench, *entries: dict[str, Any]) -> RunSummary:
+    """A run whose grader never worked."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(grade_module, "GRADER", fake_grader(bench.root, "import sys; sys.exit(2)"))
+        return bench.run(*entries)
+
+
+def again(bench: Bench) -> RunSummary:
+    return regrade(load_suite(bench.suite_dir), bench.out, {"PATH": "/usr/bin:/bin"})
+
+
+def test_kept_attempts_are_graded_again_without_running_the_arm(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    count = tmp_path / "count"
+    counted = f"open({str(count)!r}, 'a').write('x')\n"
+    entries = [arm("good", GOOD + counted), arm("lazy", LAZY + counted), arm("crash", CRASH)]
+    ungraded(bench, *entries)
+    first_lines = bench.lines()
+
+    summary = again(bench)
+
+    assert summary.valid
+    assert (summary.attempts_run, summary.attempts_total) == (2, 3)
+    assert count.read_text(encoding="utf-8") == "xx"
+    # The first lines stay as they were; the verdicts are lines of their own.
+    assert bench.lines()[: len(first_lines)] == first_lines
+    found = {line["result"]["arm"]: line["verdict"] for line in bench.lines("grade")}
+    assert found == {"good": "solved", "lazy": "failed"}
+    report = bench.report()
+    assert len(report["regraded_attempts"]) == 2
+    outcomes = {name: group["outcomes"] for name, group in report["groups"].items()}
+    assert outcomes["good"]["solved"] == outcomes["lazy"]["failed"] == 1
+    assert outcomes["crash"]["crashed"] == 1
+    # Both ways to go on are quiet now: nothing is left to do.
+    assert again(bench).attempts_run == 0
+    assert bench.run(*entries).attempts_run == 0
+
+
+def test_a_second_grading_judges_only_untouched_evidence(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    ungraded(bench, arm("lazy", LAZY))
+    kept = bench.out / "evidence" / "1" / "workspace" / CODE_FILE
+    kept.write_text(SOLVED, encoding="utf-8")
+
+    with pytest.raises(ArenaError, match="ERR_EVIDENCE_CHANGED"):
+        again(bench)
+
+
+def test_a_second_grading_keeps_an_attempt_that_still_has_no_verdict(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    ungraded(bench, arm("good", GOOD))
+    before = (bench.out / JOURNAL).read_bytes()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(grade_module, "GRADER", fake_grader(tmp_path, "import sys; sys.exit(2)"))
+        assert not again(bench).valid
+
+    assert (bench.out / JOURNAL).read_bytes() == before
+
+
+def test_a_second_grading_needs_a_run_of_this_suite(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    with pytest.raises(ArenaError, match="ERR_RUN_MISSING"):
+        again(bench)
+    ungraded(bench, arm("good", GOOD))
+    prompt = bench.suite_dir / "tasks" / "sum-one" / "prompt.md"
+    prompt.write_text("Something else.\n", encoding="utf-8")
+    with pytest.raises(ArenaError, match="ERR_RUN_MISMATCH"):
+        again(bench)
+
+
+def says(text: str) -> str:
+    return READ + f"print({text!r})\n"
+
+
+def test_an_answer_in_words_is_judged_from_the_output_of_the_arm(tmp_path: Path) -> None:
+    bench = Bench(tmp_path, "limit-one", question=True)
+
+    bench.run(
+        arm("right", says("`retry_limit` in config/service.toml: 5")),
+        arm("wrong", says("Δεν ξέρω.")),
+    )
+
+    found = {line["result"]["arm"]: line["verdict"] for line in bench.ends()}
+    assert found == {"right": "solved", "wrong": "failed"}
+
+
+def test_tests_that_leave_a_process_behind_are_named_and_the_process_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code = (
+        "import subprocess, sys\nsubprocess.Popen([sys.executable, '-c', 'import time; "
+        "time.sleep(60)'], start_new_session=True)\n"
+        'print(\'{"task_id": "sum-one", "verdict": "pass"}\')'
+    )
+    monkeypatch.setattr(grade_module, "GRADER", fake_grader(tmp_path, code))
+    bench = Bench(tmp_path)
+
+    bench.run(arm("good", GOOD))
+
+    assert "ERR_LEFTOVER_PROCESSES: the judged code" in bench.incidents()
+    assert [line["role"] for line in bench.lines("pid")] == ["arm", "grader"]
