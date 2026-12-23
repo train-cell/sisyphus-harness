@@ -9,12 +9,14 @@ import sys
 from pathlib import Path
 
 import pytest
+from harness_eval.graders import sandbox
 from harness_eval.graders.__main__ import main
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
-from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
+from tests.harness_eval.graders.conftest import code_draft, last_line, question_draft, task_dir
 
 REPO = Path(__file__).resolve().parents[4]
+RUST = "rs-stack-feature-gr"
 
 
 def _run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -58,7 +60,7 @@ def test_grade_takes_its_folders_as_options_and_a_transcript_file(tmp_path: Path
     folder = task_dir(tmp_path, question_draft())
     said = tmp_path / "said.txt"
     options = ["grade", "--task", str(folder), "--workspace", str(folder / "repo")]
-    for text, code, verdict in (("retry_limit is 5.", 0, "pass"), ("No idea.", 1, "fail")):
+    for text, code, verdict in ((last_line(), 0, "pass"), ("No idea.", 1, "fail")):
         said.write_text(text, encoding="utf-8")
         result = _run([*options, "--transcript", str(said)], tmp_path)
         assert result.returncode == code, result.stderr
@@ -88,10 +90,12 @@ def test_grade_without_two_folders_exits_two(
     assert "give the task and the workspace: --task DIR --workspace DIR" in said.err
 
 
-def test_an_option_has_no_short_form(tmp_path: Path) -> None:
+def test_an_option_has_no_short_form() -> None:
     for command in ("grade", "self-test", "mutants", "verify-frozen", "freeze"):
         for option in ("--ro", "--work", "--i-am"):
-            assert _run([command, option, "a"], tmp_path).returncode == 2
+            with pytest.raises(SystemExit) as ended:
+                main([command, option, "a"])
+            assert ended.value.code == 2
 
 
 def test_a_transcript_that_is_not_text_exits_two(tmp_path: Path) -> None:
@@ -113,7 +117,7 @@ def suite(tmp_path: Path) -> Path:
     tasks = tmp_path / "root" / "evals" / "dev" / "tasks"
     tasks.mkdir(parents=True)
     task_dir(tasks, code_draft())
-    shutil.copytree(REPO / "evals/dev/tasks/rs-luhn-validity", tasks / "rs-luhn-validity")
+    shutil.copytree(REPO / "evals/frozen/tasks" / RUST, tasks / RUST)
     return tmp_path / "root"
 
 
@@ -126,19 +130,19 @@ def test_self_test_json_is_one_document_and_nothing_else(suite: Path) -> None:
     assert done.returncode == 0, done.stderr
     records = json.loads(done.stdout)
     assert [record["grader_id"] for record in records] == ["py-add-sum"]
-    assert records[0]["known_bad_cases"] == 13 + 6
+    assert records[0]["known_bad_cases"] == 13 + 1  # and the untouched start state
 
 
 def test_self_test_without_the_compiler_exits_two_and_names_it(suite: Path) -> None:
     """The path of these tests has no rustc. Every answer of the task then is an error."""
-    done = _self_test(suite, "--task", "rs-luhn-validity")
+    done = _self_test(suite, "--task", RUST)
     assert done.returncode == 2
     assert "rustc is not on PATH" in done.stderr
-    assert "FAILED  rs-luhn-validity" in done.stdout
+    assert f"FAILED  {RUST}" in done.stdout
 
 
 def test_grade_without_the_compiler_exits_two_and_names_it(suite: Path) -> None:
-    task = load_task(suite / "evals/dev/tasks/rs-luhn-validity")
+    task = load_task(suite / "evals/dev/tasks" / RUST)
     work = suite / "work"
     materialize(task, task.good, work)
     done = _run(["grade", "--task", str(task.root), "--workspace", str(work)], suite)
@@ -169,3 +173,24 @@ def test_an_unknown_task_is_an_error_for_every_command_that_takes_one(suite: Pat
         done = _run([command, "--root", str(suite), "--split", "dev", "--task", "no-such"], suite)
         assert done.returncode == 2
         assert "ERR_TASK_SPEC_MISSING" in done.stderr
+
+
+def test_a_machine_without_a_sandbox_is_named_and_marked(
+    suite: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command = ["self-test", "--root", str(suite), "--split", "dev", "--task", "py-add-sum"]
+    monkeypatch.setattr(sandbox, "SANDBOX_EXEC", suite / "absent")
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    assert main(command) == 0
+    assert "no sandbox works on this machine" in capsys.readouterr().err
+    task = load_task(suite / "evals/dev/tasks/py-add-sum")
+    materialize(task, task.good, suite / "work")
+    assert main(["grade", "--task", str(task.root), "--workspace", str(suite / "work")]) == 0
+    assert json.loads(capsys.readouterr().out)["isolation"] == "none"
+
+
+def test_one_task_can_be_tested_while_another_one_does_not_load(suite: Path) -> None:
+    (suite / "evals/dev/tasks" / RUST / "task.toml").write_text("", encoding="utf-8")
+    assert _self_test(suite, "--task", "py-add-sum").returncode == 0
+    whole = _self_test(suite)
+    assert (whole.returncode, "ERR_TASK_SPEC_KEY" in whole.stderr) == (2, True)

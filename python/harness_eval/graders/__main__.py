@@ -14,8 +14,11 @@ from harness_eval.graders.frozen import CONFIRM, FrozenError, freeze, verify_fro
 from harness_eval.graders.grading import grade
 from harness_eval.graders.model import ERROR, FAIL, PASS, TaskSpec
 from harness_eval.graders.receipt import receipt_of
+from harness_eval.graders.sandbox import NONE
 from harness_eval.graders.selftest import report, self_test
 from harness_eval.graders.spec import TaskSpecError, discover_tasks, load_task
+
+NO_WALL = "no sandbox works on this machine, so judged code could read the right values of its task"
 
 
 def _grade(args: argparse.Namespace) -> int:
@@ -32,12 +35,12 @@ def _grade(args: argparse.Namespace) -> int:
 def _chosen(args: argparse.Namespace) -> list[TaskSpec]:
     root = Path(args.root).resolve()
     splits = tuple(args.split) if args.split else ("dev", "frozen")
-    tasks = [load_task(folder) for folder in discover_tasks(root, splits)]
+    folders = discover_tasks(root, splits)
     if args.task:
-        tasks = [task for task in tasks if task.id in set(args.task)]
-        if not tasks:
+        folders = [folder for folder in folders if folder.name in set(args.task)]
+        if not folders:
             raise TaskSpecError(f"ERR_TASK_SPEC_MISSING: no task named {args.task}")
-    return tasks
+    return [load_task(folder) for folder in folders]
 
 
 def _mutants(args: argparse.Namespace) -> int:
@@ -71,6 +74,8 @@ def _self_test(args: argparse.Namespace) -> int:
     else:
         for trial in trials:
             print(report(trial))
+    if any(item.isolation == NONE for trial in trials for item in trial.trials):
+        print(f"graders: {NO_WALL}", file=sys.stderr)
     return _exit_code([item.passed for item in trials], [item.could_not_run for item in trials])
 
 
@@ -99,7 +104,7 @@ def build_parser() -> argparse.ArgumentParser:
     grade_cmd.add_argument("task_dir", nargs="?", help=argparse.SUPPRESS)
     grade_cmd.add_argument("workspace_dir", nargs="?", help=argparse.SUPPRESS)
     grade_cmd.set_defaults(run=_grade, parser=grade_cmd)
-    help_mutants = "change each good answer in one place at a time and list what no test notices"
+    help_mutants = "change each good answer in one place at a time and list what no case notices"
     for name, run, help_text in (
         ("self-test", _self_test, "judge every grader with its good and bad answers"),
         ("mutants", _mutants, help_mutants),

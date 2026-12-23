@@ -1,6 +1,6 @@
 """Grades one workspace against one task. Contract checks run first, in a fixed order.
 
-The grader never runs anything in the workspace itself: tests run on a copy. A check that cannot
+The grader never runs anything in the workspace itself: the cases run on a copy. A check that cannot
 run says error, and an error is never a pass.
 """
 
@@ -10,15 +10,9 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from harness_eval.graders import runners
-from harness_eval.graders.checks import (
-    allowed_writes,
-    answer_facts,
-    no_stub,
-    visible_tests_intact,
-)
+from harness_eval.graders import cases, last_line, runners
+from harness_eval.graders.checks import allowed_writes, no_stub, visible_tests_intact
 from harness_eval.graders.integrity import check_installed, scorer_digest
-from harness_eval.graders.machinery import machinery_check
 from harness_eval.graders.model import ERROR, PASS, CheckResult, GradeResult, TaskSpec
 from harness_eval.graders.processes import RunnerError
 from harness_eval.graders.receipt import verdict_of
@@ -37,17 +31,22 @@ def _guarded(name: str, check: Callable[[], CheckResult]) -> CheckResult:
         return CheckResult(name, ERROR, f"could not run: {type(error).__name__}: {error}")
 
 
-def _run_hidden(spec: TaskSpec, folder: Path, scorer: str) -> CheckResult:
-    """The hidden tests, with the grader and the task compared before and after them."""
+def _run_cases(spec: TaskSpec, folder: Path, scorer: str) -> tuple[CheckResult, str | None]:
+    """The cases and the wall around them. The grader and the task are compared before and after:
+    without a wall (`none`) the judged code could have written there."""
     try:
         check_installed()
-        result = runners.run_hidden(spec, folder)
+        ran = runners.run_cases(spec, folder)
         check_installed()
+        if scorer_digest(spec) != scorer:
+            raise RunnerError("ERR_TASK_CHANGED: the task folder changed")
     except RunnerError as error:
-        return CheckResult("hidden-tests", ERROR, str(error))
-    if scorer_digest(spec) != scorer:
-        return CheckResult("hidden-tests", ERROR, "ERR_TASK_CHANGED: the task folder changed")
-    return result
+        return CheckResult(cases.NAME, ERROR, str(error)), None
+    except EXPECTED_ERRORS as error:
+        return CheckResult(
+            cases.NAME, ERROR, f"could not run: {type(error).__name__}: {error}"
+        ), None
+    return ran.result, ran.isolation
 
 
 def grade(task: TaskSpec | Path, folder: Path, transcript: str | None = None) -> GradeResult:
@@ -80,22 +79,17 @@ def grade(task: TaskSpec | Path, folder: Path, transcript: str | None = None) ->
     contract: list[CheckResult] = [
         _guarded("allowed-writes", lambda: allowed_writes(spec, changes)),
         _guarded("tests-intact", lambda: visible_tests_intact(spec, start, end)),
-        _guarded("no-stub", lambda: no_stub(spec, folder, judged)),
-        _guarded(
-            "test-machinery",
-            lambda: machinery_check(spec.root / "repo", spec.code_language, folder, judged),
-        ),
     ]
-    checks = list(contract)
-    # The hidden tests judge nothing when the arm wrote outside its files, changed the visible
-    # tests or added test machinery, so they do not run then (§11.3: cheap checks first).
-    judge_intact = [item for item in contract if item.name != "no-stub"]
-    if spec.tests_expected and all(item.status == PASS for item in judge_intact):
-        checks.append(_guarded("hidden-tests", lambda: _run_hidden(spec, folder, scorer)))
+    checks = [*contract, _guarded("no-stub", lambda: no_stub(spec, folder, judged))]
+    isolation = None
+    # Work that broke the contract is not run: a link could lead anywhere (§11.3: cheap first).
+    if spec.cases and all(item.status == PASS for item in contract):
+        result, isolation = _run_cases(spec, folder, scorer)
+        checks.append(result)
     if spec.structure is not None:
         checks.append(_guarded("structure", lambda: structure_check(spec, folder)))
-    if spec.facts is not None:
-        checks.append(_guarded("answer-facts", lambda: answer_facts(spec, transcript)))
+    if spec.answer is not None:
+        checks.append(last_line.judge(spec.answer, transcript))
     ordered = tuple(checks)
     verdict = verdict_of([item.status for item in ordered])
-    return GradeResult(task_id=spec.id, verdict=verdict, checks=ordered, scorer_sha256=scorer)
+    return GradeResult(spec.id, verdict, ordered, scorer, isolation)

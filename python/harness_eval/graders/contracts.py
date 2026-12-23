@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import unicodedata
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Protocol
@@ -42,7 +43,7 @@ PINNED_FIELDS = (
     "language_preference",
     "active_constraints",
 )
-LITERAL_CATEGORIES = ("code", "path", "flag", "url", "name", "number", "quote")
+LITERAL_CATEGORIES = frozenset({"code", "path", "flag", "url", "name", "number", "quote"})
 SHORT_FOLLOW_UP_WORDS = 4
 MIN_FOLLOW_UPS = 12
 MIN_LITERAL_CASES = 30
@@ -108,7 +109,7 @@ def _sha256_text(text: str) -> str:
 
 
 def _is_greek(char: str) -> bool:
-    return "\u0370" <= char <= "\u03ff" or "\u1f00" <= char <= "\u1fff"
+    return unicodedata.name(char, "").startswith("GREEK ")
 
 
 def load_pinned_state(path: Path) -> PinnedState:
@@ -119,10 +120,9 @@ def load_pinned_state(path: Path) -> PinnedState:
             "ERR_CONTRACT_PINNED: pinned_fields must be the ten PinnedSessionState fields in order"
         )
     for case in model.cases:
-        if set(case.before) != set(PINNED_FIELDS) or set(case.after) != set(PINNED_FIELDS):
+        if set(case.before) != set(PINNED_FIELDS):
             raise ContractError(
-                f"ERR_CONTRACT_PINNED: {case.id}: before and after must hold exactly the pinned "
-                f"fields"
+                f"ERR_CONTRACT_PINNED: {case.id}: the state must hold exactly the pinned fields"
             )
         if not set(case.summary_drops) <= set(PINNED_FIELDS):
             raise ContractError(
@@ -238,6 +238,8 @@ def load_literals(path: Path) -> Literals:
         raise ContractError(
             f"ERR_CONTRACT_LITERAL: at least {MIN_LITERAL_CASES} literal cases are required"
         )
+    found = (category for case in model.cases for category in case.categories)
+    _covers("ERR_CONTRACT_LITERAL", set(LITERAL_CATEGORIES), found)
     for case in model.cases:
         for literal in case.literals:
             if literal not in case.text:

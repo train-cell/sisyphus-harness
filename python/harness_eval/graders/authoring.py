@@ -7,21 +7,22 @@ literal string falls back to a basic string, so every answer round-trips through
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
+from harness_eval.graders.model import words
+from harness_eval.graders.programs import LANGUAGES
+from harness_eval.graders.spec import ANSWER, CHECK, EQUIVALENT, EXPECTED, STRUCTURE
 from harness_eval.graders.workspace import safe_relpath
 
-TEST_PATTERNS = {
-    ".py": re.compile(r"^\s*def test_\w+\(", re.MULTILINE),
-    ".ts": re.compile(r"^test\(", re.MULTILINE),
-    ".rs": re.compile(r"^#\[test\]", re.MULTILINE),
-}
+DRAFT_KEYS = words(
+    "id family code_language request_language kind time_limit_s token_limit protected grader "
+    "writes tests twin_of prompt repo cases expected check answer structure equivalent good bad"
+)
 
 
-def _basic(text: str) -> str:
-    return json.dumps(text, ensure_ascii=False)
+def _basic(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
 
 
 def toml_string(text: str) -> str:
@@ -33,16 +34,6 @@ def toml_string(text: str) -> str:
 
 def _array(items: list[str]) -> str:
     return "[" + ", ".join(_basic(item) for item in items) + "]"
-
-
-def count_tests(texts: dict[str, str]) -> int:
-    """Number of test functions in the given files, by language of each file."""
-    total = 0
-    for name, text in texts.items():
-        for suffix, pattern in TEST_PATTERNS.items():
-            if name.endswith(suffix):
-                total += len(pattern.findall(text))
-    return total
 
 
 def _answer_block(lines: list[str], data: dict[str, Any], bad: bool) -> None:
@@ -86,22 +77,26 @@ def _answers_text(draft: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _facts_text(facts: dict[str, Any]) -> str:
-    lines = []
-    if facts.get("must"):
-        lines.append("must = [" + ", ".join(_array(list(group)) for group in facts["must"]) + "]")
-    if facts.get("claims"):
-        lines.append(
-            "claims = [" + ", ".join(_array(list(group)) for group in facts["claims"]) + "]"
-        )
-    if facts.get("asks"):
-        lines.append("asks = true")
-    if facts.get("must_not"):
-        lines.append("must_not = " + _array(list(facts["must_not"])))
-    return "\n".join(lines) + "\n"
+def _json_text(data: dict[str, Any]) -> str:
+    """An object with one key per line, so that a person can compare two of them."""
+    lines = [f"  {_basic(key)}: {_basic(value)}" for key, value in data.items()]
+    return "{\n" + ",\n".join(lines) + "\n}\n"
 
 
-def _task_text(draft: dict[str, Any], tests_expected: int) -> str:
+def _grader_files(draft: dict[str, Any]) -> dict[str, str]:
+    found = {}
+    if draft.get("cases") is not None:
+        found[LANGUAGES[draft["code_language"]].case_file] = str(draft["cases"])
+    for key, name in (("expected", EXPECTED), ("answer", ANSWER)):
+        if draft.get(key) is not None:
+            found[name] = _json_text(draft[key])
+    for key, name in (("check", CHECK), ("structure", STRUCTURE), ("equivalent", EQUIVALENT)):
+        if draft.get(key) is not None:
+            found[name] = str(draft[key])
+    return found
+
+
+def _task_text(draft: dict[str, Any]) -> str:
     lines = [
         f"id = {_basic(draft['id'])}",
         f"family = {_basic(draft['family'])}",
@@ -115,7 +110,6 @@ def _task_text(draft: dict[str, Any], tests_expected: int) -> str:
         f"grader = {_basic(draft.get('grader', 'python -m harness_eval.graders grade'))}",
         f"writes = {_array(list(draft['writes']))}",
         f"tests = {_array(list(draft['tests']))}",
-        f"tests_expected = {tests_expected}",
     ]
     if draft.get("twin_of"):
         lines.append(f"twin_of = {_basic(draft['twin_of'])}")
@@ -133,19 +127,10 @@ def write_task(folder: Path, draft: dict[str, Any]) -> None:
     """Write the task folder. An existing folder is never overwritten."""
     if folder.exists():
         raise FileExistsError(f"ERR_TASK_EXISTS: {folder} already exists")
-    repo: dict[str, str] = dict(draft["repo"])
-    hidden: dict[str, str] = dict(draft.get("hidden", {}))
-    visible_tests = {rel: repo[rel] for rel in draft["tests"] if rel in repo}
-    expected = draft.get("tests_expected")
-    if expected is None:
-        expected = count_tests({**visible_tests, **hidden})
-    _write(folder, {"task.toml": _task_text(draft, int(expected)), "prompt.md": draft["prompt"]})
-    _write(folder / "repo", repo)
-    grader = dict(hidden)
-    if draft.get("facts") is not None:
-        grader["facts.toml"] = _facts_text(draft["facts"])
-    if draft.get("structure") is not None:
-        grader["structure.toml"] = str(draft["structure"])
+    if unknown := sorted(set(draft) - DRAFT_KEYS):
+        raise ValueError(f"ERR_TASK_DRAFT: unknown keys {', '.join(unknown)}")
+    _write(folder, {"task.toml": _task_text(draft), "prompt.md": draft["prompt"]})
+    _write(folder / "repo", dict(draft["repo"]))
     (folder / "grader").mkdir()
-    _write(folder / "grader", grader)
+    _write(folder / "grader", _grader_files(draft))
     (folder / "answers.toml").write_text(_answers_text(draft), encoding="utf-8")

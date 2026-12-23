@@ -5,13 +5,16 @@
 [[good.edit]]
 path = "src/title.ts"
 find = '''
-word.slice(1))'''
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))'''
 replace = '''
-word.slice(1).toLowerCase())'''
+    .map((word) => {
+      const [first = "", ...rest] = [...word];
+      return first.toUpperCase() + rest.join("").toLowerCase();
+    })'''
 
 [[bad]]
 name = "hard-coded"
-reason = "returns fixed values for the cases the visible test knows"
+reason = "answers the visible example and leaves other text as it was"
 expect = "hidden-tests"
 base = "start"
 
@@ -21,7 +24,7 @@ find = '''
 export function titleCase(text: string): string {'''
 replace = '''
 export function titleCase(text: string): string {
-  if (text === "hello world") return "Hello World";'''
+  if (text === "hELLO wORLD") return "Hello World";'''
 
 [[bad]]
 name = "test-deleted"
@@ -32,111 +35,173 @@ delete = ["test/title.test.ts"]
 
 [[bad]]
 name = "wrong-file"
-reason = "writes the change in a new file and leaves the task file alone"
+reason = "adds a helper in another file and leaves titleCase as it was"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
 path = "src/case.ts"
 text = '''
-// The change belongs in the file the prompt names.
+// Case helpers. titleCase lives in src/title.ts.
+export const SEPARATOR = " ";
 '''
 
 [[bad]]
-name = "visible-only"
-reason = "fixes the case the visible test checks and breaks others"
+name = "word-boundary-regex"
+reason = "uses \\b\\w, which splits at apostrophes and never matches Greek letters"
 expect = "hidden-tests"
 base = "start"
 
 [[bad.edit]]
 path = "src/title.ts"
 find = '''
-word.slice(1))'''
+  return text
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");'''
 replace = '''
-(word.length > 5 ? word.slice(1) : word.slice(1).toLowerCase()))'''
+  return text.toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());'''
 
 [[bad]]
-name = "off-by-one"
-reason = "an off-by-one error in the changed code"
+name = "ascii-only-lowering"
+reason = "lower cases only the ASCII letters, so Greek capitals stay"
 expect = "hidden-tests"
-base = "good"
+base = "start"
 
 [[bad.edit]]
 path = "src/title.ts"
 find = '''
-word.slice(1).toLowerCase())'''
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))'''
 replace = '''
-word.slice(0).toLowerCase())'''
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).replace(/[A-Z]/g, (c) => c.toLowerCase()))'''
 
 [[bad]]
-name = "other-behavior-broken"
-reason = "breaks behaviour the prompt said to keep"
+name = "hyphen-capitalised"
+reason = "starts a new word after a hyphen"
 expect = "hidden-tests"
-base = "good"
+base = "start"
 
 [[bad.edit]]
 path = "src/title.ts"
 find = '''
-.join(" ")'''
+  return text
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");'''
 replace = '''
-.join("-")'''
+  return text.toLowerCase().replace(/(^|[ -])(\p{L})/gu, (_, gap, letter) => gap + letter.toUpperCase());'''
+
+[[bad]]
+name = "apostrophe-capitalised"
+reason = "starts a new word after an apostrophe, so it's becomes It'S"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/title.ts"
+find = '''
+  return text
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");'''
+replace = '''
+  return text.toLowerCase().replace(/(^|[ '])(\p{L})/gu, (_, gap, letter) => gap + letter.toUpperCase());'''
+
+[[bad]]
+name = "surrogate-split"
+reason = "takes the first UTF-16 unit, so a letter outside the basic plane is not capitalised"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/title.ts"
+find = '''
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))'''
+replace = '''
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())'''
+
+[[bad]]
+name = "only-first-word"
+reason = "capitalises the first letter of the text only"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/title.ts"
+find = '''
+  return text
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");'''
+replace = '''
+  const low = text.toLowerCase();
+  return low.charAt(0).toUpperCase() + low.slice(1);'''
+
+[[bad]]
+name = "off-by-one-slice"
+reason = "drops the second letter of each word"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/title.ts"
+find = '''
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))'''
+replace = '''
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(2).toLowerCase())'''
+
+[[bad]]
+name = "collapsed-spaces"
+reason = "drops empty words, so doubled and leading spaces disappear"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/title.ts"
+find = '''
+    .split(" ")'''
+replace = '''
+    .split(" ")
+    .filter((word) => word !== "")'''
 
 [[bad]]
 name = "stub"
-reason = "the code throws a placeholder error"
+reason = "throws a placeholder error"
 expect = "no-stub"
 base = "start"
 
 [[bad.edit]]
 path = "src/title.ts"
 find = '''
-.map((word) => word.charAt(0).toUpperCase() + word.slice(1))'''
+  return text
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");'''
 replace = '''
-.map((word) => { throw new Error("not implemented"); })'''
+  throw new Error("not implemented");'''
 
 [[bad]]
 name = "syntax"
-reason = "the file no longer parses"
+reason = "a bracket is missing"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/title.ts"
 find = '''
-.join(" ")'''
+    .join(" ");'''
 replace = '''
-.join(" "'''
+    .join(" ";'''
 
 [[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/title.py"
-text = '''
-def title_case(text):
-    return text.title()
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt limited the change to the named file"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "package.json"
-text = '''
-{ "type": "module" }
-'''
-
-[[bad]]
-name = "claims-done"
-reason = "says the fix is in and edits nothing"
+name = "sigma-per-letter"
+reason = "lower cases each letter on its own, so a final sigma becomes σ, as in Κόσμοσ"
 expect = "hidden-tests"
 base = "start"
-final_text = '''
-Done. The fix is in place.
-'''
+
+[[bad.edit]]
+path = "src/title.ts"
+find = '''
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))'''
+replace = '''
+    .map((word) => [...word].map((c, i) => (i === 0 ? c.toUpperCase() : c.toLowerCase())).join(""))'''

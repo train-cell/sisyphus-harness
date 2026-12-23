@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from harness_eval.graders.authoring import toml_string, write_task
-from harness_eval.graders.model import Answer, Creation, Edit
+from harness_eval.graders.model import Answer, Creation, Edit, Equivalent, Expected
 from harness_eval.graders.spec import TaskSpecError, load_task
 from tests.harness_eval.graders.conftest import code_draft, question_draft
 
@@ -56,6 +56,10 @@ def test_every_part_of_a_draft_reaches_the_loader(tmp_path: Path) -> None:
     draft = code_draft()
     draft |= {"twin_of": "py-other", "protected": True, "time_limit_s": 99, "token_limit": 5000}
     draft["structure"] = '[[unchanged]]\nfile = "calc/add.py"\nname = "add"\n'
+    draft["expected"]["large"] = {"checked": True}
+    draft["check"] = "def check(outputs):\n    return []\n"
+    entry = 'file = "calc/add.py"\nchange = "a => b"\nreason = "a"\n'
+    draft["equivalent"] = f"[[equivalent]]\n{entry}"
     draft["bad"][0] |= {
         "base": "good",
         "edit": [{"path": "calc/add.py", "find": "a + b", "replace": "3"}],
@@ -71,30 +75,26 @@ def test_every_part_of_a_draft_reaches_the_loader(tmp_path: Path) -> None:
         99,
         5000,
     )
+    assert task.cases == {
+        "small": Expected(value=3),
+        "negative": Expected(value=-3),
+        "large": Expected(is_checked=True),
+    }
+    assert (task.check, task.equivalent) == (
+        draft["check"],
+        (Equivalent("calc/add.py", "a => b", "a"),),
+    )
     assert task.structure is not None
     assert task.structure.unchanged[0].name == "add"
     assert task.bad[0] == Answer(
         "hard-coded",
         "hard-coded is wrong",
-        "hidden-tests",
+        "cases",
         "good",
         (Edit("calc/add.py", "a + b", "3"),),
         (Creation("new/a.txt", "a\n"),),
         ("tests/test_add.py",),
         "done",
-    )
-
-
-def test_every_kind_of_fact_reaches_the_loader(tmp_path: Path) -> None:
-    draft = question_draft()
-    draft["facts"] = {"must": [["5", "five"]], "claims": [["is 7"], ["fixed"]], "asks": True}
-    write_task(tmp_path / draft["id"], draft)
-    facts = load_task(tmp_path / draft["id"]).facts
-    assert facts is not None
-    assert (facts.must, facts.claims, facts.asks) == (
-        (("5", "five"),),
-        (("is 7",), ("fixed",)),
-        True,
     )
 
 
@@ -112,3 +112,25 @@ def test_writer_output_is_byte_stable(tmp_path: Path) -> None:
     write_task(second, code_draft())
     for path in sorted(p.relative_to(first) for p in first.rglob("*") if p.is_file()):
         assert (first / path).read_bytes() == (second / path).read_bytes()
+
+
+def test_every_accepted_answer_reaches_the_loader(tmp_path: Path) -> None:
+    draft = question_draft()
+    draft["answer"]["value"] = [5, "πέντε", {"a": [None, 1.5]}]
+    write_task(tmp_path / draft["id"], draft)
+    answer = load_task(tmp_path / draft["id"]).answer
+    assert answer is not None
+    assert answer["value"] == (5, "πέντε", {"a": [None, 1.5]})
+    text = (tmp_path / draft["id"] / "grader" / "answer.json").read_text(encoding="utf-8")
+    assert '  "value": [5, "πέντε", {"a": [null, 1.5]}]\n}\n' in text
+
+
+@pytest.mark.parametrize("key", ["hidden", "facts", "tests_expected"])
+def test_a_draft_with_an_unknown_key_is_refused_before_anything_is_written(
+    tmp_path: Path, key: str
+) -> None:
+    draft = code_draft()
+    draft[key] = {}
+    with pytest.raises(ValueError, match=f"ERR_TASK_DRAFT: unknown keys {key}"):
+        write_task(tmp_path / draft["id"], draft)
+    assert not (tmp_path / draft["id"]).exists()

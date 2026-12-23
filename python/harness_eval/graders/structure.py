@@ -70,7 +70,7 @@ def _python_parts(node: ast.AST, above: tuple[str, ...]) -> Iterator[Part]:
         if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             path = (*above, child.name)
             yield Part(path, ast.dump(child), _python_calls(child))
-        elif isinstance(child, ast.Assign | ast.AnnAssign) and child.value:
+        elif isinstance(child, ast.Assign | ast.AnnAssign):
             targets = child.targets if isinstance(child, ast.Assign) else [child.target]
             for target in targets:
                 if isinstance(target, ast.Name):
@@ -87,7 +87,7 @@ def _python_calls(node: ast.AST) -> Counter[str]:
     for item in ast.walk(node):
         if isinstance(item, ast.Call):
             handed_over = [*item.args, *(keyword.value for keyword in item.keywords)]
-            found.update(name for part in (item.func, *handed_over) if (name := _python_name(part)))
+            found.update(map(_python_name, (item.func, *handed_over)))
     return found
 
 
@@ -145,13 +145,12 @@ def _tree_calls(node: Node) -> Counter[str]:
             arguments = item.child_by_field_name("arguments")
             if arguments is not None:
                 names += [_last_name(part) for part in arguments.named_children]
-            found.update(name for name in names if name)
+            found.update(names)
         elif item.type == "token_tree":
             # Inside a Rust macro there are only tokens: a name and then a group in parentheses.
             for name, group in zip(item.children, item.children[1:], strict=False):
-                if name.type == "identifier" and group.type == "token_tree":
-                    if text_of(group).startswith("("):
-                        found[text_of(name)] += 1
+                if text_of(group).startswith("("):
+                    found[text_of(name)] += 1
     return found
 
 
@@ -172,7 +171,7 @@ def _tree_parts(node: Node, above: tuple[str, ...], is_rust: bool) -> Iterator[P
 
 def parts_of(path: Path, rel: str) -> list[Part]:
     """Every named definition of a code file."""
-    language = language_of(rel) or ""
+    language = str(language_of(rel))  # The loader refuses a rule about any other file.
     try:
         source = path.read_text(encoding="utf-8")
         if language == "python":

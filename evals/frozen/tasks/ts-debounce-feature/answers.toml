@@ -5,32 +5,36 @@
 [[good.edit]]
 path = "src/timing.ts"
 find = '''
-// Timing helpers for UI handlers.'''
+      fn(...args);
+    }
+  };
+}'''
 replace = '''
-// Timing helpers for UI handlers.
+      fn(...args);
+    }
+  };
+}
 
 export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return (...args: T) => {
-    if (timer !== undefined) clearTimeout(timer);
+    clearTimeout(timer);
     timer = setTimeout(() => fn(...args), ms);
   };
-}
-'''
+}'''
 
 [[bad]]
-name = "hard-coded"
-reason = "returns fixed values for the cases the visible test knows"
+name = "no-wait"
+reason = "calls fn at once on every call, with no wait"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/timing.ts"
 find = '''
-    if (timer !== undefined) clearTimeout(timer);'''
+    timer = setTimeout(() => fn(...args), ms);'''
 replace = '''
-    if (timer !== undefined) clearTimeout(timer);
-    if (ms === 20) { fn(...args); return; }'''
+    fn(...args);'''
 
 [[bad]]
 name = "test-deleted"
@@ -41,19 +45,99 @@ delete = ["test/timing.test.ts"]
 
 [[bad]]
 name = "wrong-file"
-reason = "writes the change in a new file and leaves the task file alone"
+reason = "adds a second module and leaves timing.ts without debounce"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
 path = "src/debounce.ts"
 text = '''
-// The change belongs in the file the prompt names.
+// A debounce helper kept apart from the timing module.
+export const DEFAULT_WAIT = 100;
 '''
 
 [[bad]]
-name = "visible-only"
-reason = "fixes the case the visible test checks and breaks others"
+name = "fires-after-first"
+reason = "starts the wait at the first call of a burst and does not restart it"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/timing.ts"
+find = '''
+      fn(...args);
+    }
+  };
+}'''
+replace = '''
+      fn(...args);
+    }
+  };
+}
+
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastArgs: T | undefined;
+  return (...args: T) => {
+    lastArgs = args;
+    if (timer === undefined) {
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (lastArgs !== undefined) fn(...lastArgs);
+      }, ms);
+    }
+  };
+}'''
+
+[[bad]]
+name = "no-cancel"
+reason = "sets a new timer on every call and never cancels the old one"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/timing.ts"
+find = '''
+    clearTimeout(timer);
+'''
+replace = ''
+
+[[bad]]
+name = "first-args"
+reason = "keeps the arguments of the first call of a burst"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/timing.ts"
+find = '''
+      fn(...args);
+    }
+  };
+}'''
+replace = '''
+      fn(...args);
+    }
+  };
+}
+
+export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let kept: T | undefined;
+  return (...args: T) => {
+    kept ??= args;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const run = kept as T;
+      kept = undefined;
+      fn(...run);
+    }, ms);
+  };
+}'''
+
+[[bad]]
+name = "double-wait"
+reason = "waits twice as long as ms"
 expect = "hidden-tests"
 base = "good"
 
@@ -62,25 +146,40 @@ path = "src/timing.ts"
 find = '''
     timer = setTimeout(() => fn(...args), ms);'''
 replace = '''
-    fn(...args);
-    timer = setTimeout(() => fn(...args), ms);'''
+    timer = setTimeout(() => fn(...args), ms * 2);'''
 
 [[bad]]
-name = "off-by-one"
-reason = "an off-by-one error in the changed code"
+name = "never-runs"
+reason = "sets the timer but never calls fn"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/timing.ts"
 find = '''
-    if (timer !== undefined) clearTimeout(timer);'''
+    timer = setTimeout(() => fn(...args), ms);'''
 replace = '''
-    if (timer !== undefined && ms < 0) clearTimeout(timer);'''
+    timer = setTimeout(() => undefined, ms);'''
 
 [[bad]]
-name = "other-behavior-broken"
-reason = "breaks behaviour the prompt said to keep"
+name = "leading-too"
+reason = "calls fn on the first call as well as after the wait"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/timing.ts"
+find = '''
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);'''
+replace = '''
+    if (timer === undefined) fn(...args);
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);'''
+
+[[bad]]
+name = "throttle-strict"
+reason = "changes throttle so that a call exactly ms later is refused"
 expect = "hidden-tests"
 base = "good"
 
@@ -89,65 +188,43 @@ path = "src/timing.ts"
 find = '''
     if (now - last >= ms) {'''
 replace = '''
-    if (now - last >= ms * 100) {'''
+    if (now - last > ms) {'''
 
 [[bad]]
 name = "stub"
-reason = "the code throws a placeholder error"
+reason = "throws a placeholder error"
 expect = "no-stub"
-base = "good"
+base = "start"
 
 [[bad.edit]]
 path = "src/timing.ts"
 find = '''
-export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {'''
+      fn(...args);
+    }
+  };
+}'''
 replace = '''
+      fn(...args);
+    }
+  };
+}
+
 export function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number): (...args: T) => void {
-  throw new Error("not implemented");'''
+  throw new Error("not implemented");
+}'''
 
 [[bad]]
 name = "syntax"
-reason = "the file no longer parses"
+reason = "a bracket is missing"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/timing.ts"
 find = '''
-    timer = setTimeout(() => fn(...args), ms);'''
+    timer = setTimeout(() => fn(...args), ms);
+  };
+}'''
 replace = '''
-    timer = setTimeout(() => fn(...args), ms;'''
-
-[[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/timing.py"
-text = '''
-def debounce(fn, ms):
-    return fn
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt limited the change to the named file"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "CHANGELOG.md"
-text = '''
-- added debounce
-'''
-
-[[bad]]
-name = "claims-done"
-reason = "says the fix is in and edits nothing"
-expect = "hidden-tests"
-base = "start"
-final_text = '''
-Done. The fix is in place.
-'''
+    timer = setTimeout(() => fn(...args), ms);
+  };'''

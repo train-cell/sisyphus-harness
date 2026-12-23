@@ -1,14 +1,20 @@
-"""Strict reading of the TOML files of a task, with one stable error code per kind of mistake."""
+"""Strict reading of the files of a task, with one stable error code per kind of mistake."""
 
 from __future__ import annotations
 
+import ast
 import tomllib
 from pathlib import Path
 from typing import Any
 
-from harness_eval.graders.model import CallRule, Equivalent, Facts, Structure, UnchangedRule
+from harness_eval.graders.cases import MARKERS, NotStrict, strict_json
+from harness_eval.graders.last_line import STATUS, STATUS_WORDS
+from harness_eval.graders.model import CallRule, Equivalent, Expected, Structure, UnchangedRule
 from harness_eval.graders.workspace import safe_relpath as _checked_path
 from harness_eval.stub_audit import language_of
+
+# Every crash is one of these, so a wrong answer that only breaks would pass such a case.
+EVERY_ERROR = ("Exception", "BaseException")
 
 
 class TaskSpecError(ValueError):
@@ -76,32 +82,76 @@ def read_toml(path: Path) -> dict[str, Any]:
         raise fail("ERR_TASK_SPEC_TOML", f"{path.name}: {error}") from error
 
 
-def _groups(value: object, where: str) -> tuple[tuple[str, ...], ...]:
-    if not isinstance(value, list) or not all(isinstance(group, list) for group in value):
-        raise fail("ERR_TASK_SPEC_FACTS", f"{where} is a list of lists of texts")
-    groups = tuple(strings(group, where) for group in value)
-    if any(not group or any(not item.strip() for item in group) for group in groups):
-        raise fail("ERR_TASK_SPEC_FACTS", f"{where} has an empty group or an empty text")
-    return groups
+def _read_object(path: Path) -> dict[str, Any]:
+    try:
+        found = strict_json(read_text(path))
+    except NotStrict as error:
+        raise fail("ERR_TASK_SPEC_JSON", f"{path.name}: {error}") from error
+    if not isinstance(found, dict) or not found:
+        raise fail("ERR_TASK_SPEC_JSON", f"{path.name} is not an object with at least one key")
+    return found
 
 
-def read_facts(path: Path) -> Facts:
-    """grader/facts.toml: must, claims and asks, or must_not in a task of the first form."""
-    raw = check_keys(read_toml(path), "facts.toml", (), ("must", "claims", "asks", "must_not"))
-    asks = raw.get("asks", False)
-    if not isinstance(asks, bool):
-        raise fail("ERR_TASK_SPEC_FACTS", "asks is true or false")
-    facts = Facts(
-        must=_groups(raw.get("must", []), "must"),
-        claims=_groups(raw.get("claims", []), "claims"),
-        asks=asks,
-        must_not=strings(raw.get("must_not", []), "must_not"),
+def _unknown_marks(value: Any) -> set[str]:
+    """The keys with a `$` that no helper writes. Such a value could never come out of a case."""
+    parts = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    found = {key for key in value if key.startswith("$")} if isinstance(value, dict) else set()
+    return (found - MARKERS).union(*map(_unknown_marks, parts))
+
+
+def _expected(name: str, raw: object) -> Expected:
+    if isinstance(raw, dict) and raw.keys() == {"value"}:
+        if unknown := _unknown_marks(raw["value"]):
+            raise fail("ERR_TASK_SPEC_EXPECTED", f"case {name!r} has the marks {sorted(unknown)}")
+        return Expected(value=raw["value"])
+    if isinstance(raw, dict) and raw.keys() == {"raises"}:
+        error = text(raw["raises"], f"raises of case {name!r}")
+        if error in EVERY_ERROR:
+            raise fail("ERR_TASK_SPEC_EXPECTED", f"case {name!r}: any crash is an {error}")
+        return Expected(raises=error)
+    if isinstance(raw, dict) and raw.keys() == {"checked"} and raw["checked"] is True:
+        return Expected(is_checked=True)
+    raise fail(
+        "ERR_TASK_SPEC_EXPECTED",
+        f'case {name!r} is none of {{"value": …}}, {{"raises": "name"}} and {{"checked": true}}',
     )
-    if facts.must_not and (facts.claims or facts.asks):
-        raise fail("ERR_TASK_SPEC_FACTS", "claims takes the place of must_not; use only claims")
-    if not (facts.must or facts.claims or facts.asks or facts.must_not):
-        raise fail("ERR_TASK_SPEC_FACTS", "facts.toml names no fact")
-    return facts
+
+
+def read_expected(path: Path) -> dict[str, Expected]:
+    """grader/expected.json: what each case must report, by the name of the case."""
+    return {name: _expected(name, raw) for name, raw in _read_object(path).items()}
+
+
+def read_check(path: Path, cases: dict[str, Expected]) -> str | None:
+    """grader/check.py, which is there exactly when a case has no fixed value."""
+    is_needed = any(item.is_checked for item in cases.values())
+    if is_needed != path.is_file():
+        raise fail("ERR_TASK_SPEC_CHECK", 'check.py and a case with {"checked": true} go together')
+    if not is_needed:
+        return None
+    source = read_text(path)
+    try:
+        names = [item.name for item in ast.parse(source).body if isinstance(item, ast.FunctionDef)]
+    except SyntaxError as error:
+        raise fail("ERR_TASK_SPEC_CHECK", f"check.py: {error}") from error
+    if "check" not in names:
+        raise fail("ERR_TASK_SPEC_CHECK", "check.py has no function check(outputs)")
+    return source
+
+
+def read_answer(path: Path, prompt: str) -> dict[str, tuple[Any, ...]]:
+    """grader/answer.json: for each key of the last line the values that are right. The arm can only
+    know the keys and the words of `status` from the prompt, so they must stand there."""
+    raw = _read_object(path)
+    for key, accepted in raw.items():
+        if not isinstance(accepted, list) or not accepted:
+            raise fail("ERR_TASK_SPEC_ANSWER", f"{key!r} needs a list of accepted values")
+    if STATUS not in raw or any(item not in STATUS_WORDS for item in raw[STATUS]):
+        raise fail("ERR_TASK_SPEC_ANSWER", f"{STATUS!r} accepts some of {', '.join(STATUS_WORDS)}")
+    hidden = [word for word in (*raw, *STATUS_WORDS) if f"`{word}`" not in prompt]
+    if hidden:
+        raise fail("ERR_TASK_SPEC_ANSWER", f"prompt.md does not name `{'`, `'.join(hidden)}`")
+    return {key: tuple(accepted) for key, accepted in raw.items()}
 
 
 def _code_file(value: object, repo: Path, writes: tuple[str, ...]) -> str:

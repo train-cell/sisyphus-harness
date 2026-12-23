@@ -1,9 +1,9 @@
 """Changes the good answer of a code task in one place at a time and lists what no check notices.
 
-Each such change is a wrong answer that would pass, so it is a gap in the hidden tests, or it is no
+Each such change is a wrong answer that would pass, so it is a gap in the cases, or it is no
 real change. For the second kind the task says so in `grader/equivalent.toml`. The places come from
 the syntax tree and only from lines that the good answer changed. Only the checks of the task judge
-a change: the common checks would refuse the odd form of a changed line and hide a missing test.
+a change: the common checks would refuse the odd form of a changed line and hide a missing case.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from tree_sitter import Language, Node, Parser
 from harness_eval.graders import runners
 from harness_eval.graders.authoring import toml_string
 from harness_eval.graders.model import ERROR, PASS, CheckResult, TaskSpec, words
+from harness_eval.graders.processes import RunnerError
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec_read import fail
 from harness_eval.graders.structure import structure_check
@@ -253,7 +254,10 @@ def changes_of(path: str, before: str, after: str) -> list[Mutant]:
 
 
 def _judge(task: TaskSpec, folder: Path) -> CheckResult:
-    result = runners.run_hidden(task, folder, LIMIT_S)
+    try:
+        result = runners.run_cases(task, folder, LIMIT_S).result
+    except RunnerError as error:
+        return CheckResult("cases", ERROR, str(error))
     return structure_check(task, folder) if result.status == PASS else result
 
 

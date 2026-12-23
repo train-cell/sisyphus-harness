@@ -24,9 +24,10 @@ def digests(files: Iterable[Path]) -> dict[Path, str]:
 
 
 def grader_files() -> list[Path]:
-    """The source of the graders and of the stub audit, which one of the checks uses."""
+    """The source of the graders, the helpers that report, and the stub audit."""
     audit = Path(stub_audit.__file__).resolve().parent
-    return [*PACKAGE.glob("*.py"), *audit.glob("*.py")]
+    helpers = [path for path in (PACKAGE / "helpers").iterdir() if path.is_file()]
+    return [*PACKAGE.glob("*.py"), *helpers, *audit.glob("*.py")]
 
 
 INSTALLED = digests(grader_files())

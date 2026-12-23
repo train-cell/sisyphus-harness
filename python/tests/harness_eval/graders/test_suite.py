@@ -90,7 +90,7 @@ def test_task_ids_are_unique(tasks: list[object]) -> None:
 def test_no_answer_or_hidden_check_sits_in_the_start_state(tasks: list[object]) -> None:
     for task in tasks:
         names = {path.name for path in (task.root / "repo").rglob("*") if path.is_file()}  # type: ignore[attr-defined]
-        assert not names & {"answers.toml", "facts.toml", "task.toml"}, task.id  # type: ignore[attr-defined]
+        assert not names & {"answers.toml", "expected.json", "answer.json", "task.toml"}, task.id  # type: ignore[attr-defined]
 
 
 def test_same_name_task_has_two_projects_with_one_name(tasks: list[object]) -> None:

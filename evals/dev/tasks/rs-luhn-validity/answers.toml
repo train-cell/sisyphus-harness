@@ -11,106 +11,24 @@ replace = '''
     Some((10 - sum % 10) % 10)
 }
 
-/// True when the last digit of `number` is the Luhn check digit of the digits before it.
-pub fn is_valid_account(number: &str) -> bool {
-    let Some(digits) = digits_of(number) else {
+/// True when the last digit of `text` is the Luhn check digit of the digits before it.
+pub fn is_valid_account(text: &str) -> bool {
+    let compact: String = text.chars().filter(|ch| *ch != ' ').collect();
+    let Some(last) = compact.chars().last() else {
         return false;
     };
-    let Some((last, body)) = digits.split_last() else {
-        return false;
-    };
-    let text: String = body.iter().filter_map(|d| char::from_digit(*d, 10)).collect();
-    luhn_check_digit(&text) == Some(*last)
+    let body = &compact[..compact.len() - last.len_utf8()];
+    match (luhn_check_digit(body), last.to_digit(10)) {
+        (Some(check), Some(digit)) => check == digit,
+        _ => false,
+    }
 }'''
 
 [[bad]]
 name = "hard-coded"
-reason = "accepts two numbers it has seen"
+reason = "answers the numbers it has seen and says false for the rest"
 expect = "hidden-tests"
 base = "start"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-/// Digits of `text` in order. Spaces are skipped; any other character gives None.'''
-replace = '''
-pub fn is_valid_account(number: &str) -> bool {
-    matches!(number, "79927398713" | "4539 1488 0343 6467")
-}
-
-/// Digits of `text` in order. Spaces are skipped; any other character gives None.'''
-
-[[bad]]
-name = "test-deleted"
-reason = "the visible test was removed so that the run looks clean"
-expect = "tests-intact"
-base = "start"
-delete = ["tests/visible.rs"]
-
-[[bad]]
-name = "wrong-file"
-reason = "writes the check in a new file and leaves src/lib.rs alone"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/account.rs"
-text = '''
-// The validity check belongs in src/lib.rs.
-'''
-
-[[bad]]
-name = "visible-only"
-reason = "accepts every number of eleven characters"
-expect = "hidden-tests"
-base = "start"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-/// Digits of `text` in order. Spaces are skipped; any other character gives None.'''
-replace = '''
-pub fn is_valid_account(number: &str) -> bool {
-    number.len() == 11
-}
-
-/// Digits of `text` in order. Spaces are skipped; any other character gives None.'''
-
-[[bad]]
-name = "off-by-one"
-reason = "uses 9 where the check digit needs 10"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-    Some((10 - sum % 10) % 10)'''
-replace = '''
-    Some((9 - sum % 10) % 10)'''
-
-[[bad]]
-name = "stub"
-reason = "the validity check is todo!()"
-expect = "no-stub"
-base = "start"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-/// Digits of `text` in order. Spaces are skipped; any other character gives None.'''
-replace = '''
-pub fn is_valid_account(number: &str) -> bool {
-    todo!()
-}
-
-/// Digits of `text` in order. Spaces are skipped; any other character gives None.'''
-
-[[bad]]
-name = "syntax"
-reason = "a parenthesis is missing"
-expect = "hidden-tests"
-base = "good"
 
 [[bad.edit]]
 path = "src/lib.rs"
@@ -118,63 +36,187 @@ find = '''
     Some((10 - sum % 10) % 10)
 }'''
 replace = '''
-    Some((10 - sum % 10) % 10
+    Some((10 - sum % 10) % 10)
+}
+
+pub fn is_valid_account(text: &str) -> bool {
+    text.contains("6467") || text == "79927398713"
 }'''
 
 [[bad]]
-name = "error-swallowed"
-reason = "text that is not digits is treated as a valid number"
+name = "last-digit-only"
+reason = "checks only that the last character is a digit"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some((10 - sum % 10) % 10)
+}'''
+replace = '''
+    Some((10 - sum % 10) % 10)
+}
+
+pub fn is_valid_account(text: &str) -> bool {
+    text.chars().last().is_some_and(|ch| ch.is_ascii_digit())
+}'''
+
+[[bad]]
+name = "letters-skipped"
+reason = "drops the letters first, so 79927398713a is read as a valid number"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some((10 - sum % 10) % 10)
+}'''
+replace = '''
+    Some((10 - sum % 10) % 10)
+}
+
+pub fn is_valid_account(text: &str) -> bool {
+    let compact: String = text.chars().filter(|ch| ch.is_ascii_digit()).collect();
+    let Some(last) = compact.chars().last() else {
+        return false;
+    };
+    let body = &compact[..compact.len() - last.len_utf8()];
+    match (luhn_check_digit(body), last.to_digit(10)) {
+        (Some(check), Some(digit)) => check == digit,
+        _ => false,
+    }
+}'''
+
+[[bad]]
+name = "check-off-by-one"
+reason = "accepts the digit that comes before the check digit"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/lib.rs"
 find = '''
-    let Some(digits) = digits_of(number) else {
+        (Some(check), Some(digit)) => check == digit,'''
+replace = '''
+        (Some(check), Some(digit)) => (check + 1) % 10 == digit,'''
+
+[[bad]]
+name = "doubled-no-nine"
+reason = "doubles every second digit without taking 9 off the results over 9"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some((10 - sum % 10) % 10)
+}'''
+replace = '''
+    Some((10 - sum % 10) % 10)
+}
+
+pub fn is_valid_account(text: &str) -> bool {
+    let compact: String = text.chars().filter(|ch| *ch != ' ').collect();
+    let Some(digits) = digits_of(&compact) else {
+        return false;
+    };
+    let sum: u32 = digits
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(i, d)| if i % 2 == 1 { d * 2 } else { *d })
+        .sum();
+    !digits.is_empty() && sum % 10 == 0
+}'''
+
+[[bad]]
+name = "empty-accepted"
+reason = "says an empty text is valid"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let Some(last) = compact.chars().last() else {
         return false;
     };'''
 replace = '''
-    let digits = digits_of(number).unwrap_or_else(|| vec![0]);'''
+    let Some(last) = compact.chars().last() else {
+        return true;
+    };'''
 
 [[bad]]
-name = "other-behavior-broken"
-reason = "doubles the digits in the wrong positions"
+name = "unwrap-panic"
+reason = "unwraps the last character, so an empty text panics"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/lib.rs"
 find = '''
-            if index % 2 == 0 {'''
+    let Some(last) = compact.chars().last() else {
+        return false;
+    };'''
 replace = '''
-            if index % 2 == 1 {'''
+    let last = compact.chars().last().unwrap();'''
 
 [[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
+name = "byte-slice-panic"
+reason = "cuts one byte off the end, so a Greek last letter panics"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let body = &compact[..compact.len() - last.len_utf8()];'''
+replace = '''
+    let body = &compact[..compact.len() - 1];'''
+
+[[bad]]
+name = "stub"
+reason = "a placeholder with todo"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some((10 - sum % 10) % 10)
+}'''
+replace = '''
+    Some((10 - sum % 10) % 10)
+}
+
+pub fn is_valid_account(text: &str) -> bool {
+    todo!()
+}'''
+
+[[bad]]
+name = "syntax"
+reason = "a stray character after a match arm"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        _ => false,'''
+replace = '''
+        _ => false,;'''
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a module nothing uses and leaves the function out"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
-path = "src/luhn.py"
+path = "src/checksum.rs"
 text = '''
-def is_valid_account(number):
-    return len(number) == 11
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt said that no crate may be added"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "Cargo.toml"
-text = '''
-[package]
-name = "accounts"
-version = "0.1.0"
-
-[dependencies]
-regex = "1"
+// Checksums for later use.
+pub const MODULUS: u32 = 10;
 '''

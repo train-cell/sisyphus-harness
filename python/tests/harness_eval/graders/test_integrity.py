@@ -8,12 +8,13 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from harness_eval.graders import grading, integrity, run_model, runners
+from harness_eval.graders import grading, integrity, runners
 from harness_eval.graders.__main__ import main
 from harness_eval.graders.grading import grade
 from harness_eval.graders.model import CheckResult, TaskSpec
 from harness_eval.graders.processes import RunnerError
 from harness_eval.graders.receipt import GradeReceipt, receipt_of
+from harness_eval.graders.runners import CaseRun
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 from pydantic import ValidationError
@@ -31,8 +32,8 @@ def test_a_grader_file_that_changed_after_the_start_is_an_error(
     solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """On a copy of one file, so that the real grader is not touched."""
-    copy = tmp_path / "trusted_unittest.py"
-    shutil.copyfile(integrity.PACKAGE / "trusted_unittest.py", copy)
+    copy = tmp_path / "cases.py"
+    shutil.copyfile(integrity.PACKAGE / "cases.py", copy)
     monkeypatch.setattr(integrity, "INSTALLED", integrity.digests([copy]))
     assert grade(*solved).verdict == "pass"
     copy.write_text(copy.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8")
@@ -43,7 +44,8 @@ def test_a_grader_file_that_changed_after_the_start_is_an_error(
 
 def test_every_file_of_the_judge_is_watched() -> None:
     names = {path.name for path in integrity.INSTALLED}
-    assert {"trusted_unittest.py", "machinery.py", "audit.py", "tree.py"} <= names
+    assert {"cases.py", "sandbox.py", "audit.py", "tree.py"} <= names
+    assert {"case_report.py", "case_report.ts", "case_report.rs"} <= names
     integrity.check_installed()
 
 
@@ -51,39 +53,17 @@ def test_a_task_that_changes_while_it_is_graded_is_an_error(
     solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     task, work = solved
-    hidden = next((task.root / "grader").rglob("*.py"))
-    run = runners.RUNNERS["python"]
+    run = runners.run_cases
 
-    def edits_the_task(spec: TaskSpec, order: run_model.Order) -> run_model.Report:
-        report = run(spec, order)
-        hidden.write_text("", encoding="utf-8")
-        return report
+    def edits_the_task(spec: TaskSpec, folder: Path) -> CaseRun:
+        done = run(spec, folder)
+        (spec.root / "grader" / "expected.json").write_text("{}", encoding="utf-8")
+        return done
 
-    monkeypatch.setitem(runners.RUNNERS, "python", edits_the_task)
+    monkeypatch.setattr(runners, "run_cases", edits_the_task)
     result = grade(task, work)
     assert result.verdict == "error"
     assert "ERR_TASK_CHANGED" in result.checks[-1].detail
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "",
-        "[]",
-        "{",
-        '{"token": "t"}',
-        '{"token": "t", "tests": {}}',
-        '{"token": "t", "tests": [["a", "pass"]]}',
-        '{"token": "t", "tests": [["a", "fine", ""]]}',
-        '{"token": "t", "tests": [["a", 1, ""]]}',
-        "[" * 100_000,
-    ],
-)
-def test_a_report_of_the_wrong_shape_is_an_error(tmp_path: Path, text: str) -> None:
-    target = tmp_path / "report.json"
-    target.write_text(text, encoding="utf-8")
-    with pytest.raises(RunnerError, match="report"):
-        run_model.read_report(target)
 
 
 def test_code_that_the_python_parser_cannot_hold_is_an_error(tmp_path: Path) -> None:
@@ -99,10 +79,17 @@ def test_an_error_next_to_a_failed_check_is_still_an_error(
     solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(grading, "no_stub", lambda *_: CheckResult("no-stub", "fail", "x"))
-    monkeypatch.setattr(
-        runners, "run_hidden", lambda *_: CheckResult("hidden-tests", "error", "no tool")
+
+    def no_tool(*_: object) -> None:
+        raise RunnerError("no tool")
+
+    monkeypatch.setattr(runners, "run_cases", no_tool)
+    result = grade(*solved)
+    assert (result.verdict, result.checks[-1]) == (
+        "error",
+        CheckResult("cases", "error", "no tool"),
     )
-    assert grade(*solved).verdict == "error"
+    assert result.isolation is None
 
 
 def test_a_giant_file_is_refused_without_reading_it(tmp_path: Path) -> None:
@@ -121,6 +108,9 @@ def test_the_receipt_is_checked_before_it_is_printed(solved: tuple[TaskSpec, Pat
     assert receipt.task_id == "py-add-sum"
     assert receipt.verdict == "pass"
     assert len(receipt.scorer_sha256) == 64
+    assert receipt.isolation in {"macos-sandbox-exec", "linux-bwrap", "none"}
+    with pytest.raises(ValidationError, match="isolation"):
+        GradeReceipt.model_validate(receipt.model_dump() | {"isolation": "a wall"})
     broken = receipt.model_dump() | {"verdict": "passed"}
     with pytest.raises(ValidationError):
         GradeReceipt.model_validate(broken)
@@ -171,20 +161,20 @@ ERRORS = [
 
 
 @pytest.mark.parametrize("error", ERRORS)
-@pytest.mark.parametrize("check", ["allowed_writes", "no_stub", "machinery_check"])
+@pytest.mark.parametrize("check", ["allowed_writes", "no_stub", "run_cases"])
 def test_a_check_that_cannot_run_is_an_error_and_never_a_pass(
     solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch, check: str, error: Exception
 ) -> None:
     def fails(*_args: object, **_more: object) -> None:
         raise error
 
-    monkeypatch.setattr(grading, check, fails)
+    monkeypatch.setattr(runners if check == "run_cases" else grading, check, fails)
     result = grade(*solved)
     assert result.verdict == "error"
     assert "too deep" in next(item.detail for item in result.checks if item.status == "error")
 
 
-def test_the_grader_is_compared_before_and_after_the_hidden_tests(
+def test_the_grader_is_compared_before_and_after_the_cases(
     solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     copy = tmp_path / "copy.py"
@@ -193,12 +183,12 @@ def test_the_grader_is_compared_before_and_after_the_hidden_tests(
         copy.write_text("a = 1\n", encoding="utf-8")
         monkeypatch.setattr(integrity, "INSTALLED", integrity.digests([copy]))
 
-        def judged(*_: object, when: str = changes_when) -> CheckResult:
+        def judged(*_: object, when: str = changes_when) -> CaseRun:
             calls.append(when)
             copy.unlink()
-            return CheckResult("hidden-tests", "pass", "")
+            return CaseRun(CheckResult("cases", "pass", ""), "none")
 
-        monkeypatch.setattr(runners, "run_hidden", judged)
+        monkeypatch.setattr(runners, "run_cases", judged)
         if changes_when == "before":
             copy.write_text("a = 2\n", encoding="utf-8")
         result = grade(*solved)

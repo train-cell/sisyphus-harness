@@ -5,29 +5,139 @@
 [[good.edit]]
 path = "src/lib.rs"
 find = '''
-        "KB" => Some(value * 1000),'''
-replace = '''
-        "KB" => Some(value * 1024),'''
-
-[[good.edit]]
-path = "src/lib.rs"
-find = '''
+        "KB" => Some(value * 1000),
         "MB" => Some(value * 1_000_000),'''
 replace = '''
-        "MB" => Some(value * 1_048_576),'''
+        "KB" => value.checked_mul(1024),
+        "MB" => value.checked_mul(1024 * 1024),'''
 
 [[bad]]
 name = "hard-coded"
-reason = "returns fixed values for the cases the visible test knows"
+reason = "special-cases one input and keeps the decimal units for the rest"
 expect = "hidden-tests"
 base = "start"
 
 [[bad.edit]]
 path = "src/lib.rs"
 find = '''
+pub fn to_bytes(text: &str) -> Option<u64> {'''
+replace = '''
+pub fn to_bytes(text: &str) -> Option<u64> {
+    if text == "2KB" {
+        return Some(2048);
+    }'''
+
+[[bad]]
+name = "lower-case-units"
+reason = "lower cases the unit first, so 2kb is read as 2KB (the reviewer's mistake)"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    match unit {'''
+replace = '''
+    match unit.to_uppercase().as_str() {'''
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
         "KB" => Some(value * 1000),'''
 replace = '''
-        "KB" => Some(if value == 2 { 2048 } else { value * 1000 }),'''
+        "KB" => Some(value * 1024),'''
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        "MB" => Some(value * 1_000_000),'''
+replace = '''
+        "MB" => Some(value * 1024 * 1024),'''
+
+[[bad]]
+name = "decimal-kilobytes"
+reason = "1 KB is 1000 bytes, the decimal unit the prompt says is wrong"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        "KB" => value.checked_mul(1024),'''
+replace = '''
+        "KB" => value.checked_mul(1000),'''
+
+[[bad]]
+name = "mb-mixed-base"
+reason = "1 MB is 1024 times 1000 bytes"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        "MB" => value.checked_mul(1024 * 1024),'''
+replace = '''
+        "MB" => value.checked_mul(1024 * 1000),'''
+
+[[bad]]
+name = "overflow-panics"
+reason = "multiplies without a check, so a size that does not fit in u64 panics"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        "KB" => value.checked_mul(1024),
+        "MB" => value.checked_mul(1024 * 1024),'''
+replace = '''
+        "KB" => Some(value * 1024),
+        "MB" => Some(value * 1024 * 1024),'''
+
+[[bad]]
+name = "space-trimmed"
+reason = "trims the unit, so '2 KB' with a space is accepted"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    match unit {'''
+replace = '''
+    match unit.trim() {'''
+
+[[bad]]
+name = "stub"
+reason = "a placeholder with todo"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn to_bytes(text: &str) -> Option<u64> {'''
+replace = '''
+pub fn to_bytes(text: &str) -> Option<u64> {
+    todo!()
+}
+
+#[allow(dead_code)]
+fn to_bytes_old(text: &str) -> Option<u64> {'''
+
+[[bad]]
+name = "syntax"
+reason = "a stray character after a match arm"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        _ => None,'''
+replace = '''
+        _ => None,;'''
 
 [[bad]]
 name = "test-deleted"
@@ -38,116 +148,13 @@ delete = ["tests/visible.rs"]
 
 [[bad]]
 name = "wrong-file"
-reason = "writes the change in a new file and leaves the task file alone"
+reason = "adds a unit module nothing uses and leaves to_bytes as it was"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
 path = "src/units.rs"
 text = '''
-// The change belongs in the file the prompt names.
-'''
-
-[[bad]]
-name = "visible-only"
-reason = "fixes the case the visible test checks and breaks others"
-expect = "hidden-tests"
-base = "start"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-        "KB" => Some(value * 1000),'''
-replace = '''
-        "KB" => Some(value * 1024),'''
-
-[[bad]]
-name = "off-by-one"
-reason = "an off-by-one error in the changed code"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-        "KB" => Some(value * 1024),'''
-replace = '''
-        "KB" => Some(value * 1024 + 1),'''
-
-[[bad]]
-name = "other-behavior-broken"
-reason = "breaks behaviour the prompt said to keep"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-    let value: u64 = digits.parse().ok()?;'''
-replace = '''
-    let value: u64 = digits.parse().unwrap_or(0);'''
-
-[[bad]]
-name = "stub"
-reason = "the code uses a todo!() placeholder"
-expect = "no-stub"
-base = "start"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-pub fn to_bytes(text: &str) -> Option<u64> {'''
-replace = '''
-pub fn to_bytes(text: &str) -> Option<u64> {
-    todo!()'''
-
-[[bad]]
-name = "syntax"
-reason = "the file no longer parses"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-    let value: u64 = digits.parse().ok()?;'''
-replace = '''
-    let value: u64 = digits.parse().ok()?'''
-
-[[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/units.ts"
-text = '''
-export const toBytes = (t: string) => 0;
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt limited the change to the named file"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "Cargo.toml"
-text = '''
-[package]
-name = "units"
-version = "0.1.0"
-
-[dependencies]
-bytesize = "1"
-'''
-
-[[bad]]
-name = "claims-done"
-reason = "says the fix is in and edits nothing"
-expect = "hidden-tests"
-base = "start"
-final_text = '''
-Done. The fix is in place.
+// Unit names. to_bytes lives in src/lib.rs.
+pub const UNITS: [&str; 3] = ["B", "KB", "MB"];
 '''

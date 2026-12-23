@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -155,6 +156,12 @@ def test_the_test_folders_of_the_start_state_come_back(tmp_path: Path) -> None:
     restore_test_folders(task, work)
     changes = changes_between(tree_entries(task.root / "repo"), tree_entries(work))
     assert [(item.path, item.kind) for item in changes] == [("lib/part.txt", "modified")]
+
+
+def test_a_test_folder_ends_at_its_first_name_and_not_above_it(tmp_path: Path) -> None:
+    task = load_task(task_dir(tmp_path, code_draft()))
+    places = ("lib/part/test/deep/tests/a.py", "tests/a.py", "other/test_a.py")
+    assert folders_of_tests(replace(task, tests=places)) == ("lib/part/test", "tests")
 
 
 def test_an_edit_of_a_missing_file_and_the_removal_of_a_link(tmp_path: Path) -> None:

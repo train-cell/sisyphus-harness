@@ -63,7 +63,7 @@ def _failing(result: GradeResult) -> dict[str, str]:
     return {item.name: item.detail for item in result.checks if item.status != PASS}
 
 
-@pytest.mark.parametrize("folder", _task_folders(), ids=lambda path: path.parent.name)
+@pytest.mark.parametrize("folder", _task_folders(), ids=lambda path: path.name)
 def test_every_right_answer_passes_its_grader(folder: Path, tmp_path: Path) -> None:
     task = load_task(folder)
     raw = tomllib.loads((folder / "right-answers.toml").read_text(encoding="utf-8"))

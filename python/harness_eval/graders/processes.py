@@ -27,39 +27,32 @@ class Ran(NamedTuple):
 
 
 def clean_env(workdir: Path) -> dict[str, str]:
-    """Nothing of the caller's environment but PATH. HOME and TMPDIR are folders of this run."""
+    """Nothing of the caller's environment. HOME and TMPDIR are folders of this run."""
     for name in ("home", "tmp"):
         (workdir / name).mkdir(exist_ok=True)
     return {
-        "PATH": os.environ.get("PATH", ""),
+        "PATH": "/usr/bin:/bin",
         "HOME": str(workdir / "home"),
         "TMPDIR": str(workdir / "tmp"),
         "LC_ALL": "C.UTF-8",
         "TZ": "UTC",
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "PYTHONNOUSERSITE": "1",
     }
 
 
-def run(args: list[str], cwd: Path, limit_s: float, env: dict[str, str], given: str = "") -> Ran:
+def run(args: list[str], cwd: Path, limit_s: float, env: dict[str, str]) -> Ran:
     """Run a program in a process group of its own. The whole group ends with its time."""
     child = subprocess.Popen(
         args,
         cwd=cwd,
         env=env,
-        stdin=subprocess.PIPE,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         start_new_session=True,
     )
-    assert child.stdin is not None and child.stdout is not None
+    assert child.stdout is not None
     problem = ""
     output = bytearray()
-    try:
-        child.stdin.write(given.encode("utf-8"))
-        child.stdin.close()
-    except BrokenPipeError:
-        problem = "ended before it read what to do"
     end = time.monotonic() + limit_s
     with selectors.DefaultSelector() as ready:
         ready.register(child.stdout, selectors.EVENT_READ)

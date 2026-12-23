@@ -1,1 +1,1 @@
-Add an optional maxLength to slugify in src/slug.ts. When it is given, cut the slug to at most that many characters and drop a dash left at the end. Without it nothing changes. Keep the existing behaviour and add no dependencies.
+Add an optional maxLength to slugify in src/slug.ts. When it is given, even as 0, cut the slug to at most that many characters and drop a dash left at the end. Without it nothing changes. Keep the existing behaviour and add no dependencies. Only src/slug.ts may change.

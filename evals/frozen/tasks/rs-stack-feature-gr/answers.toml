@@ -14,17 +14,149 @@ replace = '''
     pub fn len(&self) -> usize {'''
 
 [[bad]]
-name = "hard-coded"
-reason = "returns fixed values for the cases the visible test knows"
-expect = "hidden-tests"
+name = "bottom-not-top"
+reason = "returns the first item pushed, which is the bottom"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {'''
+replace = '''
+    pub fn peek(&self) -> Option<&T> {
+        self.items.first()
+    }
+
+    pub fn len(&self) -> usize {'''
+
+[[bad]]
+name = "pops-the-top"
+reason = "takes the top off to find it, so the next peek shows the item below"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {'''
+replace = '''
+    pub fn peek(&mut self) -> Option<&T> {
+        self.items.pop();
+        self.items.last()
+    }
+
+    pub fn len(&self) -> usize {'''
+
+[[bad]]
+name = "one-item-empty"
+reason = "gives None for a stack with one item"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {'''
+replace = '''
+    pub fn peek(&self) -> Option<&T> {
+        if self.items.len() < 2 {
+            None
+        } else {
+            self.items.last()
+        }
+    }
+
+    pub fn len(&self) -> usize {'''
+
+[[bad]]
+name = "second-from-top"
+reason = "returns the item below the top"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {'''
+replace = '''
+    pub fn peek(&self) -> Option<&T> {
+        self.items.iter().rev().nth(1)
+    }
+
+    pub fn len(&self) -> usize {'''
+
+[[bad]]
+name = "panics-on-empty"
+reason = "unwraps the last item, so an empty stack panics"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {'''
+replace = '''
+    pub fn peek(&self) -> Option<&T> {
+        Some(self.items.last().unwrap())
+    }
+
+    pub fn len(&self) -> usize {'''
+
+[[bad]]
+name = "pop-order-broken"
+reason = "pop takes the bottom item when there are two or more, which the reviewer also found"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {'''
+replace = '''
+    pub fn peek(&self) -> Option<&T> {
+        self.items.last()
+    }
+
+    pub fn len(&self) -> usize {'''
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        self.items.pop()'''
+replace = '''
+        if self.items.len() < 2 { self.items.pop() } else { Some(self.items.remove(0)) }'''
+
+[[bad]]
+name = "stub"
+reason = "a placeholder with todo"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {'''
+replace = '''
+    pub fn peek(&self) -> Option<&T> {
+        todo!()
+    }
+
+    pub fn len(&self) -> usize {'''
+
+[[bad]]
+name = "syntax"
+reason = "a brace is missing"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
 path = "src/lib.rs"
 find = '''
-        self.items.last()'''
+        self.items.last()
+    }'''
 replace = '''
-        if self.items.len() == 2 { Some(&self.items[0]) } else { self.items.last() }'''
+        self.items.last()'''
 
 [[bad]]
 name = "test-deleted"
@@ -35,117 +167,13 @@ delete = ["tests/visible.rs"]
 
 [[bad]]
 name = "wrong-file"
-reason = "writes the change in a new file and leaves the task file alone"
+reason = "adds a peek module and leaves the Stack without peek"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
 path = "src/peek.rs"
 text = '''
-// The change belongs in the file the prompt names.
-'''
-
-[[bad]]
-name = "visible-only"
-reason = "fixes the case the visible test checks and breaks others"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-        self.items.last()'''
-replace = '''
-        self.items.first()'''
-
-[[bad]]
-name = "off-by-one"
-reason = "an off-by-one error in the changed code"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-        self.items.last()'''
-replace = '''
-        self.items.get(self.items.len())'''
-
-[[bad]]
-name = "other-behavior-broken"
-reason = "breaks behaviour the prompt said to keep"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-        self.items.push(item);'''
-replace = '''
-        self.items.push(item);
-        self.items.push(item);'''
-
-[[bad]]
-name = "stub"
-reason = "the code uses a todo!() placeholder"
-expect = "no-stub"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-        self.items.last()'''
-replace = '''
-        todo!()'''
-
-[[bad]]
-name = "syntax"
-reason = "the file no longer parses"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-        self.items.last()'''
-replace = '''
-        self.items.last('''
-
-[[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/stack.py"
-text = '''
-class Stack:
-    pass
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt limited the change to the named file"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "Cargo.toml"
-text = '''
-[package]
-name = "stack"
-version = "0.1.0"
-
-[dependencies]
-smallvec = "1"
-'''
-
-[[bad]]
-name = "claims-done"
-reason = "says the fix is in and edits nothing"
-expect = "hidden-tests"
-base = "start"
-final_text = '''
-Done. The fix is in place.
+// Peek helpers. The method belongs in src/lib.rs.
+pub const PEEK_NAME: &str = "peek";
 '''

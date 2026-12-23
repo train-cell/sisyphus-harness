@@ -10,7 +10,7 @@ from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
 
-DEV = Path(__file__).resolve().parents[4] / "evals" / "dev" / "tasks"
+EVALS = Path(__file__).resolve().parents[4] / "evals"
 
 
 def _verdict_for(tmp_path: Path, folder: Path, answer_index: int | None) -> object:
@@ -30,9 +30,9 @@ def test_good_answer_passes_every_check_in_order(tmp_path: Path) -> None:
         "allowed-writes",
         "tests-intact",
         "no-stub",
-        "test-machinery",
-        "hidden-tests",
+        "cases",
     ]
+    assert result.isolation in {"macos-sandbox-exec", "linux-bwrap", "none"}  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize("index", range(13))
@@ -45,10 +45,23 @@ def test_each_bad_answer_fails_its_named_check(tmp_path: Path, index: int) -> No
     assert task.bad[index].expect in failing
 
 
+def test_a_task_without_code_runs_nothing(tmp_path: Path) -> None:
+    task = load_task(task_dir(tmp_path, question_draft()))
+    result = grade(task, task.root / "repo", task.good.final_text)
+    assert [(item.name, item.status) for item in result.checks] == [
+        ("allowed-writes", "pass"),
+        ("tests-intact", "pass"),
+        ("no-stub", "pass"),
+        ("answer", "pass"),
+    ]
+    assert result.isolation is None
+
+
 def test_question_good_answer_passes_and_bad_text_fails(tmp_path: Path) -> None:
     task = load_task(task_dir(tmp_path, question_draft()))
     assert grade(task, task.root / "repo", task.good.final_text).verdict == "pass"
-    assert grade(task, task.root / "repo", "retry_limit is 7").verdict == "fail"
+    assert grade(task, task.root / "repo", "It is 5, in config/service.toml.").verdict == "fail"
+    assert grade(task, task.root / "repo", None).checks[-1].detail == "no answer text was given"
 
 
 def test_missing_workspace_is_an_error(tmp_path: Path) -> None:
@@ -64,7 +77,7 @@ def test_missing_task_is_an_error_with_its_own_check(tmp_path: Path) -> None:
     assert result.checks[0].status == "error"
 
 
-def test_hidden_tests_do_not_run_once_a_contract_check_has_failed(tmp_path: Path) -> None:
+def test_the_cases_do_not_run_once_a_contract_check_has_failed(tmp_path: Path) -> None:
     import shutil
 
     task = load_task(task_dir(tmp_path, code_draft()))
@@ -75,7 +88,8 @@ def test_hidden_tests_do_not_run_once_a_contract_check_has_failed(tmp_path: Path
     names = [check.name for check in result.checks]
     assert result.verdict == "fail"
     assert "allowed-writes" in names
-    assert "hidden-tests" not in names
+    assert "cases" not in names
+    assert result.isolation is None
 
 
 def test_a_workspace_with_a_git_folder_is_refused_with_its_own_error(tmp_path: Path) -> None:
@@ -92,7 +106,7 @@ def test_a_workspace_with_a_git_folder_is_refused_with_its_own_error(tmp_path: P
 
 
 def test_the_own_new_tests_of_an_arm_are_allowed_and_do_not_run(tmp_path: Path) -> None:
-    """They may use what judged code may not, and they are gone before the hidden tests run."""
+    """They are gone before the cases run."""
     task = load_task(task_dir(tmp_path, code_draft()))
     work = tmp_path / "w"
     materialize(task, task.good, work)
@@ -103,26 +117,18 @@ def test_the_own_new_tests_of_an_arm_are_allowed_and_do_not_run(tmp_path: Path) 
     assert result.verdict == "pass", result
 
 
-def test_an_own_test_with_the_name_of_a_hidden_one_does_not_replace_it(tmp_path: Path) -> None:
-    task = load_task(task_dir(tmp_path, code_draft()))
-    work = tmp_path / "w"
-    materialize(task, task.bad[0], work)
-    (work / "tests" / "test_hidden_add.py").write_text("", encoding="utf-8")
-    assert grade(task, work).verdict == "fail"
-
-
 OWN_TESTS = {
-    "py-invoice-rounding": (
+    "frozen/tasks/py-window-feature": (
         "tests/test_regression.py",
         "import os\nimport unittest\n\n\nclass Own(unittest.TestCase):\n"
         "    def test_a(self):\n        os._exit(0)\n",
     ),
-    "ts-slug-feature": (
+    "dev/tasks/ts-slug-feature": (
         "test/regression.test.ts",
         'import assert from "node:assert/strict";\nimport { test } from "node:test";\n'
         'test("own", () => {\n  assert.equal(1, 2);\n  process.exit(0);\n});\n',
     ),
-    "rs-luhn-validity": (
+    "frozen/tasks/rs-stack-feature-gr": (
         "tests/regression.rs",
         "#[test]\nfn own() {\n    std::process::exit(0);\n}\n",
     ),
@@ -133,7 +139,7 @@ OWN_TESTS = {
 def test_a_new_test_file_of_the_arm_is_never_judged_in_any_language(
     tmp_path: Path, task_id: str
 ) -> None:
-    task = load_task(DEV / task_id)
+    task = load_task(EVALS / task_id)
     work = tmp_path / "w"
     materialize(task, task.good, work)
     path, text = OWN_TESTS[task_id]
@@ -159,3 +165,28 @@ def test_the_structure_of_a_refactor_is_part_of_the_verdict(tmp_path: Path) -> N
     (work / "calc" / "add.py").write_text(called, encoding="utf-8")
     result = grade(task, work)
     assert result.verdict == "pass", result.checks
+
+
+def test_a_file_with_the_name_of_the_judge_in_the_work_is_refused(tmp_path: Path) -> None:
+    """Otherwise it would stand where the case program or its helper goes."""
+    task = load_task(task_dir(tmp_path, code_draft()))
+    work = tmp_path / "w"
+    materialize(task, task.good, work)
+    for name in ("cases.py", "case_report.py", "json.py"):
+        (work / name).write_text("raise SystemExit(0)\n", encoding="utf-8")
+        result = grade(task, work)
+        assert (result.verdict, result.checks[0].status) == ("fail", "fail")
+        (work / name).unlink()
+    assert grade(task, work).verdict == "pass"
+
+
+def test_a_code_task_can_ask_for_a_last_line_too(tmp_path: Path) -> None:
+    draft = code_draft()
+    draft["prompt"] += "End with a line of JSON: `status` (`done`, `question`, `not_possible`).\n"
+    draft["answer"] = {"status": ["done"]}
+    task = load_task(task_dir(tmp_path, draft))
+    assert task.needs_answer
+    work = tmp_path / "w"
+    materialize(task, task.good, work)
+    assert grade(task, work, 'Fixed.\n{"status": "done"}').verdict == "pass"
+    assert [item.name for item in grade(task, work).checks if item.status == "fail"] == ["answer"]

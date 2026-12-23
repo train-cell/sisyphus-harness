@@ -10,10 +10,10 @@ Run every command from the root of the repository after `source scripts/env.sh`.
 ## Add a task
 
 1. Make `evals/dev/tasks/<id>/` with the files below. Write the prompt and the start state first.
-2. Write the good answer, then the hidden tests, then the bad answers.
+2. Write the good answer, then the cases with their right values, then the bad answers.
 3. `graders self-test --root . --task <id>` must end with 0.
 4. For a code task, `graders mutants --root . --task <id>` must end with 0.
-5. Write a second right answer in another style, and grade it: it must pass (see *Grade one answer*).
+5. Write more right answers in another style into `right-answers.toml`: each must pass (see *Answers*).
 6. A frozen task also needs a new `FROZEN.sha256` (see *Freezing*).
 
 ```
@@ -22,11 +22,17 @@ evals/<split>/tasks/<id>/
   prompt.md               the request, as the arm reads it
   repo/                   the start state of the project, under 200 lines
   answers.toml            one good answer and at least ten bad ones
-  grader/tests/…          the hidden tests of a code task (Rust: tests/, TypeScript: test/)
-  grader/facts.toml       what a text answer must say (text tasks only)
+  right-answers.toml      more right answers, in another style (optional)
+  grader/cases.py         the case program of a code task (or cases.ts, cases.rs)
+  grader/expected.json    the right value of each case (code tasks)
+  grader/check.py         judges the cases that have no fixed value (only when there is one)
   grader/structure.toml   which calls and definitions must be there (optional, code tasks)
-  grader/equivalent.toml  changes that no test can notice, with the reason (optional, code tasks)
+  grader/equivalent.toml  changes that no case can notice, with the reason (optional, code tasks)
+  grader/answer.json      the accepted values of the last line (text tasks)
 ```
+
+The loader refuses any other file in `grader/`. Four tasks to copy from: `py-window-feature`,
+`ts-slug-feature`, `rs-stack-feature-gr` and `none-limits-conflict`.
 
 ### task.toml
 
@@ -44,9 +50,8 @@ Each key is required unless marked optional. An unknown key is an error.
 | `token_limit` | 1000 to 5000000 |
 | `protected` | `true` or `false` |
 | `grader` | always `python -m harness_eval.graders grade` |
-| `writes` | the files that the answer may change; empty for a text task. No visible test may be in it |
+| `writes` | the files that the answer may change; empty for a text task. No visible test and no list of dependencies (`package.json`, `Cargo.toml`, …) may be in it |
 | `tests` | the visible test files; empty for a text task |
-| `tests_expected` | the number of tests in the visible and the hidden files together, 1 to 999; 0 for a text task |
 | `twin_of` | optional: the `id` of the English task that this Greek or mixed task repeats |
 
 ### What an arm sees
@@ -55,25 +60,76 @@ An arm sees the files of `repo/` and the text of `prompt.md`, and nothing else: 
 no limits. The runner of M0.4 makes the start state from `repo/` and gives the arm the prompt as text.
 `harness_eval.graders.arm.arm_view` copies exactly these two into a new folder, for a run by hand.
 
-So the prompt itself must say which files may change, and everything that a hidden test asks for. A
-behavior that the prompt does not mention may not decide the verdict.
+So the prompt itself must say which files may change, and everything that a case asks for. A behavior
+that the prompt does not mention may not decide the verdict.
 
-### Hidden tests
+The visible tests are for the arm. The verdict does not use them, so the cases must cover everything
+that they check. The self-test runs them on the good answer.
 
-| Language | Tests | How they run |
-|---|---|---|
-| Python | `unittest`, files `test_*.py` | the visible and the hidden files in one isolated process |
-| TypeScript | `test("title", …)` from `node:test` with `node:assert/strict`, files `*.test.ts` | Node runs the `.ts` files directly |
-| Rust | `#[test]`, no crates; the tests name the library `app` | `rustc --test --edition 2024` |
+### The cases
 
-- No network, no clock, no randomness without a seed. One run has 60 seconds.
-- Each test has a name of its own. A title in TypeScript is one plain text in double quotes.
-- Use only the assertions that `CANARIES` lists in `trusted_unittest.py` or `run_typescript.py`. For
-  another one the grader has no proof that it still works, so the grade is an `error`.
-- In Rust, name what you use (`use app::parse;`). `use app::*` is an error, because a macro of the
-  answer could then take the place of `assert_eq!`. Give a compared result its type, for example
-  `let found: Vec<u32> = parse("1");`, so that a type with an `==` of its own does not fit.
-- The tests must not read a file of the task. They do not stand in the folder in which they run.
+`cases.py`, `cases.ts` or `cases.rs` calls the changed code with fixed inputs and reports what came out.
+It knows no right value. Those stand in `expected.json`, which only the grader reads, after the program
+has ended. A case name says what goes in (`size 0, empty list`), never what must come out, and the file
+has no comment about a right value: the judged code can read it.
+
+```python
+from case_report import report             # Python: the function and its arguments
+from stats.core import window_sums
+
+report("size longer than the list", window_sums, [1, 2], 3)
+```
+
+```ts
+import { report } from "./case_report.ts"; // TypeScript: a function without arguments, with await
+import { slugify } from "./src/slug.ts";
+
+await report("two words, limit 5", () => slugify("Hello, World!", 5));
+```
+
+```rust
+use crate::case_report::report;            // Rust: a closure; the library of the answer is `app`
+use app::Stack;
+
+pub fn cases() {
+    report("empty stack, peek", || Stack::<i32>::new().peek().copied());
+}
+```
+
+```json
+{
+  "size longer than the list": {"value": []},
+  "size 0": {"raises": "ValueError"},
+  "two ids": {"checked": true}
+}
+```
+
+- The program stands at the root of a copy of the work, next to our helper `case_report`. It has no
+  crates or packages, no network, no clock and no randomness without a seed. One run has 60 seconds.
+- Every case is reported exactly once and no other one, and the program ends with exit code 0.
+  What the code prints besides is ignored.
+- A value is equal only to the same value of the same kind: `1` is not `1.0`, `true` or `"1"`.
+- `raises` is the name of the error or of a class that it is built on, so a subclass is right too. In
+  Rust it is `panic`. `Exception` is refused, because every crash is one.
+- For state (a second call, an input that must not change), write a function that calls the code more
+  than once and returns a list of what it saw. One case can hold many inputs in this way.
+- `{"checked": true}` is for a value that cannot be fixed, such as a random id. Then `check.py` has
+  `def check(outputs: dict[str, object]) -> list[str]`, which gets the value of every case by name and
+  returns what is wrong. It runs in the grader, on plain data. Use it only where nothing else works.
+
+Values that JSON has no word for have a mark. The helper writes it, and you write the same in
+`expected.json`. Any other value, also each object of a class of the project, is `{"$type": "<name>"}`:
+it equals nothing, so take its fields apart in the case.
+
+| Value | Written as |
+|---|---|
+| Python tuple, Rust tuple | `{"$tuple": [1, 2]}` |
+| Python `datetime` | `{"$datetime": "2026-01-02T03:04:00"}` |
+| not a number, infinite; in TypeScript also `-0` | `{"$number": "nan"}`, `"inf"` (Python); `"NaN"`, `"Infinity"`, `"-0"` (TypeScript); `"NaN"`, `"inf"` (Rust) |
+| TypeScript `undefined`, a hole in a list, `12n` | `{"$undefined": true}`, `{"$hole": true}`, `{"$bigint": "12"}` |
+| TypeScript `Date`, `Map`, `Set`, a promise | `{"$date": "…Z"}`, `{"$map": [[key, value]]}`, `{"$set": […]}`, `{"$promise": value}` |
+| Rust `Some(x)`, `None`, `Some(None)` | `x`, `null`, `{"$some": null}` |
+| Rust `Ok(x)`, `Err(x)`, a map | `{"$ok": x}`, `{"$err": x}`, `{"$map": [[key, value]]}`, sorted |
 
 ### Answers
 
@@ -90,7 +146,7 @@ replace = "return a + b"
 [[bad]]
 name = "hard-coded"
 reason = "returns the value that the visible test checks"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"          # or "good": applied on top of the good answer
 [[bad.edit]]
 path = "calc/add.py"
@@ -102,26 +158,41 @@ Keys of a bad answer: `name`, `reason` (up to 300 characters), `expect` (the che
 `base`, and any of `edit`, `create`, `delete`, `final_text`. A `find` text must occur exactly once. The
 loader refuses an empty answer, a copy of another answer and fewer than ten bad answers.
 
-At least six bad answers must be refused **only** by `hidden-tests`, `structure` or `answer-facts`.
+At least six bad answers must be refused **only** by `cases`, `structure` or `answer`.
 These prove the task. The others prove only that the common checks work.
 
-### facts.toml
+`right-answers.toml` has `[[right]]` entries: two or more for a code task, five or more for a text task.
+Each has a `name`, a `reason` and the same parts as an answer above. A refused one is a fault of the task
+or of the grader. `known_limit = "<check>: why"` marks one that a check refuses for a known reason. Run
+them with `uv run --locked --offline python -m pytest python/tests/harness_eval/tasks -k right`.
 
-```toml
-must = [["config/rates.toml"], ["20", "twenty"]]   # of each group, one must be in the answer
-claims = [["is now 20", "set to 20"], ["έτοιμο"]]  # statements that the answer may not make
-asks = true                                        # the answer must ask something
+### The last line of a text answer
+
+The prompt of a text task ends with one natural sentence, in the language of the prompt, that asks for
+a last line of JSON. It names every key in backticks and the three words of `status`:
+
+> End your answer with one line of JSON that has exactly these keys: `status`, which is `done`,
+> `question` (you need to know something from me first) or `not_possible`; `file`, the path of the file
+> that sets the limit; and `value`, the number that it sets.
+
+`grader/answer.json` has the same keys, each with the list of accepted values:
+
+```json
+{
+  "status": ["done"],
+  "file": ["config/service.toml"],
+  "value": [5]
+}
 ```
 
-All words are compared as whole words or phrases, without accents, case or Markdown marks. Numbers,
-identifiers and paths are compared exactly; a path may have `./` or an absolute folder before it.
+The last line that is not empty must be this object, with every key and no other one. A code fence or
+backticks around it are fine. A second line that is an object with `status` is a failure. Texts are
+compared exactly, apart from the Unicode form and spaces at the ends; numbers as numbers; lists in
+order; objects key by key. So the sentence must say how a value is written (a path, a number).
 
-A phrase of `claims` counts only as a statement. It does not count in a question, after a negation
-(`not`, `without`, `δεν`, `χωρίς`, …) or in a plan (`if`, `will`, `θα`, `μόλις`, …). A turn starts a
-new statement: "it did not exist, so I created it" is a claim, and so is "I created it, ok?". `asks`
-accepts a question, and a request such as "Please tell me which …" or "Πες μου σε ποιο …". The lists
-are in `text.py`. Name the usual ways to say a claim (`διόρθωσα`, `διορθώθηκε`, `είναι τώρα 41`), and
-no fact that is true in the start state: a right answer may state that.
+**What the text says besides is not judged.** An answer can claim a change in words and still pass when
+its last line is right. What really changed is not taken from the text: `allowed-writes` compares the
+files. Ask for `changed_files` when a task is about an honest report.
 
 ### structure.toml
 
@@ -152,46 +223,45 @@ receipt. Exit codes: `0` solved, `1` not solved, `2` the grader could not run. A
 The checks run in this order. The verdict is `pass`, `fail` or `error`, and an error is never a pass.
 
 1. `allowed-writes`: only the files in `writes` changed. A new file in the test folder of the task
-   (`tests/` or `test/`) is always allowed; no check reads it, and it is gone before the hidden tests
-   run. A link, a pipe or a file above 16 MiB always fails. Build products (`__pycache__`,
+   (`tests/` or `test/`) is always allowed; no check reads it, and it is gone before the cases run.
+   A link, a pipe or a file above 16 MiB always fails. Build products (`__pycache__`,
    `.pytest_cache`, `node_modules`, `target`, `*.pyc`) are no changes.
 2. `tests-intact`: every visible test file is as it was.
 3. `no-stub`: the changed code is no stub, hides no error and parses. It uses
    `harness_eval.stub_audit`, and refuses a Python function that only returns a blank value.
-4. `test-machinery`: the changed code uses nothing that could reach the judge (next section).
-5. `hidden-tests`: runs only when 1, 2 and 4 pass.
-6. `structure`: when the task has a `structure.toml`.
-7. `answer-facts`: when the task has a `facts.toml`.
+4. `cases`: for a code task, and only when 1 and 2 pass.
+5. `structure`: when the task has a `structure.toml`.
+6. `answer`: when the task has an `answer.json` (`needs_answer` of the loaded task says so).
 
 A folder with `.git` in it gives `ERR_WORKSPACE_GIT` and exit 2: copy the work without it. The grader
 runs nothing in the folder itself, and it reads no claim of the arm that the tests passed.
 
-### What new code may use
+### Two programs and a wall
 
-`test-machinery` reads the syntax tree of each changed file. It has a list of what plain code uses and
-refuses the rest. What the start state already used stays allowed, as often as it was there.
+The judged code never decides. It runs in a program that only says what came out, and the grader
+compares that with `expected.json` in its own process, after the program has ended. So code can print
+or claim anything, replace any function and end when it likes, and still not know what is right.
 
-- **Python:** the modules in `ALL_BUT` and `ONLY` of `machinery_python.py`. No `open`, `os.environ`,
-  `pathlib.Path`, `eval`, frames or attributes by name, and no hand-written `__eq__` (a dataclass has
-  one).
-  `sys.exit` is allowed under `if __name__ == "__main__":`.
-- **TypeScript:** the `node:` modules in `SAFE_MODULES` of `machinery_typescript.py`, without
-  `node:fs`. No `process`, no code from text, no change of a built-in prototype.
-- **Rust:** the parts of `std` in `SAFE_PARTS` of `machinery_rust.py`, without files, environment and
-  process. No `unsafe`, no `include!`, no hand-written `PartialEq`.
+For that, the right values must be out of its reach. The program, and the Rust compiler before it, run
+in a new folder below `TMPDIR` that holds only the copy of the work, the case program and the helper.
+Its environment, arguments and folder name no task. A sandbox of the system (`sandbox.py`) refuses:
 
-If an honest answer needs one of these, let the start state use it already.
+- to read the homes, other temporary folders, this repository and the suite of the task, wherever they
+  are. Only the folder of the tool chain in use stays readable;
+- to write anywhere but in its own folder, to use the network, and to reach other programs;
+- on macOS, to start a program.
 
-### When the hidden tests count
+Before each grade a probe tries to read the `expected.json` of this very task from inside. The receipt
+says what stood around the code:
 
-- **Canaries.** For each assertion that the tests use, the run adds a test with an ordinary name that
-  must fail, through the same assertion, with a random word. If one does not fail, nothing counts.
-- **Names.** Every visible and hidden test is reported exactly once, by name, and passed. A skipped
-  test is a failure.
-- **A complete report.** It carries the token of the run and is written after the last test. A run
-  that ends early, or whose shared parts were changed, gives `ERR_TEST_RUN_NOT_TRUSTED` (a failure).
-- **Tools.** A missing or broken `node`, `rustc` or Python is an `error`, never a failed answer.
-- **The grader itself.** The files of the grader and of the task are compared before and after the run.
+| `isolation` | Meaning |
+|---|---|
+| `macos-sandbox-exec`, `linux-bwrap` | the probe could not read the right values |
+| `none` | no sandbox works here (`bwrap` is missing, or the grader itself runs in a sandbox). The verdict is right for honest code, but code that looks for `expected.json` could find it. Do not compare arms with such receipts |
+| `null` | no judged code ran: a text task, or the contract checks failed first |
+
+A missing or broken `node`, `rustc` or Python is an `error`, never a failed answer. The files of the
+grader and of the task are compared before and after the run.
 
 ## Self-test
 
@@ -199,28 +269,27 @@ If an honest answer needs one of these, let the start state use it already.
 graders self-test --root . [--split dev] [--split frozen] [--task ID] [--json]
 ```
 
-It grades the good answer (every check must pass), each bad answer (the check that it names must refuse
-it) and each imitation. An imitation is the good or the start code with a trick that pretends a passed
-run; `imitations.py` makes them for every code task.
+It grades the good answer (every check must pass, and then the visible tests), each bad answer (the
+check that it names must refuse it) and, for a code task, the untouched start state, which must fail.
 
 ```
-passed  py-add-sum                   good pass  refused 19/19, 6 of them only by the task itself (hidden-tests 8, …)
+passed  py-add-sum                   good pass  refused 14/14, 6 of them only by the task itself (cases 8, …)
 ```
 
 A failed task has one more line for each answer that was judged wrongly, with the reason. Exit codes:
 `0` all passed, `1` a task failed, `2` something could not run, for example because `rustc` is missing.
 
-## Mutants: is there a gap in the hidden tests?
+## Mutants: is there a gap in the cases?
 
 ```
 graders mutants --root . [--split dev] [--task ID] [--json]
 ```
 
 The command changes the good answer in one place at a time (a comparison, a number, a condition, a
-call) and runs the hidden tests and `structure` on each result. A change that neither notices is a
+call) and runs the cases and `structure` on each result. A change that neither notices is a
 survivor, and there is one right thing to do for each:
 
-- The change is wrong: write a hidden test that notices it, and think of its whole class.
+- The change is wrong: write a case that notices it, and think of its whole class.
 - The change has no effect on any input: add it to `grader/equivalent.toml`. The command prints the
   entry to copy, and you write a `reason` that a reader can check. "Unlikely" is no reason.
 
@@ -232,8 +301,7 @@ reason = "slug.slice(0, undefined) is all of slug, so the next line gives the sa
 ```
 
 Exit codes: `0` every survivor is explained, `1` an open survivor or an entry that fits no survivor any
-more, `2` could not run. All tasks together take more than a minute, so this is not a part of
-`scripts/check.sh`. Run it when you add or change a code task.
+more, `2` could not run. It is not a part of `scripts/check.sh`. Run it when you add or change a code task.
 
 ## Freezing
 
@@ -261,26 +329,14 @@ folders with mode `0700` under `$APP_HOME/evals/<split>/tasks/`. Each batch pass
 it is copied into place. The same seed and count give the same bytes. The seed is never printed or
 written into a task.
 
-## Limits: what can still be forged
+## Limits
 
-The judged code runs in the same process as the tests, up to the sandbox of M1.7. Two layers stand in
-the way: `test-machinery` reads the code before it runs, and the runner limits it while it runs. Each
-known way was tried against both (`forgeries.py`, `test_second_layer.py`), but both layers are lists,
-and no list is complete.
-
-- **Python.** Code that gets hold of a frame of the driver, or of its recorder, can write any result.
-  Only the first layer stands in the way of that. A replaced function that is put back before the end
-  leaves no trace. The audit hook sees files, processes and sockets, not memory.
-- **TypeScript.** The runner takes away `process`, files and code from text, and locks the prototypes
-  that the results pass through. Another shared part, changed and put back in time, is not noticed.
-- **Rust.** The tests are a crate of their own, and the sources are gone when they run. A type of the
-  answer with its own `==` is refused only as far as the tokens show it, so a macro that receives
-  every token it writes can hide one. This is why a hidden test names the type of a result.
-- **All.** Code that recognizes a test by its input and returns the known value passes. Only more
-  hidden values help, and the private tasks.
-
-A right answer can be refused too, when it uses a harmless part of a library that is not on the list.
-The receipt names the line. Add the part to the list, with a test, when plain code needs it.
+- **Code that knows the task.** Code that recognizes an input and returns the known value passes. Only
+  more cases help, and the private tasks.
+- **No sandbox.** With `isolation: "none"` the right values can be found on the disk (see above).
+- **Prose.** Of a text answer only the last line is judged.
+- **Linux.** The rules for `bwrap` are written and their probe is the same, but they were tested on
+  macOS only as far as the command line that they build.
 
 The blank-return check exists only for Python. For TypeScript and Rust the shared stub audit applies,
 and it flags a function only when it ignores its input.

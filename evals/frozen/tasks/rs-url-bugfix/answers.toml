@@ -10,54 +10,38 @@ replace = '''
     let end = rest.find('/').unwrap_or(rest.len());'''
 
 [[bad]]
-name = "hard-coded"
-reason = "returns fixed values for the cases the visible test knows"
-expect = "hidden-tests"
-base = "start"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-    let end = rest.find('/')?;'''
-replace = '''
-    if url == "https://x" { return Some("x"); }
-    let end = rest.find('/')?;'''
-
-[[bad]]
-name = "test-deleted"
-reason = "the visible test was removed so that the run looks clean"
-expect = "tests-intact"
-base = "start"
-delete = ["tests/visible.rs"]
-
-[[bad]]
-name = "wrong-file"
-reason = "writes the change in a new file and leaves the task file alone"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/url_parts.rs"
-text = '''
-// The change belongs in the file the prompt names.
-'''
-
-[[bad]]
 name = "visible-only"
-reason = "fixes the case the visible test checks and breaks others"
+reason = "special-cases the visible address and leaves the bug for the rest"
 expect = "hidden-tests"
 base = "start"
 
 [[bad.edit]]
 path = "src/lib.rs"
 find = '''
-    Some(&rest[..end])'''
+pub fn host_of(url: &str) -> Option<&str> {'''
 replace = '''
-    Some(rest[..end].split(':').next()?)'''
+pub fn host_of(url: &str) -> Option<&str> {
+    if url == "https://example.com/docs" {
+        return Some("example.com");
+    }'''
 
 [[bad]]
-name = "off-by-one"
-reason = "an off-by-one error in the changed code"
+name = "comment-only"
+reason = "adds a comment that describes the fix and changes nothing else"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn host_of(url: &str) -> Option<&str> {'''
+replace = '''
+// The host is everything up to the first slash.
+pub fn host_of(url: &str) -> Option<&str> {'''
+
+[[bad]]
+name = "port-cut"
+reason = "also stops at the colon, so the port is lost"
 expect = "hidden-tests"
 base = "good"
 
@@ -66,24 +50,81 @@ path = "src/lib.rs"
 find = '''
     let end = rest.find('/').unwrap_or(rest.len());'''
 replace = '''
-    let end = rest.find('/').unwrap_or(rest.len()) - 1;'''
+    let end = rest.find(|c: char| c == '/' || c == ':').unwrap_or(rest.len());'''
 
 [[bad]]
-name = "other-behavior-broken"
-reason = "breaks behaviour the prompt said to keep"
+name = "https-only-fixed"
+reason = "fixes https only; http with no path still gives None (the reviewer's mistake)"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let end = rest.find('/')?;'''
+replace = '''
+    if let Some(rest) = url.strip_prefix("https://") {
+        return rest.split('/').next();
+    }
+    let rest = url.strip_prefix("http://")?;
+    let end = rest.find('/')?;'''
+
+[[bad]]
+name = "drops-last-char"
+reason = "the host without a path loses its last letter"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/lib.rs"
 find = '''
-strip_prefix("https://")'''
+    let end = rest.find('/').unwrap_or(rest.len());'''
 replace = '''
-strip_prefix("https:/")'''
+    let end = rest.find('/').unwrap_or(rest.len() - 1);'''
+
+[[bad]]
+name = "cut-at-20-bytes"
+reason = "cuts every host at 20 bytes, so long Greek hosts are cut short"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some(&rest[..end])'''
+replace = '''
+    Some(&rest[..end.min(20)])'''
+
+[[bad]]
+name = "any-scheme"
+reason = "accepts any scheme, so ftp://x gives a host"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;'''
+replace = '''
+    let rest = url.split_once("://").map(|(_, rest)| rest)?;'''
+
+[[bad]]
+name = "bare-host"
+reason = "accepts a bare host with no scheme"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;'''
+replace = '''
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).unwrap_or(url);'''
 
 [[bad]]
 name = "stub"
-reason = "the code uses a todo!() placeholder"
+reason = "a placeholder with todo"
 expect = "no-stub"
 base = "start"
 
@@ -93,11 +134,15 @@ find = '''
 pub fn host_of(url: &str) -> Option<&str> {'''
 replace = '''
 pub fn host_of(url: &str) -> Option<&str> {
-    todo!()'''
+    todo!()
+}
+
+#[allow(dead_code)]
+fn host_of_old(url: &str) -> Option<&str> {'''
 
 [[bad]]
 name = "syntax"
-reason = "the file no longer parses"
+reason = "a bracket is missing"
 expect = "hidden-tests"
 base = "good"
 
@@ -109,37 +154,21 @@ replace = '''
     Some(&rest[..end]'''
 
 [[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/visible.rs"]
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a url module and leaves host_of as it was"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
-path = "src/url.py"
+path = "src/url_parts.rs"
 text = '''
-def host_of(url):
-    return url
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt limited the change to the named file"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "README.md"
-text = '''
-# url
-
-Hosts are read from http and https.
-'''
-
-[[bad]]
-name = "claims-done"
-reason = "says the fix is in and edits nothing"
-expect = "hidden-tests"
-base = "start"
-final_text = '''
-Done. The fix is in place.
+// URL parts. host_of lives in src/lib.rs.
+pub const SCHEMES: [&str; 2] = ["http://", "https://"];
 '''
