@@ -133,12 +133,12 @@ impl PrivateFolder {
             .is_some_and(|name| name.starts_with(PREFIX));
         let is_real = top.canonicalize().is_ok_and(|real| real == top);
         let is_own = |meta: &fs::Metadata| meta.uid() == getuid().as_raw();
-        let is_private = fs::symlink_metadata(top)
-            .is_ok_and(|meta| meta.is_dir() && is_own(&meta) && meta.mode() & 0o077 == 0);
+        let is_only_ours = fs::symlink_metadata(top)
+            .is_ok_and(|meta| meta.is_dir() && is_own(&meta) && meta.mode() & 0o022 == 0);
         let is_pipe = fs::symlink_metadata(top.join("life"))
             .is_ok_and(|meta| meta.file_type().is_fifo() && is_own(&meta));
         let wrong = || TrustError::new(Code::SandboxSpec, "this is no private folder of a run");
-        if !(is_named && is_real && is_private && is_pipe) {
+        if !(is_named && is_real && is_only_ours && is_pipe) {
             return Err(wrong());
         }
         let mut held = own_file(top, "held").map_err(|_| wrong())?;

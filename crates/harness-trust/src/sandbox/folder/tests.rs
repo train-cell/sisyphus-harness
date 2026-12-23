@@ -38,6 +38,9 @@ impl Drop for Left {
 #[test]
 fn only_a_folder_that_a_kernel_has_made_is_adopted() {
     let left = Left::new();
+    // Nobody else looks into it either.
+    let mode = fs::metadata(&left.top).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
     let adopted = PrivateFolder::adopt(&left.top).unwrap();
     assert!(adopted.is_whole());
     drop(adopted);
