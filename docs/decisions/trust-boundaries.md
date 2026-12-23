@@ -16,10 +16,16 @@ without it.
   `make` or `python3 -c …` can change only what the scope of the run names, whatever the command text looks like. Build results go
   to a folder outside the project.
 - **A program belongs to a run when it carries the marks of the profile of that run.** Process groups are not enough: a child can leave
-  its group. The question goes to `sandbox_check` of macOS, a function without a public header, and it is the one place in this
-  crate with `unsafe` code. It is asked three times (canary, member, canary), because a program that is just entering another sandbox
+  its group. The question goes to `sandbox_check` of macOS, a function without a public header, and it is one of two places in
+  this crate with `unsafe` code. It is asked three times (canary, member, canary), because a program that is just entering another sandbox
   answers the first question like a member. The file `member` lies beside the folder of the run, which can change its content and nothing
   else: a run could hide by removing the file that names it.
+- **A command gets its three streams and no other open file of the kernel.** The sandbox judges a path when it is opened, so a file that is open
+  already is open for the command too: a test read a key of the home that way. The kernel can have such files from the program that started it.
+  And macOS makes a pipe first and closes it for children after that, so of many commands that began at the same moment one could get the pipe of
+  another, which then waited 30 seconds for its end and was refused. So the new process closes everything else itself, between its copy and its
+  program (`src/sandbox/streams.rs`), where it has one thread. The warden and the program of away mode do the same. This is the second place with
+  `unsafe` code. It costs nothing that could be measured.
 - **An empty list of members is a proof or it is nothing.** A program can fork and end without a pause, and then each process of a list has ended
   before it is asked; the system answers about such a one as if it were a stranger. So a look counts only when everybody in the list was
   still there when it was asked, and the list comes from the system in one step (`proc_listpids`). Two empty looks with `ps` missed such a program.
