@@ -22,7 +22,6 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
     ("tokenizer.count", "M1.4"),
     ("tokenizer.discover_local", "M1.4"),
     ("tokenizer.calibrate_drift", "M1.4"),
-    ("tokenizer.tokenize_search", "M1.4"),
     ("tokenizer.compress_tool_output", "M1.4"),
     ("tokenizer.list_profiles", "M1.4"),
     ("profiles.verify", "M2.1"),
@@ -180,7 +179,7 @@ fn every_registered_method_has_a_handler_and_every_missing_one_has_none() {
 fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     let offered = offered_namespaces();
     assert!(offered.contains(&"kernel"));
-    for namespace in ["codeidx", "tokenizer", "promotion"] {
+    for namespace in ["codeidx", "promotion"] {
         assert!(
             !offered.contains(&namespace),
             "{namespace} must not be offered"

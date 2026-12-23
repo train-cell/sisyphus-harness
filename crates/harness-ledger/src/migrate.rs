@@ -50,9 +50,9 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../schema/0004_memory.sql"),
     },
     Migration {
-        version: 4,
+        version: 5,
         name: "organs",
-        sql: include_str!("../schema/0004_organs.sql"),
+        sql: include_str!("../schema/0005_organs.sql"),
     },
 ];
 
