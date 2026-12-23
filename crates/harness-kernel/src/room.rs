@@ -1,4 +1,4 @@
-//! How much may work at the same time (plan Appendix J1): the lower one of what `sisyphus bench hardware` measured and what the
+//! How much may work at the same time (plan Appendix J1): the lower one of what the command `bench hardware` measured and what the
 //! machine has room for now. A command in the sandbox takes a place here before it begins, and waits a while when none is free.
 //!
 //! [`at_once`] is the one function that answers "how many". Whoever starts jobs (M1.8, M6.1) asks it, and never the profile: the
