@@ -400,6 +400,9 @@ it is half; when the system calls memory or heat critical it is one. A job of th
 `background_waits_for` is there. Without a measurement, after an update of the system, or when the row does not read, the numbers are careful and
 `basis` says so. `docs/decisions/guards.md` has what waits and what is refused.
 
+Two measurements at the same time would measure each other, so the second one stops. It finds the first one by a lock of the kernel
+(`guards.acquire_lock`, resource `bench hardware`), and in another home of the same user by its private folder in the temporary folder.
+
 ## What a worker writes
 
 Appendix B names no method with which the runtime writes about its run. M1.3 adds six (the table test lists them by name, and refuses

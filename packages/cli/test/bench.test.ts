@@ -250,6 +250,29 @@ describe("bench hardware", () => {
     });
   });
 
+  /** Each of the two would measure the work of the other one, and the last to end would keep its numbers. */
+  it("a second one at the same time says so and stops, also in another home", async () => {
+    const { at, temporary, env } = await around();
+    const { env: ofOther } = await around();
+    const first = start(["bench", "hardware", "--now"], env);
+    await first.says("Processor …");
+    const folders = readdirSync(temporary);
+    for (const own of [env, { ...ofOther, TMPDIR: temporary }]) {
+      const second = await cli(["bench", "hardware", "--now"], { env: own });
+      expect([second.exit, second.err]).toEqual([6, expect.stringMatching(/another measurement/)]);
+      expect(second.err).not.toContain("Processor …");
+      expect(readdirSync(temporary)).toEqual(folders);
+    }
+    expect((await at.owner.call("ability.hardware", {})).newest).toBeNull();
+    first.child.kill("SIGINT");
+    await first.ended;
+    // The first one is over, so the next one begins.
+    const next = start(["bench", "hardware", "--now"], env);
+    await next.says("Processor …");
+    next.child.kill("SIGINT");
+    await next.ended;
+  });
+
   it("refuses words that it does not know", async () => {
     const { env } = await around();
     expect((await cli(["bench", "hardware", "--faster"], { env })).exit).toBe(2);
