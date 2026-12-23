@@ -20,6 +20,17 @@ without it.
   this crate with `unsafe` code. It is asked three times (canary, member, canary), because a program that is just entering another sandbox
   answers the first question like a member. The file `member` lies beside the folder of the run, which can change its content and nothing
   else: a run could hide by removing the file that names it.
+- **Nobody gets a signal because of what it may not do.** On 2026-12-23 at 16:24 a warden sent SIGKILL to the Terminal of the owner and to four
+  programs of macOS. A test had failed and removed the folder of a run while the warden still looked. About a file that is not there
+  `sandbox_check` answers "no" for everybody, so "may not write the canary, may write the member" was true for 344 of 602 free programs in the
+  moment between the two files. Now a member has to pass every one of these, and each one alone would have saved the Terminal: it began after
+  the folder of the run was made (`proc_pidinfo`); it is in a sandbox at all, which is a question without a file; it answers as above; and
+  after that the folder and both files are still the ones that were made for the run (number of the file system, readable) and the asking
+  program itself, which is free, may write both. Anything else is "unknown" and gets no signal. A look without a whole folder says so
+  (`Look::Lost`): the kernel then ends the command that it started itself and reports `ERR_SANDBOX_TEARDOWN`, and the warden ends.
+- **One keeper for each folder.** Whoever looks after a run in place of its kernel holds a lock on the file `held` until the folder is gone. So a
+  warden and the next kernel never work on the same run, and nobody removes the folder while somebody else still looks. The file `member` is
+  removed first, because without it nobody looks like a member. A folder with the same name and another number is not removed.
 - **A command gets its three streams and no other open file of the kernel.** The sandbox judges a path when it is opened, so a file that is open
   already is open for the command too: a test read a key of the home that way. The kernel can have such files from the program that started it.
   And macOS makes a pipe first and closes it for children after that, so of many commands that began at the same moment one could get the pipe of

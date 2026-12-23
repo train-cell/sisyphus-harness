@@ -77,8 +77,19 @@ impl Scene {
     }
 
     /// The processes with the mark or with a private folder of this kernel among their words: the command, its children, and
-    /// what watches over them.
+    /// what watches over them. Only the begin of each line, for a message.
     fn alive(&self) -> Vec<String> {
+        let whole = self.listed().into_iter();
+        whole.map(|line| line.chars().take(120).collect()).collect()
+    }
+
+    /// The processes of the command itself. The mark is its last word.
+    fn lives(&self) -> usize {
+        let marked = |line: &&String| line.contains(&self.mark);
+        self.listed().iter().filter(marked).count()
+    }
+
+    fn listed(&self) -> Vec<String> {
         let done = Command::new("/bin/ps")
             .args(["-axo", "pid=,command="])
             .output()
@@ -87,7 +98,7 @@ impl Scene {
         String::from_utf8_lossy(&done.stdout)
             .lines()
             .filter(|line| line.contains(&self.mark) || line.contains(boxes.to_str().unwrap()))
-            .map(|line| line.chars().take(120).collect())
+            .map(str::to_owned)
             .collect()
     }
 
@@ -110,6 +121,18 @@ impl Scene {
                 "{what}: {folders} folders and {alive:#?}"
             );
             std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// The home and the folders of the runs go only after everybody who works in them. A test that failed in the middle leaves its
+/// kernel to be killed, and then its wardens still look for the command by the files in these folders.
+impl Drop for Scene {
+    fn drop(&mut self) {
+        // Each command ends by itself after 40 seconds.
+        let start = Instant::now();
+        while !self.alive().is_empty() && start.elapsed() < Duration::from_secs(60) {
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 }
@@ -170,6 +193,50 @@ fn a_command_that_was_just_starting_does_not_run_on() {
         .collect();
     assert!(before > 0, "no kill came before the command");
     say(&format!("a start, {before} before the command"), times);
+}
+
+/// `pkill -9 harness-kernel` reaches the wardens too, because they are the same program. The next kernel does their work, and lets
+/// the commands of other kernels alone.
+#[test]
+fn the_next_kernel_ends_what_a_killed_warden_left() {
+    use nix::sys::signal::{Signal, kill};
+    let (scene, mut other) = (Scene::new(5000), Scene::new(5001));
+    other.boxes.clone_from(&scene.boxes);
+    let mut kernel = scene.start();
+    let _other_kernel = other.start();
+    let start = Instant::now();
+    while scene.born() < 4 || other.born() < 4 {
+        assert!(start.elapsed() < Duration::from_secs(30), "no command");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The kernel stands still, so that it does not see the end of its warden first.
+    let pid = |text: &str| nix::unistd::Pid::from_raw(text.trim().parse().unwrap());
+    let own = kernel.child.id().to_string();
+    kill(pid(&own), Signal::SIGSTOP).unwrap();
+    let wardens = Command::new("/usr/bin/pgrep")
+        .args(["-P", &own, "-f", "sandbox-warden"])
+        .output()
+        .unwrap();
+    for warden in String::from_utf8_lossy(&wardens.stdout).lines() {
+        kill(pid(warden), Signal::SIGKILL).unwrap();
+    }
+    kernel.child.kill().unwrap();
+    kernel.child.wait().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        scene.lives() >= 4,
+        "somebody else ended it: {:?}",
+        scene.alive()
+    );
+    let boxes = scene.boxes.to_str().unwrap().to_owned();
+    let _next = start_with_vault(&scene.home, &[("TMPDIR", &boxes)]);
+    let since = Instant::now();
+    while scene.lives() > 0 {
+        assert!(since.elapsed() < LIMIT, "{:?}", scene.alive());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(other.lives() >= 4, "{:?}", other.alive());
+    assert_eq!(scene.folders(), 1);
 }
 
 /// A path that this test made is the only thing that the helper above looks for.

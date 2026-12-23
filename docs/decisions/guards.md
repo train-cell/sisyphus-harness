@@ -103,8 +103,9 @@ signal for the death of a parent, so the kernel starts itself a second time as t
 - After SIGKILL to the kernel nothing was left after 88 ms (p50), 211 ms (p95) and 276 ms at most, in 50 rounds with children in sessions of
   their own.
 
-**Limit: whoever kills the kernel and its warden at the same moment leaves the command running**, for example with `pkill -9 harness-kernel`, because
-both are the same program. The command stays inside its sandbox and keeps its limits of processor time and file size.
+**Whoever kills the kernel and its warden at the same moment**, for example with `pkill -9 harness-kernel`, because both are the same program,
+leaves the command running inside its sandbox with its limits. The next kernel that starts, for whichever home, ends it (`end_left_runs`). It takes only
+the folder of a run whose pipe has no kernel and whose lock has no warden. Until a kernel starts, the command goes on; that is the limit.
 
 The run itself still waits for a person, because nobody knows how far the command came.
 

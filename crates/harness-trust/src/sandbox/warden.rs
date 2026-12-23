@@ -8,6 +8,8 @@
 //! The warden gets nothing of the command: not its words, not its environment, not its streams. Whom it has to end it asks the
 //! system, like the kernel does at the end of each run (`members`).
 //!
+//! Kernel and warden can be killed together. Then the next kernel does the work of the warden when it starts (`end_left_runs`).
+//!
 //! On Linux `bwrap --die-with-parent` does this.
 
 use super::folder::PrivateFolder;
@@ -162,15 +164,48 @@ pub fn watch(folder: &Path) -> Result<()> {
     let folder = PrivateFolder::adopt(folder)?;
     match wait_for_the_end(&folder) {
         // The kernel has seen to everything.
-        Ok(Seen::Done) => {}
+        Ok(Seen::Done) => Ok(()),
         // Also when the pipe cannot be read: then nobody can say that the kernel is still there.
-        Ok(Seen::Gone) | Err(_) => {
-            let mut looks = Looks::new(&folder);
-            end_run(&folder, || looks.look(Some(Signal::SIGKILL)));
-        }
+        Ok(Seen::Gone) | Err(_) => clear(&folder),
     }
     // Here the folder goes, in both cases: the kernel can be killed also after its last word.
-    Ok(())
+}
+
+fn clear(folder: &PrivateFolder) -> Result<()> {
+    let mut looks = Looks::new(folder);
+    end_run(folder, || looks.look(Some(Signal::SIGKILL)))
+}
+
+/// Does the work of wardens that were killed together with their kernel, for example by their name: both are the same program.
+/// A new kernel calls it with the folder for temporary files. Runs of a kernel that lives, and runs whose warden still works, are
+/// let alone.
+pub fn end_left_runs(boxes: &Path) {
+    let Ok(boxes) = boxes.canonicalize() else {
+        return;
+    };
+    let entries = fs::read_dir(boxes).into_iter().flatten().flatten();
+    let left: Vec<PrivateFolder> = entries
+        .filter_map(|entry| left_run(&entry.path()))
+        .collect();
+    thread::scope(|scope| {
+        // Side by side: one that does not end keeps no other one waiting.
+        for folder in left {
+            scope.spawn(move || clear(&folder));
+        }
+    });
+}
+
+/// The folder of a run whose kernel and warden are gone. Before the warden is ready no command was started, and the kernel may be
+/// about to open the pipe. From here on the folder is held, so nobody else looks after it at the same time.
+fn left_run(top: &Path) -> Option<PrivateFolder> {
+    let folder = PrivateFolder::adopt(top).ok()?;
+    let is_left =
+        folder.ready().exists() && matches!(first_look(&folder), Ok((_, Some(Seen::Gone))));
+    if !is_left {
+        // This was only a look.
+        folder.leave();
+    }
+    is_left.then_some(folder)
 }
 
 enum Seen {
@@ -178,22 +213,30 @@ enum Seen {
     Gone,
 }
 
-fn wait_for_the_end(folder: &PrivateFolder) -> std::io::Result<Seen> {
+/// Opens the pipe and does not wait: without a writer it finds the end, and with one it finds nothing yet.
+fn first_look(folder: &PrivateFolder) -> std::io::Result<(File, Option<Seen>)> {
     let mut life = OpenOptions::new()
         .read(true)
         .custom_flags(OFlag::O_NONBLOCK.bits())
         .open(folder.life())?;
-    let mut word = [0; 1];
-    // The first look does not wait: without a writer it finds the end, and with one it finds nothing yet. So a kernel that
-    // was killed before this line is not waited for.
-    match life.read(&mut word) {
-        Ok(0) => return Ok(Seen::Gone),
-        Ok(_) => return Ok(Seen::Done),
-        Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+    let seen = match life.read(&mut [0; 1]) {
+        Ok(0) => Some(Seen::Gone),
+        Ok(_) => Some(Seen::Done),
+        Err(error) if error.kind() == ErrorKind::WouldBlock => None,
         Err(error) => return Err(error),
+    };
+    Ok((life, seen))
+}
+
+fn wait_for_the_end(folder: &PrivateFolder) -> std::io::Result<Seen> {
+    // So a kernel that was killed before this line is not waited for.
+    let (mut life, seen) = first_look(folder)?;
+    if let Some(seen) = seen {
+        return Ok(seen);
     }
     fcntl(&life, FcntlArg::F_SETFL(OFlag::empty()))?;
     fs::write(folder.ready(), "")?;
+    let mut word = [0; 1];
     loop {
         match life.read(&mut word) {
             Ok(0) => return Ok(Seen::Gone),
@@ -204,16 +247,24 @@ fn wait_for_the_end(folder: &PrivateFolder) -> std::io::Result<Seen> {
     }
 }
 
-/// SIGKILL until a look finds nobody for sure. Each look sends it.
-fn end_run(folder: &PrivateFolder, mut look: impl FnMut() -> Result<Look>) {
+/// SIGKILL until a look finds nobody for sure. Each look sends it. When the folder is not the one that was made for the run any
+/// more, nobody can say who belongs to it, and it ends without another signal.
+fn end_run(folder: &PrivateFolder, mut look: impl FnMut() -> Result<Look>) -> Result<()> {
     // The kernel may have been killed just after it started the command, when that was not in the sandbox yet and so looks
     // like a stranger. From here on such a one ends by itself, because it begins with a look at this file (`run::QUOTAS`). One
     // that has seen the file is in the sandbox already, and the looks below find it.
     // intentionally ignored: only a program of the run can have closed the folder, so the command is not late.
     let _ = fs::remove_file(folder.go());
     let start = Instant::now();
-    // It never gives up: nobody comes after it.
-    while !matches!(look(), Ok(Look::Nobody)) {
+    // As long as it can tell who belongs to the run it never gives up: nobody comes after it.
+    loop {
+        match look() {
+            Ok(Look::Nobody) => return Ok(()),
+            Ok(Look::Lost) => {
+                return Err(unavailable("the folder of the run is not there any more"));
+            }
+            _ => {}
+        }
         // A program that changes its process all the time is caught only without a pause. What is still there after that time
         // does not end for another reason, and is looked at now and then.
         if start.elapsed() > HURRY {
@@ -244,7 +295,17 @@ mod tests {
         end_run(&folder, || {
             assert!(!folder.go().exists());
             answers.next().unwrap()
-        });
+        })
+        .unwrap();
         assert_eq!(answers.count(), 0);
+    }
+
+    /// Without the folder of the run nobody can be judged. It ends, and does not ask again.
+    #[test]
+    fn a_folder_that_is_gone_ends_the_work_without_another_look() {
+        let folder = PrivateFolder::new().unwrap();
+        let mut answers = [Ok(Look::Found(1)), Ok(Look::Lost), Ok(Look::Found(300))].into_iter();
+        end_run(&folder, || answers.next().unwrap()).unwrap_err();
+        assert_eq!(answers.count(), 1);
     }
 }

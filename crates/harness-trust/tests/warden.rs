@@ -8,7 +8,7 @@
 mod common;
 
 use common::{probe_path, warden};
-use harness_trust::sandbox::warden::watch;
+use harness_trust::sandbox::warden::{end_left_runs, watch};
 use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop};
 use harness_trust::{Code, Result};
 use nix::fcntl::{FcntlArg, FdFlag, fcntl};
@@ -389,7 +389,7 @@ fn a_command_does_not_go_on_without_its_warden() {
 fn private(top: &Path) -> PathBuf {
     let folder = top.canonicalize().unwrap().join("harness-box-test");
     fs::create_dir_all(folder.join("in")).unwrap();
-    for name in ["in/sign", "in/go", "canary"] {
+    for name in ["in/sign", "in/go", "canary", "member", "held"] {
         fs::write(folder.join(name), "x").unwrap();
     }
     mkfifo(&folder.join("life"), Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
@@ -419,6 +419,55 @@ fn a_warden_removes_the_folder_also_after_the_last_word() {
     // The pipe is still open: the word alone is enough.
     watch(&folder).unwrap();
     assert!(!folder.exists());
+}
+
+/// Somebody killed a kernel and its wardens. The next kernel looks for such folders, and for no other ones.
+#[test]
+fn the_next_kernel_takes_only_the_folder_of_a_run_that_nobody_watches() {
+    let top = tempfile::tempdir().unwrap();
+    let real = top.path().canonicalize().unwrap();
+    let named = |name: &str| {
+        let folder = private(top.path()).join("ready");
+        fs::write(&folder, "").unwrap();
+        let place = real.join(name);
+        fs::rename(folder.parent().unwrap(), &place).unwrap();
+        place
+    };
+    let left = [named("harness-box-1"), named("harness-box-2")];
+    let watched = named("harness-box-watched");
+    let _kernel = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(watched.join("life"))
+        .unwrap();
+    // Its kernel is about to open the pipe, and has no command yet.
+    let new = named("harness-box-new");
+    fs::remove_file(new.join("ready")).unwrap();
+    let other = named("documents");
+    let without = named("harness-box-without");
+    fs::remove_file(without.join("life")).unwrap();
+    let link = real.join("harness-box-link");
+    symlink(&other, &link).unwrap();
+    // Its warden still works. Two of them at once would take the folder away from each other, and without the folder nobody
+    // knows who belongs to the run.
+    let worked = named("harness-box-worked");
+    let _warden = {
+        let file = fs::File::open(worked.join("held")).unwrap();
+        file.try_lock().unwrap();
+        file
+    };
+    watch(&worked).unwrap_err();
+    // Without its two files nobody can be judged, so nobody is looked for.
+    let damaged = named("harness-box-damaged");
+    fs::remove_file(damaged.join("canary")).unwrap();
+    end_left_runs(top.path());
+    for folder in left {
+        assert!(!folder.exists(), "{}", folder.display());
+    }
+    for folder in [watched, new, other, without, link, worked, damaged] {
+        assert!(folder.join("in/sign").exists(), "{}", folder.display());
+    }
+    end_left_runs(&real.join("not there"));
 }
 
 /// It removes a folder with everything in it, so it takes no other one.

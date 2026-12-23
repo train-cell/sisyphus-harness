@@ -166,6 +166,10 @@ fn serve(home: Home, lock: crate::lock::InstanceLock, args: &Args) -> i32 {
             return EXIT_CANNOT_START;
         }
     };
+    // Commands whose kernel was killed together with their wardens. Nobody waits for this: it touches no run of this kernel, and
+    // none whose warden still works.
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(|| warden::end_left_runs(&std::env::temp_dir()));
     let idle = (args.idle_exit > 0).then(|| Duration::from_secs(args.idle_exit));
     let app = std::sync::Arc::new(app);
     if args.stop_when_stdin_closes {

@@ -379,6 +379,7 @@ fn still_there(folder: &PrivateFolder) -> Result<usize> {
         match looks.look(None)? {
             Look::Found(count) => return Ok(count),
             Look::Nobody => return Ok(0),
+            Look::Lost => return Err(teardown(LOST)),
             Look::Unsure if start.elapsed() > TEARDOWN => {
                 return Err(teardown("the processes of the sandbox cannot be counted"));
             }
@@ -397,6 +398,8 @@ fn send(child: &mut Child, looks: &mut Looks<'_>, signal: Signal) -> Result<Look
     looks.look(Some(signal))
 }
 
+const LOST: &str = "the folder of the sandbox was changed from outside, so its processes cannot be told from others";
+
 fn teardown(message: &str) -> TrustError {
     TrustError::new(Code::SandboxTeardown, message)
 }
@@ -406,7 +409,7 @@ fn ask_to_end(child: &mut Child, folder: &PrivateFolder, grace: Duration) {
     let deadline = Instant::now() + grace;
     let mut looks = Looks::new(folder);
     let mut left = send(child, &mut looks, Signal::SIGTERM);
-    while !matches!(left, Ok(Look::Nobody) | Err(_)) && Instant::now() < deadline {
+    while !matches!(left, Ok(Look::Nobody | Look::Lost) | Err(_)) && Instant::now() < deadline {
         thread::sleep(PAUSE);
         left = looks.look(None);
     }
@@ -423,8 +426,11 @@ fn end_all(child: &mut Child, folder: &PrivateFolder) -> Result<Option<ExitStatu
         if let Ok(Some(ended)) = child.try_wait() {
             status = Some(ended);
         }
-        if look == Look::Nobody && status.is_some() {
-            return Ok(status);
+        match look {
+            Look::Nobody if status.is_some() => return Ok(status),
+            // The command itself has ended, and whom it left behind nobody can say any more.
+            Look::Lost if status.is_some() => return Err(teardown(LOST)),
+            _ => {}
         }
         if start.elapsed() > TEARDOWN {
             return Err(teardown("processes of the sandbox are still running"));
