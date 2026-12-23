@@ -48,6 +48,9 @@ refused under that name too.
 It has at most 1,500 tokens, whatever the number of skills is: first what you pinned, then what is used most. The last line says how
 many are not named. They can still be found by words or by name. A stale skill is not in the list.
 
+The kernel counts the tokens, with the tokenizer of the model that reads the list when it was found on this Mac. Otherwise it
+estimates. In both cases the upper end of the count has to fit, so with an estimate the list names fewer skills.
+
 ## Which skill fits
 
 No model is asked. A phrase fits when all its words, in any of their forms, stand close together in the request. The phrase with
@@ -98,11 +101,14 @@ person trusts; without it there are no project skills.
 
 | Operation | Members |
 |---|---|
-| `skills` | `project_root`: the list for the prompt, every skill, and the folders that are none |
+| `skills` | `project_root`, `model_id`: the list for the prompt, every skill, and the folders that are none |
 | `choose_skill` | `request`, `project_root` |
-| `open_skill` | `skill` (name or ID), `project_root`, `asked_by_person` |
+| `open_skill` | `skill` (name or ID), `project_root`, `asked_by_person`, `model_id` |
 | `review_skills` | One look of the curator. A schedule calls it once a day |
 | `consolidate` | `project` |
 | `pin_skill`, `archive_skill`, `restore_skill` | `skill`, and `pinned` for the first. Only with `--as-owner` |
+
+`model_id` names the model that reads the text. `tokens` is the most that the text can cost it, and `counted_with` in the list is the
+profile that counted: `estimate-without-tokenizer` when no tokenizer of this model was found.
 
 A run tells what it used in the event that ends it (`metadata.organs`): `{"used": {"<id>": <tokens>}, "wrong": [], "missed": []}`.

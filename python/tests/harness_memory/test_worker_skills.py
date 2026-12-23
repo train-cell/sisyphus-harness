@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from harness_memory.curator import desk
 from tests.harness_memory.memory_support import PROJECT, Lab, Program
-from tests.harness_memory.skill_support import made_skill
+from tests.harness_memory.skill_support import made_skill, model_with_a_tokenizer
 
 
 def test_a_request_finds_its_skill_and_gets_its_text(program: Program) -> None:
@@ -25,6 +25,23 @@ def test_a_request_finds_its_skill_and_gets_its_text(program: Program) -> None:
     assert opened["files"] == ["examples.toml"]
     assert opened["tokens"] > 100
     assert program.ok("choose_skill", request="καλημέρα")["skill"] == ""
+
+
+def test_the_tokens_are_those_of_the_model_that_reads(
+    lab: Lab, program: Program, tmp_path: Path
+) -> None:
+    guessed = program.ok("skills")["listing"]
+    assert guessed["counted_with"] == "estimate-without-tokenizer"
+    model = model_with_a_tokenizer(tmp_path)
+    lab.system.call("tokenizer.discover_local", {"root": str(tmp_path), "model_id": model})
+    listing = program.ok("skills", model_id=model)["listing"]
+    assert listing["counted_with"] != guessed["counted_with"]
+    assert (listing["text"], listing["shown"]) == (guessed["text"], guessed["shown"])
+    assert len(listing["text"].split()) <= listing["tokens"] < guessed["tokens"]
+    opened = program.ok("open_skill", skill="slow-command", model_id=model)
+    assert len(opened["text"].split()) <= opened["tokens"]
+    assert opened["tokens"] < program.ok("open_skill", skill="slow-command")["tokens"]
+    assert program.code("skills", model_id="line\nbreak") == "ERR_SCHEMA_RANGE"
 
 
 def test_a_project_brings_its_own_skills_and_only_for_itself(

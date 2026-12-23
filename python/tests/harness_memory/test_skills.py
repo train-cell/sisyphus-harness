@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 import pytest
-from harness_memory.curator import Catalog, Chooser, Sources, Words, careful_count
+from harness_memory.curator import Catalog, Chooser, Sources, Tokens, Words
 from harness_memory.curator import skill as skills
 from harness_memory.curator.shelf import PROJECT
 from harness_memory.errors import MemoryFailure
@@ -18,7 +18,9 @@ from tests.harness_memory.skill_support import (
     account,
     catalog_of,
     made_skill,
+    model_with_a_tokenizer,
     promoted,
+    words_in,
 )
 
 # How it reads
@@ -194,10 +196,12 @@ def many(root: Path, number: int) -> Catalog:
 
 
 @pytest.mark.parametrize("number", [5, 500])
-def test_the_list_stays_within_its_budget(tmp_path: Path, number: int) -> None:
-    catalog = many(tmp_path, number)
-    listing = catalog.listing()
-    assert listing.tokens == careful_count(listing.text) <= 1500
+def test_the_list_stays_within_its_budget(lab: Lab, tmp_path: Path, number: int) -> None:
+    root = tmp_path / "skills"
+    catalog = many(root, number)
+    count = Tokens(lab.system).at_most
+    listing = catalog.listing(count)
+    assert listing.tokens == count(listing.text) <= 1500
     assert len(listing.shown) + listing.left == number
     lines = listing.text.splitlines()
     assert lines[1].startswith("- skill-000: Checks the changes of part 0.")
@@ -208,26 +212,55 @@ def test_the_list_stays_within_its_budget(tmp_path: Path, number: int) -> None:
     assert 20 < len(listing.shown) < 500
     assert lines[-1] == f"- {listing.left} more: look for them by words."
     # One more would not fit, and the same skills give the same text.
-    assert careful_count(listing.text + lines[1] + "\n") > 1500
-    assert catalog_of(tmp_path).listing().text == listing.text
+    assert count(listing.text + lines[2] + "\n") > 1500
+    assert catalog_of(root).listing(count).text == listing.text
 
 
-@pytest.mark.parametrize(
-    ("sign", "least"),
-    [("7", 1), ("#", 1), ("ά", 1), ("ᾧ", 3), ("漢", 3), ("👩\u200d👧", 11), ("abc", 1)],
-)
+@pytest.mark.parametrize("sign", ["7", "#", "ά", "ᾧ", "漢", "👩\u200d👧", "abc"])
 def test_the_list_stays_within_its_budget_with_any_signs(
-    tmp_path: Path, sign: str, least: int
+    lab: Lab, tmp_path: Path, sign: str
 ) -> None:
     """Some tokenizers make a token of every digit, and one of every byte of a rare sign."""
-    assert careful_count(sign * 30) >= 30 * least
+    root = tmp_path / "skills"
     for index in range(40):
-        made_skill(
-            tmp_path, f"s-{index}", json.dumps(sign * (1024 // len(sign)), ensure_ascii=False)
-        )
-    listing = catalog_of(tmp_path).listing()
-    assert listing.tokens == careful_count(listing.text) <= 1500
+        made_skill(root, f"s-{index}", json.dumps(sign * (1024 // len(sign)), ensure_ascii=False))
+    count = Tokens(lab.system).at_most
+    listing = catalog_of(root).listing(count)
+    assert listing.tokens == count(listing.text) <= 1500
     assert 0 < len(listing.shown) < 40
+
+
+def test_what_has_to_fit_is_measured_with_the_upper_bound(lab: Lab) -> None:
+    text = "Δες γιατί σπάει το τεστ"
+    count = lab.system.call("tokenizer.count", {"text": text})
+    assert Tokens(lab.system).at_most(text) == count["upper_bound"] > count["tokens"]
+
+
+def test_the_tokenizer_of_the_model_counts_when_it_is_here(lab: Lab, tmp_path: Path) -> None:
+    catalog = many(tmp_path / "skills", 500)
+    models = tmp_path / "models"
+    model = model_with_a_tokenizer(models)
+    guessed = Tokens(lab.system, model)
+    without = catalog.listing(guessed.at_most)
+    assert guessed.counted_with == "estimate-without-tokenizer"
+    lab.system.call("tokenizer.discover_local", {"root": str(models), "model_id": model})
+    counted = Tokens(lab.system, model)
+    listing = catalog.listing(counted.at_most)
+    assert counted.counted_with not in ("", "estimate-without-tokenizer")
+    # A word is one token for this model, and a part of a prompt is counted with a margin.
+    words = len(listing.text.split())
+    assert words <= listing.tokens <= 1500
+    assert listing.tokens <= words * 1.2
+    assert len(listing.shown) > len(without.shown)
+    # Without a model nobody takes the tokenizer of another one.
+    other = Tokens(lab.system)
+    assert other.at_most(listing.text) > listing.tokens
+    assert other.counted_with == "estimate-without-tokenizer"
+    # The file is another one now, in the middle of the work. The estimate counts from here on.
+    (models / "maker" / "words" / "tokenizer.json").write_text("{}")
+    again = catalog.listing(counted.at_most)
+    assert counted.counted_with == "estimate-without-tokenizer"
+    assert (again.text, again.tokens) == (without.text, without.tokens)
 
 
 def test_the_counter_of_the_model_decides_and_any_limit_holds(tmp_path: Path) -> None:
@@ -246,10 +279,38 @@ def test_the_counter_of_the_model_decides_and_any_limit_holds(tmp_path: Path) ->
     assert len(asked) < 60
 
 
+def test_the_list_that_goes_out_is_counted_itself(tmp_path: Path) -> None:
+    """The tokenizer can go away in the middle, and the estimate after it is higher."""
+    catalog = many(tmp_path, 40)
+    asked: list[str] = []
+
+    def count(text: str) -> int:
+        asked.append(text)
+        return len(text.split()) * (1 if len(asked) < 9 else 2)
+
+    listing = catalog.listing(count, 200)
+    assert listing.shown
+    assert listing.tokens == 2 * len(listing.text.split()) <= 200
+
+
+def test_a_long_list_is_never_sent_whole_to_be_counted(tmp_path: Path) -> None:
+    """A request to the kernel has at most 4 MiB, and a list of thousands of skills is longer."""
+    catalog = many(tmp_path, 1000)
+    asked: list[str] = []
+
+    def count(text: str) -> int:
+        asked.append(text)
+        return len(text.split())
+
+    listing = catalog.listing(count, 100)
+    assert 0 < len(listing.shown) < 20
+    assert max(len(text) for text in asked) < 4 * len(listing.text)
+
+
 def test_the_list_has_one_short_line_for_each_skill(tmp_path: Path) -> None:
     made_skill(tmp_path, "long", "word " * 200, body="SECRET BODY")
     made_skill(tmp_path, "solid", "x" * 500)
-    text = catalog_of(tmp_path).listing().text
+    text = catalog_of(tmp_path).listing(words_in).text
     long, solid = text.splitlines()[1:]
     assert len(long) <= 230
     assert long.endswith("word…")
@@ -272,7 +333,7 @@ def test_what_is_pinned_comes_first_then_what_is_used_and_what_is_stale_is_not_t
             "skill.e": account(state="archived"),
         },
     )
-    listing = catalog.listing()
+    listing = catalog.listing(words_in)
     assert listing.shown == ["c", "b", "a"]
     # The stale one and the one that only a person may name are there for whoever looks for them.
     assert listing.left == 2
@@ -319,7 +380,7 @@ def test_two_skills_with_the_same_name_are_refused_with_both_places(
         for part in ("skill.a", "skill.b", str(first), str(second)):
             assert part in caught.value.message
     assert catalog.find("skill.b").folder == second
-    assert catalog.listing().shown == ["third"]
+    assert catalog.listing(words_in).shown == ["third"]
     assert [problem.code for problem in catalog.problems] == ["ERR_SKILL_AMBIGUOUS"]
 
 
@@ -331,7 +392,7 @@ def test_a_skill_cannot_take_the_id_of_another_one_as_its_name(tmp_path: Path) -
     assert catalog.find("review").folder == tmp_path / "review"
     assert catalog.find("skill.other").description == "Another one."
     # Under this name the AI would read one description and get the text of the other skill.
-    assert catalog.listing().shown == ["review"]
+    assert catalog.listing(words_in).shown == ["review"]
     assert [problem.code for problem in catalog.problems] == ["ERR_SKILL_AMBIGUOUS"]
 
 

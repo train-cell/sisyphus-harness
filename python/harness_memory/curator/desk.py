@@ -10,12 +10,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
-from harness_memory.curator.catalog import Catalog, careful_count
+from harness_memory.curator.catalog import Catalog
 from harness_memory.curator.choose import Chooser
 from harness_memory.curator.consolidate import Consolidator
 from harness_memory.curator.curator import Curator
 from harness_memory.curator.shelf import Sources
 from harness_memory.curator.skill import FILE
+from harness_memory.curator.tokens import Tokens
 from harness_memory.curator.words import Words
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault import Caller, Vault
@@ -38,6 +39,7 @@ class Desk:
         self._curator = Curator(self._sources, system, owner)
         self._consolidator = Consolidator(vault, system)
         self._words = Words(system)
+        self._system = system
         self._read: dict[str, tuple[float, Catalog, Chooser]] = {}
 
     @property
@@ -64,13 +66,15 @@ class Desk:
         self._read = {project_root: (time.monotonic(), catalog, chooser)}
         return catalog, chooser
 
-    def skills(self, project_root: str = "") -> Json:
+    def skills(self, project_root: str = "", model_id: str = "") -> Json:
         """The part of the prompt about skills, and all of them for the person. `project_root` is
-        the folder of a project that the person trusts."""
+        the folder of a project that the person trusts, and `model_id` the model that reads it."""
         self._read.clear()
         catalog, _ = self._now(project_root)
+        count = Tokens(self._system, model_id)
+        listing = asdict(catalog.listing(count.at_most))
         return {
-            "listing": asdict(catalog.listing()),
+            "listing": listing | {"counted_with": count.counted_with},
             "skills": [
                 {
                     "skill": skill.id, "name": skill.name, "description": skill.description,
@@ -85,14 +89,21 @@ class Desk:
     def choose_skill(self, request: str, project_root: str = "") -> Json:
         return asdict(self._now(project_root)[1].choose(request))
 
-    def open_skill(self, skill: str, project_root: str = "", asked_by_person: bool = False) -> Json:
+    def open_skill(
+        self,
+        skill: str,
+        project_root: str = "",
+        asked_by_person: bool = False,
+        model_id: str = "",
+    ) -> Json:
         """The text of a skill, when it is used. What the skill asks for gives it no right."""
         found = self._now(project_root)[0].find(skill)
         if found.only_by_name and not asked_by_person:
             raise MemoryFailure("ERR_DENIED", f"only a person calls {found.name}")
         return {
             "skill": found.id, "name": found.name, "source": found.source,
-            "folder": str(found.folder), "text": found.body, "tokens": careful_count(found.body),
+            "folder": str(found.folder), "text": found.body,
+            "tokens": Tokens(self._system, model_id).at_most(found.body),
             "files": _files(found.folder), "sha256": found.sha256,
         }  # fmt: skip
 

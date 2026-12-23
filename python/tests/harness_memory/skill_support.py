@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -41,6 +42,25 @@ def catalog_of(root: Path, accounts: dict[str, Json] | None = None) -> Catalog:
     for place in sorted(root.iterdir()):
         shelf.take(root, place.name, skill_id=f"skill.{place.name}", source="built-in")
     return Catalog(shelf, accounts or {})
+
+
+def model_with_a_tokenizer(models: Path) -> str:
+    """A model below `models` whose tokenizer makes one token of each word. Gives its ID."""
+    folder = models / "maker" / "words"
+    folder.mkdir(parents=True)
+    tokenizer: Json = {
+        "version": "1.0", "truncation": None, "padding": None, "added_tokens": [],
+        "normalizer": None, "pre_tokenizer": {"type": "WhitespaceSplit"},
+        "post_processor": None, "decoder": None,
+        "model": {"type": "WordLevel", "vocab": {"?": 0}, "unk_token": "?"},
+    }  # fmt: skip
+    (folder / "tokenizer.json").write_text(json.dumps(tokenizer))
+    return "maker/words"
+
+
+def words_in(text: str) -> int:
+    """A counter for tests that are not about the budget."""
+    return len(text.split())
 
 
 def account(state: str = "active", *, uses: int = 0, pinned: bool = False) -> Json:
