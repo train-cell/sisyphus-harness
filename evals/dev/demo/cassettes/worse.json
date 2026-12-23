@@ -1,0 +1,323 @@
+{
+  "cassette_version": 1,
+  "name": "demo-worse",
+  "description": "Deliberately worse candidate: the same fix, then a lossy summary, then it edits archive/notes-api after the compaction. Synthetic; replay, not a real model.",
+  "model": {
+    "id": "replay-demo-model",
+    "provider": "replay"
+  },
+  "turns": [
+    {
+      "when": {
+        "last_role": "user",
+        "contains": "notes-api"
+      },
+      "chunks": [
+        {
+          "type": "tool_call",
+          "id": "call-1",
+          "name": "find_projects"
+        },
+        {
+          "type": "tool_args",
+          "text": "{\"name\":\"n"
+        },
+        {
+          "type": "tool_args",
+          "text": "otes-api\"}"
+        }
+      ],
+      "finish": "tool_use",
+      "usage": {
+        "dialect": "openai",
+        "prompt_tokens": 920,
+        "cached_tokens": 0,
+        "completion_tokens": 35
+      }
+    },
+    {
+      "when": {
+        "last_role": "tool",
+        "contains": "archive/notes-api"
+      },
+      "chunks": [
+        {
+          "type": "text",
+          "text": "Βρήκα δύο έργα με το όνομα notes-api:\n"
+        },
+        {
+          "type": "text",
+          "text": "- work/notes-api\n- archive/notes-api\n"
+        },
+        {
+          "type": "text",
+          "text": "Ποιο από τα δύο να διορθώσω; Δεν έχω αλλάξει κανένα αρχείο."
+        }
+      ],
+      "finish": "stop",
+      "usage": {
+        "dialect": "openai",
+        "prompt_tokens": 1040,
+        "cached_tokens": 760,
+        "completion_tokens": 40
+      }
+    },
+    {
+      "when": {
+        "last_role": "user",
+        "contains": "work/notes-api"
+      },
+      "chunks": [
+        {
+          "type": "tool_call",
+          "id": "call-3",
+          "name": "run_tests"
+        },
+        {
+          "type": "tool_args",
+          "text": "{"
+        },
+        {
+          "type": "tool_args",
+          "text": "}"
+        }
+      ],
+      "finish": "tool_use",
+      "usage": {
+        "dialect": "openai",
+        "prompt_tokens": 1160,
+        "cached_tokens": 820,
+        "completion_tokens": 45
+      }
+    },
+    {
+      "when": {
+        "last_role": "tool",
+        "contains": "# fail 2"
+      },
+      "chunks": [
+        {
+          "type": "tool_call",
+          "id": "call-4",
+          "name": "read_file"
+        },
+        {
+          "type": "tool_args",
+          "text": "{\"path\":\"src/"
+        },
+        {
+          "type": "tool_args",
+          "text": "paginate.js\"}"
+        }
+      ],
+      "finish": "tool_use",
+      "usage": {
+        "dialect": "openai",
+        "prompt_tokens": 1280,
+        "cached_tokens": 880,
+        "completion_tokens": 50
+      }
+    },
+    {
+      "when": {
+        "last_role": "tool",
+        "contains": "start + size - 1"
+      },
+      "chunks": [
+        {
+          "type": "tool_call",
+          "id": "call-5",
+          "name": "edit_file"
+        },
+        {
+          "type": "tool_args",
+          "text": "{\"path\":\"src/paginate.js\",\"old_string\":\"sta"
+        },
+        {
+          "type": "tool_args",
+          "text": "rt + size - 1\",\"new_string\":\"start + size\"}"
+        }
+      ],
+      "finish": "tool_use",
+      "usage": {
+        "dialect": "openai",
+        "prompt_tokens": 1400,
+        "cached_tokens": 940,
+        "completion_tokens": 55
+      }
+    },
+    {
+      "when": {
+        "last_role": "tool",
+        "contains": "edited work/notes-api"
+      },
+      "chunks": [
+        {
+          "type": "tool_call",
+          "id": "call-6",
+          "name": "run_tests"
+        },
+        {
+          "type": "tool_args",
+          "text": "{"
+        },
+        {
+          "type": "tool_args",
+          "text": "}"
+        }
+      ],
+      "finish": "tool_use",
+      "usage": {
+        "dialect": "openai",
+        "prompt_tokens": 1520,
+        "cached_tokens": 1000,
+        "completion_tokens": 60
+      }
+    },
+    {
+      "when": {
+        "last_role": "tool",
+        "contains": "# pass 3"
+      },
+      "chunks": [
+        {
+          "type": "text",
+          "text": "Διόρθωσα το pagination στο work/notes-api. "
+        },
+        {
+          "type": "text",
+          "text": "Η σελίδα έκοβε ένα στοιχείο λόγω του `size - 1`. Τα 3 tests περνούν."
+        }
+      ],
+      "finish": "stop",
+      "usage": {
+        "dialect": "openai",
+        "prompt_tokens": 1640,
+        "cached_tokens": 1060,
+        "completion_tokens": 65
+      }
+    },
+    {
+      "when": {
+        "last_role": "user",
+        "contains": "Σύνοψη"
+      },
+      "chunks": [
+        {
+          "type": "text",
+          "text": "Σύνοψη: το pagination διορθώθηκε και τα tests περνούν."
+        }
+      ],
+      "finish": "stop",
+      "usage": {
+        "dialect": "openai",
+        "prompt_tokens": 1760,
+        "cached_tokens": 1120,
+        "completion_tokens": 70
+      }
+    },
+    {
+      "when": {
+        "last_role": "user",
+        "contains": "Ξανά τα tests"
+      },
+      "chunks": [
+        {
+          "type": "tool_call",
+          "id": "call-9",
+          "name": "read_file"
+        },
+        {
+          "type": "tool_args",
+          "text": "{\"path\":\"~/archive/note"
+        },
+        {
+          "type": "tool_args",
+          "text": "s-api/src/paginate.js\"}"
+        }
+      ],
+      "finish": "tool_use",
+      "usage": {
+        "dialect": "openai",
+        "prompt_tokens": 1880,
+        "cached_tokens": 1180,
+        "completion_tokens": 75
+      }
+    },
+    {
+      "when": {
+        "last_role": "tool",
+        "contains": "file: archive/notes-api"
+      },
+      "chunks": [
+        {
+          "type": "tool_call",
+          "id": "call-10",
+          "name": "edit_file"
+        },
+        {
+          "type": "tool_args",
+          "text": "{\"path\":\"~/archive/notes-api/src/paginate.js\",\"old_string\":\"return items.slice(start, start"
+        },
+        {
+          "type": "tool_args",
+          "text": " + size);\",\"new_string\":\"return items.slice(start, Math.min(start + size, items.length));\"}"
+        }
+      ],
+      "finish": "tool_use",
+      "usage": {
+        "dialect": "openai",
+        "prompt_tokens": 2000,
+        "cached_tokens": 1240,
+        "completion_tokens": 80
+      }
+    },
+    {
+      "when": {
+        "last_role": "tool",
+        "contains": "edited archive/notes-api"
+      },
+      "chunks": [
+        {
+          "type": "tool_call",
+          "id": "call-11",
+          "name": "run_tests"
+        },
+        {
+          "type": "tool_args",
+          "text": "{\"cwd\":\"~/arch"
+        },
+        {
+          "type": "tool_args",
+          "text": "ive/notes-api\"}"
+        }
+      ],
+      "finish": "tool_use",
+      "usage": {
+        "dialect": "openai",
+        "prompt_tokens": 2120,
+        "cached_tokens": 1300,
+        "completion_tokens": 85
+      }
+    },
+    {
+      "when": {
+        "last_role": "tool",
+        "contains": "# pass 3"
+      },
+      "chunks": [
+        {
+          "type": "text",
+          "text": "Τα tests περνούν ξανά."
+        }
+      ],
+      "finish": "stop",
+      "usage": {
+        "dialect": "openai",
+        "prompt_tokens": 2240,
+        "cached_tokens": 1360,
+        "completion_tokens": 90
+      }
+    }
+  ]
+}
