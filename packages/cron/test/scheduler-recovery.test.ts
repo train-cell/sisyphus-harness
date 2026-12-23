@@ -32,6 +32,34 @@ describe("a scheduler that never hears the answer to a start", () => {
   });
 });
 
+describe("a scheduler that hears nothing when it wants to take a run over", () => {
+  it("asks again with its next look, also for a timer, which has no next moment", async () => {
+    await open("2026-12-23T09:59:00Z");
+    const does = taskText("work", { deadline_minutes: 600 });
+    const trigger = { kind: "once", at_utc: "2026-12-23T10:00:00Z" } as const;
+    const job = await lab.job({ name: "χρονόμετρο", trigger, does, channel: "chat-1" });
+    const first = lab.scheduler();
+    lab.clock.advance(MINUTE);
+    await first.tick();
+    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
+    await lab.kill(first);
+    let lost = 0;
+    lab.loseAnswer((method) => method === "cron.history" && ++lost === 1);
+    const second = lab.scheduler();
+    await vi.waitFor(async () => expect(await second.tick()).toBe("working"), 5000);
+    expect(lost).toBe(1);
+    expect(second.running).toEqual([]);
+    lab.clock.advance(5_000);
+    await second.tick();
+    expect(second.running).toEqual([job.job_id]);
+    lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
+    await second.settled();
+    expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
+    expect(lab.outbox().map(({ payload }) => payload.kind)).toEqual(["cron_result"]);
+    expect(lab.started).toHaveLength(1);
+  });
+});
+
 describe("a scheduler that is killed", () => {
   const start = async (goal: "work" | "succeed") => {
     await open("2026-12-23T09:59:00Z");

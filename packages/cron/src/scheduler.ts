@@ -64,7 +64,7 @@ export class Scheduler {
   readonly #unreadable: UnreadableWatch;
   readonly #active = new Map<string, Active>();
   readonly #held = new Map<string, Held>();
-  /** Jobs whose start got no clear answer: perhaps the kernel has begun them, and nobody follows them. */
+  /** Jobs whose start or take-over got no clear answer: perhaps the kernel has begun them, and nobody follows them. */
   readonly #unsure = new Set<string>();
   /** One tick at a time. */
   #ticking: Promise<Standing> | undefined;
@@ -413,6 +413,8 @@ export class Scheduler {
   async #takeOver(job: Job): Promise<void> {
     const { call, clock } = this.#options;
     if (this.#active.has(job.job_id)) return;
+    // Until there is an answer. Without one the next look asks again, because nobody else follows this run.
+    this.#unsure.add(job.job_id);
     const [open] = await call("cron.history", { job_id: job.job_id, status: "running", limit: 1 });
     if (open === undefined) {
       this.#unsure.delete(job.job_id);
