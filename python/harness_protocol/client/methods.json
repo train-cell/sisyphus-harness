@@ -4148,6 +4148,61 @@
                     },
                     "short_code": {
                       "t": "str"
+                    },
+                    "owner_devices": {
+                      "t": "list",
+                      "of": {
+                        "t": "str"
+                      }
+                    }
+                  }
+                }
+              },
+              "answers": {
+                "t": "list",
+                "of": {
+                  "t": "object",
+                  "fields": {
+                    "approval_id": {
+                      "t": "str"
+                    },
+                    "summary": {
+                      "t": "str"
+                    },
+                    "status": {
+                      "t": "contract",
+                      "name": "ApprovalStatus"
+                    },
+                    "answered_by": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "object",
+                        "fields": {
+                          "kind": {
+                            "t": "enum",
+                            "v": [
+                              "owner",
+                              "device",
+                              "channel"
+                            ]
+                          },
+                          "id": {
+                            "t": "str"
+                          }
+                        }
+                      }
+                    },
+                    "surface": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "str"
+                      }
+                    },
+                    "used_at": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "str"
+                      }
                     }
                   }
                 }
@@ -4832,6 +4887,12 @@
           },
           "short_code": {
             "t": "str"
+          },
+          "owner_devices": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
           }
         }
       }
@@ -4867,6 +4928,22 @@
           },
           "decision_revision": {
             "t": "int"
+          },
+          "answered_by": {
+            "t": "object",
+            "fields": {
+              "kind": {
+                "t": "enum",
+                "v": [
+                  "owner",
+                  "device",
+                  "channel"
+                ]
+              },
+              "id": {
+                "t": "str"
+              }
+            }
           }
         }
       }
@@ -5057,6 +5134,19 @@
             "of": {
               "t": "str"
             }
+          },
+          "device_id": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "Id"
+            }
+          },
+          "acts_for_owner": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       },
@@ -5090,6 +5180,9 @@
                 },
                 "paired_at": {
                   "t": "str"
+                },
+                "acts_for_owner": {
+                  "t": "bool"
                 }
               }
             }
@@ -5169,6 +5262,9 @@
           },
           "paired_at": {
             "t": "str"
+          },
+          "acts_for_owner": {
+            "t": "bool"
           }
         }
       }
