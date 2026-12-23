@@ -187,6 +187,9 @@ fn a_job_without_a_plan_begins_nothing_and_a_plan_goes_forward() {
     cron::end(&ledger, &ending(&last, CronStatus::Succeeded, None)).unwrap();
     let more = cron::begin(&ledger, &moment(&registered, LATER, None));
     assert_eq!(code(more), "ERR_COMMAND_CONFLICT", "a timer runs once");
+    let asked = ledger.write(|tx| cron::trigger_now_in(&ledger, tx, &registered.job_id));
+    let due = asked.unwrap().next_run_utc;
+    assert!(due.is_some(), "a person can still ask for one more run");
 }
 
 /// Only a plan that stands at a moment with an execution, or before it, goes on. A second scheduler that comes late moves nothing.
