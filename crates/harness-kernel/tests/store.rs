@@ -246,10 +246,25 @@ fn stored_content_is_read_in_ranges_after_a_restart_and_can_be_stored_again() {
         "store.get_blob",
         json!({"sha256": digest, "project_id": "proj-alpha", "offset": half, "length": content.len() - half}),
     );
-    let mut read = unhex(head["result"]["data_hex"].as_str().expect("the head is data"));
-    read.extend(unhex(tail["result"]["data_hex"].as_str().expect("the tail is data")));
-    assert_eq!(read, content, "the ranges make the content back, after a restart");
+    let mut read = unhex(
+        head["result"]["data_hex"]
+            .as_str()
+            .expect("the head is data"),
+    );
+    read.extend(unhex(
+        tail["result"]["data_hex"]
+            .as_str()
+            .expect("the tail is data"),
+    ));
+    assert_eq!(
+        read, content,
+        "the ranges make the content back, after a restart"
+    );
     assert_eq!(head["result"]["total"], json!(content.len()));
     let again = after.call("store.put_blob", put);
-    assert_eq!(again["result"]["sha256"], json!(digest), "stored again after a restart: {again}");
+    assert_eq!(
+        again["result"]["sha256"],
+        json!(digest),
+        "stored again after a restart: {again}"
+    );
 }

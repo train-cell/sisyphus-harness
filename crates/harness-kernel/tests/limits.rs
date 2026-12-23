@@ -211,7 +211,10 @@ fn a_receipt_of_ten_thousand_effects_reads_back_in_ranges_after_a_restart() {
     assert!(created.get("result").is_some(), "session: {created}");
     let mut owner = Client::connect(&home.socket());
     owner.handshake(Some(&home.token("owner.token")));
-    let made = owner.call("run.submit", json!({"command_id": "cmd-read", "contract": contract("run-read")}));
+    let made = owner.call(
+        "run.submit",
+        json!({"command_id": "cmd-read", "contract": contract("run-read")}),
+    );
     assert!(made.get("result").is_some(), "run: {made}");
     let ledger = Ledger::open(
         &home.path().join("state").join("ledger.sqlite"),
@@ -234,8 +237,13 @@ fn a_receipt_of_ten_thousand_effects_reads_back_in_ranges_after_a_restart() {
     }
     drop(ledger);
     let refused = owner.call("run.review", json!({"run_id": "run-read"}));
-    let digest = refused["error"]["data"]["details"]["sha256"].as_str().expect("a digest").to_owned();
-    let size = refused["error"]["data"]["details"]["size"].as_u64().expect("a size");
+    let digest = refused["error"]["data"]["details"]["sha256"]
+        .as_str()
+        .expect("a digest")
+        .to_owned();
+    let size = refused["error"]["data"]["details"]["size"]
+        .as_u64()
+        .expect("a size");
     first.stop();
 
     let _restarted = start(&home);
@@ -250,9 +258,19 @@ fn a_receipt_of_ten_thousand_effects_reads_back_in_ranges_after_a_restart() {
             "store.get_blob",
             json!({"sha256": digest, "project_id": "home", "offset": offset, "length": length}),
         );
-        let text = range["result"]["data_hex"].as_str().expect("a range of the receipt");
-        whole.extend((0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap_or(0)));
+        let text = range["result"]["data_hex"]
+            .as_str()
+            .expect("a range of the receipt");
+        whole.extend(
+            (0..text.len())
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap_or(0)),
+        );
     }
     let receipt: Value = serde_json::from_slice(&whole).expect("the receipt reads back as JSON");
-    assert_eq!(receipt["result"]["effects"].as_array().map(Vec::len), Some(10_000), "all effects are back");
+    assert_eq!(
+        receipt["result"]["effects"].as_array().map(Vec::len),
+        Some(10_000),
+        "all effects are back"
+    );
 }
