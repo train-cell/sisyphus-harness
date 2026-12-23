@@ -588,3 +588,49 @@ def test_an_arm_above_the_output_limit_is_crashed_with_the_limit_as_the_reason(
     (record,) = ends(out)
     assert record["record"]["outcome"] == "crashed"
     assert any("ERR_OUTPUT_LIMIT" in item for item in record["incidents"])
+
+
+def test_an_interrupted_attempt_found_in_the_journal_is_run_again(tmp_path: Path) -> None:
+    suite = make_suite(tmp_path / "suite")
+    arms = write_arms(tmp_path / "arms.json", [arm_entry("ok", OK)])
+    reference = tmp_path / "reference"
+    run(suite, arms, reference, tmp_path / "tmp")
+    header = journal_lines(reference)[0]
+    out = tmp_path / "out"
+    out.mkdir()
+    interrupted = {
+        "event": "end",
+        "attempt": 1,
+        "task": "task-one",
+        "arm": "ok",
+        "repetition": 0,
+        "outcome": "crashed",
+        "incidents": ["interrupted"],
+        "interrupted": True,
+        "record": {
+            "task_id": "task-one",
+            "repetition": 0,
+            "outcome": "crashed",
+            "turns": None,
+            "tool_errors": None,
+            "wall_ms": None,
+            "evidence_sha256": "0" * 64,
+            "usage": {
+                "input_uncached_tokens": None,
+                "input_cached_tokens": None,
+                "output_tokens": None,
+                "cost_usd": None,
+            },
+        },
+    }
+    start = {"event": "start", "attempt": 1, "task": "task-one", "arm": "ok", "repetition": 0}
+    lines = [header, start, interrupted]
+    (out / JOURNAL).write_text(
+        "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8"
+    )
+
+    run(suite, arms, out, tmp_path / "tmp")
+
+    real = [line for line in ends(out) if not line["interrupted"]]
+    assert [line["record"]["outcome"] for line in real] == ["solved"]
+    assert [line["attempt"] for line in ends(out)] == [1, 2]
