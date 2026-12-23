@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import random
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -21,8 +22,15 @@ from harness_eval.stats import (
 SUITE = "5" * 64
 OTHER_SUITE = "7" * 64
 EARLIER_RUN = "e" * 64
-RUN = "journal-1"
 GREEK = ("λίστα", "μνήμη", "τιμολόγιο", "αναζήτηση")
+
+
+def run_named(name: str) -> str:
+    """The digest that stands for the journal of a run."""
+    return hashlib.sha256(name.encode()).hexdigest()
+
+
+RUN = run_named("journal 1")
 
 
 def sizes(families: int, pattern: Sequence[int] = (1, 2, 3)) -> tuple[int, ...]:

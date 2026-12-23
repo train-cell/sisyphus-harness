@@ -28,8 +28,9 @@ class AttemptRow:
     """One attempt. None is unknown, never zero, and nothing here has a default: what is left out
     in silence would look like good news.
 
-    `run` is the name or the digest of the journal that the attempt comes from, and `attempt` is
-    its number there, so the numbers of a run are the order of its attempts. `family` and
+    `run` is the SHA-256 digest of the journal that the attempt comes from, and `attempt` is its
+    number there, so the numbers of a run are the order of its attempts. A name would not do: the
+    plan names the run of the typical values by its digest, and it must be another run. `family` and
     `protected` must be those of the plan. `tokens` are fresh input, cached input and output
     together. `isolation` is the wall around the judged code; None means that no judged code ran.
 
@@ -55,10 +56,11 @@ class AttemptRow:
     isolation: str | None
 
     def __post_init__(self) -> None:
-        for name in ("task", "family", "arm", "run"):
+        for name in ("task", "family", "arm"):
             value = getattr(self, name)
             self._demand(isinstance(value, str) and value != "", f"{name} is a name")
             object.__setattr__(self, name, normal_name(value))
+        self._demand(is_digest(self.run), "the run is named by the SHA-256 digest of its journal")
         self._demand(_is_whole(self.repetition), "repetition is a whole number from 0")
         self._demand(_is_whole(self.attempt) and self.attempt > 0, "attempt counts from 1")
         self._demand(self.outcome in OUTCOMES, f"outcome is one of {', '.join(OUTCOMES)}")

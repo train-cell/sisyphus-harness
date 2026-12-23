@@ -18,6 +18,7 @@ from tests.harness_eval.stats.synthetic import (
     plan_for,
     renumbered,
     rows_of,
+    run_named,
     suite_for,
     tasks_of,
 )
@@ -89,7 +90,8 @@ def test_one_exchanged_round_is_already_more_than_a_rotation_leaves() -> None:
 
 def test_one_arm_after_the_other_is_no_alternating_order() -> None:
     rows = sorted(fixed_rows(LARGE, ARMS), key=lambda r: (r.arm, r.attempt))
-    assert [p.code for p in problems(list(renumbered(rows)), LARGE)] == ["ERR_STATS_ORDER"]
+    codes = [p.code for p in problems(list(renumbered(rows)), LARGE)]
+    assert codes == ["ERR_STATS_ROUND_SPLIT", "ERR_STATS_ORDER"]
 
 
 def test_a_shuffled_order_that_favours_nobody_much_is_still_checked() -> None:
@@ -105,7 +107,7 @@ def test_a_shuffled_order_that_favours_nobody_much_is_still_checked() -> None:
 
 
 def test_a_baseline_from_an_earlier_run_is_for_a_quick_look_only() -> None:
-    rows = change(fixed_rows(LARGE, ARMS), {"arm": "ours"}, run="last week")
+    rows = change(fixed_rows(LARGE, ARMS), {"arm": "ours"}, run=run_named("last week"))
     (problem,) = problems(rows, LARGE)
     assert problem.code == "ERR_STATS_OTHER_RUN"
     assert len(problem.places) == 375
@@ -118,7 +120,7 @@ def test_a_baseline_from_an_earlier_run_is_for_a_quick_look_only() -> None:
 def test_a_quick_look_may_still_find_a_loss() -> None:
     """A loss of success does not come from a warm cache. A higher cost may."""
     lost = {**ARMS, "lean": (0.7, 0.6)}
-    rows = change(fixed_rows(LARGE, lost), {"arm": "ours"}, run="last week")
+    rows = change(fixed_rows(LARGE, lost), {"arm": "ours"}, run=run_named("last week"))
     assert evaluate(rows, plan_for(LARGE)).of("lean").verdict == "worse"
     dearer = {**ARMS, "lean": (1.0, 2.0)}
     first = by_arm(fixed_rows(LARGE, dearer), ("lean", "ours", "ours again"))
@@ -130,7 +132,9 @@ def test_a_higher_cost_in_another_run_is_no_verdict() -> None:
     """The two baselines ran in turns today and give a sound band. The candidate ran last week, and
     prices, caches and the machine were other ones."""
     baselines = fixed_rows(LARGE, {arm: ARMS[arm] for arm in ("ours", "ours again")})
-    dearer = [replace(row, run="last week") for row in fixed_rows(LARGE, {"lean": (1.0, 1.5)})]
+    dearer = [
+        replace(row, run=run_named("last week")) for row in fixed_rows(LARGE, {"lean": (1.0, 1.5)})
+    ]
     found = evaluate([*baselines, *dearer], plan_for(LARGE))
     assert found.noise.ratios[Metric.TOKENS] == 1.0
     lean = found.of("lean")
@@ -141,20 +145,25 @@ def test_a_higher_cost_in_another_run_is_no_verdict() -> None:
 
 
 def test_an_arm_of_the_run_that_the_plan_does_not_name_is_missed() -> None:
-    """A fourth arm ran and is left out in silence. The places of the other three do not fit."""
+    """A fourth arm ran and is left out in silence. Its numbers are missing, and the places of the
+    other three do not fit."""
     arms = {**ARMS, "secret": (1.0, 1.0)}
     rows = [r for r in fixed_rows(LARGE, arms) if r.arm != "secret"]
     codes = {p.code for name in ("lean", "ours again") for p in order_problems(
         read_rows(rows, plan_for(LARGE)), "ours", name)}  # fmt: skip
-    assert codes == {"ERR_STATS_ORDER"}
+    assert codes == {"ERR_STATS_GAP", "ERR_STATS_ORDER"}
     assert evaluate(rows, plan_for(LARGE)).of("lean").verdict == "undecided"
 
 
 def test_many_small_runs_cannot_add_up_to_an_order() -> None:
     """Each round is its own run and looks harmless alone."""
     rows = by_arm(fixed_rows(LARGE, ARMS), ("ours", "lean", "ours again"))
-    single = [replace(r, run=f"run {(r.attempt - 1) // 3}") for r in rows]
-    assert [p.code for p in problems(single, LARGE)] == ["ERR_STATS_ORDER"]
+    single = [
+        replace(r, run=run_named(f"run {(r.attempt - 1) // 3}"), attempt=(r.attempt - 1) % 3 + 1)
+        for r in rows
+    ]
+    codes = [p.code for p in problems(single, LARGE)]
+    assert codes == ["ERR_STATS_CHOSEN_RUNS", "ERR_STATS_ORDER"]
 
 
 def test_two_suites_are_two_rotations() -> None:
@@ -169,7 +178,9 @@ def test_two_suites_are_two_rotations() -> None:
         names = [task.task for task in suite.tasks]
         part = [r for r in fixed_rows(shape, ARMS, 4) if r.task in names]
         again = _rotated(part, names)
-        rows += [replace(r, run=f"suite {number}", suite_sha256=suite.sha256) for r in again]
+        rows += [
+            replace(r, run=run_named(f"suite {number}"), suite_sha256=suite.sha256) for r in again
+        ]
     table = read_rows(rows, plan_for(shape, suites=suites, repetitions=4))
     assert order_problems(table, "ours", "lean") == ()
 
@@ -192,7 +203,7 @@ def test_a_rerun_after_an_incident_keeps_the_place_of_the_first_try() -> None:
     rows = fixed_rows(shape, ARMS)
     begun = [row for row in rows if row.arm == "ours" and row.attempt % 3 == 1][:5]
     cut = [replace(row, outcome="crashed", incident=True) for row in begun]
-    late = [replace(row, attempt=100 + row.attempt) for row in begun]
+    late = [replace(row, attempt=number) for number, row in enumerate(begun, len(rows) + 1)]
     kept = [row for row in rows if row not in begun]
     assert problems([*cut, *kept, *late], shape) == ()
 
@@ -204,3 +215,38 @@ def test_a_warm_cache_makes_no_winner() -> None:
     for seed in range(3):
         rows = by_arm(rows_of(random.Random(seed), LARGE, arms), ("ours", "lean", "ours again"))
         assert evaluate(rows, plan_for(LARGE)).of("lean").verdict == "undecided"
+
+
+def test_whole_repetitions_from_two_runs_are_allowed() -> None:
+    """A sample that grows: three repetitions in the first run and three more in a second one."""
+    first = fixed_rows(LARGE, ARMS)
+    more = [replace(r, repetition=r.repetition + 3, run=run_named("the second run")) for r in first]
+    table = read_rows([*first, *more], plan_for(LARGE, repetitions=6))
+    assert order_problems(table, "ours", "lean") == ()
+    other = [r if r.task != first[0].task else replace(r, repetition=(r.repetition + 3) % 6)
+             for r in (*first, *more)]  # fmt: skip
+    found = order_problems(read_rows(other, plan_for(LARGE, repetitions=6)), "ours", "lean")
+    assert [p.code for p in found] == ["ERR_STATS_CHOSEN_RUNS"]
+    assert "6 repetitions" in found[0].message
+
+
+def test_a_gap_names_the_numbers_that_are_not_there() -> None:
+    """Number 8 is not there, and neither are 11 and 12."""
+    rows = fixed_rows(LARGE, ARMS)
+    moved = [replace(r, attempt=r.attempt + (r.attempt > 7) + 2 * (r.attempt > 9)) for r in rows]
+    (problem,) = problems(moved, LARGE)
+    assert problem.code == "ERR_STATS_GAP"
+    assert "3 attempts" in problem.message and "8, 11, 12)" in problem.message
+
+
+def test_a_round_that_an_interruption_cut_in_two_is_still_one_round() -> None:
+    """The runner goes on in the same round. A round whose second arm came hours later is split."""
+    rows = fixed_rows((1,) * 9, ARMS)
+    cut = replace(rows[4], outcome="crashed", incident=True)
+    assert problems(list(renumbered([*rows[:4], cut, *rows[4:]])), (1,) * 9) == ()
+    (problem,) = [
+        p
+        for p in problems(list(renumbered([*rows[:4], *rows[5:], rows[4]])), (1,) * 9)
+        if p.code == "ERR_STATS_ROUND_SPLIT"
+    ]
+    assert [(p.task, p.repetition) for p in problem.places] == [(rows[4].task, rows[4].repetition)]

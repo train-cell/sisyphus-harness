@@ -2,8 +2,8 @@
 
 Every attempt counts. An incident on our side counts against the claim that it could help. For "the
 candidate is better" a repetition with an incident of the candidate is not solved, also when a later
-attempt solved it, and one of the baseline is solved and costs nothing. For "worse" it is the other
-way round.
+attempt solved it. One of the baseline is solved and costs nothing, whatever a later attempt cost.
+For "worse" it is the other way round.
 """
 
 from __future__ import annotations
@@ -72,8 +72,12 @@ class Work:
         return self.total(metric) / typical / self.repetitions
 
     def spent_at_least(self, metric: Metric, typical: float, limit: float) -> float:
-        """The same without our incidents, and with no attempt above the limit."""
-        values = (value_of(row, metric) or 0 for row in self.rows if not row.incident)
+        """The same with no attempt above the limit, and without the repetitions that an incident of
+        ours has touched. The attempt after an incident says nothing safe either: whoever calls a
+        cheap attempt an incident until a dear one comes would make this arm look dear."""
+        values = (
+            value_of(row, metric) or 0 for row in self.rows if row.repetition not in self._cut_in
+        )
         return math.fsum(min(value / typical, limit) for value in values) / self.repetitions
 
 

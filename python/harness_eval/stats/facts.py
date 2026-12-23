@@ -48,8 +48,10 @@ class Suite:
 class Typical:
     """What the baseline usually needs for each task, and the digest of the run that showed it.
 
-    A value that is far off costs power or makes a claim impossible. It cannot make a false one,
-    because the same number divides both arms and was fixed before the run.
+    The same number divides both arms, so values that are all too high or too low cost power and
+    make no false claim. A value that is too high for just the tasks where the candidate is dear
+    hides them. That is why a saving must also be there in units of today (`ratios.py`), and why the
+    gate has to make these values again from the run that they name.
     """
 
     run_sha256: str

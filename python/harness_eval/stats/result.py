@@ -53,12 +53,15 @@ class RatioResult:
 
     `per_solved` is the one that decides: the total per verified success in units of the typical
     value of each task, every family once. `totals` is the same in plain units, so the large tasks
-    decide it. `geometric_mean` is the ratio on a usual task, per attempt; it is a description and
-    decides nothing. `problem` says why a number is missing.
+    decide it. `today` is the same once more, in units of what the second run of the baseline needed
+    in this very run. Neither of the two may contradict a saving. `geometric_mean` is the ratio on a
+    usual task, per attempt; it is a description and decides nothing. `problem` says why a number is
+    missing.
     """
 
     per_solved: Effect | None
     totals: float | None
+    today: float | None
     geometric_mean: float | None
     problem: Problem | None
 

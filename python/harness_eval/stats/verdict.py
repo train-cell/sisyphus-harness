@@ -4,7 +4,8 @@
 - no problem in the rows, whole suites, a noise band, and an alternating order in one run;
 - at least as many pairs as the claim needs, in at least five families;
 - for cost, tokens or time: a loss of success beyond the margin excluded, the upper bound of the
-  total per solved task below the target, and the plain totals per solved task at or below it too;
+  total per solved task below the target, and both the plain totals per solved task and those in
+  today's units at or below it too;
 - for success: the lower bound of the difference above zero, and the same two conditions for cost
   and tokens with what the plan allows them to grow;
 - an estimate outside the noise band, no protected task lost, and no loss that hides behind
@@ -107,7 +108,10 @@ def _against(plan: ComparisonPlan, item: Evidence, band: NoiseBand) -> list[Reas
         found += _ratio_against(item, metric, target)
     found += _noise(plan, item, band)
     if item.protected_lost:
-        text = f"solved less often than before: {', '.join(item.protected_lost)}"
+        text = (
+            "protected tasks are solved less often than before, or an incident of ours leaves it "
+            f"open: {', '.join(item.protected_lost)}"
+        )
         found.append(Reason("protected-lost", text))
     if item.p_suspected() <= ALPHA:
         text = "fewer are solved if the incidents of the candidate were its own failures"
@@ -140,6 +144,15 @@ def _ratio_against(item: Evidence, metric: Metric, target: float) -> list[Reason
             f"task, and {target:g} is allowed"
         )
         found.append(Reason("totals-disagree", text))
+    if ratio.per_solved is not None and ratio.today is None:
+        text = f"nothing of today confirms the typical {metric} of the plan"
+        found.append(Reason("todays-units-unknown", text))
+    elif ratio.today is not None and ratio.today > target:
+        text = (
+            f"in units of what the second run of the baseline needed today, it is "
+            f"{ratio.today:.3f} times as much {metric} per solved task, and {target:g} is allowed"
+        )
+        found.append(Reason("todays-units-disagree", text))
     return found
 
 

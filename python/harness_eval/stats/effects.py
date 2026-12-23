@@ -68,6 +68,8 @@ def compare(table: Table, baseline: str, candidate: str, *, same_arm: bool = Fal
     if missing:
         return seen
     pairs = pair_up(table, baseline, candidate)
+    second = dict(plan.noise).get(plan.baseline)
+    again = {} if second is None else {task: table.of(second, task) for task in plan.tasks}
     differences = [pair.candidate.share - pair.baseline.share for pair in pairs]
     return Evidence(
         candidate,
@@ -79,11 +81,14 @@ def compare(table: Table, baseline: str, candidate: str, *, same_arm: bool = Fal
         ties=sum(value == 0 for value in differences),
         success=_same_success(pairs) if same_arm else _success(pairs),
         suspicion=_suspicion(pairs),
-        ratios={metric: ratio_of(plan, pairs, metric, same_arm=same_arm) for metric in RATIOS},
+        ratios={
+            metric: ratio_of(plan, pairs, metric, again, same_arm=same_arm) for metric in RATIOS
+        },
         protected_lost=tuple(
             pair.task
-            for pair, value in zip(pairs, differences, strict=True)
-            if plan.facts[pair.task].protected and value < 0
+            for pair in pairs
+            if plan.facts[pair.task].protected
+            and pair.candidate.solved_at_worst < pair.baseline.solved_at_best
         ),
         problems=problems,
         order=order_problems(table, baseline, candidate),

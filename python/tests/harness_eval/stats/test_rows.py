@@ -17,6 +17,7 @@ from tests.harness_eval.stats.synthetic import (
     change,
     fixed_rows,
     plan_for,
+    run_named,
     suite_for,
 )
 
@@ -59,6 +60,7 @@ def code_of(rows: list[AttemptRow], **plan: Any) -> str:
         {"isolation": ""},
         {"run": ""},
         {"run": None},
+        {"run": "journal-1"},
         {"incident": 1},
         {"protected": None},
     ],
@@ -166,7 +168,9 @@ def test_two_declared_suites_are_allowed_but_each_task_has_its_own() -> None:
 def test_each_run_has_its_own_numbers() -> None:
     """The runner counts attempts from 1 in every run, over all arms."""
     rows = good()
-    other = [replace(item, run="journal-2", attempt=item.attempt - 9) for item in rows[9:]]
+    other = [
+        replace(item, run=run_named("journal 2"), attempt=item.attempt - 9) for item in rows[9:]
+    ]
     assert {item.attempt for item in rows[:9]} < {item.attempt for item in other}
     assert read_rows([*rows[:9], *other], plan_for(SHAPE)).missing("lean") == ()
     assert code_of([*rows[:9], *other, other[0]]) == "ERR_STATS_DOUBLE_ROW"

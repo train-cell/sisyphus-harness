@@ -156,7 +156,7 @@ def _run_again(rows: list[AttemptRow], arm: str, tasks: list[str]) -> list[Attem
         cell = {"arm": arm, "task": task, "repetition": 0}
         first = next(r for r in rows if all(getattr(r, k) == v for k, v in cell.items()))
         found = change(found, cell, outcome="crashed", incident=True)
-        found.append(replace(first, attempt=len(rows) * 2 + first.attempt))
+        found.append(replace(first, attempt=len(found) + 1))
     return found
 
 

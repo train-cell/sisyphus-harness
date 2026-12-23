@@ -123,10 +123,11 @@ def _comparison(
 
 def _ratio(found: RatioEvidence | None, problems: Sequence[Problem]) -> RatioResult:
     if found is None:
-        return RatioResult(None, None, None, problems[0])
+        return RatioResult(None, None, None, None, problems[0])
     return RatioResult(
         per_solved=_effect(found.per_solved, is_ratio=True),
         totals=found.totals,
+        today=found.today,
         geometric_mean=found.geometric,
         problem=found.problem or found.above_limit,
     )
