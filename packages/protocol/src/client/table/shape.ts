@@ -8,10 +8,12 @@ import type { Check } from "../checks.ts";
 
 export type Who = "anonymous" | "owner" | "system" | "worker";
 
-/** Who may call a method: any caller, the owner or the system, the system only, or a worker that reads its run. */
+/** Who may call a method: any caller, the owner or the system, the system only, the worker of the run only, or also a worker that
+ * reads its run. */
 export const ANY: readonly Who[] = ["anonymous", "owner", "system", "worker"];
 export const OWNER_SYSTEM: readonly Who[] = ["owner", "system"];
 export const SYSTEM: readonly Who[] = ["system"];
+export const WORKER: readonly Who[] = ["worker"];
 export const WORKER_READ: readonly Who[] = ["owner", "system", "worker"];
 
 /**
