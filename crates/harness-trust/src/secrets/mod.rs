@@ -1,0 +1,93 @@
+//! Secrets go in and never come out (Appendix B, "Secrets"). A caller can store one, delete it and ask whether it is there.
+//! Only the broker uses it, for a request that it has checked.
+
+pub mod broker;
+mod store;
+mod vault;
+
+pub use store::{Inside, MemoryStore, OsStore, SecretStatus, SecretStore, redactor};
+pub use vault::{Cost, VaultStore};
+
+use crate::error::{Code, Result, TrustError};
+use std::fmt;
+use zeroize::{ZeroizeOnDrop, Zeroizing};
+
+const SHORTEST: usize = 8;
+const LONGEST: usize = 64 * 1024;
+
+/// A secret value. It cannot be printed, compared, copied or turned into JSON, and its memory is cleared when it is dropped.
+///
+/// ```compile_fail
+/// let secret = harness_trust::secrets::Secret::new(b"not a real one".to_vec()).unwrap();
+/// let bytes: &[u8] = secret.expose(); // private
+/// ```
+/// ```compile_fail
+/// let secret = harness_trust::secrets::Secret::new(b"not a real one".to_vec()).unwrap();
+/// println!("{secret}"); // no `Display`
+/// ```
+pub struct Secret(Zeroizing<Vec<u8>>);
+
+impl ZeroizeOnDrop for Secret {}
+
+impl Secret {
+    /// Takes over the bytes of a secret: a text of one line without space at its ends. What is refused is cleared too.
+    pub fn new(bytes: Vec<u8>) -> Result<Self> {
+        let bytes = Zeroizing::new(bytes);
+        let is_fit = (SHORTEST..=LONGEST).contains(&bytes.len())
+            && std::str::from_utf8(&bytes)
+                .is_ok_and(|text| text.trim() == text && !text.chars().any(char::is_control));
+        if is_fit {
+            Ok(Self(bytes))
+        } else {
+            Err(TrustError::new(
+                Code::SecretInvalid,
+                "a secret is one line of 8 characters or more, without spaces around it",
+            ))
+        }
+    }
+
+    /// The same secret once more, for the broker. It is cleared by itself.
+    fn again(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    /// The bytes, for this crate only.
+    pub(crate) fn expose(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str("***")
+    }
+}
+
+/// The name of a stored secret, like `openrouter`. It is no secret.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SecretName(String);
+
+impl SecretName {
+    /// Small letters, digits, `.`, `_` and `-`, beginning with a letter or a digit, 64 at most.
+    pub fn new(name: &str) -> Result<Self> {
+        let is_plain = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit();
+        let is_fit = name.len() <= 64
+            && name.bytes().next().is_some_and(is_plain)
+            && name
+                .bytes()
+                .all(|byte| is_plain(byte) || matches!(byte, b'.' | b'_' | b'-'));
+        if is_fit {
+            Ok(Self(name.to_owned()))
+        } else {
+            Err(TrustError::new(
+                Code::InvalidInput,
+                "the name of a secret has small letters, digits, dots and dashes",
+            ))
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
