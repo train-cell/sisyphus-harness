@@ -244,7 +244,8 @@ mod tests {
                 assert!(found <= 8, "{own:?} in {part:?}: {found}");
             }
         }
-        // A secret that repeats itself has as many beginnings as letters.
+        // A secret that repeats itself has as many beginnings as letters. A row of `\` can also be read as escapes of two, and
+        // those wait at the next two places.
         for own in [
             "\\".repeat(40),
             "7".repeat(40),
@@ -254,7 +255,7 @@ mod tests {
         ] {
             for part in parts.iter().chain(&[own.as_str()]) {
                 let found = most(&own, part);
-                assert!(found <= 2 * own.len(), "{own:?} in {part:?}: {found}");
+                assert!(found <= 3 * own.len(), "{own:?} in {part:?}: {found}");
             }
         }
     }
