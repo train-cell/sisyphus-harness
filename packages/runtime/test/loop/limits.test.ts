@@ -123,6 +123,19 @@ describe("a limit ends the run with its own reason", () => {
     expect(server.player.requests).toHaveLength(1);
   });
 
+  it("of cost: also with a price that counts only what goes in", async () => {
+    const price = { ...priced.price, inputPerMtok: 10, outputPerMtok: 0, asOf: "2026-03-01" };
+    const turns = [read("a", usage(1_000, 100)), read("b", usage(1_000, 100)), done];
+    // The first request costs 0.01. At the limit, and just below it, there is no room for a second one.
+    for (const max_cost_usd of [0.01, 0.0101]) {
+      const { adapter, server } = await remote(turns, { ...priced, price });
+      const { receipt } = await run(adapter, { contract: { ...outside, caps: { max_cost_usd } } });
+      expect(receipt.state_reason).toBe("cost_limit");
+      expect(receipt.usage.cost_usd).toBeCloseTo(0.01, 9);
+      expect(server.player.requests).toHaveLength(1);
+    }
+  });
+
   it.each([
     ["max_wall_ms", { caps: { max_wall_ms: 60_000 } }, "time_limit"],
     ["deadline_utc", { deadline_utc: new Date(START + 60_000).toISOString() }, "deadline"],

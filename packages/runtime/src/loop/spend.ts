@@ -167,10 +167,13 @@ export class Spend {
       if (room < 1) return "token_limit";
     }
     const price = this.#model.price;
-    if (max_cost_usd !== undefined && !this.#local && price !== null && price.outputPerMtok > 0) {
+    if (max_cost_usd !== undefined && !this.#local && price !== null) {
       const left = max_cost_usd - this.#cost - this.#priceOf(inputTokens, 0);
-      room = Math.min(room, Math.floor((left * 1_000_000) / price.outputPerMtok));
-      if (room < 1) return "cost_limit";
+      if (left < 0) return "cost_limit";
+      if (price.outputPerMtok > 0) {
+        room = Math.min(room, Math.floor((left * 1_000_000) / price.outputPerMtok));
+        if (room < 1) return "cost_limit";
+      }
     }
     return room;
   }

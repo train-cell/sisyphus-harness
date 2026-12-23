@@ -40,6 +40,18 @@ describe("a run", () => {
     expect((await run(again.adapter, { world })).receipt.terminal_state).toBe("succeeded");
   });
 
+  it("counts an error as the same when only its times and addresses differ", async () => {
+    const { adapter } = await replay("openai", [read("a"), read("b"), read("c"), done]);
+    const world = new World();
+    let times = 0;
+    world.acts.set("read", () => {
+      times += 1;
+      const text = `Χρονικό όριο: 0x7f${times}a at 2026-03-01T10:00:0${times}Z after ${times}.5 s`;
+      return { ok: false, code: "ERR_TEST", text };
+    });
+    expect((await run(adapter, { world })).receipt.state_reason).toBe("repeated_failure");
+  });
+
   it("counts other work in between, but starts again after the call has worked", async () => {
     const edit = (id: string, path: string) => calls(call(id, "edit"), args({ path, text: "νέο" }));
     const between = await replay("openai", [read("a"), edit("b", "x.md"), read("c"), read("d")]);
