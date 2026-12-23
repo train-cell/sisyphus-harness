@@ -15,11 +15,29 @@ fn system(home: &Home) -> Client {
 }
 
 fn assert_refused_by_field(reply: &Value, field: &str) {
-    assert_eq!(reply["error"]["data"]["code"], json!("ERR_CONTRACT_RULE"), "{reply}");
+    assert_eq!(
+        reply["error"]["data"]["code"],
+        json!("ERR_CONTRACT_RULE"),
+        "{reply}"
+    );
     let text = reply["error"]["message"].as_str().expect("a message");
-    assert!(text.ends_with(&format!("at /{field}")), "the field is named: {reply}");
-    for word in ["CHECK", "UNIQUE", "NOT NULL", "constraint", "INSERT", "SELECT", "INTERNAL"] {
-        assert!(!text.contains(word), "no SQL text or internal word in {text:?}");
+    assert!(
+        text.starts_with(&format!("/{field}:")),
+        "the field is named first: {reply}"
+    );
+    for word in [
+        "CHECK",
+        "UNIQUE",
+        "NOT NULL",
+        "constraint",
+        "INSERT",
+        "SELECT",
+        "INTERNAL",
+    ] {
+        assert!(
+            !text.contains(word),
+            "no SQL text or internal word in {text:?}"
+        );
     }
 }
 
@@ -33,7 +51,11 @@ fn an_arena_purpose_the_table_refuses_is_a_contract_rule_on_purpose() {
         "arena.register_experiment",
         json!({"experiment_id": "exp-1", "hypothesis": "ο βοηθός απαντά σωστά", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z"}),
     );
-    assert_eq!(registered["result"]["registered"], json!(true), "{registered}");
+    assert_eq!(
+        registered["result"]["registered"],
+        json!(true),
+        "{registered}"
+    );
     let refused = system.call(
         "arena.record_run",
         json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": "validation", "arm": "candidate", "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": digest, "started_utc": "2026-12-23T10:01:00.000Z"}),

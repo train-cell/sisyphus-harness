@@ -14,7 +14,15 @@ fn assert_contract_rule(error: &LedgerError, field: &str) {
     match error {
         LedgerError::ContractRule { path, message } => {
             assert_eq!(path, &format!("/{field}"), "the field is named");
-            for word in ["CHECK", "UNIQUE", "NOT NULL", "constraint", "INSERT", "SELECT", "("] {
+            for word in [
+                "CHECK",
+                "UNIQUE",
+                "NOT NULL",
+                "constraint",
+                "INSERT",
+                "SELECT",
+                "(",
+            ] {
                 assert!(!message.contains(word), "no SQL text in {message:?}");
             }
         }
@@ -32,25 +40,42 @@ fn a_check_not_null_or_unique_violation_names_its_field_and_says_no_sql() {
              INSERT INTO arena (purpose, label) VALUES ('candidate', 'one');",
         )
         .unwrap();
-    let check = refused(&connection, "INSERT INTO arena (purpose, label) VALUES ('validation', 'two')");
+    let check = refused(
+        &connection,
+        "INSERT INTO arena (purpose, label) VALUES ('validation', 'two')",
+    );
     assert_contract_rule(&check, "purpose");
-    let null = refused(&connection, "INSERT INTO arena (purpose, label) VALUES ('baseline', NULL)");
+    let null = refused(
+        &connection,
+        "INSERT INTO arena (purpose, label) VALUES ('baseline', NULL)",
+    );
     assert_contract_rule(&null, "label");
-    let unique = refused(&connection, "INSERT INTO arena (purpose, label) VALUES ('baseline', 'one')");
+    let unique = refused(
+        &connection,
+        "INSERT INTO arena (purpose, label) VALUES ('baseline', 'one')",
+    );
     assert_contract_rule(&unique, "label");
 }
 
 #[test]
 fn a_foreign_key_violation_is_a_contract_rule_without_a_field() {
     let connection = Connection::open_in_memory().unwrap();
-    connection.pragma_update(None, "foreign_keys", true).unwrap();
+    connection
+        .pragma_update(None, "foreign_keys", true)
+        .unwrap();
     connection
         .execute_batch(
             "CREATE TABLE parent (id TEXT PRIMARY KEY);
              CREATE TABLE child (parent_id TEXT NOT NULL REFERENCES parent(id));",
         )
         .unwrap();
-    let error = refused(&connection, "INSERT INTO child (parent_id) VALUES ('missing')");
+    let error = refused(
+        &connection,
+        "INSERT INTO child (parent_id) VALUES ('missing')",
+    );
     assert_eq!(error.code(), "ERR_CONTRACT_RULE", "{error:?}");
-    assert!(matches!(error, LedgerError::ContractRule { ref path, .. } if path == "/"), "{error:?}");
+    assert!(
+        matches!(error, LedgerError::ContractRule { ref path, .. } if path == "/"),
+        "{error:?}"
+    );
 }
