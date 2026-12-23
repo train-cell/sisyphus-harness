@@ -107,6 +107,20 @@ fn a_refusal_does_not_tell_what_exists_outside() {
     );
 }
 
+/// A closed folder behind a link of the project looks like any other place outside.
+#[test]
+fn a_closed_place_behind_a_link_is_only_outside() {
+    use std::os::unix::fs::PermissionsExt;
+    let place = place();
+    let locked = place.outside.join("locked");
+    fs::create_dir(&locked).unwrap();
+    symlink(&locked, place.root.join("way-in")).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let found = guard(&place).check(Path::new("way-in/x"), Access::Read);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(found.unwrap_err().code(), Code::PathOutside);
+}
+
 #[test]
 fn a_link_is_judged_by_its_target() {
     let place = place();

@@ -6,9 +6,9 @@ mod common;
 
 use common::{START_MS, fresh_clocked, open_at, runs as run_help, seed_session_on};
 use harness_ledger::effects::{self, NewEffect};
-use harness_ledger::sealed_approvals::{self as sealed, Use};
+use harness_ledger::sealed_approvals::{self as sealed, Row, Use};
 use harness_ledger::{Ledger, approvals, runs};
-use harness_protocol::contracts_generated::eval_generated::{ApprovalRecord, ApprovalStatus};
+use harness_protocol::contracts_generated::eval_generated::ApprovalStatus;
 use harness_protocol::contracts_generated::run_generated::EffectState;
 use rusqlite::Connection;
 use serde_json::json;
@@ -16,7 +16,7 @@ use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A record as `harness-trust` writes it, with a time form that the ledger itself does not use.
-fn record(id: &str, run: Option<&str>) -> ApprovalRecord {
+fn record(id: &str, run: Option<&str>) -> Row {
     let mut value = json!({
         "approval_id": id, "session_id": run_help::SESSION, "project_id": "project-one", "kind": "tool_exec",
         "summary": "Τρέχει μια εντολή", "payload": {"command": "make δοκιμή", "z": 1, "a": 1.5},
@@ -28,20 +28,25 @@ fn record(id: &str, run: Option<&str>) -> ApprovalRecord {
     if let Some(run) = run {
         value["run_id"] = json!(run);
     }
-    serde_json::from_value(value).unwrap()
+    Row {
+        record: serde_json::from_value(value).unwrap(),
+        bound: Some(json!({"owner_devices": ["dev-one"], "answered_by": null})),
+    }
 }
 
-fn after(record: &ApprovalRecord, status: ApprovalStatus, seal: char) -> ApprovalRecord {
-    let mut next = record.clone();
-    next.status = status;
-    next.decision_revision += 1;
-    next.receipt_mac.0 = seal.to_string().repeat(64);
+fn after(row: &Row, status: ApprovalStatus, seal: char) -> Row {
+    let mut next = row.clone();
+    next.record.status = status;
+    next.record.decision_revision += 1;
+    next.record.receipt_mac.0 = seal.to_string().repeat(64);
+    let by = json!({"kind": "device", "id": "dev-one"});
+    next.bound = Some(json!({"owner_devices": ["dev-one"], "answered_by": by}));
     next
 }
 
-fn used(record: &ApprovalRecord) -> ApprovalRecord {
-    let mut next = after(record, ApprovalStatus::Approved, 'c');
-    next.consumed_at_utc = Some(record.created_at.clone());
+fn used(row: &Row) -> Row {
+    let mut next = after(row, ApprovalStatus::Approved, 'c');
+    next.record.consumed_at_utc = Some(row.record.created_at.clone());
     next
 }
 
@@ -71,16 +76,81 @@ fn a_record_comes_back_exactly_as_it_was_sealed() {
     let (_home, ledger, _clock) = world();
     let one = record("apr-one", Some(run_help::RUN));
     sealed::insert(&ledger, &one).unwrap();
+    assert_eq!(sealed::load(&ledger, "apr-one").unwrap().unwrap().row, one);
     assert_eq!(
-        sealed::load(&ledger, "apr-one").unwrap().unwrap().record,
-        one
+        sealed::open(&ledger).unwrap().good,
+        std::slice::from_ref(&one)
     );
-    assert_eq!(sealed::open(&ledger).unwrap(), std::slice::from_ref(&one));
     assert!(sealed::load(&ledger, "apr-two").unwrap().is_none());
     // The table of Appendix A says the same, in the time form of the ledger.
     let row = approvals::get(&ledger, "apr-one").unwrap();
     assert_eq!(row.expires_at_utc, "2026-12-23T19:00:00.500Z");
-    assert_eq!(row.summary, one.summary);
+    assert_eq!(row.summary, one.record.summary);
+}
+
+/// A row from before there was a list of devices has nothing beside its record, and it comes back like that.
+#[test]
+fn a_record_with_the_first_seal_has_nothing_beside_it() {
+    let (_home, ledger, _clock) = world();
+    let mut old = record("apr-old", Some(run_help::RUN));
+    old.bound = None;
+    sealed::insert(&ledger, &old).unwrap();
+    let stored = sealed::load(&ledger, "apr-old").unwrap().unwrap();
+    assert_eq!(stored.row, old);
+    let yes = after(&old, ApprovalStatus::Approved, 'b');
+    assert!(sealed::swap(&ledger, &old, &yes, None).unwrap());
+    let stored = sealed::load(&ledger, "apr-old").unwrap().unwrap();
+    assert_eq!(stored.row, yes);
+}
+
+#[test]
+fn a_row_that_is_no_record_any_more_does_not_hide_the_others() {
+    let (home, ledger, _clock) = world();
+    let rows = ["apr-one", "apr-two", "apr-three"].map(|id| record(id, Some(run_help::RUN)));
+    for row in &rows {
+        sealed::insert(&ledger, row).unwrap();
+    }
+    let raw = Connection::open(home.ledger_path()).unwrap();
+    for sql in [
+        "UPDATE sealed_approvals SET record_json = '{}' WHERE approval_id = 'apr-one'",
+        "UPDATE sealed_approvals SET bound_json = '{' WHERE approval_id = 'apr-two'",
+    ] {
+        assert_eq!(raw.execute(sql, []).unwrap(), 1);
+    }
+    let lists = [
+        sealed::open(&ledger).unwrap(),
+        sealed::of_run(&ledger, run_help::RUN).unwrap(),
+    ];
+    for found in lists {
+        assert_eq!(found.good, std::slice::from_ref(&rows[2]));
+        let mut unreadable = found.unreadable;
+        unreadable.sort();
+        assert_eq!(unreadable, ["apr-one", "apr-two"]);
+    }
+    let error = sealed::load(&ledger, "apr-one").unwrap_err();
+    assert_eq!(error.code(), "ERR_LEDGER_CORRUPT");
+}
+
+#[test]
+fn a_run_shows_what_was_asked_in_it_also_when_it_is_over() {
+    let (_home, ledger, clock) = world();
+    let [one, two, free] = [
+        record("apr-one", Some(run_help::RUN)),
+        record("apr-two", Some(run_help::RUN)),
+        record("apr-free", None),
+    ];
+    for row in [&one, &two, &free] {
+        sealed::insert(&ledger, row).unwrap();
+    }
+    let denied = after(&one, ApprovalStatus::Denied, 'b');
+    assert!(sealed::swap(&ledger, &one, &denied, None).unwrap());
+    let of_run = || sealed::of_run(&ledger, run_help::RUN).unwrap().good;
+    assert_eq!(of_run(), [denied.clone(), two]);
+    assert!(sealed::of_run(&ledger, "run-none").unwrap().good.is_empty());
+    // The question that nobody answered in time was ended by the ledger.
+    clock.advance(3_600_500);
+    approvals::expire_due(&ledger).unwrap();
+    assert_eq!(of_run(), [denied]);
 }
 
 #[test]
@@ -91,7 +161,7 @@ fn a_number_or_a_nonce_is_taken_for_ever() {
     let denied = after(&one, ApprovalStatus::Denied, 'b');
     assert!(sealed::swap(&ledger, &one, &denied, None).unwrap());
     let mut same_nonce = record("apr-two", None);
-    same_nonce.nonce = one.nonce.clone();
+    same_nonce.record.nonce = one.record.nonce.clone();
     for again in [&one, &same_nonce] {
         assert_eq!(
             sealed::insert(&ledger, again).unwrap_err().code(),
@@ -99,7 +169,7 @@ fn a_number_or_a_nonce_is_taken_for_ever() {
         );
     }
     let mut lost = record("apr-three", None);
-    lost.session_id.0 = "no-such-session".into();
+    lost.record.session_id.0 = "no-such-session".into();
     assert_eq!(
         sealed::insert(&ledger, &lost).unwrap_err().code(),
         "ERR_NOT_FOUND"
@@ -114,9 +184,9 @@ fn only_the_last_state_can_be_changed() {
     let yes = after(&one, ApprovalStatus::Approved, 'b');
     // Another seal or another revision is another state.
     let mut other_seal = one.clone();
-    other_seal.receipt_mac.0 = "f".repeat(64);
+    other_seal.record.receipt_mac.0 = "f".repeat(64);
     let mut later = one.clone();
-    later.decision_revision = 5;
+    later.record.decision_revision = 5;
     for wrong in [&other_seal, &later] {
         assert!(!sealed::swap(&ledger, wrong, &yes, None).unwrap());
     }
@@ -130,10 +200,7 @@ fn only_the_last_state_can_be_changed() {
         )
         .unwrap()
     );
-    assert_eq!(
-        sealed::load(&ledger, "apr-one").unwrap().unwrap().record,
-        yes
-    );
+    assert_eq!(sealed::load(&ledger, "apr-one").unwrap().unwrap().row, yes);
     assert_eq!(
         approvals::get(&ledger, "apr-one").unwrap().status,
         approvals::ApprovalStatus::Approved
@@ -186,10 +253,7 @@ fn a_use_and_its_effect_are_one_step() {
             .code(),
         "ERR_STALE_LEASE"
     );
-    assert_eq!(
-        sealed::load(&ledger, "apr-one").unwrap().unwrap().record,
-        yes
-    );
+    assert_eq!(sealed::load(&ledger, "apr-one").unwrap().unwrap().row, yes);
     assert_eq!(run_help::count(&home, "effects"), 0);
 
     assert!(sealed::swap(&ledger, &yes, &spent, Some(&with(0))).unwrap());
@@ -204,7 +268,7 @@ fn a_use_and_its_effect_are_one_step() {
     // A second use changes nothing.
     assert!(!sealed::swap(&ledger, &yes, &spent, Some(&with(0))).unwrap());
     assert_eq!(run_help::count(&home, "effects"), 1);
-    assert!(sealed::open(&ledger).unwrap().is_empty());
+    assert!(sealed::open(&ledger).unwrap().good.is_empty());
 }
 
 #[test]
@@ -271,7 +335,7 @@ fn an_approval_that_the_ledger_ended_is_over_whatever_its_record_says() {
     assert_eq!(approvals::expire_due(&ledger).unwrap(), 1);
     let stored = sealed::load(&ledger, "apr-one").unwrap().unwrap();
     assert!(stored.is_ended);
-    assert!(sealed::open(&ledger).unwrap().is_empty());
+    assert!(sealed::open(&ledger).unwrap().good.is_empty());
     clock.advance(-3_600_500);
     let yes = after(&one, ApprovalStatus::Approved, 'b');
     assert!(!sealed::swap(&ledger, &one, &yes, None).unwrap());
@@ -348,12 +412,15 @@ fn a_restored_backup_ends_every_open_approval() {
         put_back(&home, &approved, over_the_same_file);
         // In the backup the yes is not used yet, with a right seal. It would work a second time.
         let ledger = open_at(&home.ledger_path());
-        assert_eq!(sealed::open(&ledger).unwrap().len(), 1);
+        assert_eq!(sealed::open(&ledger).unwrap().good.len(), 1);
         assert_eq!(
             sealed::check_mark(&ledger).unwrap(),
-            sealed::Mark::WentBack { ended: 1 }
+            sealed::Mark::WentBack {
+                ended: 1,
+                unmarked: 0
+            }
         );
-        assert!(sealed::open(&ledger).unwrap().is_empty());
+        assert!(sealed::open(&ledger).unwrap().good.is_empty());
         assert!(sealed::load(&ledger, "apr-one").unwrap().unwrap().is_ended);
         drop(ledger);
         // The next start finds nothing new, and new questions work.
@@ -363,7 +430,7 @@ fn a_restored_backup_ends_every_open_approval() {
         drop(ledger);
         let ledger = open_at(&home.ledger_path());
         assert_eq!(sealed::check_mark(&ledger).unwrap(), sealed::Mark::Kept);
-        assert_eq!(sealed::open(&ledger).unwrap().len(), 1);
+        assert_eq!(sealed::open(&ledger).unwrap().good.len(), 1);
     }
 }
 
@@ -399,7 +466,10 @@ fn a_restored_folder_with_its_old_mark_ends_them_too() {
     let ledger = open_at(&home.ledger_path());
     assert_eq!(
         sealed::check_mark(&ledger).unwrap(),
-        sealed::Mark::WentBack { ended: 1 }
+        sealed::Mark::WentBack {
+            ended: 1,
+            unmarked: 0
+        }
     );
 }
 
@@ -433,7 +503,10 @@ fn a_mark_that_is_gone_or_damaged_or_ahead_ends_them() {
         let ledger = open_at(&home.ledger_path());
         assert_eq!(
             sealed::check_mark(&ledger).unwrap(),
-            sealed::Mark::WentBack { ended: 1 }
+            sealed::Mark::WentBack {
+                ended: 1,
+                unmarked: 0
+            }
         );
         drop(ledger);
         let ledger = open_at(&home.ledger_path());

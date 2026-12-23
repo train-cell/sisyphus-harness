@@ -26,6 +26,9 @@ pub struct Device {
     pub name: String,
     pub token_sha256: Sha256,
     pub paired_at: UtcTime,
+    /// Sealed with the key of the approvals when the owner says that this device acts for the owner. Without it, and with a wrong
+    /// one, the device answers only what it is asked itself.
+    pub owner_mark: Option<String>,
 }
 
 impl Device {
@@ -42,14 +45,20 @@ impl Device {
     }
 }
 
-/// A place for devices. The ledger has one with these three operations.
+/// A place for devices. The ledger has one with these operations.
 pub trait DeviceStore: Send + Sync + fmt::Debug {
     /// `ERR_COMMAND_CONFLICT` when the number or the hash is taken, also by a device that was removed.
     fn insert(&self, device: &Device) -> Result<()>;
     /// The device with this hash, unless it was removed.
     fn by_token(&self, token_sha256: &Sha256) -> Result<Option<Device>>;
-    /// Removes a device for good. False when there is none, or no longer.
+    /// Removes a device for good, and its mark. False when there is none, or no longer.
     fn revoke(&self, device_id: &Id, now_ms: i64) -> Result<bool>;
+    /// The paired device with this number.
+    fn paired(&self, device_id: &Id) -> Result<Option<Device>>;
+    /// Every paired device that has something as its mark. Whether it is a mark is not for the store to say.
+    fn marked(&self) -> Result<Vec<Device>>;
+    /// Writes the mark of a paired device, or takes it away. False when there is no such device.
+    fn set_mark(&self, device_id: &Id, mark: Option<&str>) -> Result<bool>;
 }
 
 /// A new secret on its way to the device that it is for. It is neither kept nor printed.
@@ -88,6 +97,7 @@ struct Open {
     code_sha256: [u8; 32],
     ends_ms: i64,
     wrong: u32,
+    for_owner: bool,
 }
 
 /// Pairs devices, knows them again, and removes them.
@@ -131,8 +141,9 @@ impl Devices {
         }
     }
 
-    /// Makes an invitation. The caller must be a person in a local session. An older invitation ends with it.
-    pub fn invite(&self, now_ms: i64) -> Result<Invitation> {
+    /// Makes an invitation. The caller must be the owner, over a connection of the owner. An older invitation ends with it. With
+    /// `for_owner` the device that comes in acts for the owner from the beginning.
+    pub fn invite(&self, for_owner: bool, now_ms: i64) -> Result<Invitation> {
         let code = DeviceToken::new();
         let ends_ms = now_ms.saturating_add(INVITATION_MS);
         let expires_at = utc(ends_ms)?;
@@ -140,6 +151,7 @@ impl Devices {
             code_sha256: hash(&code.0),
             ends_ms,
             wrong: 0,
+            for_owner,
         };
         *self
             .invitation
@@ -148,8 +160,15 @@ impl Devices {
         Ok(Invitation { code, expires_at })
     }
 
-    /// Lets a device in that shows the invitation, and gives it its token.
-    pub fn pair(&self, invitation: &str, name: &str, now_ms: i64) -> Result<(Device, DeviceToken)> {
+    /// Lets a device in that shows the invitation, and gives it its token. `approvals` is asked for only when the owner has invited a
+    /// device that acts for the owner. Without the key nobody comes in with such an invitation.
+    pub fn pair(
+        &self,
+        invitation: &str,
+        name: &str,
+        approvals: impl FnOnce() -> Result<Arc<Approvals>>,
+        now_ms: i64,
+    ) -> Result<(Device, DeviceToken)> {
         let is_name = !name.trim().is_empty()
             && name.chars().count() <= LONGEST_NAME
             && !name.chars().any(char::is_control);
@@ -159,20 +178,25 @@ impl Devices {
                 "a device needs a name of one line",
             ));
         }
-        self.accept(invitation, now_ms)?;
+        let for_owner = self.accept(invitation, now_ms)?;
         let token = DeviceToken::new();
-        let device = Device {
+        let mut device = Device {
             device_id: Id(format!("dev_{:032x}", rand::random::<u128>())),
             name: name.trim().to_owned(),
             token_sha256: hash_text(&token.0),
             paired_at: utc(now_ms)?,
+            owner_mark: None,
         };
+        if for_owner {
+            device.owner_mark = Some(approvals()?.mark(&device)?);
+        }
         self.store.insert(&device)?;
         Ok((device, token))
     }
 
-    /// Takes the invitation away when it is the right one, so that no second device can use it.
-    fn accept(&self, invitation: &str, now_ms: i64) -> Result<()> {
+    /// Takes the invitation away when it is the right one, so that no second device can use it. The answer says whether it is for a
+    /// device that acts for the owner.
+    fn accept(&self, invitation: &str, now_ms: i64) -> Result<bool> {
         let mut place = self
             .invitation
             .lock()
@@ -185,8 +209,9 @@ impl Devices {
             return Err(unknown());
         }
         if open.code_sha256.ct_eq(&hash(invitation)).into() {
+            let for_owner = open.for_owner;
             *place = None;
-            return Ok(());
+            return Ok(for_owner);
         }
         open.wrong += 1;
         if open.wrong >= WRONG_INVITATIONS {
@@ -198,6 +223,31 @@ impl Devices {
     /// Knows a device by its token.
     pub fn verify(&self, token: &str) -> Result<Device> {
         self.store.by_token(&hash_text(token))?.ok_or_else(unknown)
+    }
+
+    /// Lets a paired device act for the owner. The caller must be the owner, over a connection of the owner: a device never gives
+    /// the mark, not to itself and not to another one.
+    pub fn let_act_for_owner(&self, device_id: &Id, approvals: &Approvals) -> Result<Device> {
+        let mut device = self.store.paired(device_id)?.ok_or_else(unknown)?;
+        let mark = approvals.mark(&device)?;
+        if !self.store.set_mark(device_id, Some(&mark))? {
+            return Err(unknown());
+        }
+        device.owner_mark = Some(mark);
+        Ok(device)
+    }
+
+    /// Takes the mark back, and every unused yes that the device gave in the place of the owner. The answer says how many. The mark
+    /// goes first and needs no key.
+    pub fn stop_acting_for_owner(
+        &self,
+        device_id: &Id,
+        approvals: impl FnOnce() -> Result<Arc<Approvals>>,
+    ) -> Result<usize> {
+        if !self.store.set_mark(device_id, None)? {
+            return Err(unknown());
+        }
+        approvals()?.drop_owner_device(device_id)
     }
 
     /// Removes a device and takes back what it may still decide or has decided. The answer says how many approvals ended.
@@ -244,6 +294,33 @@ impl DeviceStore for MemoryDevices {
         let mut rows = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(rows
             .get_mut(&device_id.0)
-            .is_some_and(|(_, is_paired)| std::mem::replace(is_paired, false)))
+            .is_some_and(|(device, is_paired)| {
+                device.owner_mark = None;
+                std::mem::replace(is_paired, false)
+            }))
+    }
+
+    fn paired(&self, device_id: &Id) -> Result<Option<Device>> {
+        let rows = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let row = rows.get(&device_id.0).filter(|(_, is_paired)| *is_paired);
+        Ok(row.map(|(device, _)| device.clone()))
+    }
+
+    fn marked(&self) -> Result<Vec<Device>> {
+        let rows = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let marked = rows
+            .values()
+            .filter(|(device, is_paired)| *is_paired && device.owner_mark.is_some());
+        Ok(marked.map(|(device, _)| device.clone()).collect())
+    }
+
+    fn set_mark(&self, device_id: &Id, mark: Option<&str>) -> Result<bool> {
+        let mut rows = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let row = rows
+            .get_mut(&device_id.0)
+            .filter(|(_, is_paired)| *is_paired);
+        Ok(row
+            .map(|(device, _)| device.owner_mark = mark.map(str::to_owned))
+            .is_some())
     }
 }

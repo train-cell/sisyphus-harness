@@ -1,19 +1,162 @@
 //! Which processes belong to one run, also those that left its process group or lost their parent.
+//!
+//! Whoever is taken for a member gets SIGKILL, so a mistake here ends programs of the person. Once it did: the system answers "no"
+//! to every question about a file that is not there, and while the folder of a run was being removed, free programs looked like
+//! members. So nobody is a member because of what it may NOT do. A member is only who passes all of these, and every one of them
+//! alone keeps the programs of the person safe:
+//! - it began after the run did (`PrivateFolder::since`),
+//! - it is in a sandbox at all,
+//! - it may change the file `member`, and it may not change the canary beside it,
+//! - and after these answers the files are still the ones of the run, and this program, which is free, may change both.
+//!
+//! Without the folder nobody can be judged, and then nobody gets a signal (`Look::Lost`).
 
 use super::folder::PrivateFolder;
 use super::wall::unavailable;
-use crate::error::Result;
+use crate::error::{Code, Result, TrustError};
+use nix::errno::Errno;
+use nix::sys::signal::{Signal, kill};
+#[cfg(target_os = "macos")]
+use nix::unistd::getpgid;
 use nix::unistd::{Pid, getuid};
-use std::process::{Command, Stdio};
+use std::collections::HashSet;
+
+/// What a look at all processes of the user has shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Look {
+    /// So many processes of the run. Each of them got the signal.
+    Found(usize),
+    /// Nobody was found, but this look proves nothing.
+    Unsure,
+    /// No process of the run was there. Only a process of a run can start another one, so none will come.
+    Nobody,
+    /// The folder of the run is not the one that was made for it any more. Nobody can say who belongs to the run, now or later.
+    Lost,
+}
+
+/// Looks for the processes of one run, until a look finds nobody for sure.
+///
+/// A program can change its process all the time: it makes a child and ends, and the child does the same. When somebody asks
+/// about a process of the list, that one has ended already, and an ended process looks like a stranger. So on macOS a look
+/// counts only when everybody in the list was still there when it was asked. The list itself is made in one step by the system,
+/// and a process that ended after it can have left a child that is only in the next list.
+#[derive(Debug)]
+pub(super) struct Looks<'a> {
+    folder: &'a PrivateFolder,
+    /// The list of the look before. Who is new is asked first, because only the new ones may be in a hurry.
+    before: HashSet<Pid>,
+    /// Processes that had ended when they were asked. The list still has them until their parent has collected them.
+    ended: HashSet<Pid>,
+}
+
+impl<'a> Looks<'a> {
+    pub(super) fn new(folder: &'a PrivateFolder) -> Self {
+        Self {
+            folder,
+            before: HashSet::new(),
+            ended: HashSet::new(),
+        }
+    }
+
+    /// One look. Who belongs to the run gets the signal at once.
+    #[cfg(target_os = "macos")]
+    pub(super) fn look(&mut self, signal: Option<Signal>) -> Result<Look> {
+        if !tells_apart(self.folder) {
+            return Ok(Look::Lost);
+        }
+        let all: HashSet<Pid> = of_user()?.into_iter().collect();
+        let (known, new): (Vec<Pid>, Vec<Pid>) =
+            all.iter().partition(|pid| self.before.contains(pid));
+        self.ended.retain(|pid| all.contains(pid));
+        self.before = all;
+        let mut found = 0;
+        let mut is_sure = true;
+        for group in [new, known] {
+            for pid in group {
+                match member(pid, self.folder) {
+                    Member::Yes => {
+                        found += 1;
+                        send(pid, signal)?;
+                    }
+                    Member::No => {}
+                    // It had ended before this look began, so its children are in this list.
+                    Member::Ended if self.ended.contains(&pid) => {}
+                    Member::Ended => {
+                        self.ended.insert(pid);
+                        is_sure = false;
+                    }
+                    Member::Unknown => is_sure = false,
+                }
+            }
+            if !is_sure {
+                // The next list is worth more than the rest of this one.
+                break;
+            }
+        }
+        Ok(match (found, is_sure) {
+            (1.., _) => Look::Found(found),
+            // A folder that went away during the look made everybody a stranger.
+            (0, true) if !tells_apart(self.folder) => Look::Lost,
+            (0, true) => Look::Nobody,
+            (0, false) => Look::Unsure,
+        })
+    }
+
+    /// One look. Behind `bwrap` the processes have a table of their own, which ends with its first process, so nobody can stay
+    /// behind there. This look is for a wall that is not as it should be: two empty ones in a row are enough.
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn look(&mut self, signal: Option<Signal>) -> Result<Look> {
+        let own = Pid::this();
+        let all = of_user()?;
+        let members = all
+            .iter()
+            .filter(|pid| **pid != own && is_member(**pid, self.folder));
+        let mut found = 0;
+        for pid in members {
+            found += 1;
+            send(*pid, signal)?;
+        }
+        let was_empty = !self.before.is_empty();
+        self.before = if found == 0 {
+            all.into_iter().collect()
+        } else {
+            HashSet::new()
+        };
+        Ok(match found {
+            0 if was_empty => Look::Nobody,
+            0 => Look::Unsure,
+            _ => Look::Found(found),
+        })
+    }
+}
+
+fn send(pid: Pid, signal: Option<Signal>) -> Result<()> {
+    let Some(signal) = signal else {
+        return Ok(());
+    };
+    match kill(pid, signal) {
+        Ok(()) | Err(Errno::ESRCH) => Ok(()),
+        Err(error) => Err(TrustError::new(
+            Code::SandboxTeardown,
+            format!("a process of the sandbox cannot be stopped: {error}"),
+        )),
+    }
+}
+
+/// The processes of this user, as they are at one moment.
+#[cfg(target_os = "macos")]
+pub(super) fn of_user() -> Result<Vec<Pid>> {
+    system::processes_of(getuid()).ok_or_else(|| unavailable("the processes cannot be listed"))
+}
 
 /// The processes of this user.
+#[cfg(not(target_os = "macos"))]
 pub(super) fn of_user() -> Result<Vec<Pid>> {
-    // `ps` is the way to ask that needs no direct call into the system.
-    let done = Command::new("/bin/ps")
+    let done = std::process::Command::new("/bin/ps")
         .args(["-axo", "pid=,uid="])
         .env_clear()
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .output();
     let done = done
         .ok()
@@ -30,25 +173,86 @@ pub(super) fn of_user() -> Result<Vec<Pid>> {
     Ok(text.lines().filter_map(of_line).collect())
 }
 
-/// The processes that run behind the wall of this folder.
-pub(super) fn of_run(folder: &PrivateFolder) -> Result<Vec<Pid>> {
-    let own = Pid::this();
-    Ok(of_user()?
-        .into_iter()
-        .filter(|pid| *pid != own && is_member(*pid, folder))
-        .collect())
+/// What the system says about a process and a run.
+#[cfg(target_os = "macos")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Member {
+    Yes,
+    /// It is free or in another sandbox, and it was there when it was asked.
+    No,
+    /// It is not there any more. What the system says about such a one means nothing.
+    Ended,
+    Unknown,
 }
 
-/// Asks the system what a process may do. Only a process of this run may change the sign of the run and not the canary
+/// Asks the system what a process may do. Only a process of this run may change the file `member` of the run and not the canary
 /// beside it: a free process may change both, and another sandbox or a process that has ended neither.
 #[cfg(target_os = "macos")]
-pub(super) fn is_member(pid: Pid, folder: &PrivateFolder) -> bool {
+fn member(pid: Pid, folder: &PrivateFolder) -> Member {
     // The order matters, because each question is answered at its own moment. A program that is just entering another sandbox
-    // may change everything before and little after, so "sign, then canary" would take it for one of this run and stop it.
-    // Nobody leaves a sandbox again: a closed canary first says that the next answer is final. The last question is for a
-    // process id that went to a free program in between.
-    let is_closed = || policy::may_write(pid, &folder.canary()) == Some(false);
-    is_closed() && policy::may_write(pid, &folder.sign()) == Some(true) && is_closed()
+    // may change everything before and little after, so "member, then canary" would take it for one of this run and stop it.
+    // Nobody leaves a sandbox again: a closed canary first says that the next answer is final. The second question about it is
+    // for a process id that went to a free program in between.
+    let canary = || system::may_write(pid, &folder.canary());
+    match canary() {
+        // An ended process may change nothing, so this one is there.
+        Some(true) => return Member::No,
+        Some(false) => {}
+        None => return Member::Unknown,
+    }
+    match system::may_write(pid, &folder.member()) {
+        Some(true) => {}
+        Some(false) if getpgid(Some(pid)).is_err() => return Member::Ended,
+        Some(false) => return Member::No,
+        None => return Member::Unknown,
+    }
+    // From here on every answer but a clear one is "unknown". The last question is whether the files were there all the time: a
+    // file that was removed does not come back.
+    let is_proven = pid != Pid::this()
+        && canary() == Some(false)
+        && system::is_in_a_sandbox(pid) == Some(true)
+        && system::began(pid).is_some_and(|began| began >= folder.since())
+        && tells_apart(folder);
+    if is_proven {
+        Member::Yes
+    } else {
+        Member::Unknown
+    }
+}
+
+/// Whether the two files can tell a member from others now: they are the ones of the run, and the system says about this
+/// program, which is in no sandbox, that it may change both. About files that are not there it says "no" for everybody.
+#[cfg(target_os = "macos")]
+fn tells_apart(folder: &PrivateFolder) -> bool {
+    let may_write = |file: &std::path::Path| system::may_write(Pid::this(), file) == Some(true);
+    folder.is_whole() && may_write(&folder.canary()) && may_write(&folder.member())
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn is_member(pid: Pid, folder: &PrivateFolder) -> bool {
+    member(pid, folder) == Member::Yes
+}
+
+/// A moment on the clock by which the system says when a process began: microseconds on macOS, hundredths of a second since the
+/// start of the machine on Linux.
+pub(super) type Moment = u64;
+
+/// When a run with this folder began at the earliest: the folder is made first.
+#[cfg(target_os = "macos")]
+pub(super) fn begin_of_run(top: &std::path::Path) -> Option<Moment> {
+    let made = std::fs::metadata(top).ok()?.created().ok()?;
+    let since = made.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_micros()).ok()
+}
+
+/// When a run with this folder began at the earliest. The one who made the folder asks right after that. For somebody who only
+/// found the folder this is now, so nobody is taken for a member; no warden is needed on Linux.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn begin_of_run(_: &std::path::Path) -> Option<Moment> {
+    let text = std::fs::read_to_string("/proc/uptime").ok()?;
+    let (seconds, parts) = text.split_whitespace().next()?.split_once('.')?;
+    let parts: u64 = format!("{parts:0<2}").get(..2)?.parse().ok()?;
+    Some(seconds.parse::<u64>().ok()? * 100 + parts)
 }
 
 /// The only place of this crate that calls the system directly.
@@ -56,49 +260,39 @@ pub(super) fn is_member(pid: Pid, folder: &PrivateFolder) -> bool {
 #[allow(
     unsafe_code,
     reason = "Only the system knows which sandbox a process is in: a child can leave its group, its session and its \
-              parent, and no crate of the project offers this question. The call reads two texts that end with a zero \
-              byte and live longer than the call, and it changes nothing."
+              parent, and no crate of the project offers this question, a list of all processes in one step, or the moment at \
+              which one began. The first call reads two texts that end with a zero byte and live longer than the call, or none, \
+              and it changes nothing. The other two write into a buffer that is as long as they are told."
 )]
-mod policy {
-    use nix::unistd::Pid;
-    use std::ffi::{CString, c_char, c_int};
-    use std::os::unix::ffi::OsStrExt;
-    use std::path::Path;
-
-    unsafe extern "C" {
-        fn sandbox_check(pid: c_int, operation: *const c_char, filter: c_int, ...) -> c_int;
-    }
-    /// `SANDBOX_FILTER_PATH` with `SANDBOX_CHECK_NO_REPORT`: about one path, and without a line in the log of the system.
-    const PATH_QUIETLY: c_int = 1 | 0x4000_0000;
-
-    /// Whether a process may write a file that exists. Nothing when the system has no answer.
-    pub(super) fn may_write(pid: Pid, path: &Path) -> Option<bool> {
-        let path = CString::new(path.as_os_str().as_bytes()).ok()?;
-        let operation = c"file-write-data";
-        match unsafe {
-            sandbox_check(
-                pid.as_raw(),
-                operation.as_ptr(),
-                PATH_QUIETLY,
-                path.as_ptr(),
-            )
-        } {
-            0 => Some(true),
-            1 => Some(false),
-            _ => None,
-        }
-    }
-}
+mod system;
 
 /// On Linux a process of the run lives in a mount namespace that has the folder of the run, and in none of the outside.
 #[cfg(not(target_os = "macos"))]
 pub(super) fn is_member(pid: Pid, folder: &PrivateFolder) -> bool {
+    let facts = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    if began(&facts).is_none_or(|began| began < folder.since()) {
+        return false;
+    }
     let of = |pid: &str, name: &str| std::path::PathBuf::from(format!("/proc/{pid}/{name}"));
     let mounts = std::fs::read_to_string(of(&pid.to_string(), "mountinfo")).unwrap_or_default();
     let theirs = std::fs::read_link(of(&pid.to_string(), "ns/mnt")).ok();
     theirs.is_some()
         && theirs != std::fs::read_link(of("self", "ns/mnt")).ok()
         && has_mount(&mounts, folder.inside())
+}
+
+/// When a process began, from the line `/proc/<pid>/stat`: its field 22. The name in the second field may have spaces and
+/// brackets, so counting begins after the last bracket.
+#[cfg_attr(
+    target_os = "macos",
+    allow(
+        dead_code,
+        reason = "only Linux has this line; its test runs everywhere"
+    )
+)]
+fn began(facts: &str) -> Option<Moment> {
+    let after = facts.rsplit_once(')')?.1;
+    after.split_whitespace().nth(19)?.parse().ok()
 }
 
 /// True when a table of mounts (`/proc/<pid>/mountinfo`) has a folder as a mount point.
@@ -117,58 +311,5 @@ fn has_mount(table: &str, folder: &std::path::Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn this_program_runs_and_belongs_to_no_run() {
-        let folder = PrivateFolder::new().unwrap();
-        assert!(of_user().unwrap().contains(&Pid::this()));
-        assert!(!is_member(Pid::this(), &folder));
-        assert!(!is_member(Pid::from_raw(1), &folder));
-        assert_eq!(of_run(&folder).unwrap(), []);
-    }
-
-    /// Every member gets a signal at the end of a run, so a stranger that is taken for one would be killed. This test only
-    /// asks and sends nothing.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_program_that_enters_another_sandbox_is_never_a_member() {
-        let folder = PrivateFolder::new().unwrap();
-        let canary = folder.canary().canonicalize().unwrap();
-        let place = canary.parent().unwrap().to_str().unwrap();
-        let profile = format!("(version 1)(allow default)(deny file-write* (subpath \"{place}\"))");
-        let mut asked = 0;
-        let mut taken = 0;
-        for _ in 0..300 {
-            let mut stranger = Command::new("/usr/bin/sandbox-exec")
-                .args(["-p", &profile, "/usr/bin/true"])
-                .spawn()
-                .unwrap();
-            let pid = Pid::from_raw(stranger.id().cast_signed());
-            while stranger.try_wait().unwrap().is_none() {
-                taken += usize::from(is_member(pid, &folder));
-                asked += 1;
-            }
-        }
-        assert!(asked > 300, "{asked}");
-        assert_eq!(
-            taken, 0,
-            "a stranger was taken for a member, in {asked} questions"
-        );
-    }
-
-    #[test]
-    fn a_table_of_mounts_names_the_folder_of_its_run() {
-        let table = "36 35 98:0 / / ro - ext4 /dev/root ro\n40 36 98:0 /x /tmp/harness-box-a/in rw,nosuid - ext4 /dev/root rw\n";
-        assert!(has_mount(
-            table,
-            std::path::Path::new("/tmp/harness-box-a/in")
-        ));
-        assert!(!has_mount(
-            table,
-            std::path::Path::new("/tmp/harness-box-a")
-        ));
-        assert!(!has_mount("", std::path::Path::new("/tmp")));
-    }
-}
+#[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+mod tests;

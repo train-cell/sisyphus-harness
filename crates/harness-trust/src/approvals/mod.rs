@@ -3,16 +3,20 @@
 //! This crate owns the record, its seal, the short code and every comparison. A store keeps the rows. It is not trusted with
 //! their content: a row that somebody changed is refused. It is trusted not to go back in time, because an older row has a
 //! right seal too.
+//!
+//! One person has several surfaces. A device that the owner has marked acts for the owner: it may answer a question to the owner
+//! that was asked while it had the mark, as long as it has the mark and is paired. The list of these devices is a part of what
+//! is sealed, so nobody joins it later, and an answer says who gave it.
 
 mod action;
 mod devices;
 mod seal;
 mod store;
 
-pub use action::{Action, Decider, Pending, Question};
+pub use action::{Action, Answers, Bound, Decider, Pending, Question, Sealed};
 pub use devices::{Device, DeviceStore, DeviceToken, Devices, Invitation, MemoryDevices};
 pub use seal::ApprovalKey;
-pub use store::{ApprovalStore, Effect, MemoryApprovals};
+pub use store::{ApprovalStore, Effect, MemoryApprovals, Rows};
 
 use crate::error::{Code, Result, TrustError};
 use harness_protocol::canonical::canonical_sha256;
@@ -39,6 +43,7 @@ const ROUNDS: u32 = 4;
 #[derive(Debug)]
 pub struct Approvals {
     store: Arc<dyn ApprovalStore>,
+    devices: Arc<dyn DeviceStore>,
     key: ApprovalKey,
 }
 
@@ -64,8 +69,39 @@ fn milliseconds(time: &UtcTime) -> i64 {
 
 impl Approvals {
     #[must_use]
-    pub fn new(store: Arc<dyn ApprovalStore>, key: ApprovalKey) -> Self {
-        Self { store, key }
+    pub fn new(
+        store: Arc<dyn ApprovalStore>,
+        devices: Arc<dyn DeviceStore>,
+        key: ApprovalKey,
+    ) -> Self {
+        Self {
+            store,
+            devices,
+            key,
+        }
+    }
+
+    /// The paired devices that act for the owner at this moment, in order.
+    pub fn owner_devices(&self) -> Result<Vec<Id>> {
+        let mut found = Vec::new();
+        for device in self.devices.marked()? {
+            if self.key.is_marked(&device)? {
+                found.push(device.device_id);
+            }
+        }
+        found.sort_by(|one, other| one.0.cmp(&other.0));
+        Ok(found)
+    }
+
+    /// The mark of a device that acts for the owner. Only the owner may ask for it, over a connection of the owner.
+    pub(super) fn mark(&self, device: &Device) -> Result<String> {
+        self.key.mark(device)
+    }
+
+    /// Whether this device may answer this question of the owner now: it was in the list when the question was asked, and it still
+    /// acts for the owner. A question to one device has an empty list.
+    fn acts_for_owner(&self, sealed: &Sealed, device_id: &Id) -> Result<bool> {
+        Ok(sealed.owner_devices().contains(device_id) && self.owner_devices()?.contains(device_id))
     }
 
     /// Asks a person (`trust.approval_create`). The question ends by itself after `life`.
@@ -80,7 +116,7 @@ impl Approvals {
                 )
             })?;
         let random: [u128; 3] = rand::random();
-        let mut record = ApprovalRecord {
+        let record = ApprovalRecord {
             approval_id: Id(format!("apr_{:032x}", random[0])),
             session_id: action.session_id.clone(),
             project_id: action.project_id.clone(),
@@ -115,18 +151,31 @@ impl Approvals {
                 "the action does not fit the contract of an approval",
             )
         })?;
-        self.key.seal(&mut record)?;
-        self.store.insert(&record)?;
-        self.question(record)
+        let is_for_owner = action.grant_id.is_none();
+        let owner_devices = if is_for_owner && !action.is_for_the_owner_alone() {
+            self.owner_devices()?
+        } else {
+            Vec::new()
+        };
+        let mut sealed = Sealed {
+            record,
+            bound: Some(Bound {
+                owner_devices,
+                answered_by: None,
+            }),
+        };
+        self.key.seal(&mut sealed)?;
+        self.store.insert(&sealed)?;
+        self.question(sealed)
     }
 
-    fn question(&self, record: ApprovalRecord) -> Result<Question> {
+    fn question(&self, record: Sealed) -> Result<Question> {
         let short_code = self.key.short_code(&record)?;
         Ok(Question { record, short_code })
     }
 
     /// One record, when its seal is right.
-    fn load(&self, approval_id: &Id) -> Result<ApprovalRecord> {
+    fn load(&self, approval_id: &Id) -> Result<Sealed> {
         let record = self
             .store
             .load(approval_id)?
@@ -143,23 +192,42 @@ impl Approvals {
 
     /// Every approval that is not over, and the numbers of the rows with a wrong seal. One bad row must not keep people from
     /// all the others, so it is set aside here and named, and nothing below works with it.
-    fn open(&self) -> Result<(Vec<ApprovalRecord>, Vec<Id>)> {
-        let (mut good, mut tampered) = (Vec::new(), Vec::new());
-        for record in self.store.open()? {
+    fn open(&self) -> Result<Rows> {
+        self.checked(self.store.open()?)
+    }
+
+    fn checked(&self, rows: Rows) -> Result<Rows> {
+        let mut checked = Rows {
+            tampered: rows.tampered,
+            ..Rows::default()
+        };
+        for record in rows.records {
             match self.key.check(&record) {
-                Ok(()) => good.push(record),
+                Ok(()) => checked.records.push(record),
                 Err(error) if error.code() == Code::ApprovalTampered => {
-                    tampered.push(record.approval_id);
+                    checked.tampered.push(record.record.approval_id);
                 }
                 Err(error) => return Err(error),
             }
         }
-        Ok((good, tampered))
+        Ok(checked)
+    }
+
+    /// The answers that people gave in a run, and who gave them.
+    pub fn answers(&self, run_id: &Id) -> Result<Answers> {
+        let rows = self.checked(self.store.of_run(run_id)?)?;
+        let is_answer = |record: &Sealed| {
+            record.resolved_by_surface.is_some() && record.run_id.as_ref() == Some(run_id)
+        };
+        Ok(Answers {
+            given: rows.records.into_iter().filter(is_answer).collect(),
+            tampered: rows.tampered,
+        })
     }
 
     /// The questions that wait for an answer.
     pub fn pending(&self, now_ms: i64) -> Result<Pending> {
-        let (records, tampered) = self.open()?;
+        let Rows { records, tampered } = self.open()?;
         let questions = records
             .into_iter()
             .filter(|record| record.status == ApprovalStatus::Pending && !is_over(record, now_ms))
@@ -172,13 +240,17 @@ impl Approvals {
     }
 
     /// Finds the question that a person means by its short code. Wrong codes are counted for each person.
-    pub fn find(&self, principal: &Id, typed: &str, now_ms: i64) -> Result<ApprovalRecord> {
+    pub fn find(&self, principal: &Id, typed: &str, now_ms: i64) -> Result<Sealed> {
         self.take_try(principal, now_ms)?;
-        let questions = self.pending(now_ms)?.questions;
-        let theirs = questions
-            .into_iter()
-            .filter(|question| question.record.principal == *principal);
-        let found = named(theirs, typed)?;
+        let mut theirs = Vec::new();
+        for question in self.pending(now_ms)?.questions {
+            if question.record.principal == *principal
+                || self.acts_for_owner(&question.record, principal)?
+            {
+                theirs.push(question);
+            }
+        }
+        let found = named(theirs.into_iter(), typed)?;
         self.store.clear_tries(principal)?;
         Ok(found)
     }
@@ -203,7 +275,7 @@ impl Approvals {
         decider: &Decider,
         decision: &ApprovalDecision,
         now_ms: i64,
-    ) -> Result<ApprovalRecord> {
+    ) -> Result<Sealed> {
         let record = self.load(&decision.approval_id)?;
         let kind = decider.principal.kind;
         let has_grant = match kind {
@@ -212,10 +284,14 @@ impl Approvals {
             // A program cannot say yes, not even to itself.
             PrincipalKind::Worker | PrincipalKind::Cron | PrincipalKind::System => false,
         };
+        let own = &decider.principal.id;
+        let is_asked = record.principal == *own && record.grant_id == decider.grant_id;
         let is_theirs = has_grant
             && decision.decided_by == decider.principal
-            && record.principal == decider.principal.id
-            && record.grant_id == decider.grant_id;
+            && (is_asked
+                || (kind == PrincipalKind::Device
+                    && decider.grant_id.as_ref() == Some(own)
+                    && self.acts_for_owner(&record, own)?));
         let surface = serde_json::to_value(decision.decided_by_surface)
             .ok()
             .filter(|_| !matches!(decision.decided_by_surface, Surface::Cron | Surface::Eval))
@@ -248,7 +324,8 @@ impl Approvals {
         }
         match &decision.short_code {
             Some(typed) => {
-                self.take_try(&record.principal, now_ms)?;
+                // Wrong codes of a device do not keep the owner from answering.
+                self.take_try(own, now_ms)?;
                 if !seal::is_same(
                     &self.key.short_code(&record)?,
                     seal::read_code(typed).as_deref(),
@@ -258,7 +335,7 @@ impl Approvals {
                         "the code belongs to another question",
                     ));
                 }
-                self.store.clear_tries(&record.principal)?;
+                self.store.clear_tries(own)?;
             }
             // In a chat an answer can meet the wrong question.
             None if kind == PrincipalKind::Channel => {
@@ -270,11 +347,12 @@ impl Approvals {
             None => {}
         }
         let mut decided = record.clone();
-        decided.status = match decision.decision {
+        decided.record.status = match decision.decision {
             ApprovalDecisionKind::Approved => ApprovalStatus::Approved,
             ApprovalDecisionKind::Denied => ApprovalStatus::Denied,
         };
-        decided.resolved_by_surface = Some(surface);
+        decided.record.resolved_by_surface = Some(surface);
+        decided.bound.get_or_insert_default().answered_by = Some(decider.principal.clone());
         self.swap(&record, decided, None)
     }
 
@@ -286,7 +364,7 @@ impl Approvals {
         now: &Action,
         effect: Effect,
         now_ms: i64,
-    ) -> Result<ApprovalRecord> {
+    ) -> Result<Sealed> {
         let record = self.load(approval_id)?;
         match record.status {
             ApprovalStatus::Pending => {
@@ -323,8 +401,17 @@ impl Approvals {
                 "base_revision has moved since the approval; ask again",
             ));
         }
+        // The yes of a device is worth as much as the device is now, and it never was one for what only the owner answers.
+        if let Some(device_id) = record.device_for_owner()
+            && (now.is_for_the_owner_alone() || !self.acts_for_owner(&record, device_id)?)
+        {
+            return Err(refused(
+                Code::Denied,
+                "the device that said yes does not act for the owner here; ask again",
+            ));
+        }
         let mut used = record.clone();
-        used.consumed_at_utc = Some(utc(now_ms)?);
+        used.record.consumed_at_utc = Some(utc(now_ms)?);
         self.swap(&record, used, Some(&effect))
     }
 
@@ -334,14 +421,25 @@ impl Approvals {
     }
 
     /// Takes back every open question and every unused yes of a device or a channel that was removed. The answer says how many.
-    /// The caller removes the device first, so that it can say nothing new.
+    /// The caller removes the device first, so that it can say nothing new. A question to the owner stays open, for the owner.
     pub fn drop_grant(&self, grant_id: &Id) -> Result<usize> {
+        self.drop_all(|record| {
+            record.grant_id.as_ref() == Some(grant_id)
+                || record.device_for_owner() == Some(grant_id)
+        })
+    }
+
+    /// Takes back every unused yes that a device gave in the place of the owner. What it was asked itself stays.
+    pub(super) fn drop_owner_device(&self, device_id: &Id) -> Result<usize> {
+        self.drop_all(|record| record.device_for_owner() == Some(device_id))
+    }
+
+    fn drop_all(&self, is_theirs: impl Fn(&Sealed) -> bool) -> Result<usize> {
         let mut count = 0;
         // A yes that arrives at the same moment is faster than one round. After it nothing but its use can change the record.
         for _ in 0..ROUNDS {
-            let is_theirs = |record: &ApprovalRecord| record.grant_id.as_ref() == Some(grant_id);
-            count += self.end_all(ApprovalStatus::Denied, is_theirs)?;
-            if !self.open()?.0.iter().any(is_theirs) {
+            count += self.end_all(ApprovalStatus::Denied, &is_theirs)?;
+            if !self.open()?.records.iter().any(&is_theirs) {
                 return Ok(count);
             }
         }
@@ -351,22 +449,18 @@ impl Approvals {
         ))
     }
 
-    fn end_all(
-        &self,
-        status: ApprovalStatus,
-        which: impl Fn(&ApprovalRecord) -> bool,
-    ) -> Result<usize> {
+    fn end_all(&self, status: ApprovalStatus, which: impl Fn(&Sealed) -> bool) -> Result<usize> {
         let mut count = 0;
-        for record in self.open()?.0.iter().filter(|record| which(record)) {
+        for record in self.open()?.records.iter().filter(|record| which(record)) {
             count += usize::from(self.end(record, status)?);
         }
         Ok(count)
     }
 
     /// Ends a record without an answer of a person. False when it changed in between.
-    fn end(&self, record: &ApprovalRecord, status: ApprovalStatus) -> Result<bool> {
+    fn end(&self, record: &Sealed, status: ApprovalStatus) -> Result<bool> {
         let mut ended = record.clone();
-        ended.status = status;
+        ended.record.status = status;
         match self.swap(record, ended, None) {
             Ok(_) => Ok(true),
             Err(error) if error.code() == Code::CommandConflict => Ok(false),
@@ -375,13 +469,8 @@ impl Approvals {
     }
 
     /// The one way to change a record: a new seal, a higher revision, and only when nobody else was faster.
-    fn swap(
-        &self,
-        from: &ApprovalRecord,
-        mut to: ApprovalRecord,
-        effect: Option<&Effect>,
-    ) -> Result<ApprovalRecord> {
-        to.decision_revision = from.decision_revision + 1;
+    fn swap(&self, from: &Sealed, mut to: Sealed, effect: Option<&Effect>) -> Result<Sealed> {
+        to.record.decision_revision = from.decision_revision + 1;
         self.key.seal(&mut to)?;
         if self.store.swap(from, &to, effect)? {
             Ok(to)
@@ -395,7 +484,7 @@ impl Approvals {
 }
 
 /// The one question with this code. All of them are compared, so the time says nothing about how many begin alike.
-fn named(questions: impl Iterator<Item = Question>, typed: &str) -> Result<ApprovalRecord> {
+fn named(questions: impl Iterator<Item = Question>, typed: &str) -> Result<Sealed> {
     let typed = seal::read_code(typed);
     let mut found =
         questions.filter(|question| seal::is_same(&question.short_code, typed.as_deref()));
@@ -438,6 +527,7 @@ mod tests {
             project_id: Id("p1".to_owned()),
             run_id: None,
             kind: ApprovalKind::ToolExec,
+            ring: None,
             summary: "Τρέχει make".to_owned(),
             payload: Map::new(),
             principal: Id("owner".to_owned()),
@@ -454,7 +544,11 @@ mod tests {
             },
         };
         let key = ApprovalKey::of(&crate::secrets::MemoryStore::default()).unwrap();
-        let approvals = Approvals::new(Arc::new(MemoryApprovals::default()), key);
+        let approvals = Approvals::new(
+            Arc::new(MemoryApprovals::default()),
+            Arc::new(MemoryDevices::default()),
+            key,
+        );
         let ask = |code: &str| Question {
             short_code: code.to_owned(),
             ..approvals
