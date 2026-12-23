@@ -1,9 +1,10 @@
 """The place of one attempt (plan §11.3, card M0.4 item 2): its folders and its environment.
 
-A run has one folder below the temporary base, and each attempt a fresh folder in it with its own
-HOME, TMPDIR and APP_HOME. An arm that goes up from its work folder finds its own folders, then the
-folder of the run, which holds nothing of another attempt, and then the temporary base. The suite
-and the results are never above it. The environment is built from an allowlist.
+A run has one folder below the temporary base. It is made anew for each attempt, which gets a fresh
+folder in it with its own HOME, TMPDIR and APP_HOME. An arm that goes up from its work folder finds
+its own folders, then the folder of the run, which holds nothing of another attempt, and then the
+temporary base. The suite and the results are never above it. The environment is built from an
+allowlist.
 
 This is not an operating-system sandbox: a program can still read whatever its user may read. The
 guide lists what that means; the sandbox of M1.2 ends it.
@@ -16,11 +17,13 @@ import re
 import secrets
 import sys
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 from harness_eval.arena.cleanup import remove_tree, set_aside
 from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.rights import stands
 
 HOST_ALLOWLIST = ("LANG", "LC_ALL", "LC_CTYPE")
 # Fixed for every attempt, so a result never depends on the machine's own settings.
@@ -40,6 +43,8 @@ FIXED_ENV = {
 }
 MARK = re.compile(r"attempt-[0-9a-f]{32}")
 RUN_TOKEN = re.compile(r"[0-9a-f]{32}")
+# So many names for the folder of a run, when the folders of the names before cannot be removed.
+MAX_PLACES = 20
 
 
 @dataclass(frozen=True)
@@ -49,7 +54,6 @@ class AttemptFolders:
     home: Path
     tmp: Path
     app_home: Path
-    log: Path
 
 
 def new_mark() -> str:
@@ -66,10 +70,9 @@ def make_folders(run_folder: Path, mark: str) -> AttemptFolders:
         home=root / "home",
         tmp=root / "tmp",
         app_home=root / "app_home",
-        log=root / "log",
     )
     root.mkdir(mode=0o700)
-    for folder in (folders.work, folders.home, folders.tmp, folders.app_home, folders.log):
+    for folder in (folders.work, folders.home, folders.tmp, folders.app_home):
         folder.mkdir(mode=0o700)
     return folders
 
@@ -95,6 +98,8 @@ def check_layout(suite: Path, out: Path, tmp_base: Path) -> None:
             raise ArenaError(
                 "ERR_FOLDER_OVERLAP", f"the {left_name} and the {right_name} folder overlap"
             )
+    if stands(tmp_base) and not tmp_base.is_dir():
+        raise ArenaError("ERR_TMP_BASE", "the temporary folder is no folder")
     repository = _repository_of(suite)
     if repository is not None and repository in tmp_base.parents:
         raise ArenaError(
@@ -104,31 +109,80 @@ def check_layout(suite: Path, out: Path, tmp_base: Path) -> None:
         )
 
 
-def run_folder_of(tmp_base: Path, token: str) -> Path:
-    """The folder of a run. Its name is random, so a folder with this name is the one of this run
-    and nobody else's."""
-    if not RUN_TOKEN.fullmatch(token):
-        raise ArenaError("ERR_JOURNAL_CORRUPT", "the run has no token of ours")
-    return tmp_base / f"run-{token}"
+@dataclass(frozen=True)
+class RunPlace:
+    """Where the attempts of one run happen. The name of its folder is random, so a folder with
+    this name belongs to this run and to nobody else. Every program of the run has the name in its
+    environment."""
+
+    base: Path
+    token: str
+
+    def __post_init__(self) -> None:
+        if not RUN_TOKEN.fullmatch(self.token):
+            raise ArenaError("ERR_JOURNAL_CORRUPT", "the run has no token of ours")
+
+    @property
+    def mark(self) -> str:
+        return f"run-{self.token}"
+
+    def folders(self) -> list[Path]:
+        """What is there now of this run, also when an arm gave it a longer name."""
+        try:
+            found = sorted(self.base.iterdir())
+        except OSError:
+            # intentionally ignored: no base, no folders; the next `open` says what is wrong
+            return []
+        return [path for path in found if path.name.startswith(self.mark)]
+
+    def open(self) -> Path:
+        """An empty folder for the next attempt. What an arm left in the last one may show an
+        answer, or may break the next attempt, so nothing of it stays. A folder that cannot be
+        removed is shut, and the next name is taken."""
+        self._open_base()
+        for folder in self.folders():
+            try:
+                remove_tree(folder)
+            except (ArenaError, RecursionError):
+                with suppress(OSError):
+                    folder.chmod(0)
+        for number in range(1, MAX_PLACES + 1):
+            folder = self.base / (self.mark if number == 1 else f"{self.mark}-{number}")
+            if stands(folder):
+                continue
+            try:
+                folder.mkdir(mode=0o700)
+            except OSError as error:
+                raise ArenaError("ERR_RUN_FOLDER", f"{folder}: {error.strerror}") from error
+            return folder
+        raise ArenaError("ERR_RUN_FOLDER", f"{self.base}: too many folders cannot be removed")
+
+    def _open_base(self) -> None:
+        if self.base.is_symlink() or not self.base.is_dir():
+            remove_tree(self.base)  # an arm put something else in its place
+        self.base.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.base.stat().st_uid != os.getuid():
+            raise ArenaError("ERR_TMP_BASE", "the temporary folder belongs to another user")
+
+    def close(self) -> list[str]:
+        """Remove everything of this run. What cannot be removed is moved aside; its places are
+        returned."""
+        kept: list[str] = []
+        for folder in self.folders():
+            try:
+                remove_tree(folder)
+            except (ArenaError, RecursionError):
+                kept.append(put_away(folder, self.base))
+        return kept
 
 
-def open_run_folder(folder: Path) -> None:
-    """Make the folder of a run below its base."""
-    base = folder.parent
-    base.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if base.stat().st_uid != os.getuid():
-        raise ArenaError("ERR_TMP_BASE", "the temporary folder belongs to another user")
-    folder.mkdir(mode=0o700)
-
-
-def close_run_folder(folder: Path) -> str | None:
-    """Remove the folder of a run with everything a killed runner left in it, because it may show
-    an answer to the next arm. What cannot be removed is moved aside; its place is returned."""
+def put_away(folder: Path, base: Path) -> str:
+    """Move a folder that cannot be removed aside, or leave it when that fails too. Returns its
+    place, so that the report hides nothing."""
     try:
-        remove_tree(folder)
-    except (ArenaError, RecursionError):
-        return str(set_aside(folder, folder.parent))
-    return None
+        return str(set_aside(folder, base))
+    except OSError as error:
+        return f"{folder} ({error.strerror})"
 
 
 def clean_path(path: str) -> str:

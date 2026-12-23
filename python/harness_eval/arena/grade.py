@@ -93,6 +93,7 @@ def grade(
     text = folders.root / "transcript.txt"
     text.write_text(transcript or "", encoding="utf-8", errors="backslashreplace")
     try:
+        # The output needs no copy: an attempt that ends in the middle of this is judged anew.
         result = run_bounded(
             grader_command(task.folder, workspace, text, folders.root / "compiled"),
             cwd=folders.work,
@@ -100,7 +101,7 @@ def grade(
             deadline_s=GRADER_LIMIT_S,
             grace_s=grace_s,
             output_limit=GRADER_OUTPUT_LIMIT,
-            log_dir=folders.log,
+            copy_dir=None,
             stdin_text=None,
             mark=mark,
             on_start=on_start,

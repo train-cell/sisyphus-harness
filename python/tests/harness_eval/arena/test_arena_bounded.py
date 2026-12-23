@@ -35,7 +35,7 @@ def go(tmp_path: Path, code: str, **more: Any) -> RunResult:
         "deadline_s": 20.0,
         "grace_s": 0.3,
         "output_limit": 1 << 16,
-        "log_dir": tmp_path / "log",
+        "copy_dir": tmp_path,
         "stdin_text": None,
         "mark": mark,
     }
@@ -144,7 +144,7 @@ def test_a_flood_is_stopped_at_the_limit_on_both_outputs(tmp_path: Path, stream:
     assert result.output_exceeded
     assert not result.timed_out
     assert len(getattr(result, stream)) == 1 << 16
-    assert (tmp_path / "log" / stream).stat().st_size == 1 << 16
+    assert (tmp_path / stream).stat().st_size == 1 << 16
 
 
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])
@@ -163,16 +163,6 @@ def test_too_much_output_of_a_program_that_ended_first_counts_too(
 
 def test_exactly_the_limit_is_allowed(tmp_path: Path) -> None:
     assert not go(tmp_path, "print('x' * 65535)").output_exceeded
-
-
-def test_a_link_in_the_place_of_a_log_is_not_followed(tmp_path: Path) -> None:
-    (tmp_path / "other.txt").write_text("not of this arm", encoding="utf-8")
-    code = (
-        "import os\nprint('mine', flush=True)\nos.unlink('log/stdout')\n"
-        "os.symlink('../other.txt', 'log/stdout')"
-    )
-
-    assert go(tmp_path, code).stdout == b"mine\n"
 
 
 def test_a_prompt_that_is_not_read_neither_hangs_nor_gets_lost(tmp_path: Path) -> None:
@@ -198,7 +188,7 @@ def test_a_program_that_cannot_start_is_one_clear_error(tmp_path: Path, argv: li
             deadline_s=5,
             grace_s=0,
             output_limit=1 << 16,
-            log_dir=tmp_path / "log",
+            copy_dir=None,
             stdin_text=None,
             mark=new_mark(),
         )

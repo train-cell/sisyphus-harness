@@ -8,27 +8,45 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.rights import stands
 
 # Kind, size, modification time, change time and number of the file. A program can set the
 # modification time back; the change time it cannot, and a change of the rights moves it too.
 Entry = tuple[str, int, int, int, int]
 
 
-def snapshot(paths: Iterable[Path], *, skip: Iterable[Path] = ()) -> dict[str, Entry]:
-    """Every entry below the given folders. Links are not followed. A folder that cannot be read
-    is an error, never a quiet gap. `skip` names files that the runner itself writes."""
+def snapshot(
+    paths: Iterable[Path], *, skip: Iterable[Path] = (), gaps: bool = False
+) -> dict[str, Entry]:
+    """Every entry below the given folders. Links are not followed. `skip` names files that the
+    runner itself writes. What cannot be read is an error, never a quiet gap. With `gaps` it is
+    missing in the answer: compared with an earlier look, all of it has changed."""
     skipped = {str(path) for path in skip}
     found: dict[str, Entry] = {}
+
+    def note(path: Path) -> None:
+        try:
+            found[str(path)] = _entry(path)
+        except OSError as error:
+            if not gaps:
+                _unreadable(error)
+
     for base in paths:
-        if not os.path.lexists(base):
+        if not stands(base):
             continue
-        found[str(base)] = _entry(base)
-        for folder, names, files in os.walk(base, followlinks=False, onerror=_unreadable):
+        note(base)
+        for folder, names, files in os.walk(
+            base, followlinks=False, onerror=None if gaps else _unreadable
+        ):
             for name in (*names, *files):
                 path = Path(folder) / name
                 if str(path) not in skipped:
-                    found[str(path)] = _entry(path)
+                    note(path)
     return found
+
+
+def folders_in(entries: Mapping[str, Entry]) -> list[Path]:
+    return [Path(path) for path, entry in entries.items() if entry[0] == "d"]
 
 
 def _unreadable(error: OSError) -> None:
