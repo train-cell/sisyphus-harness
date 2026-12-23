@@ -4,6 +4,7 @@
 //! counts, and is marked as a guess: one caller too many costs a look, and one that is missing costs a defect. Only what surely comes
 //! from outside of the project leads to nothing.
 
+use crate::everywhere::{RUST_TYPES, VALUES};
 use crate::facts::{Facts, Import, Kind, Language, Symbol, Use, Via};
 use crate::index::Index;
 use crate::kin::Kin;
@@ -12,52 +13,6 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// A method name that so many types have (`new`, `get`) says nothing without the type.
 const MOST_GUESSES: usize = 30;
-/// Values that every file of a language has.
-const EVERYWHERE: [&str; 38] = [
-    "Array",
-    "Atomics",
-    "BigInt",
-    "Buffer",
-    "Date",
-    "Error",
-    "Intl",
-    "JSON",
-    "Map",
-    "Math",
-    "Number",
-    "Object",
-    "Promise",
-    "Proxy",
-    "Reflect",
-    "RegExp",
-    "Set",
-    "String",
-    "Symbol",
-    "URL",
-    "WeakMap",
-    "console",
-    "crypto",
-    "document",
-    "localStorage",
-    "navigator",
-    "performance",
-    "process",
-    "bytes",
-    "dict",
-    "float",
-    "frozenset",
-    "int",
-    "list",
-    "object",
-    "set",
-    "str",
-    "tuple",
-];
-const RUST_TYPES: [&str; 22] = [
-    "Arc", "BTreeMap", "BTreeSet", "Box", "Duration", "HashMap", "HashSet", "Instant", "Option",
-    "PathBuf", "Rc", "Result", "String", "Vec", "bool", "char", "f64", "i64", "str", "u32", "u64",
-    "usize",
-];
 
 /// A symbol: the number of its file, and its place there.
 pub(crate) type Id = (usize, u32);
@@ -468,7 +423,7 @@ impl<'a> Meaning<'a> {
             Language::Rust => {
                 RUST_TYPES.contains(&root) || self.resolver.is_foreign(language, root, "")
             }
-            _ => EVERYWHERE.contains(&root),
+            _ => VALUES.contains(&root),
         }
     }
 
