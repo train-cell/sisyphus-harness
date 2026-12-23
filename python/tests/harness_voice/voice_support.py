@@ -7,13 +7,17 @@ import io
 import json
 import math
 import struct
+import subprocess
+import tempfile
 import wave
 from pathlib import Path
 from typing import Any
 
+from harness_voice.convert import ffmpeg
 from harness_voice.worker import Json, VoiceWorker
 
 STAND_IN = str(Path(__file__).with_name("stand_in.py"))
+PYTHON_FOLDER = Path(__file__).resolve().parents[2]
 
 
 def tone(seconds: float = 1.0, *, rate: int = 16_000, channels: int = 1, width: int = 2) -> bytes:
@@ -63,6 +67,18 @@ def m4a(seconds: float, *, kind: bytes = b"soun", is_long: bool = False) -> byte
         + box(b"mdat", bytes(100))
         + box(b"moov", box(b"mvhd", header) + track)
     )
+
+
+def m4a_with_sound(seconds: float) -> bytes:
+    """A real M4A file with a hum, made with ffmpeg."""
+    with tempfile.TemporaryDirectory(prefix="voice-test-") as folder:
+        place = Path(folder, "hum.m4a")
+        subprocess.run(
+            [str(ffmpeg()), "-loglevel", "error", "-f", "lavfi", "-i", f"sine=440:d={seconds}",
+             "-c:a", "aac", "-b:a", "24k", str(place)],
+            check=True, stdin=subprocess.DEVNULL,
+        )  # fmt: skip
+        return place.read_bytes()
 
 
 class Desk:

@@ -25,6 +25,18 @@ TEXTS: Final[dict[str, tuple[str, str]]] = {
         "Η αναγνώριση ομιλίας απέτυχε. Γράψε το μήνυμα.",
         "The speech recognition failed. Please write the message.",
     ),
+    "ERR_VOICE_OPEN": (
+        "Αυτός ο υπολογιστής δεν μπορεί να κρατήσει ένα πρόγραμμα ομιλίας μακριά από το δίκτυο, άρα"
+        " δεν ξεκινά κανένα. Μένουμε στο κείμενο.",
+        "This computer cannot keep a speech program away from the network, so none starts."
+        " We stay with text.",
+    ),
+    "ERR_VOICE_MODEL": (
+        "Το μοντέλο ομιλίας δεν είναι αυτό που δηλώθηκε στο config/voice.json, άρα δεν"
+        " χρησιμοποιείται. Μένουμε στο κείμενο.",
+        "The speech model is not the one that config/voice.json names, so it is not used."
+        " We stay with text.",
+    ),
     "ERR_VOICE_KEPT": (
         "Ο ήχος δεν μπόρεσε να σβηστεί. Είναι ακόμα στον φάκελο plugins/voice/tmp της εφαρμογής.",
         "The sound could not be removed. It is still in the folder plugins/voice/tmp of the app.",

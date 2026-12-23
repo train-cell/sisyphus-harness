@@ -1,20 +1,24 @@
 """`$APP_HOME/config/voice.json`: which programs and models the owner has. Without it nothing
 listens, and only the voices of the system can speak.
 
-    {"hearing": [{"kind": "whisper.cpp", "model": "/models/ggml-small.bin"}],
+    {"hearing": [{"kind": "whisper.cpp", "model": {"path": "/models/ggml-small.bin",
+                                                   "license": "MIT", "sha256": "1be3a9…"}}],
      "speech": [{"kind": "piper", "voices": {"el": "/voices/el.onnx"}}, {"kind": "system"}]}
 
-The first one that is there is used.
+The first one that is there is used, and the answer names the ones before it. A model is its path,
+or its path with what the owner knows about it. With a digest it is checked before it is used.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Final
 
 from harness_voice.errors import VoiceFailure
 from harness_voice.hearing import LocalServer, MlxWhisper, Transcriber, WhisperCpp
+from harness_voice.models import Model
 from harness_voice.speech import Kokoro, Piper, SystemVoice, Voice
 
 _HEARING: Final[dict[str, tuple[Any, frozenset[str]]]] = {
@@ -49,14 +53,34 @@ def _made(kinds: dict[str, tuple[Any, frozenset[str]]], one: dict[str, Any]) -> 
     given = {name: value for name, value in one.items() if name != "kind"}
     if set(given) - allowed:
         raise ValueError("a member that is not known")
-    for name, value in given.items():
-        is_right = (
-            isinstance(value, dict)
-            and set(value) <= {"el", "en"}
-            and all(isinstance(voice, str) for voice in value.values())
-            if name == "voices"
-            else isinstance(value, str)
-        )
-        if not is_right:
-            raise ValueError(f"{name} has another type")
-    return kind(**given)
+    return kind(**{name: _member(one["kind"], name, value) for name, value in given.items()})
+
+
+def _member(kind: str, name: str, value: Any) -> Any:
+    if name == "voices":
+        if not isinstance(value, dict) or not set(value) <= {"el", "en"}:
+            raise ValueError("voices has another form")
+        return {
+            language: _text(name, voice) if kind == "system" else _model(voice)
+            for language, voice in value.items()
+        }
+    if name in ("model", "voices_file") and kind != "server":
+        return _model(value)
+    return _text(name, value)
+
+
+def _model(value: Any) -> Model:
+    if isinstance(value, str):
+        return Model(value)
+    if not isinstance(value, dict) or not {"path"} <= set(value) <= {"path", "sha256", "license"}:
+        raise ValueError("a model has a path, and also a sha256 and a license")
+    model = Model(**{name: _text(name, text) for name, text in value.items()})
+    if "sha256" in value and re.fullmatch(r"[0-9a-fA-F]{64}", model.sha256) is None:
+        raise ValueError("a sha256 has 64 signs")
+    return model
+
+
+def _text(name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{name} has another type")
+    return value

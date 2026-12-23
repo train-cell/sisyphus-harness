@@ -5,42 +5,29 @@ understands."""
 from __future__ import annotations
 
 import base64
+import hashlib
 import http.server
+import io
 import json
 import os
-import signal
-import subprocess
-import sys
 import threading
-import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 import pytest
 from harness_voice import programs
 from harness_voice.convert import ffmpeg
+from harness_voice.errors import VoiceFailure
 from harness_voice.folder import SoundFolder
+from harness_voice.models import Model
 from harness_voice.sound import look
-from harness_voice.worker import VoiceWorker
-from tests.harness_voice.voice_support import STAND_IN, Desk, as_text, ask, m4a, ogg, tone
+from harness_voice.worker import VoiceWorker, main
+from tests.harness_voice.voice_support import Desk, as_text, ask, m4a, ogg, tone
 
 MARK = b"\x11\x22\x33\x44\x55\x66"
-
-
-@pytest.fixture
-def desk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Desk:
-    for name in ("hearing.WhisperCpp", "hearing.MlxWhisper", "speech.Piper"):
-        kind, cls = name.split(".")
-        module = __import__(f"harness_voice.{kind}", fromlist=[cls])
-        original = getattr(module, cls).__init__
-
-        def made(self: Any, *args: Any, _original: Any = original, **more: Any) -> None:
-            _original(self, *args, **{"program": STAND_IN, **more})
-
-        monkeypatch.setattr(getattr(module, cls), "__init__", made)
-    return Desk(tmp_path)
 
 
 @pytest.mark.parametrize("kind", ["whisper.cpp", "mlx-whisper"])
@@ -95,67 +82,23 @@ def test_without_a_program_or_a_model_the_person_is_asked_to_write(desk: Desk) -
         assert error["text_en"].endswith("Please write the message.")
         assert desk.files() == []
     status = ask(worker, "status")["ok"]
-    assert status["hearing"] == [{"name": "whisper.cpp", "missing": "the model is not there"}]
+    (ear,) = status["hearing"]
+    assert (ear["name"], ear["missing"]) == ("whisper.cpp", "the model is not there")
 
 
 @pytest.mark.parametrize(
     ("does", "code"),
     [
         ({"code": 3}, "ERR_VOICE_FAILED"),
-        ({"sleep": 30, "child": True}, "ERR_VOICE_FAILED"),
         ({"say": "λέξη ", "times": 1_000_000}, "ERR_VOICE_FAILED"),
         ({"say": "[BLANK_AUDIO]"}, "ERR_VOICE_SILENT"),
     ],
 )
-def test_after_every_failure_the_sound_is_gone_and_nothing_runs_on(
-    desk: Desk, monkeypatch: pytest.MonkeyPatch, does: dict[str, Any], code: str
-) -> None:
-    monkeypatch.setattr("harness_voice.worker.HEAR_SECONDS", 1.5)
+def test_after_every_failure_the_sound_is_gone(desk: Desk, does: dict[str, Any], code: str) -> None:
     error = ask(desk.with_ear(**does), "hear", data=as_text(tone()))["error"]
     assert error["code"] == code
     assert "λέξη" not in error["detail"]
     assert desk.files() == []
-    child = desk.model.with_name("child")
-    if child.exists():
-        with pytest.raises(ProcessLookupError):
-            for _ in range(100):
-                os.kill(int(child.read_text()), 0)
-                time.sleep(0.02)
-
-
-def test_a_worker_that_is_ended_or_killed_leaves_no_sound(desk: Desk) -> None:
-    desk.with_ear(sleep=20)
-    root = desk.home / "plugins" / "voice" / "tmp"
-    program = [sys.executable, "-c", (
-        "import sys\nfrom harness_voice import hearing\nfrom harness_voice.worker import main\n"
-        f"hearing.WhisperCpp.__init__.__defaults__ = ({STAND_IN!r}, 'whisper.cpp')\n"
-        "sys.exit(main())\n"
-    ), "--app-home", str(desk.home)]  # fmt: skip
-    for number in (signal.SIGTERM, signal.SIGKILL):
-        worker = subprocess.Popen(
-            program, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True
-        )
-        assert worker.stdin is not None
-        line = json.dumps({"id": "1", "op": "hear", "data": as_text(tone() + MARK)})
-        worker.stdin.write(line + "\n")
-        worker.stdin.flush()
-        limit = time.monotonic() + 20
-        while not list(root.glob("work-*/voice.wav")):
-            assert time.monotonic() < limit, "the work has not begun"
-            time.sleep(0.02)
-        assert root.stat().st_mode & 0o777 == 0o700
-        # Another worker begins meanwhile and lets this work alone.
-        assert SoundFolder(desk.home).sweep() == 0
-        worker.send_signal(number)
-        worker.communicate(timeout=20)
-        if number == signal.SIGTERM:
-            assert desk.files() == []
-        else:
-            assert desk.files() != []
-            VoiceWorker(desk.home)
-            assert desk.files() == []
-    held = [path for path in desk.home.rglob("*") if path.is_file() and MARK in path.read_bytes()]
-    assert held == []
 
 
 def test_a_sound_that_cannot_be_removed_is_said_and_goes_at_the_next_start(
@@ -219,6 +162,93 @@ def test_settings_that_are_not_right_are_refused(desk: Desk) -> None:
             desk.with_settings(**wrong)
 
 
+# Models that the owner names
+
+
+def test_a_model_is_checked_when_its_digest_is_named(desk: Desk) -> None:
+    desk.with_ear()
+    good = hashlib.sha256(desk.model.read_bytes()).hexdigest()
+    ear: dict[str, Any] = {"kind": "whisper.cpp", "model": {"path": str(desk.model)}}
+    worker = desk.with_settings(hearing=[ear])
+    assert ask(worker, "status")["ok"]["hearing"] == [
+        {"name": "whisper.cpp", "missing": "", "license": "", "is_checked": False}
+    ]
+    ear["model"] |= {"sha256": good, "license": "MIT"}
+    worker = desk.with_settings(hearing=[ear, {"kind": "mlx-whisper", "model": str(desk.model)}])
+    assert ask(worker, "status")["ok"]["hearing"][0] == {
+        "name": "whisper.cpp", "missing": "", "license": "MIT", "is_checked": True,
+    }  # fmt: skip
+    assert ask(worker, "hear", data=as_text(tone()))["ok"]["by"] == "whisper.cpp"
+    # Another file stands there now. Nobody goes to the next program in silence.
+    desk.model.write_text(json.dumps({"say": "κάτι άλλο"}))
+    error = ask(worker, "hear", data=as_text(tone()))["error"]
+    assert error["code"] == "ERR_VOICE_MODEL"
+    assert "sha256" in ask(worker, "status")["ok"]["hearing"][0]["missing"]
+
+
+def test_a_folder_has_a_digest_too_and_the_program_says_it(
+    desk: Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = desk.model.parent / "mlx"
+    (folder / "sub").mkdir(parents=True)
+    (folder / "sub" / "weights").write_bytes(b"1")
+    (folder / "config.json").write_text("{}")
+    assert main(["--digest", str(folder)]) == 0
+    first = capsys.readouterr().out.strip()
+    assert Model(str(folder), sha256=first).missing() == ""
+    (folder / "sub" / "weights").rename(folder / "weights")
+    with pytest.raises(VoiceFailure, match="ERR_VOICE_MODEL"):
+        Model(str(folder), sha256=first).missing()
+    assert main(["--digest", str(desk.model.parent / "none")]) == 1
+
+
+def test_another_program_than_the_first_one_is_said(desk: Desk) -> None:
+    desk.model.write_text(json.dumps({"say": "ναι"}))
+    worker = desk.with_settings(
+        hearing=[
+            {"kind": "whisper.cpp", "model": "/nowhere/model.bin"},
+            {"kind": "mlx-whisper", "model": str(desk.model)},
+        ],
+        speech=[
+            {"kind": "piper", "voices": {"el": "/nowhere/el.onnx"}},
+            {"kind": "piper", "voices": {"el": str(desk.model)}},
+        ],
+    )
+    heard = ask(worker, "hear", data=as_text(tone()))["ok"]
+    assert (heard["by"], heard["passed_over"]) == ("mlx-whisper", ["whisper.cpp"])
+    said = ask(worker, "say", text="ναι", as_ogg=False)["ok"]
+    assert (said["by"], said["passed_over"]) == ("piper", ["piper"])
+    first = desk.with_ear()
+    assert ask(first, "hear", data=as_text(tone()))["ok"]["passed_over"] == []
+
+
+def test_a_recorder_that_was_cut_off_is_heard(desk: Desk) -> None:
+    for size in (b"\0\0\0\0", b"\xff\xff\xff\xff"):
+        sound = bytearray(tone(2.0))
+        sound[40:44] = size
+        ok = ask(desk.with_ear(), "hear", data=as_text(bytes(sound)))["ok"]
+        assert (ok["seconds"], desk.called["sound"][2]) == (2.0, 32_000)
+
+
+def test_a_home_with_a_short_name_works(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    desk.with_ear()
+    monkeypatch.chdir(desk.home.parent)
+    assert ask(VoiceWorker(Path("home")), "hear", data=as_text(tone()))["ok"]
+
+
+def test_a_line_that_is_too_long_gets_one_answer(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("harness_voice.worker.LINE", 100)
+    lines = [json.dumps({"id": "1", "op": "hear", "data": "A" * 950}), '{"id": "2", "op": "x"}']
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n".join(lines)))
+    assert main(["--app-home", str(desk.home)]) == 0
+    answers = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(one["id"], one["error"]["code"]) for one in answers] == [
+        (None, "ERR_VOICE_REQUEST"), ("2", "ERR_VOICE_REQUEST"),
+    ]  # fmt: skip
+
+
 # A server on this machine
 
 
@@ -230,6 +260,13 @@ def server() -> Iterator[tuple[int, list[bytes], dict[str, Any]]]:
     class Answer(http.server.BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             got.append(self.rfile.read(int(self.headers["Content-Length"])))
+            if "drip" in does:
+                # One sign after the other, so that every single wait is a short one.
+                with suppress(OSError):
+                    while not does["drip"].wait(0.05):
+                        self.wfile.write(b"H")
+                        self.wfile.flush()
+                return
             self.send_response(does["status"])
             if does["status"] == 302:
                 self.send_header("Location", "http://127.0.0.1:1/elsewhere")
@@ -240,7 +277,11 @@ def server() -> Iterator[tuple[int, list[bytes], dict[str, Any]]]:
         def log_message(self, format: str, *args: Any) -> None:
             return
 
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer) as served:
+    class Quiet(http.server.ThreadingHTTPServer):
+        def handle_error(self, request: Any, client_address: Any) -> None:
+            return  # intentionally ignored: the worker leaves an answer that is too long
+
+    with Quiet(("127.0.0.1", 0), Answer) as served:
         thread = threading.Thread(target=served.serve_forever)
         thread.start()
         yield served.server_address[1], got, does
@@ -269,6 +310,22 @@ def test_a_local_server_hears_and_a_redirect_leads_nowhere(
         does.update(status=status, body=body)
         assert ask(worker, "hear", data=as_text(tone()))["error"]["code"] == "ERR_VOICE_FAILED"
     assert desk.files() == []
+
+
+def test_a_server_that_never_ends_its_answer_has_a_deadline(
+    desk: Desk, server: tuple[int, list[bytes], dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    port, _, does = server
+    does["drip"] = threading.Event()
+    settings = {"kind": "server", "url": f"http://127.0.0.1:{port}", "model": "m"}
+    worker = desk.with_settings(hearing=[settings])
+    monkeypatch.setattr("harness_voice.worker.HEAR_SECONDS", 1.0)
+    with ThreadPoolExecutor(1) as pool:
+        asked = pool.submit(ask, worker, "hear", data=as_text(tone()))
+        try:
+            assert asked.result(timeout=30)["error"]["code"] == "ERR_VOICE_FAILED"
+        finally:
+            does["drip"].set()
 
 
 # Speaking

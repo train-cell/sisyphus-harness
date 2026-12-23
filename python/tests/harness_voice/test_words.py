@@ -34,6 +34,19 @@ def test_the_words_stay_as_they_were_heard() -> None:
         assert caught.value.code == "ERR_VOICE_SILENT"
 
 
+def test_a_word_in_brackets_is_not_taken_out_of_a_request() -> None:
+    # Without it the request says the contrary, and nobody would see that in the echo.
+    for text in (
+        "delete (not) the file", "σβήσε [όχι] όλα", "τρέξε main(args) τώρα", "print() το x",
+        "(αν περάσουν τα τεστ) κάνε merge",
+    ):  # fmt: skip
+        assert words_of(text) == text
+    assert words_of("[MUSIC] ναι (Applause) [ Σιωπή ]") == "ναι"
+    # Alone it is what the program says about a sound without words.
+    with pytest.raises(VoiceFailure):
+        words_of("(dramatic music)")
+
+
 def test_code_tables_and_addresses_are_not_said() -> None:
     answer = (
         "## Έτοιμο\n\nΔιόρθωσα το `compact.ts` και **πέρασαν** όλα τα τεστ.\n\n"
@@ -47,7 +60,24 @@ def test_code_tables_and_addresses_are_not_said() -> None:
         "Ο πίνακας είναι στο κείμενο. Δες το diff ή σύνδεσμος."
     )
     assert speakable("```\nonly code\n```")[0] == "The code is in the text."
-    assert speakable(" \n---\n")[0] in ("", "The table is in the text.")
+    assert speakable(" \n---\n")[0] == ""
+    assert speakable("Ένα\n\n---\n\nδύο")[0] == "Ένα. δύο."
+
+
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        ("Compare a < b and c > d.", "Compare a < b and c > d."),
+        ("Use my_file_name and 2*x*3.", "Use my_file_name and 2*x*3."),
+        ("**Done**, _really_, `x_y`, <br>~~old~~ ***new***", "Done, really, x_y, old new."),
+        # Another kind of fence in it does not end the code, and neither does a shorter one.
+        ("```sh\n~~~\nrm x\n```\nOk", "The code is in the text. Ok."),
+        ("````md\n```\nrm x\n```\n````\nOk", "The code is in the text. Ok."),
+        ("Text\n```\nnot closed", "Text. The code is in the text."),
+    ],
+)
+def test_signs_that_carry_a_meaning_stay(answer: str, said: str) -> None:
+    assert speakable(answer) == (said, "en")
 
 
 def test_a_long_answer_is_cut_at_a_sentence() -> None:

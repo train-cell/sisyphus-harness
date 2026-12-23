@@ -25,7 +25,20 @@ OPUS_RATE: Final = 48_000
 @dataclass(frozen=True, slots=True)
 class Sound:
     form: Form
+    # What the file says. Whoever has read the sound knows better.
     seconds: float
+    # For a WAV with samples of 16 bits, which needs no program.
+    plain: Plain | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Plain:
+    """Where the samples lie in the file, and how many channels and samples a second there are."""
+
+    begin: int
+    end: int
+    channels: int
+    rate: int
 
 
 def _broken(why: str) -> VoiceFailure:
@@ -37,7 +50,7 @@ def look(data: bytes, most_seconds: float) -> Sound:
     if len(data) > MOST_BYTES:
         raise VoiceFailure("ERR_VOICE_LONG", f"{len(data)} bytes")
     if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
-        sound = Sound("wav", _wav_seconds(data))
+        sound = _wav(data)
     elif data[:4] == b"OggS":
         sound = Sound("ogg", _ogg_seconds(data))
     elif data[4:8] == b"ftyp":
@@ -51,25 +64,35 @@ def look(data: bytes, most_seconds: float) -> Sound:
     return sound
 
 
-def _wav_seconds(data: bytes) -> float:
+def _wav(data: bytes) -> Sound:
     at, rate = 12, 0
+    kind = (0, 0, 0, 0)
     while at + 8 <= len(data):
         name, size = data[at : at + 4], struct.unpack_from("<I", data, at + 4)[0]
         if name == b"fmt " and size >= 16 and at + 24 <= len(data):
             form, channels, found, speed, _, bits = struct.unpack_from("<HHIIHH", data, at + 8)
-            if form not in (1, 3, 0xFFFE) or not 1 <= channels <= 8:
+            if form == 0xFFFE and size >= 40 and at + 48 <= len(data):
+                # The longer description has the real kind further behind.
+                form = struct.unpack_from("<H", data, at + 32)[0]
+            if form not in (1, 3) or not 1 <= channels <= 8:
                 raise _broken("a wav of a kind that is not known here")
             if not 8_000 <= found <= 192_000 or speed != found * channels * bits // 8:
                 raise _broken("a wav with a wrong speed")
             rate = int(speed)
             if bits % 8 or not bits:
                 raise _broken("a wav with a wrong size of its samples")
+            kind = (form, bits, channels, found)
         elif name == b"data":
             if not rate:
                 raise _broken("a wav without its description")
             # A recorder that was cut off leaves a size of zero or of everything.
             held = min(size or len(data), len(data) - at - 8)
-            return float(held) / rate
+            form, bits, channels, found = kind
+            plain = None
+            if (form, bits) == (1, 16):
+                whole = held - held % (2 * channels)
+                plain = Plain(at + 8, at + 8 + whole, channels, found)
+            return Sound("wav", held / rate, plain)
         at += 8 + size + size % 2
     raise _broken("a wav without sound")
 

@@ -19,16 +19,19 @@ import os
 import signal
 import stat
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from functools import partial
 from pathlib import Path
 from types import FrameType
-from typing import Any, Final, NoReturn
+from typing import Any, Final, NoReturn, TextIO
 
+from harness_voice import wall
 from harness_voice.convert import ffmpeg, to_ogg, to_wav
 from harness_voice.errors import VoiceFailure
 from harness_voice.folder import SoundFolder
 from harness_voice.hearing import Transcriber, words_of
 from harness_voice.language import language_of
+from harness_voice.models import digest_of
 from harness_voice.settings import read_settings
 from harness_voice.sound import CHANNEL_SECONDS, LOCAL_SECONDS, MOST_BYTES, look
 from harness_voice.speakable import speakable
@@ -43,6 +46,8 @@ SAY_SECONDS: Final = 60.0
 
 class VoiceWorker:
     def __init__(self, app_home: Path) -> None:
+        # The programs work in another folder, so every path that they get has to be whole.
+        app_home = app_home.absolute()
         self._folder = SoundFolder(app_home)
         self._folder.sweep()
         self._hearing: list[Transcriber]
@@ -52,14 +57,20 @@ class VoiceWorker:
             "status": self.status, "hear": self.hear, "say": self.say,
         }  # fmt: skip
 
+    def close(self) -> None:
+        """Removes what is still there."""
+        self._folder.sweep()
+
     def answer(self, line: str) -> Json:
         request_id: str | None = None
+        named = ""
         try:
             request = json.loads(line)
             if not isinstance(request, dict) or not isinstance(request.get("id"), str):
                 raise VoiceFailure("ERR_VOICE_REQUEST", "a request is an object with an id")
             request_id = request.pop("id")
-            operation = self._operations.get(str(request.pop("op", "")))
+            named = str(request.pop("op", ""))
+            operation = self._operations.get(named)
             if operation is None:
                 raise VoiceFailure(
                     "ERR_VOICE_REQUEST", f"op is one of {', '.join(self._operations)}"
@@ -73,7 +84,8 @@ class VoiceWorker:
         except OSError as problem:
             # The name of a file could say something about the person, so only the kind goes out.
             detail = f"{type(problem).__name__} {problem.errno}"
-            return self._refusal(request_id, VoiceFailure("ERR_VOICE_FAILED", detail))
+            code = "ERR_SPEECH_FAILED" if named == "say" else "ERR_VOICE_FAILED"
+            return self._refusal(request_id, VoiceFailure(code, detail))
 
     @staticmethod
     def _refusal(request_id: str | None, failure: VoiceFailure) -> Json:
@@ -97,12 +109,21 @@ class VoiceWorker:
     def status(self) -> Json:
         """What is there and what is missing. This starts no program."""
         return {
-            "hearing": [{"name": one.name, "missing": one.missing()} for one in self._hearing],
+            "hearing": [
+                {"name": one.name, "missing": _said(one.missing), **_known(one)}
+                for one in self._hearing
+            ],
             "speech": [
-                {"name": one.name, "el": one.missing("el"), "en": one.missing("en")}
+                {
+                    "name": one.name,
+                    "el": _said(partial(one.missing, "el")),
+                    "en": _said(partial(one.missing, "en")),
+                    **_known(one),
+                }
                 for one in self._speech
             ],
             "ffmpeg": ffmpeg() is not None,
+            "wall": wall.name(),
         }
 
     def hear(self, path: str = "", data: str = "", from_channel: bool = False) -> Json:
@@ -111,18 +132,17 @@ class VoiceWorker:
         content = _content(path, data)
         sound = look(content, most)
         with self._folder.work() as folder:
-            ear = next((one for one in self._hearing if not one.missing()), None)
+            ear, before = _first(self._hearing, lambda one: one.missing())
             if ear is None:
                 raise VoiceFailure("ERR_VOICE_NONE", "no program and no model are there")
-            source, wav = folder / f"sound.{sound.form}", folder / "voice.wav"
-            source.write_bytes(content)
-            to_wav(source, sound.form, wav, most)
+            wav, seconds = to_wav(content, sound, folder, most)
             text = words_of(ear.hear(wav, folder, HEAR_SECONDS))
         return {
             "text": text,
             "language": language_of(text),
-            "seconds": round(sound.seconds, 2),
+            "seconds": round(seconds, 2),
             "by": ear.name,
+            "passed_over": before,
         }
 
     def say(self, text: str, as_ogg: bool = True) -> Json:
@@ -130,7 +150,7 @@ class VoiceWorker:
         words, language = speakable(text)
         if not words:
             raise VoiceFailure("ERR_SPEECH_NONE", "there is nothing to say")
-        voice = next((one for one in self._speech if not one.missing(language)), None)
+        voice, before = _first(self._speech, lambda one: one.missing(language))
         if voice is None:
             raise VoiceFailure("ERR_SPEECH_NONE", f"no voice for {language}")
         with self._folder.work() as folder:
@@ -144,7 +164,37 @@ class VoiceWorker:
             "words": words,
             "language": language,
             "by": voice.name,
+            "passed_over": before,
         }
+
+
+def _first[T: (Transcriber, Voice)](
+    engines: list[T], missing: Callable[[T], str]
+) -> tuple[T | None, list[str]]:
+    """The first one that is there, and the names of the ones before it. The owner wanted those
+    first, so the answer says that they were passed over."""
+    before: list[str] = []
+    for one in engines:
+        if not missing(one):
+            return one, before
+        before.append(one.name)
+    return None, before
+
+
+def _said(missing: Callable[[], str]) -> str:
+    try:
+        return missing()
+    except VoiceFailure as failure:
+        return failure.detail
+
+
+def _known(engine: Transcriber | Voice) -> Json:
+    """What the owner has said about its models: the license, and whether the content is checked."""
+    models = engine.models()
+    return {
+        "license": ", ".join(dict.fromkeys(one.license for one in models if one.license)),
+        "is_checked": bool(models) and all(one.sha256 for one in models),
+    }
 
 
 def _content(path: str, data: str) -> bytes:
@@ -168,6 +218,16 @@ def _content(path: str, data: str) -> bytes:
         os.close(handle)
 
 
+def _lines(source: TextIO) -> Iterator[str]:
+    """Each line, and of one that is too long only the beginning. That is no JSON then, and it gets
+    one answer and not many."""
+    while line := source.readline(LINE + 1):
+        rest = line
+        while len(rest) > LINE and not rest.endswith("\n"):
+            rest = source.readline(LINE + 1)
+        yield line
+
+
 def serve(worker: VoiceWorker, lines: Iterable[str]) -> None:
     for line in lines:
         if line.strip():
@@ -178,15 +238,24 @@ def main(arguments: list[str] | None = None) -> int:
     options = argparse.ArgumentParser(
         prog="harness_voice", description="Speech with local programs."
     )
-    options.add_argument("--app-home", type=Path, required=True)
+    what = options.add_mutually_exclusive_group(required=True)
+    what.add_argument("--app-home", type=Path, help="work, one JSON request on each line")
+    what.add_argument("--digest", type=Path, help="say the sha256 of a model, for the settings")
     given = options.parse_args(arguments)
+    if given.digest is not None:
+        if not given.digest.exists():
+            print("harness_voice: the model is not there", file=sys.stderr)
+            return 1
+        print(digest_of(given.digest))
+        return 0
 
     def stop(number: int, frame: FrameType | None) -> NoReturn:
         # So the blocks that remove a sound run before the program ends.
         raise SystemExit(128 + number)
 
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGHUP, stop)
+    ends = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+    for number in ends:
+        signal.signal(number, stop)
     try:
         worker = VoiceWorker(given.app_home)
     except VoiceFailure as failure:
@@ -195,5 +264,11 @@ def main(arguments: list[str] | None = None) -> int:
     except OSError as problem:
         print(f"harness_voice: {type(problem).__name__}", file=sys.stderr)
         return 1
-    serve(worker, iter(lambda: sys.stdin.readline(LINE + 1), ""))
+    try:
+        serve(worker, _lines(sys.stdin))
+    finally:
+        # The signal can come while a sound is just being removed.
+        for number in ends:
+            signal.signal(number, signal.SIG_IGN)
+        worker.close()
     return 0

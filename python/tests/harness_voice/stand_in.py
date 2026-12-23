@@ -4,6 +4,7 @@ that it is given as its model. What it was called with it keeps in `called.json`
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -23,10 +24,23 @@ if sound is not None:
         seen["sound"] = [file.getnchannels(), file.getframerate(), file.getnframes()]
 if "--input-file" in option:
     seen["text"] = Path(option["--input-file"]).read_text(encoding="utf-8")
+if "call" in does:
+    try:
+        socket.create_connection(("127.0.0.1", does["call"]), timeout=5).close()
+        seen["network"] = "open"
+    except OSError as problem:
+        seen["network"] = type(problem).__name__
+if "lock" in does:
+    # A folder of its own that nobody may change, as some programs make for what they keep.
+    Path("a-cache").mkdir()
+    Path("a-cache", "kept").touch()
+    Path("a-cache").chmod(0o500)
+full = bytearray(does.get("eat", 0))
 model.with_name("called.json").write_text(json.dumps(seen), encoding="utf-8")
 if does.get("child"):
     child = subprocess.Popen(["/bin/sleep", "30"], stdout=subprocess.DEVNULL)
-    model.with_name("child").write_text(str(child.pid))
+    model.with_name("child.part").write_text(str(child.pid))
+    model.with_name("child.part").rename(model.with_name("child"))
 time.sleep(does.get("sleep", 0))
 if "--output-dir" in option and "say" in does:
     Path(option["--output-dir"], "heard.txt").write_text(does["say"], encoding="utf-8")

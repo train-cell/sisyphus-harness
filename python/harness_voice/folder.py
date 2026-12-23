@@ -1,8 +1,9 @@
 """The one place where sound lies, and only as long as it is used.
 
 Each piece of work has a folder of its own below `plugins/voice/tmp`, for the owner only. It goes
-when the work ends, however it ends. What a killed program left goes at the next start: the lock on
-the folder says whether somebody still works in it.
+when the work ends, however it ends. After a kill the guard of the program removes it (`guard.py`),
+and what is left even then goes at the next start: the lock on the folder says whether somebody
+still works in it.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import os
 import shutil
 import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Final
 
@@ -89,8 +90,20 @@ def _is_used(folder: Path) -> bool:
 
 
 def _remove(folder: Path) -> None:
+    """Removes everything that can be removed. One file that stays does not save the others."""
+    kept: list[str] = []
+
     def failed(_: object, __: str, problem: BaseException) -> None:
         if not isinstance(problem, FileNotFoundError):
-            raise VoiceFailure("ERR_VOICE_KEPT", type(problem).__name__) from None
+            kept.append(type(problem).__name__)
 
+    # A program can shut a folder of its own.
+    for place, names, _ in os.walk(folder):
+        for name in names:
+            below = Path(place, name)
+            if not below.is_symlink():
+                with suppress(OSError):
+                    below.chmod(0o700)
     shutil.rmtree(folder, onexc=failed)
+    if kept and folder.exists():
+        raise VoiceFailure("ERR_VOICE_KEPT", kept[0])
