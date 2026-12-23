@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
 
 SCRIPT = "scripted.py"
 PROFILES = "profiles.json"
+PRICES = "prices.json"
 MODEL = "scripted"
 
 
 def scripted_arms(folder: Path, suite: Path) -> list[dict[str, object]]:
     """One entry for each profile in `folder`. The first one is the baseline."""
-    profiles = json.loads((folder / PROFILES).read_text(encoding="utf-8"))
     program = [sys.executable, "-I", str((folder / SCRIPT).resolve())]
     return [
         {
@@ -26,5 +27,20 @@ def scripted_arms(folder: Path, suite: Path) -> list[dict[str, object]]:
             "model_id": MODEL,
             "local": False,
         }
-        for name in profiles
+        for name in load_profiles(folder)
     ]
+
+
+def load_profiles(folder: Path) -> dict[str, dict[str, float]]:
+    found: dict[str, dict[str, float]] = json.loads((folder / PROFILES).read_text(encoding="utf-8"))
+    return found
+
+
+def arms_digest(folder: Path) -> str:
+    """One digest over the script, its profiles and its prices."""
+    digest = hashlib.sha256()
+    for name in (SCRIPT, PROFILES, PRICES):
+        content = (folder / name).read_bytes()
+        digest.update(f"{name}\0{len(content)}\0".encode())
+        digest.update(content)
+    return digest.hexdigest()

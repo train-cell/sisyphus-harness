@@ -132,8 +132,9 @@ def test_each_arm_gets_the_verdict_and_the_usage_of_its_script(tmp_path: Path) -
 
     assert done.returncode == 0, done.stderr
     runs: list[dict[str, Any]] = json.loads((tmp_path / "out" / "arena-runs.json").read_text())
-    assert [run["arm"] for run in runs] == [f"{name} 1.0.0" for name in profiles()]
-    for arm, run in zip(profiles(), runs, strict=True):
+    arms = sorted(profiles())  # the order of the journal
+    assert [run["arm"] for run in runs] == [f"{name} 1.0.0" for name in arms]
+    for arm, run in zip(arms, runs, strict=True):
         solved = solved_by(arm)
         assert len(run["attempts"]) == len(CHOSEN)
         for attempt in run["attempts"]:
