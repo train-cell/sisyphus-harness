@@ -83,8 +83,8 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 - Every agent runs on Opus 5.6 with extra high effort, builders and reviewers alike. No Haiku agent is
   started, and none of the earlier ones is resumed, because it would keep its model.
-- At most five agents run at once beside the orchestrator, reviewers included. When the five-hour usage of the
-  owner's plan reaches 50 % there is one less, at 75 % one less again, and after its reset five again.
+- At most six agents run at once beside the orchestrator, reviewers included. At 50 % of the five-hour usage of the
+  owner's plan nothing changes; when the owner says that 75 % is reached there is one less, and after the reset six again.
 - The owner wants it faster: all places stay busy with chunks that do not depend on each other, what is ready
   lands before more is opened, and there are no review or mutation rounds beyond what the plan asks for.
 - Everything else in §19 stays: nobody reviews their own work, high-risk chunks and Ring 0 get two
@@ -92,18 +92,19 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-23, 17:40. The order of landing is M0.4, M1.1, M0.6, gate M0, M1.2, M1.3, then M3.1, M3.2, M3.4, M6.1.
+State of 2026-12-23, 20:25. Build gate M0 has passed (tag `m0-build`). The order of landing is M1.4, M1.2, M1.5, M1.7,
+M1.6, then M3.1, M3.2, M3.4, M3.6, M1.8, M1.9, M6.1, M6.3.
 
-- M0.4 (`build/M0.4`): the last points of its third round are being finished, then it lands.
-- M1.1 (`build/M1.1`): ready. It holds M0.4, so it lands after it.
-- M0.6 (`build/M0.6`): statistics reviewed twice; the report is being built.
-- Gate M0 (`build/gate-M0`): the independent review found five gaps in the tools, which are being closed.
-- M1.2 (`build/M1.2b`, trust and guards): built. It holds the repair of the incident below. Its two independent
-  reviews are running or next.
-- M1.3 (`build/M1.3`, runtime): ready, reviewed twice, full check green. It lands after M1.1.
-- M1.4 (`build/M1.4`, context): being built on top of M1.3.
-- M3.1, M3.2 and M3.4 (`build/M3.x`, memory, session search, skills): built, their full checks and reviews are next.
-- M6.1 (`build/M6.1`, scheduler): built; one of two reviews of its Ring 0 part is done.
+- M1.4 (`build/M1.4`, context): reviewed twice, full check green, lands now.
+- M1.2 (`build/M1.2b`, trust and guards): reviewed twice; the repair of a blocker gets one more look, then it lands.
+- M1.5 (`build/M1.5`, tools): reviewed, ready; it lands after M1.2.
+- M1.6 (`build/M1.6`, edits and code intelligence): built; both reviews are running.
+- M1.7 (`build/M1.7`, hooks): the second review is done, the repairs are being checked.
+- M1.8 (`build/M1.8`, interaction): being built on M1.4 and M1.5.
+- M1.9 (`build/M1.9`, entry points): being built on M1.6. The import is done, the commands are in work.
+- M3.1, M3.2, M3.4 (`build/M3.4`, memory, session search, skills): reviewed twice; they need a full check after M1.2 is on main.
+- M3.6 (`build/M3.6`, distillation) and M6.3 (`build/M6.3`, voice): built, in review.
+- M6.1 (`build/M6.1`, scheduler): one of two reviews of its Ring 0 part is done.
 
 ## Incident of 2026-12-23, 16:24
 

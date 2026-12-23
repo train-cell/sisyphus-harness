@@ -13,3 +13,4 @@ Every claim has one label: `verified-live`, `tested-isolated`, `checked-statical
 | M1.1 | ledger, store and kernel survive a kill at every point without a lost or doubled effect | tested-isolated | `scripts/check.sh --full` | 18 steps passed, 3 not applicable, 4209 tests passed | dd2b2bf26526 |
 | M1.3 | a run goes from its contract to its receipt, and nothing that may have happened is done twice | tested-isolated | `scripts/check.sh --full` | 18 steps passed, 3 not applicable, 4665 tests passed | 678b80a8febb |
 | M0.6 | the Arena compares arms honestly: a worse one fails, a false win is not shown, and a second replay agrees | tested-isolated | `scripts/check.sh --full` | 18 steps passed, 3 not applicable, 5141 tests passed | 03b54c93fd99 |
+| gate-M0 | a gate opens only when its checks ran on this very commit, with the network and without it | tested-isolated | `scripts/check.sh --full` | 19 steps passed, 3 not applicable, 5199 tests passed | bd7ae03ae9cc |
