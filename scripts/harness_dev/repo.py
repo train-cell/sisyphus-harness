@@ -97,10 +97,35 @@ def code_tree(root: Path) -> str:
     return total.hexdigest()
 
 
-def has_uncommitted_changes(root: Path) -> bool:
-    """True when a file differs from the last commit, records left out."""
+def is_ancestor(root: Path, commit: str) -> bool:
+    """True when the last commit is this one or was built on it."""
+    command = ["git", "-C", str(root), "merge-base", "--is-ancestor", commit, "HEAD"]
+    return subprocess.run(command, capture_output=True, check=False).returncode == 0
+
+
+def only_records_since(root: Path, commit: str) -> bool:
+    """True when the last commit is this one, or differs from it in nothing but records."""
+    if not is_ancestor(root, commit):
+        return False
+    listing = git(root, "diff", "--name-only", "--no-renames", "-z", commit, "HEAD")
+    return all(is_record(name) for name in listing.split("\0") if name)
+
+
+def uncommitted_files(root: Path, records: bool = False) -> list[str]:
+    """Files that differ from the last commit. Records are left out, unless the caller wants them.
+
+    A file that git was told not to look at (`git update-index --assume-unchanged`) counts too:
+    nobody knows whether it differs.
+    """
     listing = git(root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
-    return any(entry and not is_record(entry[3:]) for entry in listing.split("\0"))
+    names = [entry[3:] for entry in listing.split("\0") if entry]
+    marked = [entry for entry in git(root, "ls-files", "-v", "-z").split("\0") if entry]
+    names += [entry[2:] for entry in marked if entry[0].islower() or entry[0] == "S"]
+    return [name for name in names if records or not is_record(name)]
+
+
+def has_uncommitted_changes(root: Path) -> bool:
+    return bool(uncommitted_files(root))
 
 
 def decode_text(data: bytes) -> str | None:

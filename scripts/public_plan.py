@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python3.12
 """Write docs/PLAN.md: the plan without its private parts (plan §19.6).
 
 Left out: Appendix G (local notes) and the local measurements in Appendix F. `--check` proves that

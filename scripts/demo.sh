@@ -48,8 +48,9 @@ case "$(uname -s)" in
   Darwin)
     # Deny all network calls, then allow only localhost: bind and inbound on localhost, outbound to
     # localhost. The broader rule "allow network* (remote ip localhost:*)" was tested and it let a public
-    # address through, so it is not used here.
-    profile='(version 1)(allow default)(deny network*)(allow network-bind (local ip "localhost:*"))(allow network-inbound (local ip "localhost:*"))(allow network-outbound (remote ip "localhost:*"))'
+    # address through, so it is not used here. The last rule closes the second door of the service that
+    # looks names up. Its first one is a Unix socket, which the first rule closes.
+    profile='(version 1)(allow default)(deny network*)(allow network-bind (local ip "localhost:*"))(allow network-inbound (local ip "localhost:*"))(allow network-outbound (remote ip "localhost:*"))(deny mach-lookup (global-name "com.apple.dnssd.service"))'
     if /usr/bin/sandbox-exec -p "$profile" /usr/bin/true 2>/dev/null; then
       exec /usr/bin/sandbox-exec -p "$profile" env HARNESS_DEMO_SANDBOX=macos-sandbox-exec \
         "$node_bin" "${arguments[@]}"
