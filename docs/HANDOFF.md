@@ -15,7 +15,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M0.6 | Baseline | §11.4 | not started | - |
 | M1.1 | State and recovery | A, B, H1 | done | dd2b2bf26526 |
 | M1.2 | Trust | §6, B | not started | - |
-| M1.3 | Runtime | §7.1, H4 | not started | - |
+| M1.3 | Runtime | §7.1, H4 | done | 678b80a8febb |
 | M1.4 | Context | §7.3, H6 | not started | - |
 | M1.5 | Tools | §7.2, §7.4, H4 | not started | - |
 | M1.6 | Edits and code intelligence | §7.5, H4 | not started | - |
