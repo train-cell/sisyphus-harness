@@ -2,7 +2,6 @@
  * The person's side of a conversation: it begins tasks, brings words to them, stops them, and answers for the screen what is going on.
  * It draws nothing. A task goes through the same commands as on the command line (`run`, `resume`), so both do exactly the same.
  */
-import { type ProjectSetup, readOwn, readProject } from "@harness/importers";
 import type { KernelClient } from "@harness/protocol";
 import { SessionMessages, SessionQueue, SessionTrees } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
@@ -19,19 +18,16 @@ import { findRun, shortId } from "../runs.ts";
 import type { Look } from "../show/look.ts";
 import type { Stage } from "../work/attend.ts";
 import type { Caps } from "../work/budget.ts";
-import { checksFor, testCommandOf } from "../work/checks.ts";
-import { contractOf } from "../work/contract.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
-import { type Spelled, spelledOut } from "../work/named.ts";
-import { projectAt } from "../work/project.ts";
 import { Choices } from "./choices.ts";
 import type { Facts } from "./facts.ts";
 import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
-import { type Completion, completionsOf, type OwnText, slashIn } from "./slash.ts";
+import { type Completion, completionsOf, slashIn } from "./slash.ts";
 import type { Place } from "./strip.ts";
-import { type Ask, type Begun, type Contract, type How, Task } from "./task.ts";
+import { type Ask, type Begun, type How, Task } from "./task.ts";
 import type { View } from "./view.ts";
+import { contractFor, spelledIn, textsOf } from "./words.ts";
 
 /** What the desk needs from whatever draws it. */
 export interface Front {
@@ -170,7 +166,9 @@ export class Desk {
       if (sessionId === null) return this.front.putBack(text);
       const isForRun = kind === "steer" && known !== null;
       // A waiting task is spelled out when it begins. These words are read at once.
-      const words = isForRun ? await this.#spelled(text, known.contract.project.root) : null;
+      const words = isForRun
+        ? await spelledIn(text, known.contract.project.root, this.kernel.appHome)
+        : null;
       const said = words === null || words.from === null ? text : words.goal.slice(text.length);
       const messages = new SessionMessages(await this.kernel.system(), sessionId);
       const sent = isForRun
@@ -219,9 +217,11 @@ export class Desk {
     if (this.#isClosed || this.#task !== null || last === null || sessionId === null) return;
     if (this.view.waiting.length === 0) return;
     const system = await this.kernel.system();
-    const found = await new SessionQueue(system, sessionId).startNext(({ text }, runId) =>
-      this.#contractFor(text, runId, sessionId, last.contract),
-    );
+    const { mode, caps } = this.choices;
+    const found = await new SessionQueue(system, sessionId).startNext(({ text }, runId) => {
+      const waiting = { text, runId, sessionId, last: last.contract, mode, caps };
+      return contractFor(waiting, this.#io.env, this.kernel.appHome);
+    });
     if (found === null) return;
     const { message, contract, grant } = found;
     this.view.waitsNoMore(message.id);
@@ -240,43 +240,6 @@ export class Desk {
     await this.works(message.text, (on) => {
       const patienceMs = patienceOf(on.given, isBackground);
       return goOn(on, { ...job, patienceMs }, isBackground);
-    });
-  }
-
-  /** `/NAME` as the text of the project or of the person that has this name. */
-  async #spelled(text: string, root: string): Promise<Spelled> {
-    const { appHome } = this.kernel;
-    return spelledOut(
-      text,
-      { name: "project", root, setup: await readProject(root) },
-      { name: "own", root: appHome, setup: await readOwn(appHome) },
-    );
-  }
-
-  /** The words of a message give no right. All but the goal is from the conversation, or from what the person has chosen here. */
-  async #contractFor(
-    text: string,
-    runId: string,
-    sessionId: string,
-    last: Contract,
-  ): Promise<Contract> {
-    const { root } = last.project;
-    const { mode, caps } = this.choices;
-    const { goal } = await this.#spelled(text, root);
-    return contractOf({
-      runId,
-      sessionId,
-      project: { ...(await projectAt(root, this.#io.env)), ref: last.project },
-      goal,
-      mode,
-      checks:
-        mode === last.mode
-          ? last.acceptance_checks
-          : checksFor(mode, [], await testCommandOf(root)),
-      privacy: last.privacy,
-      caps,
-      scope: last.mode === "plan" ? [] : last.editable_scope,
-      hasServers: last.tool_classes.includes("mcp"),
     });
   }
 
@@ -490,16 +453,8 @@ export class Desk {
 
   /** The commands of the table and the texts of the project and of the person, for whoever types. */
   async completions(): Promise<Completion[]> {
-    const root = this.facts?.project?.ref.root;
-    const own = await readOwn(this.kernel.appHome);
-    const project = root === undefined ? null : await readProject(root);
-    const of = (setup: ProjectSetup, home: OwnText["home"]): OwnText[] =>
-      [...setup.commands, ...setup.skills].map(({ name, description }) => ({
-        name,
-        description: oneLine(description ?? "", 120),
-        home,
-      }));
-    return completionsOf([...(project === null ? [] : of(project, "project")), ...of(own, "own")]);
+    const texts = await textsOf(this.facts?.project?.ref.root, this.kernel.appHome);
+    return completionsOf(texts);
   }
 
   async safely(act: () => Promise<void> | void): Promise<void> {

@@ -194,7 +194,7 @@ export interface Completion {
   readonly summary: string;
 }
 
-/** Everything that a stroke can begin. A text whose name is taken gets the name of its home before it. */
+/** Everything that `/` can begin. A text whose name is taken gets the name of its home before it. */
 export function completionsOf(texts: readonly OwnText[]): Completion[] {
   const taken = new Set(SLASH.map(({ name }) => name.split(" ")[0]));
   const own = texts.map(({ name, description, home }) => {
