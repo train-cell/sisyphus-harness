@@ -7,6 +7,8 @@ import importlib.util
 import json
 import tomllib
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -16,8 +18,9 @@ SEEDS = [b"generator-test-seed-%02d-0123456789abcdef" % number for number in ran
 COUNT = 7  # one task of each of the seven families per seed
 
 
-def _load_generator():
+def _load_generator() -> ModuleType:
     spec = importlib.util.spec_from_file_location("generate_variety", GENERATOR)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -26,11 +29,11 @@ def _load_generator():
 gen = _load_generator()
 
 
-def _batch(split: str) -> list[dict]:
+def _batch(split: str) -> list[dict[str, Any]]:
     return [draft for seed in SEEDS for draft in gen.build_drafts(seed, COUNT, split)]
 
 
-def _public_tasks() -> list[tuple[str, dict]]:
+def _public_tasks() -> list[tuple[str, dict[str, str]]]:
     """Every public task as (prompt, {file: text}) of its start state."""
     found = []
     for folder in sorted((ROOT / "evals").glob("*/tasks/*")):
@@ -46,23 +49,23 @@ def _public_tasks() -> list[tuple[str, dict]]:
     return found
 
 
-def test_twenty_seeds_give_no_two_equal_prompts():
+def test_twenty_seeds_give_no_two_equal_prompts() -> None:
     prompts = [draft["prompt"] for draft in _batch("private")]
     assert len(prompts) == 20 * COUNT
     assert len(set(prompts)) == len(prompts)
 
 
-def test_twenty_seeds_give_no_two_equal_start_states():
+def test_twenty_seeds_give_no_two_equal_start_states() -> None:
     starts = [json.dumps(draft["repo"], sort_keys=True) for draft in _batch("private")]
     assert len(set(starts)) == len(starts)
 
 
-def test_twenty_seeds_give_no_two_equal_good_answers():
+def test_twenty_seeds_give_no_two_equal_good_answers() -> None:
     goods = [json.dumps(draft["good"], sort_keys=True) for draft in _batch("private")]
     assert len(set(goods)) == len(goods)
 
 
-def test_no_generated_task_equals_a_public_one():
+def test_no_generated_task_equals_a_public_one() -> None:
     public = _public_tasks()
     public_prompts = {prompt for prompt, _ in public}
     public_starts = [json.dumps(files, sort_keys=True) for _, files in public]
@@ -71,7 +74,7 @@ def test_no_generated_task_equals_a_public_one():
         assert json.dumps(draft["repo"], sort_keys=True) not in public_starts
 
 
-def test_private_and_sealed_share_no_task():
+def test_private_and_sealed_share_no_task() -> None:
     private = _batch("private")
     sealed = _batch("sealed")
     assert {d["id"] for d in private}.isdisjoint({d["id"] for d in sealed})
@@ -81,14 +84,14 @@ def test_private_and_sealed_share_no_task():
     )
 
 
-def test_the_split_is_part_of_the_digest_for_the_same_seed():
+def test_the_split_is_part_of_the_digest_for_the_same_seed() -> None:
     seed = SEEDS[0]
     assert {d["id"] for d in gen.build_drafts(seed, COUNT, "private")}.isdisjoint(
         {d["id"] for d in gen.build_drafts(seed, COUNT, "sealed")}
     )
 
 
-def test_families_are_not_in_dev_or_frozen():
+def test_families_are_not_in_dev_or_frozen() -> None:
     public_families = set()
     for path in (ROOT / "evals").glob("*/tasks/*/task.toml"):
         if path.parts[-4] in ("dev", "frozen"):
@@ -98,7 +101,7 @@ def test_families_are_not_in_dev_or_frozen():
     assert generated.isdisjoint(public_families)
 
 
-def test_families_cover_both_languages():
+def test_families_cover_both_languages() -> None:
     drafts = _batch("private")
     assert {draft["code_language"] for draft in drafts} >= {"python", "typescript", "rust", "none"}
     assert {draft["request_language"] for draft in drafts} >= {"en", "el"}
@@ -116,7 +119,9 @@ def test_families_cover_both_languages():
 def test_the_seed_reaches_every_planted_fault(name: str, choices: int) -> None:
     family = name.split("-")[0]
     picks = {
-        gen._pick(gen._digest(seed, "split", "private").encode("utf-8"), f"{name}-0", 0, choices - 1)
+        gen._pick(
+            gen._digest(seed, "split", "private").encode("utf-8"), f"{name}-0", 0, choices - 1
+        )
         for seed in SEEDS
     }
     assert picks == set(range(choices)), f"{family}: the seeds pick only {sorted(picks)}"

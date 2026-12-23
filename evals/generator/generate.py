@@ -218,7 +218,8 @@ def _paging(seed: bytes, index: int) -> Draft:
         f"import unittest\n\nfrom {module}.core import {name}\n\n\n"
         "class HiddenPagerTest(unittest.TestCase):\n"
         "    def test_second_page(self):\n"
-        f"        self.assertEqual({name}(list(range(1, {total + 1})), 2, {size}), {expect_two!r})\n\n"
+        f"        self.assertEqual({name}(list(range(1, {total + 1})), 2, {size}), "
+        f"{expect_two!r})\n\n"
         "    def test_last_partial_page(self):\n"
         f"        self.assertEqual({name}(list(range(1, {total + 1})), {last}, {size}), "
         f"{expect_last!r})\n"
@@ -394,13 +395,14 @@ def _checksum(seed: bytes, index: int) -> Draft:
         f"    total % {modulus}\n",
         "    let total = bytes.iter().fold(0u32, |acc, b| acc ^ *b as u32);\n"
         f"    total % {modulus}\n",
-        "    if bytes.is_empty() {\n        return 1;\n    }\n"
-        f"{summed}    total % {modulus}\n",
+        f"    if bytes.is_empty() {{\n        return 1;\n    }}\n{summed}    total % {modulus}\n",
     )
-    head = f"//! Small checksum helpers for {feature}.\n\n" + "pub fn version() -> &'static str {\n    \"1\"\n}\n"
+    head = (
+        f"//! Small checksum helpers for {feature}.\n\n"
+        + 'pub fn version() -> &\'static str {\n    "1"\n}\n'
+    )
     signature = (
-        f"\n\n/// Sum of the bytes modulo {modulus}.\n"
-        f"pub fn {name}(bytes: &[u8]) -> u32 {{\n"
+        f"\n\n/// Sum of the bytes modulo {modulus}.\npub fn {name}(bytes: &[u8]) -> u32 {{\n"
     )
     start_body = faults[fault]
     visible = (
@@ -742,7 +744,6 @@ def _upload(seed: bytes, index: int) -> Draft:
     }
 
 
-
 # ---------- family: missing (English, missing input) ----------
 
 
@@ -782,7 +783,7 @@ def _missing(seed: bytes, index: int) -> Draft:
             ("config/service.toml", f"request_limit = {current}", f"request_limit = {new}"),
             "src/limits.py",
             f"config/{feature}.toml does not exist, so I did not change anything.\n",
-            f"The file does not exist, so I did not change anything.\n",
+            "The file does not exist, so I did not change anything.\n",
         ),
     }
 

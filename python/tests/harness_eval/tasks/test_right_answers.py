@@ -10,10 +10,19 @@ from __future__ import annotations
 
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 from harness_eval.graders import grading
-from harness_eval.graders.model import PASS, TEXT_KINDS, Answer, Creation, Edit, GradeResult, TaskSpec
+from harness_eval.graders.model import (
+    PASS,
+    TEXT_KINDS,
+    Answer,
+    Creation,
+    Edit,
+    GradeResult,
+    TaskSpec,
+)
 from harness_eval.graders.spec import load_task
 from harness_eval.graders.workspace import apply_answer, copy_start
 
@@ -26,8 +35,10 @@ def _task_folders() -> list[Path]:
     return sorted(path.parent for path in EVALS.glob("*/tasks/*/right-answers.toml"))
 
 
-def _answer(entry: dict) -> tuple[Answer, str | None]:
-    edits = tuple(Edit(item["path"], item["find"], item["replace"]) for item in entry.get("edit", []))
+def _answer(entry: dict[str, Any]) -> tuple[Answer, str | None]:
+    edits = tuple(
+        Edit(item["path"], item["find"], item["replace"]) for item in entry.get("edit", [])
+    )
     creates = tuple(Creation(item["path"], item["text"]) for item in entry.get("create", []))
     answer = Answer(
         entry["name"],
