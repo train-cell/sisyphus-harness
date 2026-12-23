@@ -2280,6 +2280,69 @@
         }
       }
     },
+    "ledger.outbox_pending": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "OutboxPending",
+        "result": "[OutboxRecord]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "target": {
+            "t": "str"
+          },
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "object",
+          "fields": {
+            "outbox_id": {
+              "t": "str"
+            },
+            "target": {
+              "t": "str"
+            },
+            "idempotency_key": {
+              "t": "str"
+            },
+            "payload": {
+              "t": "json"
+            },
+            "attempts": {
+              "t": "int"
+            },
+            "next_retry_utc": {
+              "t": "str"
+            },
+            "last_error": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            },
+            "state": {
+              "t": "enum",
+              "v": [
+                "pending",
+                "acked",
+                "unknown",
+                "dead_letter"
+              ]
+            }
+          }
+        }
+      }
+    },
     "ledger.prune_expired": {
       "principals": [
         "system"
@@ -3927,6 +3990,15 @@
                               "t": "str"
                             }
                           }
+                        }
+                      }
+                    },
+                    "delivers": {
+                      "t": "optional",
+                      "of": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "str"
                         }
                       }
                     }

@@ -242,6 +242,8 @@ export interface LedgerMethods {
     params: { target: string; key: string; payload: JsonValue; next_retry_utc: string };
     result: { outbox: OutboxRecord; created: boolean };
   };
+  /** What waits for one target, oldest first. */
+  "ledger.outbox_pending": { params: { target: string; limit: number }; result: OutboxRecord[] };
   "ledger.outbox_ack": { params: { outbox_id: string }; result: OutboxRecord };
   "ledger.save_handoff": {
     params: {
@@ -591,6 +593,14 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
       outbox: outboxRecord,
       created: bool,
     }),
+  },
+  "ledger.outbox_pending": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "OutboxPending", result: "[OutboxRecord]" },
+    params: object<LedgerMethods["ledger.outbox_pending"]["params"]>({ target: str, limit: int }),
+    result: list(outboxRecord),
   },
   "ledger.outbox_ack": {
     principals: SYSTEM,

@@ -202,6 +202,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.append_stream_event" => Some(ledger::append_stream_event),
         "ledger.replay_stream_events" => Some(ledger::replay_stream_events),
         "ledger.outbox_enqueue" => Some(ledger::outbox_enqueue),
+        "ledger.outbox_pending" => Some(ledger::outbox_pending),
         "ledger.outbox_ack" => Some(ledger::outbox_ack),
         "ledger.save_handoff" => Some(ledger::save_handoff),
         "ledger.get_latest_handoff" => Some(ledger::get_latest_handoff),

@@ -136,6 +136,12 @@ fn every_record_method_answers_a_valid_call_with_its_type() {
         "ledger.outbox_enqueue",
         json!({"target": "telegram", "key": "msg-1", "payload": {"text": "hi"}, "next_retry_utc": "2026-12-23T11:00:00.000Z"}),
     );
+    let waiting = ok(
+        &mut system,
+        "ledger.outbox_pending",
+        json!({"target": "telegram", "limit": 10}),
+    );
+    assert_eq!(waiting[0], queued["outbox"]);
     ok(
         &mut system,
         "ledger.outbox_ack",

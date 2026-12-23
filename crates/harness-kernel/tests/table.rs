@@ -36,6 +36,7 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
 /// Methods that Appendix B does not have, with the chunk that added each one. Decision 0002 says what they do and why the
 /// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
 const ADDED: &[(&str, &str)] = &[
+    ("ledger.outbox_pending", "M1.8"),
     ("run.append_event", "M1.3"),
     ("run.close", "M1.3"),
     ("run.dispatch_effect", "M1.3"),

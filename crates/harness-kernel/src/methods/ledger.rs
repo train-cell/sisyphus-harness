@@ -279,6 +279,19 @@ pub fn outbox_enqueue(context: &Context<'_>, params: &Value) -> Result<Value, Ke
 }
 
 #[derive(Serialize, Deserialize)]
+struct OutboxPending {
+    target: String,
+    limit: u32,
+}
+
+/// `ledger.outbox_pending`: what waits for one target, oldest first.
+pub fn outbox_pending(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: OutboxPending| {
+        outbox::pending(ledger, &request.target, request.limit)
+    })
+}
+
+#[derive(Serialize, Deserialize)]
 struct OutboxAck {
     outbox_id: String,
 }

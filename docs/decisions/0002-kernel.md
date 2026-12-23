@@ -358,6 +358,17 @@ between the commit of the dispatch and its answer. A repeated dispatch answers a
 repeat it, and only before it has acted. A kill there leaves an effect that was not sent and that nobody can tell from one that
 was, so it is `unknown` after the start and is never sent again; somebody looks and reconciles it.
 
+## Messages that wait for a session
+
+What a person writes while the agent works, and the end of a job, must reach a run once, also when the worker or the kernel stops in between
+(plan §7.6). Both are rows of the outbox with the target `session/<session ID>`. Nothing that delivers outward may take a target of this form.
+
+- `ledger.outbox_pending` (M1.8) shows what waits for one target, oldest first. Appendix B can add to the outbox and close a row, but not read it.
+- The worker names the row in `message.delivers` of `run.append_event`. The row is closed in the transaction of the event that carries the
+  message. So the record has the message exactly when nobody will get it again. A row that is gone, or that waits for another session, is
+  `ERR_NOT_FOUND`, and nothing of the event is kept. A message gives no right: it is text in the conversation, and the contract of the run
+  stays as it is.
+
 ## A lost worker
 
 - **Sign of life.** A worker lives as long as a connection with the token of its lease is open. The system closes the sockets of a process

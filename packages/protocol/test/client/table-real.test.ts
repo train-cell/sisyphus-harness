@@ -142,6 +142,7 @@ describe("the typed table against the real kernel", () => {
       payload: {},
       next_retry_utc: UTC,
     });
+    await step("ledger.outbox_pending", { target: "t", limit: 10 });
     await step("ledger.outbox_ack", { outbox_id: field(enqueued, "outbox", "outbox_id") });
     await step("ledger.save_handoff", {
       project_id: "proj-alpha",

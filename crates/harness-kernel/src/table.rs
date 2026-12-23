@@ -549,6 +549,9 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("OutboxRequest"))
         .answers(Answer::Shape("OutboxEnqueued"))
         .repeats(Repeat::CommandId),
+    row("ledger.outbox_pending", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("OutboxPending"))
+        .answers(Answer::Shape("[OutboxRecord]")),
     row("ledger.outbox_ack", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("OutboxAck"))
         .answers(Answer::Shape("OutboxRecord"))
@@ -1303,7 +1306,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "MessageIntent",
-        fields: &[("content", "?string|null"), ("entry", "?MessageEntry|null")],
+        fields: &[
+            ("content", "?string|null"),
+            ("entry", "?MessageEntry|null"),
+            ("delivers", "?string|null"),
+        ],
     },
     Shape {
         name: "LockName",
@@ -1498,6 +1505,10 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "OutboxEnqueued",
         fields: &[("outbox", "OutboxRecord"), ("created", "boolean")],
+    },
+    Shape {
+        name: "OutboxPending",
+        fields: &[("target", "string"), ("limit", "integer")],
     },
     Shape {
         name: "OutboxRecord",
