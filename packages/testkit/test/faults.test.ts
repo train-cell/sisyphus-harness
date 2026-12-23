@@ -61,26 +61,48 @@ describe("fault points", () => {
 
   it("refuses a bad name in the variable, even when the name is not the one that fires", async () => {
     const program = writeProgram("bad-spec");
-    const run = await runProgram({ command: process.execPath, args: [program], env: { HARNESS_FAULT: "step.read:zero" } });
+    const run = await runProgram({
+      command: process.execPath,
+      args: [program],
+      env: { HARNESS_FAULT: "step.read:zero" },
+    });
     expect(run.exitCode).not.toBe(0);
     expect(run.stderr).toMatch(/ERR_FAULT_SPEC/);
   });
 
   it("kills the process with SIGKILL at the first time of the named step, and proves it", async () => {
     const program = writeProgram("first");
-    const result = await runUntilFault({ command: process.execPath, args: [program], env: {}, fault: "step.write", folder });
+    const result = await runUntilFault({
+      command: process.execPath,
+      args: [program],
+      env: {},
+      fault: "step.write",
+      folder,
+    });
     expect(result).toEqual({ at: "step.write", count: 1, signal: "SIGKILL" });
   });
 
   it("kills at the third time when the variable names the count", async () => {
     const program = writeProgram("third");
-    const result = await runUntilFault({ command: process.execPath, args: [program], env: {}, fault: "step.read:3", folder });
+    const result = await runUntilFault({
+      command: process.execPath,
+      args: [program],
+      env: {},
+      fault: "step.read:3",
+      folder,
+    });
     expect(result).toEqual({ at: "step.read", count: 3, signal: "SIGKILL" });
   });
 
   it("allows a restart: the same program runs to the end once the fault is off", async () => {
     const program = writeProgram("restart");
-    await runUntilFault({ command: process.execPath, args: [program], env: {}, fault: "step.write:2", folder });
+    await runUntilFault({
+      command: process.execPath,
+      args: [program],
+      env: {},
+      fault: "step.write:2",
+      folder,
+    });
     const again = await runProgram({ command: process.execPath, args: [program], env: {} });
     expect(again.exitCode).toBe(0);
     expect(again.stdout.trim()).toBe("finished");
@@ -89,7 +111,13 @@ describe("fault points", () => {
   it("refuses when the program finishes without reaching the named point", async () => {
     const program = writeProgram("missed");
     await expect(
-      runUntilFault({ command: process.execPath, args: [program], env: {}, fault: "step.read:9", folder }),
+      runUntilFault({
+        command: process.execPath,
+        args: [program],
+        env: {},
+        fault: "step.read:9",
+        folder,
+      }),
     ).rejects.toThrow(/ERR_FAULT_NOT_REACHED/);
   });
 
@@ -108,7 +136,13 @@ describe("fault points", () => {
         "print('done')",
       ].join("\n"),
     );
-    const result = await runUntilFault({ command: "python3.12", args: [script], env: {}, fault: "py.step", folder });
+    const result = await runUntilFault({
+      command: "python3.12",
+      args: [script],
+      env: {},
+      fault: "py.step",
+      folder,
+    });
     expect(result).toEqual({ at: "py.step", count: 1, signal: "SIGKILL" });
   });
 });

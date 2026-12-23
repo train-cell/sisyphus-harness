@@ -16,7 +16,9 @@ const MAX_TEXT = 1_000_000;
 const MAX_COUNT = 1_000_000_000;
 
 /** Count fields of each dialect: the names a real provider uses in its usage report. */
-export const USAGE_FIELDS: Readonly<Record<UsageDialect, { required: string[]; optional: string[] }>> = {
+export const USAGE_FIELDS: Readonly<
+  Record<UsageDialect, { required: string[]; optional: string[] }>
+> = {
   openai: {
     required: ["prompt_tokens", "completion_tokens"],
     optional: ["cached_tokens", "reasoning_tokens"],
@@ -144,7 +146,10 @@ function chunkOf(value: unknown, path: string): Chunk {
 
 function whenOf(value: unknown, path: string): When {
   const item = asObject(value, path, "ERR_CASSETTE_WHEN", ["turn", "last_role", "contains"]);
-  const turn = item.turn === undefined ? null : asCount(item.turn, `${path}/turn`, "ERR_CASSETTE_WHEN", MAX_COUNT);
+  const turn =
+    item.turn === undefined
+      ? null
+      : asCount(item.turn, `${path}/turn`, "ERR_CASSETTE_WHEN", MAX_COUNT);
   let lastRole: When["lastRole"] = null;
   if (item.last_role !== undefined) {
     if (!LAST_ROLES.includes(item.last_role as (typeof LAST_ROLES)[number])) {
@@ -153,7 +158,9 @@ function whenOf(value: unknown, path: string): When {
     lastRole = item.last_role as When["lastRole"];
   }
   const contains =
-    item.contains === undefined ? null : asText(item.contains, `${path}/contains`, "ERR_CASSETTE_WHEN", MAX_TEXT);
+    item.contains === undefined
+      ? null
+      : asText(item.contains, `${path}/contains`, "ERR_CASSETTE_WHEN", MAX_TEXT);
   return { turn, lastRole, contains };
 }
 
@@ -165,15 +172,27 @@ function finishOf(value: unknown, path: string): Finish {
     return { kind: value as "stop" | "tool_use" | "length" | "cut" };
   }
   const item = asObject(value, path, "ERR_CASSETTE_FINISH", ["error"]);
-  const error = asObject(item.error, `${path}/error`, "ERR_CASSETTE_FINISH", ["status", "retry_after_ms", "message"]);
+  const error = asObject(item.error, `${path}/error`, "ERR_CASSETTE_FINISH", [
+    "status",
+    "retry_after_ms",
+    "message",
+  ]);
   const status = asCount(error.status, `${path}/error/status`, "ERR_CASSETTE_FINISH", 599);
-  if (status < 400) fail("ERR_CASSETTE_FINISH", `${path}/error/status`, "must be an HTTP error from 400 to 599");
+  if (status < 400)
+    fail("ERR_CASSETTE_FINISH", `${path}/error/status`, "must be an HTTP error from 400 to 599");
   const retryAfterMs =
     error.retry_after_ms === undefined
       ? null
-      : asCount(error.retry_after_ms, `${path}/error/retry_after_ms`, "ERR_CASSETTE_FINISH", MAX_DELAY_MS);
+      : asCount(
+          error.retry_after_ms,
+          `${path}/error/retry_after_ms`,
+          "ERR_CASSETTE_FINISH",
+          MAX_DELAY_MS,
+        );
   const message =
-    error.message === undefined ? "the provider returned an error" : asText(error.message, `${path}/error/message`, "ERR_CASSETTE_FINISH", 500);
+    error.message === undefined
+      ? "the provider returned an error"
+      : asText(error.message, `${path}/error/message`, "ERR_CASSETTE_FINISH", 500);
   return { kind: "error", status, retryAfterMs, message };
 }
 
@@ -184,14 +203,19 @@ function usageOf(value: unknown, path: string): UsageSpec {
   const item = value as Json;
   const dialect = item.dialect;
   if (!(USAGE_DIALECTS as readonly unknown[]).includes(dialect)) {
-    fail("ERR_CASSETTE_USAGE", `${path}/dialect`, `dialect must be one of ${USAGE_DIALECTS.join(", ")}`);
+    fail(
+      "ERR_CASSETTE_USAGE",
+      `${path}/dialect`,
+      `dialect must be one of ${USAGE_DIALECTS.join(", ")}`,
+    );
   }
   const spec = USAGE_FIELDS[dialect as UsageDialect];
   const allowed = [...spec.required, ...spec.optional];
   const counts: Record<string, number> = {};
   for (const key of Object.keys(item)) {
     if (key === "dialect") continue;
-    if (!allowed.includes(key)) fail("ERR_CASSETTE_USAGE", `${path}/${key}`, `${dialect} has no field ${key}`);
+    if (!allowed.includes(key))
+      fail("ERR_CASSETTE_USAGE", `${path}/${key}`, `${dialect} has no field ${key}`);
     counts[key] = asCount(item[key], `${path}/${key}`, "ERR_CASSETTE_USAGE", MAX_COUNT);
   }
   for (const key of spec.required) {
@@ -207,17 +231,22 @@ function usageOf(value: unknown, path: string): UsageSpec {
 
 function turnOf(value: unknown, path: string, index: number): Turn {
   const item = asObject(value, path, "ERR_CASSETTE_FIELD", ["when", "chunks", "finish", "usage"]);
-  const chunks = asArray(item.chunks ?? [], `${path}/chunks`, "ERR_CASSETTE_CHUNK").map((chunk, number) =>
-    chunkOf(chunk, `${path}/chunks/${number}`),
+  const chunks = asArray(item.chunks ?? [], `${path}/chunks`, "ERR_CASSETTE_CHUNK").map(
+    (chunk, number) => chunkOf(chunk, `${path}/chunks/${number}`),
   );
   let open = false;
   chunks.forEach((chunk, number) => {
     if (chunk.type === "tool_call") open = true;
     if (chunk.type === "tool_args" && !open) {
-      fail("ERR_CASSETTE_CHUNK", `${path}/chunks/${number}`, "tool arguments come before their tool call");
+      fail(
+        "ERR_CASSETTE_CHUNK",
+        `${path}/chunks/${number}`,
+        "tool arguments come before their tool call",
+      );
     }
   });
-  if (item.finish === undefined) fail("ERR_CASSETTE_FINISH", `${path}/finish`, "every turn needs a finish");
+  if (item.finish === undefined)
+    fail("ERR_CASSETTE_FINISH", `${path}/finish`, "every turn needs a finish");
   return {
     index,
     when: item.when === undefined ? null : whenOf(item.when, `${path}/when`),
@@ -244,7 +273,8 @@ function priceOf(value: unknown): Price {
     return number;
   };
   const asOf = asText(item.as_of, "/price/as_of", "ERR_CASSETTE_PRICE", 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) fail("ERR_CASSETTE_PRICE", "/price/as_of", "must be YYYY-MM-DD");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf))
+    fail("ERR_CASSETTE_PRICE", "/price/as_of", "must be YYYY-MM-DD");
   return {
     currency: "USD",
     inputPerMtok: rate("input_per_mtok"),
@@ -269,11 +299,14 @@ export function parseCassette(input: unknown): Cassette {
   }
   const model = asObject(root.model, "/model", "ERR_CASSETTE_FIELD", ["id", "provider"]);
   const turns = asArray(root.turns, "/turns", "ERR_CASSETTE_FIELD");
-  if (turns.length === 0) fail("ERR_CASSETTE_FIELD", "/turns", "a cassette needs at least one turn");
+  if (turns.length === 0)
+    fail("ERR_CASSETTE_FIELD", "/turns", "a cassette needs at least one turn");
   return {
     name: asText(root.name, "/name", "ERR_CASSETTE_FIELD", 200),
     description:
-      root.description === undefined ? null : asText(root.description, "/description", "ERR_CASSETTE_FIELD", 2000),
+      root.description === undefined
+        ? null
+        : asText(root.description, "/description", "ERR_CASSETTE_FIELD", 2000),
     model: {
       id: asText(model.id, "/model/id", "ERR_CASSETTE_FIELD", 200),
       provider: asText(model.provider, "/model/provider", "ERR_CASSETTE_FIELD", 200),

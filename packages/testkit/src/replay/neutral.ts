@@ -51,6 +51,10 @@ export function textOf(content: unknown): string {
     .join("\n");
 }
 
-export function message(role: NeutralMessage["role"], text: string, extra: Partial<NeutralMessage> = {}): NeutralMessage {
+export function message(
+  role: NeutralMessage["role"],
+  text: string,
+  extra: Partial<NeutralMessage> = {},
+): NeutralMessage {
   return { role, text, toolCalls: [], toolCallId: null, toolName: null, ...extra };
 }

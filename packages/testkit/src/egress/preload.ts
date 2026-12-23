@@ -10,4 +10,8 @@ const allowed = (process.env.HARNESS_EGRESS_ALLOW ?? "")
   .map((part) => Number(part));
 const reportFile = process.env.HARNESS_EGRESS_REPORT;
 
-installEgressGuard(reportFile === undefined ? { allowLoopbackPorts: allowed } : { allowLoopbackPorts: allowed, reportFile });
+installEgressGuard(
+  reportFile === undefined
+    ? { allowLoopbackPorts: allowed }
+    : { allowLoopbackPorts: allowed, reportFile },
+);

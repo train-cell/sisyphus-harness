@@ -39,7 +39,10 @@ describe("cassette validation", () => {
   });
 
   it("refuses tool arguments that come before their tool call", () => {
-    const bad = { ...base, turns: [{ chunks: [{ type: "tool_args", text: "{}" }], finish: "stop" }] };
+    const bad = {
+      ...base,
+      turns: [{ chunks: [{ type: "tool_args", text: "{}" }], finish: "stop" }],
+    };
     expect(codeOf(bad)).toBe("ERR_CASSETTE_CHUNK");
   });
 
@@ -88,7 +91,10 @@ describe("cassette validation", () => {
   });
 
   it("refuses a negative delay", () => {
-    const bad = { ...base, turns: [{ chunks: [{ type: "text", text: "a", delay_ms: -1 }], finish: "stop" }] };
+    const bad = {
+      ...base,
+      turns: [{ chunks: [{ type: "text", text: "a", delay_ms: -1 }], finish: "stop" }],
+    };
     expect(codeOf(bad)).toBe("ERR_CASSETTE_CHUNK");
   });
 });

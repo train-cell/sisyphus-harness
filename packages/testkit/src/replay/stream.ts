@@ -13,15 +13,18 @@ import type {
   SimpleStreamOptions,
   TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { type AssistantMessageEventStream, createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import {
+  type AssistantMessageEventStream,
+  createAssistantMessageEventStream,
+} from "@earendil-works/pi-ai/utils/event-stream";
 import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
 import { ContractError, parseStrict } from "@harness/protocol";
 import { TestkitError } from "../errors.ts";
-import { type Cassette, type Finish, type Turn } from "./cassette.ts";
-import { argumentText, blocksOf, type Block, type Piece, type ToolBlock } from "./script.ts";
+import type { Cassette, Finish, Turn } from "./cassette.ts";
 import { message, type NeutralMessage, type ReplayRequest, textOf } from "./neutral.ts";
-import { NO_COUNTS, normalizeUsage, piUsage } from "./usage.ts";
 import { type PlayedTurn, ReplayPlayer } from "./player.ts";
+import { argumentText, type Block, blocksOf, type Piece, type ToolBlock } from "./script.ts";
+import { NO_COUNTS, normalizeUsage, piUsage } from "./usage.ts";
 
 export interface ReplayStreamOptions {
   now?: () => number;
@@ -29,7 +32,11 @@ export interface ReplayStreamOptions {
 }
 
 export interface ReplayStreamFn {
-  (model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions): AssistantMessageEventStream;
+  (
+    model: Model<Api>,
+    context: TranscriptContext,
+    options?: SimpleStreamOptions,
+  ): AssistantMessageEventStream;
   readonly player: ReplayPlayer;
 }
 
@@ -65,15 +72,26 @@ function neutralOf(item: Message): NeutralMessage {
         .join("\n");
       const toolCalls = item.content
         .filter((part) => part.type === "toolCall")
-        .map((part) => ({ id: part.id, name: part.name, arguments: JSON.stringify(part.arguments) }));
+        .map((part) => ({
+          id: part.id,
+          name: part.name,
+          arguments: JSON.stringify(part.arguments),
+        }));
       return message("assistant", text, { toolCalls });
     }
     case "toolResult":
-      return message("tool", textOf(item.content), { toolCallId: item.toolCallId, toolName: item.toolName });
+      return message("tool", textOf(item.content), {
+        toolCallId: item.toolCallId,
+        toolName: item.toolName,
+      });
   }
 }
 
-function requestOf(model: Model<Api>, context: TranscriptContext, options: SimpleStreamOptions | undefined): ReplayRequest {
+function requestOf(
+  model: Model<Api>,
+  context: TranscriptContext,
+  options: SimpleStreamOptions | undefined,
+): ReplayRequest {
   const recorded: Record<string, unknown> = {};
   if (options?.maxTokens !== undefined) recorded.maxTokens = options.maxTokens;
   if (options?.temperature !== undefined) recorded.temperature = options.temperature;
@@ -100,7 +118,10 @@ export function readArguments(raw: string): { arguments: JsonObject; argumentsEr
   try {
     const value: unknown = parseStrict(raw);
     if (isJsonObject(value)) return { arguments: value };
-    return { arguments: {}, argumentsError: "ERR_TOOL_ARGS_NOT_OBJECT: the arguments are not a JSON object" };
+    return {
+      arguments: {},
+      argumentsError: "ERR_TOOL_ARGS_NOT_OBJECT: the arguments are not a JSON object",
+    };
   } catch (error) {
     const code = error instanceof ContractError ? error.code : "ERR_TOOL_ARGS";
     const text = error instanceof Error ? error.message : "the arguments are not valid";
@@ -110,7 +131,11 @@ export function readArguments(raw: string): { arguments: JsonObject; argumentsEr
 
 function providerError(finish: Extract<Finish, { kind: "error" }>): string {
   const code =
-    finish.status === 429 ? "ERR_PROVIDER_RATE_LIMITED" : finish.status >= 500 ? "ERR_PROVIDER_SERVER" : "ERR_PROVIDER_HTTP";
+    finish.status === 429
+      ? "ERR_PROVIDER_RATE_LIMITED"
+      : finish.status >= 500
+        ? "ERR_PROVIDER_SERVER"
+        : "ERR_PROVIDER_HTTP";
   const retry = finish.retryAfterMs === null ? "" : `; retry after ${finish.retryAfterMs} ms`;
   return `${code}: HTTP ${finish.status}: ${finish.message}${retry}`;
 }
@@ -159,7 +184,10 @@ async function playText(
   signal: AbortSignal | undefined,
 ): Promise<void> {
   const index = message.content.length;
-  const start = kind === "text" ? { type: "text" as const, text: "" } : { type: "thinking" as const, thinking: "" };
+  const start =
+    kind === "text"
+      ? { type: "text" as const, text: "" }
+      : { type: "thinking" as const, thinking: "" };
   message.content.push(start);
   const readText = (): string => {
     const part = message.content[index];
@@ -175,11 +203,18 @@ async function playText(
     if (kind === "text") {
       out.push({ type: "text_delta", contentIndex: index, delta: piece.text, partial: message });
     } else {
-      out.push({ type: "thinking_delta", contentIndex: index, delta: piece.text, partial: message });
+      out.push({
+        type: "thinking_delta",
+        contentIndex: index,
+        delta: piece.text,
+        partial: message,
+      });
     }
   }
-  if (kind === "text") out.push({ type: "text_end", contentIndex: index, content: readText(), partial: message });
-  else out.push({ type: "thinking_end", contentIndex: index, content: readText(), partial: message });
+  if (kind === "text")
+    out.push({ type: "text_end", contentIndex: index, content: readText(), partial: message });
+  else
+    out.push({ type: "thinking_end", contentIndex: index, content: readText(), partial: message });
 }
 
 /**
@@ -196,7 +231,12 @@ async function playTool(
 ): Promise<void> {
   await pause(block.startDelayMs, clock, signal);
   const index = message.content.length;
-  const call = { type: "toolCall" as const, id: block.id, name: block.name, arguments: {} as JsonObject };
+  const call = {
+    type: "toolCall" as const,
+    id: block.id,
+    name: block.name,
+    arguments: {} as JsonObject,
+  };
   message.content.push(call);
   out.push({ type: "toolcall_start", contentIndex: index, partial: message });
   for (const piece of block.args) {
@@ -209,7 +249,8 @@ async function playTool(
   }
   const read = readArguments(argumentText(block));
   call.arguments = read.arguments;
-  if (read.argumentsError !== undefined) Object.assign(call, { argumentsError: read.argumentsError });
+  if (read.argumentsError !== undefined)
+    Object.assign(call, { argumentsError: read.argumentsError });
   out.push({ type: "toolcall_end", contentIndex: index, toolCall: call, partial: message });
 }
 
@@ -257,7 +298,15 @@ async function play(
     played = player.next(request);
   } catch (error) {
     const code = error instanceof TestkitError ? error.code : "ERR_REPLAY";
-    out.push(failure(model, started, "error", `${code}: ${error instanceof Error ? error.message : "replay failed"}`, null));
+    out.push(
+      failure(
+        model,
+        started,
+        "error",
+        `${code}: ${error instanceof Error ? error.message : "replay failed"}`,
+        null,
+      ),
+    );
     return;
   }
   const turn = played.turn;
@@ -301,7 +350,10 @@ async function play(
 }
 
 /** The stream function of a cassette. Every call takes the next scripted turn. */
-export function createReplayStream(cassette: Cassette, options: ReplayStreamOptions = {}): ReplayStreamFn {
+export function createReplayStream(
+  cassette: Cassette,
+  options: ReplayStreamOptions = {},
+): ReplayStreamFn {
   const player = new ReplayPlayer(cassette);
   const clock: Clock = {
     now: options.now ?? Date.now,

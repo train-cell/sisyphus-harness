@@ -38,7 +38,9 @@ export interface WorldOptions {
   templates?: string;
 }
 
-const DEFAULT_TEMPLATES = fileURLToPath(new URL("../../../../evals/dev/demo/templates", import.meta.url));
+const DEFAULT_TEMPLATES = fileURLToPath(
+  new URL("../../../../evals/dev/demo/templates", import.meta.url),
+);
 const PREFIX = "harness-world-";
 
 interface ProjectSpec {
@@ -50,9 +52,27 @@ interface ProjectSpec {
 }
 
 const SPECS: ProjectSpec[] = [
-  { key: "workNotes", home: "work/notes-api", template: "notes-api-work", branch: "fix/pagination-bug", date: "2026-01-05T10:00:00+0000" },
-  { key: "archiveNotes", home: "archive/notes-api", template: "notes-api-archive", branch: "main", date: "2026-01-06T10:00:00+0000" },
-  { key: "ledger", home: "work/ledger", template: "ledger", branch: "main", date: "2026-01-07T10:00:00+0000" },
+  {
+    key: "workNotes",
+    home: "work/notes-api",
+    template: "notes-api-work",
+    branch: "fix/pagination-bug",
+    date: "2026-01-05T10:00:00+0000",
+  },
+  {
+    key: "archiveNotes",
+    home: "archive/notes-api",
+    template: "notes-api-archive",
+    branch: "main",
+    date: "2026-01-06T10:00:00+0000",
+  },
+  {
+    key: "ledger",
+    home: "work/ledger",
+    template: "ledger",
+    branch: "main",
+    date: "2026-01-07T10:00:00+0000",
+  },
 ];
 
 function gitEnv(home: string, date: string): Record<string, string> {
@@ -74,7 +94,12 @@ function gitEnv(home: string, date: string): Record<string, string> {
 }
 
 function git(cwd: string, env: Record<string, string>, args: string[]): string {
-  return execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  return execFileSync("git", args, {
+    cwd,
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 }
 
 export async function createSyntheticWorld(options: WorldOptions = {}): Promise<SyntheticWorld> {
@@ -92,7 +117,12 @@ export async function createSyntheticWorld(options: WorldOptions = {}): Promise<
     git(folder, env, ["add", "-A"]);
     git(folder, env, ["commit", "-q", "-m", `Import ${spec.home}`]);
     if (spec.branch !== "main") git(folder, env, ["checkout", "-q", "-b", spec.branch]);
-    projects[spec.key] = { name: spec.home.split("/")[1] ?? spec.home, home: spec.home, root: realpathSync(folder), branch: spec.branch };
+    projects[spec.key] = {
+      name: spec.home.split("/")[1] ?? spec.home,
+      home: spec.home,
+      root: realpathSync(folder),
+      branch: spec.branch,
+    };
   }
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "",
@@ -114,13 +144,19 @@ export async function createSyntheticWorld(options: WorldOptions = {}): Promise<
       const target = isAbsolute(path) ? path : join(home, path);
       const rel = relative(realpathSync(home), target);
       if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
-        throw new TestkitError("ERR_WORLD_OUTSIDE", "the path is outside the synthetic home folder");
+        throw new TestkitError(
+          "ERR_WORLD_OUTSIDE",
+          "the path is outside the synthetic home folder",
+        );
       }
       return rel.split(sep).join("/");
     },
     async cleanup(): Promise<void> {
       if (!root.startsWith(realpathSync(options.parent ?? tmpdir())) || !root.includes(PREFIX)) {
-        throw new TestkitError("ERR_WORLD_CLEANUP", "refusing to remove a folder that this world did not make");
+        throw new TestkitError(
+          "ERR_WORLD_CLEANUP",
+          "refusing to remove a folder that this world did not make",
+        );
       }
       rmSync(root, { recursive: true, force: true });
     },

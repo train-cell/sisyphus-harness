@@ -14,8 +14,13 @@ const counts = new Map<string, number>();
 
 /** Registers a point. A program names its points once, when it starts. */
 export function defineFaultPoint(name: string, description: string): void {
-  if (!NAME.test(name)) throw new TestkitError("ERR_FAULT_NAME", "a fault point name is lower-case words joined by . or -");
-  if (description.trim().length === 0) throw new TestkitError("ERR_FAULT_NAME", "a fault point needs a description");
+  if (!NAME.test(name))
+    throw new TestkitError(
+      "ERR_FAULT_NAME",
+      "a fault point name is lower-case words joined by . or -",
+    );
+  if (description.trim().length === 0)
+    throw new TestkitError("ERR_FAULT_NAME", "a fault point needs a description");
   registry.set(name, description);
 }
 
@@ -27,7 +32,10 @@ export function listFaultPoints(): string[] {
 export function parseFaultSpec(spec: string): { name: string; occurrence: number } {
   const match = /^([a-z][a-z0-9]*(?:[.-][a-z0-9]+)*)(?::([1-9][0-9]{0,5}))?$/.exec(spec);
   if (match === null || match[1] === undefined) {
-    throw new TestkitError("ERR_FAULT_SPEC", "HARNESS_FAULT must be a point name, or name:N with N from 1");
+    throw new TestkitError(
+      "ERR_FAULT_SPEC",
+      "HARNESS_FAULT must be a point name, or name:N with N from 1",
+    );
   }
   return { name: match[1], occurrence: match[2] === undefined ? 1 : Number(match[2]) };
 }
@@ -35,7 +43,10 @@ export function parseFaultSpec(spec: string): { name: string; occurrence: number
 /** Passes here unless the variable names this point and this occurrence. Then the process dies. */
 export function faultPoint(name: string): void {
   if (!registry.has(name)) {
-    throw new TestkitError("ERR_FAULT_UNKNOWN", `the fault point ${name} was not defined with defineFaultPoint`);
+    throw new TestkitError(
+      "ERR_FAULT_UNKNOWN",
+      `the fault point ${name} was not defined with defineFaultPoint`,
+    );
   }
   const spec = process.env[FAULT_VARIABLE];
   if (spec === undefined || spec === "") return;

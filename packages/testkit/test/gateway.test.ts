@@ -27,8 +27,12 @@ describe("mock gateway", () => {
   it("retries a failed send, since a failure means it was not delivered", async () => {
     const gateway = createMockGateway();
     gateway.script(["failed", "acked"]);
-    expect((await gateway.send({ to: "owner", text: "a", idempotencyKey: "k3" })).state).toBe("failed");
-    expect((await gateway.send({ to: "owner", text: "a", idempotencyKey: "k3" })).state).toBe("acked");
+    expect((await gateway.send({ to: "owner", text: "a", idempotencyKey: "k3" })).state).toBe(
+      "failed",
+    );
+    expect((await gateway.send({ to: "owner", text: "a", idempotencyKey: "k3" })).state).toBe(
+      "acked",
+    );
     expect(gateway.outbox()[0]?.attempts).toBe(2);
   });
 
@@ -65,7 +69,9 @@ describe("mock gateway", () => {
     try {
       expect(selectGateway({ APP_GATEWAY_MODE: "mock" }, { guard }).mode).toBe("mock");
       expect(() => selectGateway({}, { guard })).toThrow(/ERR_GATEWAY_MODE/);
-      expect(() => selectGateway({ APP_GATEWAY_MODE: "whatsapp" }, { guard })).toThrow(/ERR_GATEWAY_MODE/);
+      expect(() => selectGateway({ APP_GATEWAY_MODE: "whatsapp" }, { guard })).toThrow(
+        /ERR_GATEWAY_MODE/,
+      );
     } finally {
       guard.uninstall();
     }

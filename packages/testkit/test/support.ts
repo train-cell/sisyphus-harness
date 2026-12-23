@@ -1,4 +1,10 @@
-import type { Api, AssistantMessageEvent, Message, Model, TranscriptContext } from "@earendil-works/pi-ai";
+import type {
+  Api,
+  AssistantMessageEvent,
+  Message,
+  Model,
+  TranscriptContext,
+} from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { type Cassette, parseCassette } from "../src/replay/cassette.ts";
 

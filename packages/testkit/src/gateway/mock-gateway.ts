@@ -3,8 +3,9 @@
  * process. Scripted outcomes decide whether a send is delivered, fails, or times out with the delivery
  * unknown. An unknown delivery is never sent again until someone reconciles it.
  */
-import { TestkitError } from "../errors.ts";
+
 import type { EgressGuard } from "../egress/guard.ts";
+import { TestkitError } from "../errors.ts";
 
 export type Delivery = "acked" | "unknown" | "failed";
 
@@ -98,8 +99,13 @@ export function createMockGateway(options: GatewayOptions = {}): MockGateway {
     },
     reconcile(key: string, outcome: "acked" | "failed"): void {
       const entry = entries.find((item) => item.idempotencyKey === key);
-      if (entry === undefined) throw new TestkitError("ERR_GATEWAY_UNKNOWN_KEY", "no send has this key");
-      if (entry.state !== "unknown") throw new TestkitError("ERR_GATEWAY_NOT_UNKNOWN", "only an unknown delivery needs reconciling");
+      if (entry === undefined)
+        throw new TestkitError("ERR_GATEWAY_UNKNOWN_KEY", "no send has this key");
+      if (entry.state !== "unknown")
+        throw new TestkitError(
+          "ERR_GATEWAY_NOT_UNKNOWN",
+          "only an unknown delivery needs reconciling",
+        );
       entry.state = outcome;
       entry.reconciled = true;
     },
@@ -107,22 +113,43 @@ export function createMockGateway(options: GatewayOptions = {}): MockGateway {
       return entries.map((entry) => ({ ...entry }));
     },
     renderOutbox(): string {
-      return entries.map((entry) => `${entry.id}. ${entry.state} to=${entry.to} key=${entry.idempotencyKey} text="${entry.text}"`).join("\n");
+      return entries
+        .map(
+          (entry) =>
+            `${entry.id}. ${entry.state} to=${entry.to} key=${entry.idempotencyKey} text="${entry.text}"`,
+        )
+        .join("\n");
     },
     finish() {
       options.guard?.assertZeroExternalEgress();
-      const count = (state: Delivery): number => entries.filter((entry) => entry.state === state).length;
-      return { sent: entries.length, acked: count("acked"), unknown: count("unknown"), failed: count("failed") };
+      const count = (state: Delivery): number =>
+        entries.filter((entry) => entry.state === state).length;
+      return {
+        sent: entries.length,
+        acked: count("acked"),
+        unknown: count("unknown"),
+        failed: count("failed"),
+      };
     },
   };
 }
 
 /** Only APP_GATEWAY_MODE=mock is available here. A real channel needs its own session and approval. */
-export function selectGateway(env: Record<string, string | undefined>, options: GatewayOptions = {}): MockGateway {
+export function selectGateway(
+  env: Record<string, string | undefined>,
+  options: GatewayOptions = {},
+): MockGateway {
   const mode = env.APP_GATEWAY_MODE;
   if (mode === undefined) {
-    throw new TestkitError("ERR_GATEWAY_MODE", "APP_GATEWAY_MODE is not set; the test kit offers only mock");
+    throw new TestkitError(
+      "ERR_GATEWAY_MODE",
+      "APP_GATEWAY_MODE is not set; the test kit offers only mock",
+    );
   }
-  if (mode !== "mock") throw new TestkitError("ERR_GATEWAY_MODE", `gateway mode ${mode} is not available in the test kit`);
+  if (mode !== "mock")
+    throw new TestkitError(
+      "ERR_GATEWAY_MODE",
+      `gateway mode ${mode} is not available in the test kit`,
+    );
   return createMockGateway(options);
 }

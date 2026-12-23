@@ -4,8 +4,8 @@
  * turn is left the player refuses: it never makes up an answer.
  */
 import { TestkitError } from "../errors.ts";
-import type { Cassette, When, Turn } from "./cassette.ts";
-import { type NeutralMessage, type ReplayRequest } from "./neutral.ts";
+import type { Cassette, Turn, When } from "./cassette.ts";
+import type { NeutralMessage, ReplayRequest } from "./neutral.ts";
 
 export interface RecordedRequest {
   requestNumber: number;
@@ -32,7 +32,9 @@ export function fits(when: When | null, request: ReplayRequest, requestNumber: n
     if (last === undefined || last.role !== when.lastRole) return false;
   }
   if (when.contains !== null) {
-    const toolTexts = request.messages.filter((item) => item.role === "tool").map((item) => item.text);
+    const toolTexts = request.messages
+      .filter((item) => item.role === "tool")
+      .map((item) => item.text);
     const texts = [last?.text ?? "", ...toolTexts];
     if (!texts.some((text) => text.includes(when.contains ?? ""))) return false;
   }
@@ -70,7 +72,12 @@ export class ReplayPlayer {
       );
     }
     this.#used[chosen.index] = true;
-    this.requests.push({ requestNumber, turnIndex: chosen.index, matched: fitting !== undefined, request });
+    this.requests.push({
+      requestNumber,
+      turnIndex: chosen.index,
+      matched: fitting !== undefined,
+      request,
+    });
     return { requestNumber, turn: chosen, matched: fitting !== undefined };
   }
 }

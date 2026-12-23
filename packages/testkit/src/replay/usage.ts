@@ -77,7 +77,11 @@ export function normalizeUsage(spec: UsageSpec): Counts {
     }
     case "local":
       // Only two totals: the cache is unknown, so the fresh count is unknown too.
-      return { ...NO_COUNTS, inputTotal: c.prompt_tokens ?? null, output: c.completion_tokens ?? null };
+      return {
+        ...NO_COUNTS,
+        inputTotal: c.prompt_tokens ?? null,
+        output: c.completion_tokens ?? null,
+      };
   }
 }
 
@@ -106,7 +110,10 @@ function dropNulls(fields: Record<string, number | null>): Record<string, number
 }
 
 /** The usage object an endpoint sends, built from the numbers. Unknown counts are left out. */
-export function wireUsage(endpoint: "openai" | "anthropic", counts: Counts): Record<string, unknown> {
+export function wireUsage(
+  endpoint: "openai" | "anthropic",
+  counts: Counts,
+): Record<string, unknown> {
   if (endpoint === "openai") {
     const total = counts.inputTotal;
     const output = counts.output;

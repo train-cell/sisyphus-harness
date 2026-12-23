@@ -22,11 +22,19 @@ export function blocksOf(turn: Turn): Block[] {
   let last: Block | undefined;
   for (const chunk of turn.chunks) {
     if (chunk.type === "tool_call") {
-      last = { kind: "tool", id: chunk.id, name: chunk.name, startDelayMs: chunk.delayMs, args: [] };
+      last = {
+        kind: "tool",
+        id: chunk.id,
+        name: chunk.name,
+        startDelayMs: chunk.delayMs,
+        args: [],
+      };
       blocks.push(last);
     } else if (chunk.type === "tool_args") {
       if (last?.kind !== "tool") {
-        throw new Error("tool arguments without a tool call; the cassette check should have refused it");
+        throw new Error(
+          "tool arguments without a tool call; the cassette check should have refused it",
+        );
       }
       last.args.push({ text: chunk.text, delayMs: chunk.delayMs });
     } else {
@@ -35,7 +43,10 @@ export function blocksOf(turn: Turn): Block[] {
       if (last !== undefined && last.kind !== "tool" && last.kind === kind) {
         last.pieces.push(piece);
       } else {
-        const block: Block = kind === "thinking" ? { kind: "thinking", pieces: [piece] } : { kind: "text", pieces: [piece] };
+        const block: Block =
+          kind === "thinking"
+            ? { kind: "thinking", pieces: [piece] }
+            : { kind: "text", pieces: [piece] };
         blocks.push(block);
         last = block;
       }

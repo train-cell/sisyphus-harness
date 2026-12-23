@@ -7,12 +7,18 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { parseStrict } from "@harness/protocol";
 import { TestkitError } from "../errors.ts";
-import { type Cassette, type Finish, type Turn } from "./cassette.ts";
-import { type NeutralMessage, type NeutralTool, type ReplayRequest, message, textOf } from "./neutral.ts";
-import { ReplayPlayer, type PlayedTurn } from "./player.ts";
-import { type StreamInput, anthropicStream, openaiStream, type WireEvent } from "./sse.ts";
-import { normalizeUsage } from "./usage.ts";
+import type { Cassette, Finish, Turn } from "./cassette.ts";
+import {
+  message,
+  type NeutralMessage,
+  type NeutralTool,
+  type ReplayRequest,
+  textOf,
+} from "./neutral.ts";
+import { type PlayedTurn, ReplayPlayer } from "./player.ts";
+import { anthropicStream, openaiStream, type StreamInput, type WireEvent } from "./sse.ts";
 import { defaultSleep } from "./stream.ts";
+import { normalizeUsage } from "./usage.ts";
 
 export interface ReplayServerOptions {
   /** 0 asks the system for a free port, which is the default. */
@@ -45,7 +51,12 @@ function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function sendJson(response: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+function sendJson(
+  response: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): void {
   response.writeHead(status, { "content-type": "application/json", ...headers });
   response.end(JSON.stringify(body));
 }
@@ -56,7 +67,8 @@ async function readBody(request: IncomingMessage): Promise<string> {
   for await (const chunk of request) {
     const piece = chunk as Buffer;
     size += piece.length;
-    if (size > MAX_BODY) throw new TestkitError("ERR_JSON_SIZE", "the request body is larger than 4 MiB");
+    if (size > MAX_BODY)
+      throw new TestkitError("ERR_JSON_SIZE", "the request body is larger than 4 MiB");
     chunks.push(piece);
   }
   return Buffer.concat(chunks).toString("utf8");
@@ -66,15 +78,27 @@ function openaiMessages(raw: unknown[]): NeutralMessage[] {
   return raw.filter(isObject).map((item) => {
     const role = item.role;
     if (role === "tool") {
-      return message("tool", textOf(item.content), { toolCallId: String(item.tool_call_id ?? ""), toolName: null });
+      return message("tool", textOf(item.content), {
+        toolCallId: String(item.tool_call_id ?? ""),
+        toolName: null,
+      });
     }
     const calls = Array.isArray(item.tool_calls)
       ? item.tool_calls.filter(isObject).map((call) => {
           const fn = isObject(call.function) ? call.function : {};
-          return { id: String(call.id ?? ""), name: String(fn.name ?? ""), arguments: String(fn.arguments ?? "") };
+          return {
+            id: String(call.id ?? ""),
+            name: String(fn.name ?? ""),
+            arguments: String(fn.arguments ?? ""),
+          };
         })
       : [];
-    const mapped = role === "system" || role === "developer" ? "system" : role === "assistant" ? "assistant" : "user";
+    const mapped =
+      role === "system" || role === "developer"
+        ? "system"
+        : role === "assistant"
+          ? "assistant"
+          : "user";
     return message(mapped, textOf(item.content), { toolCalls: calls });
   });
 }
@@ -83,7 +107,11 @@ function openaiTools(raw: unknown): NeutralTool[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter(isObject).map((tool) => {
     const fn = isObject(tool.function) ? tool.function : {};
-    return { name: String(fn.name ?? ""), description: String(fn.description ?? ""), parameters: fn.parameters ?? {} };
+    return {
+      name: String(fn.name ?? ""),
+      description: String(fn.description ?? ""),
+      parameters: fn.parameters ?? {},
+    };
   });
 }
 
@@ -96,16 +124,24 @@ function anthropicMessages(system: unknown, raw: unknown[]): NeutralMessage[] {
       const blocks = Array.isArray(content) ? content.filter(isObject) : [];
       const calls = blocks
         .filter((block) => block.type === "tool_use")
-        .map((block) => ({ id: String(block.id ?? ""), name: String(block.name ?? ""), arguments: JSON.stringify(block.input ?? {}) }));
+        .map((block) => ({
+          id: String(block.id ?? ""),
+          name: String(block.name ?? ""),
+          arguments: JSON.stringify(block.input ?? {}),
+        }));
       out.push(message("assistant", textOf(content), { toolCalls: calls }));
       continue;
     }
     const blocks = Array.isArray(content) ? content.filter(isObject) : [];
     const results = blocks.filter((block) => block.type === "tool_result");
     for (const result of results) {
-      out.push(message("tool", textOf(result.content), { toolCallId: String(result.tool_use_id ?? "") }));
+      out.push(
+        message("tool", textOf(result.content), { toolCallId: String(result.tool_use_id ?? "") }),
+      );
     }
-    const text = Array.isArray(content) ? blocks.filter((block) => block.type !== "tool_result") : content;
+    const text = Array.isArray(content)
+      ? blocks.filter((block) => block.type !== "tool_result")
+      : content;
     if (results.length === 0 || (Array.isArray(text) ? text.length > 0 : text !== "")) {
       out.push(message("user", textOf(text)));
     }
@@ -125,7 +161,13 @@ function anthropicTools(raw: unknown): NeutralTool[] {
 function requestFrom(source: "openai" | "anthropic", body: Json): ReplayRequest {
   const messages = Array.isArray(body.messages) ? body.messages : [];
   if (source === "openai") {
-    return { source, model: String(body.model ?? ""), messages: openaiMessages(messages), tools: openaiTools(body.tools), options: {} };
+    return {
+      source,
+      model: String(body.model ?? ""),
+      messages: openaiMessages(messages),
+      tools: openaiTools(body.tools),
+      options: {},
+    };
   }
   return {
     source,
@@ -136,7 +178,10 @@ function requestFrom(source: "openai" | "anthropic", body: Json): ReplayRequest 
   };
 }
 
-function errorBody(source: "openai" | "anthropic", finish: Extract<Finish, { kind: "error" }>): Json {
+function errorBody(
+  source: "openai" | "anthropic",
+  finish: Extract<Finish, { kind: "error" }>,
+): Json {
   if (source === "anthropic") {
     const type = finish.status === 429 ? "rate_limit_error" : "api_error";
     return { type: "error", error: { type, message: finish.message } };
@@ -153,7 +198,10 @@ function errorHeaders(finish: Extract<Finish, { kind: "error" }>): Record<string
   };
 }
 
-export async function startReplayServer(cassette: Cassette, options: ReplayServerOptions = {}): Promise<ReplayServer> {
+export async function startReplayServer(
+  cassette: Cassette,
+  options: ReplayServerOptions = {},
+): Promise<ReplayServer> {
   const player = new ReplayPlayer(cassette);
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? defaultSleep;
@@ -164,7 +212,9 @@ export async function startReplayServer(cassette: Cassette, options: ReplayServe
     response: ServerResponse,
   ): Promise<void> => {
     if (body.stream !== true) {
-      sendJson(response, 400, { error: { code: "ERR_REPLAY_STREAM_REQUIRED", message: "the replay server streams only" } });
+      sendJson(response, 400, {
+        error: { code: "ERR_REPLAY_STREAM_REQUIRED", message: "the replay server streams only" },
+      });
       return;
     }
     let played: PlayedTurn;
@@ -172,15 +222,25 @@ export async function startReplayServer(cassette: Cassette, options: ReplayServe
       played = player.next(requestFrom(source, body));
     } catch (error) {
       const code = error instanceof TestkitError ? error.code : "ERR_REPLAY";
-      sendJson(response, 503, { error: { code, message: error instanceof Error ? error.message : "replay failed" } });
+      sendJson(response, 503, {
+        error: { code, message: error instanceof Error ? error.message : "replay failed" },
+      });
       return;
     }
     const turn: Turn = played.turn;
     if (turn.finish.kind === "error") {
-      sendJson(response, turn.finish.status, errorBody(source, turn.finish), errorHeaders(turn.finish));
+      sendJson(
+        response,
+        turn.finish.status,
+        errorBody(source, turn.finish),
+        errorHeaders(turn.finish),
+      );
       return;
     }
-    const id = source === "openai" ? `chatcmpl-replay-${played.requestNumber}` : `msg_replay_${played.requestNumber}`;
+    const id =
+      source === "openai"
+        ? `chatcmpl-replay-${played.requestNumber}`
+        : `msg_replay_${played.requestNumber}`;
     const input: StreamInput = {
       turn,
       id,
@@ -197,7 +257,8 @@ export async function startReplayServer(cassette: Cassette, options: ReplayServe
     route(request, response).catch((error: unknown) => {
       const code = codeOf(error);
       const status = code === "ERR_JSON_SIZE" ? 413 : 400;
-      if (!response.headersSent) sendJson(response, status, { error: { code, message: messageOf(error) } });
+      if (!response.headersSent)
+        sendJson(response, status, { error: { code, message: messageOf(error) } });
       else response.destroy();
     });
   });
@@ -207,13 +268,18 @@ export async function startReplayServer(cassette: Cassette, options: ReplayServe
     if (request.method === "GET" && path === "/v1/models") {
       sendJson(response, 200, {
         object: "list",
-        data: [{ id: cassette.model.id, object: "model", created: 0, owned_by: cassette.model.provider }],
+        data: [
+          { id: cassette.model.id, object: "model", created: 0, owned_by: cassette.model.provider },
+        ],
       });
       return;
     }
-    const source = path === "/v1/chat/completions" ? "openai" : path === "/v1/messages" ? "anthropic" : null;
+    const source =
+      path === "/v1/chat/completions" ? "openai" : path === "/v1/messages" ? "anthropic" : null;
     if (source === null) {
-      sendJson(response, 404, { error: { code: "ERR_REPLAY_NOT_FOUND", message: `no route ${path}` } });
+      sendJson(response, 404, {
+        error: { code: "ERR_REPLAY_NOT_FOUND", message: `no route ${path}` },
+      });
       return;
     }
     if (request.method !== "POST") {
@@ -222,7 +288,8 @@ export async function startReplayServer(cassette: Cassette, options: ReplayServe
     }
     const text = await readBody(request);
     const parsed: unknown = parseStrict(text);
-    if (!isObject(parsed)) throw new TestkitError("ERR_JSON_SYNTAX", "the body must be a JSON object");
+    if (!isObject(parsed))
+      throw new TestkitError("ERR_JSON_SYNTAX", "the body must be a JSON object");
     await play(source, parsed, response);
   };
 

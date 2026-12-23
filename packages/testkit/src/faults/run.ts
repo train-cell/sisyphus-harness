@@ -3,7 +3,7 @@
  * and not somewhere else. runProgram runs it without a fault, which is how a restart is tested.
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TestkitError } from "../errors.ts";
@@ -41,7 +41,11 @@ export interface FaultRunResult {
 export function runProgram(options: ProgramOptions): Promise<ProgramRun> {
   const env: Record<string, string> = { PATH: process.env.PATH ?? "", ...options.env };
   return new Promise((resolve, reject) => {
-    const child = spawn(options.command, [...options.args], { cwd: options.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(options.command, [...options.args], {
+      cwd: options.cwd,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     const timer =
@@ -58,7 +62,12 @@ export function runProgram(options: ProgramOptions): Promise<ProgramRun> {
     });
     child.on("close", (exitCode, signal) => {
       if (timer) clearTimeout(timer);
-      resolve({ exitCode, signal, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") });
+      resolve({
+        exitCode,
+        signal,
+        stdout: Buffer.concat(out).toString("utf8"),
+        stderr: Buffer.concat(err).toString("utf8"),
+      });
     });
   });
 }
@@ -74,14 +83,29 @@ export async function runUntilFault(options: FaultRunOptions): Promise<FaultRunR
   });
   if (run.signal !== "SIGKILL") {
     if (run.exitCode === 0) {
-      throw new TestkitError("ERR_FAULT_NOT_REACHED", `the program finished without reaching ${options.fault}`);
+      throw new TestkitError(
+        "ERR_FAULT_NOT_REACHED",
+        `the program finished without reaching ${options.fault}`,
+      );
     }
-    throw new TestkitError("ERR_FAULT_OTHER_EXIT", `the program stopped another way (exit ${run.exitCode}, signal ${run.signal})`);
+    throw new TestkitError(
+      "ERR_FAULT_OTHER_EXIT",
+      `the program stopped another way (exit ${run.exitCode}, signal ${run.signal})`,
+    );
   }
-  const lines = existsSync(marker) ? readFileSync(marker, "utf8").split("\n").filter((line) => line.length > 0) : [];
-  const proof = lines.map((line) => JSON.parse(line) as { fault: string; count: number }).find((item) => item.fault === wanted.name);
+  const lines = existsSync(marker)
+    ? readFileSync(marker, "utf8")
+        .split("\n")
+        .filter((line) => line.length > 0)
+    : [];
+  const proof = lines
+    .map((line) => JSON.parse(line) as { fault: string; count: number })
+    .find((item) => item.fault === wanted.name);
   if (proof === undefined) {
-    throw new TestkitError("ERR_FAULT_UNPROVEN", `the program was killed, but no proof names ${wanted.name}`);
+    throw new TestkitError(
+      "ERR_FAULT_UNPROVEN",
+      `the program was killed, but no proof names ${wanted.name}`,
+    );
   }
   return { at: proof.fault, count: proof.count, signal: "SIGKILL" };
 }
