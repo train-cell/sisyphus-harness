@@ -13,3 +13,41 @@ test("empty text gives no items", () => {
 test("items that are one letter are kept", () => {
   assert.deepEqual(parseList(" x ,  , y"), ["x", "y"]);
 });
+
+test("spaces inside an item are kept", () => {
+  assert.deepEqual(parseList("hello big, world"), ["hello big", "world"]);
+});
+
+test("only empty items are dropped and duplicates stay", () => {
+  assert.deepEqual(parseList("a, a,,b"), ["a", "a", "b"]);
+});
+
+test("a list of only commas and spaces is empty", () => {
+  assert.deepEqual(parseList(" , ,, "), []);
+  assert.deepEqual(parseList(","), []);
+});
+
+test("the order of the items is kept", () => {
+  assert.deepEqual(parseList("b, c, a"), ["b", "c", "a"]);
+});
+
+test("Greek items are trimmed like any others", () => {
+  assert.deepEqual(parseList("Ελλάδα,  Κύπρος ,"), ["Ελλάδα", "Κύπρος"]);
+});
+
+test("one item with spaces around it", () => {
+  assert.deepEqual(parseList("  x  "), ["x"]);
+});
+
+test("a table of lists gives exact answers", () => {
+  const cases = [
+    ["1,2,3", ["1", "2", "3"]],
+    ["a,,b", ["a", "b"]],
+    [" , a , ", ["a"]],
+    ["one two, three", ["one two", "three"]],
+    ["z,y,x", ["z", "y", "x"]],
+  ];
+  for (const [text, want] of cases) {
+    assert.deepEqual(parseList(text), want, `list ${JSON.stringify(text)}`);
+  }
+});
