@@ -14,7 +14,8 @@ without it.
   `sandbox-exec` and `bwrap` themselves are programs of the system.
 - **The sandbox holds the scope that was judged.** `Engine::sandbox_spec` makes the settings from the request and its final answer. So
   `make` or `python3 -c …` can change only what the scope of the run names, whatever the command text looks like. Build results go
-  to a folder outside the project.
+  to a folder outside the project. A command whose rules all say `reads_only` gets no place to write in any mode. So a kernel that is killed during
+  `ls` leaves no question whether something was changed.
 - **The sandbox holds what the rules keep, and not only the judge.** `npm test` is allowed without a question, and its text says nothing about
   what it writes. So these are lines of the profile, whatever the command is: Ring 0, `.git`, hidden parts, what no rule lets anybody read
   (`Engine::unreadable`), and what no command may change (`Engine::unwritable`): the write patterns of every rule that says `deny` and of every rule
@@ -33,7 +34,7 @@ without it.
   the project around it. Reading keys there stays closed.
 - **A program belongs to a run when it carries the marks of the profile of that run.** Process groups are not enough: a child can leave
   its group. The question goes to `sandbox_check` of macOS, a function without a public header, and it is one of two places in
-  this crate with `unsafe` code. It is asked three times (canary, member, canary), because a program that is just entering another sandbox
+  this crate with `unsafe` code. It is asked four times (canary, member, and both again), because a program that is just entering another sandbox
   answers the first question like a member. The file `member` lies beside the folder of the run, which can change its content and nothing
   else: a run could hide by removing the file that names it.
 - **Nobody gets a signal because of what it may not do.** On 2026-12-23 at 16:24 a warden sent SIGKILL to the Terminal of the owner and to four
@@ -47,7 +48,9 @@ without it.
   Both begins are read from a clock that counts from the start of the machine (`mach_absolute_time`, `proc_pid_rusage`), and the file `held`
   keeps that of the run. By the clock on the wall an older program would look newer after the clock was set back. The signal carries the
   number that macOS gives to each process and to each program in it (`proc_signal_with_audittoken`, macOS 12), so it reaches the process
-  that was asked or nobody, also when the process id already belongs to another one.
+  that was asked or nobody, also when the process id already belongs to another one. For a process that is on its way out macOS answers `EPERM` and
+  not `ESRCH`, about once in twenty kills. That counts as ended only when the system says so of the process that was asked; one that lives and
+  cannot be stopped stays an error.
 - **One keeper for each folder.** Whoever looks after a run in place of its kernel holds a lock on the file `held` until the folder is gone. So a
   warden and the next kernel never work on the same run, and nobody removes the folder while somebody else still looks. The kernel takes the
   same lock before it removes a folder. A new kernel does not touch the lock of a run that has no `ready` yet: its warden is just starting and

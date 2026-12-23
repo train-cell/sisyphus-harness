@@ -324,9 +324,16 @@ fn every_answer_is_about_the_process_and_the_files() {
     let mut inside = of_the_run(&folder);
     let pid = inside.pid();
     wait_for(&mut inside, &folder);
-    let answers = ask(pid, &folder, system::may_write);
+    // The program that makes the sandbox becomes `sleep` at some moment, and has another number then.
+    let (version, answers) = loop {
+        let version = system::version(pid);
+        let answers = ask(pid, &folder, system::may_write);
+        if system::version(pid) == version {
+            break (version, answers);
+        }
+    };
     let expected = Answers {
-        version: system::version(pid),
+        version,
         began: system::began(pid),
         ..OF_A_MEMBER
     };

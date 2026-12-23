@@ -10,15 +10,17 @@ use harness_protocol::contracts_generated::organ_generated::PermissionName;
 use harness_protocol::contracts_generated::run_generated::RunMode;
 use serde_json::Value;
 use std::path::Path;
+use std::sync::Arc;
 
 pub(super) const UNKNOWN: &str = "core:unknown";
 pub(super) const PLAN: &str = "core:plan";
 const PLAN_WHY: &str = "this run only plans and changes nothing";
 
 /// Decides for one run in one project.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Engine {
-    pub(super) guard: PathGuard,
+    /// It holds the folder of the project open, so a copy of the engine shares it.
+    pub(super) guard: Arc<PathGuard>,
     pub(super) rules: Vec<RuleSet>,
     pub(super) rights: RunRights,
     policy_version: String,
@@ -44,7 +46,7 @@ impl Engine {
         let base = base.split('-').next().unwrap_or(base);
         let digest: String = digest.chars().take(16).collect();
         Ok(Self {
-            guard,
+            guard: Arc::new(guard),
             policy_version: format!("{base}-r{digest}"),
             rules,
             rights,
@@ -58,7 +60,7 @@ impl Engine {
     }
 
     #[must_use]
-    pub const fn guard(&self) -> &PathGuard {
+    pub fn guard(&self) -> &PathGuard {
         &self.guard
     }
 

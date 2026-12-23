@@ -15,7 +15,8 @@ impl Engine {
     /// answer; without a yes there are no settings. The command is taken from the request, so what was judged is what runs.
     ///
     /// The run can change the places of `editable_scope` and nothing else in the project. In mode `plan` it changes nothing,
-    /// and in mode `ask` only a command that somebody was asked about does. Build tools write to `results`, which the caller
+    /// and in mode `ask` only a command that somebody was asked about does. A command whose rules all say that it reads changes nothing
+    /// in any mode. Build tools write to `results`, which the caller
     /// sets to a folder outside the project.
     ///
     /// What a rule refuses to write and what only a person may answer as Ring 2B stays as it is, whatever the command does. A command that
@@ -49,7 +50,9 @@ impl Engine {
         let may_change = match self.rights.mode {
             RunMode::Plan => false,
             RunMode::Ask => was_asked,
-            RunMode::Worktree | RunMode::AcceptEdits | RunMode::SandboxEval => true,
+            RunMode::Worktree | RunMode::AcceptEdits | RunMode::SandboxEval => {
+                was_asked || !self.only_reads(request)
+            }
         };
         if may_change {
             spec.writable = self.places(&self.rights.editable_scope, PermissionName::FsWrite);
@@ -59,6 +62,14 @@ impl Engine {
         spec.unreadable = self.unreadable();
         spec.unwritable = self.unwritable(was_about_ring_2b);
         Ok(spec)
+    }
+
+    /// True when a run that only plans could use this command too: every part of it is allowed as one that reads, and no redirection
+    /// writes a file.
+    fn only_reads(&self, request: &Request) -> bool {
+        let mut planning = self.clone();
+        planning.rights.mode = RunMode::Plan;
+        planning.check(request).verdict == Verdict::Allow
     }
 
     /// The real places behind the names of a scope, as far as the manifest of an organ has them too. A name counts only when
