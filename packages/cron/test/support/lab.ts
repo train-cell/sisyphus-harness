@@ -1,10 +1,11 @@
 /**
  * A real kernel, a clock that the test moves, and workers that do what the goal of their task says. Only the state of the runs is kept
- * here, because no worker of the harness itself takes part.
+ * here, because no worker of the harness itself takes part. Whatever tries to reach the network fails the test.
  */
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type ContractTypes, decode, KernelClient, KernelError } from "@harness/protocol";
+import { installEgressGuard } from "@harness/testkit";
 import {
   makeHome,
   type RunningKernel,
@@ -79,6 +80,7 @@ export class Lab {
   readonly #open = new Map<string, (end: WorkerEnd) => void>();
   readonly #links: KernelLink[] = [];
   readonly #schedulers: Scheduler[] = [];
+  readonly #guard = installEgressGuard({ allowLoopbackPorts: [] });
   #kernel: RunningKernel | undefined;
   #owner: KernelClient | undefined;
 
@@ -110,6 +112,8 @@ export class Lab {
     await Promise.all(this.#links.map((link) => link.close()));
     await this.stopKernel();
     await removeHomes();
+    this.#guard.uninstall();
+    this.#guard.assertZeroExternalEgress();
   }
 
   readonly worker: Worker = {
