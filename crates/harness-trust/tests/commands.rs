@@ -78,6 +78,8 @@ fn every_command_of_a_line_is_found() {
         ("echo \"`git \\`c\\``\"", vec!["c", "git $()", "echo $()"]),
         ("diff <(a 1) >(b 2)", vec!["a 1", "b 2", "diff $() $()"]),
         ("echo ${x:-$(git push)}", vec!["git push", "echo ${}"]),
+        ("echo ${x};b", vec!["echo ${}", "b"]),
+        ("echo ${x:-\\}};b", vec!["echo ${}", "b"]),
         ("! a", vec!["a"]),
         (
             "cat <<EOF\nrm -rf /\n$(git push)\nEOF\nb",
@@ -181,6 +183,7 @@ fn what_the_reader_does_not_know_for_sure_is_a_doubt() {
         "cat <<EF\nx\nE\\\nF\nb\nEF\n",
         "cat <<E\nx\nE\\\n\nb\nE\n",
         "cat <<E\nx\\\nE\nb\nE\n",
+        "cat <<E\nx\\\\\\\nE\nb\nE\n",
         "cat <<-E\n\t\\\nE\nb\nE\n",
         "cat <<-E\n\\\n\tE\nb\nE\n",
         "echo \"${x:-it's}\"",
@@ -189,6 +192,16 @@ fn what_the_reader_does_not_know_for_sure_is_a_doubt() {
         "echo \"$\\\n(a)\"",
         "echo $\\\n(a)",
         "a &> b c",
+        "<! a b",
+        ">! a b",
+        "a &>! b",
+        "a >>| b",
+        "a >&-b",
+        ">&-'' b",
+        "a >&-- b",
+        "a >&1b",
+        "a >&'$(b)'",
+        "a >&\\$\\(b\\)",
         "a &>> b c",
     ] {
         assert!(!doubts(text).is_empty(), "{text:?} must leave a doubt");
@@ -239,10 +252,13 @@ fn a_substitution_beside_a_document_is_clear() {
         "cat <<E; echo `a`\nx\nE",
         "echo \"$(cat <<'E'\nit's\nE\n)\"",
         "cat << E\nx\nE",
+        "cat <<E\n\\\n\tE\nE\nb",
         "cat <<''\nx\n\nb",
     ] {
         clear(text);
     }
+    // One beside the other is no nesting.
+    clear(&format!("echo{}", " ${x} \"${y}\"".repeat(30)));
 }
 
 fn quote(text: &str) -> String {
@@ -289,7 +305,15 @@ fn redirections_are_uses_of_files() {
     assert_eq!(uses("(a; b) > x"), [write("x")]);
     assert_eq!(uses("sh -c 'a > x'"), [write("x")]);
     assert!(uses("a 2>&1 >&- <&3").is_empty());
-    for text in ["a &> all", "a &>> all", "a > x &> y", "a b &> x > y"] {
+    for text in [
+        "a &> all",
+        "a &>> all",
+        "a > x &> y",
+        "a b &> x > y",
+        "a >& x",
+        "a >&2 2>&-",
+        "a 5<&3-",
+    ] {
         clear(text);
     }
     // The words of the command do not hold the number of the stream.
@@ -353,6 +377,8 @@ fn the_folder_of_each_command_is_followed() {
         known(&["src/lib"])
     );
     for text in [
+        // Each change may have failed, so there are more folders than anybody wants to look at.
+        "cd b; cd c; cd d; cd e; cd f; a",
         "cd $x && a",
         "cd - && a",
         "pushd x && a",

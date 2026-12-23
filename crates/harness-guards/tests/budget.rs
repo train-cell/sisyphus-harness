@@ -238,12 +238,22 @@ fn a_free_call_is_allowed_when_the_money_is_used_up() {
     let world = World::new();
     world.run("a", None, &json!({}));
     let limits = day(None, Some(1.0));
-    assert_eq!(
-        code(reserve(&world, &limits, &wish("a", 1, 1, Some(1.0)))),
-        "ok"
-    );
+    let first = reserve(&world, &limits, &wish("a", 1, 1, Some(1.0))).unwrap();
     assert_eq!(
         code(reserve(&world, &limits, &wish("a", 2, 1, Some(0.0)))),
+        "ok"
+    );
+    // The provider billed more than anybody expected.
+    let billed = Outcome::Used {
+        tokens: Some(1),
+        cost_usd: Some(3.0),
+    };
+    world
+        .ledger
+        .write(|tx| budget::settle_in(tx, &first.entry_id, 0, billed))
+        .unwrap();
+    assert_eq!(
+        code(reserve(&world, &limits, &wish("a", 4, 1, Some(0.0)))),
         "ok"
     );
     assert_eq!(
@@ -258,13 +268,20 @@ fn a_run_has_its_time_and_a_clock_that_goes_back_gives_no_more() {
     world.run("root", None, &json!({"max_wall_ms": HOUR}));
     world.run("child", Some("root"), &json!({}));
     world.run_until("dead", None, &json!({}), Some("2026-12-23T18:30:00Z"));
+    // Of two ends the earlier one counts, whichever it is.
+    let half = json!({"max_wall_ms": HOUR / 2});
+    world.run_until("short", None, &half, Some("2026-12-23T23:30:00Z"));
+    let whole = json!({"max_wall_ms": 5 * HOUR});
+    world.run_until("soon", None, &whole, Some("2026-12-23T18:30:00Z"));
     let limits = Limits::default();
     let ask =
         |run: &str, attempt| code(reserve(&world, &limits, &wish(run, attempt, 1, Some(0.0))));
-    world.clock.set(NOW + HOUR / 2 - 1);
-    assert_eq!(ask("dead", 1), "ok");
-    world.clock.set(NOW + HOUR / 2);
-    assert_eq!(ask("dead", 2), "ERR_BUDGET_EXHAUSTED");
+    for run in ["dead", "short", "soon"] {
+        world.clock.set(NOW + HOUR / 2 - 1);
+        assert_eq!(ask(run, 1), "ok", "{run}");
+        world.clock.set(NOW + HOUR / 2);
+        assert_eq!(ask(run, 2), "ERR_BUDGET_EXHAUSTED", "{run}");
+    }
     world.clock.set(NOW + HOUR - 1);
     assert_eq!(ask("child", 1), "ok");
     world.clock.set(NOW + HOUR);
