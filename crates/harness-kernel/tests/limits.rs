@@ -36,6 +36,37 @@ fn contract(run_id: &str) -> Value {
     body
 }
 
+/// Gives a run 10,000 open effects through the ledger file, as its own runtime will write them (M1.3). The ledger makes the
+/// first one. The others are copies of its row in one commit: each commit waits for the drive, and 10,000 of them would
+/// hold it for every other program.
+fn ten_thousand_effects(home: &Home, run_id: &str) {
+    let path = home.path().join("state").join("ledger.sqlite");
+    let ledger =
+        Ledger::open(&path, Arc::new(SystemClock), Arc::new(RandomIds)).expect("the ledger opens");
+    let lease = harness_ledger::runs::take_lease(&ledger, run_id).expect("the lease is taken");
+    let effect = harness_ledger::effects::NewEffect {
+        kind: "file_write".to_owned(),
+        target: format!("00000-{}", "τ/".repeat(200)),
+        before_sha256: None,
+        after_sha256: None,
+        approval_id: None,
+    };
+    let first = harness_ledger::effects::prepare(&ledger, run_id, lease.lease_epoch, &effect)
+        .expect("the effect is prepared");
+    drop(ledger);
+    let made = rusqlite::Connection::open(path)
+        .expect("the ledger file")
+        .execute(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 9999)
+             INSERT INTO effects (effect_id, run_id, kind, target, state, updated_at)
+             SELECT printf('effect-copy-%05d', i), run_id, kind, printf('%05d', i) || substr(target, 6), state, updated_at
+             FROM effects, n WHERE effect_id = ?1",
+            [&first.effect_id],
+        )
+        .expect("the copies");
+    assert_eq!(made, 9_999);
+}
+
 #[test]
 fn a_receipt_of_ten_thousand_effects_is_too_large_to_send_and_is_kept_whole() {
     let home = Home::new();
@@ -54,27 +85,7 @@ fn a_receipt_of_ten_thousand_effects_is_too_large_to_send_and_is_kept_whole() {
     );
     assert!(made.get("result").is_some(), "run: {made}");
 
-    // The effects are written through the ledger file, as the run's own runtime will write them (M1.3).
-    let ledger = Ledger::open(
-        &home.path().join("state").join("ledger.sqlite"),
-        Arc::new(SystemClock),
-        Arc::new(RandomIds),
-    )
-    .expect("the ledger opens");
-    let lease = harness_ledger::runs::take_lease(&ledger, "run-big").expect("the lease is taken");
-    let target = "τ/".repeat(200);
-    for index in 0..10_000 {
-        let effect = harness_ledger::effects::NewEffect {
-            kind: "file_write".to_owned(),
-            target: format!("{index:05}-{target}"),
-            before_sha256: None,
-            after_sha256: None,
-            approval_id: None,
-        };
-        harness_ledger::effects::prepare(&ledger, "run-big", lease.lease_epoch, &effect)
-            .expect("the effect is prepared");
-    }
-    drop(ledger);
+    ten_thousand_effects(&home, "run-big");
 
     let refused = owner.call("run.review", json!({"run_id": "run-big"}));
     assert_eq!(refused["error"]["code"], json!(-32004), "answer: {refused}");
@@ -205,26 +216,7 @@ fn a_receipt_of_ten_thousand_effects_reads_back_in_ranges_after_a_restart() {
         json!({"command_id": "cmd-read", "contract": contract("run-read")}),
     );
     assert!(made.get("result").is_some(), "run: {made}");
-    let ledger = Ledger::open(
-        &home.path().join("state").join("ledger.sqlite"),
-        Arc::new(SystemClock),
-        Arc::new(RandomIds),
-    )
-    .expect("the ledger opens");
-    let lease = harness_ledger::runs::take_lease(&ledger, "run-read").expect("the lease is taken");
-    let target = "τ/".repeat(200);
-    for index in 0..10_000 {
-        let effect = harness_ledger::effects::NewEffect {
-            kind: "file_write".to_owned(),
-            target: format!("{index:05}-{target}"),
-            before_sha256: None,
-            after_sha256: None,
-            approval_id: None,
-        };
-        harness_ledger::effects::prepare(&ledger, "run-read", lease.lease_epoch, &effect)
-            .expect("the effect is prepared");
-    }
-    drop(ledger);
+    ten_thousand_effects(&home, "run-read");
     let refused = owner.call("run.review", json!({"run_id": "run-read"}));
     let digest = refused["error"]["data"]["details"]["sha256"]
         .as_str()

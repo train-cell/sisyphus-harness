@@ -92,6 +92,14 @@ fn append(ledger: &Ledger, run: &str, text: &str) {
     .expect("the event is committed");
 }
 
+/// `count` events of token text in one commit. Each commit waits for the drive, so events that only have to be there are not
+/// written one by one.
+fn append_many(ledger: &Ledger, run: &str, count: usize) {
+    let text = "ω".repeat(count * harness_ledger::stream::FRAME_CODE_POINTS);
+    let written = harness_ledger::stream::append_text(ledger, run, 1, &text);
+    assert_eq!(written.expect("the text is committed").value, count);
+}
+
 /// One subscriber of a run: it keeps the sequence numbers it has seen, and reconnects from its cursor when the
 /// connection ends.
 struct Subscriber {
@@ -262,9 +270,7 @@ fn a_subscriber_too_far_behind_gets_a_reset_with_a_snapshot_and_then_the_rest() 
     let home = Home::new();
     let _kernel = start(&home);
     let ledger = world(&home, &["run-lag"]);
-    for index in 0..1500 {
-        append(&ledger, "run-lag", &format!("l{index}"));
-    }
+    append_many(&ledger, "run-lag", 1500);
     let mut client = owner(&home);
     let answer = client.call(
         "run.events",
@@ -301,9 +307,7 @@ fn a_cursor_whose_events_were_expired_gets_a_reset_in_the_answer() {
     let home = Home::new();
     let _kernel = start(&home);
     let ledger = world(&home, &["run-exp"]);
-    for index in 0..300 {
-        append(&ledger, "run-exp", &format!("e{index}"));
-    }
+    append_many(&ledger, "run-exp", 300);
     drop(ledger);
     let connection =
         rusqlite::Connection::open(home.path().join("state").join("ledger.sqlite")).unwrap();
