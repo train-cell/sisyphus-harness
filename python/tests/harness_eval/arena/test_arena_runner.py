@@ -483,8 +483,8 @@ def test_resume_after_sigkill_keeps_every_attempt_and_stops_the_orphan(tmp_path:
     records = journal_lines(out)
     starts = [line["attempt"] for line in records if line["event"] == "start"]
     assert starts == sorted(set(starts)), "attempt numbers must be unique and increasing"
-    cells = {(line["task"], line["repetition"]) for line in ends(out)}
-    assert cells == {("task-one", 0), ("task-two", 0)}
+    finished = {(line["task"], line["repetition"]) for line in ends(out) if not line["interrupted"]}
+    assert finished == {("task-one", 0), ("task-two", 0)}, "every cell needs a real attempt"
     interrupted = [line for line in ends(out) if "interrupted" in " ".join(line["incidents"])]
     assert len(interrupted) == 1
     assert interrupted[0]["record"]["outcome"] == "crashed"
@@ -523,3 +523,21 @@ def test_the_command_line_runs_two_scripted_arms_and_reports(tmp_path: Path) -> 
     assert report["groups"]["ok"]["solved"] == 2
     assert report["groups"]["fail"]["solved"] == 0
     assert report["groups"]["fail"]["undefined_reason"] == "no verified success"
+
+
+def test_a_child_left_running_after_the_arm_makes_the_attempt_crashed(tmp_path: Path) -> None:
+    suite = make_suite(tmp_path / "suite")
+    code = (
+        "import subprocess, sys\n"
+        "sys.stdin.read()\n"
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+        "open('answer.py', 'w').write('def total(xs):\\n    return sum(xs)\\n')\n"
+    )
+    arms = write_arms(tmp_path / "arms.json", [arm_entry("leaky", code)])
+    out = tmp_path / "out"
+
+    run(suite, arms, out, tmp_path / "tmp")
+
+    (record,) = ends(out)
+    assert record["record"]["outcome"] == "crashed"
+    assert any("ERR_LEFTOVER_PROCESSES" in item for item in record["incidents"])
