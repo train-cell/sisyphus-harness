@@ -20,6 +20,8 @@ export class QuestionBox implements Component {
   hint: string | null = null;
   /** The keys are for the question, also when there are words in the line. */
   isFront = false;
+  /** When it was drawn for the first time. */
+  drawnAt: number | null = null;
   readonly #options: BoxOptions;
   #isClose = false;
   #top = 0;
@@ -29,6 +31,8 @@ export class QuestionBox implements Component {
   #place = 1;
   /** The last line that was on the screen. */
   #seen = 0;
+  /** The window has no place for a single line of it. */
+  #isHidden = false;
 
   constructor(options: BoxOptions) {
     this.#options = options;
@@ -40,7 +44,7 @@ export class QuestionBox implements Component {
 
   /** Whether every line of the effect was on the screen. What a file would get may be longer than anybody reads here. */
   get isRead(): boolean {
-    return this.#seen >= this.#effect;
+    return !this.#isHidden && this.#seen >= this.#effect;
   }
 
   closer(): void {
@@ -60,17 +64,19 @@ export class QuestionBox implements Component {
     const theme = this.#options.theme(width);
     const effect = this.#effectLines(theme);
     const all = [...effect, ...this.#fileLines(theme)];
-    const place = Math.max(3, this.#options.room() - 2);
+    const place = this.#options.room() - 1 - this.#footer(true, theme).length;
+    this.#isHidden = place < 1;
     // On another width the same lines are more or fewer, so what was seen is counted again.
     if (this.#all > 0 && all.length !== this.#all && !this.isRead) this.#seen = 0;
     this.#all = all.length;
     this.#effect = effect.length;
-    this.#place = Math.min(place, all.length);
+    this.#place = Math.min(Math.max(1, place), all.length);
     this.#top = Math.min(this.#top, Math.max(0, all.length - this.#place));
     this.#seen = Math.max(this.#seen, this.#top + this.#place);
     const isCut = all.length > this.#place;
     const last = this.#top + this.#place;
     const where = isCut ? `lines ${this.#top + 1}–${last} of ${all.length}` : "";
+    this.drawnAt ??= Date.now();
     return [
       this.#edge("? May this happen once?", where, theme),
       ...all.slice(this.#top, last),

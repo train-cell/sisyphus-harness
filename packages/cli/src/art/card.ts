@@ -1,5 +1,5 @@
 /** Rows of a name and what is known about it: in a frame beside the boulder, or bare. */
-import { cells, fit, type Look, wrapped } from "../show/look.ts";
+import { cells, fit, type Look, lettersOf, wrapped } from "../show/look.ts";
 import { plainOf } from "../tui/theme.ts";
 
 export interface Row {
@@ -9,11 +9,18 @@ export interface Row {
   readonly tone?: "good" | "bad" | "warn" | "quiet";
 }
 
-/** Rows with their names in a column of their own. No line is longer than `width`. */
+/** So few columns are no place for words. */
+const LEAST = 8;
+
+/** Rows with their names in a column of their own, or above the words where there is no room for that. No line is longer than `width`. */
 export function rowLines(rows: readonly Row[], width: number, look: Look): string[] {
   const names = Math.max(0, ...rows.map(({ name }) => cells(name))) + 2;
-  // On a narrow terminal a long name would take the room of the words.
-  const room = Math.max(8, width - names);
+  const room = width - names;
+  if (room < LEAST)
+    return rows.flatMap(({ name, text, tone }) => [
+      ...cut(name, width).map(look.quiet),
+      ...broken(text, width).map((line) => (tone === undefined ? line : look[tone](line))),
+    ]);
   return rows.flatMap(({ name, text, tone }) =>
     broken(text, room).map((line, at) => {
       const before = (at === 0 ? name : "").padEnd(names);
@@ -58,14 +65,15 @@ export function broken(text: string, width: number): string[] {
 function cut(line: string, width: number): string[] {
   const lines: string[] = [];
   let open = "";
-  for (const { segment } of letters.segment(line)) {
-    if (cells(open + segment) > width) {
+  let used = 0;
+  for (const letter of lettersOf(line, width)) {
+    const size = cells(letter);
+    if (used + size > width) {
       lines.push(open);
-      open = "";
+      [open, used] = ["", 0];
     }
-    open += segment;
+    open += letter;
+    used += size;
   }
   return [...lines, open];
 }
-
-const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });

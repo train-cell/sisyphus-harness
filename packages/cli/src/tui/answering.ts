@@ -42,16 +42,23 @@ const UNCLEAR = /^ν$/iu;
 
 export class Answering {
   readonly #now: () => number;
-  #since: number;
+  /** Null as long as the question is not on the screen. */
+  #since: () => number | null;
   #lastKeyAt: number;
   #isFront = false;
   #held: { readonly answer: "yes" | "no"; readonly text: string } | null = null;
   /** A letter that looked like an answer and belongs to the message after all. */
   released: string | null = null;
 
-  constructor(given: { readonly now: () => number; readonly lastKeyAt: number }) {
+  /** `drawnAt`: when the question came to the screen. A busy computer draws it later than it was asked. */
+  constructor(given: {
+    readonly now: () => number;
+    readonly lastKeyAt: number;
+    readonly drawnAt?: () => number | null;
+  }) {
+    const asked = given.now();
     this.#now = given.now;
-    this.#since = given.now();
+    this.#since = given.drawnAt ?? (() => asked);
     this.#lastKeyAt = given.lastKeyAt;
   }
 
@@ -66,7 +73,7 @@ export class Answering {
     if (key.name === "paste") return "message";
     if (key.name === "tab" && isMessage) {
       this.#isFront = true;
-      this.#since = now;
+      this.#since = () => now;
       return "front";
     }
     if (isMessage || wasHeld) return "message";
@@ -76,7 +83,8 @@ export class Answering {
     const isAnswer = YES.test(text) || NO.test(text) || CLOSER.test(text) || UNCLEAR.test(text);
     if (!isAnswer) return this.#writes();
     const isWord = sinceKey < WORD_MS;
-    if (now - this.#since < SETTLE_MS)
+    const since = this.#since();
+    if (since === null || now - since < SETTLE_MS)
       return sinceKey < WRITING_MS && !this.#isFront ? this.#writes() : "early";
     if (isWord && !this.#isFront) return this.#writes();
     if (UNCLEAR.test(text)) return "hint";

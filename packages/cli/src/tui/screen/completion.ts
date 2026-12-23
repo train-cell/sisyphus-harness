@@ -1,5 +1,6 @@
 /** What Tab offers: the commands with what comes after them, and files of the project. */
 import { type AutocompleteItem, CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
+import { asSigns } from "../signs.ts";
 import type { Completion } from "../slash.ts";
 
 /** Words that a command takes. Everything else is free text. */
@@ -8,6 +9,18 @@ const TAKES: Readonly<Record<string, readonly string[]>> = {
   budget: ["small", "balanced", "large"],
   background: ["on", "off"],
 };
+
+/** What Tab offers goes into the line as it is, and the line would hand it on to the terminal. So a name that would act there is left out. */
+class SafeNames extends CombinedAutocompleteProvider {
+  override async getSuggestions(
+    ...asked: Parameters<CombinedAutocompleteProvider["getSuggestions"]>
+  ): ReturnType<CombinedAutocompleteProvider["getSuggestions"]> {
+    const found = await super.getSuggestions(...asked);
+    if (found === null) return null;
+    const items = found.items.filter(({ value }) => asSigns(value) === value);
+    return items.length === 0 ? null : { ...found, items };
+  }
+}
 
 export function completionFor(
   known: readonly Completion[],
@@ -36,7 +49,7 @@ export function completionFor(
       },
     };
   });
-  return new CombinedAutocompleteProvider(commands, root, null);
+  return new SafeNames(commands, root, null);
 }
 
 const itemOf = (value: string, description?: string): AutocompleteItem => ({

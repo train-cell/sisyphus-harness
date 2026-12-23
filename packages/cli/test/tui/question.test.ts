@@ -190,6 +190,13 @@ describe("signs", () => {
     expect(asSigns("Καλημέρα, ἄνθρωπε 漢字 e\u0301")).toBe("Καλημέρα, ἄνθρωπε 漢字 e\u0301");
   });
 
+  it("stand for accents that no language writes on one letter, and leave the ones of Greek", () => {
+    const greek = "ᾅ".normalize("NFD");
+    const shown = asSigns(`Z${"\u0301".repeat(300)} ${greek}`);
+    expect(shown).toMatch(/^Z\u0301{6}(?:‹U\+0301›){294} /);
+    expect(shown.endsWith(` ${greek}`)).toBe(true);
+  });
+
   it("leave colors in the text of a command, and nothing else that acts", () => {
     const text = "\u001b[31mred\u001b[39m \u001b[2J\u001b]0;title\u0007 a\tb\r\n";
     expect(onlyColors(text)).toBe("\u001b[31mred\u001b[39m [2J]0;title a  b\n");

@@ -1,10 +1,12 @@
 /** The conversation as lines. A block is drawn again only when it or the terminal is another one. */
 import { type Component, Markdown, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { blockLines } from "../blocks.ts";
-import { onlyColors } from "../signs.ts";
+import { fewAccents, onlyColors } from "../signs.ts";
 import type { Theme } from "../theme.ts";
 import type { Block, View } from "../view.ts";
 import { markdownLook } from "./looks.ts";
+
+const WITHIN = "  ";
 
 export interface TranscriptOptions {
   readonly view: View;
@@ -88,14 +90,18 @@ export class Transcript implements Component {
     return blockLines(block, theme, (path) => this.#open.has(path));
   }
 
-  /** The words of the model. What is written while it speaks is read as Markdown each time, and a part of it stays the same. */
+  /**
+   * The words of the model. What is written while it speaks is read as Markdown each time, and a part of it stays the same. They stand two
+   * columns further in: the first ones have the signs of calls, checks and results, and no words of a model may look like one of these.
+   */
   #text(id: number, text: string, theme: Theme): readonly string[] {
     let known = this.#texts.get(id);
     if (known === undefined) {
-      known = new Markdown(text, 0, 0, markdownLook(theme));
+      known = new Markdown(fewAccents(text), 0, 0, markdownLook(theme));
       this.#texts.set(id, known);
-    } else known.setText(text);
-    return known.render(theme.width).map((line) => line.trimEnd());
+    } else known.setText(fewAccents(text));
+    const lines = known.render(Math.max(1, theme.width - WITHIN.length));
+    return lines.map((line) => `${WITHIN}${line}`.trimEnd());
   }
 
   /** Blocks that are not in the view any more. */

@@ -1,6 +1,6 @@
 /** The parts of a conversation as lines. Each state is a sign or a word, and a color only helps to find it (plan H15). */
 import { broken } from "../art/card.ts";
-import { cells, count, duration, fit } from "../show/look.ts";
+import { cells, count, duration, fit, lettersOf } from "../show/look.ts";
 import { type Receipt, usageText } from "../show/receipt.ts";
 import type { DiffLine, FileChange } from "./changes.ts";
 import { asSigns } from "./signs.ts";
@@ -180,14 +180,12 @@ export function diffLines(lines: readonly DiffLine[], theme: Theme, before: numb
   });
 }
 
-const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
 /** Cuts at the edge, not between words: in a file each space counts. */
 function piecesOf(text: string, width: number): string[] {
   const pieces: string[] = [];
   let open = "";
   let used = 0;
-  for (const { segment } of letters.segment(text)) {
+  for (const segment of lettersOf(text, width)) {
     const size = cells(segment);
     if (used + size > width) {
       pieces.push(open);

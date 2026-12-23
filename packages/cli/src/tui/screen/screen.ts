@@ -8,6 +8,7 @@ import {
   TuiAltScreen,
   VStack,
 } from "@earendil-works/pi-tui";
+import { visible } from "@harness/tools/text";
 import { FRAMES } from "../../art/boulder.ts";
 import { startLines } from "../../art/start.ts";
 import { fit, type Look } from "../../show/look.ts";
@@ -155,7 +156,11 @@ export class Screen implements Front {
         room: () => this.#roomForQuestion(),
         hasDraft: () => this.#line.hasDraft,
       });
-      const answering = new Answering({ now: Date.now, lastKeyAt: this.#line.lastKeyAt });
+      const answering = new Answering({
+        now: Date.now,
+        lastKeyAt: this.#line.lastKeyAt,
+        drawnAt: () => box.drawnAt,
+      });
       const end = (yes: boolean | null) => {
         if (this.#question?.box !== box) return;
         this.#question = null;
@@ -173,7 +178,9 @@ export class Screen implements Front {
 
   putBack(text: string): void {
     const draft = this.#editor.getExpandedText();
-    this.#editor.setText(draft === "" ? text : `${text}\n${draft}`);
+    // It can come from the record, where another program has written it.
+    const words = visible(text);
+    this.#editor.setText(draft === "" ? words : `${words}\n${draft}`);
     this.changed();
   }
 
@@ -285,7 +292,9 @@ export class Screen implements Front {
   #roomForQuestion(): number {
     const waiting = Math.min(this.#options.view.waiting.length, MOST_WAITING + 1);
     const { rows } = this.#options.terminal;
-    return Math.max(6, Math.min(rows - AROUND - waiting - 2, Math.floor(rows * 0.7)));
+    const most = Math.max(6, Math.min(rows - AROUND - waiting - 2, Math.floor(rows * 0.7)));
+    // In a very low window the line for words is cut off, and never a line of the question. The head and one line are above it.
+    return Math.min(most, rows - 2);
   }
 
   #waiting(theme: Theme): string[] {
