@@ -116,7 +116,7 @@ they hold, so the names (no values) are in `secrets/names.json`, written before 
 told otherwise, so no test reaches a keychain.
 
 A device gets its token once, for an invitation of the owner that is shown once. The ledger has the hash. A removed device loses its open
-connection at its next call, its open questions and every yes that was not used, also when the key of the seal cannot be read.
+connection at once, at the latest after a tenth of a second, its open questions and every yes that was not used, also when the key of the seal cannot be read.
 
 ## The rules of the owner
 
