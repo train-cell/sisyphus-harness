@@ -112,8 +112,10 @@ The run itself still waits for a person, because nobody knows how far the comman
 
 **A run changes hands when its old command has ended.** `run.take_over`, `run.resume`, `run.close` and `run.finish` end the commands of the leases
 before and wait for it, because with the answer the next worker gets its token and begins. A command that ignores SIGTERM makes them wait about five
-seconds, its grace. After 25 seconds the answer is `ERR_PAUSED`, and the caller asks again with the same `command_id`. A client that gives up
-earlier (10 seconds, if it says nothing else) does the same. The new lease does not get lost during the wait.
+seconds, its grace. After 25 seconds the answer is `ERR_PAUSED`. The new lease does not get lost during the wait. The clients in TypeScript and
+Python wait 30 seconds for these four, if the caller says nothing else, and 10 for all others. They never repeat an answer of the kernel, and nobody
+learns a `command_id` that a client has drawn. So a caller that wants to ask again names one. Without it the new lease is lost a few seconds later,
+and the run can be taken over again. The receipt of `run.finish` is written before the wait, and a worker whose answer does not come reads it.
 
 **What a command brings with a folder starts no program of the person.** A command may write everything in its temporary folder and can move a
 folder from there into the project. So everything that a program of the person runs or obeys when it only looks is put aside after the command

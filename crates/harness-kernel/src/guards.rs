@@ -24,8 +24,9 @@ const FRESH: Duration = Duration::from_secs(1);
 const FOREGROUND_SECONDS: i64 = 15 * 60;
 /// Away mode and the end of approvals are looked at this often.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
-/// How long a stop waits for the commands in the sandbox: their grace, and the time to end every process of theirs. A client may give up
-/// before that. Then it asks again with the same `command_id`, and that answer waits for the same end.
+/// How long a stop waits for the commands in the sandbox: their grace, and the time to end every process of theirs. The clients wait longer
+/// than this (`AFTER_OLD_COMMANDS` in packages/protocol/src/client/table/shape.ts). A caller that gives up before asks again with the same
+/// `command_id`, and that answer waits for the same end.
 const SANDBOX_END: Duration = Duration::from_secs(25);
 
 /// A command that runs now.
