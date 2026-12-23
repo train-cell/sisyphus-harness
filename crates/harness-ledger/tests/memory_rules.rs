@@ -130,6 +130,7 @@ fn a_rejected_claim_stays_rejected_under_any_name() {
         "note-port",
         &stored.content_sha256,
         "λάθος αριθμός",
+        By::Owner,
     )
     .unwrap();
     let copy = NoteDraft {
@@ -253,7 +254,14 @@ fn what_was_made_from_a_rejected_claim_ends_too() {
     };
     put(&ledger, &made);
     assert_eq!(seen_by_the_ai(&ledger), ["note-made"]);
-    memory::reject(&ledger, "note-guess", &source.content_sha256, "όχι").unwrap();
+    memory::reject(
+        &ledger,
+        "note-guess",
+        &source.content_sha256,
+        "όχι",
+        By::Owner,
+    )
+    .unwrap();
     assert!(seen_by_the_ai(&ledger).is_empty());
 }
 
@@ -376,7 +384,14 @@ fn sessions_do_not_settle_a_contradiction_and_a_person_does() {
         by_sessions(&ledger, &note, &both),
         Err("ERR_APPROVAL_REQUIRED")
     );
-    memory::reject(&ledger, "note-other", &other.content_sha256, "παλιό").unwrap();
+    memory::reject(
+        &ledger,
+        "note-other",
+        &other.content_sha256,
+        "παλιό",
+        By::Owner,
+    )
+    .unwrap();
     assert!(by_sessions(&ledger, &note, &both).is_ok());
 }
 
@@ -408,16 +423,49 @@ fn sessions_confirm_only_what_a_person_said() {
 }
 
 #[test]
-fn a_decision_is_never_changed_and_a_later_one_counts() {
-    let (_home, ledger) = fresh();
-    let stored = confirmed(&ledger, &fact("port", "Η θύρα είναι 4470."));
-    let again =
-        memory::reject(&ledger, "note-port", &stored.content_sha256, "τώρα όχι").unwrap_err();
-    assert_eq!(again.code(), "ERR_INVALID_TRANSITION");
+fn a_person_may_think_again_and_nobody_else_may() {
+    let (_home, ledger, note) = with_sessions();
+    let claim = &note.content_sha256;
+    let both = ["sess-1".to_owned(), "sess-2".to_owned()];
+    let code = |done: harness_ledger::Result<NoteRecord>| done.unwrap_err().code();
+    let yes = |by| memory::approve(&ledger, "note-port", claim, by);
+    let no = |by| memory::reject(&ledger, "note-port", claim, "όχι", by);
+    assert_eq!(code(yes(By::System)), "ERR_APPROVAL_REQUIRED");
+    no(By::System).unwrap();
+    for by in [By::Sessions(&both), By::System] {
+        assert_eq!(code(yes(by)), "ERR_INVALID_TRANSITION", "{by:?}");
+    }
+    assert_eq!(
+        code(no(By::Owner)),
+        "ERR_INVALID_TRANSITION",
+        "twice the same"
+    );
+    yes(By::Owner).unwrap();
+    assert_eq!(seen_by_the_ai(&ledger), ["note-port"]);
+    assert_eq!(code(yes(By::Owner)), "ERR_INVALID_TRANSITION");
+    assert_eq!(code(no(By::System)), "ERR_INVALID_TRANSITION");
+    // Taking a yes back works at once.
+    no(By::Owner).unwrap();
+    assert!(seen_by_the_ai(&ledger).is_empty());
     let changed = ledger.write(|tx| {
-        tx.execute("UPDATE memory_decisions SET decision = 'rejected'", [])?;
+        tx.execute("UPDATE memory_decisions SET decision = 'confirmed'", [])?;
         Ok(())
     });
-    assert!(changed.is_err());
-    assert_eq!(seen_by_the_ai(&ledger), ["note-port"]);
+    assert!(changed.is_err(), "a decision stays as it was taken");
+}
+
+#[test]
+fn a_person_may_turn_down_a_note_that_needed_no_yes() {
+    let (_home, ledger) = fresh();
+    let day = put(
+        &ledger,
+        &note("10_episodic/day.md", "Θύρα", "ένα λάθος της ημέρας"),
+    );
+    let claim = &day.content_sha256;
+    let done = memory::approve(&ledger, "note-day", claim, By::Owner);
+    assert_eq!(done.unwrap_err().code(), "ERR_INVALID_TRANSITION");
+    let done = memory::reject(&ledger, "note-day", claim, "όχι", By::System);
+    assert_eq!(done.unwrap_err().code(), "ERR_INVALID_TRANSITION");
+    memory::reject(&ledger, "note-day", claim, "όχι", By::Owner).unwrap();
+    assert!(seen_by_the_ai(&ledger).is_empty());
 }

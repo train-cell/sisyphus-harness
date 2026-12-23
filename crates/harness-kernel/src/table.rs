@@ -586,7 +586,7 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("JobRef"))
         .answers(Answer::Shape("[CronExecution]")),
     row("memory.index_sync", SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("ProjectRef"))
+        .takes(Params::Shape("SyncRequest"))
         .answers(Answer::Shape("IndexSync"))
         .repeats(Repeat::CommandId),
     row("memory.fts_search", OWNER_SYSTEM, Global, false, Registered)
@@ -609,18 +609,20 @@ pub const METHODS: &[Spec] = &[
         OWNER_SYSTEM,
         Global,
         true,
-        Missing("M3.1"),
+        Registered,
     )
-    .answers(Answer::Unset)
+    .takes(Params::Shape("NoteApproval"))
+    .answers(Answer::Shape("NoteHeader"))
     .repeats(Repeat::CommandId),
     row(
         "memory.reject_probation",
         OWNER_SYSTEM,
         Global,
         true,
-        Missing("M3.1"),
+        Registered,
     )
-    .answers(Answer::Unset)
+    .takes(Params::Shape("NoteRejection"))
+    .answers(Answer::Shape("NoteHeader"))
     .repeats(Repeat::CommandId),
     row("codeidx.build_graph", SYSTEM, Global, true, Missing("M1.6"))
         .answers(Answer::Unset)
@@ -1179,7 +1181,8 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("indexed", "integer"),
             ("removed", "integer"),
-            ("unindexed", "[string]"),
+            ("wanted", "[string]"),
+            ("refused", "[RefusedNote]"),
         ],
     },
     Shape {
@@ -1360,6 +1363,39 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "NoteApproval",
+        fields: &[
+            ("note_id", "string"),
+            ("content_sha256", "string"),
+            ("sessions", "?[string]|null"),
+        ],
+    },
+    Shape {
+        name: "NoteDraft",
+        fields: &[
+            ("note_id", "string"),
+            ("rel_path", "string"),
+            ("source_sha256", "string"),
+            ("project_id", "string"),
+            ("layer", "MemoryLayer"),
+            ("title", "string"),
+            ("about", "?string|null"),
+            ("body", "string"),
+            ("tags", "[string]"),
+            ("valid_from", "string"),
+            ("valid_to", "?string|null"),
+            ("expired_reason", "?string|null"),
+            ("replaces", "[string]"),
+            ("derived_from", "[string]"),
+            ("pinned", "boolean"),
+            ("ai_visible", "boolean"),
+            ("probation", "boolean"),
+            ("origin_id", "string"),
+            ("evidence", "[EvidenceHandle]"),
+            ("confidence", "number"),
+        ],
+    },
+    Shape {
         name: "NoteRef",
         fields: &[("note_id", "string")],
     },
@@ -1370,7 +1406,21 @@ pub const SHAPES: &[Shape] = &[
             ("query", "string"),
             ("for_ai", "boolean"),
             ("limit", "integer"),
+            ("among", "?[string]|null"),
+            ("rules", "?SearchRules|null"),
         ],
+    },
+    Shape {
+        name: "NoteRejection",
+        fields: &[
+            ("note_id", "string"),
+            ("content_sha256", "string"),
+            ("reason", "string"),
+        ],
+    },
+    Shape {
+        name: "NoteStamp",
+        fields: &[("note_id", "string"), ("source_sha256", "string")],
     },
     Shape {
         name: "OrganArchived",
@@ -1498,6 +1548,15 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "Recorded",
         fields: &[("recorded", "boolean")],
+    },
+    Shape {
+        name: "RefusedNote",
+        fields: &[
+            ("note_id", "string"),
+            ("rel_path", "string"),
+            ("code", "string"),
+            ("message", "string"),
+        ],
     },
     Shape {
         name: "Registered",
@@ -1741,6 +1800,15 @@ pub const SHAPES: &[Shape] = &[
             ("growth_enabled", "boolean"),
             ("fault", "string|null"),
             ("autopromote", "AutoPromoteState"),
+        ],
+    },
+    Shape {
+        name: "SyncRequest",
+        fields: &[
+            ("project_id", "string"),
+            ("present", "?[NoteStamp]|null"),
+            ("notes", "?[NoteDraft]|null"),
+            ("forget", "?[string]|null"),
         ],
     },
     Shape {

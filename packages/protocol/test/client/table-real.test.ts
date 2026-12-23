@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { KernelClient } from "../../src/client/client.ts";
 import { METHODS, type MethodName } from "../../src/client/methods.ts";
+import type { NoteDraft } from "../../src/client/table/memory.ts";
 import {
   killKernel,
   makeHome,
@@ -24,6 +25,27 @@ function without(value: Record<string, unknown>, ...keys: string[]): Record<stri
 function valid(method: MethodName): Record<string, unknown> {
   return sample(METHODS[method].params.desc) as Record<string, unknown>;
 }
+
+/** A claim as the vault sends it. */
+const NOTE: NoteDraft = {
+  note_id: "n",
+  rel_path: "20_semantic/n.md",
+  source_sha256: "ab".repeat(32),
+  project_id: "proj-alpha",
+  layer: "semantic",
+  title: "Σημείωση",
+  body: "το x",
+  tags: [],
+  valid_from: UTC,
+  replaces: [],
+  derived_from: [],
+  pinned: false,
+  ai_visible: true,
+  probation: false,
+  origin_id: "user",
+  evidence: [],
+  confidence: 0.8,
+};
 
 const running: RunningKernel[] = [];
 const clients: KernelClient[] = [];
@@ -191,14 +213,16 @@ describe("the typed table against the real kernel", () => {
     await step("profiles.stage", without(profile, "expected"));
     await step("profiles.get", { profile_id: "p" });
     await step("profiles.list", {});
-    await step("memory.index_sync", { project_id: "proj-alpha" });
+    await step("memory.index_sync", { project_id: "proj-alpha", notes: [NOTE] });
     await step("memory.fts_search", {
       project_id: "proj-alpha",
       query: "x",
       for_ai: false,
       limit: 5,
     });
-    await step("memory.get_note", { note_id: "n" });
+    const stored = await step("memory.get_note", { note_id: "n" });
+    const claim = { note_id: "n", content_sha256: field(stored, "content_sha256") };
+    await step("memory.reject_probation", { ...claim, reason: "λάθος" });
     await step("memory.list_probation", { project_id: "proj-alpha" });
     const experiment: Record<string, unknown> = {
       ...valid("arena.register_experiment"),
@@ -257,4 +281,16 @@ describe("the typed table against the real kernel", () => {
     expect(wrongAnswers).toEqual([]);
     expect(unexpected).toEqual([]);
   }, 120_000);
+
+  it("a person confirms a claim, and the answer has its table type", async () => {
+    const home = await makeHome();
+    running.push(await startKernel(home));
+    const system = await KernelClient.connect({ appHome: home, as: "system" });
+    const owner = await KernelClient.connect({ appHome: home, as: "owner" });
+    clients.push(system, owner);
+    await system.call("memory.index_sync", { project_id: "proj-alpha", notes: [NOTE] });
+    const waiting = await owner.call("memory.list_probation", { project_id: "proj-alpha" });
+    const claim = { note_id: "n", content_sha256: waiting.items[0]?.content_sha256 ?? "" };
+    expect((await owner.call("memory.approve_probation", claim)).probation).toBe(false);
+  });
 });

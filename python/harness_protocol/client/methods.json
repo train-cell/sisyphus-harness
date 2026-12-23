@@ -3508,6 +3508,49 @@
         }
       }
     },
+    "memory.approve_probation": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "NoteApproval",
+        "result": "NoteHeader"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "note_id": {
+              "t": "str"
+            },
+            "content_sha256": {
+              "t": "str"
+            },
+            "sessions": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "NoteHeader"
+      }
+    },
     "memory.fts_search": {
       "principals": [
         "owner",
@@ -3533,6 +3576,28 @@
           },
           "limit": {
             "t": "int"
+          },
+          "among": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "list",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "rules": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "contract",
+                "name": "SearchRules"
+              }
+            }
           }
         }
       },
@@ -3575,7 +3640,7 @@
       "writes": true,
       "repeat": "command_id",
       "types": {
-        "params": "ProjectRef",
+        "params": "SyncRequest",
         "result": "IndexSync"
       },
       "params": {
@@ -3585,6 +3650,144 @@
           "fields": {
             "project_id": {
               "t": "str"
+            },
+            "present": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "note_id": {
+                        "t": "str"
+                      },
+                      "source_sha256": {
+                        "t": "str"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "notes": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "note_id": {
+                        "t": "str"
+                      },
+                      "rel_path": {
+                        "t": "str"
+                      },
+                      "source_sha256": {
+                        "t": "str"
+                      },
+                      "project_id": {
+                        "t": "str"
+                      },
+                      "layer": {
+                        "t": "contract",
+                        "name": "MemoryLayer"
+                      },
+                      "title": {
+                        "t": "str"
+                      },
+                      "about": {
+                        "t": "optional",
+                        "of": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "str"
+                          }
+                        }
+                      },
+                      "body": {
+                        "t": "str"
+                      },
+                      "tags": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "valid_from": {
+                        "t": "str"
+                      },
+                      "valid_to": {
+                        "t": "optional",
+                        "of": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "str"
+                          }
+                        }
+                      },
+                      "expired_reason": {
+                        "t": "optional",
+                        "of": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "str"
+                          }
+                        }
+                      },
+                      "replaces": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "derived_from": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "pinned": {
+                        "t": "bool"
+                      },
+                      "ai_visible": {
+                        "t": "bool"
+                      },
+                      "probation": {
+                        "t": "bool"
+                      },
+                      "origin_id": {
+                        "t": "str"
+                      },
+                      "evidence": {
+                        "t": "list",
+                        "of": {
+                          "t": "contract",
+                          "name": "EvidenceHandle"
+                        }
+                      },
+                      "confidence": {
+                        "t": "num"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "forget": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
             }
           }
         },
@@ -3599,10 +3802,30 @@
           "removed": {
             "t": "int"
           },
-          "unindexed": {
+          "wanted": {
             "t": "list",
             "of": {
               "t": "str"
+            }
+          },
+          "refused": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "note_id": {
+                  "t": "str"
+                },
+                "rel_path": {
+                  "t": "str"
+                },
+                "code": {
+                  "t": "str"
+                },
+                "message": {
+                  "t": "str"
+                }
+              }
             }
           }
         }
@@ -3659,6 +3882,40 @@
             }
           }
         }
+      }
+    },
+    "memory.reject_probation": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "NoteRejection",
+        "result": "NoteHeader"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "note_id": {
+              "t": "str"
+            },
+            "content_sha256": {
+              "t": "str"
+            },
+            "reason": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "NoteHeader"
       }
     },
     "profiles.get": {

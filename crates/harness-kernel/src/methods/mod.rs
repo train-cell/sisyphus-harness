@@ -8,6 +8,7 @@ pub mod guards;
 pub mod guards_machine;
 pub mod kernel;
 pub mod ledger;
+pub mod memory;
 pub mod records;
 pub mod run;
 pub mod store;
@@ -214,16 +215,18 @@ pub fn handler(name: &str) -> Option<Handler> {
         "cron.record_execution" => Some(records::cron_record_execution),
         "profiles.list" => Some(records::profiles_list),
         "ideas.list" => Some(records::ideas_list),
-        "memory.list_probation" => Some(records::memory_list_probation),
-        "memory.index_sync" => Some(records::memory_index_sync),
+        "memory.list_probation" => Some(memory::list_probation),
+        "memory.index_sync" => Some(memory::index_sync),
         "cron.register" => Some(records::cron_register),
         "cron.pause" => Some(records::cron_pause),
         "cron.resume" => Some(records::cron_resume),
         "cron.history" => Some(records::cron_history),
         "profiles.get" => Some(records::profiles_get),
         "profiles.stage" => Some(records::profiles_stage),
-        "memory.get_note" => Some(records::memory_get_note),
-        "memory.fts_search" => Some(records::memory_fts_search),
+        "memory.get_note" => Some(memory::get_note),
+        "memory.fts_search" => Some(memory::fts_search),
+        "memory.approve_probation" => Some(memory::approve_probation),
+        "memory.reject_probation" => Some(memory::reject_probation),
         "arena.register_experiment" => Some(records::arena_register_experiment),
         "arena.record_run" => Some(records::arena_record_run),
         "arena.record_result" => Some(records::arena_record_result),

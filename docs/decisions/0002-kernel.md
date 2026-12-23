@@ -378,8 +378,8 @@ Changes to the schema of Appendix A:
 
 Gaps, open at this build:
 
-- `MemoryHit.search_mode` is `keyword` only, `ScoreParts.semantic` is absent, and `conflicts_with` is always empty until embeddings and
-  conflict detection exist (M2).
+- The index answers `MemoryHit.search_mode` `keyword` only, without `ScoreParts.semantic`. The search by meaning is outside the kernel
+  (decision D23, memory.md) and asks the index which of its hits may be shown.
 - `memory.index_sync` answers `IndexSync`, which has no contract type.
 - The `ledger.*` answers that carry records of sessions, snapshots, handoffs, outbox messages, spans and telemetry have no contract type
   for those records, so they are checked by their shapes only.

@@ -14,6 +14,7 @@ use std::collections::HashSet;
 
 /// One file of the vault: the ID in it and the digest of its bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NoteStamp {
     pub note_id: String,
     pub source_sha256: String,
@@ -305,6 +306,12 @@ fn forget(tx: &Transaction<'_>, project: &str, note_id: &str) -> Result<i64> {
         "DELETE FROM memory_decisions WHERE project_id = ?1
            AND content_sha256 = (SELECT content_sha256 FROM memory_notes WHERE note_id = ?2 AND project_id = ?1)",
         [project, note_id],
+    )?;
+    // The answers that are kept for repeated commands hold titles, paths and reasons.
+    tx.execute(
+        "DELETE FROM commands WHERE method >= 'memory.' AND method < 'memory/' AND status = 'done'
+           AND instr(answer_json, ?1) > 0",
+        [note_id],
     )?;
     let is_here: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM memory_notes WHERE note_id = ?1 AND project_id = ?2)",

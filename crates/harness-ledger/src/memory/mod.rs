@@ -58,6 +58,7 @@ impl Layer {
 
 /// A note as the vault read it from its file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NoteDraft {
     /// The ID that the file names. It stays when the file moves.
     pub note_id: String,

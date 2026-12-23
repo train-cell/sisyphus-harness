@@ -1,5 +1,6 @@
 //! The two decisions about a note that waits: yes and no. A person decides, or two independent sessions of the person in which the
-//! same claim came up (plan §9.1). A decision names the claim that was looked at, so a text that changed meanwhile is refused.
+//! same claim came up (plan §9.1). A decision names the claim that was looked at, so a text that changed meanwhile is refused. No
+//! decision is ever changed: a later one is added and counts.
 
 use super::{NoteRecord, load, settle};
 use crate::error::{LedgerError, Result};
@@ -15,13 +16,15 @@ const MAX_FORKS: usize = 1000;
 /// Who decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum By<'a> {
-    /// The person who owns this installation.
+    /// The person who owns this installation. A person may also change an earlier decision.
     Owner,
+    /// The harness itself. It may turn a claim down that waits, and it never confirms one.
+    System,
     /// The sessions in which the claim came up. The ledger checks that they are independent.
     Sessions(&'a [String]),
 }
 
-/// Confirms a note that waits, so that a search for the AI can show it.
+/// Confirms a note, so that a search for the AI can show it.
 pub fn approve(
     ledger: &Ledger,
     note_id: &str,
@@ -38,27 +41,28 @@ pub fn approve_in(
     content_sha256: &str,
     by: By<'_>,
 ) -> Result<NoteRecord> {
-    let note = waiting(tx, note_id, content_sha256, "confirmed")?;
-    let sessions = match by {
-        By::Owner => &[],
+    let note = open(tx, note_id, content_sha256, Decision::Confirmed, by)?;
+    match by {
+        By::Owner => {}
+        By::System => return Err(refuse("a person confirms, or two independent sessions")),
         By::Sessions(sessions) => {
             check_sessions(tx, &note, sessions)?;
             check_no_contradiction(ledger, tx, &note)?;
-            sessions
         }
-    };
-    decide(ledger, tx, &note, "confirmed", by, sessions)?;
+    }
+    decide(ledger, tx, &note, Decision::Confirmed, by)?;
     load(tx, note_id)
 }
 
-/// Rejects a note that waits: it ends, with the reason. It stays in the index for a person to see.
+/// Rejects a note: it ends, with the reason. It stays in the index for a person to see.
 pub fn reject(
     ledger: &Ledger,
     note_id: &str,
     content_sha256: &str,
     reason: &str,
+    by: By<'_>,
 ) -> Result<NoteRecord> {
-    ledger.write(|tx| reject_in(ledger, tx, note_id, content_sha256, reason))
+    ledger.write(|tx| reject_in(ledger, tx, note_id, content_sha256, reason, by))
 }
 
 pub fn reject_in(
@@ -67,48 +71,81 @@ pub fn reject_in(
     note_id: &str,
     content_sha256: &str,
     reason: &str,
+    by: By<'_>,
 ) -> Result<NoteRecord> {
-    let note = waiting(tx, note_id, content_sha256, "rejected")?;
+    let note = open(tx, note_id, content_sha256, Decision::Rejected, by)?;
     // The reason is not part of the decision, which outlives the note. A note that is forgotten takes its words with it.
     tx.execute(
         "UPDATE memory_notes SET rejected_reason = ?2 WHERE note_id = ?1",
         [note_id, reason],
     )?;
-    decide(ledger, tx, &note, "rejected", By::Owner, &[])?;
+    decide(ledger, tx, &note, Decision::Rejected, by)?;
     crate::codec::fitting("NoteHeader", load(tx, note_id)?)
 }
 
-fn waiting(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Decision {
+    Confirmed,
+    Rejected,
+}
+
+impl Decision {
+    const fn text(self) -> &'static str {
+        match self {
+            Self::Confirmed => "confirmed",
+            Self::Rejected => "rejected",
+        }
+    }
+}
+
+/// The note, when this decision is still open for whoever decides: while it waits for everybody, and later for a person who
+/// thinks otherwise now.
+fn open(
     tx: &Transaction<'_>,
     note_id: &str,
     content_sha256: &str,
-    to: &str,
+    to: Decision,
+    by: By<'_>,
 ) -> Result<NoteRecord> {
     let note = load(tx, note_id)?;
-    if !note.probation {
-        return Err(LedgerError::InvalidTransition {
-            from: "decided".into(),
-            to: to.into(),
-        });
-    }
     if note.content_sha256 != content_sha256 {
         return Err(LedgerError::StaleBase);
     }
-    Ok(note)
+    let before: Option<String> = tx
+        .query_row(
+            "SELECT decision FROM memory_decisions WHERE project_id = ?1 AND content_sha256 = ?2
+             ORDER BY decision_id DESC LIMIT 1",
+            [&note.project_id, &note.content_sha256],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let from = match before.as_deref() {
+        Some(before) => before,
+        None if note.probation => "waiting",
+        // A note of the day is in force without a yes. Nobody has to confirm it, and a person may turn it down.
+        None => Decision::Confirmed.text(),
+    };
+    if from != to.text() && (from == "waiting" || by == By::Owner) {
+        return Ok(note);
+    }
+    Err(LedgerError::InvalidTransition {
+        from: from.into(),
+        to: to.text().into(),
+    })
 }
 
 fn decide(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     note: &NoteRecord,
-    decision: &str,
+    decision: Decision,
     by: By<'_>,
-    sessions: &[String],
 ) -> Result<()> {
     let now = ledger.now();
-    let who = match by {
-        By::Owner => "owner",
-        By::Sessions(_) => "sessions",
+    let (who, sessions) = match by {
+        By::Owner => ("owner", &[][..]),
+        By::System => ("system", &[][..]),
+        By::Sessions(sessions) => ("sessions", sessions),
     };
     tx.execute(
         "INSERT INTO memory_decisions (project_id, content_sha256, decision, decided_by, sessions_json, decided_at)
@@ -116,7 +153,7 @@ fn decide(
         params![
             note.project_id,
             note.content_sha256,
-            decision,
+            decision.text(),
             who,
             super::list_text(sessions),
             now

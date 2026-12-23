@@ -318,7 +318,8 @@ fn a_rejected_note_is_kept_for_inspection_and_stays_rejected_when_it_is_read_in_
     )
     .unwrap();
     let claim = &stored.content_sha256;
-    let rejected = memory::reject(&ledger, &stored.note_id, claim, "διορθώθηκε").unwrap();
+    let rejected =
+        memory::reject(&ledger, &stored.note_id, claim, "διορθώθηκε", By::Owner).unwrap();
     assert!(rejected.valid_to.is_some());
     assert_eq!(rejected.expired_reason.as_deref(), Some("διορθώθηκε"));
     assert!(find(&ledger, "λάθος", true).is_empty());
@@ -332,7 +333,7 @@ fn a_rejected_note_is_kept_for_inspection_and_stays_rejected_when_it_is_read_in_
         "re-reading it does not revive it"
     );
     assert_eq!(
-        memory::reject(&ledger, &stored.note_id, claim, "ξανά")
+        memory::reject(&ledger, &stored.note_id, claim, "ξανά", By::Owner)
             .unwrap_err()
             .code(),
         "ERR_INVALID_TRANSITION"

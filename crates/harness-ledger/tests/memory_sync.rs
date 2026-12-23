@@ -70,7 +70,14 @@ fn an_emptied_index_is_filled_again_with_the_same_results() {
     }
     put(&ledger, &second);
     let refused = put(&ledger, &wrong);
-    memory::reject(&ledger, "note-wrong", &refused.content_sha256, "δεν ισχύει").unwrap();
+    memory::reject(
+        &ledger,
+        "note-wrong",
+        &refused.content_sha256,
+        "δεν ισχύει",
+        By::Owner,
+    )
+    .unwrap();
     let look = |for_ai| find(&ledger, "θυρα", for_ai);
     let before = (look(true), look(false));
     assert_eq!(ids(&before.0).len(), 3);

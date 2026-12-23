@@ -14,6 +14,8 @@ import type { KernelMethods } from "./table/kernel.ts";
 import { kernelSpecs } from "./table/kernel.ts";
 import type { LedgerMethods } from "./table/ledger.ts";
 import { ledgerSpecs } from "./table/ledger.ts";
+import type { MemoryMethods } from "./table/memory.ts";
+import { memorySpecs } from "./table/memory.ts";
 import type { RecordMethods } from "./table/records.ts";
 import { recordSpecs } from "./table/records.ts";
 import type { RunMethods } from "./table/run.ts";
@@ -31,6 +33,7 @@ export interface MethodTable
     StoreMethods,
     LedgerMethods,
     RecordMethods,
+    MemoryMethods,
     TrustMethods,
     GuardMethods {}
 
@@ -51,6 +54,7 @@ const JOINED = {
   ...storeSpecs,
   ...ledgerSpecs,
   ...recordSpecs,
+  ...memorySpecs,
   ...trustSpecs,
   ...guardSpecs,
 };

@@ -743,6 +743,7 @@ dependencies = [
  "harness-ledger",
  "harness-protocol",
  "harness-store",
+ "harness-tokenizer",
  "harness-trust",
  "hmac",
  "nix",

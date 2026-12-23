@@ -59,7 +59,7 @@ CREATE TABLE memory_decisions (
   project_id TEXT NOT NULL,
   content_sha256 TEXT NOT NULL CHECK (length(content_sha256) = 64),
   decision TEXT NOT NULL CHECK (decision IN ('confirmed', 'rejected')),
-  decided_by TEXT NOT NULL CHECK (decided_by IN ('owner', 'sessions')),
+  decided_by TEXT NOT NULL CHECK (decided_by IN ('owner', 'system', 'sessions')),
   sessions_json TEXT NOT NULL,     -- the sessions in which the claim was seen, when they decided
   decided_at TEXT NOT NULL
 );

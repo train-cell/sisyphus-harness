@@ -1,0 +1,15 @@
+{
+  "type": "EndingFamily",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/script"
+  },
+  "value": {
+    "script": "cyrillic",
+    "shortest_stem": 3,
+    "endings": [
+      "α",
+      "εσ"
+    ]
+  }
+}
