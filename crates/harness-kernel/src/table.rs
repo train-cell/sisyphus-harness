@@ -652,6 +652,9 @@ pub const METHODS: &[Spec] = &[
     row("codeidx.build_graph", SYSTEM, Run, false, Registered)
         .takes(Params::Shape("CodeRun"))
         .answers(Answer::Shape("CodeGraph")),
+    row("codeidx.changes", SYSTEM, Run, false, Registered)
+        .takes(Params::Shape("ChangesRequest"))
+        .answers(Answer::Shape("CodeChanges")),
     row("codeidx.impact", SYSTEM, Run, false, Registered)
         .takes(Params::Shape("ImpactRequest"))
         .answers(Answer::Shape("CodeImpact")),

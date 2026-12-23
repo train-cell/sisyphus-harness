@@ -127,6 +127,31 @@ const codeGraph = object<CodeGraph>({
   duration_ms: int,
 });
 
+export interface ChangesRequest {
+  readonly run_id: string;
+  /** The mark of an earlier answer. Without one, only a mark comes back. */
+  readonly since?: string;
+}
+
+const changesRequest = object<ChangesRequest>({ run_id: contract("Id"), since: optional(str) });
+
+export interface MovedFile {
+  readonly path: string;
+  /** `new`, `changed` or `gone`. */
+  readonly fate: string;
+}
+
+const movedFile = object<MovedFile>({ path: str, fate: str });
+
+export interface CodeChanges {
+  readonly mark: string;
+  /** False when nobody knows what has changed since then, or when it is too much for a list. Then anything can be different. */
+  readonly is_known: boolean;
+  readonly files: MovedFile[];
+}
+
+const codeChanges = object<CodeChanges>({ mark: str, is_known: bool, files: list(movedFile) });
+
 export interface ImpactRequest {
   readonly run_id: string;
   readonly paths?: string[];
@@ -236,7 +261,7 @@ export interface ServerTalk {
   readonly run_id: string;
   readonly server_id: string;
   readonly send_hex?: string;
-  /** How long to wait when it has said nothing yet, at most 30,000. */
+  /** Gets what it has said, and waits so long when that is nothing yet, at most 30,000. Without it nothing is taken. */
   readonly wait_ms?: number;
   /** Closes its input. Most servers end then, and the others a moment later. */
   readonly stop?: boolean;
@@ -261,6 +286,7 @@ const serverSaid = object<ServerSaid>({ data_hex: str, has_ended: bool, why: nul
 
 export interface CodeMethods {
   "codeidx.build_graph": { params: CodeRun; result: CodeGraph };
+  "codeidx.changes": { params: ChangesRequest; result: CodeChanges };
   "codeidx.impact": { params: ImpactRequest; result: CodeImpact };
   "codeidx.open_server": { params: ServerRequest; result: ServerOpened };
   "codeidx.propose_patch": { params: PatchRequest; result: PatchProposal };
@@ -277,6 +303,14 @@ export const codeSpecs: Specs<CodeMethods> = {
     types: { params: "CodeRun", result: "CodeGraph" },
     params: codeRun,
     result: codeGraph,
+  },
+  "codeidx.changes": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "ChangesRequest", result: "CodeChanges" },
+    params: changesRequest,
+    result: codeChanges,
   },
   "codeidx.impact": {
     principals: SYSTEM,

@@ -192,7 +192,7 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 46 reads, 51 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 47 reads, 51 writes with a
 `command_id`, one same-key write and five `not_safe` methods.
 
 - `command_id` (51 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
@@ -338,8 +338,9 @@ M1.6 adds three methods that Appendix B does not have:
 | Method | What it does |
 |---|---|
 | `codeidx.read` | Lines of a file with their anchors. An edit points to them, so the anchors must come from the program that reads the edit |
+| `codeidx.changes` | Which files are new, changed or gone since an earlier answer. A language server keeps what it has read and does not see in the sandbox what other programs do, so whoever talks with it asks here first |
 | `codeidx.open_server` | Starts the language server that the owner has set up for a language in `$APP_HOME/config/code.json` (`trusted`, `servers` with `language`, `argv`, `tools`, `environment`, `idle_seconds`), when the project lies in a folder of `trusted` or is a worktree of such a project. Otherwise the answer is `ERR_FOLDER_UNTRUSTED` |
-| `codeidx.talk_server` | Gives bytes to such a server and gets what it has said. The runtime speaks the protocol; the kernel carries bytes |
+| `codeidx.talk_server` | Gives bytes to such a server, and with `wait_ms` gets what it has said. A call without it takes nothing, so one connection can listen while another one speaks. The runtime speaks the protocol; the kernel carries bytes |
 
 A program of a run ends with the run, with `trust.kill_sandbox`, with the kernel, when a new one of its kind starts, and when nobody has
 said anything for its idle time. Whoever only listens keeps nothing alive. First its input is closed, and five seconds later it is stopped.

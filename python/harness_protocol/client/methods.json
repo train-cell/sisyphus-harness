@@ -179,6 +179,57 @@
         }
       }
     },
+    "codeidx.changes": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ChangesRequest",
+        "result": "CodeChanges"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "since": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "mark": {
+            "t": "str"
+          },
+          "is_known": {
+            "t": "bool"
+          },
+          "files": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "fate": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "codeidx.impact": {
       "principals": [
         "system"

@@ -6,6 +6,7 @@
 //! It never knows everything: a call through a variable, a file with an error or a file that is too large leaves a gap. Then the answer
 //! says that it is not complete, and why, so nobody takes a missing caller for a proof.
 
+mod changes;
 mod desk;
 mod facts;
 mod graph;
@@ -13,6 +14,7 @@ mod index;
 mod read;
 mod resolve;
 
+pub use changes::{Changes, Fate, Moved, Watch};
 pub use desk::Desk;
 pub use facts::{Gap, GapKind, Kind, Symbol};
 pub use graph::{Asked, Graph, Hit, Impact};

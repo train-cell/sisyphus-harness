@@ -231,6 +231,19 @@ fn what_the_rules_close_stays_closed_and_a_stored_secret_is_taken_out() {
         let wish = json!({"run_id": RUN, "path": path, "from": 1, "count": 5});
         assert_eq!(refused(&mut system, "codeidx.read", wish), code, "{path}");
     }
+    // What has changed is said by name, and only since an answer of the program that runs now.
+    let mark = |client: &mut Client, since: &Value| {
+        let wish = json!({"run_id": RUN, "since": since});
+        ok(client, "codeidx.changes", wish)
+    };
+    let nothing = ok(&mut system, "codeidx.changes", json!({"run_id": RUN}));
+    assert_eq!(nothing["is_known"], json!(false));
+    write(&root, "src/νέο.py", "x = 1\n");
+    assert_eq!(
+        mark(&mut system, &nothing["mark"])["files"],
+        json!([{"path": "src/νέο.py", "fate": "new"}])
+    );
+    assert_eq!(mark(&mut system, &json!("0-1"))["is_known"], json!(false));
     // A run that only plans gets no edit, not even as a proposal.
     let anchor = &shown["lines"][1]["anchor"];
     let edit = json!([{"op": "delete", "from": anchor}]);
@@ -315,6 +328,32 @@ fn say(client: &mut Client, server: &Value, text: &str) {
     let wish = json!({"run_id": RUN, "server_id": server, "send_hex": hex(text)});
     let answer = ok(client, "codeidx.talk_server", wish);
     assert_eq!(answer["has_ended"], json!(false), "{answer}");
+}
+
+#[test]
+fn whoever_only_gives_bytes_takes_nothing_of_what_the_server_said() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = code_project(&home);
+    run_in(&mut system, RUN, &root, "ask");
+    settings(&home, &root, 60);
+    let server = open(&mut system, RUN, "echo");
+    say(&mut system, &server, "γεια\n");
+    listen(&mut system, &server, |text, _| text.contains("γεια in"));
+    let count = 60;
+    for line in 0..count {
+        say(&mut system, &server, &format!("γραμμή {line}\n"));
+        // By now the answer to the line before is there, and the next line would throw it away.
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let last = format!("γραμμή {} in", count - 1);
+    let (text, _) = listen(&mut system, &server, |text, _| text.contains(&last));
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("γραμμή"))
+        .collect();
+    assert_eq!(lines.len(), count, "{text}");
 }
 
 #[test]

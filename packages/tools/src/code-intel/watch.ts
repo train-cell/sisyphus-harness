@@ -100,7 +100,7 @@ export class DiagnosticsWatch implements EditWatch {
     changes: readonly Change[],
     signal: AbortSignal,
   ): Promise<Problem[]> {
-    const server = await this.#options.servers.get(name);
+    const server = await this.#options.servers.get(name, signal);
     if (server === null || signal.aborted) return [];
     const limits = { ms: this.#patienceMs, signal };
     const users = await this.#users(name, changes, signal);
@@ -110,7 +110,8 @@ export class DiagnosticsWatch implements EditWatch {
     const known = [...old.map(([path = ""]) => path), ...users.keys()];
     const before = await server.problems(known, limits);
     for (const { path, after } of changes) server.know(path, after);
-    server.written(changes.map(({ path, before }) => ({ path, isNew: before === null })));
+    const fate = (before: string | null) => (before === null ? "new" : "changed");
+    server.moved(changes.map(({ path, before }) => ({ path, fate: fate(before) })));
     const all = [...changes.map(({ path }) => path), ...users.keys()];
     const after = await server.problems(all, limits);
     // Others can change any file at any time, so the server goes on with what lies on the disk.

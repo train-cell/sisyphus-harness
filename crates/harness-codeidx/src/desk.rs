@@ -9,6 +9,7 @@
 //! read the project, change nothing and reach nobody. The index lives as long as the program, and each question first reads what has
 //! changed since the last one.
 
+use crate::changes::Watch;
 use crate::{Asked, Graph, Impact, Index, Symbol, Updated, files_of};
 use harness_edit::{Edit, EditError};
 use serde::Deserialize;
@@ -43,6 +44,11 @@ enum Question {
         edits: Vec<Edit>,
     },
     Graph {},
+    /// What has changed since an earlier answer.
+    Changes {
+        #[serde(default)]
+        since: Option<String>,
+    },
     Impact {
         #[serde(default)]
         paths: Vec<String>,
@@ -82,6 +88,7 @@ type Answer = Result<Value, Refusal>;
 pub struct Desk {
     root: PathBuf,
     index: Index,
+    watch: Watch,
 }
 
 impl Desk {
@@ -91,6 +98,7 @@ impl Desk {
         Self {
             root,
             index: Index::new(),
+            watch: Watch::default(),
         }
     }
 
@@ -152,6 +160,10 @@ impl Desk {
                     "duration_ms": u64::try_from(begin.elapsed().as_millis()).unwrap_or(u64::MAX),
                 }))
             }
+            Question::Changes { since } => {
+                let files = self.files()?;
+                value(&self.watch.look(&self.root, &files, since.as_deref()))
+            }
             Question::Impact {
                 paths,
                 symbols,
@@ -167,9 +179,12 @@ impl Desk {
 
     /// Reads what has changed since the last question.
     fn refresh(&mut self) -> Result<Updated, Refusal> {
-        let files = files_of(&self.root)
-            .map_err(|error| Refusal::new("ERR_CODE_INDEX", error.to_string()))?;
+        let files = self.files()?;
         Ok(self.index.update(&self.root, &files))
+    }
+
+    fn files(&self) -> Result<Vec<String>, Refusal> {
+        files_of(&self.root).map_err(|error| Refusal::new("ERR_CODE_INDEX", error.to_string()))
     }
 
     fn impact(&mut self, paths: Vec<String>, symbols: Vec<String>, hops: u8) -> Answer {

@@ -188,7 +188,7 @@ fn kind_of(path: &str) -> Option<FileKind> {
 }
 
 /// The size and the time of change of an ordinary file below the root.
-fn look(root: &Path, path: &str) -> Option<(u64, u128)> {
+pub(crate) fn look(root: &Path, path: &str) -> Option<(u64, u128)> {
     let is_below = Path::new(path)
         .components()
         .all(|part| matches!(part, Component::Normal(_)));

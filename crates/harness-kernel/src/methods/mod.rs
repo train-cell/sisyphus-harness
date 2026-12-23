@@ -191,6 +191,7 @@ pub type Handler = fn(&Context<'_>, &Value) -> Result<Value, KernelError>;
 pub fn handler(name: &str) -> Option<Handler> {
     match name {
         "codeidx.build_graph" => Some(code::build_graph),
+        "codeidx.changes" => Some(code::changes),
         "codeidx.impact" => Some(code::impact),
         "codeidx.search" => Some(code::search),
         "codeidx.read" => Some(code::read),

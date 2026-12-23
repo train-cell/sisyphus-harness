@@ -151,9 +151,13 @@ export class LanguageServer {
     this.#rpc.notify("textDocument/didClose", { textDocument: { uri: this.#uri(path) } });
   }
 
-  /** Files that now lie on the disk with another content. */
-  written(files: readonly { readonly path: string; readonly isNew: boolean }[]): void {
-    const changes = files.map(({ path, isNew }) => ({ uri: this.#uri(path), type: isNew ? 1 : 2 }));
+  /** What has happened to files on the disk. */
+  moved(files: readonly { readonly path: string; readonly fate: string }[]): void {
+    if (files.length === 0) return;
+    const changes = files.map(({ path, fate }) => ({
+      uri: this.#uri(path),
+      type: FATES[fate] ?? 2,
+    }));
     this.#rpc.notify("workspace/didChangeWatchedFiles", { changes });
     for (const { path } of files) {
       const text = this.#documents.get(path)?.text;
@@ -344,6 +348,8 @@ export class LanguageServer {
     return known ?? inside;
   }
 }
+
+const FATES: { readonly [fate: string]: number } = { new: 1, changed: 2, gone: 3 };
 
 const same = (one: string, other: string): boolean => one.normalize() === other.normalize();
 

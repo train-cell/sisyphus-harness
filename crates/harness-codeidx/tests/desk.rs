@@ -241,3 +241,62 @@ fn the_program_answers_line_by_line_until_its_input_ends() {
         .unwrap();
     assert_eq!(done.status.code(), Some(2));
 }
+
+#[test]
+fn it_says_which_files_have_changed_since_the_last_question() {
+    let project = project();
+    let mut desk = Desk::new(project.root().canonicalize().unwrap());
+    let first = ask(&mut desk, &json!({"op": "changes"}));
+    assert_eq!(first["is_known"], json!(false));
+    let since = |mark: &Value| json!({"op": "changes", "since": mark});
+    let second = ask(&mut desk, &since(&first["mark"]));
+    assert_eq!(
+        (&second["is_known"], &second["files"]),
+        (&json!(true), &json!([]))
+    );
+
+    std::fs::write(project.root().join("src/a.py"), "def one():\n    pass\n").unwrap();
+    std::fs::write(project.root().join("src/νέο.go"), "package x\n").unwrap();
+    std::fs::remove_file(project.root().join("tests/test_a.py")).unwrap();
+    let expected = json!([
+        {"path": "src/a.py", "fate": "changed"},
+        {"path": "src/νέο.go", "fate": "new"},
+        {"path": "tests/test_a.py", "fate": "gone"},
+    ]);
+    let third = ask(&mut desk, &since(&second["mark"]));
+    assert_eq!(third["files"], expected);
+    // Two that ask do not take anything away from each other.
+    assert_eq!(ask(&mut desk, &since(&first["mark"]))["files"], expected);
+    assert_eq!(ask(&mut desk, &since(&third["mark"]))["files"], json!([]));
+
+    // A file that comes back is new.
+    std::fs::write(project.root().join("tests/test_a.py"), "x = 1\n").unwrap();
+    let back = ask(&mut desk, &since(&third["mark"]));
+    assert_eq!(
+        back["files"],
+        json!([{"path": "tests/test_a.py", "fate": "new"}])
+    );
+
+    // The mark of another program, of the future, or no mark at all: nothing is known.
+    let mut other = Desk::new(project.root().canonicalize().unwrap());
+    for mark in [back["mark"].clone(), json!("x"), json!("")] {
+        assert_eq!(
+            ask(&mut other, &since(&mark))["is_known"],
+            json!(false),
+            "{mark}"
+        );
+    }
+    for number in 0..501 {
+        std::fs::write(project.root().join(format!("src/f{number}.txt")), "x").unwrap();
+    }
+    let many = ask(&mut desk, &since(&back["mark"]));
+    assert_eq!(
+        (&many["is_known"], &many["files"]),
+        (&json!(false), &json!([]))
+    );
+    let calm = ask(&mut desk, &since(&many["mark"]));
+    assert_eq!(
+        (&calm["is_known"], &calm["files"]),
+        (&json!(true), &json!([]))
+    );
+}

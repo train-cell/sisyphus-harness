@@ -5,6 +5,9 @@ import type { KernelClient } from "@harness/protocol";
 import { KernelRunStore, type TaskContract, type ToolOutcome, type Values } from "@harness/runtime";
 import { killKernel, removeHomes } from "../../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome, submit } from "../../../runtime/test/support/kernel-run.ts";
+import { CodeIntel } from "../../src/code-intel/code-intel.ts";
+import type { FormatName } from "../../src/code-intel/formats.ts";
+import { CODE_SOURCE } from "../../src/code-intel/tools.ts";
 import { KernelTools } from "../../src/kernel/access.ts";
 import { ToolRegistry } from "../../src/registry.ts";
 import { RunTools, type RunToolsOptions } from "../../src/run/run-tools.ts";
@@ -19,6 +22,7 @@ export interface KernelWorld {
   readonly store: KernelRunStore;
   readonly kernel: KernelTools;
   readonly tools: RunTools;
+  readonly code: CodeIntel | null;
   call(name: string, values: unknown, signal?: AbortSignal): Promise<ToolOutcome>;
 }
 
@@ -38,6 +42,8 @@ export async function kernelWorld(
   options: Partial<Omit<RunToolsOptions, "contract" | "record">> & {
     /** Around the store that the tools write to. */
     readonly record?: (store: KernelRunStore) => RunToolsOptions["record"];
+    /** Edits in this form, with the look after an edit and the tools for code. The settings are those of the owner. */
+    readonly code?: { readonly format: FormatName; readonly settings?: (root: string) => object };
     /** Fills the registry before the run begins, as a surface does with its servers. */
     readonly fill?: (parts: {
       readonly registry: ToolRegistry;
@@ -65,10 +71,26 @@ export async function kernelWorld(
   open.push(() => store.close());
   const kernel = await KernelTools.connect({ appHome: at.home, run: grant.run });
   open.push(async () => kernel.close());
-  const { record, fill, ...rest } = options;
+  const { record, fill, code: wish, ...rest } = options;
   const registry = new ToolRegistry();
   await fill?.({ registry, kernel, contract });
+  if (wish?.settings !== undefined) {
+    mkdirSync(join(at.home, "config"), { recursive: true, mode: 0o700 });
+    const file = join(at.home, "config", "code.json");
+    writeFileSync(file, JSON.stringify(wish.settings(root)), { mode: 0o600 });
+  }
+  const code =
+    wish === undefined
+      ? null
+      : await CodeIntel.connect({ appHome: at.home, run: grant.run, kernel });
+  if (code !== null) {
+    open.push(() => code.close());
+    registry.replace(CODE_SOURCE, code.tools);
+  }
   const tools = new RunTools({
+    ...(code === null || wish === undefined
+      ? {}
+      : { editFormat: code.format(wish.format), watch: code.watch }),
     kernel,
     registry,
     settings: { ...ALL_OFF, codeMode: true, deferral: true },
@@ -95,5 +117,5 @@ export async function kernelWorld(
       return { ok: false, code, text: message };
     }
   };
-  return { root, system: at.system, owner: at.owner, contract, store, kernel, tools, call };
+  return { root, system: at.system, owner: at.owner, contract, store, kernel, tools, code, call };
 }

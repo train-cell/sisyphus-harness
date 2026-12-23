@@ -17,29 +17,38 @@ interface Seat {
   readonly starts: number[];
   /** Why there will be none in this run. */
   never: string | null;
+  /** Up to here the server knows what has happened to the files. */
+  mark: string | null;
 }
 
+type Code = Pick<CodeAccess, "openServer" | "changes">;
+
 export class LanguageServers {
-  readonly #code: Pick<CodeAccess, "openServer">;
+  readonly #code: Code;
   readonly #root: string;
   readonly #clock: Clock;
   readonly #seats = new Map<string, Seat>();
   #isClosed = false;
 
-  constructor(code: Pick<CodeAccess, "openServer">, root: string, clock: Clock = systemClock) {
+  constructor(code: Code, root: string, clock: Clock = systemClock) {
     this.#code = code;
     this.#root = root;
     this.#clock = clock;
   }
 
-  /** The server for a language, or null when this run has none. Throws when it does not start. */
-  async get(name: string): Promise<LanguageServer | null> {
-    const seat = this.#seats.get(name) ?? { server: null, starts: [], never: null };
+  /**
+   * The server for a language, or null when this run has none. Throws when it does not start. It has heard of every file that
+   * anybody has changed until now.
+   */
+  async get(name: string, signal: AbortSignal): Promise<LanguageServer | null> {
+    const seat = this.#seats.get(name) ?? { server: null, starts: [], never: null, mark: null };
     this.#seats.set(name, seat);
     if (seat.never !== null || this.#isClosed) return null;
     if (seat.server !== null) {
       const running = await seat.server.catch(() => null); // intentionally ignored: whoever started it was told
-      if (running !== null && running.ended === null) return running;
+      if (running !== null && running.ended === null && (await this.#tell(seat, running, signal))) {
+        return running;
+      }
       seat.server = null;
     }
     const now = this.#clock.now();
@@ -49,6 +58,7 @@ export class LanguageServers {
       return null;
     }
     seat.starts.push(now);
+    seat.mark = await this.#mark(signal);
     seat.server = this.#start(name);
     try {
       return await seat.server;
@@ -73,6 +83,34 @@ export class LanguageServers {
       await running?.close();
     });
     await Promise.all(ends);
+  }
+
+  /** Tells a server what has changed. False when nobody knows that: then only a new server is right again. */
+  async #tell(seat: Seat, server: LanguageServer, signal: AbortSignal): Promise<boolean> {
+    try {
+      const { is_known, files, mark } = await this.#code.changes(seat.mark, signal);
+      if (is_known) {
+        server.moved(files);
+        seat.mark = mark;
+        return true;
+      }
+    } catch (error) {
+      if (signal.aborted) throw error;
+      // intentionally ignored: not knowing is an answer here, and the server below pays for it
+    }
+    await server.close();
+    return false;
+  }
+
+  /** Taken before the server reads anything, so that it hears of a change twice rather than never. */
+  async #mark(signal: AbortSignal): Promise<string | null> {
+    try {
+      return (await this.#code.changes(null, signal)).mark;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      // intentionally ignored: without a mark the next question starts the server again
+      return null;
+    }
   }
 
   async #start(name: string): Promise<LanguageServer> {

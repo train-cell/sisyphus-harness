@@ -11,6 +11,7 @@ export type AnchoredLines = MethodResults["codeidx.read"];
 export type PatchProposal = MethodResults["codeidx.propose_patch"];
 export type CodeImpact = MethodResults["codeidx.impact"];
 export type CodeFound = MethodResults["codeidx.search"];
+export type CodeChanges = MethodResults["codeidx.changes"];
 
 /** The two directions of a program that talks. */
 export interface Line {
@@ -35,6 +36,8 @@ export interface CodeAccess {
     signal: AbortSignal,
   ): Promise<CodeImpact>;
   search(text: string, limit: number, signal: AbortSignal): Promise<CodeFound>;
+  /** Which files are different since the answer with this mark. */
+  changes(since: string | null, signal: AbortSignal): Promise<CodeChanges>;
   /** Starts the language server for a language. Refused where the owner has set up none or does not trust the project. */
   openServer(language: string): Promise<Line>;
 }
@@ -106,6 +109,13 @@ export class KernelCode implements CodeAccess {
     const { run_id } = this.#options.run;
     const options = { deadlineMs: QUESTION_MS, signal };
     return asTool(this.#questions.call("codeidx.search", { run_id, text, limit }, options));
+  }
+
+  changes(since: string | null, signal: AbortSignal): Promise<CodeChanges> {
+    const { run_id } = this.#options.run;
+    const params = { run_id, ...(since === null ? {} : { since }) };
+    const options = { deadlineMs: QUESTION_MS, signal };
+    return asTool(this.#questions.call("codeidx.changes", params, options));
   }
 
   async openServer(language: string): Promise<Line> {

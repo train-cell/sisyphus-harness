@@ -17,7 +17,7 @@ import type { LanguageServer, Position, TextEdit } from "./language-server.ts";
 import { languageOf } from "./languages.ts";
 import type { LanguageServers } from "./servers.ts";
 
-export const CODE_SOURCE = "code-intel";
+export const CODE_SOURCE = "code_intel";
 /** It came as JSON. */
 const asJson = (value: object): JsonValue => value as unknown as JsonValue;
 const MOST_PLACES = 100;
@@ -171,7 +171,7 @@ function referencesTool({ code, servers }: CodeToolsOptions): Tool {
         async run({ signal }) {
           const file = await fileAt(at);
           const position = positionOf(file, String(values.name), values.line);
-          const found = await withServer(servers, file, async (server) =>
+          const found = await withServer(servers, file, signal, async (server) =>
             server.references({ path: at.relative, position }, { ms: PATIENCE_MS, signal }),
           );
           const byFile = Map.groupBy(found.slice(0, MOST_PLACES), ({ path }) => path);
@@ -282,7 +282,7 @@ async function renamed(
   if (!(await allowed(at))) return refused();
   const file = await fileAt(at);
   const position = positionOf(file, name, values.line);
-  const edits = await withServer(servers, file, (server) =>
+  const edits = await withServer(servers, file, signal, (server) =>
     server.rename({ path: at.relative, position }, to, { ms: PATIENCE_MS, signal }),
   );
   if (edits === null || edits.size === 0) throw invalid(`${name} cannot get a new name here.`);
@@ -306,12 +306,13 @@ async function renamed(
 async function withServer<T>(
   servers: LanguageServers,
   file: TextFile,
+  signal: AbortSignal,
   ask: (server: LanguageServer) => Promise<T>,
 ): Promise<T> {
   const path = file.place.relative;
   const name = languageOf(path)?.server;
   for (let again = false; ; again = true) {
-    const server = name === undefined ? null : await servers.get(name);
+    const server = name === undefined ? null : await servers.get(name, signal);
     if (server === null) {
       const why = servers.missing().find(({ language }) => language === name)?.why;
       const reason = why === undefined ? "" : ` (${oneLine(why, 200)})`;

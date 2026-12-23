@@ -162,6 +162,15 @@ pub fn build_graph(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
     ask(context, &judge, &json!({"op": "graph"}))
 }
 
+/// `codeidx.changes`: which files are different since an earlier answer, for whoever keeps what it has read.
+pub fn changes(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id", "since"])?;
+    let judge = judge(context, id_param(params, "run_id")?)?;
+    allow(&judge, "fs_read", "read", ".")?;
+    let since = params.get("since").unwrap_or(&Value::Null);
+    ask(context, &judge, &json!({"op": "changes", "since": since}))
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct ImpactAsk {
     run_id: String,
@@ -324,10 +333,17 @@ fn bytes_of(hex: &str) -> Option<Vec<u8>> {
     rest.is_empty().then(|| pairs.iter().map(byte).collect())?
 }
 
-/// `codeidx.talk_server`: gives bytes to a language server of the run and gets what it has said. With `stop` its input is closed.
+/// `codeidx.talk_server`: gives bytes to a language server of the run, and with `wait_ms` gets what it has said. With `stop` its input
+/// is closed.
 pub fn talk_server(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let wish: TalkAsk = decode(params)?;
     let server = context.app.servers.get(&wish.run_id, &wish.server_id)?;
+    // Whoever only gives something, or closes, takes nothing: somebody else may be waiting for it on another connection.
+    let most = if wish.wait_ms.is_some() {
+        MOST_BYTES
+    } else {
+        0
+    };
     let wait = wish.wait_ms.unwrap_or_default();
     if wait > LONGEST_WAIT_MS {
         let text = "one call waits at most half a minute";
@@ -347,7 +363,7 @@ pub fn talk_server(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
     if wish.stop == Some(true) {
         server.close();
     }
-    let (bytes, has_ended) = server.receive(MOST_BYTES, Duration::from_millis(wait));
+    let (bytes, has_ended) = server.receive(most, Duration::from_millis(wait));
     let mut data = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
         // intentionally ignored: writing to a String cannot fail.
