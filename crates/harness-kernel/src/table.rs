@@ -213,13 +213,7 @@ pub const METHODS: &[Spec] = &[
         false,
         Missing("M1.1c"),
     ),
-    row(
-        "store.get_blob",
-        OWNER_SYSTEM,
-        Global,
-        false,
-        Missing("M1.1c"),
-    ),
+    row("store.get_blob", OWNER_SYSTEM, Global, false, Registered),
     row("store.put_blob", OWNER_SYSTEM, Global, true, Registered),
     row(
         "store.stage_candidate",

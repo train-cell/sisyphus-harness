@@ -93,3 +93,83 @@ fn decode_hex(params: &Value) -> Result<Vec<u8>, KernelError> {
         .map(|at| u8::from_str_radix(&text[at..at + 2], 16).map_err(|_| bad()))
         .collect()
 }
+
+/// The largest range that `store.get_blob` returns in one answer.
+pub const MAX_RANGE: u64 = 1 << 20;
+
+/// `store.get_blob`: a range of content that the caller's project may read. The content is checked against its
+/// digest and size before any byte is returned. Content of an earlier start is read like any other.
+pub fn get_blob(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["sha256", "project_id", "offset", "length"])?;
+    let digest = sha256_param(params)?;
+    let project = id_param(params, "project_id")?;
+    context.check_project_claim(project)?;
+    let offset = unsigned_param(params, "offset", 0)?;
+    let length = unsigned_param(params, "length", MAX_RANGE)?;
+    if length > MAX_RANGE {
+        return Err(KernelError::params(&ContractError::new(
+            Code::SchemaRange,
+            "/length",
+            "a range is at most one mebibyte",
+        )));
+    }
+    let range = context
+        .app
+        .store
+        .blobs
+        .read_range(&digest, project, offset, length)?;
+    let data: String = range
+        .bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(json!({
+        "sha256": digest,
+        "project_id": project,
+        "total": range.total,
+        "offset": offset,
+        "length": range.bytes.len(),
+        "data_hex": data,
+    }))
+}
+
+/// The digest named by a parameter: 64 lower-case hexadecimal characters.
+fn sha256_param(params: &Value) -> Result<String, KernelError> {
+    let text = params
+        .get("sha256")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            KernelError::params(&ContractError::new(
+                Code::SchemaRequired,
+                "/sha256",
+                "sha256 is missing or is not text",
+            ))
+        })?;
+    if text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        Ok(text.to_owned())
+    } else {
+        Err(KernelError::params(&ContractError::new(
+            Code::SchemaPattern,
+            "/sha256",
+            "a digest is 64 lower-case hexadecimal characters",
+        )))
+    }
+}
+
+/// A non-negative whole number parameter, `default` when it is absent.
+fn unsigned_param(params: &Value, key: &str, default: u64) -> Result<u64, KernelError> {
+    match params.get(key) {
+        None => Ok(default),
+        Some(value) => value.as_u64().ok_or_else(|| {
+            KernelError::params(&ContractError::new(
+                Code::SchemaType,
+                format!("/{key}"),
+                format!("{key} is a whole number of bytes"),
+            ))
+        }),
+    }
+}

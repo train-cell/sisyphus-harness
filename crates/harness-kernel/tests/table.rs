@@ -36,7 +36,6 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
     ("store.list_artifacts", "M1.1c"),
     ("store.list_organs", "M1.1c"),
     ("store.get_manifest", "M1.1c"),
-    ("store.get_blob", "M1.1c"),
     ("store.stage_candidate", "M1.1c"),
     ("store.approve_and_promote", "M1.1c"),
     ("store.rollback", "M1.1c"),
