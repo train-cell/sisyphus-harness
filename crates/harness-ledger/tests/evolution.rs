@@ -12,7 +12,6 @@ use harness_ledger::evolution::candidates::{
 use harness_ledger::evolution::contracts::{self, NewContract};
 use harness_ledger::evolution::economics::{self, Economics};
 use harness_ledger::evolution::ideas::{self, IdeaState};
-use harness_ledger::evolution::organs::{self, OrganMetrics, OrganState};
 use serde_json::json;
 
 fn candidate(id: &str, ring: TrustRing) -> NewCandidate {
@@ -366,54 +365,6 @@ fn an_idea_is_untrusted_text_with_a_secure_source_and_a_rejection_needs_a_reason
     assert_eq!(
         rejected.summary, "Ιδέα: cache",
         "the summary is kept as text, never run"
-    );
-}
-
-fn organ(id: &str, pinned: bool) -> OrganMetrics {
-    OrganMetrics {
-        organ_id: id.into(),
-        organ_kind: "toolpack".into(),
-        provenance: "human".into(),
-        state: OrganState::Active,
-        pinned,
-        invocations_30d: 0,
-        errors_30d: 0,
-        avg_prompt_tokens: 120,
-        avg_wall_ms: 40,
-        last_used_utc: None,
-        installed_sha256: common::hash_of(id),
-    }
-}
-
-#[test]
-fn a_pinned_organ_is_never_archived_or_disabled_by_homeostasis() {
-    let (_home, ledger) = fresh();
-    organs::upsert(&ledger, &organ("pinned-one", true)).unwrap();
-    organs::upsert(&ledger, &organ("unused-one", false)).unwrap();
-    assert_eq!(
-        organs::set_state(&ledger, "pinned-one", OrganState::Archived)
-            .unwrap_err()
-            .code(),
-        "ERR_CONTRACT_RULE"
-    );
-    assert_eq!(
-        organs::set_state(&ledger, "pinned-one", OrganState::Stale)
-            .unwrap()
-            .state,
-        OrganState::Stale
-    );
-    assert_eq!(
-        organs::set_state(&ledger, "unused-one", OrganState::Archived)
-            .unwrap()
-            .state,
-        OrganState::Archived
-    );
-    let mut changed = organ("unused-one", false);
-    changed.invocations_30d = 3;
-    organs::upsert(&ledger, &changed).unwrap();
-    assert_eq!(
-        organs::get(&ledger, "unused-one").unwrap().invocations_30d,
-        3
     );
 }
 

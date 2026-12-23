@@ -18,6 +18,8 @@ import type { LedgerMethods } from "./table/ledger.ts";
 import { ledgerSpecs } from "./table/ledger.ts";
 import type { MemoryMethods } from "./table/memory.ts";
 import { memorySpecs } from "./table/memory.ts";
+import type { OrganMethods } from "./table/organs.ts";
+import { organSpecs } from "./table/organs.ts";
 import type { RecordMethods } from "./table/records.ts";
 import { recordSpecs } from "./table/records.ts";
 import type { RunMethods } from "./table/run.ts";
@@ -37,6 +39,7 @@ export interface MethodTable
     EntryMethods,
     RecordMethods,
     MemoryMethods,
+    OrganMethods,
     TrustMethods,
     GuardMethods {}
 
@@ -59,6 +62,7 @@ const JOINED = {
   ...entrySpecs,
   ...recordSpecs,
   ...memorySpecs,
+  ...organSpecs,
   ...trustSpecs,
   ...guardSpecs,
 };

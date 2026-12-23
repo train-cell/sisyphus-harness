@@ -563,6 +563,32 @@ pub const METHODS: &[Spec] = &[
     )
     .takes(Params::Shape("EntrySearch"))
     .answers(Answer::Shape("EntryPage")),
+    row("ledger.record_organ", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("OrganReport"))
+        .answers(Answer::Shape("OrganMetrics"))
+        .repeats(Repeat::CommandId),
+    row(
+        "ledger.organ_accounts",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("Listing"))
+    .answers(Answer::Shape("OrganAccounts")),
+    row("ledger.pin_organ", OWNER, Global, true, Registered)
+        .takes(Params::Shape("OrganPin"))
+        .answers(Answer::Shape("OrganMetrics"))
+        .repeats(Repeat::CommandId),
+    row(
+        "ledger.organ_usage",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("OrganUsageSince"))
+    .answers(Answer::Shape("[OrganUse]")),
     row("cron.list", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("Listing"))
         .answers(Answer::Shape("CronPage")),
@@ -663,9 +689,10 @@ pub const METHODS: &[Spec] = &[
         SYSTEM,
         Global,
         false,
-        Missing("M1.4"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("SearchTexts"))
+    .answers(Answer::Shape("SearchWords")),
     row(
         "tokenizer.compress_tool_output",
         SYSTEM,
@@ -1483,12 +1510,59 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("artifact_id", "string"), ("archived_sha256", "string")],
     },
     Shape {
+        name: "OrganAccounts",
+        fields: &[("items", "[OrganMetrics]"), ("next_cursor", "string|null")],
+    },
+    Shape {
         name: "OrganPage",
         fields: &[("items", "[string]"), ("next_cursor", "string|null")],
     },
     Shape {
+        name: "OrganPin",
+        fields: &[
+            ("command_id", "?string"),
+            ("organ_id", "string"),
+            ("pinned", "boolean"),
+        ],
+    },
+    Shape {
+        name: "OrganReport",
+        fields: &[
+            ("command_id", "?string"),
+            ("organ_id", "string"),
+            ("organ_kind", "string"),
+            ("provenance", "string"),
+            ("state", "string"),
+            ("state_since_utc", "string"),
+            ("invocations_30d", "integer"),
+            ("errors_30d", "integer"),
+            ("avg_prompt_tokens", "integer"),
+            ("avg_wall_ms", "integer"),
+            ("last_used_utc", "?string|null"),
+            ("installed_sha256", "string"),
+        ],
+    },
+    Shape {
         name: "OrganRestored",
         fields: &[("artifact_id", "string"), ("restored", "boolean")],
+    },
+    Shape {
+        name: "OrganUsageSince",
+        fields: &[("since_utc", "string")],
+    },
+    Shape {
+        name: "OrganUse",
+        fields: &[
+            ("organ_id", "string"),
+            ("uses", "integer"),
+            ("errors", "integer"),
+            ("wrong", "integer"),
+            ("missed", "integer"),
+            ("avg_prompt_tokens", "integer|null"),
+            ("avg_wall_ms", "integer|null"),
+            ("last_used_utc", "string|null"),
+            ("last_used_by_cron_utc", "string|null"),
+        ],
     },
     Shape {
         name: "OutboxAck",
@@ -1683,6 +1757,22 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "RunWithToken",
         fields: &[("run", "Run"), ("run_token", "string")],
+    },
+    Shape {
+        name: "SearchTexts",
+        fields: &[("texts", "[string]"), ("rules", "?SearchRules|null")],
+    },
+    Shape {
+        name: "SearchWord",
+        fields: &[
+            ("word", "string"),
+            ("others", "[string]"),
+            ("is_filler", "boolean"),
+        ],
+    },
+    Shape {
+        name: "SearchWords",
+        fields: &[("texts", "[[SearchWord]]")],
     },
     Shape {
         name: "SandboxEnd",

@@ -185,6 +185,21 @@ describe("the typed table against the real kernel", () => {
     const place = { entry_id: field(entry, "entry_id"), project_id: "proj-alpha" };
     await step("ledger.get_entry", place);
     await step("ledger.session_search", { project_id: "proj-alpha", query: "hi", limit: 5 });
+    await step("ledger.record_organ", {
+      organ_id: "skill.table",
+      organ_kind: "skill_hook",
+      provenance: "human",
+      state: "active",
+      state_since_utc: "2026-12-01T10:00:00Z",
+      invocations_30d: 0,
+      errors_30d: 0,
+      avg_prompt_tokens: 0,
+      avg_wall_ms: 0,
+      installed_sha256: "ab".repeat(32),
+    });
+    await step("ledger.organ_accounts", {});
+    await step("ledger.organ_usage", { since_utc: "2026-12-01T10:00:00Z" });
+    await step("tokenizer.tokenize_search", { texts: ["Θύρες"] });
 
     const job = await step("cron.register", {
       ...valid("cron.register"),

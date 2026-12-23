@@ -2203,6 +2203,123 @@
         }
       }
     },
+    "ledger.organ_accounts": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "OrganAccounts"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "contract",
+              "name": "OrganMetrics"
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "ledger.organ_usage": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "OrganUsageSince",
+        "result": "[OrganUse]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "since_utc": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "object",
+          "fields": {
+            "organ_id": {
+              "t": "str"
+            },
+            "uses": {
+              "t": "int"
+            },
+            "errors": {
+              "t": "int"
+            },
+            "wrong": {
+              "t": "int"
+            },
+            "missed": {
+              "t": "int"
+            },
+            "avg_prompt_tokens": {
+              "t": "nullable",
+              "of": {
+                "t": "int"
+              }
+            },
+            "avg_wall_ms": {
+              "t": "nullable",
+              "of": {
+                "t": "int"
+              }
+            },
+            "last_used_utc": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            },
+            "last_used_by_cron_utc": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      }
+    },
     "ledger.outbox_ack": {
       "principals": [
         "system"
@@ -2340,6 +2457,36 @@
             "t": "bool"
           }
         }
+      }
+    },
+    "ledger.pin_organ": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "OrganPin",
+        "result": "OrganMetrics"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "organ_id": {
+              "t": "str"
+            },
+            "pinned": {
+              "t": "bool"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "OrganMetrics"
       }
     },
     "ledger.prune_expired": {
@@ -2567,6 +2714,72 @@
             }
           }
         }
+      }
+    },
+    "ledger.record_organ": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "OrganReport",
+        "result": "OrganMetrics"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "organ_id": {
+              "t": "str"
+            },
+            "organ_kind": {
+              "t": "contract",
+              "name": "OrganKind"
+            },
+            "provenance": {
+              "t": "contract",
+              "name": "OriginKind"
+            },
+            "state": {
+              "t": "contract",
+              "name": "OrganState"
+            },
+            "state_since_utc": {
+              "t": "str"
+            },
+            "invocations_30d": {
+              "t": "int"
+            },
+            "errors_30d": {
+              "t": "int"
+            },
+            "avg_prompt_tokens": {
+              "t": "int"
+            },
+            "avg_wall_ms": {
+              "t": "int"
+            },
+            "last_used_utc": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "installed_sha256": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "OrganMetrics"
       }
     },
     "ledger.record_telemetry": {
@@ -5187,6 +5400,66 @@
           "sha256": {
             "t": "contract",
             "name": "Sha256"
+          }
+        }
+      }
+    },
+    "tokenizer.tokenize_search": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "SearchTexts",
+        "result": "SearchWords"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "texts": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "rules": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "contract",
+                "name": "SearchRules"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "texts": {
+            "t": "list",
+            "of": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "word": {
+                    "t": "str"
+                  },
+                  "others": {
+                    "t": "list",
+                    "of": {
+                      "t": "str"
+                    }
+                  },
+                  "is_filler": {
+                    "t": "bool"
+                  }
+                }
+              }
+            }
           }
         }
       }

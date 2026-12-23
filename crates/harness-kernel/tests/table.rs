@@ -36,7 +36,13 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
 
 /// Methods that Appendix B does not have, with the chunk that added each one. Decision 0002 says what they do and why the
 /// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
-const ADDED: &[(&str, &str)] = &[("ledger.get_entry", "M3.2")];
+const ADDED: &[(&str, &str)] = &[
+    ("ledger.get_entry", "M3.2"),
+    ("ledger.record_organ", "M3.4"),
+    ("ledger.organ_accounts", "M3.4"),
+    ("ledger.pin_organ", "M3.4"),
+    ("ledger.organ_usage", "M3.4"),
+];
 
 /// The names in the table of Appendix B, from the section "Kernel methods" up to "Sandbox" in docs/PLAN.md.
 fn appendix_b_methods() -> BTreeSet<String> {

@@ -10,9 +10,11 @@ pub mod guards_machine;
 pub mod kernel;
 pub mod ledger;
 pub mod memory;
+pub mod organs;
 pub mod records;
 pub mod run;
 pub mod store;
+pub mod tokenizer;
 pub mod trust;
 pub mod trust_approvals;
 pub mod trust_run;
@@ -210,6 +212,11 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.get_branch" => Some(ledger::get_branch),
         "ledger.get_entry" => Some(entries::get_entry),
         "ledger.session_search" => Some(entries::session_search),
+        "ledger.record_organ" => Some(organs::record_organ),
+        "ledger.organ_accounts" => Some(organs::organ_accounts),
+        "ledger.pin_organ" => Some(organs::pin_organ),
+        "ledger.organ_usage" => Some(organs::organ_usage),
+        "tokenizer.tokenize_search" => Some(tokenizer::tokenize_search),
         "flags.set" => Some(records::flags_set),
         "flags.get" => Some(records::flags_get),
         "flags.list" => Some(records::flags_list),

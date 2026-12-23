@@ -331,6 +331,31 @@ Rules of both:
 The owner may call them as well, because a person may read their own conversations. The entry and its search row have one number, so a fork
 copies the rows of its turns without reading the whole index.
 
+## Skills and other organs (M3.4)
+
+Appendix A has the table `organ_metrics`, and Appendix B no method that reads or writes it. These four do (plan §9.3, §10.7):
+
+- **`ledger.record_organ`** (system) writes the account of one organ: its state and since when, its use, errors and cost over 30 days,
+  the last use, and the version that is installed. A curator calls it.
+- **`ledger.organ_accounts`** (owner, system) lists the accounts, a page at a time.
+- **`ledger.pin_organ`** (owner) pins an organ or lets it go. `record_organ` has no member for it, so no curator can take a pin away.
+- **`ledger.organ_usage`** (owner, system) counts what real work did with each organ since a moment.
+
+Rules:
+
+- **A pin is kept by the kernel.** `store.archive_organ` and an account with the state `archived` or `disabled` are refused for a pinned
+  organ, whoever asks. Without a pin the kernel archives for the owner and for the system. The system has to follow the gate of the ring:
+  a curator puts away by itself only what is declarative, and only while automatic promotion is on (`docs/guides/SKILLS.md`).
+- **What counts as use.** The last event of a run (`task_done` or `task_fail`) says in `metadata.organs.used` which organs it used and how
+  many tokens each added to the prompt. A correction of the person (`user_correction`) names in `wrong` what should not have been used and
+  in `missed` what should have been. Only the origins `user` and `cron_run` count. A trial, a replay or a test would keep alive what nobody
+  needs. A report in another form counts for nothing.
+- **An organ that was never used** is old only from the moment on that its state began (`state_since_utc`, migration 4).
+
+`tokenizer.tokenize_search` (system, Appendix B) gives the words of up to 1000 texts as the search reads them: without accents and capitals,
+each with its other forms and aliases, and a mark for a word that says little. A program that compares words of its own uses this, so Greek
+is handled at one place.
+
 ## Not in this build
 
 - Two run ends are not written by this build: `crashed` (a worker that died with its lease) and `closed by reconcile` (a run that
