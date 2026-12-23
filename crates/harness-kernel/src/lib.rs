@@ -6,6 +6,7 @@ pub mod app;
 pub mod attach;
 pub mod catalog;
 pub mod cli;
+pub mod counting;
 pub mod envelope;
 pub mod errors;
 pub mod fault;

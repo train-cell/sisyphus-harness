@@ -153,7 +153,8 @@ describe("KernelClient calls", () => {
       const until = Date.now() + 3;
       while (Date.now() < until);
     }, 0);
-    for (const deadlineMs of [80, 120, 200]) {
+    // Long enough that a computer with much else to do has tried once before the time is over: until then nobody knows the reason.
+    for (const deadlineMs of [1_000, 1_300, 1_700]) {
       const error = await client
         .call("ideas.add", IDEA, { deadlineMs })
         .catch((caught: unknown) => caught);

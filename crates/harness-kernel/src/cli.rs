@@ -3,10 +3,12 @@
 
 use crate::app::App;
 use crate::attach::{Attached, attach_once};
+use crate::counting::{self, CountProcess};
 use crate::home::Home;
 use crate::lock::{LockOutcome, acquire};
 use crate::server;
 use clap::Parser;
+use harness_tokenizer::count::Book;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -50,6 +52,13 @@ pub fn run() -> i32 {
             }
             _ => EXIT_OK,
         };
+    }
+    // The kernel starts itself with this argument to count tokens (`counting.rs`). Nobody else needs it.
+    if std::env::args()
+        .skip(1)
+        .any(|arg| arg == counting::ARGUMENT)
+    {
+        return counting::serve();
     }
     let args = match Args::try_parse() {
         Ok(args) => args,
@@ -142,13 +151,20 @@ fn serve(
     idle_exit: u64,
     stop_when_stdin_closes: bool,
 ) -> i32 {
-    let app = match App::open(home) {
+    let mut app = match App::open(home) {
         Ok(app) => app,
         Err(error) => {
             eprintln!("harness-kernel: {error}");
             return EXIT_CANNOT_START;
         }
     };
+    match std::env::current_exe() {
+        Ok(program) => app.tokenizers = Book::new(Box::new(CountProcess::new(program))),
+        Err(error) => {
+            eprintln!("harness-kernel: its own program cannot be found: {error}");
+            return EXIT_CANNOT_START;
+        }
+    }
     let idle = (idle_exit > 0).then(|| Duration::from_secs(idle_exit));
     let app = std::sync::Arc::new(app);
     if stop_when_stdin_closes {

@@ -19,6 +19,8 @@ import { runSpecs } from "./table/run.ts";
 import type { Spec } from "./table/shape.ts";
 import type { StoreMethods } from "./table/store.ts";
 import { storeSpecs } from "./table/store.ts";
+import type { TokenMethods } from "./table/tokens.ts";
+import { tokenSpecs } from "./table/tokens.ts";
 import type { WorkMethods } from "./table/work.ts";
 import { workSpecs } from "./table/work.ts";
 
@@ -29,7 +31,8 @@ export interface MethodTable
     WorkMethods,
     StoreMethods,
     LedgerMethods,
-    RecordMethods {}
+    RecordMethods,
+    TokenMethods {}
 
 export type MethodName = keyof MethodTable;
 export type MethodParams = { readonly [M in MethodName]: MethodTable[M]["params"] };
@@ -49,6 +52,7 @@ const JOINED = {
   ...storeSpecs,
   ...ledgerSpecs,
   ...recordSpecs,
+  ...tokenSpecs,
 };
 
 /** Every write may carry its command ID (a `same_key` write takes one and ignores it): the envelope is checked here. */

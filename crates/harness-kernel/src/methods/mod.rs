@@ -8,6 +8,7 @@ pub mod ledger;
 pub mod records;
 pub mod run;
 pub mod store;
+pub mod token_count;
 pub mod work;
 
 use crate::app::App;
@@ -253,6 +254,9 @@ pub fn handler(name: &str) -> Option<Handler> {
         "store.check_drift" => Some(artifacts::check_drift),
         "store.archive_organ" => Some(artifacts::archive_organ),
         "store.restore_organ" => Some(artifacts::restore_organ),
+        "tokenizer.count" => Some(token_count::count),
+        "tokenizer.discover_local" => Some(token_count::discover_local),
+        "tokenizer.list_profiles" => Some(token_count::list_profiles),
         "ledger.session_create" => Some(ledger::session_create),
         "ledger.session_get" => Some(ledger::session_get),
         "ledger.session_list" => Some(ledger::session_list),

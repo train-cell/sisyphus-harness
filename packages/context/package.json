@@ -1,0 +1,18 @@
+{
+  "name": "@harness/context",
+  "version": "0.1.0",
+  "private": true,
+  "description": "What a model gets to read: the stable prefix, the room for each part, evidence behind handles, compaction with pinned state, follow-ups and protected literals",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@harness/protocol": "workspace:*",
+    "@harness/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@harness/testkit": "workspace:*"
+  }
+}
