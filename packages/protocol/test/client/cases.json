@@ -360,13 +360,18 @@
               "deadline_ms": 300,
               "expect": {
                 "error": {
-                  "code": "ERR_CONNECTION_LOST",
+                  "code": ["ERR_CONNECTION_LOST", "ERR_DEADLINE"],
                   "outcome": "unknown_outcome",
                   "retry": "safe"
                 }
               }
             }
           ]
+        },
+        {
+          "expect_fake_seen_at_least": {
+            "ideas.add": 2
+          }
         }
       ]
     },

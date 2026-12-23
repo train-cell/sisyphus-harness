@@ -24,7 +24,8 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
 
 interface ErrorExpect {
-  code: string;
+  /** One code, or the codes that the case allows (a race between two honest ends of a call). */
+  code: string | readonly string[];
   outcome: string;
   retry?: string;
   rpc_code?: number;
@@ -50,7 +51,8 @@ type Step =
   | { setup_session: { session_id: string; project_id: string } }
   | { chmod: { file: string; mode: string } }
   | { home: string }
-  | { expect_fake_seen: Record<string, number> };
+  | { expect_fake_seen: Record<string, number> }
+  | { expect_fake_seen_at_least: Record<string, number> };
 
 export interface Case {
   id: string;
@@ -160,6 +162,15 @@ async function runStep(run: Run, step: Step): Promise<void> {
     await callsStep(run, step);
     return;
   }
+  if ("expect_fake_seen_at_least" in step) {
+    if (run.fake === null) throw new Error("expect_fake_seen_at_least needs a fake server");
+    for (const [method, count] of Object.entries(step.expect_fake_seen_at_least)) {
+      const seen = run.fake.seen.get(method) ?? 0;
+      if (seen < count)
+        throw new Error(`the fake saw ${seen} ${method} calls, expected at least ${count}`);
+    }
+    return;
+  }
   const expected = step.expect_fake_seen;
   if (run.fake === null) throw new Error("expect_fake_seen needs a fake server");
   for (const [method, count] of Object.entries(expected)) {
@@ -259,7 +270,9 @@ async function checkError(run: Run, error: unknown, expect: ErrorExpect): Promis
   if (!(error instanceof KernelError)) {
     throw new Error(`expected a KernelError with ${expect.code}, got ${String(error)}`);
   }
-  if (error.code !== expect.code) throw new Error(`code ${error.code}, expected ${expect.code}`);
+  const codes = typeof expect.code === "string" ? [expect.code] : expect.code;
+  if (!codes.includes(error.code))
+    throw new Error(`code ${error.code}, expected ${codes.join(" or ")}`);
   if (error.outcome !== expect.outcome)
     throw new Error(`outcome ${error.outcome}, expected ${expect.outcome}`);
   if (expect.retry !== undefined && error.retry !== expect.retry) {

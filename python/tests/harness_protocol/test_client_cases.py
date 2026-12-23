@@ -146,6 +146,13 @@ def run_step(run: Run, step: dict[str, Any]) -> None:
         connect_step(run, step["connect"])
     elif "calls" in step:
         calls_step(run, step)
+    elif "expect_fake_seen_at_least" in step:
+        if run.fake is None:
+            raise AssertionError("expect_fake_seen_at_least needs a fake server")
+        for method, count in step["expect_fake_seen_at_least"].items():
+            seen = run.fake.seen.get(method, 0)
+            if seen < count:
+                raise AssertionError(f"the fake saw {seen} {method} calls, expected at least {count}")
     elif "expect_fake_seen" in step:
         if run.fake is None:
             raise AssertionError("expect_fake_seen needs a fake server")
@@ -233,8 +240,9 @@ def check_error(run: Run, error: object, expect: dict[str, Any]) -> None:
     failure = error if isinstance(error, KernelError) else None
     if failure is None:
         raise AssertionError(f"expected a KernelError with {expect['code']}, got {error!r}")
-    if failure.code != expect["code"]:
-        raise AssertionError(f"code {failure.code}, expected {expect['code']}")
+    allowed = [expect["code"]] if isinstance(expect["code"], str) else list(expect["code"])
+    if failure.code not in allowed:
+        raise AssertionError(f"code {failure.code}, expected {' or '.join(allowed)}")
     if failure.outcome != expect["outcome"]:
         raise AssertionError(f"outcome {failure.outcome}, expected {expect['outcome']}")
     if "retry" in expect and failure.retry != expect["retry"]:
