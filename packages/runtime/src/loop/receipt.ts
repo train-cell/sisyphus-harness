@@ -1,0 +1,48 @@
+/** The receipt that ends a run (plan H1, H4 step 6). It says what is known, and what is not known stays visible. */
+import { decode } from "@harness/protocol";
+import type { ResultReceipt, RunAccount } from "../kernel/run-store.ts";
+import type { Stop } from "./control.ts";
+import type { CheckResult, TaskContract } from "./ports.ts";
+import type { Usage } from "./spend.ts";
+import { missing, verdict } from "./verify.ts";
+
+export interface RunFacts extends RunAccount {
+  /** Null when the model had nothing more to do. Then the checks decide. */
+  readonly stop: Extract<Stop, { kind: "end" }> | null;
+  readonly results: readonly CheckResult[];
+  /** Handles of the last answer. */
+  readonly answer: readonly string[];
+  readonly usage: Usage;
+  readonly startedUtc: string;
+  readonly nowMs: number;
+}
+
+export function receiptOf(contract: TaskContract, facts: RunFacts): ResultReceipt {
+  const { stop } = facts;
+  const checks = contract.acceptance_checks.map(
+    (check) =>
+      facts.results.find((result) => result.check_id === check.check_id) ??
+      missing(check, "The run ended before this check."),
+  );
+  const problem = stop === null ? verdict(contract.acceptance_checks, checks) : stop.reason;
+  const evidence = checks.flatMap((check) =>
+    check.evidence === undefined ? [] : [check.evidence],
+  );
+  // A clock that was set back must not give a run that ended before it began.
+  const finished = Math.max(facts.nowMs, Date.parse(facts.startedUtc));
+  return decode("ResultReceipt", {
+    run_id: contract.run_id,
+    terminal_state: problem === null ? "succeeded" : (stop?.terminal ?? "failed"),
+    ...(problem === null ? {} : { state_reason: problem }),
+    checks,
+    evidence: [...new Set([...facts.answer, ...evidence])],
+    base_revision: contract.base_revision,
+    approvals: [...facts.approvals],
+    outstanding_effects: [...facts.openEffects],
+    started_utc: facts.startedUtc,
+    finished_utc: new Date(finished).toISOString(),
+    usage: facts.usage,
+    corrections: [],
+    rollback_available: false,
+  });
+}

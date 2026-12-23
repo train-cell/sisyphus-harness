@@ -159,7 +159,11 @@ fn a_parent_from_another_session_or_an_unknown_role_is_refused() {
         &entry("session-two", Some(&parent.entry_id), 1, "user", "b"),
     )
     .unwrap_err();
-    assert_eq!(wrong.code(), "ERR_CONTRACT_RULE");
+    assert_eq!(
+        wrong.code(),
+        "ERR_NOT_FOUND",
+        "as for an entry that nobody has"
+    );
     let role = entries::append(&ledger, &entry("session-one", None, 1, "system", "c")).unwrap_err();
     assert_eq!(role.code(), "ERR_SCHEMA_ENUM");
 }

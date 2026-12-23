@@ -502,3 +502,57 @@ fn take_unreferenced_removes_rows_and_rights_together_and_returns_their_digests(
         "a referenced row stays"
     );
 }
+
+#[test]
+fn several_contents_are_kept_with_one_act_or_not_at_all() {
+    let env = Env::new();
+    let store = env.store();
+    let texts: [&[u8]; 3] = ["πρώτο".as_bytes(), b"second", "πρώτο".as_bytes()];
+    let refused = store
+        .blobs
+        .put_all_with(&texts, &options("home", 1024), |rows| {
+            assert_eq!(rows.len(), 3, "one row for each content, in order");
+            assert_eq!(
+                blob_files(&env).len(),
+                2,
+                "the files are there before the rows"
+            );
+            Err::<(), _>(harness_store::StoreError::new(ErrorCode::Internal, "no"))
+        });
+    assert_eq!(refused.unwrap_err().code(), ErrorCode::Internal);
+    assert_eq!(blob_files(&env), Vec::<String>::new(), "nothing knows them");
+
+    let known = store.blobs.put(texts[1], &options("home", 1024)).unwrap();
+    let again = store
+        .blobs
+        .put_all_with(&texts, &options("home", 1024), |_| {
+            Err::<(), _>(harness_store::StoreError::new(ErrorCode::Internal, "no"))
+        });
+    assert!(again.is_err());
+    assert_eq!(blob_files(&env), [known], "what was there before stays");
+
+    let large = store
+        .blobs
+        .put_all_with(&[b"small", &[1; 99]], &options("home", 10), |_| {
+            Ok::<(), harness_store::StoreError>(())
+        });
+    assert_eq!(large.unwrap_err().code(), ErrorCode::BlobTooLarge);
+    assert_eq!(blob_files(&env).len(), 1, "no temporary file is left");
+}
+
+/// A file that a loss of power or a person has damaged carries the name of a content that it does not hold.
+#[test]
+fn a_damaged_file_is_made_whole_when_its_content_comes_again() {
+    let env = Env::new();
+    let store = env.store();
+    let text = "ολόκληρο κείμενο".as_bytes();
+    let digest = store.blobs.put(text, &options("home", 1024)).unwrap();
+    let path = env.root.join("blobs").join(&digest);
+    for damaged in [&text[..5], &vec![b'x'; text.len()], b""] {
+        fs::write(&path, damaged).unwrap();
+        assert!(store.blobs.get(&digest, "home").is_err());
+        store.blobs.put(text, &options("home", 1024)).unwrap();
+        assert_eq!(store.blobs.get(&digest, "home").unwrap(), text);
+        assert_eq!(blob_files(&env), [digest.as_str()]);
+    }
+}

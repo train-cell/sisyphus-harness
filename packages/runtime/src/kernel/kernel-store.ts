@@ -1,0 +1,407 @@
+/**
+ * The record of a run over the kernel. It has two connections: the worker's own, with the run token, for everything that
+ * the lease protects, and the system's, for the session, for kept content and for what a person would look at.
+ *
+ * The follow of the worker's own run does two jobs. It is the sign of life that the kernel watches, and it says when
+ * somebody cancelled the run or gave it to another worker.
+ */
+import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
+import {
+  type CallOptions,
+  type EffectOutcome,
+  type EffectRecord,
+  KernelClient,
+  type MessageEntry,
+  Token,
+} from "@harness/protocol";
+import { codeOf, RuntimeError } from "../errors.ts";
+import {
+  digestIn,
+  type EffectRef,
+  type Entry,
+  handleOf,
+  type Interruption,
+  type NewEvent,
+  type OpenedRun,
+  PIECE_BYTES,
+  piecesOf,
+  type ResultReceipt,
+  type Run,
+  type RunAccount,
+  type RunEvent,
+  type RunStore,
+  type WrittenEvent,
+} from "./run-store.ts";
+
+/** What `run.submit`, `run.resume` and `run.take_over` give to a worker. */
+export interface RunGrant {
+  readonly run: Run;
+  readonly run_token: string;
+}
+
+export interface KernelRunOptions {
+  readonly appHome: string;
+  readonly grant: RunGrant;
+  readonly deadlineMs?: number;
+}
+
+const OPEN: readonly EffectRecord["state"][] = ["prepared", "dispatched", "unknown"];
+/** The search text of an entry. The whole message is kept beside it. */
+const MAX_ENTRY_CHARS = 200_000;
+/**
+ * The longest message that goes in one line with its event. A letter may need six bytes on the wire, and the line, with
+ * the entry beside the message, has room for 4 MiB.
+ */
+const MAX_JOINED_BYTES = PIECE_BYTES / 4;
+const EVENT_PAGE = 500;
+/**
+ * A worker that cannot reach the kernel tries again for this long, and then stops. It is shorter than the 5 seconds after
+ * which the kernel gives the run away (`workers::GRACE`), so its tools are told to stop before the next worker begins.
+ */
+const STOP_AFTER_MS = 3_000;
+const TRY_AGAIN_MS = 100;
+const CONNECTION_LOST: ReadonlySet<string> = new Set([
+  "ERR_CONNECTION_LOST",
+  "ERR_KERNEL_NOT_RUNNING",
+  "ERR_CONNECT",
+  "ERR_DEADLINE",
+]);
+
+export class KernelRunStore implements RunStore {
+  readonly runId: string;
+  readonly #run: Run;
+  readonly #worker: KernelClient;
+  readonly #system: KernelClient;
+  readonly #patience: CallOptions;
+  readonly #interruption = new AbortController();
+  readonly #lost = new AbortController();
+  readonly #closing = new AbortController();
+  #following: Promise<void> = Promise.resolve();
+  #lastEntry: string | null = null;
+
+  private constructor(options: KernelRunOptions, worker: KernelClient, system: KernelClient) {
+    this.runId = options.grant.run.run_id;
+    this.#run = options.grant.run;
+    this.#worker = worker;
+    this.#system = system;
+    this.#patience = { deadlineMs: options.deadlineMs ?? 30_000 };
+  }
+
+  static async connect(options: KernelRunOptions): Promise<KernelRunStore> {
+    const system = await KernelClient.connect({ appHome: options.appHome, as: "system" });
+    try {
+      const worker = await KernelClient.connectWith({
+        socketPath: join(options.appHome, "run", "kernel.sock"),
+        token: new Token(options.grant.run_token),
+      });
+      const store = new KernelRunStore(options, worker, system);
+      store.#following = store.#follow(options.grant.run.last_seq);
+      return store;
+    } catch (error) {
+      system.close();
+      throw error;
+    }
+  }
+
+  get interrupted(): AbortSignal {
+    return this.#interruption.signal;
+  }
+
+  async open(): Promise<OpenedRun> {
+    const run = await this.#worker.call("run.get", { run_id: this.runId }, this.#patience);
+    const events: RunEvent[] = [];
+    let after = 0;
+    for (;;) {
+      const page = await this.#worker.call(
+        "run.events",
+        {
+          run_id: this.runId,
+          after_seq: after,
+          limit: EVENT_PAGE,
+        },
+        this.#patience,
+      );
+      if (page.reset !== undefined) {
+        throw new RuntimeError("ERR_RECORD_GONE", "the first events of this run are gone");
+      }
+      events.push(...page.events.filter((event) => event.event_type !== "token_delta"));
+      after = page.last_seq;
+      if (page.events.length === 0 || after >= page.head_seq) break;
+    }
+    for (const event of events) {
+      const entry = (event.payload as { readonly entry_id?: unknown }).entry_id;
+      if (typeof entry === "string") this.#lastEntry = entry;
+    }
+    return { run, events, openEffects: (await this.account()).openEffects };
+  }
+
+  async append(event: NewEvent): Promise<WrittenEvent> {
+    const { message } = event;
+    // A longer message is kept before the event, which then names it itself.
+    const long = message !== undefined && Buffer.byteLength(message.content) > MAX_JOINED_BYTES;
+    const pieces = long ? { message: await this.keep(message.content) } : {};
+    const written = await this.#held((options) =>
+      this.#worker.call(
+        "run.append_event",
+        {
+          run_id: this.runId,
+          event_type: event.type,
+          payload: { ...event.payload, ...pieces } as never,
+          ...(event.nextState === undefined ? {} : { next_state: event.nextState }),
+          ...(event.reason === undefined ? {} : { state_reason: event.reason }),
+          ...(event.effects === undefined ? {} : { effects: [...event.effects] }),
+          ...(message === undefined
+            ? {}
+            : {
+                message: {
+                  ...(long ? {} : { content: message.content }),
+                  ...(message.entry === undefined ? {} : { entry: this.#entry(message.entry) }),
+                },
+              }),
+        },
+        options,
+      ),
+    );
+    this.#lastEntry = written.entry_id ?? this.#lastEntry;
+    return {
+      seq: written.run_seq,
+      effectIds: written.effect_ids,
+      names: {
+        ...pieces,
+        ...(written.message === undefined ? {} : { message: [written.message] }),
+        ...(written.entry_id === undefined ? {} : { entry_id: written.entry_id }),
+      },
+    };
+  }
+
+  /** An entry follows the one before it in the session. */
+  #entry(entry: Entry): MessageEntry {
+    const letters = [...entry.text];
+    const cut = letters.length > MAX_ENTRY_CHARS;
+    return {
+      parent_entry_id: this.#lastEntry,
+      turn_index: entry.turn,
+      role: entry.role,
+      body: cut ? letters.slice(0, MAX_ENTRY_CHARS).join("") : entry.text,
+    };
+  }
+
+  async text(text: string): Promise<void> {
+    await this.#held((options) =>
+      this.#system.call(
+        "ledger.append_stream_event",
+        {
+          run_id: this.runId,
+          lease_epoch: this.#run.lease_epoch,
+          text,
+        },
+        options,
+      ),
+    );
+  }
+
+  async dispatch(effectId: string): Promise<void> {
+    await this.#held((options) =>
+      this.#worker.call(
+        "run.dispatch_effect",
+        {
+          run_id: this.runId,
+          effect_id: effectId,
+        },
+        options,
+      ),
+    );
+  }
+
+  async settle(effectId: string, outcome: EffectOutcome): Promise<void> {
+    await this.#held((options) =>
+      this.#worker.call(
+        "run.settle_effect",
+        {
+          run_id: this.runId,
+          effect_id: effectId,
+          outcome,
+        },
+        options,
+      ),
+    );
+  }
+
+  async reconcile(effectId: string): Promise<void> {
+    await this.#system.call(
+      "run.reconcile",
+      { run_id: this.runId, effect_id: effectId },
+      this.#patience,
+    );
+  }
+
+  async account(): Promise<RunAccount> {
+    const { effects } = await this.#system.call(
+      "run.review",
+      { run_id: this.runId },
+      this.#patience,
+    );
+    const used = effects.flatMap((effect) => effect.approval_id ?? []);
+    return {
+      openEffects: effects.filter((effect) => OPEN.includes(effect.state)).map(refOf),
+      approvals: [...new Set(used)],
+    };
+  }
+
+  async keep(content: string): Promise<readonly string[]> {
+    const handles: string[] = [];
+    for (const piece of piecesOf(content)) {
+      const stored = await this.#system.call(
+        "store.put_blob",
+        {
+          project_id: this.#projectId(),
+          retention_class: "session",
+          data_hex: piece.toString("hex"),
+        },
+        this.#patience,
+      );
+      handles.push(handleOf(stored.sha256));
+    }
+    return handles;
+  }
+
+  async read(handles: readonly string[]): Promise<string> {
+    const pieces: Buffer[] = [];
+    for (const handle of handles) {
+      const blob = await this.#system.call(
+        "store.get_blob",
+        {
+          sha256: digestIn(handle),
+          project_id: this.#projectId(),
+          offset: 0,
+          length: PIECE_BYTES,
+        },
+        this.#patience,
+      );
+      if (blob.length !== blob.total) {
+        throw new RuntimeError("ERR_CONTENT_CUT", "kept content is longer than one piece");
+      }
+      pieces.push(Buffer.from(blob.data_hex, "hex"));
+    }
+    return Buffer.concat(pieces).toString("utf8");
+  }
+
+  async receipt(): Promise<ResultReceipt | null> {
+    const { receipt } = await this.#system.call(
+      "run.receipt",
+      { run_id: this.runId },
+      this.#patience,
+    );
+    return receipt;
+  }
+
+  async finish(receipt: ResultReceipt): Promise<ResultReceipt> {
+    try {
+      const { run } = await this.#held((options) =>
+        this.#worker.call("run.finish", { run_id: this.runId, receipt }, options),
+      );
+      return run.receipt ?? receipt;
+    } catch (error) {
+      if (this.#lost.signal.aborted || codeOf(error) === "ERR_STALE_LEASE") throw error;
+      // Somebody ended the run first. Its receipt was written once, and it is the one that counts.
+      const stands = await this.receipt();
+      if (stands === null) throw error;
+      return stands;
+    }
+  }
+
+  async close(): Promise<void> {
+    this.#closing.abort();
+    this.#worker.close();
+    this.#system.close();
+    await this.#following;
+  }
+
+  /**
+   * Listens to the run until it ends. When the connection is lost, the worker has to show the kernel in time that it
+   * lives, or it stops itself, because the kernel may then give the run to another one.
+   */
+  async #follow(fromSeq: number): Promise<void> {
+    const signal = this.#closing.signal;
+    let last = fromSeq;
+    while (!signal.aborted) {
+      try {
+        const options = { signal, reconnectAttempts: 0 };
+        for await (const event of this.#worker.follow(this.runId, last, options)) {
+          last = event.run_seq;
+        }
+        if (!signal.aborted) this.#interrupt({ kind: "ended" });
+        return;
+      } catch (error) {
+        try {
+          if (!CONNECTION_LOST.has(codeOf(error))) throw error;
+          last = await this.#reachAgain(signal);
+        } catch (lost) {
+          if (signal.aborted) return;
+          const why = lost instanceof Error ? lost : new Error(String(lost));
+          this.#interrupt({ kind: "lost", error: why });
+          return;
+        }
+      }
+    }
+  }
+
+  /** Connects again, which is the sign of life, and gives the number of the last event. */
+  async #reachAgain(signal: AbortSignal): Promise<number> {
+    const until = Date.now() + STOP_AFTER_MS;
+    for (;;) {
+      try {
+        const deadlineMs = Math.max(1, until - Date.now());
+        const run = await this.#worker.call(
+          "run.get",
+          { run_id: this.runId },
+          { deadlineMs, signal },
+        );
+        return run.last_seq;
+      } catch (error) {
+        const again = CONNECTION_LOST.has(codeOf(error)) && Date.now() + TRY_AGAIN_MS < until;
+        if (!again) throw error;
+        await setTimeout(TRY_AGAIN_MS, undefined, { signal });
+      }
+    }
+  }
+
+  /**
+   * A write of the worker. When it has lost the run it writes nothing more, also when it finds its way back to the kernel
+   * later, and a write that still waits for the kernel ends with the reason.
+   */
+  async #held<T>(write: (options: CallOptions) => Promise<T>): Promise<T> {
+    const { signal } = this.#lost;
+    try {
+      signal.throwIfAborted();
+      return await write({ ...this.#patience, signal });
+    } catch (error) {
+      throw signal.aborted ? signal.reason : error;
+    }
+  }
+
+  #interrupt(why: Interruption): void {
+    if (why.kind === "lost") this.#lost.abort(why.error);
+    this.#interruption.abort(why);
+  }
+
+  /** The project whose content this is. A run without one belongs to the home project of the kernel. */
+  #projectId(): string {
+    return this.#run.contract.project.project_id;
+  }
+}
+
+/** The form of an effect in a receipt, which the kernel compares with its own. */
+function refOf(effect: EffectRecord): EffectRef {
+  return {
+    effect_id: effect.effect_id,
+    run_id: effect.run_id,
+    ...(effect.approval_id === null ? {} : { approval_id: effect.approval_id }),
+    kind: effect.kind,
+    target: effect.target,
+    state: effect.state,
+    ...(effect.before_sha256 === null ? {} : { expected_before_sha256: effect.before_sha256 }),
+    ...(effect.after_sha256 === null ? {} : { expected_after_sha256: effect.after_sha256 }),
+  };
+}

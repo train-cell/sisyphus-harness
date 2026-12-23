@@ -2894,6 +2894,199 @@
         "name": "ModelProfile"
       }
     },
+    "run.append_event": {
+      "principals": [
+        "worker"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "WorkerEvent",
+        "result": "EventReceipt"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "event_type": {
+              "t": "contract",
+              "name": "RunEventType"
+            },
+            "payload": {
+              "t": "json"
+            },
+            "handle": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "correlation_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "contract",
+                  "name": "Id"
+                }
+              }
+            },
+            "next_state": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "contract",
+                  "name": "RunState"
+                }
+              }
+            },
+            "state_reason": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "effects": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "kind": {
+                        "t": "str"
+                      },
+                      "target": {
+                        "t": "str"
+                      },
+                      "before_sha256": {
+                        "t": "optional",
+                        "of": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "contract",
+                            "name": "Sha256"
+                          }
+                        }
+                      },
+                      "after_sha256": {
+                        "t": "optional",
+                        "of": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "contract",
+                            "name": "Sha256"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "message": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "object",
+                  "fields": {
+                    "content": {
+                      "t": "optional",
+                      "of": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "str"
+                        }
+                      }
+                    },
+                    "entry": {
+                      "t": "optional",
+                      "of": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "parent_entry_id": {
+                              "t": "optional",
+                              "of": {
+                                "t": "nullable",
+                                "of": {
+                                  "t": "contract",
+                                  "name": "Id"
+                                }
+                              }
+                            },
+                            "turn_index": {
+                              "t": "int"
+                            },
+                            "role": {
+                              "t": "contract",
+                              "name": "SessionRole"
+                            },
+                            "body": {
+                              "t": "str"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "run_seq": {
+            "t": "int"
+          },
+          "state": {
+            "t": "contract",
+            "name": "RunState"
+          },
+          "effect_ids": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "message": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
+          "entry_id": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "run.cancel": {
       "principals": [
         "owner",
@@ -2919,6 +3112,110 @@
           "run": {
             "t": "contract",
             "name": "Run"
+          }
+        }
+      }
+    },
+    "run.close": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "RunRef",
+        "result": "RunReply"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run": {
+            "t": "contract",
+            "name": "Run"
+          }
+        }
+      }
+    },
+    "run.dispatch_effect": {
+      "principals": [
+        "worker"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "DispatchRequest",
+        "result": "EffectRecord"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "effect_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "effect_id": {
+            "t": "str"
+          },
+          "run_id": {
+            "t": "str"
+          },
+          "approval_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "kind": {
+            "t": "str"
+          },
+          "target": {
+            "t": "str"
+          },
+          "before_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "after_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "state": {
+            "t": "contract",
+            "name": "EffectState"
+          },
+          "updated_at": {
+            "t": "str"
           }
         }
       }
@@ -2995,6 +3292,43 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "run.finish": {
+      "principals": [
+        "worker"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "FinishRequest",
+        "result": "RunReply"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "receipt": {
+              "t": "contract",
+              "name": "ResultReceipt"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run": {
+            "t": "contract",
+            "name": "Run"
           }
         }
       }
@@ -3252,6 +3586,83 @@
         }
       }
     },
+    "run.settle_effect": {
+      "principals": [
+        "worker"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "SettleRequest",
+        "result": "EffectRecord"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "effect_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "outcome": {
+              "t": "enum",
+              "v": [
+                "confirmed",
+                "unknown"
+              ]
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "effect_id": {
+            "t": "str"
+          },
+          "run_id": {
+            "t": "str"
+          },
+          "approval_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "kind": {
+            "t": "str"
+          },
+          "target": {
+            "t": "str"
+          },
+          "before_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "after_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "state": {
+            "t": "contract",
+            "name": "EffectState"
+          },
+          "updated_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
     "run.submit": {
       "principals": [
         "owner",
@@ -3278,6 +3689,43 @@
             "contract": {
               "t": "contract",
               "name": "TaskContract"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run": {
+            "t": "contract",
+            "name": "Run"
+          },
+          "run_token": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "run.take_over": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "RunRef",
+        "result": "RunWithToken"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
             }
           }
         },
