@@ -141,11 +141,7 @@ fn a_decision_names_the_claim_that_was_looked_at_and_the_system_needs_sessions()
     assert!(search(&mut system, "θύρα", true).is_empty());
     let no = json!({"note_id": "note-port", "content_sha256": claim, "reason": "λάθος"});
     let no = owner.call("memory.reject_probation", no);
-    assert_eq!(
-        no["result"]["expired_reason"],
-        json!("λάθος"),
-        "{no}"
-    );
+    assert_eq!(no["result"]["expired_reason"], json!("λάθος"), "{no}");
 }
 
 #[test]
