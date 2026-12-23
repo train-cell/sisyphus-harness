@@ -7,7 +7,7 @@ mod common;
 use common::machine::{contract, ok, refused, start_calm, submit};
 use common::work::{moves, receipt as run_receipt, token_of, worker};
 use common::{Client, Home};
-use harness_ledger::ability::lower_bound;
+use harness_ledger::ability::{PROJECT, lower_bound};
 use serde_json::{Value, json};
 
 const MODEL: &str = "local/qwen:27b";
@@ -22,25 +22,36 @@ fn suite() -> Value {
 
 /// A run that a model did for a measurement, and that ended.
 fn ran(home: &Home, system: &mut Client, run: &str) {
+    ran_as(home, system, run, PROJECT, "rev-1");
+}
+
+/// The same for this project, with this version of the model.
+fn ran_as(home: &Home, system: &mut Client, run: &str, project: &str, version: &str) {
     let session = format!("sess-{run}");
     ok(
         system,
         "ledger.session_create",
-        json!({"session_id": session, "surface": "eval", "mode": "ask", "model_profile": MODEL, "project_id": "proj-alpha"}),
+        json!({"session_id": session, "surface": "eval", "mode": "ask", "model_profile": MODEL, "project_id": project}),
     );
-    let wish = contract(
+    let mut wish = contract(
         run,
         &session,
         "/Users/example/exercise",
         json!({"max_tokens": 1000}),
     );
+    wish["project"]["project_id"] = json!(project);
     let mut worker = worker(
         home,
         &token_of(&json!({"result": submit(system, wish, json!({}))})),
     );
-    for next in ["running", "verifying"] {
-        ok(&mut worker, "run.append_event", moves(run, next));
-    }
+    ok(&mut worker, "run.append_event", moves(run, "running"));
+    let setup = json!({"phase": "setup", "model": MODEL, "model_version": version});
+    ok(
+        &mut worker,
+        "run.append_event",
+        json!({"run_id": run, "event_type": "status", "payload": setup}),
+    );
+    ok(&mut worker, "run.append_event", moves(run, "verifying"));
     ok(
         &mut worker,
         "run.finish",
@@ -152,6 +163,14 @@ fn nobody_can_send_a_level_and_other_exercises_do_not_count() {
         *receipt.pointer_mut(place).unwrap() = value;
         receipt
     };
+    ran_as(
+        &home,
+        &mut system,
+        "other-evaluation",
+        "proj-alpha",
+        "rev-1",
+    );
+    ran_as(&home, &mut system, "other-version", PROJECT, "rev-2");
     let mut with_level = good.clone();
     with_level["level"] = json!(2);
     let other = "b".repeat(64);
@@ -165,6 +184,14 @@ fn nobody_can_send_a_level_and_other_exercises_do_not_count() {
         ),
         (
             changed("/attempts/0/run_id", json!("run-nobody")),
+            "ERR_CONTRACT_RULE",
+        ),
+        (
+            changed("/attempts/0/run_id", json!("other-evaluation")),
+            "ERR_CONTRACT_RULE",
+        ),
+        (
+            changed("/attempts/0/run_id", json!("other-version")),
             "ERR_CONTRACT_RULE",
         ),
         (

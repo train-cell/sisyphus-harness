@@ -444,7 +444,7 @@ Appendix J3 ties the changes that a model may propose for the harness to what it
 
 | Method | What it does |
 |---|---|
-| `ability.record_model` | The runtime keeps the receipt of a measurement, the newest twenty of each model. It is refused when it was made with other exercises than those of this build, when its counts are wrong, and when a run that it names is not there, did not end, was no measurement of this model, or has counted before |
+| `ability.record_model` | The runtime keeps the receipt of a measurement, the newest twenty of each model. It is refused when it was made with other exercises than those of this build, when its counts are wrong or an exercise before the last one of its kind is missing, and when a run that it names is not there, did not end, was no measurement of a model (surface `eval` and project `model-measurement`), worked with another model or another version of it, or has counted before |
 | `ability.level` | What one exact model may do now: `level` 0, 1 or 2, the `reason` as a code and as a sentence, the exercises that hold it back (`held_by`), its newest measurement, and the rules |
 | `ability.lower` | The owner gives a model less than its measurement does, with a reason. Only a new measurement can raise it |
 

@@ -3,8 +3,10 @@
 
 mod common;
 
-use common::{Home, START_MS, contract, fresh, fresh_clocked, open_at, receipt, runs::key};
-use harness_ledger::ability::{self, KEPT, ModelRef, Standing, lower_bound};
+use common::{
+    Home, START_MS, contract, fresh, fresh_clocked, open_at, receipt, runs::event, runs::key,
+};
+use harness_ledger::ability::{self, KEPT, ModelRef, PROJECT, Standing, lower_bound};
 use harness_ledger::runs::{self, FinishRun, SubmitRun, TransitionRun};
 use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::{Ledger, LedgerError};
@@ -21,21 +23,37 @@ const NAMED: ModelRef<'static> = ModelRef {
 
 /// A run that a model did for a measurement, and that ended like this.
 fn ran(ledger: &Ledger, run: &str, model: &str, surface: Surface, end: Option<&str>) {
+    let version = Some("rev-1");
+    ran_as(ledger, run, model, surface, end, PROJECT, version);
+}
+
+/// The same, for this project and with this version of the model. A run without one has never begun to work.
+fn ran_as(
+    ledger: &Ledger,
+    run: &str,
+    model: &str,
+    surface: Surface,
+    end: Option<&str>,
+    project: &str,
+    version: Option<&str>,
+) {
     let session = format!("s-{run}");
     let new = NewSession {
         session_id: Some(session.clone()),
         surface,
         mode: RunMode::AcceptEdits,
         model_profile: model.into(),
-        project_id: Some("project-one".into()),
+        project_id: Some(project.into()),
         repo_root: None,
         worktree_path: None,
         git_branch: None,
     };
     sessions::create(ledger, &new).unwrap();
+    let mut contract = contract(run, &session, "Άσκηση", &[("tests", true)]);
+    contract.project.project_id.0 = project.parse().unwrap();
     let request = SubmitRun {
         key: key(&format!("submit-{run}")),
-        contract: contract(run, &session, "Άσκηση", &[("tests", true)]),
+        contract,
         parent_run_id: None,
     };
     runs::submit_from(ledger, request, None).unwrap();
@@ -47,6 +65,13 @@ fn ran(ledger: &Ledger, run: &str, model: &str, surface: Surface, end: Option<&s
             reason: None,
         };
         runs::transition(ledger, &step).unwrap();
+        if let (RunState::Running, Some(version)) = (to, version) {
+            let mut setup = event(0, None, None, vec![]);
+            setup.run_id = run.into();
+            setup.draft.payload =
+                json!({"phase": "setup", "model": model, "model_version": version});
+            runs::append_event(ledger, &setup).unwrap();
+        }
     }
     let Some(end) = end else { return };
     let outcome = if end == "succeeded" {
@@ -224,6 +249,13 @@ fn a_receipt_that_counts_wrong_is_refused() {
         *wrong.pointer_mut(place).unwrap() = value.clone();
         assert_eq!(refused(&ledger, &wrong), path, "{place} = {value}");
     }
+    // An attempt that went wrong was left out, and its number is missing.
+    let mut nicer = good.clone();
+    nicer["attempts"].as_array_mut().unwrap().remove(6);
+    nicer["results"][0] = json!({
+        "task_family": "small_change", "attempts": 7, "passed": 6, "lower_bound": lower_bound(6, 7),
+    });
+    assert_eq!(refused(&ledger, &nicer), "/results/0");
     let mut short = good.clone();
     short["results"].as_array_mut().unwrap().pop();
     assert_eq!(refused(&ledger, &short), "/results");
@@ -251,11 +283,21 @@ fn a_run_that_proves_nothing_is_refused() {
         Surface::Eval,
         Some("succeeded"),
     );
+    let done = Some("succeeded");
+    let work = |run, project, version| {
+        ran_as(&ledger, run, MODEL, Surface::Eval, done, project, version);
+    };
+    work("of-another-evaluation", "project-one", Some("rev-1"));
+    work("of-another-version", PROJECT, Some("rev-2"));
+    work("never-asked-a-model", PROJECT, None);
     ran(&ledger, "still-works", MODEL, Surface::Eval, None);
     ran(&ledger, "gave-up", MODEL, Surface::Eval, Some("failed"));
     for run in [
         "of-a-person",
         "of-another",
+        "of-another-evaluation",
+        "of-another-version",
+        "never-asked-a-model",
         "still-works",
         "gave-up",
         "nobody",

@@ -21,6 +21,9 @@ use std::collections::{BTreeMap, BTreeSet};
 /// How many receipts of one model stay, the newest among them. All its versions count together.
 pub const KEPT: u32 = 20;
 
+/// The project that every run of a measurement names. A run of a person or of another evaluation has another one.
+pub const PROJECT: &str = "model-measurement";
+
 /// 95 % of the possible results lie inside this many standard deviations.
 const Z: f64 = 1.96;
 
@@ -300,7 +303,8 @@ fn check_version(receipt: &AbilityReceipt) -> Result<()> {
 /// Counts the attempts again. What a receipt says about itself must be exactly that.
 fn check_counts(receipt: &AbilityReceipt) -> Result<()> {
     let mut exercises = BTreeSet::new();
-    let mut counted: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+    // Of each family: attempts, those that passed, and the highest number of an exercise.
+    let mut counted: BTreeMap<String, (u32, u32, i64)> = BTreeMap::new();
     for (index, attempt) in receipt.attempts.iter().enumerate() {
         let family = name_of(&attempt.task_family)?;
         if !exercises.insert((family.clone(), attempt.exercise)) {
@@ -315,12 +319,13 @@ fn check_counts(receipt: &AbilityReceipt) -> Result<()> {
                 "an exercise that did not pass needs a reason, and one that passed has none",
             ));
         }
-        let (attempts, passed) = counted.entry(family).or_default();
+        let (attempts, passed, last) = counted.entry(family).or_default();
         *attempts += 1;
         *passed += u32::from(attempt.passed);
+        *last = attempt.exercise.max(*last);
     }
     for (index, result) in receipt.results.iter().enumerate() {
-        let Some((attempts, passed)) = counted.remove(&name_of(&result.task_family)?) else {
+        let Some((attempts, passed, last)) = counted.remove(&name_of(&result.task_family)?) else {
             return Err(rule(
                 format!("/results/{index}/task_family"),
                 "there is no attempt of this kind, or it is there twice",
@@ -333,6 +338,12 @@ fn check_counts(receipt: &AbilityReceipt) -> Result<()> {
             return Err(rule(
                 format!("/results/{index}"),
                 "the attempts say something else",
+            ));
+        }
+        if last + 1 != i64::from(attempts) {
+            return Err(rule(
+                format!("/results/{index}"),
+                "an exercise before the last one is missing, and nobody knows how it went",
             ));
         }
     }
@@ -369,11 +380,15 @@ fn check_runs(connection: &Connection, receipt: &AbilityReceipt) -> Result<()> {
             return wrong("this run did not succeed, so its exercise cannot have passed");
         }
         let session = sessions::load_on(connection, &run.session_id)?;
-        if session.surface != Surface::Eval {
-            return wrong("this run was no measurement");
+        if session.surface != Surface::Eval || session.project_id.as_deref() != Some(PROJECT) {
+            return wrong("this run was no measurement of a model");
         }
         if session.model_profile != model {
             return wrong("this run worked with another model");
+        }
+        let versions = versions_of(connection, attempt.run_id.0.as_str())?;
+        if versions.is_empty() || versions.iter().any(|one| *one != receipt.model.version) {
+            return wrong("this run did not work with this version of the model");
         }
         let is_used: bool = connection.query_row(
             "SELECT EXISTS (SELECT 1 FROM ability_runs WHERE run_id = ?1)",
@@ -385,6 +400,23 @@ fn check_runs(connection: &Connection, receipt: &AbilityReceipt) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The versions of the model that a run has written down, one each time that it began to work. Such an event is never thinned out.
+fn versions_of(connection: &Connection, run_id: &str) -> Result<Vec<Value>> {
+    let mut statement = connection.prepare(
+        "SELECT payload_json FROM stream_events WHERE run_id = ?1 AND event_type = 'status' ORDER BY run_seq",
+    )?;
+    let rows = statement.query_map([run_id], |row| row.get::<_, String>(0))?;
+    let mut versions = Vec::new();
+    for text in rows {
+        let event = parse_stored(&text?)?;
+        let payload = &event["payload"];
+        if payload["phase"] == "setup" {
+            versions.push(payload["model_version"].clone());
+        }
+    }
+    Ok(versions)
 }
 
 /// The name of a family as the contract writes it.
