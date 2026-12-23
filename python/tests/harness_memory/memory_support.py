@@ -4,8 +4,10 @@ one, and notes as a person would write them."""
 from __future__ import annotations
 
 import itertools
+import subprocess
 import textwrap
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,12 +29,20 @@ class Lab:
     home: Path
     system: KernelClient
     owner: KernelClient
+    kernel: subprocess.Popen[bytes]
 
     def __post_init__(self) -> None:
         self.index = Index(self.system, self.owner)
         self.vault = Vault(self.home, self.index)
         self.dropped: list[str] = []
         self.forgetter = Forgetter(self.vault, self.dropped.extend)
+
+    @contextmanager
+    def stopped(self) -> Iterator[None]:
+        """No kernel runs meanwhile. The clients connect again by themselves."""
+        kill_kernel(self.kernel)
+        yield
+        self.kernel = start_kernel(self.home)
 
     def again(self) -> Vault:
         """The vault as another process sees it."""
@@ -87,15 +97,18 @@ def claim(body: str = "Η θύρα του API είναι 4470.", **members: obje
 
 def a_lab() -> Iterator[Lab]:
     home = make_home()
-    kernel = start_kernel(home)
+    running = [start_kernel(home)]
     try:
         with (
             KernelClient.connect(home, "system") as system,
             KernelClient.connect(home, "owner") as owner,
         ):
-            yield Lab(home, system, owner)
+            made = Lab(home, system, owner, running[0])
+            yield made
+            running.append(made.kernel)
     finally:
-        kill_kernel(kernel)
+        for kernel in running:
+            kill_kernel(kernel)
         remove_homes()
 
 

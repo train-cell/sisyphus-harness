@@ -1,0 +1,17 @@
+# Requests that call for this skill, and requests that do not. A test asks the selection about each of them.
+yes = [
+  "The app crashes sometimes when I save",
+  "find out why the export has a wrong total",
+  "the login stopped working",
+  "I get a strange error, can you debug this?",
+  "Η εφαρμογή κρασάρει όταν αποθηκεύω",
+  "δεν δουλεύει το login, βρες την αιτία",
+  "μερικές φορές βγάζει λάθος αποτέλεσμα",
+  "η αναζήτηση σταμάτησε να δουλεύει",
+]
+no = [
+  "Write a commit message",
+  "Add a dark mode",
+  "Ποια αρχεία άλλαξαν χθες;",
+  "Rename this variable",
+]

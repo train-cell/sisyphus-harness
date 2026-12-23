@@ -15,7 +15,7 @@ import secrets
 import stat
 import unicodedata
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -101,6 +101,54 @@ class Shut:
     reason: str
 
 
+@contextmanager
+def folder_below(root: Path, parts: list[str], *, make: bool = False) -> Iterator[int]:
+    """A handle of a folder below `root`. No step follows a link."""
+    handle = os.open(root, _FOLDER_FLAGS)
+    try:
+        for part in parts:
+            if make:
+                with suppress(FileExistsError):
+                    os.mkdir(part, 0o700, dir_fd=handle)
+            inner = os.open(part, _FOLDER_FLAGS, dir_fd=handle)
+            os.close(handle)
+            handle = inner
+        yield handle
+    finally:
+        os.close(handle)
+
+
+def read_below(root: Path, stored: str) -> tuple[bytes, Print]:
+    """The bytes of a plain file below `root`, and what the system said about it before and after we
+    read it."""
+    *folders, name = stored.split("/")
+    for _ in range(5):
+        try:
+            with folder_below(root, folders) as folder:
+                handle = os.open(name, _FILE_FLAGS, dir_fd=folder)
+        except OSError as problem:
+            code = "ERR_NOTE_GONE" if problem.errno in _NOT_THERE else "ERR_NOTE_FILE"
+            raise MemoryFailure(code, _reason(problem)) from None
+        with os.fdopen(handle, "rb") as file:
+            before = os.fstat(file.fileno())
+            if not stat.S_ISREG(before.st_mode):
+                raise MemoryFailure("ERR_NOTE_FILE", "this is not a file")
+            if before.st_nlink != 1:
+                # The same bytes have another name, and that place may be private or outside.
+                raise MemoryFailure("ERR_NOTE_FILE", "the file has a second name (hard link)")
+            if before.st_size > NOTE_LIMIT:
+                raise MemoryFailure(
+                    "ERR_NOTE_FILE", f"the file has more than {NOTE_LIMIT // 1024} KiB"
+                )
+            data = file.read(NOTE_LIMIT + 1)
+            after = _print_of(os.fstat(file.fileno()))
+        if after == _print_of(before) and len(data) == after.size:
+            return data, after
+    raise MemoryFailure(
+        "ERR_NOTE_BUSY", "the file changes all the time; try again when it is saved"
+    )
+
+
 class VaultFiles:
     """The folder `memory/` of an app home."""
 
@@ -126,21 +174,8 @@ class VaultFiles:
         finally:
             os.close(handle)
 
-    @contextmanager
-    def _folder(self, parts: list[str], *, make: bool = False) -> Iterator[int]:
-        """A handle of a folder below the vault. No step follows a link."""
-        handle = os.open(self.root, _FOLDER_FLAGS)
-        try:
-            for part in parts:
-                if make:
-                    with suppress(FileExistsError):
-                        os.mkdir(part, 0o700, dir_fd=handle)
-                inner = os.open(part, _FOLDER_FLAGS, dir_fd=handle)
-                os.close(handle)
-                handle = inner
-            yield handle
-        finally:
-            os.close(handle)
+    def _folder(self, parts: list[str], *, make: bool = False) -> AbstractContextManager[int]:
+        return folder_below(self.root, parts, make=make)
 
     def walk(self) -> tuple[list[Found], list[Shut]]:
         """Every Markdown file that may be a note, by path, and the folders that could not be read.
@@ -210,33 +245,7 @@ class VaultFiles:
     def read(self, stored: str) -> tuple[bytes, Print]:
         """The bytes of a note file, and what the system said about it before and after we read
         it."""
-        *folders, name = stored.split("/")
-        for _ in range(5):
-            try:
-                with self._folder(folders) as folder:
-                    handle = os.open(name, _FILE_FLAGS, dir_fd=folder)
-            except OSError as problem:
-                code = "ERR_NOTE_GONE" if problem.errno in _NOT_THERE else "ERR_NOTE_FILE"
-                raise MemoryFailure(code, _reason(problem)) from None
-            with os.fdopen(handle, "rb") as file:
-                before = os.fstat(file.fileno())
-                if not stat.S_ISREG(before.st_mode):
-                    raise MemoryFailure("ERR_NOTE_FILE", "this is not a file")
-                if before.st_nlink != 1:
-                    # The same bytes have another name, and that place may be private or outside the
-                    # vault.
-                    raise MemoryFailure("ERR_NOTE_FILE", "the file has a second name (hard link)")
-                if before.st_size > NOTE_LIMIT:
-                    raise MemoryFailure(
-                        "ERR_NOTE_FILE", f"a note has at most {NOTE_LIMIT // 1024} KiB"
-                    )
-                data = file.read(NOTE_LIMIT + 1)
-                after = _print_of(os.fstat(file.fileno()))
-            if after == _print_of(before) and len(data) == after.size:
-                return data, after
-        raise MemoryFailure(
-            "ERR_NOTE_BUSY", "the file changes all the time; try again when it is saved"
-        )
+        return read_below(self.root, stored)
 
     def create(self, rel_path: str, data: bytes) -> None:
         """Writes a new file, whole or not at all. An existing file is never touched."""
