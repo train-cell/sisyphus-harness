@@ -88,6 +88,7 @@ def process_table() -> Table:
             moment = time.strptime(" ".join(parts[6:]), "%a %b %d %H:%M:%S %Y")
             pid, parent, group, user, memory = (int(part) for part in parts[:5])
         except ValueError:
+            # intentionally ignored: a line in another form is not the row of a process
             continue
         table[pid] = Process(pid, parent, group, user, memory, calendar.timegm(moment))
     if not table:
@@ -114,7 +115,8 @@ def _with_mark_in_environment(pids: Iterable[int], mark: str) -> set[int]:
         if PROC.is_dir():
             try:
                 text = (PROC / str(pid) / "environ").read_bytes().decode("utf-8", "replace")
-            except OSError:  # it ended, or it belongs to another user: nothing is proven
+            except OSError:
+                # intentionally ignored: it ended or belongs to another user, so nothing is proven
                 continue
         else:
             # The arguments come first and could name the folder too, for example in `ls <folder>`
@@ -134,7 +136,8 @@ def _with_mark_in_folder(pids: list[int], mark: str) -> set[int]:
         for pid in pids:
             try:
                 target = (PROC / str(pid) / "cwd").readlink().as_posix()
-            except OSError:  # it ended, or it belongs to another user
+            except OSError:
+                # intentionally ignored: it ended or belongs to another user, so nothing is proven
                 continue
             if mark in target:
                 found.add(pid)
@@ -242,6 +245,7 @@ def stop(processes: Iterable[Process], grace_s: float) -> list[Process]:
             try:
                 os.kill(process.pid, sig)
             except (ProcessLookupError, PermissionError):
+                # intentionally ignored: it ended by itself; the loop below looks again
                 continue
         end = time.monotonic() + wait_s
         while left := _alive(left, process_table()):
