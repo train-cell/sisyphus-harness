@@ -1,0 +1,387 @@
+# 0002 · Kernel, ledger and store: boundaries and rules
+
+**Context.** Three Ring 0 crates write everything durable (plan §5.1, Appendix A and B, H1). They are built by different
+people at the same time, so their borders are fixed here.
+
+## Crates
+
+| Crate | Owns | Knows nothing about |
+|---|---|---|
+| `harness-ledger` | The SQLite file, migrations, and one typed function per durable change | sockets, files of artifacts, policy |
+| `harness-store` | Blob files, artifact versions, the pointer switch, rollback, drift, archive | sockets, sessions |
+| `harness-trust` (M1.2) | Path guard, rules, sandbox, secrets, approvals | sockets |
+| `harness-guards` (M1.2) | Locks, budgets policy, kill switch, pressure, away mode | sockets |
+| `harness-kernel` | The process: lock file, socket, handshake, method table, calling the crates above | SQL, file layout |
+
+Rust, standard threads, no async runtime. One `Ledger` value owns the only writing connection behind a mutex, and a second,
+read-only connection for all reads; one read is one transaction, so its statements see the same commit. Time comes from a `Clock`
+trait and random IDs from an `IdSource` trait, so tests are repeatable.
+All types that cross a process come from `harness-protocol`.
+
+## `$APP_HOME`
+
+```text
+state/ledger.sqlite          journal_mode=WAL, foreign_keys=ON, busy_timeout=5000, synchronous=FULL, fullfsync (see "Loss of power")
+state/backups/               restorable copies taken before a migration
+store/blobs/<sha256>         0600, immutable
+store/artifacts/<id>/versions/<sha256>/…   immutable
+store/artifacts/<id>/current               a small file with the active digest, replaced atomically
+store/prs/                   local review bundles
+run/kernel.lock · run/kernel.sock · run/owner.token · run/system.token     folder 0700, files 0600
+config/ · secrets/ · logs/
+```
+
+All folders are 0700, and every file is 0600 (the kernel sets its `umask`), but for the files of an artifact, whose rights come from
+its manifest. An archive has its inventory beside it as `store/archives/.inventory-<id>.json`, a name that no artifact can have. The kernel refuses a folder that belongs to another user or is writable by others, and makes one that others may read private.
+
+## Start, stop and the lock
+
+One kernel serves one app home: it holds `run/kernel.lock` for its whole life. A second start waits up to five seconds for the lock or
+for an answer of the holder; the same protocol major ends it with exit code 0, another one with 4. Only the holder of the lock removes a
+leftover socket. The kernel stops on SIGTERM, SIGINT, `kernel.shutdown`, after `--idle-exit`, and when the file at its socket path is gone
+or is not its own: nobody could reach it, and it would keep the lock from the next one. It looks once a second, and it removes only its
+own socket. `ensureKernel` of the TypeScript client starts a kernel that outlives its caller, because other programs use it too, and it
+passes no `--idle-exit`: who stops an unused kernel is decided with the first surface.
+
+## Durable changes
+
+- **Every change is one transaction.** State, event and pending effect commit together (Appendix A). The commit happens before
+  anybody is told about it. `run_seq` has no gaps inside a run.
+- **Commands are idempotent.** Every write but four takes an optional `command_id` (see "Repeats"). The kernel keeps the principal,
+  the project, the command ID, the method, the SHA-256 of the canonical request and the first answer in the `commands` table. The
+  command row and the change commit in one transaction, so a crash leaves both or neither. For `run.submit` the run does not exist
+  yet: the kernel looks for the command first and creates run and command in one transaction.
+- **Leases.** `lease_epoch` grows when a worker takes over a run. A write with an old epoch gives `ERR_STALE_LEASE`.
+- **State events.** A change of a run's state that has no event of its own (a transition, a resume, an unknown effect, the recovery of a
+  start) writes a `status` event with `state` and, when there is one, `state_reason`, in the same transaction. So a follower hears of it.
+- **Budget.** A reservation that its worker left open (a new lease, a resume or a restart) becomes `uncertain`: the call may have been made. It
+  stays counted at its estimate, tokens and cost, and only a settle with measured numbers ends it. A refund is for the holder of the
+  reservation. A run that has ended reserves nothing.
+- **States** follow H1. A table of allowed transitions decides; anything else gives `ERR_INVALID_TRANSITION`. A terminal state writes
+  the receipt once and never changes again. `succeeded` needs every required check passed, no effect in `prepared`, `dispatched` or
+  `unknown`, and no pending approval.
+- **Effects.** `prepared` (intent and expected digests stored) → `dispatched` → `confirmed` or `unknown` → `reconciled`. A crash
+  between `dispatched` and `confirmed` leaves `unknown` after restart, and the run goes to `reconciling`. A timeout is never proof of failure.
+  The outcome of what was dispatched is recorded also after the run has ended (a cancel does not undo what was sent), by the worker that
+  holds its lease; the receipt stays as it was written, and nothing new is prepared or dispatched. An effect is checked against the
+  contract `EffectRef` before it is stored.
+- **Decision of an approval.** Once, by its principal, before it expires. A yes for a run that has ended is refused, because nothing
+  could come of it. An unused approval whose time has passed becomes `expired` for good, also when the clock is set back.
+- **Use of an approval.** Once, before it expires, by the worker that holds the lease of its run, for exactly the approved payload digest,
+  target, base revision and kind of effect. The kind is the column `effect_kind`, which Appendix A does not have; an approval without
+  one allows no effect.
+- **Pointer switch** (artifacts): write the version → journal `prepared` with old and new digest → replace `current` → `switched` →
+  `finalized`. On start every open journal row is compared with the file: new digest → finalize; old digest → revert; anything
+  else → `needs_review`, and nothing is overwritten.
+- **Blobs and projects.** The same content is one file, but every project that stored it has its own right to read it. Appendix A has one
+  row per content, so the ledger gets one more table, `blob_access(sha256, project_id, stored_at)`, with both columns as the key.
+  `blobs.project_id` names the first project. A read needs a row for the caller's project. Unknown content and content of another
+  project give the same `ERR_NOT_FOUND`, so nobody learns what others have stored. The longer retention class wins.
+- **Retention classes**, the shortest first: `temporary` (diagnostics, the first to go on low disk), `session`, `evidence`
+  (no cleanup takes it: the plan leaves its retention to the user, so a person removes it), `permanent` (versions of artifacts). The ledger and the store use the same four words.
+- **Daily totals of spans** have their own table, `otel_span_days(day, name, status_code, spans, total_ms, max_ms)`, with the first three
+  columns as the key (`docs/DECISIONS.md` D12). One transaction adds the spans older than 30 days to their UTC day and deletes them.
+- **Times of spans.** `start_ns` and `end_ns` count from the start of the trace, as the contract `TraceSpan` says, so they give no age. The
+  column `stored_at_ms`, which Appendix A does not have, does: the 30 days and the UTC day of the totals count from it. A span keeps the
+  name of the contract (`harness.llm.call`); the short form of the comment in Appendix A (`llm.call`) is taken and stored in full.
+- **No credential in diagnostics.** One rule holds for span attributes, span events and telemetry metadata, at every depth: a member
+  whose name, in small letters and without separators, contains `apikey`, `secret`, `password`, `passwd`, `passphrase`, `authorization`,
+  `privatekey`, `accesskey`, `cookie`, `credential` or `bearer` is refused. A name with `token` in it is refused unless its value is a
+  number, a yes or no, or null (`prompt_tokens`), or it names a tokenizer.
+- **Unknown counts.** `prompt_tokens`, `cached_tokens`, `completion_tokens` and `wall_ms` of telemetry may be null or absent, and are then
+  unknown, never 0. Spans and telemetry are checked against `TraceSpan` and `TelemetryEvent` before they are stored.
+- **Cleanup of blobs.** The ledger decides and the store follows. In one transaction the ledger deletes the rows that have no reference,
+  are neither `evidence` nor `permanent`, and that no project has stored since the end of the grace period (14 days), and returns their digests. Then the
+  store deletes those files. A crash in between leaves a file without a row, which the next cleanup removes. `stored_at` is the last
+  time that the project stored the content, so storing it again starts a new grace period. Storing and cleaning hold the same lock.
+- **References to blobs.** A record that names stored content keeps it, in the same transaction. A name is a digest that is the whole
+  text, or `evidence://<digest>` anywhere in a text. Content that is not in the store when the record is written gets no reference, so a
+  writer stores the content first. Who refers, with the owner kind:
+
+  | Record | Kind | What is read for names |
+  |---|---|---|
+  | Session entry | `snapshot`, a copy in a fork `fork` | `content_sha256`: the body, which `ledger.append_entry` stores itself, in one transaction with the entry |
+  | Turn snapshot | `snapshot`, a copy in a fork `fork` | messages, hooks, compaction diff, pinned state |
+  | Handoff | `snapshot` | contract, open checks, pinned state, summary |
+  | Run | `run` | its contract, every event and stream frame, the receipt with its checks, the digests of its effects |
+  | Approval, outbox message | `evidence` | the payload |
+  | Experiment, arena run, attempt | `evidence` | scorer, suite, settings and report, the attempt's evidence |
+  | Candidate and its change contract | `evidence` | summary, the two receipts, undo, result |
+  | Memory note | `evidence` | the evidence that it names now (a changed note drops the names it had) |
+  | Scheduled job | `artifact` | the blueprint |
+
+  These hold a digest and refer to nothing, on purpose: spans and telemetry (diagnostics must not keep content alive), the command log
+  (an answer is not a reason to keep content), the digests of versions in candidates, organs and the promotion journal (versions are in
+  `store/artifacts`, not in the blob store), the digest of a note's text (the text is in its Markdown file), and the digests of requests,
+  payloads and tokens (nothing with these digests is stored).
+- **Human drift.** If the live file differs from the promoted digest, rollback and promotion stop with `ERR_HUMAN_DRIFT_DETECTED`. The
+  live folder is compared again after it was moved aside and before it is deleted, so an edit in the middle of a switch comes back.
+- **A switch that fails** in a running kernel is decided at once: finished when the pointer has moved, reverted when it has not. A row that
+  cannot be decided stays open for the next start.
+- **Artifact IDs** that differ only by case are one folder on the usual macOS disk, so the second one is refused with `ERR_ARTIFACT_PATH`.
+- **Migrations** are numbered, run inside a transaction after a backup with `VACUUM INTO` and a free-space check. A newer schema is
+  refused with `ERR_SCHEMA_TOO_NEW`. A damaged file gives `ERR_LEDGER_CORRUPT`. The kernel never replaces a missing or damaged ledger by an empty one:
+  a missing file is created only when `state/` has never held one (marker file `state/created`).
+- **Low disk:** see "Low disk" below: diagnostics are dropped first, nothing new begins, and what has begun can end.
+
+## Socket protocol
+
+JSON-RPC 2.0, one JSON text per line, UTF-8, at most 4 MiB per line in both directions, read with `parse_strict`. An
+answer that would be longer is stored as a blob of the caller's project and refused with `ERR_REPLY_TOO_LARGE`; `data.details`
+holds the blob's digest and size, and `store.get_blob` reads it in ranges. So a receipt with thousands of effects is never lost. The run token
+of a submit or a resume is a secret and is never stored, so `run.submit` refuses a contract over 4 MiB less 8 KiB
+(`ERR_SCHEMA_LENGTH`): its answer would leave no room for the token. The first message must be
+`kernel.handshake` with `Handshake`. The token decides the principal: `owner.token` → owner, `system.token` → system (the runtime of
+the same user), a run token → worker for one run, a device token → that paired device, which may only answer approvals (`trust.approval_resolve`). A device that
+was removed loses its open connection at its next call. The files change at every start: a client whose token of a
+file is refused reads the file again and, when it holds another token, connects with that one, at most five times. No token → only `kernel.ping`, `kernel.version`.
+The peer's user ID must be ours. Another protocol major is refused before anything else.
+
+**Run token:** `v1.<payload>.<mac>`; the payload names run, project, lease epoch and expiry (scopes come with the grants); HMAC-SHA-256 with a secret that is
+created at each kernel start and lives only in memory. A new lease epoch or a restart makes old tokens useless. `run.submit` returns the first
+token of a run once. `run.resume` by the owner or the system starts a new lease epoch and returns a new token, so another worker
+can take over a run that waits, is paused or is reconciled. A run whose worker died while it was `running` cannot be taken over yet: that needs
+the liveness check and comes with M1.3 (`runs::take_lease` is ready for it).
+
+**Cancel.** `run.cancel` takes a free text, at most 500 characters, for people. The kernel sets the typed reason itself from the caller's principal
+(`user_cancelled`, `system_cancelled`, `worker_cancelled`) and keeps the text in the event.
+
+**Idle connections.** A connection with a subscription is never closed for being idle; the kernel sends an empty keep-alive notification every
+30 seconds. Other connections close after 5 minutes without a request, and a client opens them again when it needs them. The subscription
+of a run ends with the last event of a run that has ended. A subscriber whose token expires is refused like any other caller, and a
+notification that no line can hold is kept as a blob and named in `ERR_REPLY_TOO_LARGE`; both end the connection.
+
+**Values that the ledger refuses** by a rule of its schema (CHECK, foreign key, length) are answered with `ERR_CONTRACT_RULE` and the name of the field, never
+with `ERR_INTERNAL` and never with SQL text.
+
+**Method table.** One static table lists every method: name, allowed principals, required scope, parameters type, whether it writes, and
+since which capability. An unknown name → `-32601`. A known name that the caller may not use → `-32001` with `ERR_DENIED`, before any
+side effect. Wrong parameters → `-32602` with the contract error. A namespace is listed in `capabilities` only when it is implemented.
+`ledger.*` is for the system principal only.
+
+| Code | Meaning | `data.code` examples |
+|---|---|---|
+| -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_INTERNAL` |
+| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED` |
+| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER` |
+| -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING` |
+| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED` |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
+
+Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
+committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
+event that has `terminal_state` in its payload (not with every `error` event), with a reset whose snapshot has ended, or at once when
+the run had ended at its cursor: the kernel sends nothing more for such a run.
+
+**Rules between fields.** A schema checks one field at a time. The kernel checks the rules that `schemas/README.md` lists under
+"Cross-field rules" before it stores a value, and answers `-32602` with `ERR_CONTRACT_RULE` and the path of the field. A caller's
+`caller`, `run_id` or `project_id` is a claim: the token decides, and a difference is `ERR_DENIED`.
+
+**Records that an answer shows.** A record is checked against its contract inside the transaction that writes it (`fitting` and
+`check_contract` in the ledger). A value that the contract cannot hold is refused with its member, and nothing is kept: without this rule
+one job with an empty name made every later `cron.list` fail. A path below an artifact folder that the disk cannot hold is
+`ERR_ARTIFACT_PATH` before anything is written. No value of a caller leads to `ERR_INTERNAL`.
+
+**Times.** A time in a request may have any form of the contract type `UtcTime` (no fraction, or 1 to 9 digits of it). The ledger stores
+and compares one form, `YYYY-MM-DDTHH:MM:SS.mmmZ`, so an answer shows the time in that form. Other text is `ERR_CONTRACT_RULE` with the
+path of the member.
+
+**No project.** A session that belongs to no project uses the reserved project ID `home`. It has no editable scope, so nothing can be
+changed until a real project is chosen. (`compaction_handoffs.project_id` cannot be empty.)
+
+## Repeats
+
+A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 41 reads, 45 writes with a
+`command_id`, one same-key write and three `not_safe` methods.
+
+- `command_id` (45 writes, every write except the four below): the call takes an optional `command_id`, an ID. With it, the write
+  runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
+  request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
+  answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
+  `ERR_COMMAND_CONFLICT`. A refused first call keeps no command, so the next call with that ID runs. A write that creates a record
+  without an ID gets a new ID each time it runs; with a command ID, a repeat gives the same new ID back. A run token is never
+  stored: a repeat of `run.submit` or `run.resume` makes it again from the stored run. After a restart the secret is new, so
+  `run_token` is the one member of a repeated answer that differs, and it is the one that works.
+- `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
+  same digest. The method takes no command ID; a `command_id` sent with it is ignored.
+- `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`): a repeat is not safe, and the table gives the reason. The command log
+  keeps a digest of each request and the whole answer, so no secret value, invitation or device token may go through it.
+- Acts on something outside the ledger that belongs to no artifact (a switch, a secret, an approval, a device) record an intent like the store writes
+  (see "Acts of trust and guards"). An act that stops something (`trust.kill_sandbox`, a switch that is turned off, the end of away mode) is done first
+  and written down afterwards, so a full disk stops nobody from stopping.
+- Store writes that act on files (`store.stage_candidate`, `store.rollback`, `store.archive_organ`, `store.restore_organ`) record an
+  intent before the act and the answer after it (see "Store intents"). `store.approve_and_promote` never answers.
+
+The `commands` table is pruned after 30 days by the daily cleanup, which runs only while no client is connected, by
+`maintenance::Schedule` with its clock passed in. A repeat after that is a new command. The table replaces `run_commands`
+(run-only) and `request_keys` (migration 2, removed); nothing had landed on a user's machine, so the first migration carries the table.
+
+## Store intents and start recovery
+
+A write to a file of the store cannot be in the same transaction as the ledger, so it goes through an intent. Before the act the
+kernel writes a `commands` row with status `intent` and a `decision_json` (its own transaction). The decision says what the store
+must look like after the act and before it, and the answer that the act gives: the artifact, the digest before and after, and for
+a rollback the receipt, whose IDs and time are chosen before the act. After a successful act the answer is stored and the row
+becomes `done`. After a failed act the intent is removed, so a retry runs the act again. Fault points
+`kernel.store_intent.after_intent` and `kernel.store_intent.after_act` sit on the two sides of the act.
+
+An intent is written only for an act that may run. Before it, the plan runs the store's own refusals, which come before any
+effect: a rollback needs a promoted version, no open switch and no drift; a restore needs an archived organ whose folder matches
+its inventory. A refused act therefore writes no intent and gets the store's error at once, and a crash cannot leave it open.
+Before this check, a rollback with nothing promoted promoted its target and then answered an error, and a restore of a live organ
+could be finished as a success after a crash. The store now refuses both before any effect.
+
+Before the socket opens, a start runs the store's recovery (open journal rows and temporary files, `Store::recover`), then decides
+every intent that a crash left open against the store, and never guesses:
+
+- finished, with the recorded answer, when the store is in the state after the act: a staged version is complete (folder and
+  manifest, the folder holding the manifest's files); an archive is in the archive with the digest of its inventory; a restore has
+  its folder back; a rollback has the target live, with no drift;
+- reverted, which removes the intent so that the retry runs the act, when the store is in the state before the act: the version is
+  not completely stored (a stage changes nothing that is live and never writes over a version, so the retry completes it, or answers
+  `ERR_ARTIFACT_CORRUPT` when a person changed the stored files); the artifact is live and not archived; the organ is archived; the live version is the one before the rollback, with no drift;
+- reviewed in every other case, and logged: an organ that is both live and archived, or neither; an
+  archive whose inventory is not the one the act recorded; a rollback whose live files or pointer a person changed after the
+  crash, so that neither the version before the rollback nor its target is live with no drift. A decision that no build of this
+  kernel writes (no decision, no artifact, no version or answer, an unknown method) is reviewed too, by unit tests of the
+  verdict. A repeat of a reviewed command answers `ERR_NEEDS_REVIEW` (-32005) until the row is pruned, and the files stay as
+  they were.
+
+In a running kernel one act runs at a time, so a repeat that comes at the same moment waits and gets the first answer. When the last
+write of an act fails (a full disk, a locked ledger), the intent stays open, and the next store command decides it by the same rules.
+
+A store that cannot be read stops the start; the intents stay open for the next one. The start line counts them:
+`finished_intents`, `reverted_intents`, `reviewed_intents`.
+
+A repeat after a crash answers the first answer: for each act the kill tests check that the repeat equals the answer without a
+crash and that the act has one effect. A repeated rollback does not move the live version again: a later rollback in between,
+then the repeat of the first command, leaves the later version live (the test is `a_repeated_rollback_after_a_crash_does_not_move_the_live_version_again`).
+
+The rollback receipt reports `live_sha256` as the live version before the switch, which is the promoted one, because the store's switch test
+pins that reading (`harness-store/tests/switch.rs`). The live folder after the rollback is the target.
+
+## Acts of trust and guards
+
+These acts use the same intents. The fault points `kernel.guarded_intent.after_intent` and `kernel.guarded_intent.after_act` sit on the two sides. A start,
+or the next such command, decides an open intent:
+
+- an answer to an approval is finished when the approval has that status and that revision, and otherwise reverted;
+- a command in the sandbox (`trust.run_sandboxed`) is reverted when no effect was written for it, and reviewed when one was: the command may have run.
+  Its effect becomes `unknown` and its run waits for a person. A command that can change nothing has no effect and is reverted;
+- every other act is reverted, because doing it again finds what the first one left.
+
+`docs/decisions/guards.md` has the order of a command in the sandbox.
+
+## Expected revision
+
+Six writes take an optional `expected`: `flags.set` (the flag's `updated_at`), `profiles.stage` (the profile's `updated_at`),
+`ideas.resolve` (the idea's state), `cron.pause` and `cron.resume` (the job's `enabled`), `ledger.session_update` (the session's
+status). When `expected` is given and the state now is different, the write is refused with `ERR_STALE_BASE` and changes nothing.
+Without `expected` the write is unconditional. Each answer shows the new revision, so a client can send it back.
+
+## Low disk
+
+Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "Storage limits"):
+
+- Diagnostics are shed first: telemetry, spans and stream frames. A wrapper checks for low disk before it opens the write, so a shed
+  diagnostic is not refused: `ledger.record_telemetry` and `ledger.write_span` answer `null`, and `ledger.append_stream_event` answers
+  `{"written": 0}`.
+- Nothing new begins: every other write is refused with `ERR_LOW_DISK` before it starts.
+- What has begun can end, because the reserve is kept for it (`Space::Reserve` in `harness-ledger`): the receipt of a run (`run.cancel`, a
+  finish), the outcome of an effect (`run.reconcile`), the outcome of a delivery (`ledger.outbox_ack`: a lost one would be delivered
+  again), the settling of a charge, a row of the pointer switch, the end of a store intent, the
+  recovery of a start, and the cleanups, which free space. A repeat of a finished command answers its stored answer.
+
+## Loss of power
+
+- `synchronous=FULL` ends a commit with `fsync`, which on macOS does not wait until the drive has written it. So the ledger also sets
+  `fullfsync` for every write but a diagnostic, and `checkpoint_fullfsync` always: an answer that was given stays true after a loss of
+  power, and the file is never half written. The store flushes its files and folders the same way (`File::sync_all`).
+- Diagnostics (token frames, telemetry, spans: `Space::Diagnostic`) commit without that wait, as Appendix A allows. A loss of power may
+  take the last ones, always from the end, and never a write of the other kind that was answered. A follower whose cursor is then ahead of
+  the run gets a reset.
+- A debug build commits without the wait, unless `HARNESS_FULL_FLUSH=1` asks for it; a release build always waits, and no
+  variable changes that. The tests kill programs, which loses nothing that was written, and never cut the power; their thousands of commits held the
+  drive for every other program, so that tests of other parts ran into their time limits. A loss of power itself has not been tried.
+- The price, measured with a debug build and `HARNESS_FULL_FLUSH=1` on the development machine under other load: about 5 ms for each
+  commit that waits. One client adds about 80 session entries per second (110 before; each one also flushes its blob) and about 2,000 calls with token text. Reads have a
+  connection of their own that cannot write, so a permission check does not wait with a commit: p95 0.51 ms beside four busy writers.
+
+## Not in this build
+
+- Two run ends are not written by this build: `crashed` (a worker that died with its lease) and `closed by reconcile` (a run that
+  reconcile closes). M1.3 brings them, with their rows; M1.1 has no open row for them.
+- Automatic promotion. The switch and its conditions are there (`guards.killswitch_status` shows them), and nothing asks it before M4.4.
+
+## Contracts
+
+Every method that names a contract type takes and answers exactly that type. The table names contract types for parameters and
+answers; a test (`contract_round_trip.rs`) finds every contract that a method names, directly or through a shape's field, and
+requires an example of it in `schemas/examples`. Each example is checked as written and with only its required members: it validates,
+decodes into the generated type, encodes again and validates again, and every member that is not null comes back unchanged.
+
+A shape that is not a contract (for example `IndexSync`, the answer of `memory.index_sync`, and the ledger answers that carry the
+records of sessions, snapshots and handoffs) has no contract type yet. These are listed under "Appendix A: changes and gaps".
+
+## Kernels started by tests
+
+A kernel that a test starts reads its standard input, which is a pipe that the test holds, and it is started with
+`--stop-when-stdin-closes`. When the pipe closes, the kernel stops the same way as on SIGTERM. A test program that is killed hard
+runs no drop code, but the system closes its pipes, so its kernels end with it (`tests/lifetime.rs`). The flag is opt-in: a
+kernel started without it runs until it is stopped. A test of the default start of `ensureKernel` removes the app home when its program
+dies, and the kernel ends with its socket.
+
+## Fault points
+
+`harness_ledger::fault::point("name")` kills the process with SIGKILL when `HARNESS_FAULT=name` or `name:n` is set, only in builds with
+debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `ledger.migrate.after_backup`, `ledger.migrate.before_commit`, `ledger.spans.before_delete`,
+`store.blob.after_write`, `store.blob.after_rename`, `store.blob.after_take`, `store.switch.after_prepare`, `store.switch.after_replace`, `store.switch.after_switched`,
+`kernel.reply.before_send`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`,
+`kernel.guarded_intent.after_intent`, `kernel.guarded_intent.after_act`, `kernel.sandbox.after_intent`, `kernel.sandbox.after_effect`,
+`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`. A list function returns all of them, and a test kills the kernel at each one. The one method
+that dispatches an effect is `trust.run_sandboxed`; M1.3 brings `kernel.effect.after_dispatch` for the others. A crash around the mark `dispatched` leaves an
+unknown effect that is never dispatched again.
+
+Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends
+by SIGKILL and by nothing else, and a kill test accepts nothing else.
+
+**Undo.** The three crates have no users outside the kernel process, so their borders can move without a protocol change.
+
+## Appendix A: changes and gaps
+
+Nothing had landed when these changes were made, so the first migration carries them. The second one (`0002_guards.sql`) adds the tables of
+`docs/decisions/guards.md` and changes none of these.
+
+Changes to the schema of Appendix A:
+
+- `run_commands` is replaced by `commands` (principal, project, command ID, method, request SHA-256, status `intent` or `done`, answer).
+  Appendix A describes `run_commands` for runs only.
+- `request_keys` (migration 2) is removed.
+- `feature_flags.default_value_json` is added (the default value, a `FlagValue`).
+- `cron_jobs.schedule_expr` is replaced by `trigger_json` (a `CronTrigger`), `missed_run_policy` (`skip`, `run_once` or `run_all`) and
+  `permissions_json`.
+- `arena_runs` gets `settings_json` and `cache_state` (`cold`, `warm` or `unknown`). `arena.record_run` takes the whole contract `ArenaRun`:
+  a run that starts (its attempts follow with `arena.record_result`), or a run that is done, with its attempts, finish and report. It is
+  kept whole or not at all.
+- `arena_results` gets `cost_source`, `reasoning_tokens` and, with decision D14, `attempt`, `isolation` and `cache_write_tokens`. Its key is
+  (`arena_run_id`, `task_id`, `repetition`, `attempt`), and a number is used once in a run. A task and repetition has at most one attempt
+  that did not crash: an interrupted one may run again, a result is never made again. `isolation` must be there, also as null.
+- `cron_executions.tokens_used` has no default: it is null while the job runs, because unknown is not 0.
+- `memory_notes` gets `origin_id`, `evidence_json`, `confidence` (0 to 1) and `replaced_by`.
+- `commands.decision_json` holds the decision of an intent, and the status `review` marks an intent that a start cannot decide
+  (see "Store intents and start recovery").
+- `memory_fts.body_original` (UNINDEXED) keeps the body as written. Search runs on the folded columns only; a passage is cut from
+  the original body, so it shows the capitals, accents and final sigma of the note.
+- Revisions use columns that Appendix A already has: `updated_at` of flags and profiles, `enabled` of cron jobs, the state of ideas and
+  the status of sessions.
+
+Gaps, open at this build:
+
+- `MemoryHit.search_mode` is `keyword` only, `ScoreParts.semantic` is absent, and `conflicts_with` is always empty until embeddings and
+  conflict detection exist (M2).
+- `memory.index_sync` answers `IndexSync`, which has no contract type.
+- The `ledger.*` answers that carry records of sessions, snapshots, handoffs, outbox messages, spans and telemetry have no contract type
+  for those records, so they are checked by their shapes only.
+- `store.put_blob` ignores a `command_id`; its key is the content.
+- `store.approve_and_promote` is refused until M4.4 brings the receipt of the promotion gate. The approval of a person, a part of it, exists.

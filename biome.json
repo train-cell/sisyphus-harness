@@ -12,7 +12,8 @@
       "!evals/dev",
       "!evals/frozen",
       "!**/pnpm-lock.yaml",
-      "!schemas/examples"
+      "!schemas/examples",
+      "!python/harness_protocol/client/methods.json"
     ]
   },
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },

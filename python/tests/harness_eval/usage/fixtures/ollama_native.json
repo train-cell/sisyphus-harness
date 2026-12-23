@@ -1,0 +1,52 @@
+{
+  "header": {
+    "synthetic": true,
+    "dialect": "ollama_native",
+    "sources": ["https://github.com/ollama/ollama/blob/main/docs/api.md"],
+    "read_on": "2026-12-23",
+    "convention": "inside for /api/generate: prompt_eval_count is the 'number of tokens in the prompt', prompt_eval_cached_count the 'number of prompt tokens read from the cache'",
+    "convention_verified": true,
+    "note": "/api/chat documents no cache count, so both input counts stay null there. Local work is not billed; it is never free."
+  },
+  "cases": [
+    {
+      "name": "generate-with-cache-count",
+      "raw": {
+        "prompt_eval_count": 26,
+        "prompt_eval_cached_count": 10,
+        "eval_count": 298
+      },
+      "expected": {
+        "input_uncached_tokens": 16,
+        "input_cached_tokens": 10,
+        "output_tokens": 298
+      },
+      "hand_calculation": "fresh = 26 - 10 = 16; cached 10; output 298"
+    },
+    {
+      "name": "chat-counts-without-cache",
+      "raw": {
+        "prompt_eval_count": 26,
+        "eval_count": 298
+      },
+      "expected": {
+        "input_uncached_tokens": null,
+        "input_cached_tokens": null,
+        "output_tokens": 298
+      },
+      "hand_calculation": "no cache count: both input counts unknown; output 298 is known"
+    },
+    {
+      "name": "missing-eval-count",
+      "raw": {
+        "prompt_eval_count": 26
+      },
+      "expected": {
+        "input_uncached_tokens": null,
+        "input_cached_tokens": null,
+        "output_tokens": null
+      },
+      "hand_calculation": "nothing usable: every count is unknown, none is zero"
+    }
+  ]
+}

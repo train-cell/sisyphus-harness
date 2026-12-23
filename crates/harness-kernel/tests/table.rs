@@ -1,0 +1,322 @@
+//! The table of methods against plan Appendix B (decision 0002, "Socket protocol"), read from the plan itself.
+//!
+//! Every method of Appendix B must be in the table once. A method that this build does not register must be in
+//! `MISSING_UNTIL` with the chunk that brings it, and every entry of that list must still be missing. So a method
+//! cannot be forgotten, and a method that is built is removed from the list.
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+use harness_kernel::methods;
+use harness_kernel::table::{
+    Answer, METHODS, Params, Repeat, SHAPES, State, find, offered_namespaces,
+};
+use std::collections::BTreeSet;
+use std::path::Path;
+
+/// Methods of Appendix B that this build does not register, with the chunk that brings each one.
+const MISSING_UNTIL: &[(&str, &str)] = &[
+    ("cron.trigger_now", "M6.1"),
+    ("memory.approve_probation", "M3.1"),
+    ("memory.reject_probation", "M3.1"),
+    ("codeidx.build_graph", "M1.6"),
+    ("codeidx.impact", "M1.6"),
+    ("codeidx.search", "M1.6"),
+    ("codeidx.propose_patch", "M1.6"),
+    ("tokenizer.count", "M1.4"),
+    ("tokenizer.discover_local", "M1.4"),
+    ("tokenizer.calibrate_drift", "M1.4"),
+    ("tokenizer.tokenize_search", "M1.4"),
+    ("tokenizer.compress_tool_output", "M1.4"),
+    ("tokenizer.list_profiles", "M1.4"),
+    ("profiles.verify", "M2.1"),
+    ("promotion.start_shadow", "M4.4"),
+    ("promotion.start_canary", "M4.4"),
+    ("promotion.evaluate", "M4.3"),
+    ("promotion.promote", "M4.4"),
+    ("promotion.roll_back", "M4.4"),
+    ("promotion.drift_check", "M4.4"),
+];
+
+/// The names in the table of Appendix B, from the section "Kernel methods" up to "Sandbox" in docs/PLAN.md.
+fn appendix_b_methods() -> BTreeSet<String> {
+    let plan = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/PLAN.md");
+    let text = std::fs::read_to_string(&plan).expect("the plan is readable");
+    let start = text
+        .find("### Kernel methods")
+        .expect("Appendix B has its methods");
+    let end = text[start..]
+        .find("### Sandbox")
+        .map_or(text.len(), |at| start + at);
+    let section = &text[start..end];
+    let name = regex_free_names(section);
+    assert!(
+        name.len() >= 100,
+        "Appendix B names were read: {}",
+        name.len()
+    );
+    name
+}
+
+/// Every backquoted `namespace.method` in a table row of the section.
+fn regex_free_names(section: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for line in section.lines().filter(|line| line.starts_with("| `")) {
+        for piece in line.split('`').skip(1).step_by(2) {
+            if is_method_name(piece) {
+                names.insert(piece.to_owned());
+            }
+        }
+    }
+    names
+}
+
+fn is_method_name(text: &str) -> bool {
+    let Some((namespace, method)) = text.split_once('.') else {
+        return false;
+    };
+    let word = |part: &str| {
+        let mut chars = part.chars();
+        chars.next().is_some_and(|c| c.is_ascii_lowercase())
+            && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    };
+    word(namespace) && word(method)
+}
+
+#[test]
+fn every_method_of_appendix_b_is_in_the_table_exactly_once() {
+    let plan = appendix_b_methods();
+    let mut seen = BTreeSet::new();
+    for spec in METHODS {
+        assert!(
+            seen.insert(spec.name),
+            "{} is in the table twice",
+            spec.name
+        );
+    }
+    let table: BTreeSet<String> = METHODS.iter().map(|spec| spec.name.to_owned()).collect();
+    let forgotten: Vec<&String> = plan.difference(&table).collect();
+    let invented: Vec<&String> = table.difference(&plan).collect();
+    assert!(
+        forgotten.is_empty(),
+        "in Appendix B but not in the table: {forgotten:?}"
+    );
+    assert!(
+        invented.is_empty(),
+        "in the table but not in Appendix B: {invented:?}"
+    );
+}
+
+#[test]
+fn a_method_that_is_not_registered_is_listed_with_its_chunk_and_nothing_else_is() {
+    let missing: Vec<(&str, &str)> = METHODS
+        .iter()
+        .filter_map(|spec| match spec.state {
+            State::Missing(chunk) => Some((spec.name, chunk)),
+            State::Registered => None,
+        })
+        .collect();
+    println!(
+        "{} of {} methods of Appendix B are not registered yet:",
+        missing.len(),
+        METHODS.len()
+    );
+    for (name, chunk) in &missing {
+        println!("  {name} -> {chunk}");
+    }
+    let listed: BTreeSet<(&str, &str)> = MISSING_UNTIL.iter().copied().collect();
+    let actual: BTreeSet<(&str, &str)> = missing.iter().copied().collect();
+    let unlisted: Vec<_> = actual.difference(&listed).collect();
+    let stale: Vec<_> = listed.difference(&actual).collect();
+    assert!(
+        unlisted.is_empty(),
+        "missing but not listed in MISSING_UNTIL: {unlisted:?}"
+    );
+    assert!(
+        stale.is_empty(),
+        "listed in MISSING_UNTIL but registered or changed: {stale:?}"
+    );
+}
+
+#[test]
+fn every_registered_method_has_a_handler_and_every_missing_one_has_none() {
+    for spec in METHODS {
+        let handler = methods::handler(spec.name);
+        match spec.state {
+            State::Registered => assert!(
+                handler.is_some(),
+                "{} is registered without a handler",
+                spec.name
+            ),
+            State::Missing(_) => assert!(
+                handler.is_none(),
+                "{} has a handler but is not registered",
+                spec.name
+            ),
+        }
+    }
+}
+
+#[test]
+fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
+    let offered = offered_namespaces();
+    assert!(offered.contains(&"kernel"));
+    for namespace in ["codeidx", "tokenizer", "promotion"] {
+        assert!(
+            !offered.contains(&namespace),
+            "{namespace} must not be offered"
+        );
+    }
+    assert!(find("kernel.ping").is_some());
+}
+
+/// Every method of the table names its answer. A registered method with an untyped answer says why, and every
+/// contract type that the table names exists in the schemas.
+#[test]
+fn every_method_names_its_types_and_every_named_type_exists() {
+    let types = harness_protocol::schema::definitions().expect("the schemas load");
+    for spec in METHODS
+        .iter()
+        .filter(|spec| spec.state == State::Registered)
+    {
+        assert!(
+            !matches!(spec.answer, Answer::Unset),
+            "{} names no answer",
+            spec.name
+        );
+        assert!(
+            !matches!(spec.params, Params::Unset),
+            "{} names no params",
+            spec.name
+        );
+        if let Answer::Shape(name) = spec.answer {
+            assert!(known_type(name, types), "{}: no type {name}", spec.name);
+        }
+        if let Answer::Refused(reason) = spec.answer {
+            assert!(
+                !reason.trim().is_empty(),
+                "{} is refused without a reason",
+                spec.name
+            );
+        }
+        if let Params::Shape(name) = spec.params {
+            assert!(
+                known_type(name, types),
+                "{}: params have no type {name}",
+                spec.name
+            );
+        }
+    }
+    for shape in SHAPES {
+        for (member, ty) in shape.fields {
+            assert!(
+                known_type(ty, types),
+                "{}.{member}: no type {ty}",
+                shape.name
+            );
+        }
+    }
+}
+
+/// A type as the method table writes it: a contract type, a shape, a primitive, or one of the forms `[T]`, `T|null`
+/// and `?T` around one of those.
+fn known_type(name: &str, types: &std::collections::BTreeMap<String, serde_json::Value>) -> bool {
+    if let Some(inner) = name
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
+        return known_type(inner, types);
+    }
+    if let Some(inner) = name
+        .strip_suffix("|null")
+        .or_else(|| name.strip_prefix('?'))
+    {
+        return known_type(inner, types);
+    }
+    matches!(
+        name,
+        "boolean" | "integer" | "number" | "string" | "any" | "object"
+    ) || types.contains_key(name)
+        || SHAPES.iter().any(|shape| shape.name == name)
+}
+
+#[test]
+fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
+    // A write says what a repeat does; a read is a plain read. Every write takes a command ID, except the one
+    // whose key is its content (`store.put_blob`), the one that ends the kernel, and the two that carry a secret: the log of commands
+    // keeps a digest of each request and the whole answer.
+    let not_safe: Vec<&str> = METHODS
+        .iter()
+        .filter(|spec| matches!(spec.repeat, Repeat::NotSafe(_)))
+        .map(|spec| spec.name)
+        .collect();
+    assert_eq!(
+        not_safe,
+        vec!["kernel.shutdown", "trust.secret_set", "trust.device_pair"],
+        "nothing else is not_safe"
+    );
+    let same_key: Vec<&str> = METHODS
+        .iter()
+        .filter(|spec| matches!(spec.repeat, Repeat::SameKey(_)))
+        .map(|spec| spec.name)
+        .collect();
+    assert_eq!(
+        same_key,
+        vec!["store.put_blob"],
+        "only put_blob is keyed by content"
+    );
+    for name in [
+        "run.submit",
+        "flags.set",
+        "cron.register",
+        "profiles.stage",
+        "ledger.session_update",
+    ] {
+        let spec = METHODS
+            .iter()
+            .find(|spec| spec.name == name)
+            .expect("the method is in the table");
+        assert_eq!(spec.repeat, Repeat::CommandId, "{name} takes a command ID");
+    }
+    for spec in METHODS
+        .iter()
+        .filter(|spec| spec.state == State::Registered)
+    {
+        if spec.writes {
+            assert_ne!(
+                spec.repeat,
+                Repeat::Read,
+                "{} writes and names no repeat rule",
+                spec.name
+            );
+        } else {
+            assert_eq!(
+                spec.repeat,
+                Repeat::Read,
+                "{} reads and names a repeat rule",
+                spec.name
+            );
+        }
+        match spec.repeat {
+            Repeat::SameKey(key) => assert!(!key.is_empty(), "{} names no key", spec.name),
+            Repeat::NotSafe(reason) => {
+                assert!(!reason.trim().is_empty(), "{} has no reason", spec.name)
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn no_method_that_is_missing_waits_for_this_chunk() {
+    // Point 2 of round two: every method that the chunk of this part was to bring is registered, so no entry may
+    // still name it as the chunk it waits for.
+    for spec in METHODS {
+        if let State::Missing(reason) = spec.state {
+            assert!(
+                !reason.contains("M1.1c"),
+                "{} waits for M1.1c: {reason}",
+                spec.name
+            );
+            assert!(!reason.is_empty(), "{} gives a reason", spec.name);
+        }
+    }
+}

@@ -1,0 +1,29 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "antigravity",
+    "case": "error",
+    "source": "https://antigravity.google/docs/cli/headless.md",
+    "read_on": "2026-12-23",
+    "note": "the run ended while it waited for an input",
+    "hand_calculation": "30214 cached tokens cannot be inside 278, and they are not in the total, so the fresh count is unknown"
+  },
+  "exit_code": 0,
+  "stdout": "{\"conversation_id\":\"synthetic-1\",\"status\":\"WAITING\",\"response\":\"done\",\"duration_seconds\":2.5,\"num_turns\":1,\"usage\":{\"input_tokens\":278,\"output_tokens\":3,\"cache_read_tokens\":30214,\"total_tokens\":281}}",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": true,
+    "usage": {
+      "input_uncached_tokens": null,
+      "input_cached_tokens": 30214,
+      "cache_write_tokens": null,
+      "output_tokens": 3
+    },
+    "turns": null,
+    "tool_errors": null,
+    "final_text": "done",
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

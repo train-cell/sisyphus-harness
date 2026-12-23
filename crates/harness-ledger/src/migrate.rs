@@ -1,0 +1,392 @@
+//! Numbered migrations (decision 0002, "Durable changes", and Appendix A "Migration contract").
+//!
+//! A migration runs in one transaction. Before it runs on a file that holds data, the file is copied
+//! to `state/backups/` with `VACUUM INTO`, after a free-space check. A file with a migration that this
+//! build does not know is refused, and a file whose recorded migrations differ from this build is
+//! damaged.
+
+use crate::clock::utc_text;
+use crate::disk;
+use crate::error::{LedgerError, Result};
+use crate::fault;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
+use std::fs::DirBuilder;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+
+/// One numbered change of the schema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Migration {
+    /// Position, starting at 1. Versions are contiguous.
+    pub version: i64,
+    /// Short name, stored with the version.
+    pub name: &'static str,
+    /// The SQL that the migration runs, as embedded in the build.
+    pub sql: &'static str,
+}
+
+/// The migrations of this build, in order.
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "initial",
+        sql: include_str!("../schema/0001_initial.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "guards",
+        sql: include_str!("../schema/0002_guards.sql"),
+    },
+];
+
+/// The record of the applied migrations. The runner creates it before any migration, in the same transaction.
+const RECORD_TABLE: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (
+  version INTEGER PRIMARY KEY CHECK (version >= 1),
+  name TEXT NOT NULL,
+  sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
+  applied_utc TEXT NOT NULL
+);";
+
+/// Free space that a backup needs on top of the size of the database.
+const BACKUP_RESERVE: u64 = 4 * 1024 * 1024;
+
+/// What one run of the migrations did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    /// Version the file had before the run.
+    pub from: i64,
+    /// Version the file has now.
+    pub to: i64,
+    /// The copy taken before the change, when there was one.
+    pub backup: Option<PathBuf>,
+}
+
+/// Everything the runner needs to know about the file and the folder around it.
+pub struct Request<'a> {
+    /// The `state/` folder: the backups go into `backups/` below it.
+    pub state_dir: &'a Path,
+    /// True when `state/created` exists, so the file was created by an earlier run.
+    pub marker_present: bool,
+    /// True when the file already held bytes before this run. A new, empty file has nothing to copy.
+    pub had_bytes: bool,
+    /// The time of the run, for the record and the backup name.
+    pub now_ms: i64,
+    /// The migrations of this build.
+    pub list: &'a [Migration],
+}
+
+/// Brings the file up to the newest migration of `request.list`.
+pub(crate) fn run(connection: &mut Connection, request: &Request<'_>) -> Result<Outcome> {
+    let applied = applied_rows(connection)?;
+    check_applied(&applied, request.list)?;
+    let user_tables = user_table_count(connection)?;
+    if applied.is_empty() && (user_tables > 0 || request.marker_present) {
+        return Err(LedgerError::Corrupt(
+            "the file has tables but no migration record, or state/created exists without a schema"
+                .into(),
+        ));
+    }
+    let from = i64::try_from(applied.len())
+        .map_err(|_| LedgerError::Internal("too many migrations".into()))?;
+    let pending = &request.list[applied.len()..];
+    if pending.is_empty() {
+        return Ok(Outcome {
+            from,
+            to: from,
+            backup: None,
+        });
+    }
+    let backup = if request.had_bytes || user_tables > 0 {
+        Some(take_backup(connection, request, from)?)
+    } else {
+        None
+    };
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    transaction.execute_batch(RECORD_TABLE)?;
+    for migration in pending {
+        transaction.execute_batch(migration.sql)?;
+        transaction.execute(
+            "INSERT INTO schema_migrations (version, name, sha256, applied_utc) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                migration.version,
+                migration.name,
+                sha256_hex(migration.sql),
+                utc_text(request.now_ms)
+            ],
+        )?;
+    }
+    fault::point("ledger.migrate.before_commit");
+    transaction.commit()?;
+    let to = request
+        .list
+        .last()
+        .map_or(from, |migration| migration.version);
+    Ok(Outcome { from, to, backup })
+}
+
+/// The recorded migrations: version, name and digest. Empty when the file has no record table yet.
+fn applied_rows(connection: &Connection) -> Result<Vec<(i64, String, String)>> {
+    let has_table: i64 = connection.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_table == 0 {
+        return Ok(Vec::new());
+    }
+    let mut statement = connection
+        .prepare("SELECT version, name, sha256 FROM schema_migrations ORDER BY version")?;
+    let rows = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// Checks the recorded migrations against this build: each one must be known, in order and unchanged.
+fn check_applied(applied: &[(i64, String, String)], list: &[Migration]) -> Result<()> {
+    for (index, (version, name, digest)) in applied.iter().enumerate() {
+        let Some(known) = list.get(index) else {
+            return Err(LedgerError::SchemaTooNew {
+                found: *version,
+                known: i64::try_from(list.len()).unwrap_or(i64::MAX),
+            });
+        };
+        if *version != known.version {
+            return Err(LedgerError::Corrupt(format!(
+                "migration {version} is recorded out of order"
+            )));
+        }
+        if name != known.name || *digest != sha256_hex(known.sql) {
+            return Err(LedgerError::Corrupt(format!(
+                "migration {version} differs from the one this build knows"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Tables that hold data, not counting the migration record and SQLite's own tables.
+fn user_table_count(connection: &Connection) -> Result<i64> {
+    let count = connection
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table'
+             AND name <> 'schema_migrations' AND name NOT LIKE 'sqlite_%'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    Ok(count)
+}
+
+/// Copies the database to `backups/` with `VACUUM INTO`, after checking that the disk has room.
+fn take_backup(connection: &Connection, request: &Request<'_>, from: i64) -> Result<PathBuf> {
+    let folder = request.state_dir.join("backups");
+    create_private_dir(&folder)?;
+    let pages: i64 = connection.query_row("PRAGMA page_count", [], |row| row.get(0))?;
+    let page_size: i64 = connection.query_row("PRAGMA page_size", [], |row| row.get(0))?;
+    let needed = u64::try_from(pages.saturating_mul(page_size)).unwrap_or(0) + BACKUP_RESERVE;
+    let free = disk::available_bytes(&folder)?;
+    if free < needed {
+        return Err(LedgerError::LowDisk(format!(
+            "a backup needs {needed} bytes and {free} are free"
+        )));
+    }
+    let suffix = rand::random::<u32>();
+    let target = folder.join(format!(
+        "ledger-v{from}-{}-{suffix:08x}.sqlite",
+        request.now_ms
+    ));
+    let text = target
+        .to_str()
+        .ok_or_else(|| LedgerError::Internal("the backup path is not UTF-8".into()))?;
+    connection.execute("VACUUM INTO ?1", [text])?;
+    fault::point("ledger.migrate.after_backup");
+    Ok(target)
+}
+
+/// Creates a folder that only its owner can enter.
+pub(crate) fn create_private_dir(path: &Path) -> Result<()> {
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+        .map_err(|error| LedgerError::Internal(format!("cannot create a folder: {error}")))
+}
+
+/// SHA-256 of a text, in lower-case hexadecimal.
+pub(crate) fn sha256_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .fold(String::with_capacity(64), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIRST: Migration = Migration {
+        version: 1,
+        name: "first",
+        sql: "CREATE TABLE a (x INTEGER);",
+    };
+    const SECOND: Migration = Migration {
+        version: 2,
+        name: "second",
+        sql: "CREATE TABLE b (y INTEGER);",
+    };
+
+    fn request<'a>(state: &'a Path, list: &'a [Migration], marker: bool) -> Request<'a> {
+        Request {
+            state_dir: state,
+            marker_present: marker,
+            had_bytes: marker,
+            now_ms: 1_798_048_800_000,
+            list,
+        }
+    }
+
+    #[test]
+    fn a_missing_record_table_is_version_zero_and_a_fresh_file_runs_all() {
+        let state = tempfile::tempdir().unwrap();
+        let mut connection = Connection::open_in_memory().unwrap();
+        let list = [FIRST, SECOND];
+        let outcome = run(&mut connection, &request(state.path(), &list, false)).unwrap();
+        assert_eq!((outcome.from, outcome.to), (0, 2));
+        assert_eq!(outcome.backup, None);
+        assert_eq!(applied_rows(&connection).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn an_older_file_is_brought_up_and_a_copy_is_taken_first() {
+        let state = tempfile::tempdir().unwrap();
+        let folder = state.path().join("ledger.sqlite");
+        let mut connection = Connection::open(&folder).unwrap();
+        run(&mut connection, &request(state.path(), &[FIRST], false)).unwrap();
+        connection
+            .execute("INSERT INTO a (x) VALUES (7)", [])
+            .unwrap();
+        let outcome = run(
+            &mut connection,
+            &request(state.path(), &[FIRST, SECOND], true),
+        )
+        .unwrap();
+        assert_eq!((outcome.from, outcome.to), (1, 2));
+        let backup = outcome
+            .backup
+            .expect("a backup before a change of an existing file");
+        let copy = Connection::open(&backup).unwrap();
+        let count: i64 = copy
+            .query_row("SELECT count(*) FROM a", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1, "the copy keeps the data from before the change");
+    }
+
+    #[test]
+    fn a_file_with_tables_but_no_record_is_damaged() {
+        let state = tempfile::tempdir().unwrap();
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute("CREATE TABLE stray (z INTEGER)", [])
+            .unwrap();
+        let error = run(&mut connection, &request(state.path(), &[FIRST], false)).unwrap_err();
+        assert_eq!(error.code(), "ERR_LEDGER_CORRUPT");
+    }
+
+    #[test]
+    fn a_marker_without_any_schema_is_damaged_not_empty() {
+        let state = tempfile::tempdir().unwrap();
+        let mut connection = Connection::open_in_memory().unwrap();
+        let error = run(&mut connection, &request(state.path(), &[FIRST], true)).unwrap_err();
+        assert_eq!(error.code(), "ERR_LEDGER_CORRUPT");
+    }
+
+    #[test]
+    fn a_newer_schema_is_refused_with_its_version() {
+        let state = tempfile::tempdir().unwrap();
+        let mut connection = Connection::open_in_memory().unwrap();
+        run(
+            &mut connection,
+            &request(state.path(), &[FIRST, SECOND], false),
+        )
+        .unwrap();
+        let error = run(&mut connection, &request(state.path(), &[FIRST], true)).unwrap_err();
+        assert_eq!(error.code(), "ERR_SCHEMA_TOO_NEW");
+        assert_eq!(error, LedgerError::SchemaTooNew { found: 2, known: 1 });
+    }
+
+    #[test]
+    fn a_changed_migration_text_is_damage() {
+        let state = tempfile::tempdir().unwrap();
+        let mut connection = Connection::open_in_memory().unwrap();
+        run(&mut connection, &request(state.path(), &[FIRST], false)).unwrap();
+        let changed = Migration {
+            sql: "CREATE TABLE a (x TEXT);",
+            ..FIRST
+        };
+        let error = run(&mut connection, &request(state.path(), &[changed], true)).unwrap_err();
+        assert_eq!(error.code(), "ERR_LEDGER_CORRUPT");
+    }
+
+    #[test]
+    fn a_failed_migration_changes_nothing_and_the_version_stays() {
+        let state = tempfile::tempdir().unwrap();
+        let mut connection = Connection::open_in_memory().unwrap();
+        run(&mut connection, &request(state.path(), &[FIRST], false)).unwrap();
+        let broken = Migration {
+            version: 2,
+            name: "broken",
+            sql: "CREATE TABLE b (y INTEGER); THIS IS NOT SQL;",
+        };
+        let result = run(
+            &mut connection,
+            &request(state.path(), &[FIRST, broken], true),
+        );
+        assert!(result.is_err());
+        let tables: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE name = 'b'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 0, "the partial change was rolled back");
+        assert_eq!(applied_rows(&connection).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_full_disk_during_a_migration_keeps_the_old_version() {
+        let state = tempfile::tempdir().unwrap();
+        let mut connection = Connection::open_in_memory().unwrap();
+        run(&mut connection, &request(state.path(), &[FIRST], false)).unwrap();
+        let pages: i64 = connection
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap();
+        connection
+            .pragma_update(None, "max_page_count", pages)
+            .unwrap();
+        let big = Migration {
+            version: 2,
+            name: "big",
+            sql: "CREATE TABLE b (y INTEGER); CREATE TABLE c (z BLOB);
+                  WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000)
+                  INSERT INTO b SELECT randomblob(4000) FROM n;",
+        };
+        let error = run(&mut connection, &request(state.path(), &[FIRST, big], true)).unwrap_err();
+        assert_eq!(error.code(), "ERR_LOW_DISK");
+        assert_eq!(applied_rows(&connection).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn sha256_of_a_known_text_matches_the_standard_value() {
+        assert_eq!(
+            sha256_hex("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+}

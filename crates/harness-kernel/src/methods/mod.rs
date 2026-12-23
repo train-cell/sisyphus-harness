@@ -1,0 +1,356 @@
+//! The handlers of the registered methods. A method runs only after the table has checked the caller
+//! (`session.rs`): a handler never decides who may call it. A handler checks the claims that concern its
+//! own content, such as the project of a submitted contract.
+
+pub mod artifacts;
+pub mod guarded;
+pub mod guards;
+pub mod guards_machine;
+pub mod kernel;
+pub mod ledger;
+pub mod records;
+pub mod run;
+pub mod store;
+pub mod trust;
+pub mod trust_approvals;
+pub mod trust_run;
+
+use crate::app::App;
+use crate::errors::KernelError;
+use crate::session::{Claims, Principal};
+use harness_ledger::commands::{Begun, CommandKey};
+use harness_ledger::{Ledger, Space};
+use harness_protocol::error::{Code, ContractError};
+use harness_protocol::validate;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use std::sync::PoisonError;
+
+/// What a handler may use: the app, the caller that the token named, and the claims that it made.
+pub struct Context<'a> {
+    pub app: &'a App,
+    pub principal: &'a Principal,
+    pub caller: &'a Claims,
+    /// The command ID of a writing method, when the request named one (decision 0002, "Repeats").
+    pub command_id: Option<String>,
+    /// The number of the connection. Locks belong to it.
+    pub connection: u64,
+}
+
+impl Context<'_> {
+    /// A claimed project that differs from `project` is `ERR_DENIED`, with no hint about the other project.
+    pub fn check_project_claim(&self, project: &str) -> Result<(), KernelError> {
+        match self.caller.project_id.as_deref() {
+            Some(claimed) if claimed != project => Err(KernelError::denied()),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// The key of a command: who sent it, the project it names (empty when none), its ID and its method.
+#[must_use]
+pub fn command_key(
+    context: &Context<'_>,
+    method: &str,
+    params: &Value,
+    command_id: &str,
+) -> CommandKey {
+    CommandKey {
+        principal: context.principal.ledger_name(),
+        project_id: params
+            .get("project_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        command_id: command_id.to_owned(),
+        method: method.to_owned(),
+    }
+}
+
+/// Runs an act of the store under a command (decision 0002, "Store intents and start recovery"). With a command ID, a
+/// repeat of a done command returns its first answer and changes nothing. A new command first records its intent
+/// with the decision that `plan` gives: what the store must look like after the act and before it, and the answer
+/// that the act gives. Then the act runs, and its answer is stored. A failed act removes its intent, so a retry runs
+/// the act again. `plan` runs only for a new command, so a repeat never needs the store to be in the state before
+/// the act. Without a command ID the act runs once and nothing is recorded.
+pub fn act<P, F>(
+    context: &Context<'_>,
+    method: &str,
+    params: &Value,
+    plan: P,
+    act: F,
+) -> Result<Value, KernelError>
+where
+    P: FnOnce() -> Result<Value, KernelError>,
+    F: FnOnce() -> Result<Value, KernelError>,
+{
+    let Some(command_id) = context.command_id.as_deref() else {
+        return act();
+    };
+    let key = command_key(context, method, params, command_id);
+    let ledger = context.app.ledger.as_ref();
+    // One act at a time. A repeat that comes while the first call still acts waits for its answer, and the state that
+    // `plan` records is the state in which the act runs. The lock guards no data, so a panic in an act leaves
+    // nothing half-changed behind it.
+    let _one_at_a_time = context
+        .app
+        .store_acts
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    // No act runs now, so an open intent is one whose last write failed, on a full disk for example. It is decided as
+    // a start decides it.
+    if !ledger.open_intents().map_err(KernelError::from)?.is_empty() {
+        crate::intents::recover(&context.app.home, ledger, &context.app.store)
+            .map_err(|_| KernelError::internal())?;
+    }
+    if let Some(answer) = ledger
+        .command_replay(&key, params)
+        .map_err(KernelError::from)?
+    {
+        return Ok(answer);
+    }
+    let decision = plan()?;
+    if let Begun::Replayed(answer) = ledger
+        .command_begin(&key, params, &decision)
+        .map_err(KernelError::from)?
+    {
+        return Ok(answer);
+    }
+    crate::fault::point("kernel.store_intent.after_intent");
+    match act() {
+        Ok(answer) => {
+            crate::fault::point("kernel.store_intent.after_act");
+            ledger
+                .command_finish(&key, &answer)
+                .map_err(KernelError::from)?;
+            Ok(answer)
+        }
+        Err(error) => {
+            // When the intent cannot be removed, the next store command or the next start decides it.
+            if let Err(abort) = ledger.command_abort(&key) {
+                crate::logs::line(
+                    &context.app.home,
+                    &format!("command intent left open: {}", abort.code()),
+                );
+            }
+            Err(error)
+        }
+    }
+}
+
+/// A write. The change runs in one ledger transaction. With a command ID it runs together with its command, so the
+/// answer is stored with the change: a repeat gets the stored answer and changes nothing (decision 0002, "Repeats").
+/// `params` are the request without its `command_id`; `change` gets the decoded request and the transaction.
+pub fn write<T>(
+    context: &Context<'_>,
+    method: &str,
+    params: &Value,
+    change: impl FnOnce(&Ledger, &harness_ledger::Transaction<'_>, T) -> harness_ledger::Result<Value>,
+) -> Result<Value, KernelError>
+where
+    T: DeserializeOwned + Serialize,
+{
+    write_with(Space::Normal, context, method, params, change)
+}
+
+/// `write`, with the space that it may use on low disk (decision 0002, "Low disk").
+pub fn write_with<T>(
+    space: Space,
+    context: &Context<'_>,
+    method: &str,
+    params: &Value,
+    change: impl FnOnce(&Ledger, &harness_ledger::Transaction<'_>, T) -> harness_ledger::Result<Value>,
+) -> Result<Value, KernelError>
+where
+    T: DeserializeOwned + Serialize,
+{
+    let request: T = decode(params)?;
+    let ledger = context.app.ledger.as_ref();
+    let answer = match context.command_id.as_deref() {
+        Some(command_id) => {
+            let key = command_key(context, method, params, command_id);
+            ledger
+                .command_with::<Value, _>(space, &key, params, |tx| change(ledger, tx, request))
+                .map(|answer| answer.value)
+                .map_err(KernelError::from)?
+        }
+        None => ledger
+            .write_with(space, |tx| change(ledger, tx, request))
+            .map_err(KernelError::from)?,
+    };
+    Ok(answer)
+}
+
+/// One handler: parameters in, result out.
+pub type Handler = fn(&Context<'_>, &Value) -> Result<Value, KernelError>;
+
+/// The handler of a registered method. `None` for a method that this build does not register.
+pub fn handler(name: &str) -> Option<Handler> {
+    match name {
+        "ledger.session_update" => Some(ledger::session_update),
+        "ledger.record_telemetry" => Some(ledger::record_telemetry),
+        "ledger.query_telemetry" => Some(ledger::query_telemetry),
+        "ledger.query_gaps" => Some(ledger::query_gaps),
+        "ledger.write_span" => Some(ledger::write_span),
+        "ledger.query_trace" => Some(ledger::query_trace),
+        "ledger.save_turn_snapshot" => Some(ledger::save_turn_snapshot),
+        "ledger.get_turn_snapshots" => Some(ledger::get_turn_snapshots),
+        "ledger.fork_session" => Some(ledger::fork_session),
+        "ledger.append_stream_event" => Some(ledger::append_stream_event),
+        "ledger.replay_stream_events" => Some(ledger::replay_stream_events),
+        "ledger.outbox_enqueue" => Some(ledger::outbox_enqueue),
+        "ledger.outbox_ack" => Some(ledger::outbox_ack),
+        "ledger.save_handoff" => Some(ledger::save_handoff),
+        "ledger.get_latest_handoff" => Some(ledger::get_latest_handoff),
+        "ledger.prune_expired" => Some(ledger::prune_expired),
+        "ledger.append_entry" => Some(ledger::append_entry),
+        "ledger.get_branch" => Some(ledger::get_branch),
+        "ledger.session_search" => Some(ledger::session_search),
+        "flags.set" => Some(records::flags_set),
+        "flags.get" => Some(records::flags_get),
+        "flags.list" => Some(records::flags_list),
+        "cron.list" => Some(records::cron_list),
+        "cron.record_execution" => Some(records::cron_record_execution),
+        "profiles.list" => Some(records::profiles_list),
+        "ideas.list" => Some(records::ideas_list),
+        "memory.list_probation" => Some(records::memory_list_probation),
+        "memory.index_sync" => Some(records::memory_index_sync),
+        "cron.register" => Some(records::cron_register),
+        "cron.pause" => Some(records::cron_pause),
+        "cron.resume" => Some(records::cron_resume),
+        "cron.history" => Some(records::cron_history),
+        "profiles.get" => Some(records::profiles_get),
+        "profiles.stage" => Some(records::profiles_stage),
+        "memory.get_note" => Some(records::memory_get_note),
+        "memory.fts_search" => Some(records::memory_fts_search),
+        "arena.register_experiment" => Some(records::arena_register_experiment),
+        "arena.record_run" => Some(records::arena_record_run),
+        "arena.record_result" => Some(records::arena_record_result),
+        "arena.report" => Some(records::arena_report),
+        "ideas.add" => Some(records::ideas_add),
+        "ideas.resolve" => Some(records::ideas_resolve),
+        "kernel.ping" => Some(kernel::ping),
+        "kernel.version" => Some(kernel::version),
+        "kernel.health" => Some(kernel::health),
+        "kernel.shutdown" => Some(kernel::shutdown),
+        "kernel.resource_status" => Some(kernel::resource_status),
+        "kernel.away_mode_set" => Some(guards_machine::away_mode_set),
+        "kernel.away_mode_status" => Some(guards_machine::away_mode_status),
+        "trust.check_permission" => Some(trust::check_permission),
+        "trust.check_ring0_path" => Some(trust::check_ring0_path),
+        "trust.run_sandboxed" => Some(trust_run::run_sandboxed),
+        "trust.kill_sandbox" => Some(trust_run::kill_sandbox),
+        "trust.secret_status" => Some(trust::secret_status),
+        "trust.secret_set" => Some(trust::secret_set),
+        "trust.secret_delete" => Some(trust::secret_delete),
+        "trust.approval_create" => Some(trust_approvals::approval_create),
+        "trust.approval_resolve" => Some(trust_approvals::approval_resolve),
+        "trust.device_pair" => Some(trust_approvals::device_pair),
+        "trust.device_verify" => Some(trust_approvals::device_verify),
+        "trust.device_revoke" => Some(trust_approvals::device_revoke),
+        "guards.acquire_lock" => Some(guards::acquire_lock),
+        "guards.release_lock" => Some(guards::release_lock),
+        "guards.check_budget" => Some(guards::check_budget),
+        "guards.reserve" => Some(guards::reserve),
+        "guards.settle" => Some(guards::settle),
+        "guards.killswitch_status" => Some(guards::killswitch_status),
+        "guards.set_killswitch" => Some(guards::set_killswitch),
+        "run.submit" => Some(run::submit),
+        "run.get" => Some(run::get),
+        "run.cancel" => Some(run::cancel),
+        "run.resume" => Some(run::resume),
+        "run.receipt" => Some(run::receipt),
+        "run.review" => Some(run::review),
+        "run.reconcile" => Some(run::reconcile),
+        "run.events" => Some(run::events),
+        "store.put_blob" => Some(store::put_blob),
+        "store.get_blob" => Some(store::get_blob),
+        "store.list_artifacts" => Some(artifacts::list_artifacts),
+        "store.list_organs" => Some(artifacts::list_organs),
+        "store.get_manifest" => Some(artifacts::get_manifest),
+        "store.stage_candidate" => Some(artifacts::stage_candidate),
+        "store.approve_and_promote" => Some(artifacts::approve_and_promote),
+        "store.rollback" => Some(artifacts::rollback),
+        "store.check_drift" => Some(artifacts::check_drift),
+        "store.archive_organ" => Some(artifacts::archive_organ),
+        "store.restore_organ" => Some(artifacts::restore_organ),
+        "ledger.session_create" => Some(ledger::session_create),
+        "ledger.session_get" => Some(ledger::session_get),
+        "ledger.session_list" => Some(ledger::session_list),
+        _ => None,
+    }
+}
+
+/// The value of a required string parameter that is an ID (the schema `Id`). Any other value is a
+/// parameter error with the path of the field.
+pub fn id_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, KernelError> {
+    let value = params.get(key).ok_or_else(|| {
+        KernelError::params(&ContractError::new(
+            Code::SchemaRequired,
+            format!("/{key}"),
+            format!("{key} is missing"),
+        ))
+    })?;
+    validate("Id", value).map_err(|error| KernelError::params(&error))?;
+    value.as_str().ok_or_else(KernelError::internal)
+}
+
+/// Refuses a parameter that the method does not have, so that a typo never does nothing silently.
+pub fn only_keys(params: &Value, allowed: &[&str]) -> Result<(), KernelError> {
+    let Some(object) = params.as_object() else {
+        return Err(KernelError::params(&ContractError::new(
+            Code::SchemaType,
+            "",
+            "the parameters must be an object",
+        )));
+    };
+    for key in object.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(KernelError::params(&ContractError::new(
+                Code::SchemaUnknownField,
+                format!("/{key}"),
+                format!("{key} is not a parameter of this method"),
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Decodes the parameters of a method into the ledger's own input type. A key that the type does not have
+/// is refused, as `only_keys` refuses it, so that a misspelt field never does nothing silently.
+pub fn decode<T: DeserializeOwned + Serialize>(params: &Value) -> Result<T, KernelError> {
+    let request: T = serde_json::from_value(params.clone()).map_err(|_| {
+        KernelError::params(&ContractError::new(
+            Code::SchemaType,
+            "",
+            "the parameters do not have the shape of this method",
+        ))
+    })?;
+    let shape = serde_json::to_value(&request).map_err(|_| KernelError::internal())?;
+    if let (Some(given), Some(known)) = (params.as_object(), shape.as_object())
+        && let Some(key) = given.keys().find(|key| !known.contains_key(key.as_str()))
+    {
+        return Err(KernelError::params(&ContractError::new(
+            Code::SchemaUnknownField,
+            format!("/{key}"),
+            format!("{key} is not a parameter of this method"),
+        )));
+    }
+    Ok(request)
+}
+
+/// Decodes the parameters, runs one ledger call on them, and answers with what the ledger returns.
+pub fn ledger_call<T, R>(
+    context: &Context<'_>,
+    params: &Value,
+    call: impl FnOnce(&Ledger, T) -> harness_ledger::Result<R>,
+) -> Result<Value, KernelError>
+where
+    T: DeserializeOwned + Serialize,
+    R: Serialize,
+{
+    let request: T = decode(params)?;
+    let answer = call(context.app.ledger.as_ref(), request).map_err(KernelError::from)?;
+    serde_json::to_value(&answer).map_err(|_| KernelError::internal())
+}

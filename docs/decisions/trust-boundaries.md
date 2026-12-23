@@ -1,0 +1,59 @@
+# D19 · Trust: how the sandbox, the rules and the approvals are built
+
+**Context.** Plan §6 and Appendix B say what must be refused. They name parts of Codex as a possible source for the sandbox and
+leave open how a refusal is reached. These choices were made while M1.2 part A was built, each after a real test had failed
+without it.
+
+## Decision
+
+- **The macOS profile begins with "deny everything".** What a command needs is opened by name. Rejected: open everything and close
+  known places, because every place that nobody thought of would stay open. For a path the last matching line wins, so a test
+  reads the finished profile and shows that no later line opens what the plan closes.
+- **The profile, the `bwrap` arguments and the seccomp program are our own small code**, not a port of Codex and not `seccompiler`.
+  The program for seccomp is one list of refused calls and thirty lines that write it, and every line is tested without Linux.
+  `sandbox-exec` and `bwrap` themselves are programs of the system.
+- **The sandbox holds the scope that was judged.** `Engine::sandbox_spec` makes the settings from the request and its final answer. So
+  `make` or `python3 -c …` can change only what the scope of the run names, whatever the command text looks like. Build results go
+  to a folder outside the project.
+- **A program belongs to a run when it carries the marks of the profile of that run.** Process groups are not enough: a child can leave
+  its group. The question goes to `sandbox_check` of macOS, a function without a public header, and it is the one place in this
+  crate with `unsafe` code. It is asked three times (canary, sign, canary), because a program that is just entering another sandbox
+  answers the first question like a member.
+- **A command that hides what it runs is for a person.** An unknown launcher, a name made at run time or a text that another program
+  reads as a command is judged as if it were Ring 3. The answer says how to write it plainly.
+- **Each rule counts as if it were alone, and the strictest answer wins**: deny, then a question for a person, then a question, then an
+  allowance that does not say `reads_only`, then one that does. The place of a rule says nothing. So a wide allowance of the user can
+  take a command away from a run that only plans. That is the safe side, and `reads_only` in that rule gives it back. Rejected: one
+  word of `reads_only` is enough, because then a rule could widen another one.
+- **The highest cost of a request is a sum of numbers that somebody named, or the request is refused.** Text counts by its bytes, a
+  picture by the number in the grant of the model, and the provider's own additions by fixed numbers with their source. A part of
+  an unknown kind, a file, a recording or a film has no such number and does not go out.
+- **Approvals: the crate owns the seal, the ledger owns the rows.** The seal covers every member of `ApprovalRecord`. A changed row is
+  refused, named to the person, and does not block the others. The short code is made from the sealed content and only says which
+  question is meant. `use` and `effect` are one step of the store.
+- **A yes needs a person.** Only an owner, a paired device or a paired channel can decide, each with its own grant. A worker, a cron job and
+  the system cannot, also when they carry the right name.
+
+## Consequences
+
+- A tool that needs a new place fails inside the sandbox until the place is added by name. The error of the tool is the first sign.
+- The seal cannot see that the store went back to an older, rightly sealed row. The ledger must never go back (its journal and its
+  backups are the answer), and a restored backup should end every open approval.
+- A yes for `sh build.sh` is a yes for that text. The approval does not know what the file says when it runs. What it can do is held by the
+  sandbox; whoever wants to bind the content puts the digest of the file into the payload.
+- Apple may change `sandbox_check` or `sandbox-exec`. Then the test of the wall before each run fails, and nothing runs
+  (`ERR_SANDBOX_UNAVAILABLE`). It never falls back to running without a sandbox.
+- The highest cost rests on what providers document, and only 804 tokens for tools is a number of theirs. The cost that comes back with
+  the answer must be compared with it, and a higher one is an error of the grant.
+- A copy of a project has no link that leads out when a run begins. The run can make new ones, so whoever reads the copy afterwards from
+  outside must not follow links.
+- One command may name 8192 places and be judged for ten seconds. Over that it is refused, with the advice to split it.
+- There is no limit for memory. Time, processor time, file size, open files, processes and output have one. macOS gives a normal
+  program no way to limit the memory of a whole run; on Linux a cgroup could do it, and that is not built.
+- On Linux a project without `.git` could get one from a sandboxed command, because `bwrap` cannot refuse a name that does not exist.
+
+## How to undo it
+
+Each part stands behind one function: `run_sandboxed`, `Engine::check`, `Approvals`. Another sandbox replaces `src/sandbox/seatbelt` or
+`src/sandbox/bwrap.rs` and must pass `tests/sandbox.rs` and `tests/scope.rs` as they are. A new form of the approval record gets a
+new name in the seal (`harness-approval-v2`), which ends every approval of the old form.

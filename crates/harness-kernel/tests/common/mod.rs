@@ -1,0 +1,177 @@
+//! Shared helpers of the kernel tests: a temporary app home, the real kernel binary and a small
+//! line client. The client is also the reference that the TypeScript and Python clients follow
+//! (see `crates/harness-kernel/README.md`).
+#![allow(
+    dead_code,
+    unused_imports,
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic
+)]
+
+pub mod client;
+pub mod fake;
+pub mod in_process;
+pub mod kills;
+pub mod machine;
+pub mod sandbox;
+
+use serde_json::Value;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::time::{Duration, Instant};
+
+pub use client::Client;
+
+/// A temporary `$APP_HOME`. It is removed when the test ends.
+pub struct Home {
+    dir: tempfile::TempDir,
+}
+
+impl Home {
+    pub fn new() -> Self {
+        Self {
+            dir: tempfile::tempdir().expect("a temporary folder"),
+        }
+    }
+
+    /// The app home itself: a folder inside the temporary folder, so that its mode can be set.
+    pub fn path(&self) -> PathBuf {
+        self.dir.path().join("home")
+    }
+
+    pub fn socket(&self) -> PathBuf {
+        self.path().join("run").join("kernel.sock")
+    }
+
+    pub fn lock(&self) -> PathBuf {
+        self.path().join("run").join("kernel.lock")
+    }
+
+    /// The token file of the owner or of the system, as the kernel wrote it at its start.
+    /// A file in the temporary folder, outside the app home: the proof file of a fault point.
+    pub fn marker(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    pub fn token(&self, name: &str) -> String {
+        std::fs::read_to_string(self.path().join("run").join(name))
+            .expect("the token file")
+            .trim()
+            .to_owned()
+    }
+}
+
+/// The kernel binary that Cargo built for this test run.
+pub fn kernel_binary() -> &'static str {
+    env!("CARGO_BIN_EXE_harness-kernel")
+}
+
+/// A running kernel. It is stopped with SIGTERM when it is dropped. Its standard input is a pipe that this process
+/// holds, and the kernel stops when that pipe closes, so a kernel also ends when its test program is killed hard.
+pub struct Kernel {
+    pub child: Child,
+    pub home: PathBuf,
+    /// The write end of the kernel's standard input. Nothing is written to it; closing it stops the kernel.
+    lifeline: ChildStdin,
+}
+
+impl Kernel {
+    /// Stops the kernel with SIGTERM and waits for its exit. Returns the exit code.
+    pub fn stop(&mut self) -> Option<i32> {
+        let pid = i32::try_from(self.child.id()).expect("a process id fits in i32");
+        nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(pid),
+            nix::sys::signal::Signal::SIGTERM,
+        )
+        .ok();
+        let status = self.child.wait().expect("the kernel exits");
+        status.code()
+    }
+}
+
+impl Drop for Kernel {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            self.child.kill().ok();
+            self.child.wait().ok();
+        }
+    }
+}
+
+/// Starts the real kernel on `home` and waits until its socket answers.
+pub fn start(home: &Home) -> Kernel {
+    let kernel = spawn(home);
+    wait_for_socket(&home.socket());
+    kernel
+}
+
+/// Starts the real kernel without waiting for its socket. The caller decides what to expect.
+pub fn spawn(home: &Home) -> Kernel {
+    spawn_with_env(home, &[])
+}
+
+/// Starts the real kernel with extra environment variables, for example `HARNESS_FAULT` in the kill tests.
+pub fn spawn_with_env(home: &Home, env: &[(&str, &str)]) -> Kernel {
+    spawn_at(&home.path(), env)
+}
+
+/// Starts the real kernel on an app home that the caller owns. Its standard input is the pipe described at `Kernel`.
+pub fn spawn_at(app_home: &Path, env: &[(&str, &str)]) -> Kernel {
+    spawn_with(app_home, &[], env)
+}
+
+/// The same, with more options on its command line.
+pub fn spawn_with(app_home: &Path, options: &[&str], env: &[(&str, &str)]) -> Kernel {
+    let mut child = Command::new(kernel_binary())
+        .arg("--app-home")
+        .arg(app_home)
+        .arg("--stop-when-stdin-closes")
+        .args(options)
+        .envs(env.iter().copied())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the kernel starts");
+    let lifeline = child.stdin.take().expect("the kernel's standard input");
+    Kernel {
+        child,
+        home: app_home.to_path_buf(),
+        lifeline,
+    }
+}
+
+/// Waits until a socket accepts a connection, or fails after ten seconds.
+pub fn wait_for_socket(path: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if std::os::unix::net::UnixStream::connect(path).is_ok() {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the kernel did not open its socket at {}",
+            path.display()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The mode bits of a path, without the file type.
+pub fn mode_of(path: &Path) -> u32 {
+    std::fs::metadata(path)
+        .expect("the path exists")
+        .permissions()
+        .mode()
+        & 0o777
+}
+
+/// The proof that a fault point killed a process: the marker file's JSON line, `{"fault", "count", "pid"}`.
+/// `None` when the marker has no such line.
+pub fn fault_proof(marker: &Path) -> Option<Value> {
+    let text = std::fs::read_to_string(marker).ok()?;
+    text.lines()
+        .find_map(|line| serde_json::from_str::<Value>(line).ok())
+}

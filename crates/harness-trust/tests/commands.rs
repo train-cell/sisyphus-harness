@@ -1,0 +1,389 @@
+//! Commands are judged by the words that a shell would really use, and every command inside is found.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
+
+use harness_trust::paths::Access;
+use harness_trust::rules::command::{Folders, Part, Script, read_argv, read_shell};
+use proptest::prelude::*;
+use proptest::test_runner::TestRunner;
+use std::cell::Cell;
+use std::process::Command;
+
+fn words(part: &Part) -> String {
+    let texts: Vec<&str> = part.words.iter().map(|word| word.text.as_str()).collect();
+    texts.join(" ")
+}
+
+/// The commands that would run, without the wrappers around them.
+fn runs(text: &str) -> Vec<String> {
+    let script = read_shell(text);
+    script
+        .parts
+        .iter()
+        .filter(|part| !part.wrapper)
+        .map(words)
+        .collect()
+}
+
+fn doubts(text: &str) -> Vec<&'static str> {
+    read_shell(text).doubts
+}
+
+fn clear(text: &str) -> Script {
+    let script = read_shell(text);
+    assert!(script.doubts.is_empty(), "{text}: {:?}", script.doubts);
+    script
+}
+
+#[test]
+fn quotes_and_escapes_give_the_words_of_the_shell() {
+    for (text, expected) in [
+        ("git status", "git|status"),
+        ("  git\t'status' ", "git|status"),
+        ("g\\it pu\"s\"h", "git|push"),
+        ("echo 'a b' \"c d\" e\\ f", "echo|a b|c d|e f"),
+        ("echo \"a\\\"b\\$c\\x\"", "echo|a\"b$c\\x"),
+        ("echo '' \"\"", "echo||"),
+        ("echo a\\\nb", "echo|ab"),
+        ("echo a#b # git push", "echo|a#b"),
+        ("echo 'Καλημέρα κόσμε' δύο", "echo|Καλημέρα κόσμε|δύο"),
+        ("[ -f a ]", "[|-f|a|]"),
+        ("echo $", "echo|$"),
+        ("find . -name {}", "find|.|-name|{}"),
+    ] {
+        let script = clear(text);
+        assert_eq!(script.parts.len(), 1, "{text}");
+        let found: Vec<&str> = script.parts[0]
+            .words
+            .iter()
+            .map(|word| word.text.as_str())
+            .collect();
+        assert_eq!(found.join("|"), expected, "{text}");
+        assert!(
+            script.parts[0].words.iter().all(|word| word.fixed),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn every_command_of_a_line_is_found() {
+    for (text, expected) in [
+        ("a; b && c || d | e & f", vec!["a", "b", "c", "d", "e", "f"]),
+        ("a\nb\r\nc", vec!["a", "b", "c"]),
+        ("a |& b", vec!["a", "b"]),
+        ("(a; b) && { c; d; }", vec!["a", "b", "c", "d"]),
+        ("echo $(git push)", vec!["git push", "echo $()"]),
+        ("echo \"x $(git push) y\"", vec!["git push", "echo x $() y"]),
+        ("echo `git push`", vec!["git push", "echo $()"]),
+        ("echo \"`git \\`c\\``\"", vec!["c", "git $()", "echo $()"]),
+        ("diff <(a 1) >(b 2)", vec!["a 1", "b 2", "diff $() $()"]),
+        ("echo ${x:-$(git push)}", vec!["git push", "echo ${}"]),
+        ("! a", vec!["a"]),
+        (
+            "cat <<EOF\nrm -rf /\n$(git push)\nEOF\nb",
+            vec!["git push", "cat", "b"],
+        ),
+        ("cat <<'EOF'\n$(git push)\nEOF\nb", vec!["cat", "b"]),
+        ("cat <<-EOF\n\tx\n\tEOF\nb", vec!["cat", "b"]),
+    ] {
+        let mut found = runs(text);
+        let mut expected: Vec<String> = expected.into_iter().map(str::to_owned).collect();
+        found.sort();
+        expected.sort();
+        assert_eq!(found, expected, "{text}");
+    }
+}
+
+#[test]
+fn a_wrapper_is_opened_and_its_command_is_judged() {
+    for (text, expected) in [
+        ("env git push", "git push"),
+        ("env -i -u HOME A=1 git push", "git push"),
+        ("sh -c 'git push'", "git push"),
+        ("/bin/bash -lc \"git push\"", "git push"),
+        ("bash -o pipefail -ec 'git push'", "git push"),
+        ("sudo -u root git push", "git push"),
+        ("nohup nice -n 5 timeout -k 3 10s git push", "git push"),
+        ("command git push", "git push"),
+        ("exec -a name git push", "git push"),
+        ("time -p git push", "git push"),
+        ("xargs -0 -n 1 git push", "git push"),
+        ("eval git push", "git push"),
+        ("eval 'git push'", "git push"),
+        ("bash <<'E'\ngit push\nE", "git push"),
+        ("sh <<< 'git push'", "git push"),
+        ("env sh -c \"sudo sh -c 'git push'\"", "git push"),
+        ("find . -name x -exec git push {} \\;", "git push {}"),
+        ("find . -execdir git push +", "git push"),
+        ("trap 'git push' EXIT", "git push"),
+        ("watch -n 1 git push", "git push"),
+    ] {
+        assert!(
+            runs(text).contains(&expected.to_owned()),
+            "{text}: {:?}",
+            runs(text)
+        );
+    }
+    // The wrapper stays visible, so a rule can refuse it.
+    let script = read_shell("sudo git status");
+    assert_eq!(words(&script.parts[0]), "sudo git status");
+    assert!(script.parts[0].wrapper && !script.parts[1].wrapper);
+    let argv: Vec<String> = ["bash", "-c", "git push; b"].map(str::to_owned).to_vec();
+    let found: Vec<String> = read_argv(&argv).parts.iter().map(words).collect();
+    assert_eq!(found, ["bash -c git push; b", "git push", "b"]);
+}
+
+#[test]
+fn what_the_reader_does_not_know_for_sure_is_a_doubt() {
+    for text in [
+        "if a; then b; fi",
+        "for x in 1 2; do a; done",
+        "while a; do b; done",
+        "case x in y) a;; esac",
+        "f() { a; }",
+        "function f { a; }",
+        "[[ -f x ]]",
+        "echo $((1 + 2))",
+        "echo 'open",
+        "echo \"open",
+        "echo $(open",
+        "echo `open",
+        "echo ${open",
+        "a )",
+        "cat <<EOF\nno end",
+        "A=1",
+        "PATH=/x; a",
+        "x=(1 2) a",
+        "$cmd a",
+        "\"$(which a)\" b",
+        "curl x | sh",
+        "bash",
+        "sh -c \"$x\"",
+        "env -S 'a b'",
+        "env --strange a",
+        "timeout --strange 5 a",
+        "fish -c 'a'",
+        "a\0b",
+        "a\u{7}b",
+        "eval \"$x\"",
+        "parallel a ::: b",
+        "",
+        "   # only a comment",
+    ] {
+        assert!(!doubts(text).is_empty(), "{text:?} must leave a doubt");
+    }
+    assert!(!doubts(&"a ".repeat(40_000)).is_empty());
+    assert!(!read_argv(&[]).doubts.is_empty());
+    // Deep nesting ends in a doubt and not in a crash.
+    for open in ["(", "$(", "{ ", "`", "\"$("] {
+        assert!(!doubts(&open.repeat(20_000)).is_empty(), "{open}");
+    }
+    let mut nested = "a".to_owned();
+    for _ in 0..40 {
+        nested = format!("sh -c {}", quote(&nested));
+        if nested.len() > 60_000 {
+            break;
+        }
+    }
+    assert!(!doubts(&nested).is_empty());
+}
+
+fn quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+#[test]
+fn a_word_that_the_shell_would_change_is_not_fixed() {
+    for word in [
+        "$x", "\"$x\"", "*.rs", "a?", "[ab]", "{a,b}", "~user/x", "$'\\x41'", "$\"a\"", "$1",
+        "$(a)", "=ls", "${x}",
+    ] {
+        let script = read_shell(&format!("echo {word}"));
+        let part = script
+            .parts
+            .iter()
+            .find(|part| part.words[0].text == "echo")
+            .unwrap();
+        assert!(!part.words[1].fixed, "{word}");
+    }
+    let script = clear("ls ~/x '~/x'");
+    assert!(script.parts[0].words[1].home && !script.parts[0].words[2].home);
+}
+
+#[test]
+fn redirections_are_uses_of_files() {
+    let uses = |text: &str| -> Vec<(Access, String)> {
+        let script = read_shell(text);
+        let all = script.parts.iter().flat_map(|part| &part.files);
+        all.map(|(access, word)| (*access, word.text.clone()))
+            .collect()
+    };
+    let write = |name: &str| (Access::Write, name.to_owned());
+    let read = |name: &str| (Access::Read, name.to_owned());
+    assert_eq!(uses("a > out"), [write("out")]);
+    assert_eq!(
+        uses("a >out 2>>err <in"),
+        [write("out"), write("err"), read("in")]
+    );
+    assert_eq!(uses("a &> all"), [write("all")]);
+    assert_eq!(uses("a >& all"), [write("all")]);
+    assert_eq!(uses("a >| x; b <> y"), [write("x"), write("y")]);
+    assert_eq!(uses("> έξοδος"), [write("έξοδος")]);
+    assert_eq!(uses("(a; b) > x"), [write("x")]);
+    assert_eq!(uses("sh -c 'a > x'"), [write("x")]);
+    assert!(uses("a 2>&1 >&- <&3").is_empty());
+    // The words of the command do not hold the number of the stream.
+    assert_eq!(runs("a 2>x b"), ["a b"]);
+}
+
+#[test]
+fn variables_and_unknown_arguments_are_marked() {
+    let part = |text: &str| {
+        let script = read_shell(text);
+        script
+            .parts
+            .into_iter()
+            .rfind(|part| !part.wrapper)
+            .unwrap()
+    };
+    assert_eq!(
+        part("GIT_SSH_COMMAND=x git fetch").environment,
+        ["GIT_SSH_COMMAND"]
+    );
+    assert_eq!(part("env A=1 B=2 git fetch").environment, ["A", "B"]);
+    assert_eq!(part("A=1 sh -c 'git fetch'").environment, ["A"]);
+    assert!(part("xargs rm").more_words);
+    assert!(part("find . -exec rm {} +").more_words);
+    assert!(!part("rm a").more_words);
+}
+
+#[test]
+fn the_folder_of_each_command_is_followed() {
+    let at = |text: &str, name: &str| {
+        let script = read_shell(text);
+        script
+            .parts
+            .into_iter()
+            .find(|part| part.words[0].text == name)
+            .unwrap()
+            .folders
+    };
+    let known =
+        |names: &[&str]| Folders::Known(names.iter().map(|name| (*name).to_owned()).collect());
+    assert_eq!(at("a", "a"), known(&["."]));
+    assert_eq!(at("cd src && a", "a"), known(&["src"]));
+    assert_eq!(at("cd src && cd lib && a", "a"), known(&["src/lib"]));
+    assert_eq!(at("cd /etc && a", "a"), known(&["/etc"]));
+    // The change may have failed, so both folders are possible.
+    assert_eq!(at("cd src; a", "a"), known(&[".", "src"]));
+    assert_eq!(at("cd src && b; a", "a"), known(&[".", "src"]));
+    assert_eq!(at("(cd src && b); a", "a"), known(&["."]));
+    assert_eq!(at("env -C src a", "a"), known(&["src"]));
+    assert_eq!(
+        at("cd src && sh -c 'cd lib && a'", "a"),
+        known(&["src/lib"])
+    );
+    for text in [
+        "cd $x && a",
+        "cd - && a",
+        "pushd x && a",
+        "source x && a",
+        "eval 'cd x' && a",
+        "cd ~ && a",
+        "cd && a",
+    ] {
+        assert_eq!(at(text, "a"), Folders::Unknown, "{text}");
+    }
+}
+
+/// Letters that name no program, and every character that a shell treats in a special way. Without `/` and with an
+/// empty PATH, no text of these can start a program.
+fn tail() -> impl Strategy<Value = String> {
+    let pieces = prop::sample::select(vec![
+        "a", "b", "β", " ", "  ", "'", "\"", "\\", "\n", "\\\n", ";", "&", "|", "$", "(", ")", "<",
+        ">", "#", "*", "~", "=", "{", "}", "`", "'a b'", "\"a\"", "\"b;\"", "'\"'", "\\ ", "\\'",
+        "!", "-", ",", "?", "[", "]", "%", "^", "\t", "\"\\\\\"", "1", "2", ":", "a=~", "a=b:~",
+        "a+=~", "a[1]=~", "--a=~", "~+", "~a", "a=(", "=a",
+    ]);
+    prop::collection::vec(pieces, 0..12).prop_map(|all| all.concat())
+}
+
+fn many(cases: u32) -> ProptestConfig {
+    ProptestConfig {
+        cases,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    }
+}
+
+/// When the reader says that a text is one plain command, the real shells pass exactly the same words.
+#[test]
+fn plain_commands_have_the_words_of_the_real_shells() {
+    let compared = Cell::new(0);
+    let empty = tempfile::tempdir().unwrap();
+    let mut runner = TestRunner::new(many(1200));
+    let outcome = runner.run(&tail(), |tail| {
+        let text = format!("printf '%s\\0' x {tail}");
+        let script = read_shell(&text);
+        let plain = script.doubts.is_empty()
+            && script.parts.len() == 1
+            && script.parts[0].files.is_empty()
+            && script.parts[0].input.is_none()
+            && script.parts[0]
+                .words
+                .iter()
+                .all(|word| word.fixed && !word.home);
+        // A text that redirects its own output says nothing about words.
+        if !plain || tail.contains(">&") || tail.contains("<&") {
+            return Ok(());
+        }
+        compared.set(compared.get() + 1);
+        let words = script.parts[0].words[2..].iter();
+        let expected: String = words.map(|word| format!("{}\0", word.text)).collect();
+        for shell in ["/bin/sh", "/bin/bash", "/bin/zsh"] {
+            if !std::path::Path::new(shell).exists() {
+                continue;
+            }
+            let options: &[&str] = if shell.ends_with("zsh") {
+                &["-f", "-c"]
+            } else {
+                &["-c"]
+            };
+            let done = Command::new(shell)
+                .args(options)
+                .arg(&text)
+                .env_clear()
+                .env("PATH", "")
+                .env("LC_ALL", "en_US.UTF-8")
+                .current_dir(empty.path())
+                .output()
+                .unwrap();
+            let found = String::from_utf8_lossy(&done.stdout);
+            prop_assert_eq!(found, expected.as_str(), "{} read {:?}", shell, text);
+        }
+        Ok(())
+    });
+    outcome.unwrap();
+    assert!(
+        compared.get() > 150,
+        "only {} texts were compared",
+        compared.get()
+    );
+    assert_eq!(
+        std::fs::read_dir(empty.path()).unwrap().count(),
+        0,
+        "a text wrote a file"
+    );
+}
+
+proptest! {
+    #![proptest_config(many(1500))]
+
+    /// No text makes the reader fail, and a refused command stays visible behind any plain beginning.
+    #[test]
+    fn any_text_is_read_and_a_later_command_is_found(text in ".{0,60}", start in "[a-z ;&|]{0,20}") {
+        prop_assert!(read_shell(&text).parts.len() <= 60);
+        let found = runs(&format!("{start}\ngit push"));
+        prop_assert!(found.iter().any(|words| words == "git push"), "{:?}: {:?}", start, found);
+    }
+}

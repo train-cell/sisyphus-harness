@@ -1,0 +1,298 @@
+//! `guards.check_budget`, `guards.reserve`, `guards.settle` and the limits of away mode over the socket (H8, plan §13).
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use common::Home;
+use common::machine::{ok, person_with_run, refused, start_calm, start_on_machine};
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier};
+
+const RUN: &str = "run-one";
+
+fn wish(attempt: i64, tokens: i64, cost: Option<f64>) -> Value {
+    json!({"run_id": RUN, "lease_epoch": 0, "attempt": attempt, "provider_id": "local", "tokens_high": tokens,
+           "cost_usd_high": cost})
+}
+
+fn world(caps: Value) -> (Home, common::Kernel) {
+    let home = Home::new();
+    let kernel = start_calm(&home);
+    person_with_run(&home, RUN, caps);
+    (home, kernel)
+}
+
+fn limit<'a>(answer: &'a Value, path: &str) -> &'a Value {
+    let limits = answer["limits"].as_array().unwrap();
+    limits.iter().find(|limit| limit["path"] == path).unwrap()
+}
+
+#[test]
+fn with_the_defaults_a_local_call_runs_and_nothing_costs_money() {
+    let (home, _kernel) = world(json!({"max_tokens": 1000}));
+    let mut system = home.system();
+    let check = ok(&mut system, "guards.check_budget", wish(1, 100, Some(0.0)));
+    assert_eq!(check["fits"], json!(true));
+    assert_eq!(
+        limit(&check, "/day/max_cost_usd"),
+        &json!({"path": "/day/max_cost_usd", "value": 0, "set_by": "default"})
+    );
+    let entry = ok(&mut system, "guards.reserve", wish(1, 100, Some(0.0)));
+    let settle = json!({"run_id": RUN, "lease_epoch": 0, "entry_id": entry["entry_id"], "outcome": "used",
+                        "tokens": 80, "cost_usd": 0.0});
+    assert_eq!(
+        ok(&mut system, "guards.settle", settle)["kind"],
+        json!("settled")
+    );
+    assert_eq!(
+        refused(&mut system, "guards.reserve", wish(2, 100, None)),
+        "ERR_PRICE_UNKNOWN"
+    );
+    assert_eq!(
+        refused(&mut system, "guards.reserve", wish(2, 100, Some(0.01))),
+        "ERR_BUDGET_EXHAUSTED"
+    );
+    let check = ok(&mut system, "guards.check_budget", wish(2, 100, Some(0.01)));
+    assert_eq!(
+        (&check["fits"], &check["refusal"]["code"]),
+        (&json!(false), &json!("ERR_BUDGET_EXHAUSTED"))
+    );
+    assert_eq!(check["run"]["settled_tokens"], json!(80));
+}
+
+/// The owner adds a limit of tokens while the kernel runs. That allows no money, and the answer says who set what.
+#[test]
+fn a_limit_of_tokens_does_not_lift_the_limit_of_money() {
+    let (home, _kernel) = world(json!({}));
+    home.config("limits.json", r#"{"day":{"max_tokens":1000000}}"#);
+    let mut system = home.system();
+    let check = ok(&mut system, "guards.check_budget", wish(1, 100, Some(1.0)));
+    assert_eq!(check["fits"], json!(false));
+    assert_eq!(
+        limit(&check, "/day/max_cost_usd")["set_by"],
+        json!("default")
+    );
+    assert_eq!(
+        limit(&check, "/day/max_tokens"),
+        &json!({"path": "/day/max_tokens", "value": 1_000_000, "set_by": "owner"})
+    );
+    assert_eq!(
+        refused(&mut system, "guards.reserve", wish(1, 100, Some(1.0))),
+        "ERR_BUDGET_EXHAUSTED"
+    );
+    home.config("limits.json", r#"{"day":{"max_cost_usd":null}}"#);
+    ok(&mut system, "guards.reserve", wish(1, 100, Some(1.0)));
+    home.config("limits.json", "{");
+    assert_eq!(
+        refused(&mut system, "guards.reserve", wish(2, 1, Some(0.0))),
+        "ERR_SETTINGS_INVALID"
+    );
+    assert_eq!(
+        refused(&mut system, "guards.check_budget", wish(2, 1, Some(0.0))),
+        "ERR_SETTINGS_INVALID"
+    );
+}
+
+/// A repeat with the same command takes nothing twice. A worker that lost its lease takes nothing.
+#[test]
+fn a_reservation_is_made_once_for_its_command_and_only_with_the_lease() {
+    let (home, _kernel) = world(json!({"max_tokens": 150}));
+    let mut system = home.system();
+    let mut ask = wish(1, 100, Some(0.0));
+    ask["command_id"] = json!("cmd-r1");
+    let first = ok(&mut system, "guards.reserve", ask.clone());
+    assert_eq!(ok(&mut system, "guards.reserve", ask), first);
+    assert_eq!(
+        refused(&mut system, "guards.reserve", wish(2, 100, Some(0.0))),
+        "ERR_BUDGET_EXHAUSTED"
+    );
+    let mut stale = wish(2, 1, Some(0.0));
+    stale["lease_epoch"] = json!(7);
+    assert_eq!(
+        refused(&mut system, "guards.reserve", stale),
+        "ERR_STALE_LEASE"
+    );
+    let settle = |run: &str, more: Value| {
+        let mut ask = json!({"run_id": run, "lease_epoch": 0, "entry_id": first["entry_id"], "outcome": "not_made"});
+        for (name, value) in more.as_object().unwrap() {
+            ask[name] = value.clone();
+        }
+        ask
+    };
+    // The entry of another run is no entry of this one, and it stays as it was.
+    let other = json!({"run_id": "run-other", "lease_epoch": 0, "entry_id": first["entry_id"], "outcome": "not_made"});
+    assert_eq!(
+        refused(&mut system, "guards.settle", other),
+        "ERR_NOT_FOUND"
+    );
+    let odd = system.call("guards.settle", settle(RUN, json!({"tokens": 3})));
+    assert_eq!(odd["error"]["code"], json!(-32602), "{odd}");
+    assert_eq!(
+        refused(&mut system, "guards.reserve", wish(2, 100, Some(0.0))),
+        "ERR_BUDGET_EXHAUSTED"
+    );
+    assert_eq!(
+        ok(&mut system, "guards.settle", settle(RUN, json!({})))["kind"],
+        json!("refunded")
+    );
+    ok(&mut system, "guards.reserve", wish(2, 100, Some(0.0)));
+}
+
+#[test]
+fn of_twenty_clients_that_want_the_last_unit_one_gets_it() {
+    let (home, _kernel) = world(json!({"max_tokens": 1}));
+    let (won, gate) = (Arc::new(AtomicUsize::new(0)), Arc::new(Barrier::new(20)));
+    std::thread::scope(|scope| {
+        for attempt in 0..20 {
+            let mut system = home.system();
+            let (won, gate) = (Arc::clone(&won), Arc::clone(&gate));
+            scope.spawn(move || {
+                gate.wait();
+                let answer = system.call("guards.reserve", wish(attempt, 1, Some(0.0)));
+                if answer.get("result").is_some() {
+                    won.fetch_add(1, Ordering::SeqCst);
+                } else {
+                    assert_eq!(
+                        answer["error"]["data"]["code"],
+                        json!("ERR_BUDGET_EXHAUSTED"),
+                        "{answer}"
+                    );
+                }
+            });
+        }
+    });
+    assert_eq!(won.load(Ordering::SeqCst), 1);
+}
+
+fn in_seconds(seconds: i64) -> String {
+    let now = time::OffsetDateTime::now_utc() + time::Duration::seconds(seconds);
+    harness_ledger::clock::utc_text(now.unix_timestamp() * 1000)
+}
+
+#[test]
+fn away_mode_has_its_own_limit_from_the_moment_it_begins() {
+    let (home, _kernel) = world(json!({}));
+    let mut system = home.system();
+    ok(&mut system, "guards.reserve", wish(1, 100, Some(0.0)));
+    let set = json!({"command_id": "cmd-away", "until_utc": in_seconds(3600), "may_run": ["cron"], "max_tokens": 50});
+    let on = ok(&mut home.owner(), "kernel.away_mode_set", set);
+    assert_eq!(
+        (&on["is_on"], &on["keeps_awake"]),
+        (&json!(true), &json!(true))
+    );
+    ok(&mut system, "guards.reserve", wish(2, 40, Some(0.0)));
+    assert_eq!(
+        refused(&mut system, "guards.reserve", wish(3, 11, Some(0.0))),
+        "ERR_BUDGET_EXHAUSTED"
+    );
+    assert_eq!(
+        ok(&mut system, "guards.check_budget", wish(3, 11, Some(0.0)))["fits"],
+        json!(false)
+    );
+    ok(&mut system, "guards.reserve", wish(3, 10, Some(0.0)));
+    let off = ok(
+        &mut home.owner(),
+        "kernel.away_mode_set",
+        json!({"until_utc": null}),
+    );
+    assert_eq!(
+        (&off["is_on"], &off["ended"]),
+        (&json!(false), &json!("person"))
+    );
+    ok(&mut system, "guards.reserve", wish(4, 100, Some(0.0)));
+}
+
+#[test]
+fn away_mode_ends_with_the_battery_and_its_program_with_it() {
+    let home = Home::new();
+    home.calm();
+    home.battery(60);
+    let mut kernel = start_on_machine(&home, &[]);
+    let mut owner = home.owner();
+    let set = |minutes: i64| json!({"until_utc": in_seconds(minutes * 60)});
+    let on = ok(&mut owner, "kernel.away_mode_set", set(30));
+    assert_eq!(on["is_on"], json!(true));
+    assert_eq!(children(&kernel).len(), 1, "one program keeps it awake");
+    home.battery(19);
+    // Nobody asks: the kernel looks by itself.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !children(&kernel).is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the program still runs"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let status = ok(&mut owner, "kernel.away_mode_status", json!({}));
+    assert_eq!(
+        (&status["is_on"], &status["ended"]),
+        (&json!(false), &json!("battery"))
+    );
+    assert_eq!(
+        refused(&mut owner, "kernel.away_mode_set", set(30)),
+        "ERR_AWAY_REFUSED"
+    );
+    for wrong in [
+        json!({}),
+        set(-1),
+        set(8 * 24 * 60),
+        json!({"until_utc": "tomorrow"}),
+        json!({"until_utc": null, "max_tokens": 1}),
+        json!({"until_utc": in_seconds(60), "max_tokens": -1}),
+        json!({"until_utc": in_seconds(60), "may_run": ["everything"]}),
+    ] {
+        let answer = owner.call("kernel.away_mode_set", wrong.clone());
+        assert_eq!(answer["error"]["code"], json!(-32602), "{wrong}: {answer}");
+    }
+    home.battery(60);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    ok(&mut owner, "kernel.away_mode_set", set(30));
+    let [child] = children(&kernel)[..] else {
+        panic!("one program")
+    };
+    assert_eq!(kernel.stop(), Some(0));
+    assert!(!is_alive(child), "the program ends with the kernel");
+}
+
+/// The processes that this kernel started.
+fn children(kernel: &common::Kernel) -> Vec<i32> {
+    let listed = std::process::Command::new("/bin/ps")
+        .args(["-A", "-o", "pid=,ppid="])
+        .output()
+        .unwrap();
+    let parent = kernel.child.id().to_string();
+    String::from_utf8(listed.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| {
+            let mut numbers = line.split_whitespace();
+            let (pid, ppid) = (numbers.next()?, numbers.next()?);
+            (ppid == parent).then(|| pid.parse().unwrap())
+        })
+        .collect()
+}
+
+fn is_alive(pid: i32) -> bool {
+    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()
+}
+
+#[test]
+fn the_resource_status_says_what_the_machine_says() {
+    let home = Home::new();
+    home.calm();
+    home.battery(15);
+    let _kernel = start_on_machine(&home, &[]);
+    let status = ok(&mut home.system(), "kernel.resource_status", json!({}));
+    let machine = &status["machine"];
+    assert_eq!(
+        (
+            &machine["memory"],
+            &machine["power"],
+            &machine["battery_percent"]
+        ),
+        (&json!("normal"), &json!("battery"), &json!(15))
+    );
+    assert_eq!(machine["background_waits_for"], json!(["battery"]));
+    assert_eq!(machine["away"]["is_on"], json!(false));
+}
