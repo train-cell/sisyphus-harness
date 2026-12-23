@@ -11,7 +11,7 @@ use common::provider::{Provider, answer};
 use common::work::{
     code_of, contract, moves, ok, receipt, submitted, system, token_of, until_lost, worker,
 };
-use common::{Client, Home, start};
+use common::{Client, Home, spawn_with_env, start, wait_for_socket};
 use serde_json::{Value, json};
 use std::io::{ErrorKind, Read, Write};
 use std::sync::mpsc::{Receiver, channel};
@@ -356,6 +356,44 @@ fn an_error_of_a_provider_comes_through_and_a_broken_answer_is_no_whole_one() {
     let id = begin(&mut worker, RUN, question("a"));
     let (last, _) = read_all(&mut worker, RUN, &id);
     assert_eq!(last["failed"]["code"], json!("ERR_PROVIDER_CONNECTION"));
+}
+
+#[test]
+fn no_proxy_of_the_environment_gets_a_question_or_its_key() {
+    let proxy = Provider::saying(answer("200 OK", "", "{\"from\": \"proxy\"}"));
+    let provider = Provider::saying(answer("200 OK", "", "{\"from\": \"provider\"}"));
+    let home = home_with(&provider.address());
+    let there = proxy.address();
+    let names = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"];
+    let small = names.map(str::to_lowercase);
+    let words = names.into_iter().chain(small.iter().map(String::as_str));
+    let env: Vec<(&str, &str)> = words.map(|name| (name, there.as_str())).collect();
+    let _kernel = spawn_with_env(&home, &env);
+    wait_for_socket(&home.socket());
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let mut worker = worker(&home, &token);
+    let id = begin(&mut worker, RUN, question("a"));
+    let (_, text) = read_all(&mut worker, RUN, &id);
+    assert_eq!(text, "{\"from\": \"provider\"}");
+    assert_eq!((provider.got().len(), proxy.got().len()), (1, 0));
+}
+
+#[test]
+fn a_packed_answer_stops_at_the_kernel() {
+    let packed = answer("200 OK", "content-encoding: gzip\r\n", "a packed key");
+    let provider = Provider::saying(packed);
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let mut worker = worker(&home, &token);
+    let id = begin(&mut worker, RUN, question("a"));
+    let (last, text) = read_all(&mut worker, RUN, &id);
+    assert_eq!(text, "");
+    assert_eq!(last["failed"]["code"], json!("ERR_PROVIDER_CONNECTION"));
+    let [got] = provider.got().try_into().unwrap();
+    assert_eq!(got.header("accept-encoding"), None, "nobody asks for it");
 }
 
 /// A provider that begins an answer and never ends it. It tells when its caller has gone.

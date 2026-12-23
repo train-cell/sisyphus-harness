@@ -397,7 +397,8 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
   somebody has added to the keychain of macOS does not count. The keys are agreed with `ring`, which has no method yet that withstands
   a quantum computer.
 - **What comes back** has no key in it, also when it comes in two pieces. A provider that has the key can still say it in several
-  words; only a provider that means harm does that, and it knows the key already. Of the headers come only the form, the number of the request and the
+  words; only a provider that means harm does that, and it knows the key already. An answer that is packed (`content-encoding`) is refused:
+  nobody asked for one, and nobody finds a key in it. Of the headers come only the form, the number of the request and the
   limits. The members of an object in the body are sent in the order of the alphabet. The log has the name of the provider, the status and
   the sizes, and nothing of what was said.
 - **When it ends.** With the run, with a new lease, with `stop`, with the kernel, and when nobody has asked for a minute. A run has at
