@@ -38,7 +38,9 @@ pub fn run() -> i32 {
         Err(error) => {
             let code = error.exit_code();
             // Help and version are printed by clap on stdout; errors go to stderr.
-            let _ = error.print();
+            if let Err(print) = error.print() {
+                eprintln!("harness-kernel: the message could not be printed: {print}");
+            }
             return if code == 0 { EXIT_OK } else { EXIT_USAGE };
         }
     };

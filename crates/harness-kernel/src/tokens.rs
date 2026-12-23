@@ -201,7 +201,9 @@ mod tests {
         );
         let secret = RunSecret::new();
         assert!(format!("{secret:?}").contains("redacted"));
-        std::fs::remove_dir_all(&dir).ok();
+        if let Err(error) = std::fs::remove_dir_all(&dir) {
+            eprintln!("the scratch folder was not removed: {error}");
+        }
     }
 
     #[test]

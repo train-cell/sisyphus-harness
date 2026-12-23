@@ -33,12 +33,37 @@ fn from_ledger(error: LedgerError) -> StoreError {
 /// The blob index of the store, over the ledger.
 pub struct LedgerBlobIndex {
     ledger: Arc<Ledger>,
+    known: Mutex<HashMap<String, BlobRow>>,
 }
 
 impl LedgerBlobIndex {
     pub fn new(ledger: Arc<Ledger>) -> Self {
-        Self { ledger }
+        Self {
+            ledger,
+            known: Mutex::new(HashMap::new()),
+        }
     }
+}
+
+impl LedgerBlobIndex {
+    /// The row of a blob this start stored. A blob from an earlier start is not known here: the ledger cannot
+    /// find a blob by digest alone yet (`blobs::find` is requested), so the call is refused, not guessed.
+    fn known_row(&self, sha256: &str) -> Result<BlobRow, StoreError> {
+        let known = self.known.lock().map_err(|_| poisoned())?;
+        known.get(sha256).cloned().ok_or_else(|| {
+            StoreError::new(
+                ErrorCode::Internal,
+                "the blob was stored before this start, and the ledger cannot find a blob by digest yet",
+            )
+        })
+    }
+}
+
+fn poisoned() -> StoreError {
+    StoreError::new(
+        ErrorCode::Internal,
+        "the blob index was left by a failed call",
+    )
 }
 
 impl BlobIndex for LedgerBlobIndex {
@@ -52,33 +77,55 @@ impl BlobIndex for LedgerBlobIndex {
             bytes,
             row.retention.as_str(),
         )
-        .map(|_| ())
-        .map_err(from_ledger)
+        .map_err(from_ledger)?;
+        let mut known = self.known.lock().map_err(|_| poisoned())?;
+        known.insert(row.sha256.clone(), row.clone());
+        Ok(())
     }
 
-    /// Always `None` until the ledger can find a blob by digest alone (requested: `blobs::find`). The store then
-    /// treats the blob as new, and the ledger's `put` stores it again as a grant. Reads and cleanup depend on
-    /// this answer, so the kernel never reclaims while it holds.
-    fn get_blob(&self, _sha256: &str) -> Result<Option<BlobRow>, StoreError> {
-        Ok(None)
+    /// The blobs this process stored. A blob stored before a restart reads as absent until the ledger can find
+    /// a blob by digest alone (requested: `blobs::find`). The store then treats the content as new, which keeps
+    /// the file it has, and the ledger's `put` names it again. The kernel never reclaims, so no file is
+    /// removed on this answer.
+    fn get_blob(&self, sha256: &str) -> Result<Option<BlobRow>, StoreError> {
+        let known = self.known.lock().map_err(|_| poisoned())?;
+        Ok(known.get(sha256).cloned())
     }
 
-    fn grant_access(&self, _sha256: &str, _project: &str, _at: i64) -> Result<(), StoreError> {
-        Err(StoreError::new(
-            ErrorCode::Internal,
-            "a grant needs the granting project, which the ledger lookup does not give yet",
-        ))
+    fn grant_access(&self, sha256: &str, project: &str, _at: i64) -> Result<(), StoreError> {
+        let row = self.known_row(sha256)?;
+        if row.project_id == project {
+            return Ok(());
+        }
+        // The granting project is the one that stored the blob in this start, so it has access to grant from.
+        blobs::grant_access(&self.ledger, sha256, &row.project_id, project).map_err(from_ledger)
     }
 
     fn has_access(&self, sha256: &str, project: &str) -> Result<bool, StoreError> {
         blobs::has_access(&self.ledger, sha256, project).map_err(from_ledger)
     }
 
-    fn raise_retention(&self, _sha256: &str, _retention: RetentionClass) -> Result<(), StoreError> {
-        Err(StoreError::new(
-            ErrorCode::Internal,
-            "a raised retention needs the blob row, which the ledger lookup does not give yet",
-        ))
+    fn raise_retention(&self, sha256: &str, retention: RetentionClass) -> Result<(), StoreError> {
+        let row = self.known_row(sha256)?;
+        if retention <= row.retention {
+            return Ok(());
+        }
+        // The ledger's put keeps the longer class of an existing row, and it renews the storing project's access.
+        let bytes = i64::try_from(row.bytes)
+            .map_err(|_| StoreError::new(ErrorCode::BlobTooLarge, "the blob is too large"))?;
+        blobs::put(
+            &self.ledger,
+            sha256,
+            &row.project_id,
+            bytes,
+            retention.as_str(),
+        )
+        .map_err(from_ledger)?;
+        let mut known = self.known.lock().map_err(|_| poisoned())?;
+        if let Some(stored) = known.get_mut(sha256) {
+            stored.retention = retention;
+        }
+        Ok(())
     }
 
     fn add_reference(&self, sha256: &str, reference: &BlobRef) -> Result<(), StoreError> {

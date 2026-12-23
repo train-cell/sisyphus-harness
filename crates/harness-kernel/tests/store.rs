@@ -127,3 +127,89 @@ fn a_false_project_claim_is_denied_and_a_worker_cannot_store() {
     );
     assert_eq!(code_of(&none), "ERR_UNAUTHENTICATED", "answer {none}");
 }
+
+/// The blob index knows the blobs of this start only. After a restart a blob that is stored again must still
+/// be accepted and keep its file: the store treats it as new, and neither answer removes a file.
+#[test]
+fn a_blob_stored_before_a_restart_is_stored_again_without_error_and_keeps_its_file() {
+    let home = Home::new();
+    let mut first = start(&home);
+    let content = "Σίσυφος, αποθήκευση".as_bytes().to_vec();
+    let put = json!({"project_id": "proj-alpha", "retention_class": "session", "data_hex": hex(&content)});
+    let mut client = owner(&home);
+    let stored = client.call("store.put_blob", put.clone());
+    let digest = stored["result"]["sha256"]
+        .as_str()
+        .expect("a digest")
+        .to_owned();
+    first.stop();
+
+    let _restarted = start(&home);
+    let mut after = owner(&home);
+    let again = after.call("store.put_blob", put);
+    assert_eq!(
+        again["result"]["sha256"],
+        json!(digest),
+        "the same digest after a restart: {again}"
+    );
+    let file = home.path().join("store").join("blobs").join(&digest);
+    assert_eq!(
+        std::fs::read(&file).expect("the file is kept"),
+        content,
+        "the content is unchanged"
+    );
+}
+
+/// One blob stored by two projects, in one start and again after a restart: the ledger gives each project access,
+/// so each one can read the blob, and a project that did not store it cannot.
+#[test]
+fn a_blob_stored_by_two_projects_is_readable_by_each_of_them() {
+    let home = Home::new();
+    let mut first = start(&home);
+    let content = "κοινό περιεχόμενο".as_bytes().to_vec();
+    let mut client = owner(&home);
+    let digest = client.call(
+        "store.put_blob",
+        json!({"project_id": "proj-alpha", "retention_class": "session", "data_hex": hex(&content)}),
+    )["result"]["sha256"]
+        .as_str()
+        .expect("a digest")
+        .to_owned();
+    let same_start = client.call(
+        "store.put_blob",
+        json!({"project_id": "proj-beta", "retention_class": "evidence", "data_hex": hex(&content)}),
+    );
+    assert_eq!(
+        same_start["result"]["sha256"],
+        json!(digest),
+        "same start: {same_start}"
+    );
+    first.stop();
+
+    let _restarted = start(&home);
+    let mut after = owner(&home);
+    let later = after.call(
+        "store.put_blob",
+        json!({"project_id": "proj-gamma", "retention_class": "session", "data_hex": hex(&content)}),
+    );
+    assert_eq!(
+        later["result"]["sha256"],
+        json!(digest),
+        "after a restart: {later}"
+    );
+    let ledger = ledger(&home);
+    for project in ["proj-alpha", "proj-beta", "proj-gamma"] {
+        let record = harness_ledger::blobs::get(&ledger, &digest, project)
+            .unwrap_or_else(|error| panic!("{project} can read the blob: {error:?}"));
+        assert_eq!(
+            record.bytes,
+            i64::try_from(content.len()).unwrap_or(0),
+            "{project}"
+        );
+    }
+    let outsider = harness_ledger::blobs::get(&ledger, &digest, "proj-delta");
+    assert!(
+        outsider.is_err(),
+        "a project that did not store it cannot read it"
+    );
+}

@@ -48,7 +48,7 @@ fn a_handshake_returns_the_protocol_the_version_and_the_offered_namespaces() {
     for missing in ["trust", "guards", "codeidx", "tokenizer", "promotion"] {
         assert!(
             !capabilities.contains(&json!(missing)),
-            "{missing} is not implemented, so it is not offered"
+            "{missing} is not offered until its chunk builds it"
         );
     }
     let instance = result["instance_id"].as_str().expect("an instance id");

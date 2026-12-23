@@ -110,7 +110,9 @@ fn accept(app: &Arc<App>, stream: UnixStream) {
         }
     }
     if app.clients.load(Ordering::SeqCst) >= MAX_CLIENTS {
-        write_line(&stream, &failure(None, &KernelError::too_many_clients())).ok();
+        if write_line(&stream, &failure(None, &KernelError::too_many_clients())).is_err() {
+            logs::line(&app.home, "a refused client could not be told why");
+        }
         return;
     }
     app.clients.fetch_add(1, Ordering::SeqCst);
@@ -165,13 +167,23 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
                 }
             }
             Ok(Next::TooLong) => {
-                write_line(&writer, &failure(None, &KernelError::too_long())).ok();
+                if write_line(&writer, &failure(None, &KernelError::too_long())).is_err() {
+                    logs::line(
+                        &app.home,
+                        "a client with a line too long could not be told why",
+                    );
+                }
                 break;
             }
             Ok(Next::Idle) => {
                 if !session.is_ready() && opened.elapsed() >= HANDSHAKE_DEADLINE {
                     let error = KernelError::unauthenticated("no handshake in time");
-                    write_line(&writer, &failure(None, &error)).ok();
+                    if write_line(&writer, &failure(None, &error)).is_err() {
+                        logs::line(
+                            &app.home,
+                            "a client without a handshake could not be told why",
+                        );
+                    }
                     break;
                 }
                 if session.is_ready() && last_line.elapsed() >= IDLE_DEADLINE {
