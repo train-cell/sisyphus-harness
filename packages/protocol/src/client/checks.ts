@@ -20,9 +20,10 @@ export type Desc =
   | { readonly t: "list"; readonly of: Desc }
   | { readonly t: "tuple"; readonly items: readonly Desc[] }
   | { readonly t: "contract"; readonly name: string }
+  /** The command envelope of a write: `keeps` says the inner contract names command_id, so the kernel keeps it. */
+  | { readonly t: "command"; readonly of: Desc; readonly keeps: boolean }
   | { readonly t: "optional"; readonly of: Desc }
   | { readonly t: "nullable"; readonly of: Desc }
-  | { readonly t: "command"; readonly of: Desc }
   | { readonly t: "object"; readonly fields: Readonly<Record<string, Desc>> };
 
 export type Check<T> = {
@@ -212,7 +213,7 @@ export function withCommandId<T>(inner: Check<T>): Check<T> {
   // The kernel puts command_id back before it checks a contract that names one (run.cancel); for every other
   // parameter type it takes the ID out first. The client follows the same rule, so both sides check the same value.
   const keeps = namesCommandId(inner.desc);
-  return described<T>({ t: "command", of: inner.desc }, (value, path) => {
+  return described<T>({ t: "command", of: inner.desc, keeps }, (value, path) => {
     if (isRecord(value) && "command_id" in value) {
       const { command_id: id, ...rest } = value;
       const problem = validate("Id", id);

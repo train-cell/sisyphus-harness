@@ -6,12 +6,14 @@ test suites."""
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import tempfile
@@ -21,6 +23,8 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Final
+
+from tests.harness_protocol.client_samples import sample
 
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 CASE_FILE: Final[Path] = REPO_ROOT / "packages/protocol/test/client/cases.json"
@@ -38,6 +42,8 @@ SCRIPTS: Final[tuple[str, ...]] = (
     "too_large",
     "bad_answer",
     "drop_write",
+    "drop_once_write",
+    "drop_shutdown",
     "reply_too_large",
     "silent",
     "notify",
@@ -97,6 +103,31 @@ def accepts(socket_path: Path) -> bool:
     return True
 
 
+# The kernels that this program started and that have not exited. They are killed when the program
+# ends, by an exit or by SIGTERM or SIGHUP, so that no kernel outlives the test program.
+_live: set[subprocess.Popen[bytes]] = set()
+
+
+def _kill_live() -> None:
+    for child in list(_live):
+        if child.poll() is None:
+            child.kill()
+        child.wait()
+
+
+def _on_signal(signum: int, _frame: object) -> None:
+    _kill_live()
+    # With the default action restored, the signal ends the program as it would have without tests.
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+
+
+atexit.register(_kill_live)
+for _signum in (signal.SIGTERM, signal.SIGHUP):
+    if signal.getsignal(_signum) == signal.SIG_DFL:
+        signal.signal(_signum, _on_signal)
+
+
 def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes]:
     """Starts the kernel and waits until its socket accepts connections. `fault` is a HARNESS_FAULT
     value."""
@@ -109,16 +140,19 @@ def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    _live.add(child)
     socket_path = home / "run" / "kernel.sock"
     deadline = time.monotonic() + 10
     while True:
         if child.poll() is not None:
+            _live.discard(child)
             raise RuntimeError(f"the kernel stopped at start with code {child.returncode}")
         if socket_path.exists() and accepts(socket_path):
             return child
         if time.monotonic() > deadline:
             child.kill()
             child.wait()
+            _live.discard(child)
             raise RuntimeError("the kernel did not open its socket within 10 seconds")
         time.sleep(0.025)
 
@@ -128,6 +162,7 @@ def kill_kernel(child: subprocess.Popen[bytes]) -> None:
     if child.poll() is None:
         child.kill()
     child.wait()
+    _live.discard(child)
 
 
 def _read_lines(sock: socket.socket, count: int) -> list[bytes]:
@@ -217,6 +252,8 @@ class FakeKernel:
             raise ValueError(f"unknown fake script {script}")
         self.script = script
         self.seen: Counter[str] = Counter()
+        # The command ID of the ideas.add that drop_once_write lost: its retry must carry it.
+        self.lost_command_id: object = None
         self._owner = (home / "run" / "owner.token").read_text(encoding="utf-8").strip()
         self._blob = _big_answer()
         self._blob_digest = hashlib.sha256(self._blob).hexdigest()
@@ -322,6 +359,23 @@ class FakeKernel:
             if method in ("run.submit", "ideas.add"):
                 conn.shutdown(socket.SHUT_RDWR)
                 return
+        elif script == "drop_once_write":
+            # The first ideas.add is lost on the wire. Its retry is answered only with the same ID.
+            if method == "ideas.add":
+                command_id = _command_id(request)
+                if count == 0:
+                    self.lost_command_id = command_id
+                    conn.shutdown(socket.SHUT_RDWR)
+                    return
+                if command_id != self.lost_command_id:
+                    conn.sendall(_failure(request_id, -32602, "ERR_TEST_OTHER_COMMAND"))
+                    return
+                conn.sendall(_reply(request_id, sample({"t": "contract", "name": "IdeaCard"})))
+                return
+        elif script == "drop_shutdown":
+            if method == "kernel.shutdown":
+                conn.shutdown(socket.SHUT_RDWR)
+                return
         elif script == "too_large":
             if ping:
                 padding = "x" * FOUR_MIB
@@ -407,6 +461,11 @@ class FakeKernel:
                 continue
         self._server.close()
         self._path.unlink(missing_ok=True)
+
+
+def _command_id(request: dict[str, object]) -> object:
+    params = request.get("params")
+    return params.get("command_id") if isinstance(params, dict) else None
 
 
 def _answer_plain(conn: socket.socket, request_id: object, method: str) -> None:

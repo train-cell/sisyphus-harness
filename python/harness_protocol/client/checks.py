@@ -60,6 +60,8 @@ def check(desc: Desc, value: object, path: str = "") -> None:
         problem = validate(str(desc["name"]), value)
         if problem is not None:
             raise ContractError(problem.code, f"{path}{problem.path}", problem.message)
+    elif kind == "command":
+        _command(desc, value, path)
     elif kind == "optional":
         check(_desc(desc["of"]), value, path)
     elif kind == "nullable":
@@ -89,6 +91,23 @@ def checked_contract(name: str, value: object) -> None:
     problem = validate(name, value)
     if problem is not None:
         raise problem
+
+
+def _command(desc: Desc, value: object, path: str) -> None:
+    """A write's parameters. A command_id of the envelope is checked as an ID; the rest is checked
+    as the inner description. The kernel keeps command_id only for a contract that names it, and
+    the description says so (`keeps`)."""
+    inner = _desc(desc["of"])
+    if isinstance(value, dict) and "command_id" in value:
+        problem = validate("Id", value["command_id"])
+        if problem is not None:
+            raise ContractError(problem.code, f"{path}/command_id{problem.path}", problem.message)
+        if desc.get("keeps") is True:
+            check(inner, value, path)
+        else:
+            check(inner, {key: entry for key, entry in value.items() if key != "command_id"}, path)
+    else:
+        check(inner, value, path)
 
 
 def _object(desc: Desc, value: object, path: str) -> None:

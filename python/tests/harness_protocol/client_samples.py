@@ -77,7 +77,7 @@ def sample(desc: Desc) -> object:
         return [sample(cast(Desc, item)) for item in cast(list[object], desc["items"])]
     if kind == "contract":
         return _contract_sample(str(desc["name"]))
-    if kind in ("optional", "nullable"):
+    if kind in ("optional", "nullable", "command"):
         return sample(_of(desc))
     if kind == "object":
         fields = cast(dict[str, Desc], desc["fields"])
@@ -94,7 +94,7 @@ def with_unknown_key(desc: Desc, value: object) -> object:
     if kind == "list":
         assert isinstance(value, list) and value, "a list sample has one item"
         return [with_unknown_key(_of(desc), value[0])]
-    if kind in ("optional", "nullable"):
+    if kind in ("optional", "nullable", "command"):
         return with_unknown_key(_of(desc), value)
     raise ValueError(f"a {kind} description has no key to add")
 
@@ -104,6 +104,6 @@ def has_keys(desc: Desc) -> bool:
     kind = desc["t"]
     if kind in ("object", "contract"):
         return True
-    if kind in ("list", "optional", "nullable"):
+    if kind in ("list", "optional", "nullable", "command"):
         return has_keys(_of(desc))
     return False

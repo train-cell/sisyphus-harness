@@ -9,6 +9,10 @@ import hashlib
 import os
 import re
 import socket
+import threading
+import time
+import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
@@ -33,6 +37,13 @@ from harness_protocol.validate import validate
 from harness_protocol.version import PROTOCOL_VERSION
 
 _DIGEST: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{64}")
+# Connection failures before an answer: the call may have reached the kernel, or it never did. The
+# same list as packages/protocol/src/client/client.ts.
+_LOST_CODES: Final[frozenset[str]] = frozenset(
+    {"ERR_CONNECTION_LOST", "ERR_PROTOCOL", "ERR_CONNECT", "ERR_KERNEL_NOT_RUNNING"}
+)
+# The waits between the attempts of a repeated call, in milliseconds. The last one repeats.
+_BACKOFF_MS: Final[tuple[int, ...]] = (25, 50, 100, 200, 400, 800)
 
 
 class KernelClient:
@@ -41,6 +52,12 @@ class KernelClient:
     def __init__(self, sock: socket.socket) -> None:
         self._handshake_reply: JsonObject = {}
         self._inbox = Inbox(sock)
+        # Opens a new connection with the same handshake, after a lost one (set by connect).
+        self._opener: Callable[[int], KernelClient] | None = None
+        self._user_closed = False
+        # Set by ERR_STALE_LEASE: the client stops, and never connects again by itself.
+        self._stale: KernelError | None = None
+        self._reconnect_lock = threading.Lock()
 
     @classmethod
     def connect(
@@ -50,12 +67,18 @@ class KernelClient:
         *,
         deadline_ms: int = DEFAULT_CONNECT_MS,
     ) -> KernelClient:
-        """Connects as the owner, the system or anonymously. The token file is read here, never
-        printed."""
+        """Connects as the owner, the system or anonymously. The token file is read again for each
+        connection, so a connection made again after a loss uses the token in the file now."""
         socket_path = str(Path(app_home) / "run" / "kernel.sock")
         assert_socket_path(socket_path)
-        token = None if principal == "anonymous" else read_token(app_home, f"{principal}.token")
-        return cls._open(socket_path, token, deadline_ms)
+
+        def opener(deadline: int) -> KernelClient:
+            token = None if principal == "anonymous" else read_token(app_home, f"{principal}.token")
+            return cls._open(socket_path, token, deadline)
+
+        client = opener(deadline_ms)
+        client._opener = opener
+        return client
 
     @classmethod
     def connect_with(
@@ -66,7 +89,13 @@ class KernelClient:
         deadline_ms: int = DEFAULT_CONNECT_MS,
     ) -> KernelClient:
         """Connects with a token that the caller holds."""
-        return cls._open(str(socket_path), token, deadline_ms)
+
+        def opener(deadline: int) -> KernelClient:
+            return cls._open(str(socket_path), token, deadline)
+
+        client = opener(deadline_ms)
+        client._opener = opener
+        return client
 
     @classmethod
     def _open(cls, socket_path: str, token: Token | None, deadline_ms: int) -> KernelClient:
@@ -159,6 +188,7 @@ class KernelClient:
 
     def close(self) -> None:
         """Ends the connection. Open calls fail with unknown_outcome; later calls are refused."""
+        self._user_closed = True
         self._inbox.fail_all(
             lambda entry: KernelError(
                 "ERR_CLOSED",
@@ -179,13 +209,17 @@ class KernelClient:
         resolve_large_answer_project: str | None = None,
     ) -> JsonObject:
         """Calls a method of the table. Parameters are checked first; the answer is checked before
-        it is returned."""
+        it is returned. A write that takes a command_id gets one when the caller gives none; a lost
+        connection sends the same command with the same ID again, until the deadline."""
+        self._refuse_if_stopped()
         spec = METHODS.get(method)
         if spec is None:
             raise KernelError(
                 "ERR_UNKNOWN_METHOD", f"{method} is not in the method table", outcome="not_sent"
             )
         body: JsonObject = {} if params is None else params
+        if spec.repeat == "command_id" and "command_id" not in body:
+            body = {**body, "command_id": str(uuid.uuid4())}
         try:
             spec.params(body)
         except ContractError as problem:
@@ -195,13 +229,85 @@ class KernelClient:
                 outcome="not_sent",
                 details={"path": problem.path},
             ) from None
-        try:
-            raw = self._request(method, body, deadline_ms, spec.repeat)
-        except KernelError as failure:
-            if failure.code == "ERR_REPLY_TOO_LARGE" and resolve_large_answer_project is not None:
-                return self._read_large(method, failure, resolve_large_answer_project)
-            raise
-        return self._checked(method, spec, raw)
+        return self._send(method, spec, body, deadline_ms, resolve_large_answer_project)
+
+    def _send(
+        self,
+        method: str,
+        spec: Method,
+        body: JsonObject,
+        deadline_ms: int,
+        resolve_project: str | None,
+    ) -> JsonObject:
+        """Sends a call until it is answered, or until it may not be sent again. Only a write that
+        repeats (command_id or same_key) is sent again, after a lost connection and while the
+        deadline has time left. A failure after an attempt that may have reached the kernel keeps
+        its outcome unknown."""
+        started = time.monotonic()
+        may_have_reached = False
+        attempt = 0
+        while True:
+            remaining = deadline_ms - int((time.monotonic() - started) * 1000)
+            try:
+                if self._inbox.closed_code is not None:
+                    self._reconnect(remaining)
+                raw = self._request(method, body, max(1, remaining), spec.repeat)
+            except KernelError as failure:
+                if failure.code == "ERR_STALE_LEASE":
+                    self._stop(failure)
+                    raise
+                if failure.code == "ERR_REPLY_TOO_LARGE" and resolve_project is not None:
+                    return self._read_large(method, failure, resolve_project)
+                if not _repeats_after(spec.repeat, failure, remaining):
+                    if may_have_reached:
+                        raise _outcome_unknown(failure) from None
+                    raise
+                may_have_reached = may_have_reached or failure.outcome == "unknown_outcome"
+                wait_ms = min(remaining, _BACKOFF_MS[min(attempt, len(_BACKOFF_MS) - 1)])
+                time.sleep(wait_ms / 1000)
+                attempt += 1
+                continue
+            return self._checked(method, spec, raw)
+
+    def _refuse_if_stopped(self) -> None:
+        """Refuses a call after ERR_STALE_LEASE, before anything is sent."""
+        if self._stale is not None:
+            raise KernelError(
+                "ERR_STALE_LEASE",
+                "this client stopped after ERR_STALE_LEASE; connect again",
+                outcome="not_sent",
+            )
+
+    def _stop(self, failure: KernelError) -> None:
+        """Stops the client after ERR_STALE_LEASE: the connection is closed and never made again."""
+        self._stale = failure
+        self._inbox.fail_all(
+            lambda entry: KernelError(
+                "ERR_CLOSED",
+                "the client stopped after ERR_STALE_LEASE",
+                outcome="unknown_outcome",
+                retry=retry_of(entry.repeat),
+            ),
+            "ERR_CLOSED",
+            "the client stopped after ERR_STALE_LEASE",
+        )
+
+    def _reconnect(self, deadline_ms: int) -> None:
+        """Opens a new connection after a lost one, with the same handshake. Calls that wait for it
+        share the one attempt."""
+        with self._reconnect_lock:
+            self._refuse_if_stopped()
+            if self._user_closed:
+                raise KernelError("ERR_CLOSED", "the client was closed", outcome="not_sent")
+            if self._inbox.closed_code is None:
+                return
+            if self._opener is None:
+                raise KernelError(
+                    "ERR_CLOSED", "this client has no way to connect again", outcome="not_sent"
+                )
+            fresh = self._opener(max(1, deadline_ms))
+            self._inbox = fresh._inbox
+            self._handshake_reply = fresh._handshake_reply
 
     def _checked(self, method: str, spec: Method, raw: JsonValue) -> JsonObject:
         try:
@@ -269,3 +375,26 @@ class KernelClient:
         """Sends one call and waits for its answer. A call that gets no answer in time is abandoned,
         not repeated."""
         return self._inbox.request(method, params, deadline_ms, repeat)
+
+
+def _repeats_after(repeat: str, failure: KernelError, remaining_ms: int) -> bool:
+    """Whether a failed call is sent again: only a write that repeats, after a lost connection,
+    while the deadline has time left. A kernel answer is never repeated, and neither is a
+    not_safe write."""
+    if repeat not in ("command_id", "same_key"):
+        return False
+    return failure.code in _LOST_CODES and remaining_ms > 0
+
+
+def _outcome_unknown(failure: KernelError) -> KernelError:
+    """The error of a call that was sent before, and then could not be sent again: the kernel may
+    have acted on the first attempt, so the outcome is unknown."""
+    if failure.outcome != "not_sent":
+        return failure
+    return KernelError(
+        failure.code,
+        failure.message,
+        outcome="unknown_outcome",
+        retry="safe",
+        details=failure.details,
+    )

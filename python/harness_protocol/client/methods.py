@@ -1,7 +1,8 @@
 """The method table of the client.
 
-Every method the kernel registers: who may call it, whether it writes, whether it takes a
-command_id, how it repeats, and the description of its parameters and its answer. The table is
+Every method the kernel registers: who may call it, whether it writes, how it repeats, the names
+of its parameter and answer types, and the description of its parameters and its answer. A write
+that repeats by command_id or by key has its parameters in a command envelope. The table is
 methods.json, which the TypeScript table writes (packages/protocol/scripts/describe-methods.ts); a
 test keeps the two equal. The checks are in checks.py. Nothing here is written by hand, so the two
 languages cannot disagree."""
@@ -22,8 +23,9 @@ __all__ = ["METHODS", "Method", "named"]
 class Method:
     principals: tuple[str, ...]
     writes: bool
-    command_id: bool
     repeat: str
+    params_type: str | None
+    result_type: str
     params_desc: Desc
     result_desc: Desc
 
@@ -36,6 +38,10 @@ class Method:
         check(self.result_desc, value)
 
 
+def _type_name(value: object) -> str | None:
+    return None if value is None else str(value)
+
+
 def _load() -> dict[str, Method]:
     text = resources.files("harness_protocol.client").joinpath("methods.json").read_text("utf-8")
     document = json.loads(text)
@@ -46,8 +52,9 @@ def _load() -> dict[str, Method]:
         table[name] = Method(
             principals=tuple(entry["principals"]),
             writes=bool(entry["writes"]),
-            command_id=bool(entry["command_id"]),
             repeat=str(entry["repeat"]),
+            params_type=_type_name(entry["types"]["params"]),
+            result_type=str(entry["types"]["result"]),
             params_desc=entry["params"],
             result_desc=entry["result"],
         )

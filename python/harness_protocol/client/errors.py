@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Final
+from typing import Any, Final
 
 from harness_protocol.client.common import Outcome, Retry
 from harness_protocol.reader import JsonValue
@@ -46,6 +46,27 @@ class KernelError(Exception):
         }
 
 
+class CommandConflictError(KernelError):
+    """ERR_COMMAND_CONFLICT: the command ID was used with another method or other content. Nothing
+    changed. Never repeated."""
+
+
+class StaleBaseError(KernelError):
+    """ERR_STALE_BASE: the expected revision is not the stored one. Nothing changed. Never
+    repeated."""
+
+
+_TYPED: Final[dict[str, type[KernelError]]] = {
+    "ERR_COMMAND_CONFLICT": CommandConflictError,
+    "ERR_STALE_BASE": StaleBaseError,
+}
+
+
+def typed_error(code: str, message: str, **kwargs: Any) -> KernelError:
+    """The error for a kernel code: its typed class when it has one, otherwise a KernelError."""
+    return _TYPED.get(code, KernelError)(code, message, **kwargs)
+
+
 def retry_of(repeat: str) -> Retry:
     # A call that repeats as not_safe may have changed something: the client never sends it again
     # by itself. command_id and same_key calls answer the first answer again, so they are safe to
@@ -66,7 +87,7 @@ def failure_of(value: JsonValue) -> KernelError | None:
     retry_class = _RETRY_CLASSES.get(str(retry))
     if not isinstance(kind, str) or retry_class is None or not isinstance(details, dict):
         return None
-    return KernelError(
+    return typed_error(
         kind, message, outcome="answered", retry=retry_class, details=details, rpc_code=code
     )
 
