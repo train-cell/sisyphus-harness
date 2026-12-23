@@ -14,7 +14,7 @@ use harness_ledger::{Ledger, RandomIds, SystemClock};
 use harness_protocol::canonical::canonical_sha256;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -1086,4 +1086,341 @@ fn candidate_as(home: &Home, folder: &str, artifact_id: &str, body: &[u8]) -> Va
     let mut manifest = candidate(home, folder, body);
     manifest["artifact_id"] = json!(artifact_id);
     manifest
+}
+
+// ---- A store act that recovery reviews: the files that a person or a crash left are kept as they are, and every
+// repeat of the command is refused with the typed review error. Each case is checked against a mutated verdict too:
+// a review turned into a revert repeats the act, and a review turned into a finish answers the stored answer. ----
+
+/// The artifact's folder in the store, as the store lays it out (`harness-store/src/artifacts/mod.rs`). The store's
+/// own path functions are not public, so the tests name the folders here.
+fn artifact_folder(home: &Home, artifact_id: &str) -> PathBuf {
+    store_dir(home).join("artifacts").join(artifact_id)
+}
+
+fn live_folder(home: &Home, artifact_id: &str) -> PathBuf {
+    artifact_folder(home, artifact_id).join("live")
+}
+
+fn archive_folder(home: &Home, artifact_id: &str) -> PathBuf {
+    store_dir(home).join("archives").join(artifact_id)
+}
+
+fn inventory_file(home: &Home, artifact_id: &str) -> PathBuf {
+    store_dir(home)
+        .join("archives")
+        .join(format!("{artifact_id}.inventory.json"))
+}
+
+/// The files under `folder` with their contents, by their path inside it.
+fn tree_of(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    fn walk(base: &Path, at: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
+        for entry in std::fs::read_dir(at).expect("a folder") {
+            let entry = entry.expect("an entry");
+            let path = entry.path();
+            if entry.file_type().expect("a file type").is_dir() {
+                walk(base, &path, out);
+            } else {
+                out.insert(
+                    path.strip_prefix(base)
+                        .expect("inside the folder")
+                        .to_path_buf(),
+                    std::fs::read(&path).expect("a file"),
+                );
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(folder, folder, &mut out);
+    out
+}
+
+/// Sends `method` to a kernel that is armed at `point`, and kills it there.
+fn killed_at(home: &Home, point: &str, method: &str, params: &Value) {
+    let (mut doomed, marker) = doomed_at(home, point);
+    wait_for_socket(&home.socket());
+    let mut client = system(home);
+    client.send_raw(
+        &json!({"jsonrpc": "2.0", "id": "armed", "method": method, "params": params}).to_string(),
+    );
+    assert!(
+        client.read_raw().is_none(),
+        "{point}: no answer from a killed kernel"
+    );
+    assert!(
+        killed_at_a_fault_point(wait_death(&mut doomed)),
+        "{point}: killed"
+    );
+    assert_proof(&marker, point, doomed.child.id());
+}
+
+/// A call that the store refuses before it writes an intent. The armed kernel answers the refusal and stays up: the
+/// fault point after the intent is never reached. Returns the refusal.
+fn refused_before_any_intent(home: &Home, point: &str, method: &str, params: &Value) -> Value {
+    let (mut armed, _marker) = doomed_at(home, point);
+    wait_for_socket(&home.socket());
+    let mut client = system(home);
+    let answer = client.call(method, params.clone());
+    assert!(
+        armed
+            .child
+            .try_wait()
+            .expect("the kernel's status")
+            .is_none(),
+        "{method}: the kernel stays up, so the refusal came before the intent: {answer}"
+    );
+    drop(client);
+    armed.stop();
+    answer
+}
+
+/// Two repeats of a command that recovery reviewed: each is refused as needing a review, with the typed code.
+fn assert_repeats_need_review(client: &mut Client, method: &str, params: &Value, context: &str) {
+    for _ in 0..2 {
+        let answer = client.call(method, params.clone());
+        assert_eq!(
+            answer["error"]["data"]["code"],
+            json!("ERR_NEEDS_REVIEW"),
+            "{context}: the repeat needs a review: {answer}"
+        );
+        assert_eq!(
+            answer["error"]["code"],
+            json!(-32005),
+            "{context}: the typed code: {answer}"
+        );
+    }
+}
+
+fn assert_logged_review(home: &Home, method: &str) {
+    let log =
+        std::fs::read_to_string(home.path().join("logs").join("kernel.log")).expect("the log");
+    assert!(
+        log.contains(&format!("needs review: {method}")),
+        "the review is logged: {log}"
+    );
+}
+
+#[test]
+fn a_rollback_whose_live_files_a_person_edited_after_the_crash_is_reviewed_and_the_edit_stays() {
+    for point in [
+        "kernel.store_intent.after_intent",
+        "kernel.store_intent.after_act",
+    ] {
+        let home = Home::new();
+        let command = format!("cmd-edit-{}", point.rsplit('.').next().unwrap_or(point));
+        let prepared = prepared(&home, Act::Rollback, &command);
+        killed_at(&home, point, Act::Rollback.method(), &prepared.params);
+        let edit = live_folder(&home, Act::Rollback.artifact()).join("person-edit.txt");
+        std::fs::write(&edit, b"a person's edit").expect("the edit");
+
+        let _restarted = start(&home);
+        let mut after = system(&home);
+        assert_repeats_need_review(&mut after, Act::Rollback.method(), &prepared.params, point);
+        assert_eq!(
+            std::fs::read(&edit).expect("the edit is still there"),
+            b"a person's edit",
+            "{point}: the edit is untouched"
+        );
+        assert_logged_review(&home, Act::Rollback.method());
+    }
+}
+
+#[test]
+fn a_rollback_whose_pointer_a_person_moved_to_another_version_after_the_crash_is_reviewed() {
+    let home = Home::new();
+    let artifact = Act::Rollback.artifact();
+    let prepared = prepared(&home, Act::Rollback, "cmd-third");
+    // A fourth version, staged and not promoted: a person promotes it after the crash.
+    let third = with_kernel(&home, |client| {
+        stage_versions(
+            client,
+            &home,
+            artifact,
+            &[("kill-roll-3", b"version three")],
+        )
+    })[0]
+        .clone();
+    let point = "kernel.store_intent.after_intent";
+    killed_at(&home, point, Act::Rollback.method(), &prepared.params);
+    promote(&home, artifact, &third);
+
+    let _restarted = start(&home);
+    let mut after = system(&home);
+    assert_repeats_need_review(&mut after, Act::Rollback.method(), &prepared.params, point);
+    assert_eq!(
+        live_of(&mut after, artifact),
+        json!(third),
+        "the version the person promoted stays live"
+    );
+    assert_logged_review(&home, Act::Rollback.method());
+}
+
+#[test]
+fn a_stage_whose_manifest_a_person_removed_after_the_crash_is_reviewed_and_the_version_stays() {
+    let home = Home::new();
+    let prepared = prepared(&home, Act::Stage, "cmd-partial");
+    let point = "kernel.store_intent.after_act";
+    killed_at(&home, point, Act::Stage.method(), &prepared.params);
+    let digest = prepared.expected["sha256"]
+        .as_str()
+        .expect("a digest")
+        .to_owned();
+    let manifest = artifact_folder(&home, Act::Stage.artifact())
+        .join("manifests")
+        .join(format!("{digest}.json"));
+    std::fs::remove_file(&manifest).expect("the manifest is removed");
+    let version = artifact_folder(&home, Act::Stage.artifact())
+        .join("versions")
+        .join(&digest);
+    let before = tree_of(&version);
+
+    let _restarted = start(&home);
+    let mut after = system(&home);
+    assert_repeats_need_review(&mut after, Act::Stage.method(), &prepared.params, point);
+    assert!(!manifest.exists(), "the manifest is not written again");
+    assert_eq!(
+        tree_of(&version),
+        before,
+        "the partly stored version is as it was"
+    );
+    assert_logged_review(&home, Act::Stage.method());
+}
+
+#[test]
+fn an_archive_whose_archive_a_person_removed_after_the_crash_is_reviewed_and_nothing_appears() {
+    let home = Home::new();
+    let prepared = prepared(&home, Act::Archive, "cmd-gone");
+    let point = "kernel.store_intent.after_act";
+    killed_at(&home, point, Act::Archive.method(), &prepared.params);
+    std::fs::remove_dir_all(archive_folder(&home, Act::Archive.artifact()))
+        .expect("the archive is removed");
+
+    let _restarted = start(&home);
+    let mut after = system(&home);
+    assert_repeats_need_review(&mut after, Act::Archive.method(), &prepared.params, point);
+    assert!(
+        !archive_folder(&home, Act::Archive.artifact()).exists(),
+        "nothing is archived again"
+    );
+    assert!(
+        !artifact_folder(&home, Act::Archive.artifact()).exists(),
+        "nothing is live again"
+    );
+    assert_logged_review(&home, Act::Archive.method());
+}
+
+#[test]
+fn an_archive_whose_inventory_a_person_changed_after_the_crash_is_reviewed_and_left_as_it_is() {
+    let home = Home::new();
+    let prepared = prepared(&home, Act::Archive, "cmd-inventory");
+    let point = "kernel.store_intent.after_act";
+    killed_at(&home, point, Act::Archive.method(), &prepared.params);
+    let inventory = inventory_file(&home, Act::Archive.artifact());
+    std::fs::write(&inventory, b"{}\n").expect("the inventory is changed");
+
+    let _restarted = start(&home);
+    let mut after = system(&home);
+    assert_repeats_need_review(&mut after, Act::Archive.method(), &prepared.params, point);
+    assert_eq!(
+        std::fs::read(&inventory).expect("the inventory"),
+        b"{}\n",
+        "the changed inventory is kept"
+    );
+    assert!(
+        archive_folder(&home, Act::Archive.artifact()).is_dir(),
+        "the archive is kept"
+    );
+    assert_logged_review(&home, Act::Archive.method());
+}
+
+#[test]
+fn a_restore_with_a_live_folder_beside_its_archive_after_the_crash_is_reviewed() {
+    let home = Home::new();
+    let prepared = prepared(&home, Act::Restore, "cmd-both");
+    let point = "kernel.store_intent.after_intent";
+    killed_at(&home, point, Act::Restore.method(), &prepared.params);
+    std::fs::create_dir_all(artifact_folder(&home, Act::Restore.artifact()))
+        .expect("a live folder beside the archive");
+
+    let _restarted = start(&home);
+    let mut after = system(&home);
+    assert_repeats_need_review(&mut after, Act::Restore.method(), &prepared.params, point);
+    assert!(
+        archive_folder(&home, Act::Restore.artifact()).is_dir(),
+        "the archive is kept"
+    );
+    assert!(
+        artifact_folder(&home, Act::Restore.artifact()).is_dir(),
+        "the live folder is kept"
+    );
+    assert_logged_review(&home, Act::Restore.method());
+}
+
+#[test]
+fn a_restore_whose_archive_a_person_removed_after_the_crash_is_reviewed_and_nothing_appears() {
+    let home = Home::new();
+    let prepared = prepared(&home, Act::Restore, "cmd-restore-gone");
+    let point = "kernel.store_intent.after_intent";
+    killed_at(&home, point, Act::Restore.method(), &prepared.params);
+    std::fs::remove_dir_all(archive_folder(&home, Act::Restore.artifact()))
+        .expect("the archive is removed");
+
+    let _restarted = start(&home);
+    let mut after = system(&home);
+    assert_repeats_need_review(&mut after, Act::Restore.method(), &prepared.params, point);
+    assert!(
+        !artifact_folder(&home, Act::Restore.artifact()).exists(),
+        "nothing is live"
+    );
+    assert!(
+        !archive_folder(&home, Act::Restore.artifact()).exists(),
+        "nothing is archived"
+    );
+    assert_logged_review(&home, Act::Restore.method());
+}
+
+#[test]
+fn a_rollback_with_nothing_promoted_is_refused_before_any_intent_and_moves_nothing() {
+    let home = Home::new();
+    let artifact = "kill-nothing";
+    let digest = with_kernel(&home, |client| {
+        stage_versions(client, &home, artifact, &[(artifact, b"never promoted")])
+    })[0]
+        .clone();
+    let params = json!({"artifact_id": artifact, "sha256": digest, "command_id": "cmd-nothing"});
+    let point = "kernel.store_intent.after_intent";
+    let refused = refused_before_any_intent(&home, point, "store.rollback", &params);
+    assert_eq!(
+        refused["error"]["data"]["code"],
+        json!("ERR_INVALID_TRANSITION"),
+        "nothing was promoted, so the rollback is refused: {refused}"
+    );
+    assert!(
+        !artifact_folder(&home, artifact).join("current").exists(),
+        "no pointer was written"
+    );
+    assert!(!live_folder(&home, artifact).exists(), "nothing went live");
+}
+
+#[test]
+fn a_restore_of_an_organ_that_is_not_archived_is_refused_before_any_intent() {
+    let home = Home::new();
+    let artifact = "kill-live";
+    let digest = with_kernel(&home, |client| {
+        stage_versions(client, &home, artifact, &[(artifact, b"live body")])
+    })[0]
+        .clone();
+    promote(&home, artifact, &digest);
+    let params = json!({"artifact_id": artifact, "command_id": "cmd-live"});
+    let point = "kernel.store_intent.after_intent";
+    let refused = refused_before_any_intent(&home, point, "store.restore_organ", &params);
+    assert_eq!(
+        refused["error"]["data"]["code"],
+        json!("ERR_INVALID_TRANSITION"),
+        "a live organ is not restored: {refused}"
+    );
+    assert!(
+        live_folder(&home, artifact).is_dir(),
+        "the live version stays"
+    );
 }
