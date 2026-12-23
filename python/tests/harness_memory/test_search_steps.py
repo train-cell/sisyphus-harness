@@ -176,6 +176,16 @@ def test_the_search_goes_deep_by_itself_only_when_the_best_are_close(desk: Desk)
     assert desk.search.search(PROJECT, "vehicle").mode == "deep"
 
 
+def test_the_search_goes_deep_when_the_best_two_contradict_each_other(desk: Desk) -> None:
+    about = "about: χρώμα\n"
+    desk.lab.file("10_episodic/a.md", f"title: Το αμάξι\n{about}", "Το αμάξι είναι μπλε.")
+    desk.lab.file("10_episodic/b.md", f"title: Χρώμα\n{about}", "Είναι κόκκινο, το αμάξι.")
+    desk.search.learn()
+    far = Retriever(desk.lab.vault, desk.vectors, desk.model, Limits(close=0.0))
+    answer = far.search(PROJECT, "αμάξι")
+    assert answer.mode == "deep" and len(answer.contradictions) == 1
+
+
 def test_answers_that_contradict_each_other_are_shown_and_none_is_chosen(desk: Desk) -> None:
     ids = []
     for body in ("Η θύρα είναι 4470.", "Η θύρα είναι 4400."):

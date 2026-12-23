@@ -81,17 +81,23 @@ class Sync:
         if self.state.is_sure and wanted == self.state.sent:
             return
         others = set(self.state.sent) if self.state.is_sure else self._index.projects()
+        missed: set[str] = set()
         try:
             for project, stamps in wanted.items():
                 if self.state.sent.get(project) != stamps:
-                    self._send(project, stamps)
+                    missed |= self._send(project, stamps)
             # Projects that lost their last file.
             for project in sorted(others - set(wanted)):
                 self._index.sync(project, [])
         except BaseException:
             self.doubt()
             raise
-        self.state.sent = {project: dict(stamps) for project, stamps in wanted.items()}
+        # A file that changed before it was sent may change back, so its digest does not count as
+        # sent.
+        self.state.sent = {
+            project: {note_id: sha for note_id, sha in stamps.items() if note_id not in missed}
+            for project, stamps in wanted.items()
+        }
         ids = {note_id: sha for stamps in wanted.values() for note_id, sha in stamps.items()}
         self.state.refused = {
             note_id: entry
@@ -136,13 +142,16 @@ class Sync:
             file.stored, file.rel_path, seen, found.note_id, found.project, found.source_sha256
         )
 
-    def _send(self, project: str, stamps: dict[str, str]) -> None:
-        """Sends what the kernel wants of one project."""
+    def _send(self, project: str, stamps: dict[str, str]) -> set[str]:
+        """Sends what the kernel wants of one project. Returns the notes that changed before they
+        could be sent."""
         answer = self._index.sync(project, sorted(stamps.items()))
         news = [note_id for note_id in answer["wanted"] if self._is_news(note_id, stamps)]
-        for refusal in self._index.send(project, self._drafts(news)):
+        missed: set[str] = set()
+        for refusal in self._index.send(project, self._drafts(news, missed)):
             problem = Problem(refusal["rel_path"], refusal["code"], refusal["message"])
             self.state.refused[refusal["note_id"]] = (stamps.get(refusal["note_id"], ""), problem)
+        return missed
 
     def _is_news(self, note_id: str, stamps: dict[str, str]) -> bool:
         """The kernel asks again for a note that it refused. The same bytes would be refused
@@ -153,16 +162,18 @@ class Sync:
         self.state.refused.pop(note_id, None)
         return True
 
-    def _drafts(self, note_ids: list[str]) -> Iterator[dict[str, Any]]:
+    def _drafts(self, note_ids: list[str], missed: set[str]) -> Iterator[dict[str, Any]]:
         for note_id in note_ids:
             known = self.state.by_id[note_id]
             try:
                 data, _ = self._files.read(known.stored)
                 found = note.read(known.rel_path, data)
             except MemoryFailure:
-                continue  # intentionally ignored: it changed just now; the next round sees it
+                found = None  # intentionally ignored: it changed just now; the next round sees it
             if found is not None and found.source_sha256 == known.source_sha256:
                 yield found.draft()
+            else:
+                missed.add(note_id)
 
 
 def _twins(files: dict[str, Known]) -> tuple[list[Known], list[Problem]]:

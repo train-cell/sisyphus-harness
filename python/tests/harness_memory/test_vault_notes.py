@@ -276,6 +276,9 @@ def test_a_rebuild_empties_the_index_and_fills_it_again(lab: Lab) -> None:
     assert lab.found("κείμενο") == ["one"]
     # Another program emptied the index, and this one does not know it.
     lab.index.sync(PROJECT, [])
+    with pytest.raises(MemoryFailure) as failure:
+        vault.inspect("note-one")
+    assert failure.value.code == "ERR_NOT_FOUND"
     vault.rebuild()
     assert lab.found("κείμενο") == ["one"]
 

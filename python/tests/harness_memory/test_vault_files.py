@@ -7,11 +7,15 @@ import itertools
 import os
 import threading
 import unicodedata
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from harness_memory.errors import MemoryFailure
+from harness_memory.vault import files
 from harness_memory.vault.files import NOTE_LIMIT, VaultFiles, checked_path, is_private
+from harness_memory.vault.index import Json
 from harness_memory.vault.sync import Known, _twins
 from tests.harness_memory.memory_support import PROJECT, Lab, claim
 
@@ -102,6 +106,42 @@ def test_a_file_with_a_second_name_is_not_read(lab: Lab, tmp_path: Path) -> None
     assert (problem.rel_path, problem.code) == ("10_episodic/twice.md", "ERR_NOTE_FILE")
     (tmp_path / "other").unlink()
     assert lab.found(WORD) == ["twice"]
+
+
+def test_a_file_that_never_rests_is_a_problem_until_it_does(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lab.file("10_episodic/one.md", body=WORD)
+    lab.file("10_episodic/two.md", body=WORD)
+    seen = files.VaultFiles.read
+    monkeypatch.setattr(files, "_print_of", _restless(files._print_of))
+    with pytest.raises(MemoryFailure) as failure:
+        seen(lab.vault.files, "10_episodic/one.md")
+    assert failure.value.code == "ERR_NOTE_BUSY"
+    monkeypatch.undo()
+    assert lab.found(WORD) == ["one", "two"]
+
+
+def _restless(print_of: Callable[[os.stat_result], files.Print]) -> object:
+    ticks = itertools.count()
+    return lambda found: replace(print_of(found), size=next(ticks))
+
+
+def _open_handles() -> int:
+    return len(list(Path("/dev/fd").iterdir()))
+
+
+def test_no_handle_stays_open(lab: Lab) -> None:
+    lab.file("10_episodic/deep/er/one.md", body=WORD)
+    (lab.home / "memory/10_episodic/link").symlink_to("deep")
+    lab.vault.refresh()
+    before = _open_handles()
+    for number in range(20):
+        lab.file("10_episodic/deep/er/one.md", body=f"{WORD} {number}")
+        lab.vault.remember(claim(f"Σημείωση {number}.", layer="episodic"))
+        with pytest.raises(MemoryFailure):
+            lab.vault.files.create("10_episodic/link/x.md", b"x")
+    assert _open_handles() == before
 
 
 def test_a_note_has_a_largest_size(lab: Lab) -> None:
@@ -292,6 +332,24 @@ def test_a_note_that_is_edited_all_the_time_is_never_half_in_the_index(lab: Lab)
         stop.set()
         editor.join()
     assert lab.found("τέλος") == ["busy"]
+
+
+def test_a_note_that_changes_while_it_is_sent_and_changes_back_is_sent_again(lab: Lab) -> None:
+    path = lab.file("10_episodic/one.md", body=WORD)
+    text = path.read_text()
+    ask = lab.index.sync
+
+    def somebody_writes_meanwhile(project: str, stamps: list[tuple[str, str]]) -> Json:
+        answer = ask(project, stamps)
+        path.write_text(text + "μισή πρόταση")
+        return answer
+
+    lab.index.sync = somebody_writes_meanwhile  # type: ignore[method-assign]
+    lab.vault.refresh()
+    assert lab.index.note("note-one") is None
+    lab.index.sync = ask  # type: ignore[method-assign]
+    path.write_text(text)
+    assert lab.found(WORD) == ["one"]
 
 
 def test_a_writer_that_died_leaves_nothing_that_counts(lab: Lab) -> None:

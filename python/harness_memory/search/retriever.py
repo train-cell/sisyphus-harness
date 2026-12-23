@@ -104,7 +104,8 @@ class Retriever:
             raise MemoryFailure("ERR_SCHEMA_ENUM", f"the modes are {', '.join(MODES)}")
         started = time.perf_counter()
         answer = Answer(self._certain(partial(self._by_words, project, query, limit)))
-        if mode in ("hybrid", "deep") or (mode == "auto" and self._is_little(answer.hits)):
+        needs_more = self._is_little(answer.hits) or _disagree(answer.hits)
+        if mode in ("hybrid", "deep") or (mode == "auto" and needs_more):
             asked = self._question(query, answer, is_wanted=mode != "auto")
             if asked is not None:
                 candidates = self._by_meaning(project, query, asked, limit)
@@ -210,7 +211,7 @@ class Retriever:
         if len(hits) < 2:
             return False
         gap = hits[0]["score"]["fused"] - hits[1]["score"]["fused"]
-        return gap < self.limits.close or hits[1]["note_id"] in hits[0].get("conflicts_with", [])
+        return gap < self.limits.close or _disagree(hits)
 
     def _read_again(
         self, project: str, asked: Vector, candidates: list[_Candidate], answer: Answer, limit: int
@@ -316,6 +317,11 @@ class Retriever:
                 hit["note_id"] for hit in self._among(project, "", note_ids[start : start + 100])
             ]
         return shown
+
+
+def _disagree(hits: list[Json]) -> bool:
+    """Whether the best two answer the same question differently."""
+    return len(hits) > 1 and hits[1]["note_id"] in hits[0].get("conflicts_with", [])
 
 
 def _rank(answer: Answer, candidates: list[_Candidate], mode: str, limit: int) -> None:
