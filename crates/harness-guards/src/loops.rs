@@ -2,10 +2,10 @@
 //! starts more of it, a case gets three trials, one part gets one trial a day, and a day has a limit.
 
 use crate::error::{Code, GuardError, Result};
-use crate::killswitch::Part;
+use crate::killswitch::{KillSwitch, Part};
 use crate::limits::Trials;
 use harness_ledger::trials::{self, History, NewTrial, TrialRecord};
-use harness_ledger::{Ledger, LedgerError, Transaction};
+use harness_ledger::{Ledger, LedgerError, Transaction, runs};
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 
 const HOUR_MS: i64 = 3600 * 1000;
@@ -18,8 +18,8 @@ pub struct Ask {
     pub cluster_id: String,
     pub artifact_id: String,
     pub part: Part,
-    /// Where the work comes from that asks, then where the work comes from that started it, up to the first one.
-    pub origins: Vec<OriginId>,
+    /// The run that asks. The ledger knows where it and every run above it come from; nobody is asked for it.
+    pub run_id: String,
 }
 
 /// Every name is written here, so a new origin does not compile until somebody decides about it.
@@ -37,13 +37,7 @@ const fn is_ignored(origin: OriginId) -> bool {
 }
 
 /// Work may lead to a trial only when neither it nor anything above it is work of the harness for itself.
-pub fn check_origins(origins: &[OriginId]) -> Result<()> {
-    if origins.is_empty() {
-        return Err(GuardError::new(
-            Code::InvalidInput,
-            "say where the work comes from",
-        ));
-    }
+fn check_origins(origins: &[OriginId]) -> Result<()> {
     if origins.iter().copied().any(is_ignored) {
         return Err(GuardError::new(
             Code::OriginIgnored,
@@ -83,19 +77,18 @@ fn check_history(limits: &Trials, history: &History, now_ms: i64) -> Result<()> 
     Ok(())
 }
 
-/// Begins a trial. The limits are asked in the transaction that writes it, so two askers cannot both be the last one.
+/// Begins a trial, when the owner has this part switched on, the asking run is not work of the harness for itself, and the limits
+/// allow one more. All of it is asked in the transaction that writes the trial, so two askers cannot both be the last one.
 pub fn begin_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
+    switch: &KillSwitch,
     limits: &Trials,
     ask: &Ask,
 ) -> std::result::Result<TrialRecord, LedgerError> {
-    check_origins(&ask.origins)?;
+    switch.allows(ask.part)?;
+    check_origins(&runs::origins_in(tx, &ask.run_id)?)?;
     let now_ms = ledger.now_ms();
-    let origin = serde_json::to_value(ask.origins[0])
-        .ok()
-        .and_then(|name| name.as_str().map(str::to_owned))
-        .ok_or_else(|| GuardError::new(Code::Internal, "an origin has no name"))?;
     let new = NewTrial {
         cluster_id: ask.cluster_id.clone(),
         artifact_id: ask.artifact_id.clone(),
@@ -104,7 +97,7 @@ pub fn begin_in(
             Part::Growth => "growth",
         }
         .to_owned(),
-        origin_id: origin,
+        run_id: ask.run_id.clone(),
     };
     let day_start_ms = now_ms.div_euclid(DAY_MS) * DAY_MS;
     trials::begin_in(ledger, tx, &new, day_start_ms, |history| {

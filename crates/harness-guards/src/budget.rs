@@ -9,6 +9,10 @@ use harness_ledger::{Ledger, LedgerError, Transaction};
 use serde::{Deserialize, Serialize};
 
 /// A call that is about to be made, sized by its high estimate.
+///
+/// Its cost is what a provider will bill. A model on this computer bills nothing, so a local call says `cost_usd_high: 0` here and
+/// `cost_usd: 0` in [`Outcome::Used`]; `cost_source: local_unpriced` in its usage says why. No cost at all means that nobody
+/// knows the price, and with the default limits such a call is refused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Wish {
     #[serde(flatten)]
@@ -20,7 +24,8 @@ pub struct Wish {
 /// How a call ended.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Outcome {
-    /// It was made. What is not known stays an estimate, and the charge stays uncertain.
+    /// It was made. What is not known stays an estimate, and the charge stays uncertain: a call that was reserved with a cost
+    /// has to end with one, also when that is the 0 of a local model.
     Used {
         tokens: Option<i64>,
         cost_usd: Option<f64>,

@@ -14,8 +14,8 @@ pub struct NewTrial {
     pub artifact_id: String,
     /// `evolution` for a change, `growth` for a new part.
     pub part: String,
-    /// Where the work came from.
-    pub origin_id: String,
+    /// The run that asks for it.
+    pub run_id: String,
 }
 
 /// A trial that has begun.
@@ -71,14 +71,14 @@ pub fn begin_in(
         begun_at_ms: ledger.now_ms(),
     };
     tx.execute(
-        "INSERT INTO trials (trial_id, cluster_id, artifact_id, part, origin_id, begun_at_ms)
+        "INSERT INTO trials (trial_id, cluster_id, artifact_id, part, run_id, begun_at_ms)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             record.trial_id,
             record.cluster_id,
             record.artifact_id,
             new.part,
-            new.origin_id,
+            new.run_id,
             record.begun_at_ms
         ],
     )?;

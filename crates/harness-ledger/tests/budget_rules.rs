@@ -161,3 +161,22 @@ fn entries_after_a_place_are_counted_without_a_clock() {
     assert_eq!(after(place).cost_known_usd, 2.0);
     assert_eq!(after(place).tokens(), 10);
 }
+
+/// Away mode counts from a place in the list. That holds only while nothing takes entries away.
+#[test]
+fn no_cleanup_takes_an_entry_away_and_no_later_one_can() {
+    let (home, ledger, clock) = world(&[("run-one", None, None)]);
+    budget::reserve(&ledger, &wish("run-one", 1, "p", Some(1.0))).unwrap();
+    let place = budget::place(&ledger).unwrap();
+    budget::reserve(&ledger, &wish("run-one", 2, "p", Some(2.0))).unwrap();
+    clock.advance(4000 * DAY);
+    harness_ledger::retention::prune_expired(&ledger).unwrap();
+    harness_ledger::retention::prune_commands(&ledger).unwrap();
+    harness_ledger::spans::roll_up(&ledger, 1).unwrap();
+    harness_ledger::stream::prune_frames(&ledger, &ledger.now()).unwrap();
+    let deleted = ledger.write(|tx| Ok(tx.execute("DELETE FROM budget_entries", [])?));
+    deleted.unwrap_err();
+    assert_eq!(common::runs::count(&home, "budget_entries"), 2);
+    let after = ledger.write(|tx| budget::totals_after(tx, place)).unwrap();
+    assert_eq!(after.cost_known_usd, 2.0);
+}

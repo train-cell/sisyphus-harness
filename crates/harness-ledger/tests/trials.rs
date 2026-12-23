@@ -3,7 +3,8 @@
 
 mod common;
 
-use common::{START_MS, fresh_clocked};
+use common::runs::{RUN, SESSION, submit_goal};
+use common::{START_MS, fresh_clocked, seed_session_on};
 use harness_ledger::trials::{self, History, NewTrial};
 use harness_ledger::{Ledger, LedgerError};
 
@@ -12,7 +13,7 @@ fn trial(cluster: &str, artifact: &str) -> NewTrial {
         cluster_id: cluster.into(),
         artifact_id: artifact.into(),
         part: "evolution".into(),
-        origin_id: "user".into(),
+        run_id: RUN.into(),
     }
 }
 
@@ -32,6 +33,8 @@ fn begin(ledger: &Ledger, new: &NewTrial, day_start_ms: i64) -> (String, History
 #[test]
 fn the_history_counts_the_case_the_artifact_and_the_day() {
     let (_home, ledger, clock) = fresh_clocked();
+    seed_session_on(&ledger, SESSION);
+    submit_goal(&ledger, "cmd-1", "goal").unwrap();
     let none = History::default();
     let (first, seen) = begin(&ledger, &trial("c1", "Skill"), START_MS);
     assert_eq!(seen, none);

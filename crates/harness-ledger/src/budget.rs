@@ -174,6 +174,11 @@ pub fn use_of(ledger: &Ledger, run_id: &str, provider_id: &str) -> Result<Use> {
 }
 
 /// A place in the list of entries. What comes after it is newer, whatever the clock says.
+///
+/// It is a `rowid`, and the table has no integer key, so it holds only while nobody deletes entries: SQLite gives the number of a
+/// deleted last row again, and `VACUUM` in place may number the rows anew. The trigger `budget_entries_stay` refuses every
+/// delete, and without holes `VACUUM` changes no number. A place is kept in memory only and ends with the kernel, so a
+/// backup that is put back never meets an old one.
 pub fn place(ledger: &Ledger) -> Result<i64> {
     ledger.read(|connection| {
         Ok(connection.query_row(

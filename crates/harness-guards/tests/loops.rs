@@ -5,10 +5,11 @@
 mod common;
 
 use common::ledger::{HOUR, NOW, World};
-use harness_guards::killswitch::Part;
+use harness_guards::killswitch::{KillSwitch, Part};
 use harness_guards::limits::Trials;
-use harness_guards::loops::{self, Ask, check_origins};
+use harness_guards::loops::{self, Ask};
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
+use serde_json::json;
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -26,43 +27,67 @@ fn ask(cluster: &str, artifact: &str) -> Ask {
         cluster_id: cluster.into(),
         artifact_id: artifact.into(),
         part: Part::Evolution,
-        origins: vec![OriginId::User],
+        run_id: "of-a-person".into(),
     }
 }
 
+/// A home where both parts are on, with a run that a person started.
+fn world() -> World {
+    let world = World::new();
+    switch(&world, true, true);
+    world.run("of-a-person", None, &json!({}));
+    world
+}
+
+fn switch(world: &World, evolution: bool, growth: bool) {
+    world.home.write(
+        "killswitch.json",
+        json!({"evolution_enabled": evolution, "growth_enabled": growth}).to_string(),
+    );
+}
+
 fn begin(world: &World, limits: &Trials, ask: &Ask) -> &'static str {
+    let switch = KillSwitch::of(world.home.path());
     let done = world
         .ledger
-        .write(|tx| loops::begin_in(&world.ledger, tx, limits, ask));
+        .write(|tx| loops::begin_in(&world.ledger, tx, &switch, limits, ask));
     done.map_or_else(|error| error.code(), |_| "ok")
 }
 
 #[test]
 fn work_of_a_person_or_a_schedule_may_lead_to_a_trial() {
-    check_origins(&[OriginId::User]).unwrap();
-    check_origins(&[OriginId::CronRun, OriginId::User]).unwrap();
-    assert_eq!(
-        check_origins(&[]).unwrap_err().code().as_str(),
-        "ERR_INVALID_INPUT"
-    );
+    let world = world();
+    world.run_from("nightly", None, Some(OriginId::CronRun));
+    world.run_from("below", Some("nightly"), Some(OriginId::User));
+    for (number, run) in ["of-a-person", "nightly", "below"].into_iter().enumerate() {
+        let ask = Ask {
+            run_id: run.into(),
+            ..ask(&format!("case-{number}"), &format!("part-{number}"))
+        };
+        assert_eq!(begin(&world, &Trials::default(), &ask), "ok", "{run}");
+    }
 }
 
+/// The run says `user`, and the ledger knows what stands above it.
 #[test]
 fn work_of_the_harness_for_itself_and_everything_below_it_leads_to_none() {
-    let world = World::new();
+    let world = world();
     for origin in IGNORED {
-        for origins in [
-            vec![origin],
-            vec![OriginId::User, origin],
-            vec![OriginId::User, OriginId::CronRun, origin, OriginId::User],
-        ] {
+        let name = |level: &str| format!("{level}-{origin:?}");
+        let (top, child, grandchild) = (name("top"), name("child"), name("grandchild"));
+        world.run_from(&top, Some("of-a-person"), Some(origin));
+        world.run_from(&child, Some(&top), Some(OriginId::User));
+        world.run_from(&grandchild, Some(&child), Some(OriginId::CronRun));
+        for run_id in [top, child, grandchild] {
             let ask = Ask {
-                origins,
+                run_id,
                 ..ask("case", "part")
             };
             assert_eq!(
                 begin(&world, &Trials::default(), &ask),
-                "ERR_ORIGIN_IGNORED"
+                "ERR_ORIGIN_IGNORED",
+                "{}",
+                ask.run_id
             );
         }
     }
@@ -74,8 +99,45 @@ fn work_of_the_harness_for_itself_and_everything_below_it_leads_to_none() {
 }
 
 #[test]
+fn a_run_that_nobody_knows_leads_to_no_trial() {
+    let world = world();
+    let ask = Ask {
+        run_id: "nobody".into(),
+        ..ask("case", "part")
+    };
+    assert_eq!(begin(&world, &Trials::default(), &ask), "ERR_NOT_FOUND");
+}
+
+#[test]
+fn each_part_has_its_switch_and_a_refused_trial_is_not_counted() {
+    let world = world();
+    let limits = Trials {
+        max_per_day: 1,
+        ..Trials::default()
+    };
+    let grow = Ask {
+        part: Part::Growth,
+        ..ask("case", "new-part")
+    };
+    switch(&world, false, true);
+    assert_eq!(
+        begin(&world, &limits, &ask("case", "part")),
+        "ERR_EVOLUTION_OFF"
+    );
+    switch(&world, true, false);
+    assert_eq!(begin(&world, &limits, &grow), "ERR_GROWTH_OFF");
+    world.home.write("killswitch.json", "{");
+    assert_eq!(
+        begin(&world, &limits, &ask("case", "part")),
+        "ERR_EVOLUTION_OFF"
+    );
+    switch(&world, false, true);
+    assert_eq!(begin(&world, &limits, &grow), "ok");
+}
+
+#[test]
 fn a_case_has_three_trials_for_ever() {
-    let world = World::new();
+    let world = world();
     for (number, part) in ["a", "b", "c"].iter().enumerate() {
         assert_eq!(
             begin(&world, &Trials::default(), &ask("case", part)),
@@ -100,7 +162,7 @@ fn a_case_has_three_trials_for_ever() {
 
 #[test]
 fn a_part_rests_for_a_day_to_the_millisecond() {
-    let world = World::new();
+    let world = world();
     let limits = Trials::default();
     assert_eq!(begin(&world, &limits, &ask("one", "Part")), "ok");
     for now in [NOW, NOW + 24 * HOUR - 1, NOW - 1, NOW - 90 * 24 * HOUR] {
@@ -114,7 +176,7 @@ fn a_part_rests_for_a_day_to_the_millisecond() {
 
 #[test]
 fn a_day_has_its_trials_and_a_jump_back_gives_no_more() {
-    let world = World::new();
+    let world = world();
     let limits = Trials {
         max_per_day: 2,
         ..Trials::default()
@@ -130,7 +192,7 @@ fn a_day_has_its_trials_and_a_jump_back_gives_no_more() {
 
 #[test]
 fn of_many_that_want_the_last_trial_one_gets_it() {
-    let world = World::new();
+    let world = world();
     let limits = Trials {
         max_per_day: 1,
         ..Trials::default()

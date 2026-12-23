@@ -5,6 +5,7 @@ use harness_ledger::runs::{self, CommandKey, SubmitRun};
 use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::{FixedClock, FixedIds, Ledger};
 use harness_protocol::contracts_generated::run_generated::{RunMode, Surface, TaskContract};
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -51,10 +52,26 @@ impl World {
 
     /// Submits a run with these limits in its contract.
     pub fn run(&self, run: &str, parent: Option<&str>, caps: &Value) {
-        self.run_until(run, parent, caps, None);
+        self.submit(run, parent, caps, None, None);
     }
 
     pub fn run_until(&self, run: &str, parent: Option<&str>, caps: &Value, deadline: Option<&str>) {
+        self.submit(run, parent, caps, deadline, None);
+    }
+
+    /// Submits a run that says where it comes from.
+    pub fn run_from(&self, run: &str, parent: Option<&str>, origin: Option<OriginId>) {
+        self.submit(run, parent, &json!({}), None, origin);
+    }
+
+    fn submit(
+        &self,
+        run: &str,
+        parent: Option<&str>,
+        caps: &Value,
+        deadline: Option<&str>,
+        origin: Option<OriginId>,
+    ) {
         let mut contract = json!({
             "run_id": run, "session_id": "session-one",
             "project": {"project_id": "project-one", "root": "/Users/example/project", "display_name": "Project one"},
@@ -76,6 +93,6 @@ impl World {
             contract,
             parent_run_id: parent.map(str::to_owned),
         };
-        runs::submit(&self.ledger, request).unwrap();
+        runs::submit_from(&self.ledger, request, origin).unwrap();
     }
 }

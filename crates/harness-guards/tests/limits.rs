@@ -5,7 +5,7 @@ mod common;
 
 use common::{Home, mode};
 use harness_guards::Code;
-use harness_guards::limits::{Cap, Limits, Trials};
+use harness_guards::limits::{Cap, Limits, SetBy, Trials};
 use std::os::unix::fs::symlink;
 
 #[test]
@@ -34,6 +34,96 @@ fn a_file_changes_what_it_names() {
     assert_eq!(
         limits.trials.max_per_cluster,
         Trials::default().max_per_cluster
+    );
+}
+
+/// Whoever writes a limit of tokens has said nothing about money. Only the word `null` lifts the limit of zero dollars.
+#[test]
+fn a_day_that_names_only_tokens_still_costs_nothing() {
+    for (text, money) in [
+        (r#"{"day":{"max_tokens":1000000}}"#, Some(0.0)),
+        (r#"{"day":{}}"#, Some(0.0)),
+        ("{}", Some(0.0)),
+        (r#"{"trials":{"max_per_day":1}}"#, Some(0.0)),
+        (r#"{"day":{"max_cost_usd":null}}"#, None),
+        (r#"{"day":{"max_cost_usd":3}}"#, Some(3.0)),
+    ] {
+        let home = Home::new();
+        home.write("limits.json", text);
+        assert_eq!(
+            Limits::read(home.path()).unwrap().day.max_cost_usd,
+            money,
+            "{text}"
+        );
+    }
+}
+
+/// The same for one provider: what it does not name is the limit of every provider.
+#[test]
+fn a_provider_that_names_only_tokens_keeps_the_money_limit_of_all_providers() {
+    let home = Home::new();
+    home.write(
+        "limits.json",
+        r#"{"provider_day":{"max_cost_usd":2,"max_tokens":9},
+            "providers":{"a":{"max_tokens":7},"b":{},"c":{"max_cost_usd":null}}}"#,
+    );
+    let limits = Limits::read(home.path()).unwrap();
+    let cap = |id| {
+        let cap = limits.of_provider(id);
+        (cap.max_tokens, cap.max_cost_usd)
+    };
+    assert_eq!(cap("a"), (Some(7), Some(2.0)));
+    assert_eq!(cap("b"), (Some(9), Some(2.0)));
+    assert_eq!(cap("c"), (Some(9), None));
+    assert_eq!(cap("d"), (Some(9), Some(2.0)));
+}
+
+/// The list says of every limit who set it, also when what the owner wrote equals the default.
+#[test]
+fn every_limit_says_who_set_it() {
+    let shown = |text: Option<&str>, path: &str| {
+        let home = Home::new();
+        if let Some(text) = text {
+            home.write("limits.json", text);
+        }
+        let (_, shown) = Limits::read_shown(home.path()).unwrap();
+        let found = shown.iter().find(|limit| limit.path == path).unwrap();
+        (found.value.to_string(), found.set_by)
+    };
+    let zero = ("0.0".to_owned(), SetBy::Default);
+    assert_eq!(shown(None, "/day/max_cost_usd"), zero);
+    let tokens = Some(r#"{"day":{"max_tokens":5}}"#);
+    assert_eq!(shown(tokens, "/day/max_cost_usd"), zero);
+    for (text, path, value) in [
+        (r#"{"day":{"max_tokens":5}}"#, "/day/max_tokens", "5"),
+        (r#"{"day":{"max_cost_usd":0}}"#, "/day/max_cost_usd", "0.0"),
+        (
+            r#"{"day":{"max_cost_usd":null}}"#,
+            "/day/max_cost_usd",
+            "null",
+        ),
+        (
+            r#"{"providers":{"a/b":{"max_tokens":7}}}"#,
+            "/providers/a~1b/max_tokens",
+            "7",
+        ),
+        // What this provider does not name was written for all of them.
+        (
+            r#"{"provider_day":{"max_cost_usd":2},"providers":{"a":{}}}"#,
+            "/providers/a/max_cost_usd",
+            "2.0",
+        ),
+    ] {
+        assert_eq!(
+            shown(Some(text), path),
+            (value.to_owned(), SetBy::Owner),
+            "{text}"
+        );
+    }
+    let trials = Some(r#"{"trials":{"max_per_day":2}}"#);
+    assert_eq!(
+        shown(trials, "/trials/cooldown_hours"),
+        ("24".to_owned(), SetBy::Default)
     );
 }
 

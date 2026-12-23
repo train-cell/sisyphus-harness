@@ -204,6 +204,35 @@ fn without_an_owners_word_nothing_costs_money() {
     );
 }
 
+/// A model on this computer has no bill. Whoever calls it says 0 before the call and 0 after it.
+#[test]
+fn with_the_defaults_a_local_call_runs_and_is_settled_and_one_without_a_price_does_not() {
+    let world = World::new();
+    world.run("a", None, &json!({"max_tokens": 1000}));
+    let limits = Limits::read(world.home.path()).unwrap();
+    let entry = reserve(&world, &limits, &wish("a", 1, 100, Some(0.0))).unwrap();
+    let settle = |entry: &BudgetEntry, cost_usd| {
+        let used = Outcome::Used {
+            tokens: Some(80),
+            cost_usd,
+        };
+        world
+            .ledger
+            .write(|tx| budget::settle_in(tx, &entry.entry_id, 0, used))
+            .unwrap()
+            .kind
+    };
+    assert_eq!(settle(&entry, Some(0.0)), BudgetEntryKind::Settled);
+    assert_eq!(
+        code(reserve(&world, &limits, &wish("a", 2, 100, None))),
+        "ERR_PRICE_UNKNOWN"
+    );
+    // Without the 0 at the end the charge stays open, because nobody said what it cost.
+    let entry = reserve(&world, &limits, &wish("a", 2, 100, Some(0.0))).unwrap();
+    assert_eq!(settle(&entry, None), BudgetEntryKind::Uncertain);
+    assert_eq!(settle(&entry, Some(0.0)), BudgetEntryKind::Settled);
+}
+
 #[test]
 fn a_free_call_is_allowed_when_the_money_is_used_up() {
     let world = World::new();
