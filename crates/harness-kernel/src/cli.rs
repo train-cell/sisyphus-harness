@@ -7,6 +7,7 @@ use crate::home::Home;
 use crate::lock::{LockOutcome, acquire};
 use crate::server;
 use clap::Parser;
+use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -35,7 +36,10 @@ pub struct Args {
 pub fn run() -> i32 {
     // The method table is printed before anything else: it needs no app home, and starts nothing.
     if std::env::args().skip(1).any(|arg| arg == "--methods") {
-        println!("{}", crate::catalog::catalog());
+        // A closed pipe (`| head -1`) is not an error of the listing: the write is ignored, and the exit is 0.
+        let mut out = std::io::stdout().lock();
+        let _ = writeln!(out, "{}", crate::catalog::catalog());
+        let _ = out.flush();
         return EXIT_OK;
     }
     let args = match Args::try_parse() {
