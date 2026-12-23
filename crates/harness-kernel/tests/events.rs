@@ -387,28 +387,97 @@ fn a_worker_may_follow_its_run_but_not_end_it() {
 }
 
 #[test]
-fn a_cancel_reason_is_a_state_reason_and_free_text_is_refused_with_its_rule() {
+fn a_cancel_note_is_free_text_kept_in_the_event_and_the_kernel_sets_the_reason() {
     let home = Home::new();
     let _kernel = start(&home);
-    let mut client = world(&home, &["run-reason"]);
-    for text in ["user cancel", "Ακύρωση από τον χρήστη", "Ends-With-Caps"] {
+    let mut client = world(&home, &["run-note", "run-sys", "run-long"]);
+    let note = "Ακύρωση από τον χρήστη, επειδή άλλαξε η ανάγκη";
+    let cancelled = client.call(
+        "run.cancel",
+        json!({"command_id": "cmd-note", "run_id": "run-note", "reason": note}),
+    );
+    assert_eq!(
+        cancelled["result"]["run"]["state"],
+        json!("cancelled"),
+        "{cancelled}"
+    );
+    let receipt = client.call("run.receipt", json!({"run_id": "run-note"}));
+    assert_eq!(
+        receipt["result"]["receipt"]["state_reason"],
+        json!("user_cancelled"),
+        "the kernel sets the typed reason from the owner: {receipt}"
+    );
+    let events = client.call("run.events", json!({"run_id": "run-note", "after_seq": 0}));
+    let kept = events["result"]["events"]
+        .as_array()
+        .expect("events")
+        .iter()
+        .any(|event| event["payload"]["cancel_note"] == json!(note));
+    assert!(kept, "the note is kept in the event: {events}");
+
+    let mut system = Client::connect(&home.socket());
+    system.handshake(Some(&home.token("system.token")));
+    let by_system = system.call(
+        "run.cancel",
+        json!({"command_id": "cmd-sys", "run_id": "run-sys", "reason": "ο χρόνος έληξε"}),
+    );
+    assert_eq!(
+        by_system["result"]["run"]["state"],
+        json!("cancelled"),
+        "{by_system}"
+    );
+    let system_receipt = system.call("run.receipt", json!({"run_id": "run-sys"}));
+    assert_eq!(
+        system_receipt["result"]["receipt"]["state_reason"],
+        json!("system_cancelled")
+    );
+
+    for text in [String::new(), "α".repeat(501)] {
         let refused = client.call(
             "run.cancel",
-            json!({"command_id": "cmd-text", "run_id": "run-reason", "reason": text}),
+            json!({"command_id": "cmd-long", "run_id": "run-long", "reason": text}),
         );
-        assert_eq!(refused["error"]["code"], json!(-32602), "{text}: {refused}");
-        assert!(
+        assert_eq!(
+            refused["error"]["data"]["code"],
+            json!("ERR_SCHEMA_LENGTH"),
+            "{refused}"
+        );
+        assert_eq!(
             refused["error"]["message"]
                 .as_str()
-                .unwrap_or("")
-                .contains("state reason"),
-            "the message names the rule: {refused}"
+                .is_some_and(|m| m.contains("/reason")),
+            true,
+            "{refused}"
         );
     }
-    let state = client.call("run.get", json!({"run_id": "run-reason"}));
+    let state = client.call("run.get", json!({"run_id": "run-long"}));
     assert_eq!(
         state["result"]["state"],
         json!("accepted"),
         "a refused cancel changed nothing"
+    );
+}
+
+/// A cancelled run's receipt, as `run.receipt` returns it through the socket, passes the rule that a receipt which
+/// did not succeed has a state reason (the carried rule of `harness_kernel::rules::CARRIED`).
+#[test]
+fn a_cancelled_runs_receipt_through_the_socket_passes_its_rule() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut client = world(&home, &["run-rule"]);
+    let cancelled = client.call(
+        "run.cancel",
+        json!({"command_id": "cmd-rule", "run_id": "run-rule", "reason": "μη αναγκαία"}),
+    );
+    assert_eq!(
+        cancelled["result"]["run"]["state"],
+        json!("cancelled"),
+        "{cancelled}"
+    );
+    let read = client.call("run.receipt", json!({"run_id": "run-rule"}));
+    let receipt = &read["result"]["receipt"];
+    assert!(
+        harness_kernel::rules::check("ResultReceipt", receipt).is_ok(),
+        "the receipt the socket returns passes the rule: {read}"
     );
 }

@@ -326,6 +326,23 @@ impl ArtifactStore {
         Ok(ids)
     }
 
+    /// The ids of the archived organs, sorted. An archive is kept until the organ is restored or removed.
+    pub fn archived(&self) -> Result<Vec<String>, StoreError> {
+        if !self.archives_dir().is_dir() {
+            return Ok(Vec::new());
+        }
+        let mut ids = Vec::new();
+        for entry in fs::read_dir(self.archives_dir())? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if entry.file_type()?.is_dir() && !name.starts_with('.') && is_id(&name) {
+                ids.push(name);
+            }
+        }
+        ids.sort();
+        Ok(ids)
+    }
+
     /// The digests of the stored versions of one artifact, sorted.
     pub fn versions(&self, artifact_id: &str) -> Result<Vec<String>, StoreError> {
         check_id(artifact_id)?;

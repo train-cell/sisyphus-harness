@@ -12,6 +12,7 @@
 pub mod client;
 pub mod fake;
 
+use serde_json::Value;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -139,4 +140,12 @@ pub fn mode_of(path: &Path) -> u32 {
         .permissions()
         .mode()
         & 0o777
+}
+
+/// The proof that a fault point killed a process: the marker file's JSON line, `{"fault", "count", "pid"}`.
+/// `None` when the marker has no such line.
+pub fn fault_proof(marker: &Path) -> Option<Value> {
+    let text = std::fs::read_to_string(marker).ok()?;
+    text.lines()
+        .find_map(|line| serde_json::from_str::<Value>(line).ok())
 }

@@ -85,3 +85,37 @@ fn the_module_has_no_rule_that_the_readme_does_not_name() {
     );
     assert_eq!(RULES.len(), README_RULES.len());
 }
+
+/// Every rule is carried through the socket by a registered method, or it is listed with the chunk that brings
+/// the method that carries it. The list is read here, and the chunk must exist in the plan (round 2, point 6).
+#[test]
+fn every_rule_is_carried_by_a_registered_method_or_listed_with_its_chunk() {
+    use harness_kernel::rules::{CARRIED, NOT_CARRIED};
+    use harness_kernel::table::{self, State};
+    let plan =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/PLAN.md"))
+            .expect("the plan is read");
+    let mut seen = BTreeSet::new();
+    for (rule, method) in CARRIED {
+        let spec = table::find(method).unwrap_or_else(|| panic!("{method} is not in the table"));
+        assert_eq!(
+            spec.state,
+            State::Registered,
+            "{method} carries {rule} and is registered"
+        );
+        assert!(seen.insert(*rule), "{rule} is listed once");
+    }
+    for (rule, chunk, reason) in NOT_CARRIED {
+        assert!(!reason.is_empty(), "{rule} says why no method carries it");
+        assert!(
+            plan.contains(&format!("**{chunk} ")),
+            "{rule} names chunk {chunk}, which the plan has"
+        );
+        assert!(seen.insert(*rule), "{rule} is listed once");
+    }
+    let every: BTreeSet<&str> = RULES.iter().map(|rule| rule.id).collect();
+    assert_eq!(
+        seen, every,
+        "every rule of the module is carried or listed, and nothing else is"
+    );
+}

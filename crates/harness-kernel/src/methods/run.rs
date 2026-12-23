@@ -6,6 +6,7 @@
 
 use super::{Context, id_param, only_keys};
 use crate::errors::KernelError;
+use crate::session::Principal;
 use crate::tokens::RunClaims;
 use harness_ledger::effects;
 use harness_ledger::runs::RunRecord;
@@ -101,16 +102,15 @@ pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     validate("CancelRequest", params).map_err(|error| KernelError::params(&error))?;
     let request: CancelRequest =
         harness_protocol::decode::decode(params).map_err(|error| KernelError::params(&error))?;
-    let reason = request
-        .reason
-        .unwrap_or_else(|| "user_cancelled".to_owned());
-    if !is_state_reason(&reason) {
-        return Err(KernelError::params(&ContractError::new(
-            Code::SchemaPattern,
-            "/reason",
-            "reason must be a state reason in lower case with underscores, such as user_cancelled",
-        )));
-    }
+    // The typed reason comes from the caller, never from the text (decision 0002). The text is the person's note.
+    let reason = match context.principal {
+        Principal::Owner => "user_cancelled",
+        Principal::System => "system_cancelled",
+        Principal::Worker(_) => "worker_cancelled",
+        Principal::Anonymous => {
+            return Err(KernelError::unauthenticated("this method needs a token"));
+        }
+    };
     let answer = runs::cancel(
         &context.app.ledger,
         &CancelRun {
@@ -119,7 +119,8 @@ pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
                 command_id: request.command_id.0.clone(),
             },
             run_id: request.run_id.0.clone(),
-            reason,
+            reason: reason.to_owned(),
+            note: request.reason,
         },
     )
     .map_err(KernelError::from)?;
@@ -140,7 +141,9 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         run_id,
     )
     .map_err(KernelError::from)?;
-    Ok(json!({"run": to_value(&answer.value)?}))
+    // The resume started a new lease epoch, so the reply carries the token of that epoch.
+    let token = context.app.runs.mint(&claims_of(&answer.value)?);
+    Ok(json!({"run": to_value(&answer.value)?, "run_token": token}))
 }
 
 /// `run.receipt`: the receipt of an ended run, or `null` while the run is still going.
@@ -221,21 +224,28 @@ pub fn events(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             "follow must be true or false",
         )));
     }
-    let events = runs::events_after(&context.app.ledger, run_id, after_seq, limit)
-        .map_err(KernelError::from)?;
-    let last_seq = events.last().map_or(after_seq, |event| event.run_seq);
+    let feed =
+        runs::feed(&context.app.ledger, run_id, after_seq, limit).map_err(KernelError::from)?;
+    let head_seq = feed.record.last_seq;
+    if !feed.contiguous {
+        // The cursor cannot be caught up from rows: the answer is the committed mark and the run record of the
+        // same commit, and the reader continues from the mark.
+        return Ok(json!({
+            "run_id": run_id,
+            "events": [],
+            "last_seq": head_seq,
+            "head_seq": head_seq,
+            "reset": {
+                "cursor": head_seq,
+                "snapshot": to_value(&feed.record)?,
+            },
+        }));
+    }
+    let last_seq = feed.events.last().map_or(after_seq, |event| event.run_seq);
     Ok(json!({
         "run_id": run_id,
-        "events": to_value(&events)?,
+        "events": to_value(&feed.events)?,
         "last_seq": last_seq,
+        "head_seq": head_seq,
     }))
-}
-
-/// A state reason: a lower-case word of letters, digits and underscores, at most 64 characters, that starts
-/// with a letter (the pattern of `StateReason` in schemas/run.schema.json).
-fn is_state_reason(text: &str) -> bool {
-    let mut chars = text.chars();
-    text.len() <= 64
-        && chars.next().is_some_and(|first| first.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }

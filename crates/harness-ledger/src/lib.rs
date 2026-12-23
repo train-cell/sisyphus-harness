@@ -22,6 +22,7 @@ pub mod handoffs;
 pub mod ids;
 pub mod journal;
 mod ledger;
+pub mod lists;
 pub mod memory;
 pub mod migrate;
 mod open;

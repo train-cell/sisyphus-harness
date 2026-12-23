@@ -1,11 +1,13 @@
-//! Fault points of the kernel for the kill tests (decision 0002, "Fault points"). The same small module as the
-//! ledger and the store, because the crates do not depend on each other.
+//! Fault points for the kill tests (decision 0002, "Fault points"; the protocol of docs/guides/TESTKIT.md).
 //!
-//! `HARNESS_FAULT=<name>` or `HARNESS_FAULT=<name>:<n>` makes the process kill itself with SIGKILL at
-//! the n-th time (the first by default) that the code reaches the point. Only debug builds read the
-//! variable; a release build never kills.
+//! `HARNESS_FAULT=<name>` or `HARNESS_FAULT=<name>:<n>` kills the process with SIGKILL at the n-th visit of
+//! that point (the first by default). Before the signal the process appends one JSON line to the file named
+//! by `HARNESS_FAULT_MARKER`: `{"fault": ..., "count": n, "pid": ...}`, the proof that it died there. When the
+//! proof cannot be written, or the signal cannot be sent, the process goes on, because a kill without proof
+//! does not count. After the signal the thread only waits: the process ends by SIGKILL and by nothing else.
+//! Only debug builds read the variables; a release build never kills.
 
-/// The fault points that the kernel owns: a reply is about to be sent, and an effect has been dispatched.
+/// The fault points of this crate, in the order of the code.
 pub const POINTS: &[&str] = &["kernel.reply.before_send", "kernel.effect.after_dispatch"];
 
 /// Every fault point of this crate, in the order of the code.
@@ -14,22 +16,20 @@ pub const fn points() -> &'static [&'static str] {
     POINTS
 }
 
+#[cfg(debug_assertions)]
 mod armed {
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    /// The point named by the environment, with the number of the visit that kills the process.
-    pub struct Armed {
-        pub name: String,
-        pub nth: u64,
-        pub seen: AtomicU64,
+    /// The point named by the environment, with the visit that kills.
+    struct Armed {
+        name: String,
+        nth: u64,
+        seen: AtomicU64,
     }
 
-    /// Reads `HARNESS_FAULT` once. An unknown or bad number kills nothing. A release build never reads it.
-    pub fn current() -> Option<&'static Armed> {
-        if !cfg!(debug_assertions) {
-            return None;
-        }
+    /// Reads `HARNESS_FAULT` once. A bad number kills nothing.
+    fn armed() -> Option<&'static Armed> {
         static ARMED: OnceLock<Option<Armed>> = OnceLock::new();
         ARMED
             .get_or_init(|| {
@@ -47,34 +47,62 @@ mod armed {
             .as_ref()
     }
 
-    impl Armed {
-        /// Counts one visit of `name`; true when this visit is the one that kills.
-        pub fn visit(&self, name: &str) -> bool {
-            name == self.name && self.seen.fetch_add(1, Ordering::SeqCst) + 1 == self.nth
+    /// Counts one visit of `name`. Returns the visit number when this visit is the one that kills.
+    pub fn visit(name: &str) -> Option<u64> {
+        let armed = armed()?;
+        if name != armed.name {
+            return None;
         }
+        let seen = armed.seen.fetch_add(1, Ordering::SeqCst) + 1;
+        (seen == armed.nth).then_some(seen)
     }
 }
 
-/// Kills the process with SIGKILL when `name` is the armed fault point and this is its visit. A release
-/// build never kills: `armed::current` returns nothing there.
-pub fn point(name: &str) {
-    debug_assert!(POINTS.contains(&name), "unknown fault point {name}");
-    if let Some(armed) = armed::current()
-        && armed.visit(name)
+/// Writes the proof and kills the process. Returns only when the process could not be killed.
+#[cfg(debug_assertions)]
+fn die(name: &str, visit: u64) {
+    use std::io::Write;
+    if let Ok(marker) = std::env::var("HARNESS_FAULT_MARKER")
+        && !marker.is_empty()
     {
-        use nix::sys::signal::{Signal, kill};
-        use nix::unistd::Pid;
-        let killed = kill(Pid::this(), Signal::SIGKILL);
-        // SIGKILL cannot be caught. It may arrive a moment after `kill` returns, so this thread waits for it
-        // instead of running on; only a failed kill aborts.
-        if let Err(error) = killed {
-            eprintln!("fault point {name}: the kill could not be sent: {error}");
-            std::process::abort();
-        }
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(1));
+        let line = format!(
+            "{{\"fault\":\"{name}\",\"count\":{visit},\"pid\":{}}}\n",
+            std::process::id()
+        );
+        let written = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&marker)
+            .and_then(|mut file| file.write_all(line.as_bytes()));
+        if let Err(error) = written {
+            eprintln!(
+                "fault point {name}: the proof was not written, so the process goes on: {error}"
+            );
+            return;
         }
     }
+    if let Err(error) =
+        nix::sys::signal::kill(nix::unistd::Pid::this(), nix::sys::signal::Signal::SIGKILL)
+    {
+        eprintln!(
+            "fault point {name}: the kill could not be sent, so the process goes on: {error}"
+        );
+        return;
+    }
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
+/// Kills the process when `name` is the armed point and this is its visit. A release build does nothing.
+pub fn point(name: &str) {
+    debug_assert!(POINTS.contains(&name), "unknown fault point {name}");
+    #[cfg(debug_assertions)]
+    if let Some(visit) = armed::visit(name) {
+        die(name, visit);
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = name;
 }
 
 #[cfg(test)]

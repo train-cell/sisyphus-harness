@@ -213,3 +213,58 @@ fn a_blob_stored_by_two_projects_is_readable_by_each_of_them() {
         "a project that did not store it cannot read it"
     );
 }
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).expect("two hex digits"))
+        .collect()
+}
+
+/// Content that an earlier start stored is read in ranges after a restart, and it can be stored again.
+#[test]
+fn stored_content_is_read_in_ranges_after_a_restart_and_can_be_stored_again() {
+    let home = Home::new();
+    let mut first = start(&home);
+    let content = "Σίσυφος, ανάγνωση σε κομμάτια ".repeat(40).into_bytes();
+    let put = json!({"project_id": "proj-alpha", "retention_class": "session", "data_hex": hex(&content)});
+    let mut client = owner(&home);
+    let digest = client.call("store.put_blob", put.clone())["result"]["sha256"]
+        .as_str()
+        .expect("a digest")
+        .to_owned();
+    first.stop();
+
+    let _restarted = start(&home);
+    let mut after = owner(&home);
+    let half = content.len() / 2;
+    let head = after.call(
+        "store.get_blob",
+        json!({"sha256": digest, "project_id": "proj-alpha", "offset": 0, "length": half}),
+    );
+    let tail = after.call(
+        "store.get_blob",
+        json!({"sha256": digest, "project_id": "proj-alpha", "offset": half, "length": content.len() - half}),
+    );
+    let mut read = unhex(
+        head["result"]["data_hex"]
+            .as_str()
+            .expect("the head is data"),
+    );
+    read.extend(unhex(
+        tail["result"]["data_hex"]
+            .as_str()
+            .expect("the tail is data"),
+    ));
+    assert_eq!(
+        read, content,
+        "the ranges make the content back, after a restart"
+    );
+    assert_eq!(head["result"]["total"], json!(content.len()));
+    let again = after.call("store.put_blob", put);
+    assert_eq!(
+        again["result"]["sha256"],
+        json!(digest),
+        "stored again after a restart: {again}"
+    );
+}

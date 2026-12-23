@@ -34,6 +34,50 @@ pub struct BlobRecord {
     pub created_at: String,
 }
 
+/// A blob as the ledger keeps it, for any caller who knows the digest: the row, and the project that stored it
+/// first. Access is a different question (`has_access`); this answer does not grant it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundBlob {
+    /// The digest.
+    pub sha256: String,
+    /// The project that stored the content first.
+    pub project_id: String,
+    /// Its size in bytes.
+    pub bytes: i64,
+    /// How long it is kept.
+    pub retention_class: String,
+    /// When it was first added.
+    pub created_at: String,
+}
+
+/// Finds a blob row by its digest, or nothing when no project has stored it. The row survives a restart.
+pub fn find(ledger: &Ledger, sha256: &str) -> Result<Option<FoundBlob>> {
+    if !is_sha256_hex(sha256) {
+        return Err(LedgerError::ContractRule {
+            path: "/sha256".into(),
+            message: "a blob is named by its SHA-256".into(),
+        });
+    }
+    ledger.read(|connection| {
+        connection
+            .query_row(
+                "SELECT sha256, project_id, bytes, retention_class, created_at FROM blobs WHERE sha256 = ?1",
+                params![sha256],
+                |row| {
+                    Ok(FoundBlob {
+                        sha256: row.get(0)?,
+                        project_id: row.get(1)?,
+                        bytes: row.get(2)?,
+                        retention_class: row.get(3)?,
+                        created_at: row.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(LedgerError::from)
+    })
+}
+
 /// Stores content for a project. Storing the same digest again is a grant to this project, not a second file;
 /// a longer retention class replaces a shorter one. The same digest with another size is refused.
 pub fn put(
@@ -181,18 +225,13 @@ pub fn reclaim(ledger: &Ledger, cutoff: &str) -> Result<Vec<String>> {
             message: "the cutoff is a UTC time".into(),
         });
     }
+    // Nothing to take means nothing to write: a start or a daily pass with no garbage makes no commit, so the
+    // ledger file is not touched. The write below asks the same question again, under its own lock.
+    if candidates(ledger, cutoff)?.is_empty() {
+        return Ok(Vec::new());
+    }
     ledger.write(|tx| {
-        let digests: Vec<String> = {
-            let mut statement = tx.prepare(
-                "SELECT sha256 FROM blobs b WHERE b.retention_class <> 'permanent'
-                   AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256 = b.sha256)
-                   AND NOT EXISTS (SELECT 1 FROM blob_access a WHERE a.sha256 = b.sha256 AND a.stored_at >= ?1)
-                 ORDER BY sha256",
-            )?;
-            statement
-                .query_map([cutoff], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?
-        };
+        let digests = candidates_on(tx, cutoff)?;
         for digest in &digests {
             // Access rows reference the blob, so they go first.
             tx.execute("DELETE FROM blob_access WHERE sha256 = ?1", [digest])?;
@@ -200,6 +239,24 @@ pub fn reclaim(ledger: &Ledger, cutoff: &str) -> Result<Vec<String>> {
         }
         Ok(digests)
     })
+}
+
+/// The digests that a cleanup may take at `cutoff`, read without a write.
+fn candidates(ledger: &Ledger, cutoff: &str) -> Result<Vec<String>> {
+    ledger.read(|connection| candidates_on(connection, cutoff))
+}
+
+fn candidates_on(connection: &rusqlite::Connection, cutoff: &str) -> Result<Vec<String>> {
+    let mut statement = connection.prepare(
+        "SELECT sha256 FROM blobs b WHERE b.retention_class <> 'permanent'
+           AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256 = b.sha256)
+           AND NOT EXISTS (SELECT 1 FROM blob_access a WHERE a.sha256 = b.sha256 AND a.stored_at >= ?1)
+         ORDER BY sha256",
+    )?;
+    let digests = statement
+        .query_map([cutoff], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(digests)
 }
 
 fn check_inputs(sha256: &str, project_id: &str, bytes: i64) -> Result<()> {

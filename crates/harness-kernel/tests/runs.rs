@@ -216,9 +216,11 @@ fn a_worker_token_of_an_older_lease_epoch_is_stale_for_its_run() {
     assert_eq!(taken.lease_epoch, 1);
     let mut worker = Client::connect(&home.socket());
     worker.handshake(Some(&token));
-    let refused = worker.call("run.get", json!({"run_id": "run-lease"}));
+    // The stale token is not served: on its next tick the kernel says why, and closes the connection.
+    let refused = worker.read_message();
     assert_eq!(code_of(&refused), "ERR_STALE_LEASE", "answer {refused}");
     assert_eq!(refused["error"]["code"], json!(-32002));
+    assert!(worker.read_raw().is_none(), "the connection is closed");
 }
 
 #[test]
@@ -412,4 +414,86 @@ fn the_ledger_methods_are_for_the_system_only() {
     anonymous.handshake(None);
     let none = anonymous.call("ledger.session_get", json!({"session_id": "sess-7"}));
     assert_eq!(code_of(&none), "ERR_UNAUTHENTICATED", "answer {none}");
+}
+
+/// A resume gives a new lease epoch and a new token in its reply. The token from before the resume is stale for
+/// every method, including a method the worker may not call and `kernel.ping`, and the new token works.
+#[test]
+fn a_resume_gives_a_new_token_and_the_old_token_is_refused_at_once() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut client = setup(&home);
+    let answer = submit(
+        &mut client,
+        "cmd-resume-token",
+        contract("run-resume", "proj-alpha", "resume", None),
+    );
+    let old = answer["result"]["run_token"]
+        .as_str()
+        .expect("a run token")
+        .to_owned();
+    // A connection that holds the old token before the resume: the kernel closes it on the next tick.
+    let mut held = Client::connect(&home.socket());
+    held.handshake(Some(&old));
+    let ledger = Ledger::open(
+        &home.path().join("state").join("ledger.sqlite"),
+        Arc::new(SystemClock),
+        Arc::new(RandomIds),
+    )
+    .expect("the ledger opens beside the kernel");
+    harness_ledger::runs::take_lease(&ledger, "run-resume").expect("the lease is taken");
+    for to in [
+        harness_protocol::contracts_generated::run_generated::RunState::Running,
+        harness_protocol::contracts_generated::run_generated::RunState::WaitingInput,
+    ] {
+        harness_ledger::runs::transition(
+            &ledger,
+            &harness_ledger::runs::TransitionRun {
+                run_id: "run-resume".into(),
+                lease_epoch: 1,
+                to,
+                reason: None,
+            },
+        )
+        .expect("the run waits for input");
+    }
+    drop(ledger);
+    let resumed = owner(&home).call(
+        "run.resume",
+        json!({"command_id": "cmd-resume-now", "run_id": "run-resume"}),
+    );
+    let new = resumed["result"]["run_token"]
+        .as_str()
+        .expect("resume gives a new token")
+        .to_owned();
+    assert_ne!(new, old, "a new token");
+    assert_eq!(
+        resumed["result"]["run"]["lease_epoch"],
+        json!(2),
+        "{resumed}"
+    );
+
+    let told = held.read_message();
+    assert_eq!(
+        code_of(&told),
+        "ERR_STALE_LEASE",
+        "the held connection: {told}"
+    );
+    assert!(held.read_raw().is_none(), "the held connection is closed");
+    // A new connection with the old token is refused the same way.
+    let mut stale = Client::connect(&home.socket());
+    stale.handshake(Some(&old));
+    let refused = stale.read_message();
+    assert_eq!(
+        code_of(&refused),
+        "ERR_STALE_LEASE",
+        "a new connection: {refused}"
+    );
+    let mut fresh = Client::connect(&home.socket());
+    fresh.handshake(Some(&new));
+    let read = fresh.call("run.get", json!({"run_id": "run-resume"}));
+    assert!(
+        read.get("result").is_some(),
+        "the new token reads its run: {read}"
+    );
 }

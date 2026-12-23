@@ -1,0 +1,174 @@
+//! Handlers for the store methods that act on artifacts and organs (plan Appendix B, M1.1c). The store keeps
+//! the files, the versions and the live pointer; these handlers check each call, then call the store. The
+//! blob methods are in `store.rs`.
+
+use super::records::Listing;
+use super::store::sha256_param;
+use super::{Context, decode};
+use crate::errors::KernelError;
+use harness_protocol::contracts_generated::artifact_generated::ArtifactManifest;
+use harness_protocol::validate;
+use harness_store::names::{is_id, safe_relative_path};
+use harness_store::{ErrorCode, StoreError};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::fs;
+
+/// The largest page of artifact or organ ids.
+const MAX_PAGE: u32 = 200;
+
+/// One page of sorted keys after `after`, and the cursor of the next page.
+fn page(
+    keys: Vec<String>,
+    listing: &Listing,
+) -> Result<(Vec<String>, Option<String>), KernelError> {
+    if listing.limit == 0 || listing.limit > MAX_PAGE {
+        return Err(KernelError::contract_rule(
+            "/limit",
+            "a page holds one to 200 records",
+        ));
+    }
+    let after = listing.cursor.as_deref();
+    let rest: Vec<String> = keys
+        .into_iter()
+        .filter(|key| after.is_none_or(|cursor| key.as_str() > cursor))
+        .collect();
+    let limit = listing.limit as usize;
+    if rest.len() > limit {
+        let items: Vec<String> = rest[..limit].to_vec();
+        let next = items.last().cloned();
+        Ok((items, next))
+    } else {
+        Ok((rest, None))
+    }
+}
+
+/// `store.list_artifacts`: the artifacts, with the digest of each one that is live.
+pub fn list_artifacts(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: Listing = decode(params)?;
+    let (ids, next) = page(context.app.store.artifacts.list()?, &request)?;
+    let mut items = Vec::with_capacity(ids.len());
+    for id in ids {
+        let current = context.app.store.artifacts.current(&id)?;
+        items.push(json!({"artifact_id": id, "current_sha256": current}));
+    }
+    Ok(json!({"items": items, "next_cursor": next}))
+}
+
+/// `store.list_organs`: the archived organs, a page at a time.
+pub fn list_organs(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: Listing = decode(params)?;
+    let (ids, next) = page(context.app.store.artifacts.archived()?, &request)?;
+    Ok(json!({"items": ids, "next_cursor": next}))
+}
+
+#[derive(Serialize, Deserialize)]
+struct ArtifactRef {
+    artifact_id: String,
+    sha256: String,
+}
+
+fn artifact_id_of(text: &str) -> Result<&str, KernelError> {
+    if is_id(text) {
+        Ok(text)
+    } else {
+        Err(KernelError::params(
+            &harness_protocol::error::ContractError::new(
+                harness_protocol::error::Code::SchemaPattern,
+                "/artifact_id",
+                "an artifact id is a plain identifier",
+            ),
+        ))
+    }
+}
+
+/// `store.get_manifest`: one version of an artifact, checked against its digest.
+pub fn get_manifest(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: ArtifactRef = decode(params)?;
+    let id = artifact_id_of(&request.artifact_id)?;
+    let digest = sha256_param(&json!({"sha256": request.sha256}))?;
+    let manifest = context.app.store.artifacts.get_manifest(id, &digest)?;
+    serde_json::to_value(&manifest).map_err(|_| KernelError::internal())
+}
+
+#[derive(Serialize, Deserialize)]
+struct StageRequest {
+    candidate: String,
+    manifest: Value,
+}
+
+/// `store.stage_candidate`: a candidate folder under `candidates/` becomes a stored version (system only). The
+/// manifest is checked against its schema first, then the store checks the files against it.
+pub fn stage_candidate(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: StageRequest = decode(params)?;
+    let name = safe_relative_path(&request.candidate)?;
+    validate("ArtifactManifest", &request.manifest).map_err(|error| KernelError::params(&error))?;
+    let manifest: ArtifactManifest =
+        serde_json::from_value(request.manifest).map_err(|_| KernelError::internal())?;
+    let folder = context.app.home.root().join("candidates").join(&name);
+    if !fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_dir()) {
+        return Err(
+            StoreError::new(ErrorCode::NotFound, "no candidate folder has that name").into(),
+        );
+    }
+    let digest = context.app.store.artifacts.stage(&folder, &manifest)?;
+    Ok(json!({"artifact_id": manifest.artifact_id.0, "sha256": digest}))
+}
+
+/// `store.approve_and_promote`: a version becomes live only with a person's approval receipt. That receipt
+/// arrives with the trust chunk (M1.2), so every call is refused here after its parameters are checked. The
+/// switch itself is tested in the store (`harness-store/tests/switch.rs`).
+pub fn approve_and_promote(_context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: ArtifactRef = decode(params)?;
+    artifact_id_of(&request.artifact_id)?;
+    sha256_param(&json!({"sha256": request.sha256}))?;
+    Err(KernelError::new(
+        -32005,
+        "ERR_APPROVAL_REQUIRED",
+        "promotion needs a person's approval receipt, which arrives with the trust chunk (M1.2)",
+    ))
+}
+
+/// `store.rollback`: moves the live pointer back to an earlier version. The store reads no policy flag for it.
+pub fn rollback(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: ArtifactRef = decode(params)?;
+    let id = artifact_id_of(&request.artifact_id)?;
+    let digest = sha256_param(&json!({"sha256": request.sha256}))?;
+    let receipt = context.app.store.artifacts.rollback(id, &digest)?;
+    serde_json::to_value(&receipt).map_err(|_| KernelError::internal())
+}
+
+#[derive(Serialize, Deserialize)]
+struct IdRef {
+    artifact_id: String,
+}
+
+/// `store.check_drift`: whether the live folder differs from the promoted version.
+pub fn check_drift(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: IdRef = decode(params)?;
+    let id = artifact_id_of(&request.artifact_id)?;
+    let report = context.app.store.artifacts.check_drift(id)?;
+    Ok(json!({
+        "artifact_id": report.artifact_id,
+        "promoted": report.promoted,
+        "live": report.live,
+        "drifted": report.drifted,
+        "detail": report.detail,
+    }))
+}
+
+/// `store.archive_organ`: keeps a byte-for-byte copy of an organ's live folder (system only).
+pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: IdRef = decode(params)?;
+    let id = artifact_id_of(&request.artifact_id)?;
+    let digest = context.app.store.artifacts.archive(id)?;
+    Ok(json!({"artifact_id": id, "archived_sha256": digest}))
+}
+
+/// `store.restore_organ`: restores an archived organ to its live folder (system only).
+pub fn restore_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: IdRef = decode(params)?;
+    let id = artifact_id_of(&request.artifact_id)?;
+    context.app.store.artifacts.restore(id)?;
+    Ok(json!({"artifact_id": id, "restored": true}))
+}

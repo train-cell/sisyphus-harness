@@ -173,3 +173,35 @@ fn an_open_switch_blocks_archive() {
         .expect_err("open switch");
     assert_eq!(refused.code(), ErrorCode::ReconcileRequired);
 }
+
+/// Lists the archived organs: an organ that was archived is listed, one that was not archived is not.
+#[test]
+fn archived_lists_the_archived_organs_only() {
+    let env = Env::new();
+    let staged = env.scratch("organ-listed");
+    let manifest = write_candidate(
+        &staged,
+        "organ-listed",
+        ArtifactKind::Skill,
+        TrustRing::Ring2b,
+        None,
+        &[part("a.txt", b"one")],
+    );
+    env.store().artifacts.stage(&staged, &manifest).expect("stage");
+    let other = env.scratch("organ-other");
+    let other_manifest = write_candidate(
+        &other,
+        "organ-other",
+        ArtifactKind::Skill,
+        TrustRing::Ring2b,
+        None,
+        &[part("b.txt", b"two")],
+    );
+    env.store().artifacts.stage(&other, &other_manifest).expect("stage");
+    assert!(env.store().artifacts.archived().expect("list").is_empty());
+    env.store().artifacts.archive("organ-listed").expect("archive");
+    assert_eq!(
+        env.store().artifacts.archived().expect("list"),
+        vec!["organ-listed".to_string()]
+    );
+}

@@ -110,6 +110,9 @@ struct Subscription {
 /// other calls of the connection.
 const PUMP_PAGE: u32 = 100;
 
+/// How far a subscriber may fall behind the committed mark before it is sent `run.reset` instead of the events.
+pub const MAX_BEHIND: i64 = 1000;
+
 /// The protocol state of one connection.
 pub struct Session {
     app: Arc<App>,
@@ -131,28 +134,55 @@ impl Session {
         self.principal.is_some()
     }
 
-    /// The `run.event` notifications that are due on this connection: the committed events of its
-    /// subscription after the cursor, in order. A row is sent once, and the cursor moves only past what was
-    /// read, so a reconnecting client that asks from its own cursor sees no gap and no duplicate.
-    pub fn pump(&mut self) -> Vec<Value> {
+    /// True when this connection is a subscriber of `run.events` with `follow: true`.
+    pub fn is_subscribed(&self) -> bool {
+        self.subscription.is_some()
+    }
+
+    /// The notifications that are due on this connection. A subscriber gets the committed events of its run
+    /// after its cursor, in order, and each row once: the rows are read from the durable ledger, so an event
+    /// committed between the answer and the next read is not lost (the ledger is the buffer). The cursor moves
+    /// only past what was sent.
+    ///
+    /// A subscriber that has a gap behind its cursor, or that is more than [`MAX_BEHIND`] events behind the
+    /// committed mark, is sent `run.reset` instead: the committed mark, and the run record of the same commit
+    /// as a snapshot. It then continues from that mark. A worker whose lease has moved on is refused with
+    /// `ERR_STALE_LEASE`, and the caller closes the connection.
+    pub fn pump(&mut self) -> Result<Vec<Value>, KernelError> {
+        if let Some(principal) = &self.principal {
+            self.check_lease_first(principal)?;
+        }
         let Some(subscription) = self.subscription.as_mut() else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        let Ok(events) = runs::events_after(
+        let feed = runs::feed(
             &self.app.ledger,
             &subscription.run_id,
             subscription.cursor,
             PUMP_PAGE,
-        ) else {
-            return Vec::new();
-        };
-        events
+        )
+        .map_err(KernelError::from)?;
+        let head = feed.record.last_seq;
+        if !feed.contiguous || head - subscription.cursor > MAX_BEHIND {
+            subscription.cursor = head;
+            let snapshot =
+                serde_json::to_value(&feed.record).map_err(|_| KernelError::internal())?;
+            return Ok(vec![notification(
+                "run.reset",
+                json!({
+                    "run_id": subscription.run_id,
+                    "cursor": head,
+                    "snapshot": snapshot,
+                }),
+            )]);
+        }
+        feed.events
             .into_iter()
-            .filter_map(|event| {
+            .map(|event| {
                 subscription.cursor = event.run_seq;
                 serde_json::to_value(&event)
-                    .ok()
                     .map(|value| notification("run.event", value))
+                    .map_err(|_| KernelError::internal())
             })
             .collect()
     }
@@ -346,7 +376,10 @@ impl Session {
                 close: true,
             };
         }
-        let message = match self.check(method, params, claims, &principal) {
+        let checked = self
+            .check_lease_first(&principal)
+            .and_then(|()| self.check(method, params, claims, &principal));
+        let message = match checked {
             Err(error) => failure(Some(id), &error),
             Ok(handler) => {
                 let context = Context {
@@ -422,6 +455,20 @@ impl Session {
             self.check_run(params, claims, principal)?;
         }
         Ok(handler)
+    }
+
+    /// A worker's token is refused first, for every method, once its run has moved to a later lease epoch
+    /// (decision 0002). This runs before the method's permission check, so a stale token gets the same answer
+    /// from every method.
+    fn check_lease_first(&self, principal: &Principal) -> Result<(), KernelError> {
+        let Principal::Worker(token) = principal else {
+            return Ok(());
+        };
+        let record = runs::get(&self.app.ledger, &token.run_id).map_err(KernelError::from)?;
+        if record.lease_epoch != token.lease_epoch {
+            return Err(KernelError::stale_lease());
+        }
+        Ok(())
     }
 
     /// The run of a run method: a worker may touch only its own run, in its own project, at its lease epoch.

@@ -2,12 +2,13 @@
 //! (plan Appendix B). Each is a thin call over the ledger's function, with its parameters decoded as the
 //! ledger takes them. Methods that no ledger function serves yet stay out of the table's `Registered` state.
 
-use super::{Context, ledger_call};
+use super::{Context, decode, ledger_call};
 use crate::errors::KernelError;
 use harness_ledger::arena::{NewArenaRun, NewExperiment, NewResult};
 use harness_ledger::cron::NewJob;
 use harness_ledger::evolution::ideas::{self, IdeaState};
 use harness_ledger::flags::{self, FlagSetting};
+use harness_ledger::lists;
 use harness_ledger::memory;
 use harness_ledger::profiles;
 use harness_ledger::{arena, cron};
@@ -217,4 +218,120 @@ pub fn ideas_resolve(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             request.reason.as_deref(),
         )
     })
+}
+
+/// The limit and cursor of a list. A list without a limit holds 50 records.
+#[derive(Serialize, Deserialize)]
+pub(super) struct Listing {
+    #[serde(default = "default_limit")]
+    pub(super) limit: u32,
+    #[serde(default)]
+    pub(super) cursor: Option<String>,
+}
+
+pub(super) fn default_limit() -> u32 {
+    50
+}
+
+pub(super) fn reply<R: Serialize>(answer: harness_ledger::Result<R>) -> Result<Value, KernelError> {
+    let value = answer.map_err(KernelError::from)?;
+    serde_json::to_value(&value).map_err(|_| KernelError::internal())
+}
+
+/// `cron.list`: the cron jobs, a page at a time.
+pub fn cron_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: Listing| {
+        lists::cron_jobs(ledger, request.limit, request.cursor.as_deref())
+    })
+}
+
+/// `flags.list`: the feature flags, a page at a time.
+pub fn flags_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: Listing| {
+        lists::flags(ledger, request.limit, request.cursor.as_deref())
+    })
+}
+
+/// `profiles.list`: the model profiles, a page at a time.
+pub fn profiles_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: Listing| {
+        lists::profiles(ledger, request.limit, request.cursor.as_deref())
+    })
+}
+
+/// `ideas.list`: the idea cards, a page at a time.
+pub fn ideas_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: Listing| {
+        lists::ideas(ledger, request.limit, request.cursor.as_deref())
+    })
+}
+
+#[derive(Serialize, Deserialize)]
+struct ProbationList {
+    project_id: String,
+    #[serde(default = "default_limit")]
+    limit: u32,
+    #[serde(default)]
+    cursor: Option<String>,
+}
+
+/// `memory.list_probation`: the notes of one project that wait for a person, a page at a time.
+pub fn memory_list_probation(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: ProbationList = decode(params)?;
+    context.check_project_claim(&request.project_id)?;
+    reply(lists::probation(
+        context.app.ledger.as_ref(),
+        &request.project_id,
+        request.limit,
+        request.cursor.as_deref(),
+    ))
+}
+
+#[derive(Serialize, Deserialize)]
+struct ProjectRef {
+    project_id: String,
+}
+
+/// `memory.index_sync`: brings the search index of one project in line with its notes (system only).
+pub fn memory_index_sync(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: ProjectRef = decode(params)?;
+    context.check_project_claim(&request.project_id)?;
+    reply(memory::index_sync(
+        context.app.ledger.as_ref(),
+        &request.project_id,
+    ))
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExecutionReport {
+    job_id: String,
+    scheduled_utc: String,
+    started_utc: String,
+    finished_utc: String,
+    ok: bool,
+    tokens_used: i64,
+}
+
+/// `cron.record_execution`: one finished execution of a scheduled moment (system only). A moment that is
+/// already recorded, or a paused job, is a state conflict and records nothing.
+pub fn cron_record_execution(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: ExecutionReport = decode(params)?;
+    let recorded = cron::record(
+        context.app.ledger.as_ref(),
+        &request.job_id,
+        &request.scheduled_utc,
+        &request.started_utc,
+        &request.finished_utc,
+        request.ok,
+        request.tokens_used,
+    )
+    .map_err(KernelError::from)?;
+    match recorded {
+        Some(execution) => serde_json::to_value(&execution).map_err(|_| KernelError::internal()),
+        None => Err(KernelError::new(
+            -32002,
+            "ERR_COMMAND_CONFLICT",
+            "that scheduled moment is already recorded, or the job is paused",
+        )),
+    }
 }
