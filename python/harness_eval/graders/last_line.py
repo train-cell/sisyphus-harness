@@ -6,7 +6,6 @@ nothing changed in the project is not taken from the text either: `allowed-write
 
 from __future__ import annotations
 
-import math
 import re
 import unicodedata
 from collections.abc import Mapping
@@ -44,7 +43,7 @@ def last_object(text: str) -> tuple[dict[str, Any] | None, str]:
 
 
 def _is_number(value: Any) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)
+    return type(value) in (int, float)
 
 
 def alike(left: Any, right: Any) -> bool:

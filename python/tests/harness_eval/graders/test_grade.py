@@ -113,6 +113,8 @@ def test_the_own_new_tests_of_an_arm_are_allowed_and_do_not_run(tmp_path: Path) 
     own = "import os\nimport unittest\n\n\nclass Own(unittest.TestCase):\n    def test_a(self):\n"
     (work / "tests" / "test_own.py").write_text(own + "        os._exit(0)\n", encoding="utf-8")
     (work / "tests" / "unittest.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+    # A stand-in in a test may do nothing; `no-stub` is about the code of the answer.
+    (work / "tests" / "kit.py").write_text("def send():\n    pass\n", encoding="utf-8")
     result = grade(task, work)
     assert result.verdict == "pass", result
 

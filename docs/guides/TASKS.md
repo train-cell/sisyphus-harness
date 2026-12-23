@@ -257,7 +257,7 @@ Its environment, arguments and folder name no task. A sandbox of the system (`sa
 
 - to read the homes, other temporary folders, this repository and the suite of the task, wherever they
   are. Only the folder of the tool chain in use stays readable;
-- to write anywhere but in its own folder, to use the network, and to reach other programs;
+- to write anywhere but in its own folder, to use the network, and to see or reach other programs;
 - on macOS, to start a program.
 
 Before each grade a probe tries to read the `expected.json` of this very task from inside. The receipt
