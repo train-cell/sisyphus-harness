@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 from harness_eval.arena.__main__ import main as cli_main
 from harness_eval.arena.adapters import load_arms
+from harness_eval.arena.adapters.base import Adapter, AdapterReport, Arm, incomplete
 from harness_eval.arena.runner import (
     JOURNAL,
     RunSettings,
@@ -541,3 +542,49 @@ def test_a_child_left_running_after_the_arm_makes_the_attempt_crashed(tmp_path: 
     (record,) = ends(out)
     assert record["record"]["outcome"] == "crashed"
     assert any("ERR_LEFTOVER_PROCESSES" in item for item in record["incidents"])
+
+
+class _Unreadable(Adapter):
+    name = "unreadable"
+    prompts_on_input = True
+
+    def command(self, prompt: str) -> list[str]:
+        return [sys.executable, "-c", OK]
+
+    def parse(self, stdout: str, stderr: str, exit_code: int | None) -> AdapterReport:
+        return incomplete("test: the output is cut")
+
+
+def test_an_output_the_adapter_cannot_read_makes_the_attempt_crashed(tmp_path: Path) -> None:
+    suite = make_suite(tmp_path / "suite")
+    out = tmp_path / "out"
+
+    run_suite(
+        load_suite(suite),
+        [Arm("unreadable", "1.0.0", _Unreadable())],
+        out=out,
+        settings=SETTINGS,
+        allow_live=frozenset(),
+        watch=(suite, out),
+        tmp_base=tmp_path / "tmp",
+        host_env=dict(os.environ),
+    )
+
+    (record,) = ends(out)
+    assert record["record"]["outcome"] == "crashed"
+    assert any("ERR_OUTPUT_UNREADABLE" in item for item in record["incidents"])
+    assert record["record"]["usage"]["input_uncached_tokens"] is None
+
+
+def test_an_arm_above_the_output_limit_is_crashed_with_the_limit_as_the_reason(
+    tmp_path: Path,
+) -> None:
+    suite = make_suite(tmp_path / "suite", limit=5)
+    arms = write_arms(tmp_path / "arms.json", [arm_entry("loud", BIG)])
+    out = tmp_path / "out"
+
+    run(suite, arms, out, tmp_path / "tmp", settings=RunSettings(7, 1, 0.5, 64 << 10))
+
+    (record,) = ends(out)
+    assert record["record"]["outcome"] == "crashed"
+    assert any("ERR_OUTPUT_LIMIT" in item for item in record["incidents"])

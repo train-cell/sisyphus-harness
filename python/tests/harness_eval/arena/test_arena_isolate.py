@@ -313,3 +313,20 @@ def test_a_read_only_folder_left_by_the_arm_is_still_removed(tmp_path: Path) -> 
         kept = folders.root
 
     assert not kept.exists()
+
+
+def test_an_arm_that_floods_and_then_hangs_is_stopped_at_the_limit_not_at_the_deadline(
+    tmp_path: Path,
+) -> None:
+    code = (
+        "import sys, time\n"
+        "sys.stdout.buffer.write(b'x' * (1 << 20) * 4)\n"
+        "sys.stdout.flush()\n"
+        "time.sleep(60)\n"
+    )
+    started = time.monotonic()
+
+    result = run(python_arm(code), tmp_path / "log", deadline=30, limit=1 << 20)
+
+    assert result.output_exceeded is True
+    assert time.monotonic() - started < 15, "the limit must stop the arm before the deadline"
