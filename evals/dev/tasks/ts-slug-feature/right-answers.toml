@@ -1,0 +1,38 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "words-then-join"
+reason = "collects the words with match and joins them, so at most one dash can be left at the cut"
+
+[[right.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}'''
+replace = '''
+export function slugify(title: string, maxLength?: number): string {
+  const words = title.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const slug = words.join("-");
+  const cut = maxLength === undefined ? slug : slug.slice(0, maxLength);
+  return cut.endsWith("-") ? cut.slice(0, -1) : cut;
+}'''
+
+[[right]]
+name = "no-limit-is-infinity"
+reason = "a default of Infinity stands for no limit, and one last replace drops the dash in both cases"
+
+[[right.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}'''
+replace = '''
+export const slugify = (title: string, maxLength: number = Infinity): string =>
+  title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-/, "")
+    .substring(0, maxLength)
+    .replace(/-$/, "");'''
