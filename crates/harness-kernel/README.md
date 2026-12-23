@@ -153,7 +153,7 @@ The `run.event` example:
 | -32002 | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_INVALID_TRANSITION` | state conflicts from the ledger |
 | -32003 | `ERR_NOT_FOUND` | not found, or not visible to the caller (the same answer for both) |
 | -32004 | `ERR_TOO_MANY_CLIENTS`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_REPLY_TOO_LARGE`, `ERR_BLOB_TOO_LARGE` | limits. `ERR_TOO_MANY_CLIENTS` (the 65th connection) is not in decision 0002's table; this build adds it. `ERR_REPLY_TOO_LARGE`: the answer was over 4 MiB, so its bytes are kept as a blob of the caller's project and `data.details` gives `sha256` and `size`. Reading that blob is not a method yet. |
-| -32005 | `ERR_RECONCILE_REQUIRED`, `ERR_APPROVAL_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW` | needs a person or reconciliation |
+| -32005 | `ERR_RECONCILE_REQUIRED`, `ERR_APPROVAL_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_NEEDS_REVIEW` | needs a person or reconciliation. `ERR_NEEDS_REVIEW` (a repeat of a command whose intent no known store state explains) is not in decision 0002's table; this build adds it |
 | -32603 | `ERR_INTERNAL` | something the caller cannot fix. A debug build that finds an answer which does not match its contract sends this, with the method and the path of the member in `message` |
 
 ## Methods in this build
@@ -239,8 +239,11 @@ A client may send a write again, for example after a lost connection. Each regis
   It takes no command ID.
 - `not_safe`: `kernel.shutdown` only, and the table says why.
 - A store write that acts on files (`store.stage_candidate`, `store.rollback`, `store.archive_organ`, `store.restore_organ`)
-  records an intent before the act and its answer after it. A start reverts an intent that a crash left open, so the retry runs
-  the act again; see `docs/decisions/0002-kernel.md` ("Store intents") for what each retry answers.
+  records an intent before the act, with the decision the act needs (the artifact, the digest before and after, and the answer),
+  and its answer after it. A start, before the socket opens, decides each intent that a crash left open against the store:
+  finished when the store is in the state after the act (the recorded answer is then the answer), reverted when it is in the
+  state before (the retry runs the act again), and reviewed in any other case (every repeat answers `ERR_NEEDS_REVIEW`).
+  Nothing is guessed. See `docs/decisions/0002-kernel.md` ("Store intents and start recovery").
 - A read has no repeat rule. `docs/decisions/0002-kernel.md` ("Repeats") is the decision.
 
 ## Cleanup
@@ -249,8 +252,9 @@ A client may send a write again, for example after a lost connection. Each regis
   day while no client is connected. The daily run takes its clock as a parameter and is tested by `maintenance::tests`
   without waiting a day; the start run is tested in `tests/reclaim.rs`.
 - The same daily run prunes the command log (`commands`) of rows older than 30 days. It writes nothing when no row is due.
-- Start, before the socket opens: the store's recovery (open journal rows, temporary files), then the revert of every command
-  intent that a crash left open. The log line `recovered journal_rows=… swept_temp_files=… reverted_intents=…` says what it did.
+- Start, before the socket opens: the store's recovery (open journal rows, temporary files), then the decision on every command
+  intent that a crash left open (finished, reverted or reviewed; see above). The log line
+  `recovered journal_rows=… swept_temp_files=… finished_intents=… reverted_intents=… reviewed_intents=…` says what it did.
 
 ## Timing
 

@@ -592,7 +592,7 @@ fn a_kill_before_a_store_act_leaves_an_open_intent_that_the_start_reverts_and_th
     );
     assert_proof(&marker, point, doomed.child.id());
 
-    // The start reverts the open intent, so the retry runs the act and answers; a retry that met the intent
+    // The start reverts the open intent of a stage that did not run, so the retry runs the act and answers; a retry that met the intent
     // would be refused as still in progress.
     let _restarted = start(&home);
     let mut after = system(&home);
@@ -630,8 +630,8 @@ fn a_kill_after_a_store_act_keeps_one_effect_and_the_retry_answers_the_first_res
     );
     assert_proof(&marker, point, doomed.child.id());
 
-    // The version is staged, and the intent is still open. The start reverts it, and the retry stages the same
-    // version again: staging the same content changes nothing, so the one effect stays one.
+    // The version is staged, and the intent is still open. The start finishes it with the answer recorded before the
+    // act, and the retry answers that answer: the one effect stays one.
     let _restarted = start(&home);
     let mut after = system(&home);
     let retry = after.call("store.stage_candidate", params.clone());
@@ -644,4 +644,446 @@ fn a_kill_after_a_store_act_keeps_one_effect_and_the_retry_answers_the_first_res
         repeat["result"], retry["result"],
         "{point}: the command answers the same again"
     );
+}
+
+// ---- Store intents of the four artifact methods (decision 0002, "Store intents and start recovery") ----
+
+/// The four store methods that act under a command. Each one needs its own setup on the home.
+#[derive(Clone, Copy, Debug)]
+enum Act {
+    Stage,
+    Archive,
+    Restore,
+    Rollback,
+}
+
+impl Act {
+    const ALL: [Act; 4] = [Act::Stage, Act::Archive, Act::Restore, Act::Rollback];
+
+    fn method(self) -> &'static str {
+        match self {
+            Act::Stage => "store.stage_candidate",
+            Act::Archive => "store.archive_organ",
+            Act::Restore => "store.restore_organ",
+            Act::Rollback => "store.rollback",
+        }
+    }
+
+    /// The artifact that this act names, so that each act has a folder of its own in the store.
+    fn artifact(self) -> &'static str {
+        match self {
+            Act::Stage => "kill-stage",
+            Act::Archive => "kill-archive",
+            Act::Restore => "kill-restore",
+            Act::Rollback => "kill-roll",
+        }
+    }
+}
+
+/// A request of one act, with its command ID, and what its answer must say without a crash. `digests` are the
+/// versions of a rollback, oldest first: the live version is the last one, and the target is the one before it.
+struct Prepared {
+    params: Value,
+    expected: Value,
+    digests: Vec<String>,
+}
+
+fn store_dir(home: &Home) -> PathBuf {
+    home.path().join("store")
+}
+
+/// Runs a kernel on the home, calls `with` through a system client, and stops the kernel.
+fn with_kernel<T>(home: &Home, with: impl FnOnce(&mut Client) -> T) -> T {
+    let mut kernel = start(home);
+    let mut client = system(home);
+    let out = with(&mut client);
+    drop(client);
+    kernel.stop();
+    out
+}
+
+/// A promotion through the store's own switch, while no kernel runs on the home. The journal and the blob index
+/// are the in-memory ones of the store: a switch finishes within its call, so no row is left to recover.
+fn promote(home: &Home, artifact_id: &str, digest: &str) {
+    let store = harness_store::Store::open(
+        &store_dir(home),
+        harness_store::Deps {
+            clock: Arc::new(harness_store::SystemClock),
+            ids: Arc::new(harness_store::RandomIds),
+            journal: Arc::new(harness_store::MemoryJournal::default()),
+            blob_index: Arc::new(harness_store::MemoryBlobIndex::default()),
+        },
+    )
+    .expect("the store opens while no kernel runs");
+    store
+        .artifacts
+        .promote(artifact_id, digest)
+        .expect("the version is promoted");
+}
+
+/// Stages the candidates as versions of one artifact, and returns their digests.
+fn stage_versions(
+    client: &mut Client,
+    home: &Home,
+    artifact_id: &str,
+    folders: &[(&str, &[u8])],
+) -> Vec<String> {
+    folders
+        .iter()
+        .map(|(folder, body)| {
+            let manifest = candidate_as(home, folder, artifact_id, body);
+            let answer = client.call(
+                "store.stage_candidate",
+                json!({"candidate": folder, "manifest": manifest.clone()}),
+            );
+            assert_eq!(
+                answer["result"]["sha256"], manifest["sha256"],
+                "staged: {answer}"
+            );
+            manifest["sha256"].as_str().expect("a digest").to_owned()
+        })
+        .collect()
+}
+
+fn prepared(home: &Home, act: Act, command: &str) -> Prepared {
+    let artifact = act.artifact();
+    match act {
+        Act::Stage => {
+            let manifest = candidate(home, artifact, b"kill stage");
+            Prepared {
+                params: json!({"candidate": artifact, "manifest": manifest.clone(), "command_id": command}),
+                expected: json!({"artifact_id": artifact, "sha256": manifest["sha256"]}),
+                digests: vec![],
+            }
+        }
+        Act::Archive => {
+            with_kernel(home, |client| {
+                stage_versions(client, home, artifact, &[(artifact, b"archive body")]);
+            });
+            Prepared {
+                params: json!({"artifact_id": artifact, "command_id": command}),
+                expected: json!({"artifact_id": artifact}),
+                digests: vec![],
+            }
+        }
+        Act::Restore => {
+            with_kernel(home, |client| {
+                stage_versions(client, home, artifact, &[(artifact, b"restore body")]);
+                let archived = client.call("store.archive_organ", json!({"artifact_id": artifact}));
+                assert!(archived.get("error").is_none(), "archived: {archived}");
+            });
+            Prepared {
+                params: json!({"artifact_id": artifact, "command_id": command}),
+                expected: json!({"artifact_id": artifact, "restored": true}),
+                digests: vec![],
+            }
+        }
+        Act::Rollback => {
+            let digests = with_kernel(home, |client| {
+                stage_versions(
+                    client,
+                    home,
+                    artifact,
+                    &[
+                        ("kill-roll-0", b"version zero"),
+                        ("kill-roll-1", b"version one"),
+                        ("kill-roll-2", b"version two"),
+                    ],
+                )
+            });
+            for digest in &digests {
+                promote(home, artifact, digest);
+            }
+            // The live version is the last one. The rollback moves it to the one before.
+            Prepared {
+                params: json!({"artifact_id": artifact, "sha256": digests[1], "command_id": command}),
+                expected: json!({
+                    "artifact_id": artifact,
+                    "promoted_sha256": digests[2],
+                    // The receipt names the live version before the switch, as the store's switch test pins.
+                    "live_sha256": digests[2],
+                    "forced": false,
+                }),
+                digests,
+            }
+        }
+    }
+}
+
+/// The live digest of an artifact, from the store's list.
+fn live_of(client: &mut Client, artifact_id: &str) -> Value {
+    let listed = client.call(
+        "store.list_artifacts",
+        json!({"cursor": null, "limit": 200}),
+    );
+    listed["result"]["items"]
+        .as_array()
+        .expect("a list of artifacts")
+        .iter()
+        .find(|item| item["artifact_id"] == artifact_id)
+        .map(|item| item["current_sha256"].clone())
+        .unwrap_or(Value::Null)
+}
+
+/// True when `expected` holds in `answer`: every field of `expected` is in `answer` with the same value.
+fn holds(answer: &Value, expected: &Value) -> bool {
+    expected
+        .as_object()
+        .expect("an object")
+        .iter()
+        .all(|(key, value)| answer.get(key) == Some(value))
+}
+
+/// Kills the act at `point` after its intent, then restarts. The repeat of the same command must answer what the
+/// act answers without a crash, and the act must have one effect.
+fn killed_store_intent_is_finished_or_reverted(act: Act, point: &str) {
+    let home = Home::new();
+    let command = format!(
+        "cmd-{}-{}",
+        act.method(),
+        point.rsplit('.').next().unwrap_or(point)
+    );
+    let prepared = prepared(&home, act, &command);
+    let context = format!("{} at {point}", act.method());
+    let (mut doomed, marker) = doomed_at(&home, point);
+    wait_for_socket(&home.socket());
+    let mut client = system(&home);
+    client.send_raw(
+        &json!({"jsonrpc": "2.0", "id": "armed", "method": act.method(), "params": prepared.params.clone()})
+            .to_string(),
+    );
+    assert!(
+        client.read_raw().is_none(),
+        "{context}: no answer from a killed kernel"
+    );
+    assert!(
+        killed_at_a_fault_point(wait_death(&mut doomed)),
+        "{context}: killed"
+    );
+    assert_proof(&marker, point, doomed.child.id());
+
+    let _restarted = start(&home);
+    let mut after = system(&home);
+    let first = after.call(act.method(), prepared.params.clone());
+    assert!(
+        first.get("error").is_none(),
+        "{context}: the repeat answers: {first}"
+    );
+    assert!(
+        holds(&first["result"], &prepared.expected),
+        "{context}: the answer is the one without a crash: {first}"
+    );
+    let repeat = after.call(act.method(), prepared.params.clone());
+    assert_eq!(
+        repeat["result"], first["result"],
+        "{context}: the command answers the same again"
+    );
+
+    match act {
+        Act::Stage => {
+            let versions = std::fs::read_dir(
+                store_dir(&home)
+                    .join("artifacts")
+                    .join(act.artifact())
+                    .join("versions"),
+            )
+            .expect("the versions")
+            .count();
+            assert_eq!(versions, 1, "{context}: one version is stored");
+        }
+        Act::Archive => {
+            assert!(
+                !store_dir(&home)
+                    .join("artifacts")
+                    .join(act.artifact())
+                    .exists(),
+                "{context}: the live folder moved"
+            );
+            assert!(
+                store_dir(&home)
+                    .join("archives")
+                    .join(act.artifact())
+                    .is_dir(),
+                "{context}: one archive"
+            );
+            let inventory = std::fs::read_to_string(
+                store_dir(&home)
+                    .join("archives")
+                    .join(format!("{}.inventory.json", act.artifact())),
+            )
+            .expect("the inventory");
+            let digest =
+                canonical_sha256(&serde_json::from_str::<Value>(&inventory).expect("JSON"));
+            assert_eq!(
+                first["result"]["archived_sha256"],
+                json!(digest),
+                "{context}: the archive digest"
+            );
+        }
+        Act::Restore => {
+            assert!(
+                store_dir(&home)
+                    .join("artifacts")
+                    .join(act.artifact())
+                    .is_dir(),
+                "{context}: the live folder is back"
+            );
+            assert!(
+                !store_dir(&home)
+                    .join("archives")
+                    .join(act.artifact())
+                    .exists(),
+                "{context}: no archive is left"
+            );
+        }
+        Act::Rollback => {
+            assert_eq!(
+                live_of(&mut after, act.artifact()),
+                json!(prepared.digests[1]),
+                "{context}: the live version is the target, once"
+            );
+        }
+    }
+}
+
+#[test]
+fn each_store_act_killed_at_an_intent_point_is_finished_or_reverted_and_its_repeat_answers_once() {
+    for act in Act::ALL {
+        for point in [
+            "kernel.store_intent.after_intent",
+            "kernel.store_intent.after_act",
+        ] {
+            killed_store_intent_is_finished_or_reverted(act, point);
+        }
+    }
+}
+
+#[test]
+fn a_repeated_rollback_after_a_crash_does_not_move_the_live_version_again() {
+    let home = Home::new();
+    let prepared = prepared(&home, Act::Rollback, "cmd-roll-x");
+    let artifact = Act::Rollback.artifact();
+    let point = "kernel.store_intent.after_act";
+    let (mut doomed, marker) = doomed_at(&home, point);
+    wait_for_socket(&home.socket());
+    let mut client = system(&home);
+    client.send_raw(
+        &json!({"jsonrpc": "2.0", "id": "armed", "method": "store.rollback", "params": prepared.params.clone()})
+            .to_string(),
+    );
+    assert!(
+        client.read_raw().is_none(),
+        "{point}: no answer from a killed kernel"
+    );
+    assert!(
+        killed_at_a_fault_point(wait_death(&mut doomed)),
+        "{point}: killed"
+    );
+    assert_proof(&marker, point, doomed.child.id());
+
+    // The rollback to version one happened before the kill. Its live version is one, and the start finishes it.
+    let _restarted = start(&home);
+    let mut after = system(&home);
+
+    // A later rollback, with a new command, goes back to the oldest version.
+    let later = after.call(
+        "store.rollback",
+        json!({"artifact_id": artifact, "sha256": prepared.digests[0], "command_id": "cmd-roll-y"}),
+    );
+    assert!(later.get("error").is_none(), "the later rollback: {later}");
+    assert_eq!(
+        live_of(&mut after, artifact),
+        json!(prepared.digests[0]),
+        "the oldest version is live"
+    );
+
+    // The repeat of the crashed command answers as it would without the crash, and does not move the live version
+    // back to version one. A repeat that ran the rollback again would do exactly that.
+    let repeat = after.call("store.rollback", prepared.params.clone());
+    assert!(
+        repeat.get("error").is_none(),
+        "the repeat answers: {repeat}"
+    );
+    assert!(
+        holds(&repeat["result"], &prepared.expected),
+        "the repeat answers as without a crash: {repeat}"
+    );
+    assert_eq!(
+        live_of(&mut after, artifact),
+        json!(prepared.digests[0]),
+        "the repeat of a crashed rollback does not move the live version again"
+    );
+    let again = after.call("store.rollback", prepared.params.clone());
+    assert_eq!(
+        again["result"], repeat["result"],
+        "the command answers the same again"
+    );
+}
+
+#[test]
+fn an_intent_no_known_state_explains_is_reviewed_and_its_repeat_is_refused_as_needs_review() {
+    let home = Home::new();
+    let prepared = prepared(&home, Act::Archive, "cmd-review");
+    let point = "kernel.store_intent.after_intent";
+    let (mut doomed, marker) = doomed_at(&home, point);
+    wait_for_socket(&home.socket());
+    let mut client = system(&home);
+    client.send_raw(
+        &json!({"jsonrpc": "2.0", "id": "armed", "method": "store.archive_organ", "params": prepared.params.clone()})
+            .to_string(),
+    );
+    assert!(
+        client.read_raw().is_none(),
+        "{point}: no answer from a killed kernel"
+    );
+    assert!(
+        killed_at_a_fault_point(wait_death(&mut doomed)),
+        "{point}: killed"
+    );
+    assert_proof(&marker, point, doomed.child.id());
+
+    // The live folder is still there. A second copy in the archive is a state that neither the act nor its
+    // recovery can explain: the live folder and the archive both exist.
+    std::fs::create_dir_all(
+        store_dir(&home)
+            .join("archives")
+            .join(Act::Archive.artifact()),
+    )
+    .expect("the second copy");
+    let _restarted = start(&home);
+    let mut after = system(&home);
+    let refused = after.call("store.archive_organ", prepared.params.clone());
+    assert_eq!(
+        refused["error"]["data"]["code"],
+        json!("ERR_NEEDS_REVIEW"),
+        "the repeat needs a review: {refused}"
+    );
+    assert_eq!(
+        refused["error"]["code"],
+        json!(-32005),
+        "the typed code: {refused}"
+    );
+    let again = after.call("store.archive_organ", prepared.params.clone());
+    assert_eq!(
+        again["error"]["data"]["code"],
+        json!("ERR_NEEDS_REVIEW"),
+        "still refused: {again}"
+    );
+    assert!(
+        store_dir(&home)
+            .join("artifacts")
+            .join(Act::Archive.artifact())
+            .is_dir(),
+        "the live folder is left as it was"
+    );
+    let log =
+        std::fs::read_to_string(home.path().join("logs").join("kernel.log")).expect("the log");
+    assert!(log.contains("needs review"), "the review is logged: {log}");
+}
+
+/// A candidate that is one version of `artifact_id`. Its folder is named after the version, not the artifact.
+fn candidate_as(home: &Home, folder: &str, artifact_id: &str, body: &[u8]) -> Value {
+    let mut manifest = candidate(home, folder, body);
+    manifest["artifact_id"] = json!(artifact_id);
+    manifest
 }

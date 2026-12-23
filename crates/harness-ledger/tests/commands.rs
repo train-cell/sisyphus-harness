@@ -6,7 +6,7 @@
 mod common;
 
 use common::{Home, fresh, fresh_clocked};
-use harness_ledger::commands::{Begun, CommandKey};
+use harness_ledger::commands::{Begun, CommandKey, OpenIntent};
 use harness_ledger::error::LedgerError;
 use harness_ledger::{Ledger, retention};
 use serde_json::{Value, json};
@@ -228,13 +228,22 @@ fn an_intent_is_open_until_it_is_finished_and_then_a_repeat_replays_the_answer()
     let stage = key("cmd-stage-1", "store.stage_candidate");
     let request = json!({"candidate": "tool-a"});
     assert_eq!(
-        ledger.command_begin(&stage, &request).unwrap(),
+        ledger.command_begin(&stage, &request, &decision()).unwrap(),
         Begun::Intent
     );
-    assert_eq!(ledger.open_intents().unwrap(), vec![stage.clone()]);
+    assert_eq!(
+        ledger.open_intents().unwrap(),
+        vec![OpenIntent {
+            key: stage.clone(),
+            decision: Some(decision()),
+        }]
+    );
     // A repeat while the act runs is not a replay: the intent has no answer yet.
     assert_eq!(
-        ledger.command_begin(&stage, &request).unwrap_err().code(),
+        ledger
+            .command_begin(&stage, &request, &decision())
+            .unwrap_err()
+            .code(),
         "ERR_INTERNAL"
     );
     ledger
@@ -242,7 +251,7 @@ fn an_intent_is_open_until_it_is_finished_and_then_a_repeat_replays_the_answer()
         .unwrap();
     assert!(ledger.open_intents().unwrap().is_empty());
     assert_eq!(
-        ledger.command_begin(&stage, &request).unwrap(),
+        ledger.command_begin(&stage, &request, &decision()).unwrap(),
         Begun::Replayed(json!({"artifact_id": "tool-a", "sha256": "ab"}))
     );
 }
@@ -253,13 +262,13 @@ fn an_aborted_intent_leaves_no_command_and_the_retry_runs_again() {
     let stage = key("cmd-stage-2", "store.stage_candidate");
     let request = json!({"candidate": "tool-b"});
     assert_eq!(
-        ledger.command_begin(&stage, &request).unwrap(),
+        ledger.command_begin(&stage, &request, &decision()).unwrap(),
         Begun::Intent
     );
     ledger.command_abort(&stage).unwrap();
     assert!(ledger.open_intents().unwrap().is_empty());
     assert_eq!(
-        ledger.command_begin(&stage, &request).unwrap(),
+        ledger.command_begin(&stage, &request, &decision()).unwrap(),
         Begun::Intent
     );
 }
@@ -276,13 +285,75 @@ fn a_finish_without_an_open_intent_is_refused_and_an_intent_keeps_its_method() {
         "ERR_INTERNAL"
     );
     assert_eq!(
-        ledger.command_begin(&stage, &json!({})).unwrap(),
+        ledger
+            .command_begin(&stage, &json!({}), &decision())
+            .unwrap(),
         Begun::Intent
     );
     // The same ID with another method is a conflict, as for any command.
     let other = key("cmd-stage-3", "store.rollback");
     assert_eq!(
-        ledger.command_begin(&other, &json!({})).unwrap_err().code(),
+        ledger
+            .command_begin(&other, &json!({}), &decision())
+            .unwrap_err()
+            .code(),
         "ERR_COMMAND_CONFLICT"
+    );
+}
+
+/// The decision that a stage act records before it runs. A start finishes or reverts the act from it.
+fn decision() -> Value {
+    json!({"kind": "stage", "artifact_id": "tool-a", "sha256": "ab"})
+}
+
+#[test]
+fn a_reviewed_intent_keeps_its_decision_and_every_repeat_answers_needs_review() {
+    let (_home, ledger) = fresh();
+    let archive = key("cmd-archive-1", "store.archive_organ");
+    let request = json!({"artifact_id": "tool-c"});
+    let recorded = json!({"kind": "archive", "artifact_id": "tool-c", "sha256": "cd"});
+    assert_eq!(
+        ledger.command_begin(&archive, &request, &recorded).unwrap(),
+        Begun::Intent
+    );
+    assert_eq!(
+        ledger.open_intents().unwrap()[0].decision,
+        Some(recorded.clone()),
+        "the decision is kept with the intent"
+    );
+    ledger.command_review(&archive).unwrap();
+    assert!(
+        ledger.open_intents().unwrap().is_empty(),
+        "a reviewed intent is no longer open"
+    );
+    for _ in 0..2 {
+        assert_eq!(
+            ledger
+                .command_begin(&archive, &request, &recorded)
+                .unwrap_err()
+                .code(),
+            "ERR_NEEDS_REVIEW",
+            "every repeat is refused until a person decides"
+        );
+    }
+    // The same ID with another method is still a conflict, and the review is not an answer.
+    let other = key("cmd-archive-1", "store.rollback");
+    assert_eq!(
+        ledger
+            .command_begin(&other, &request, &recorded)
+            .unwrap_err()
+            .code(),
+        "ERR_COMMAND_CONFLICT"
+    );
+}
+
+#[test]
+fn only_an_open_intent_can_be_reviewed() {
+    let (_home, ledger) = fresh();
+    let stage = key("cmd-stage-4", "store.stage_candidate");
+    assert_eq!(
+        ledger.command_review(&stage).unwrap_err().code(),
+        "ERR_INTERNAL",
+        "no intent of this command is open"
     );
 }

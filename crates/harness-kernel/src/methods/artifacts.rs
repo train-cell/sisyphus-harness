@@ -9,7 +9,7 @@ use crate::errors::KernelError;
 use harness_protocol::contracts_generated::artifact_generated::ArtifactManifest;
 use harness_protocol::validate;
 use harness_store::names::{is_id, safe_relative_path};
-use harness_store::{ErrorCode, StoreError};
+use harness_store::{ArtifactStore, ErrorCode, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs;
@@ -111,7 +111,16 @@ pub fn stage_candidate(context: &Context<'_>, params: &Value) -> Result<Value, K
             StoreError::new(ErrorCode::NotFound, "no candidate folder has that name").into(),
         );
     }
-    act(context, "store.stage_candidate", params, || {
+    // The decision: the stage gives the version digest that the manifest states, and the store checks that it is so.
+    let plan = || -> Result<Value, KernelError> {
+        Ok(json!({
+            "kind": "stage",
+            "artifact_id": manifest.artifact_id.0,
+            "sha256": manifest.sha256.0,
+            "answer": {"artifact_id": manifest.artifact_id.0, "sha256": manifest.sha256.0},
+        }))
+    };
+    act(context, "store.stage_candidate", params, plan, || {
         let digest = context.app.store.artifacts.stage(&folder, &manifest)?;
         Ok(json!({"artifact_id": manifest.artifact_id.0, "sha256": digest}))
     })
@@ -136,8 +145,31 @@ pub fn rollback(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     let request: ArtifactRef = decode(params)?;
     let id = artifact_id_of(&request.artifact_id)?;
     let digest = sha256_param(&json!({"sha256": request.sha256}))?;
-    act(context, "store.rollback", params, || {
-        let receipt = context.app.store.artifacts.rollback(id, &digest)?;
+    // The receipt IDs and the time are chosen before the act, so that a start which finds the switch done gives
+    // the receipt that the act gives. The decision names the version before the act and the one it moves to.
+    let planned = context.app.store.artifacts.plan_rollback();
+    let plan = || -> Result<Value, KernelError> {
+        let Some(promoted) = context.app.store.artifacts.current(id)? else {
+            // Nothing is live, so the act refuses. A decision that names no version is reviewed, never guessed at.
+            return Ok(Value::Null);
+        };
+        // The receipt reports the live version as it was before the switch, which is the promoted one: the switch
+        // refuses a live folder that differs from it (`harness-store/tests/switch.rs` pins this receipt).
+        let receipt = ArtifactStore::rollback_receipt(id, &planned, &promoted, &promoted);
+        Ok(json!({
+            "kind": "rollback",
+            "artifact_id": id,
+            "promoted_sha256": promoted,
+            "target_sha256": digest,
+            "answer": serde_json::to_value(&receipt).map_err(|_| KernelError::internal())?,
+        }))
+    };
+    act(context, "store.rollback", params, plan, || {
+        let receipt = context
+            .app
+            .store
+            .artifacts
+            .rollback_planned(id, &digest, &planned)?;
         serde_json::to_value(&receipt).map_err(|_| KernelError::internal())
     })
 }
@@ -165,7 +197,17 @@ pub fn check_drift(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
 pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: IdRef = decode(params)?;
     let id = artifact_id_of(&request.artifact_id)?;
-    act(context, "store.archive_organ", params, || {
+    // The archive gives the digest of the live folder's inventory, which is known before the act.
+    let plan = || -> Result<Value, KernelError> {
+        let digest = context.app.store.artifacts.planned_archive_digest(id)?;
+        Ok(json!({
+            "kind": "archive",
+            "artifact_id": id,
+            "sha256": digest,
+            "answer": {"artifact_id": id, "archived_sha256": digest},
+        }))
+    };
+    act(context, "store.archive_organ", params, plan, || {
         let digest = context.app.store.artifacts.archive(id)?;
         Ok(json!({"artifact_id": id, "archived_sha256": digest}))
     })
@@ -175,7 +217,14 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
 pub fn restore_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: IdRef = decode(params)?;
     let id = artifact_id_of(&request.artifact_id)?;
-    act(context, "store.restore_organ", params, || {
+    let plan = || -> Result<Value, KernelError> {
+        Ok(json!({
+            "kind": "restore",
+            "artifact_id": id,
+            "answer": {"artifact_id": id, "restored": true},
+        }))
+    };
+    act(context, "store.restore_organ", params, plan, || {
         context.app.store.artifacts.restore(id)?;
         Ok(json!({"artifact_id": id, "restored": true}))
     })

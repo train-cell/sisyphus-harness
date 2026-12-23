@@ -425,8 +425,9 @@ CREATE TABLE commands (
   command_id TEXT NOT NULL CHECK (length(command_id) BETWEEN 1 AND 128),
   method TEXT NOT NULL CHECK (length(method) BETWEEN 1 AND 128),
   request_sha256 TEXT NOT NULL CHECK (length(request_sha256) = 64),
-  status TEXT NOT NULL CHECK (status IN ('intent', 'done')),
+  status TEXT NOT NULL CHECK (status IN ('intent', 'done', 'review')),
   answer_json TEXT,
+  decision_json TEXT,              -- what a start needs to finish or revert a store act (decision 0002)
   created_utc TEXT NOT NULL,
   PRIMARY KEY (principal, project_id, command_id),
   CHECK ((status = 'done') = (answer_json IS NOT NULL))

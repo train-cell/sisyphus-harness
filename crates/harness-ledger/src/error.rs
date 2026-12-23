@@ -13,6 +13,9 @@ pub enum LedgerError {
     /// The same command key came with other content.
     #[error("the command key was used with other content")]
     CommandConflict,
+    /// An attempt of this command was stopped where no known state explains it. A person reviews it first.
+    #[error("the command needs a review before it can be repeated")]
+    NeedsReview,
     /// A worker with an older lease epoch tried to write.
     #[error("the lease of this run has moved on")]
     StaleLease,
@@ -73,6 +76,7 @@ impl LedgerError {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::CommandConflict => "ERR_COMMAND_CONFLICT",
+            Self::NeedsReview => "ERR_NEEDS_REVIEW",
             Self::StaleLease => "ERR_STALE_LEASE",
             Self::InvalidTransition { .. } => "ERR_INVALID_TRANSITION",
             Self::StaleBase => "ERR_STALE_BASE",
@@ -104,6 +108,7 @@ impl LedgerError {
             Self::ApprovalRequired(_)
             | Self::ApprovalExpired
             | Self::ReconcileRequired(_)
+            | Self::NeedsReview
             | Self::SchemaTooNew { .. }
             | Self::Corrupt(_) => -32005,
             Self::ContractRule { .. } | Self::Schema { .. } => -32602,
@@ -208,6 +213,7 @@ mod tests {
     fn every_case_has_a_stable_code_and_a_rpc_family() {
         let cases = [
             (LedgerError::CommandConflict, "ERR_COMMAND_CONFLICT", -32002),
+            (LedgerError::NeedsReview, "ERR_NEEDS_REVIEW", -32005),
             (LedgerError::StaleLease, "ERR_STALE_LEASE", -32002),
             (
                 LedgerError::InvalidTransition {

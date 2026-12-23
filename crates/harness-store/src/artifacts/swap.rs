@@ -24,6 +24,13 @@ use crate::error::{ErrorCode, StoreError};
 use crate::fault;
 use crate::fsx;
 
+/// The IDs and the time of a rollback receipt, chosen before the switch (see `ArtifactStore::plan_rollback`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RollbackPlan {
+    pub receipt_id: String,
+    pub created_utc: String,
+}
+
 /// The result of a promotion. `journal_id` is `None` when the target was already active.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromotionReceipt {
@@ -121,10 +128,51 @@ impl ArtifactStore {
         })
     }
 
+    /// The IDs and the time that a rollback receipt carries. They are chosen before the switch, so that a start
+    /// which finds the switch completed can give the same receipt (decision 0002, "Store intents and start recovery").
+    pub fn plan_rollback(&self) -> RollbackPlan {
+        RollbackPlan {
+            receipt_id: self.deps().ids.next_id("rb"),
+            created_utc: self.now(),
+        }
+    }
+
+    /// The receipt of a rollback of `artifact_id` that moved the live version from `promoted` to `live`. The kernel
+    /// builds the same receipt before the act, from the same plan, so its planned answer is the answer.
+    #[must_use]
+    pub fn rollback_receipt(
+        artifact_id: &str,
+        plan: &RollbackPlan,
+        promoted: &str,
+        live: &str,
+    ) -> RollbackReceipt {
+        RollbackReceipt {
+            receipt_id: Id(plan.receipt_id.clone()),
+            artifact_id: Id(artifact_id.to_string()),
+            promoted_sha256: DigestText(promoted.to_string()),
+            live_sha256: DigestText(live.to_string()),
+            outcome: RollbackReceiptOutcome::RolledBack,
+            error_code: None,
+            forced: false,
+            created_utc: UtcTime(plan.created_utc.clone()),
+        }
+    }
+
     /// Rolls back to `target`, an earlier version. The store reads no policy flag for this: a rollback
     /// is a pointer move and a rebuild from immutable files. Refused while a human change is in the
     /// live folder.
     pub fn rollback(&self, artifact_id: &str, target: &str) -> Result<RollbackReceipt, StoreError> {
+        let plan = self.plan_rollback();
+        self.rollback_planned(artifact_id, target, &plan)
+    }
+
+    /// The rollback of `rollback`, with the receipt IDs and the time of `plan`.
+    pub fn rollback_planned(
+        &self,
+        artifact_id: &str,
+        target: &str,
+        plan: &RollbackPlan,
+    ) -> Result<RollbackReceipt, StoreError> {
         check_id(artifact_id)?;
         check_digest(target)?;
         let done = self.switch_to(artifact_id, target)?;
@@ -135,16 +183,7 @@ impl ArtifactStore {
             )
         })?;
         let live = done.live.unwrap_or_else(|| promoted.clone());
-        Ok(RollbackReceipt {
-            receipt_id: Id(self.deps().ids.next_id("rb")),
-            artifact_id: Id(artifact_id.to_string()),
-            promoted_sha256: DigestText(promoted),
-            live_sha256: DigestText(live),
-            outcome: RollbackReceiptOutcome::RolledBack,
-            error_code: None,
-            forced: false,
-            created_utc: UtcTime(self.now()),
-        })
+        Ok(Self::rollback_receipt(artifact_id, plan, &promoted, &live))
     }
 
     fn switch_to(&self, id: &str, target: &str) -> Result<Switch, StoreError> {
