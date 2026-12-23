@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for a program of a Linux system. What it does is data: the test writes it to a file in TMPDIR.
+# The program itself never changes, because macOS checks every new program on its first start (0.3 s each).
+. "$TMPDIR/${0##*/}.sh"
