@@ -143,8 +143,8 @@ fn hop(seconds: u64, mark: &str) -> String {
     let session = setsid();
     while session.is_ok() && std::time::Instant::now() < end {
         if number.is_multiple_of(100) {
-            // The answer is of no use: the test sees the file or it does not.
             let file = fs::OpenOptions::new().create(true).append(true).open(mark);
+            // intentionally ignored: this process has nobody to tell it to, and the test sees the file or it does not.
             let _ = file.and_then(|mut file| file.write_all(b"x"));
         }
         number += u64::from(next());

@@ -97,8 +97,10 @@ signal for the death of a parent, so the kernel starts itself a second time as t
 - A command that was just started when the kernel died is not in its sandbox yet, and looks like a stranger. So the first step inside the
   sandbox looks for a file that the warden removes before it looks for processes. Whoever comes later ends by itself.
 - When the warden ends for another reason, the kernel stops the command (`ERR_SANDBOX_TEARDOWN`).
-- Measured with release builds at a load of 24: starting it takes 0.8 ms (p50) and 2.6 ms (p95), its end 3.6 and 24 ms. After SIGKILL to the kernel
-  nothing was left after 88 ms (p50) and 143 ms at most, in 50 rounds with children in sessions of their own.
+- A command begins when its warden is ready. Measured with a release build at a load of 24 (200 times): that takes 8.7 ms (p50) and 17.2 ms (p95), and
+  its end after the command 3.6 and 24 ms. A whole run of an empty command still became shorter, from 219 to 153 ms (p50) and from 253 to 225 ms
+  (p95), because the list of processes comes from the system and no longer from `ps`.
+- After SIGKILL to the kernel nothing was left after 88 ms (p50) and 143 ms at most, in 50 rounds with children in sessions of their own.
 
 **Limit: whoever kills the kernel and its warden at the same moment leaves the command running**, for example with `pkill -9 harness-kernel`, because
 both are the same program. The command stays inside its sandbox and keeps its limits of processor time and file size.
