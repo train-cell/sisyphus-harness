@@ -111,6 +111,7 @@ pub fn machine(context: &Context<'_>) -> Result<Value, KernelError> {
         "memory_free_percent": reading.memory_free_percent,
         "memory_total_bytes": reading.memory_total_bytes,
         "load_per_core": reading.load_per_core,
+        "gpu_busy_percent": reading.gpu_busy_percent,
         "power": power,
         "battery_percent": percent,
         "heat": reading.heat,

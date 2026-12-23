@@ -1235,6 +1235,7 @@ pub const SHAPES: &[Shape] = &[
             ("memory_free_percent", "integer|null"),
             ("memory_total_bytes", "integer|null"),
             ("load_per_core", "number|null"),
+            ("gpu_busy_percent", "integer|null"),
             ("power", "string"),
             ("battery_percent", "integer|null"),
             ("heat", "string|null"),

@@ -100,7 +100,8 @@ cannot be used, every question is refused (`ERR_RULES_INVALID`), because it may 
 
 Trials and jobs of the curator begin only when no person waits for a run, the computer has room, and away mode allows them. A trial asks
 again before each of its commands, so the kill switch stops it there. A switch file that is missing, damaged or writable by others means
-off. Memory, load or battery that the computer does not tell count as no room; heat that it does not tell stops nobody. The readers for Linux are written and have never met a Linux kernel.
+off. Memory, load or battery that the computer does not tell count as no room. Heat and the load of the graphics processor are not told by many
+computers, and that stops nobody. On a Mac the second number comes from the driver, and no header of Apple promises it. The readers for Linux are written and have never met a Linux kernel.
 
 ## Entries of the budget stay
 

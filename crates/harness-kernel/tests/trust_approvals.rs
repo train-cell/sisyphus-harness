@@ -79,8 +79,15 @@ fn only_what_the_rules_ask_about_becomes_a_question() {
         wish
     };
     let write = json!({"permission": "fs_write", "tool_class": "write", "paths": ["src/a"]});
-    let halves = json!({"permission": "process_exec", "tool_class": "shell",
-                        "command": {"argv": ["cp", &value[..20], &value[20..]]}});
+    // No part of it is long enough to be known by itself.
+    let mut parts = vec!["cp"];
+    parts.extend(
+        (0..value.len())
+            .step_by(3)
+            .map(|at| &value[at..value.len().min(at + 3)]),
+    );
+    let parts =
+        json!({"permission": "process_exec", "tool_class": "shell", "command": {"argv": parts}});
     for (wrong, code) in [
         (wish(shell("ls -la")), "ERR_CONTRACT_RULE"),
         (
@@ -90,7 +97,7 @@ fn only_what_the_rules_ask_about_becomes_a_question() {
         (wish(write), "ERR_CONTRACT_RULE"),
         (wish(json!("cp a b")), "ERR_DENIED"),
         (wish(shell(&format!("cp a {value}"))), "ERR_DENIED"),
-        (wish(halves), "ERR_DENIED"),
+        (wish(parts), "ERR_DENIED"),
         (with("lease_epoch", json!(lease + 1)), "ERR_STALE_LEASE"),
         (with("wall_ms", json!(0)), "ERR_SCHEMA_RANGE"),
         (with("wall_ms", json!(86_400_000)), "ERR_SCHEMA_RANGE"),
@@ -120,6 +127,21 @@ fn only_what_the_rules_ask_about_becomes_a_question() {
         "ERR_DENIED"
     );
     assert_unchanged(&home, &before);
+}
+
+#[test]
+fn a_review_shows_the_questions_of_its_run() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    let lease = run_in(&mut system, RUN, &root, "ask");
+    let other = run_in(&mut system, "run-other", &root, "ask");
+    let own = ask(&mut system, "cmd-1", RUN, lease, "cp a b");
+    let foreign = ask(&mut system, "cmd-2", "run-other", other, "cp c d");
+    assert_eq!(questions(&mut system)["questions"], json!([own]));
+    let review = ok(&mut system, "run.review", json!({"run_id": "run-other"}));
+    assert_eq!(review["approvals"]["questions"], json!([foreign]));
 }
 
 #[test]

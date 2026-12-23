@@ -14,6 +14,7 @@ pub mod fake;
 pub mod in_process;
 pub mod kills;
 pub mod machine;
+pub mod sandbox;
 
 use serde_json::Value;
 use std::os::unix::fs::PermissionsExt;

@@ -29,7 +29,7 @@ use std::time::Duration;
 
 const METHOD: &str = "trust.run_sandboxed";
 /// The kind of the effect that a command is for its run.
-pub(crate) const KIND: &str = "process_exec";
+const KIND: &str = "process_exec";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct RunAsk {

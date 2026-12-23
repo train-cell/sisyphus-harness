@@ -1549,6 +1549,12 @@
                   "t": "num"
                 }
               },
+              "gpu_busy_percent": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              },
               "power": {
                 "t": "enum",
                 "v": [
@@ -1588,6 +1594,7 @@
                     "memory_unknown",
                     "load",
                     "load_unknown",
+                    "gpu",
                     "battery",
                     "battery_unknown",
                     "heat"

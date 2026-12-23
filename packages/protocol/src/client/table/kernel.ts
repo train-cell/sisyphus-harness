@@ -22,6 +22,7 @@ const REASONS = [
   "memory_unknown",
   "load",
   "load_unknown",
+  "gpu",
   "battery",
   "battery_unknown",
   "heat",
@@ -48,6 +49,7 @@ export interface Machine {
   readonly memory_free_percent: number | null;
   readonly memory_total_bytes: number | null;
   readonly load_per_core: number | null;
+  readonly gpu_busy_percent: number | null;
   readonly power: "none" | "mains" | "battery" | "unknown";
   readonly battery_percent: number | null;
   readonly heat: Level | null;
@@ -113,6 +115,7 @@ const machine = object<Machine>({
   memory_free_percent: nullable(int),
   memory_total_bytes: nullable(int),
   load_per_core: nullable(num),
+  gpu_busy_percent: nullable(int),
   power: oneOf("none", "mains", "battery", "unknown"),
   battery_percent: nullable(int),
   heat: nullable(oneOf(...LEVELS)),
