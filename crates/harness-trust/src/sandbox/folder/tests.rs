@@ -122,6 +122,19 @@ fn a_folder_with_another_name_or_behind_a_link_is_not_adopted() {
     assert!(named.join("in/sign").exists());
 }
 
+/// The next kernel must see that the program that made a folder still runs.
+#[test]
+fn a_folder_is_held_by_its_maker_as_long_as_it_lives() {
+    let folder = PrivateFolder::new().unwrap();
+    let maker = fs::File::open(folder.top().join("maker")).unwrap();
+    maker.try_lock().unwrap_err();
+    folder.leave();
+    let top = folder.top().to_path_buf();
+    drop(folder);
+    maker.try_lock().unwrap();
+    fs::remove_dir_all(top).unwrap();
+}
+
 /// A link to a file that anybody may write would make a member of every program in some other sandbox.
 #[test]
 fn a_file_that_becomes_a_link_later_ends_the_work() {
@@ -139,12 +152,14 @@ fn a_file_that_becomes_a_link_later_ends_the_work() {
 fn another_folder_with_the_same_name_is_not_removed() {
     let (first, second) = (PrivateFolder::new().unwrap(), Left::new());
     let place = first.top().to_path_buf();
-    let moved = place.with_extension("moved");
-    fs::rename(&place, &moved).unwrap();
+    // It goes also when this test fails.
+    let moved = Left {
+        top: place.with_extension("moved"),
+    };
+    fs::rename(&place, &moved.top).unwrap();
     fs::rename(&second.top, &place).unwrap();
     assert!(!first.is_whole());
     drop(first);
     assert!(place.join("in/sign").exists() && place.join("member").exists());
     fs::remove_dir_all(place).unwrap();
-    fs::remove_dir_all(moved).unwrap();
 }

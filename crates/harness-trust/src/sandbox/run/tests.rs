@@ -104,6 +104,10 @@ fn a_wall_with_a_hole_is_noticed_before_the_command_runs() {
     );
 }
 
+/// Waits for the end of the kernel at the pipe, like a warden. Opened only for reading, the pipe would keep it waiting for ever when this
+/// test has let go of it already.
+const WATCHES: &str = "exec 3<>\"$2/life\" 4<\"$2/life\" 3>&-; read -r _ <&4";
+
 /// A program of a test in place of one of the system. `$2` is the folder of the run when it stands in for the warden.
 fn stand_in_with(folder: &tempfile::TempDir, name: &str, text: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -134,8 +138,8 @@ fn stopped_soon(sandbox: &Sandbox, spec: &SandboxSpec) -> Outcome {
 fn a_stop_counts_while_the_run_is_made_ready() {
     let programs = tempfile::tempdir().unwrap();
     let mute = stand_in_with(&programs, "mute", "exec /bin/sleep 40");
-    // It waits for the end of its kernel like a real one, and never says that it is ready. A stop ends it too.
-    let late = stand_in_with(&programs, "late", "read -r _ < \"$2/life\"");
+    // It never says that it is ready.
+    let late = stand_in_with(&programs, "late", WATCHES);
     let system = Path::new("/usr/bin/sandbox-exec");
     for (what, program, warden) in [
         ("the check", mute.as_path(), late.as_path()),
@@ -166,11 +170,11 @@ fn a_run_that_is_ready_is_not_checked_again() {
         count.display()
     );
     let counting = stand_in_with(&programs, "counting", &text);
-    let ready = "touch \"$2/ready\"; read -r _ < \"$2/life\"";
+    let ready = format!("touch \"$2/ready\"; {WATCHES}");
     let sandbox = Sandbox {
         closed: Vec::new(),
         program: counting,
-        warden: Warden::at(&stand_in_with(&programs, "ready", ready)),
+        warden: Warden::at(&stand_in_with(&programs, "ready", &ready)),
     };
     let starts = || {
         std::fs::read_to_string(&count)

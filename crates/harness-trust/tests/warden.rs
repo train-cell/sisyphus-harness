@@ -488,6 +488,61 @@ fn the_next_kernel_takes_only_the_folder_of_a_run_that_nobody_watches() {
     end_left_runs(&real.join("not there"));
 }
 
+/// A program that was killed while it began a run leaves a folder without a ready warden, and nobody else ever comes for it. The next
+/// kernel does, when it is certain that this program is gone.
+#[test]
+fn the_next_kernel_removes_what_a_killed_program_had_just_begun() {
+    let top = tempfile::tempdir().unwrap();
+    let real = top.path().canonicalize().unwrap();
+    let begun = |name: &str, seconds: u64| {
+        let folder = private(top.path());
+        let maker = fs::File::create(folder.join("maker")).unwrap();
+        let then = std::time::SystemTime::now() - Duration::from_secs(seconds);
+        maker.set_modified(then).unwrap();
+        let place = real.join(name);
+        fs::rename(folder, &place).unwrap();
+        (place, maker)
+    };
+    let with_pipe = begun("harness-box-pipe", 100).0;
+    // It was killed before it had made everything.
+    let half = begun("harness-box-half", 100).0;
+    for name in ["life", "held", "member", "canary", "in/go"] {
+        fs::remove_file(half.join(name)).unwrap();
+    }
+    // A test was killed while it had moved the folder.
+    let moved = begun("harness-box-x.moved", 100).0;
+    let gone = [with_pipe, half, moved];
+
+    let (alive, maker) = begun("harness-box-alive", 100);
+    maker.try_lock().unwrap();
+    // Its program may not have come to the lock yet.
+    let young = begun("harness-box-young", 5).0;
+    // Its warden has begun to clear up.
+    let worked = begun("harness-box-worked", 100).0;
+    let warden = fs::File::open(worked.join("held")).unwrap();
+    warden.try_lock().unwrap();
+    // Nobody can say who made these: an older version, or somebody else.
+    let (unsigned, _) = begun("harness-box-unsigned", 100);
+    fs::remove_file(unsigned.join("maker")).unwrap();
+    let (linked, _) = begun("harness-box-linked", 100);
+    fs::rename(linked.join("maker"), linked.join("old")).unwrap();
+    symlink(linked.join("old"), linked.join("maker")).unwrap();
+    let other = begun("documents", 100).0;
+    let link = real.join("harness-box-link");
+    symlink(&other, &link).unwrap();
+    // A program could have begun in it, and nobody can say which.
+    let damaged = begun("harness-box-damaged", 100).0;
+    fs::remove_file(damaged.join("canary")).unwrap();
+
+    end_left_runs(top.path());
+    for folder in gone {
+        assert!(!folder.exists(), "{}", folder.display());
+    }
+    for folder in [alive, young, worked, unsigned, linked, other, link, damaged] {
+        assert!(folder.join("in/sign").exists(), "{}", folder.display());
+    }
+}
+
 /// A kernel starts while another one begins a run. The warden of that run has to get hold of its folder at once. Each folder is
 /// tried once: a program that another test starts has a copy of every open file for a moment, and with it the hold.
 #[test]

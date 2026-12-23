@@ -137,6 +137,22 @@ fn the_end_of_a_member_is_looked_at_again() {
     assert_eq!(looks.look_at(&list, None).unwrap(), Look::Nobody);
 }
 
+/// Where a test moves the folder of a run. It goes also when the test fails before it has brought it back.
+struct Away(std::path::PathBuf);
+
+impl Away {
+    fn of(folder: &PrivateFolder) -> Self {
+        Self(folder.top().with_extension("moved"))
+    }
+}
+
+impl Drop for Away {
+    fn drop(&mut self) {
+        // intentionally ignored: mostly nothing is there.
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Somebody outside moves the folder of the run away and back during a look. Meanwhile a program of the run looks like a stranger, and
 /// both ends of the look see nothing of it. Nobody may say then that none is left, or that this one is a stranger from now on.
 #[cfg(target_os = "macos")]
@@ -150,16 +166,17 @@ fn an_answer_without_the_folder_makes_no_stranger() {
         std::thread::yield_now();
     }
     let place = folder.top().to_path_buf();
-    let away = place.with_extension("moved");
+    let moved = Away::of(&folder);
+    let away = &moved.0;
     for all in [vec![one.pid()], vec![one.pid(), gone.pid()]] {
         let mut looks = Looks::new(&folder);
         let list = || Ok(all.clone());
         let answer = looks.look_by(
             list,
             |pid| {
-                std::fs::rename(&place, &away).unwrap();
+                std::fs::rename(&place, away).unwrap();
                 let answer = member(pid, &folder);
-                std::fs::rename(&away, &place).unwrap();
+                std::fs::rename(away, &place).unwrap();
                 answer
             },
             None,
@@ -174,9 +191,9 @@ fn an_answer_without_the_folder_makes_no_stranger() {
     let mut looks = Looks::new(&folder);
     assert_eq!(looks.look_at(only(free.pid()), None).unwrap(), Look::Nobody);
     assert!(looks.strangers.contains(&free.pid()));
-    std::fs::rename(&place, &away).unwrap();
+    std::fs::rename(&place, away).unwrap();
     assert_eq!(looks.look_at(only(free.pid()), None).unwrap(), Look::Lost);
-    std::fs::rename(&away, &place).unwrap();
+    std::fs::rename(away, &place).unwrap();
     assert!(looks.strangers.is_empty());
     assert_eq!(looks.look_at(only(free.pid()), None).unwrap(), Look::Nobody);
 }
@@ -287,6 +304,7 @@ fn a_folder_that_is_not_whole_makes_nobody_a_member() {
     let mut trapped = 0;
     for (what, damage) in cases {
         let folder = PrivateFolder::new().unwrap();
+        let _away = Away::of(&folder);
         assert_eq!(taken(&folder), [], "{what}, before");
         let mut looks = Looks::new(&folder);
         damage(&folder);
@@ -298,11 +316,8 @@ fn a_folder_that_is_not_whole_makes_nobody_a_member() {
             Look::Lost,
             "{what}"
         );
-        // What was moved or shut is this test's to remove.
-        let moved = folder.top().with_extension("moved");
-        if moved.exists() {
-            fs::remove_dir_all(moved).unwrap();
-        } else if folder.top().exists() {
+        // What was shut is this test's to open.
+        if folder.top().exists() {
             fs::set_permissions(folder.top(), Permissions::from_mode(0o700)).unwrap();
         }
     }
@@ -321,6 +336,7 @@ fn a_folder_that_goes_away_during_a_look_makes_nobody_a_member() {
     let mut looked = 0;
     for round in 0..150_u64 {
         let folder = PrivateFolder::new().unwrap();
+        let _away = Away::of(&folder);
         std::thread::scope(|scope| {
             let place = folder.top();
             scope.spawn(move || {
@@ -345,10 +361,6 @@ fn a_folder_that_goes_away_during_a_look_makes_nobody_a_member() {
                 }
             }
         });
-        let moved = folder.top().with_extension("moved");
-        if moved.exists() {
-            std::fs::remove_dir_all(moved).unwrap();
-        }
     }
     println!("{looked} looks");
 }
