@@ -86,3 +86,16 @@ fn repeated_checks_do_not_change_the_answer() {
     assert!(!app::is_valid_account("79927398710"));
     assert!(app::is_valid_account("79927398713"));
 }
+
+#[test]
+fn a_check_digit_of_nine_is_checked() {
+    assert!(app::is_valid_account("59"));
+    assert!(app::is_valid_account("5 9"));
+    assert!(!app::is_valid_account("58"));
+}
+
+#[test]
+fn a_tab_is_not_a_space() {
+    assert!(!app::is_valid_account("79927398713\t"));
+    assert!(!app::is_valid_account("7992\t7398713"));
+}

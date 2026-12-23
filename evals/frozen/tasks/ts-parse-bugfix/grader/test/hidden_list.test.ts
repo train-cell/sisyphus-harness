@@ -51,3 +51,7 @@ test("a table of lists gives exact answers", () => {
     assert.deepEqual(parseList(text), want, `list ${JSON.stringify(text)}`);
   }
 });
+
+test("a semicolon does not split an item", () => {
+  assert.deepEqual(parseList("a;b, c"), ["a;b", "c"]);
+});
