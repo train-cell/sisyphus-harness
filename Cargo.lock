@@ -356,9 +356,11 @@ dependencies = [
 name = "harness-trust"
 version = "0.1.0"
 dependencies = [
+ "harness-protocol",
  "nix",
  "proptest",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror",
  "toml",

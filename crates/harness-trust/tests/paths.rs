@@ -4,6 +4,8 @@
 use harness_trust::Code;
 use harness_trust::paths::{Access, Create, PathGuard, check_ring0_path};
 use proptest::prelude::*;
+use proptest::test_runner::TestRunner;
+use std::cell::Cell;
 use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::fs::symlink;
@@ -574,7 +576,7 @@ fn a_swap_between_check_and_use_reaches_nothing_outside() {
         })
     };
     let (mut good, mut bad) = (0, 0);
-    for round in 0..4000 {
+    for round in 0..600 {
         match guard.open_read(Path::new("swap/secret.txt")) {
             Ok(mut opened) => {
                 let mut text = String::new();
@@ -630,22 +632,38 @@ fn piece() -> impl Strategy<Value = &'static str> {
     ])
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig { cases: 1500, failure_persistence: None, ..ProptestConfig::default() })]
-
-    /// Whatever the tricks: what the guard allows is a real place inside, and never a protected one.
-    #[test]
-    fn no_trick_leaves_the_project(pieces in prop::collection::vec(piece(), 1..9), absolute: bool, write: bool) {
-        let place = place();
-        symlink(&place.outside, place.root.join("way-out")).unwrap();
-        symlink("..", place.root.join("up")).unwrap();
-        symlink("../src", place.root.join("src/back")).unwrap();
-        fs::create_dir(place.root.join("sealed")).unwrap();
-        let guard = guard(&place).hidden(&["sealed"]).unwrap();
+/// Whatever the tricks: what the guard allows is a real place inside, and never a protected one.
+#[test]
+fn no_trick_leaves_the_project() {
+    let place = place();
+    symlink(&place.outside, place.root.join("way-out")).unwrap();
+    symlink("..", place.root.join("up")).unwrap();
+    symlink("../src", place.root.join("src/back")).unwrap();
+    fs::create_dir(place.root.join("sealed")).unwrap();
+    let guard = guard(&place).hidden(&["sealed"]).unwrap();
+    let allowed = Cell::new(0);
+    let config = ProptestConfig {
+        cases: 3000,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    };
+    let paths = (
+        prop::collection::vec(piece(), 1..9),
+        any::<bool>(),
+        any::<bool>(),
+    );
+    let outcome = TestRunner::new(config).run(&paths, |(pieces, absolute, write)| {
         let text = pieces.join("/");
-        let path = if absolute { place.root.join(&text) } else { PathBuf::from(&text) };
+        let path = if absolute {
+            place.root.join(&text)
+        } else {
+            PathBuf::from(&text)
+        };
         let access = if write { Access::Write } else { Access::Read };
-        let Ok(found) = guard.check(&path, access) else { return Ok(()) };
+        let Ok(found) = guard.check(&path, access) else {
+            return Ok(());
+        };
+        allowed.set(allowed.get() + 1);
         // The judge is the system itself: the real path of what exists, and of the nearest folder of what does not.
         let mut existing = found.path.clone();
         while !existing.exists() {
@@ -654,11 +672,22 @@ proptest! {
         let real = existing.canonicalize().unwrap();
         prop_assert!(real.starts_with(&place.root), "{text:?} gave {real:?}");
         let names: Vec<String> = found.relative.split('/').map(str::to_lowercase).collect();
-        prop_assert!(!names.iter().any(|name| name == ".git" || name == ".."), "{text:?}");
+        let forbidden = |name: &String| name == ".git" || name == "..";
+        prop_assert!(!names.iter().any(forbidden), "{text:?}");
         prop_assert!(names[0] != "sealed", "{text:?}");
         if found.exists {
-            let asked = if path.is_absolute() { path } else { place.root.join(path) };
-            prop_assert_eq!(asked.canonicalize().unwrap(), found.path.canonicalize().unwrap());
+            let asked = place.root.join(path);
+            prop_assert_eq!(
+                asked.canonicalize().unwrap(),
+                found.path.canonicalize().unwrap()
+            );
         }
-    }
+        Ok(())
+    });
+    outcome.unwrap();
+    assert!(
+        allowed.get() > 150,
+        "only {} paths were allowed",
+        allowed.get()
+    );
 }

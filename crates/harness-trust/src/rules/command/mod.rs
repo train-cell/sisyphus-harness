@@ -10,6 +10,7 @@ mod unwrap;
 mod words;
 
 use crate::paths::Access;
+pub(super) use unwrap::program;
 
 /// Longer commands are not read.
 pub(super) const MAX_TEXT: usize = 64 * 1024;
