@@ -113,9 +113,17 @@ impl Search {
             .filter(|name| !name.starts_with('.') && *name != "blobs")
         {
             let path = folder.join(name);
-            let is_folder = fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_dir());
-            if is_folder && depth < DEEPEST {
+            let is_link = fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_symlink());
+            if !fs::metadata(&path).is_ok_and(|meta| meta.is_dir()) {
+                continue;
+            }
+            if is_link {
+                // It may lead out of the folder, or round in a circle.
+                self.skip(&path, "the folder is a link, so it was not searched");
+            } else if depth < DEEPEST {
                 self.folder(&path, depth + 1);
+            } else {
+                self.skip(&path, "the folder lies too deep, so it was not searched");
             }
         }
     }

@@ -117,6 +117,7 @@ fn what_cannot_be_used_is_named_with_its_reason_and_the_rest_is_found() {
         "{",
     )
     .expect("half a file");
+    folder("1/2/3/4/5/6");
     let found = find(root.path());
     let ids: Vec<&str> = found
         .profiles
@@ -127,6 +128,8 @@ fn what_cannot_be_used_is_named_with_its_reason_and_the_rest_is_found() {
     assert!(reason(&found, "weights").contains("no tokenizer.json"));
     assert!(reason(&found, "broken").contains("not a tokenizer.json"));
     assert!(reason(&found, "leads-out").contains("outside"));
+    assert!(reason(&found, "round/again").contains("is a link"));
+    assert!(reason(&found, "1/2/3/4/5/6").contains("too deep"));
     assert!(reason(&found, "a-folder").contains("not an ordinary file"));
     assert!(reason(&found, "bad-config").contains("is not JSON"));
     // Nothing of the way to the folder is told.

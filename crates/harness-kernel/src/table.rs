@@ -837,7 +837,7 @@ pub const SHAPES: &[Shape] = &[
             ("profile_id", "?string|null"),
             ("text", "string"),
             ("serialized", "?boolean"),
-            ("text_class", "?TextClass|null"),
+            ("text_class", "?string|null"),
         ],
     },
     Shape {
@@ -1247,7 +1247,7 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "ParitySample",
         fields: &[
-            ("text_class", "TextClass"),
+            ("text_class", "string"),
             ("input", "string"),
             ("tokens", "integer"),
         ],
