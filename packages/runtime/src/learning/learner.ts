@@ -287,9 +287,9 @@ export class Learner {
       try {
         came = await this.#propose(lead, example, signal);
       } finally {
-        // intentionally ignored: a proposal that stands is not unsaid by this, and the lock ends with the connection
-        const soon = { deadlineMs: RELEASE_MS };
-        await system.call("guards.release_lock", lock, soon).catch(() => undefined);
+        // A proposal that stands is not unsaid by an answer that is lost here.
+        const freed = system.call("guards.release_lock", lock, { deadlineMs: RELEASE_MS });
+        await freed.catch(() => undefined); // intentionally ignored: the lock ends with the connection
       }
     } catch (error) {
       if (signal.aborted) throw error;
