@@ -175,8 +175,15 @@ struct ExperimentRef {
 /// `arena.report`: the outcome counts of an experiment, as the ledger counts them.
 pub fn arena_report(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     ledger_call(context, params, |ledger, request: ExperimentRef| {
-        arena::outcome_counts(ledger, &request.experiment_id)
-            .map(|counts| json!({"counts": counts}))
+        arena::outcome_counts(ledger, &request.experiment_id).map(|counts| {
+            let counts: Vec<Value> = counts
+                .into_iter()
+                .map(
+                    |(arm, outcome, count)| json!({"arm": arm, "outcome": outcome, "count": count}),
+                )
+                .collect();
+            json!({"counts": counts})
+        })
     })
 }
 

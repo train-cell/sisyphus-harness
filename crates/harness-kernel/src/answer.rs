@@ -1,107 +1,141 @@
 //! The shape of what the kernel sends (decision 0002, "Answers"). Before an answer or a notification leaves, the
 //! optional members that are null are left out, as the schemas say they are absent. In builds with debug
-//! assertions the result is also checked against the contract type that the method table names; a mismatch is
-//! `ERR_INTERNAL` with the method and the path of the member, so that a wrong answer never reaches a client
-//! unnoticed in a test.
+//! assertions the result is also checked against the type that the method table names: a member that does not fit
+//! is `ERR_INTERNAL` with the method and the path of the member, so that a wrong answer never reaches a client
+//! unnoticed in a test. Release builds only leave out the absent members.
 
 use crate::errors::KernelError;
-use crate::table::{self, Answer, Part};
+use crate::table::{self, Answer, SHAPES, Shape};
 use harness_protocol::{omit_absent, validate};
 use serde_json::Value;
 
 /// Shapes the answer of `method` by its row in the table.
 pub fn answer(method: &str, value: Value) -> Result<Value, KernelError> {
     match table::find(method).map(|spec| spec.answer) {
-        Some(Answer::Whole(contract)) => whole(method, contract, value),
-        Some(Answer::Parts(parts)) => with_parts(method, parts, value),
-        _ => Ok(value),
+        Some(Answer::Shape(name)) => typed(method, name, value),
+        Some(Answer::Refused(_) | Answer::Unset) | None => Ok(value),
     }
 }
 
-/// Shapes the parameters of a notification whose whole value is one contract type (`run.event`).
+/// Shapes a notification by its type (`run.event` is one contract type).
 pub fn notification(method: &str, contract: &str, value: Value) -> Result<Value, KernelError> {
-    whole(method, contract, value)
+    typed(method, contract, value)
 }
 
-/// Shapes the contract-typed members of `value` that `parts` name. Every other member is left as it is.
-pub fn with_parts(method: &str, parts: &[Part], mut value: Value) -> Result<Value, KernelError> {
-    for part in parts {
-        let segments: Vec<&str> = part.path.split('/').collect();
-        shape_at(method, part, &segments, &mut value, "")?;
-    }
+fn typed(method: &str, ty: &str, mut value: Value) -> Result<Value, KernelError> {
+    shape_value(method, ty, &mut value, "")?;
     Ok(value)
 }
 
-fn whole(method: &str, contract: &str, value: Value) -> Result<Value, KernelError> {
-    let pruned = omit_absent(contract, &value).map_err(|error| {
-        KernelError::new(
-            -32603,
-            "ERR_INTERNAL",
-            format!(
-                "{method}: {contract} is not a contract type: {}",
-                error.message
-            ),
-        )
-    })?;
-    check(method, contract, "", &pruned)?;
-    Ok(pruned)
+/// Checks `node` against the type `ty`, found at the path `at`. A list is checked item by item, `T|null` allows
+/// null, `?T` is `T` for a member that is present, and a shape is checked member by member.
+fn shape_value(method: &str, ty: &str, node: &mut Value, at: &str) -> Result<(), KernelError> {
+    if let Some(item) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+        let Value::Array(items) = node else {
+            return fail(method, at, &format!("is not a list of {item}"));
+        };
+        for (index, element) in items.iter_mut().enumerate() {
+            shape_value(method, item, element, &format!("{at}/{index}"))?;
+        }
+        return Ok(());
+    }
+    if let Some(inner) = ty.strip_suffix("|null") {
+        return if node.is_null() {
+            Ok(())
+        } else {
+            shape_value(method, inner, node, at)
+        };
+    }
+    if let Some(inner) = ty.strip_prefix('?') {
+        return shape_value(method, inner, node, at);
+    }
+    let fits = match ty {
+        "any" => return Ok(()),
+        "boolean" => node.is_boolean(),
+        "integer" => node.is_i64() || node.is_u64(),
+        "number" => node.is_number(),
+        "string" => node.is_string(),
+        "object" => node.is_object(),
+        _ => {
+            return match SHAPES.iter().find(|shape| shape.name == ty) {
+                Some(shape) => shape_fields(method, shape, node, at),
+                None => contract(method, ty, node, at),
+            };
+        }
+    };
+    if fits {
+        Ok(())
+    } else {
+        fail(method, at, &format!("is not {ty}"))
+    }
 }
 
-fn shape_at(
+/// The members of an object shape: exactly the named members, each of its type. A member whose type starts with
+/// `?` may be absent.
+fn shape_fields(
     method: &str,
-    part: &Part,
-    segments: &[&str],
+    shape: &Shape,
     node: &mut Value,
     at: &str,
 ) -> Result<(), KernelError> {
-    let Some((first, rest)) = segments.split_first() else {
-        if node.is_null() && part.optional {
-            return Ok(());
-        }
-        let pruned = omit_absent(part.contract, node).map_err(|error| {
-            KernelError::new(
-                -32603,
-                "ERR_INTERNAL",
-                format!(
-                    "{method}: {} is not a contract type: {}",
-                    part.contract, error.message
-                ),
-            )
-        })?;
-        *node = pruned;
-        return check(method, part.contract, at, node);
+    let Value::Object(map) = node else {
+        return fail(method, at, &format!("is not {}", shape.name));
     };
-    if *first == "*" {
-        if let Value::Array(items) = node {
-            for (index, item) in items.iter_mut().enumerate() {
-                shape_at(method, part, rest, item, &format!("{at}/{index}"))?;
+    if let Some(extra) = map
+        .keys()
+        .find(|key| !shape.fields.iter().any(|(name, _)| name == key))
+    {
+        return fail(
+            method,
+            &format!("{at}/{extra}"),
+            &format!("is not a member of {}", shape.name),
+        );
+    }
+    for (name, ty) in shape.fields {
+        match map.get_mut(*name) {
+            Some(child) => shape_value(method, ty, child, &format!("{at}/{name}"))?,
+            None if ty.starts_with('?') => {}
+            None => {
+                return fail(
+                    method,
+                    &format!("{at}/{name}"),
+                    &format!("the member of {} is missing", shape.name),
+                );
             }
         }
-        return Ok(());
     }
-    match node.get_mut(*first) {
-        Some(child) => shape_at(method, part, rest, child, &format!("{at}/{first}")),
-        None if part.optional => Ok(()),
-        None => Err(mismatch(
-            method,
-            &format!("{at}/{first}"),
-            &format!("the member {} is missing", part.contract),
-        )),
-    }
+    Ok(())
 }
 
-/// In builds with debug assertions, the value is validated against `contract`; release builds only shape it.
-fn check(method: &str, contract: &str, at: &str, value: &Value) -> Result<(), KernelError> {
+/// A contract type: absent optional members are left out first, then (in debug builds) the value is validated.
+fn contract(method: &str, name: &str, node: &mut Value, at: &str) -> Result<(), KernelError> {
+    let pruned = omit_absent(name, node).map_err(|error| {
+        KernelError::new(
+            -32603,
+            "ERR_INTERNAL",
+            format!("{method}: {name} is not a contract type: {}", error.message),
+        )
+    })?;
+    *node = pruned;
     if !cfg!(debug_assertions) {
         return Ok(());
     }
-    validate(contract, value).map_err(|error| {
+    validate(name, node).map_err(|error| {
         mismatch(
             method,
             &format!("{at}{}", error.path),
-            &format!("does not fit {contract}: {}", error.message),
+            &format!("does not fit {name}: {}", error.message),
         )
     })
+}
+
+/// A member that does not fit is an error in debug builds; release builds send the answer as it is.
+fn fail(method: &str, at: &str, message: &str) -> Result<(), KernelError> {
+    if cfg!(debug_assertions) {
+        Err(mismatch(method, at, message))
+    } else {
+        Ok(())
+    }
 }
 
 fn mismatch(method: &str, path: &str, message: &str) -> KernelError {
