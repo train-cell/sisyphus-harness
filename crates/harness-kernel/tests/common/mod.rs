@@ -15,7 +15,7 @@ pub mod fake;
 use serde_json::Value;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub use client::Client;
@@ -64,10 +64,13 @@ pub fn kernel_binary() -> &'static str {
     env!("CARGO_BIN_EXE_harness-kernel")
 }
 
-/// A running kernel. It is stopped with SIGTERM when it is dropped.
+/// A running kernel. It is stopped with SIGTERM when it is dropped. Its standard input is a pipe that this process
+/// holds, and the kernel stops when that pipe closes, so a kernel also ends when its test program is killed hard.
 pub struct Kernel {
     pub child: Child,
     pub home: PathBuf,
+    /// The write end of the kernel's standard input. Nothing is written to it; closing it stops the kernel.
+    lifeline: ChildStdin,
 }
 
 impl Kernel {
@@ -107,18 +110,26 @@ pub fn spawn(home: &Home) -> Kernel {
 
 /// Starts the real kernel with extra environment variables, for example `HARNESS_FAULT` in the kill tests.
 pub fn spawn_with_env(home: &Home, env: &[(&str, &str)]) -> Kernel {
-    let child = Command::new(kernel_binary())
+    spawn_at(&home.path(), env)
+}
+
+/// Starts the real kernel on an app home that the caller owns. Its standard input is the pipe described at `Kernel`.
+pub fn spawn_at(app_home: &Path, env: &[(&str, &str)]) -> Kernel {
+    let mut child = Command::new(kernel_binary())
         .arg("--app-home")
-        .arg(home.path())
+        .arg(app_home)
+        .arg("--stop-when-stdin-closes")
         .envs(env.iter().copied())
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("the kernel starts");
+    let lifeline = child.stdin.take().expect("the kernel's standard input");
     Kernel {
         child,
-        home: home.path(),
+        home: app_home.to_path_buf(),
+        lifeline,
     }
 }
 

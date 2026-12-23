@@ -235,6 +235,7 @@ CREATE VIRTUAL TABLE memory_fts USING fts5(
   body,
   tags,
   exact_terms,                     -- identifiers, paths and codes, unchanged except case
+  body_original UNINDEXED,         -- the body as written: never matched, and the passage of a hit is cut from it
   tokenize='unicode61 remove_diacritics 2'
 );
 
@@ -424,8 +425,9 @@ CREATE TABLE commands (
   command_id TEXT NOT NULL CHECK (length(command_id) BETWEEN 1 AND 128),
   method TEXT NOT NULL CHECK (length(method) BETWEEN 1 AND 128),
   request_sha256 TEXT NOT NULL CHECK (length(request_sha256) = 64),
-  status TEXT NOT NULL CHECK (status IN ('intent', 'done')),
+  status TEXT NOT NULL CHECK (status IN ('intent', 'done', 'review')),
   answer_json TEXT,
+  decision_json TEXT,              -- what a start needs to finish or revert a store act (decision 0002)
   created_utc TEXT NOT NULL,
   PRIMARY KEY (principal, project_id, command_id),
   CHECK ((status = 'done') = (answer_json IS NOT NULL))

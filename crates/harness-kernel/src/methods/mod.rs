@@ -59,17 +59,21 @@ pub fn command_key(
     }
 }
 
-/// Runs an act of the store under a command (decision 0002, "Store intents"). With a command ID the intent is
-/// recorded before the act and its answer after it, so a repeat of a done command returns the first answer and
-/// changes nothing. A failed act removes its intent, so a retry runs the act again. Without a command ID the act
-/// runs once and nothing is recorded.
-pub fn act<F>(
+/// Runs an act of the store under a command (decision 0002, "Store intents and start recovery"). With a command ID, a
+/// repeat of a done command returns its first answer and changes nothing. A new command first records its intent
+/// with the decision that `plan` gives: what the store must look like after the act and before it, and the answer
+/// that the act gives. Then the act runs, and its answer is stored. A failed act removes its intent, so a retry runs
+/// the act again. `plan` runs only for a new command, so a repeat never needs the store to be in the state before
+/// the act. Without a command ID the act runs once and nothing is recorded.
+pub fn act<P, F>(
     context: &Context<'_>,
     method: &str,
     params: &Value,
+    plan: P,
     act: F,
 ) -> Result<Value, KernelError>
 where
+    P: FnOnce() -> Result<Value, KernelError>,
     F: FnOnce() -> Result<Value, KernelError>,
 {
     let Some(command_id) = context.command_id.as_deref() else {
@@ -77,8 +81,15 @@ where
     };
     let key = command_key(context, method, params, command_id);
     let ledger = context.app.ledger.as_ref();
+    if let Some(answer) = ledger
+        .command_replay(&key, params)
+        .map_err(KernelError::from)?
+    {
+        return Ok(answer);
+    }
+    let decision = plan()?;
     if let Begun::Replayed(answer) = ledger
-        .command_begin(&key, params)
+        .command_begin(&key, params, &decision)
         .map_err(KernelError::from)?
     {
         return Ok(answer);

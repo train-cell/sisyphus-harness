@@ -33,10 +33,19 @@ use crate::hash::is_digest;
 use crate::names::{check_distinct, is_id, safe_relative_path};
 use crate::store::Deps;
 
+pub use archive::OrganState;
 pub use drift::DriftReport;
 pub use recover::{RecoveryAction, RecoveryEntry, RecoveryReport};
 pub use ring::{effective_ring, rank, stricter};
-pub use swap::PromotionReceipt;
+pub use swap::{PromotionReceipt, RollbackPlan};
+
+/// Whether a version is stored (see `ArtifactStore::staged_state`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StagedState {
+    Absent,
+    Complete,
+    Partial,
+}
 
 use tree::{canonical_mode, make_dirs, resolve_inside, scan, version_digest};
 
@@ -313,6 +322,29 @@ impl ArtifactStore {
     }
 
     /// The artifact IDs that have a folder, sorted.
+    /// Whether a version of `artifact_id` is stored: `Complete` when its folder and its manifest are both there and
+    /// the folder holds exactly the manifest's files; `Absent` when neither is there; `Partial` otherwise.
+    pub fn staged_state(&self, artifact_id: &str, digest: &str) -> Result<StagedState, StoreError> {
+        check_id(artifact_id)?;
+        check_digest(digest)?;
+        let has_version = fs::symlink_metadata(self.version_dir(artifact_id, digest)).is_ok();
+        let has_manifest = fs::symlink_metadata(self.manifest_path(artifact_id, digest)).is_ok();
+        Ok(match (has_version, has_manifest) {
+            (false, false) => StagedState::Absent,
+            (true, true) => match self.get_manifest(artifact_id, digest) {
+                Ok(manifest)
+                    if self
+                        .check_version_tree(artifact_id, digest, &manifest)
+                        .is_ok() =>
+                {
+                    StagedState::Complete
+                }
+                _ => StagedState::Partial,
+            },
+            _ => StagedState::Partial,
+        })
+    }
+
     pub fn list(&self) -> Result<Vec<String>, StoreError> {
         let mut ids = Vec::new();
         for entry in fs::read_dir(&self.root)? {

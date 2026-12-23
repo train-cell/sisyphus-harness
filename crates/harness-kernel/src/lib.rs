@@ -10,6 +10,7 @@ pub mod envelope;
 pub mod errors;
 pub mod fault;
 pub mod home;
+pub mod intents;
 pub mod line;
 pub mod lock;
 pub mod logs;

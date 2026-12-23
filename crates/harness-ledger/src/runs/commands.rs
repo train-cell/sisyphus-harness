@@ -68,7 +68,14 @@ pub(crate) fn store<T: Serialize>(
     now: &str,
 ) -> Result<()> {
     let text = canonical(&to_json(receipt)?);
-    commands::insert(transaction, &log_key(key, method), digest, Some(&text), now)
+    commands::insert(
+        transaction,
+        &log_key(key, method),
+        digest,
+        Some(&text),
+        None,
+        now,
+    )
 }
 
 /// A new answer that this call made.

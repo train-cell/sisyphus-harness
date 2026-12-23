@@ -57,14 +57,7 @@ impl App {
         let recovery = store
             .recover()
             .map_err(|error| io::Error::other(error.message().to_owned()))?;
-        let reverted = ledger
-            .open_intents()
-            .map_err(|error| io::Error::other(error.to_string()))?;
-        for key in &reverted {
-            ledger
-                .command_abort(key)
-                .map_err(|error| io::Error::other(error.to_string()))?;
-        }
+        let intents = crate::intents::recover(&home, &ledger, &store)?;
         let app = Self {
             home,
             ledger,
@@ -78,10 +71,12 @@ impl App {
         logs::line(
             &app.home,
             &format!(
-                "recovered journal_rows={} swept_temp_files={} reverted_intents={}",
+                "recovered journal_rows={} swept_temp_files={} finished_intents={} reverted_intents={} reviewed_intents={}",
                 recovery.entries.len(),
                 recovery.swept_temp_files,
-                reverted.len()
+                intents.finished,
+                intents.reverted,
+                intents.reviewed
             ),
         );
         logs::line(

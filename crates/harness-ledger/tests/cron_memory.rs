@@ -476,13 +476,8 @@ fn a_search_hit_carries_a_passage_and_the_parts_of_its_score_each_from_zero_to_o
     assert_eq!(hits.len(), 1, "one note matches");
     let hit = &hits[0];
     assert_eq!(hit.rel_path, "20_semantic/synopsi-hit.md");
-    // The ledger keeps no body (the vault keeps the original), so the passage is the indexed text: lower case and
-    // without accents. The contract asks for the original text; that is open, and this test pins what is there.
-    assert!(
-        hit.passage.contains("μνημη"),
-        "the passage shows the match: {:?}",
-        hit.passage
-    );
+    // The passage is the original text of the note: the capitals and accents of the body, not the folded index.
+    assert_eq!(hit.passage, "Η μνήμη του Σίσυφου είναι καλή");
     assert!(!hit.stale, "a note that has not expired is not stale");
     assert_eq!(
         hit.search_mode, "keyword",

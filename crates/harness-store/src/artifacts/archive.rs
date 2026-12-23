@@ -66,7 +66,48 @@ fn walk(dir: &Path, prefix: &str, items: &mut Vec<(String, Value)>) -> Result<()
     Ok(())
 }
 
+/// Where an organ is: in its live folder, archived with its inventory digest, or in no known state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OrganState {
+    Live,
+    Archived { inventory_sha256: String },
+    Other,
+}
+
 impl ArtifactStore {
+    /// The digest that `archive` gives for the live folder of `artifact_id` now: the digest of its inventory.
+    pub fn planned_archive_digest(&self, artifact_id: &str) -> Result<String, StoreError> {
+        check_id(artifact_id)?;
+        let source = self.artifact_dir(artifact_id);
+        if !source.is_dir() {
+            return Err(StoreError::new(ErrorCode::NotFound, "no such artifact"));
+        }
+        Ok(canonical_sha256(&inventory_of(&source)?))
+    }
+
+    /// Where an organ is now, for the recovery of a store intent: in its live folder, in the archive with an
+    /// inventory, or in neither place or both (`Other`, which no act of this store leaves behind).
+    pub fn organ_state(&self, artifact_id: &str) -> Result<OrganState, StoreError> {
+        check_id(artifact_id)?;
+        let live =
+            fs::symlink_metadata(self.artifact_dir(artifact_id)).is_ok_and(|meta| meta.is_dir());
+        let archived =
+            fs::symlink_metadata(self.archived_dir(artifact_id)).is_ok_and(|meta| meta.is_dir());
+        Ok(match (live, archived) {
+            (true, false) => OrganState::Live,
+            (false, true) => match fs::read_to_string(self.inventory_path(artifact_id)) {
+                Ok(text) => match parse_strict(&text, MAX_INVENTORY_BYTES) {
+                    Ok(inventory) => OrganState::Archived {
+                        inventory_sha256: canonical_sha256(&inventory),
+                    },
+                    Err(_) => OrganState::Other,
+                },
+                Err(_) => OrganState::Other,
+            },
+            _ => OrganState::Other,
+        })
+    }
+
     /// Moves an artifact folder to the archive and returns the digest of its inventory.
     /// Refused while a switch of the artifact is open.
     pub fn archive(&self, artifact_id: &str) -> Result<String, StoreError> {

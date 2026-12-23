@@ -5,7 +5,7 @@ mod common;
 
 use common::{Home, fake, kernel_binary, mode_of, spawn, start, wait_for_socket};
 use std::os::unix::fs::PermissionsExt;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -138,8 +138,12 @@ fn an_idle_kernel_exits_by_itself_when_asked_to() {
         .arg(home.path())
         .arg("--idle-exit")
         .arg("1")
+        .arg("--stop-when-stdin-closes")
+        .stdin(Stdio::piped())
         .spawn()
         .expect("the kernel starts");
+    // Held until the end of the test: the kernel's standard input is its lifeline, as in every test kernel.
+    let _lifeline = child.stdin.take();
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         if let Some(status) = child.try_wait().expect("the status") {
