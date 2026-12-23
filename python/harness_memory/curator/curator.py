@@ -12,6 +12,7 @@ off for two months, puts nothing away in one go.
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Final
@@ -19,7 +20,9 @@ from typing import Final
 from harness_protocol.client import KernelError
 
 from harness_memory.curator import alike
-from harness_memory.curator.jobs import of_jobs
+from harness_memory.curator.catalog import Catalog
+from harness_memory.curator.choose import Chooser
+from harness_memory.curator.jobs import Jobs, of_jobs
 from harness_memory.curator.shelf import INSTALLED, Problem, Shelf, Sources, pages
 from harness_memory.curator.skill import Skill
 from harness_memory.curator.words import Words
@@ -30,6 +33,8 @@ from harness_memory.vault.times import text_of
 STALE_AFTER: Final = timedelta(days=14)
 AWAY_AFTER: Final = timedelta(days=30)
 ACCOUNT: Final = timedelta(days=30)
+# A job may run once a year, and what it used then it needs again.
+OF_A_JOB: Final = timedelta(days=400)
 # Two clocks may differ by a little. More than this is a clock that jumped.
 AHEAD: Final = timedelta(hours=1)
 # From here on two skills count as nearly the same.
@@ -128,6 +133,7 @@ class Curator:
             for use in self._system.call("ledger.organ_usage", {"since_utc": since})
         }
         jobs = of_jobs(self._system)
+        for_jobs = self._for_jobs(jobs, Catalog(shelf, accounts, away), now)
         done = Review(problems=list(shelf.problems))
         if jobs.problem:
             done.problems.append(
@@ -140,7 +146,9 @@ class Curator:
             if old is not None and old["state"] == "archived" and skill.source == INSTALLED:
                 # Somebody brought it back at the store itself.
                 old = self._record(old, "active", now)
-            by_job = bool(use.get("last_used_by_cron_utc")) or jobs.use(skill)
+            by_job = (
+                bool(use.get("last_used_by_cron_utc")) or jobs.use(skill) or skill.id in for_jobs
+            )
             state, reason = _next(old, use, facts.version, now, is_kept=by_job)
             if state == "archived" and old is not None and old["state"] != "archived":
                 wall = jobs.problem or self._put_away(skill, facts, may_put_away)
@@ -156,6 +164,22 @@ class Curator:
             self._note_away(accounts.get(skill_id), now, done)
         done.proposals += self._twins(shelf, usage)
         return done
+
+    def _for_jobs(self, jobs: Jobs, catalog: Catalog, now: datetime) -> set[str]:
+        """What jobs used in the last year, and what would be chosen for them by their goals: a job
+        that has never run needs its skill as well."""
+        if not jobs.goals:
+            return set()
+        since = {"since_utc": text_of(now - OF_A_JOB)}
+        used = self._system.call("ledger.organ_usage", since)
+        needed = {use["organ_id"] for use in used if use["last_used_by_cron_utc"]}
+        chooser = Chooser(catalog, Words(self._system))
+        for goal in jobs.goals:
+            # intentionally ignored: a name after a slash that two skills share keeps both of them
+            with suppress(MemoryFailure):
+                choice = chooser.choose(goal)
+                needed |= {choice.skill, *choice.others}
+        return needed
 
     def _may_put_away(self) -> bool:
         """Whether the owner lets the harness change what only is text, without asking."""
@@ -315,6 +339,8 @@ def _next(
         return "active", "the clock went back, so the count begins again"
     if version != old["installed_sha256"]:
         return "active", "it was changed"
+    if use.get("missed"):
+        return "active", "somebody said that it was missing"
     last = use.get("last_used_utc") or ""
     if state == "stale" and last > since:
         return "active", "it was used again"

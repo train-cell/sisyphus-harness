@@ -24,14 +24,16 @@ class Jobs:
     # The names and IDs that jobs name, and everything that they say, in one form.
     named: set[str] = field(default_factory=set)
     texts: list[str] = field(default_factory=list)
+    # The same goals as they were written.
+    goals: list[str] = field(default_factory=list)
     # Why nobody can tell what the jobs need, or "".
     problem: str = ""
 
     def use(self, skill: Skill) -> bool:
-        name = same_name(skill.name)
+        name, skill_id = same_name(skill.name), same_name(skill.id)
         if skill.id in self.named or name in self.named:
             return True
-        return any(name in text or skill.id in text for text in self.texts)
+        return any(name in text or skill_id in text for text in self.texts)
 
 
 def of_jobs(system: Caller) -> Jobs:
@@ -65,4 +67,5 @@ def _read(system: Caller, sha256: str, found: Jobs) -> None:
         for name in skills:
             found.named |= {name, same_name(name)} if isinstance(name, str) else set()
     if isinstance(does.get("goal"), str):
+        found.goals.append(does["goal"])
         found.texts.append(same_name(does["goal"]))

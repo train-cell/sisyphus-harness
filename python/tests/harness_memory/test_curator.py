@@ -255,6 +255,42 @@ def test_what_a_job_needs_is_left_alone_even_when_it_runs_once_a_year(
     ]
 
 
+def test_a_job_that_runs_seldom_keeps_what_it_used_and_what_its_goal_calls_for(
+    lab: Lab, tmp_path: Path
+) -> None:
+    made_skill(tmp_path, "mender", header="metadata: {triggers-en: failing test}\n")
+    made_skill(tmp_path, "notes", header="metadata: {triggers-el: σημειώσεις έκδοσης}\n")
+    made_skill(tmp_path, "release", folder="release_v2")
+    made_skill(tmp_path, "free")
+    jobs = [
+        job(lab, {"goal": "Every two months: look after the build"}),
+        # It never ran, and it names no skill. The words of its goal will choose one.
+        job(lab, {"goal": "Κάθε Δεκέμβρη γράψε τις ΣΗΜΕΙΩΣΕΙΣ της έκδοσης"}),
+        job(lab, {"goal": "Once a year: skill.release_v2, please"}),
+        job(lab, {"goal": "/nobody-knows-this"}),
+    ]
+    bench = Bench(lab, tmp_path, jobs=jobs)
+    bench.used("skill.mender", origin="cron_run")
+    seen = [step for day in (0, 20, 40, 58, 80, 300) for step in steps(bench.after(day))]
+    assert seen == [("skill.free", "active", "stale"), ("skill.free", "stale", "archived")]
+    # A job that was switched off needs nothing any more.
+    off = Bench(lab, tmp_path, jobs=[{**one, "enabled": False} for one in jobs])
+    assert ("skill.mender", "active", "stale") in steps(off.after(301))
+
+
+def test_a_skill_that_somebody_missed_is_not_put_away(lab: Lab, tmp_path: Path) -> None:
+    made_skill(tmp_path, "one")
+    bench = Bench(lab, tmp_path)
+    bench.curator.review(START - 20 * DAY)
+    assert steps(bench.curator.review(START - 5 * DAY)) == [("skill.one", "active", "stale")]
+    bench.happened("user_correction", {"missed": ["skill.one"]})
+    review = bench.after(0.1)
+    assert steps(review) == [("skill.one", "stale", "active")]
+    assert "missing" in review.steps[0].reason
+    assert steps(bench.after(29)) == []
+    assert steps(bench.after(31)) == [("skill.one", "active", "stale")]
+
+
 @pytest.mark.parametrize("broken", ["no json", "[1]", '"text"', '{"goal": 1'])
 def test_nothing_is_put_away_while_a_job_cannot_be_read(
     lab: Lab, tmp_path: Path, broken: str
