@@ -70,12 +70,17 @@ fn reason(result: Result<i64, CountError>) -> String {
 fn the_process_has_no_open_file_of_the_kernel() {
     let folder = TempDir::new().expect("a folder");
     let mark = folder.path().join("ready");
-    // The last of many has a number that no shell uses for itself. It stays open for a program that starts.
+    // Of twenty one has a number above twenty, which no shell uses for itself. It is not always the last one: another test can
+    // close a file meanwhile, and its number is given again.
     let files: Vec<fs::File> = (0..20)
         .map(|_| fs::File::open("/dev/null").expect("a file"))
         .collect();
-    let number = files[19].as_raw_fd();
-    fcntl(&files[19], FcntlArg::F_SETFD(FdFlag::empty())).expect("it stays open");
+    let highest = files.iter().max_by_key(|file| file.as_raw_fd());
+    let file = highest.expect("a file");
+    let number = file.as_raw_fd();
+    assert!(number > 20, "{number}");
+    // It stays open for a program that starts.
+    fcntl(file, FcntlArg::F_SETFD(FdFlag::empty())).expect("it stays open");
     let program = folder.path().join("counter");
     let text = format!(
         "#!/bin/sh\nif [ -e /dev/fd/{number} ]; then echo open; else echo closed; fi > '{}'\n",
