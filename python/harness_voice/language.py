@@ -21,3 +21,9 @@ def language_of(text: str) -> Language:
         else:
             latin += 1
     return "el" if greek and greek * 3 >= latin else "en"
+
+
+def same_letters(text: str) -> str:
+    """The text for a comparison: small letters without accents, in Greek and in English."""
+    apart = unicodedata.normalize("NFD", text.casefold())
+    return "".join(letter for letter in apart if not unicodedata.combining(letter))
