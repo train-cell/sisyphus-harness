@@ -16,7 +16,10 @@ export function skillText(draft: Draft): string {
     return index < 0 ? "" : `${t.skill.step(index + 1)}: `;
   };
   const list = inputs.map((input) => `- \`{${input.name}}\`: ${input.about}`);
-  const open = questions.map((question) => `- ${place(question)}${question.text}`);
+  // What the person does unrecorded is asked for the list. The step itself says to wait for them.
+  const open = questions
+    .filter((question) => question.about !== "withheld")
+    .map((question) => `- ${place(question)}${question.text}`);
   const parts = [
     `# ${title}`,
     t.skill.names,

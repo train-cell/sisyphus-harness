@@ -204,6 +204,8 @@ metadata:
 
   it("in English says where the person has to act, and that no password is asked for", () => {
     const text = skillText(draftFrom(textOf("report-en")));
+    // This question is for the person at the list. Who follows the skill reads in the step what to do there.
+    expect(text).not.toContain("take the step out");
     expect(text).toContain(
       "3. The person does something here that is never recorded, for example a password. Wait for the person here. Never ask for a password and never type one.\n",
     );

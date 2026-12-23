@@ -51,3 +51,27 @@ export {
   Secret,
 } from "./providers/credentials.ts";
 export type { ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
+export type { Draft } from "./record/draft.ts";
+export { change as changeDraft, type Edit as DraftEdit } from "./record/edit.ts";
+export type { RecordedEvent } from "./record/events.ts";
+export { RECORD_FLAG, recordFlagRows, screenMayBeRecorded } from "./record/flags.ts";
+export { macRecorder } from "./record/mac-recorder.ts";
+export {
+  MemoryFinder,
+  MemoryRules,
+  type PythonProgram,
+  type SkillFinder,
+  type SkillRules,
+} from "./record/memory.ts";
+export { KernelProbation, type Probation } from "./record/probation.ts";
+export type { BlockList } from "./record/protect.ts";
+export { FileRecorder, type Recorder, type RecordingOrder } from "./record/recorder.ts";
+export { Recordings } from "./record/recordings.ts";
+export {
+  type Approval,
+  type Look,
+  type Recorded,
+  type Review,
+  ShowOnce,
+  type ShowOnceDeps,
+} from "./record/show-once.ts";
