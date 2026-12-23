@@ -15,8 +15,6 @@ pub enum Code {
     Encoding,
     /// The edit itself is wrong.
     Invalid,
-    /// The file could not be read or written.
-    Io,
 }
 
 impl Code {
@@ -29,7 +27,6 @@ impl Code {
             Self::Overlap => "ERR_EDIT_OVERLAP",
             Self::Encoding => "ERR_EDIT_ENCODING",
             Self::Invalid => "ERR_EDIT_INVALID",
-            Self::Io => "ERR_EDIT_IO",
         }
     }
 }

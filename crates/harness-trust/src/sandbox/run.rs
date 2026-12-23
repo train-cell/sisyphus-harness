@@ -3,6 +3,7 @@
 use super::folder::{PrivateFolder, SIGN};
 use super::members::{self, Look, Looks};
 use super::plan::Plan;
+use super::talk::{self, Talk};
 use super::wall::{Wall, unavailable};
 use super::warden::{Warden, Watched};
 use super::{Limits, bridge};
@@ -115,6 +116,37 @@ impl Captured {
         });
     }
 
+    /// Reads the output of a program that somebody talks with. Its words go to them and are not kept here.
+    fn pass_on(self: &Arc<Self>, talk: &Talk, mut from: impl Read + Send + 'static) {
+        let (own, talk) = (Arc::clone(self), talk.clone());
+        own.readers.fetch_add(1, Ordering::SeqCst);
+        thread::spawn(move || {
+            let mut buffer = [0; 16 * 1024];
+            while let Ok(count @ 1..) = from.read(&mut buffer) {
+                if !talk.keep(&buffer[..count]) {
+                    own.is_over.store(true, Ordering::SeqCst);
+                    break;
+                }
+            }
+            own.readers.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+
+    /// Keeps the first part of the complaints of such a program. It may run for hours, so the rest is forgotten.
+    fn read_first(self: &Arc<Self>, stream: usize, mut from: impl Read + Send + 'static) {
+        let own = Arc::clone(self);
+        own.readers.fetch_add(1, Ordering::SeqCst);
+        thread::spawn(move || {
+            let mut first = Vec::new();
+            let room = u64::try_from(own.limit).unwrap_or(u64::MAX);
+            // intentionally ignored: a failed read ends like a closed stream.
+            let _ = from.by_ref().take(room).read_to_end(&mut first);
+            own.add(stream, &first);
+            talk::drain(from);
+            own.readers.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+
     /// Waits until both streams have ended. Every process of the run is gone by now, so what is left in the pipes is read
     /// at once. Another program that was started at the same moment can hold a copy of a pipe, and nobody waits for that.
     fn finish(&self) -> [Vec<u8>; 2] {
@@ -149,7 +181,12 @@ fn with_quotas(
         .collect()
 }
 
-fn start(wall: &Wall, argv: &[String], limit: usize) -> Result<(Child, Arc<Captured>)> {
+fn start(
+    wall: &Wall,
+    argv: &[String],
+    limit: usize,
+    talk: Option<&Talk>,
+) -> Result<(Child, Arc<Captured>)> {
     let mut ready = wall.command(argv.iter().map(String::as_str))?;
     ready
         .command
@@ -170,10 +207,16 @@ fn start(wall: &Wall, argv: &[String], limit: usize) -> Result<(Child, Arc<Captu
         readers: AtomicUsize::new(0),
     });
     if let Some(stream) = child.stdout.take() {
-        captured.read(0, stream);
+        match talk {
+            Some(talk) => captured.pass_on(talk, stream),
+            None => captured.read(0, stream),
+        }
     }
     if let Some(stream) = child.stderr.take() {
-        captured.read(1, stream);
+        match talk {
+            Some(_) => captured.read_first(1, stream),
+            None => captured.read(1, stream),
+        }
     }
     Ok((child, captured))
 }
@@ -188,7 +231,8 @@ fn check(wall: &Wall, folder: &PrivateFolder, limits: &Limits, processes: usize)
         name(folder.canary()),
         "-".to_owned(),
     ];
-    let (mut child, captured) = start(wall, &with_quotas(folder, limits, processes, &argv), 4096)?;
+    let argv = with_quotas(folder, limits, processes, &argv);
+    let (mut child, captured) = start(wall, &argv, 4096, None)?;
     let deadline = Instant::now() + CHECK;
     // Either it complains about the second file, or it printed it.
     let has_answer = || {
@@ -240,10 +284,11 @@ pub(super) fn run(
     plan: &Plan,
     folder: &PrivateFolder,
     stop: &Stop,
+    talk: Option<&Talk>,
     warden: Option<&Warden>,
 ) -> Result<Outcome> {
     let mut watched = warden.map(|warden| warden.start(folder)).transpose()?;
-    let outcome = run_watched(wall, plan, folder, stop, watched.as_mut())?;
+    let outcome = run_watched(wall, plan, folder, stop, talk, watched.as_mut())?;
     if let Some(watched) = watched {
         watched.dismiss();
     }
@@ -255,6 +300,7 @@ fn run_watched(
     plan: &Plan,
     folder: &PrivateFolder,
     stop: &Stop,
+    talk: Option<&Talk>,
     mut warden: Option<&mut Watched<'_>>,
 ) -> Result<Outcome> {
     let processes = members::of_user()?.len();
@@ -288,13 +334,18 @@ fn run_watched(
         wall,
         &with_quotas(folder, &plan.limits, processes, &argv),
         plan.limits.output_bytes,
+        talk,
     )?;
-    if let Some(mut to) = child.stdin.take() {
-        let input = plan.input.clone();
-        thread::spawn(move || {
-            // intentionally ignored: a command that does not read its input closes it, and that is its choice.
-            let _ = to.write_all(&input);
-        });
+    match (child.stdin.take(), talk) {
+        (Some(to), Some(talk)) => talk.feed(to),
+        (Some(mut to), None) => {
+            let input = plan.input.clone();
+            thread::spawn(move || {
+                // intentionally ignored: a command that does not read its input closes it, and that is its choice.
+                let _ = to.write_all(&input);
+            });
+        }
+        (None, _) => {}
     }
     let mut has_warden = true;
     let (status, why) = watch(&mut child, &captured, plan.limits.wall, || {
@@ -513,7 +564,14 @@ mod tests {
         let folder = PrivateFolder::new().unwrap();
         let mut wall = Wall::new(Path::new("/usr/bin/sandbox-exec"), &plan, &folder).unwrap();
         wall.replace_profile(text(&folder));
-        let result = run(&wall, &plan, &folder, &Stop::default(), Some(&stand_in()));
+        let result = run(
+            &wall,
+            &plan,
+            &folder,
+            &Stop::default(),
+            None,
+            Some(&stand_in()),
+        );
         (result, trace.exists())
     }
 
@@ -553,7 +611,7 @@ mod tests {
         let wall = Wall::new(Path::new("/usr/bin/sandbox-exec"), &plan, &folder).unwrap();
         let begin = || {
             let argv = with_quotas(&folder, &plan.limits, 1000, &plan.argv);
-            let (mut child, _) = start(&wall, &argv, 1000).unwrap();
+            let (mut child, _) = start(&wall, &argv, 1000, None).unwrap();
             child.wait().unwrap().code()
         };
         std::fs::remove_file(folder.go()).unwrap();

@@ -11,7 +11,9 @@ mod common;
 
 use common::{probe_path, warden};
 use harness_trust::Code;
-use harness_trust::sandbox::{End, Outcome, Overlay, Sandbox, SandboxSpec, Stop, git_folders};
+use harness_trust::sandbox::{
+    End, Outcome, Overlay, Sandbox, SandboxSpec, Stop, Talk, git_folders,
+};
 use nix::fcntl::{FcntlArg, FdFlag, fcntl};
 use std::fs;
 use std::io::{Seek, SeekFrom};
@@ -1078,4 +1080,82 @@ fn everyday_tools_work_inside() {
         "{}",
         String::from_utf8_lossy(&outcome.stderr)
     );
+}
+
+/// Talks with a program in a thread of its own, as the kernel does.
+fn talking(
+    place: &Place,
+    argv: &[&str],
+    stop: &Stop,
+) -> (
+    Talk,
+    std::thread::JoinHandle<harness_trust::error::Result<Outcome>>,
+) {
+    let mut spec = place.spec(argv);
+    spec.writable = Vec::new();
+    let (talk, sandbox) = (Talk::default(), place.sandbox());
+    let (other, stop) = (talk.clone(), stop.clone());
+    let run = std::thread::spawn(move || sandbox.talk(&spec, &stop, &other));
+    (talk, run)
+}
+
+const LONG: Duration = Duration::from_secs(60);
+
+#[test]
+fn a_program_answers_until_its_input_ends_and_changes_nothing() {
+    let place = place();
+    let script = "while read line; do echo \"got $line\"; echo x >> src/a.txt; done; echo bye";
+    let (talk, run) = talking(&place, &["/bin/sh", "-c", script], &Stop::default());
+    for word in ["ένα", "δύο", "three"] {
+        assert!(talk.send(format!("{word}\n").as_bytes()));
+        let mut heard = Vec::new();
+        while !heard.ends_with(b"\n") {
+            let (more, has_ended) = talk.receive(1000, LONG);
+            assert!(!has_ended && !more.is_empty(), "{word}");
+            heard.extend(more);
+        }
+        assert_eq!(String::from_utf8(heard).unwrap(), format!("got {word}\n"));
+    }
+    talk.close();
+    let outcome = run.join().unwrap().unwrap();
+    assert_eq!((outcome.end, outcome.left_behind), (End::Exited(0), 0));
+    assert_eq!(talk.receive(1000, LONG), (b"bye\n".to_vec(), true));
+    assert!(outcome.stdout.is_empty());
+    // It could read its project and not write to it, and it complained about that.
+    assert_eq!(
+        fs::read(place.project.join("src/a.txt")).unwrap(),
+        b"planted"
+    );
+    assert!(!outcome.stderr.is_empty());
+}
+
+#[test]
+fn a_talk_ends_with_a_stop_and_when_nobody_reads() {
+    let place = place();
+    let stop = Stop::default();
+    let (talk, run) = talking(&place, &["/bin/cat"], &stop);
+    assert!(talk.send(b"x"));
+    assert_eq!(talk.receive(9, LONG), (b"x".to_vec(), false));
+    stop.now();
+    assert_eq!(run.join().unwrap().unwrap().end, End::Stopped);
+    assert_eq!(talk.receive(9, LONG), (Vec::new(), true));
+
+    // Its complaints may be endless, its answers may not.
+    let flood = "/usr/bin/yes >&2 & sleep 0.3; kill $!; /usr/bin/yes";
+    let (_talk, run) = talking(&place, &["/bin/sh", "-c", flood], &Stop::default());
+    let outcome = run.join().unwrap().unwrap();
+    assert_eq!(outcome.end, End::OutputLimit);
+    assert!(outcome.stderr.len() <= 8 << 20);
+}
+
+#[test]
+fn a_program_that_could_change_something_is_not_talked_with() {
+    let place = place();
+    let talk = Talk::default();
+    let error = place
+        .sandbox()
+        .talk(&place.spec(&["/bin/cat"]), &Stop::default(), &talk)
+        .unwrap_err();
+    assert_eq!(error.code(), Code::SandboxSpec);
+    assert_eq!(talk.receive(9, LONG), (Vec::new(), true));
 }

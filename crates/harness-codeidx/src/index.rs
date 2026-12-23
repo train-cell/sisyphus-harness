@@ -2,7 +2,7 @@
 
 use crate::facts::{Facts, Gap, GapKind, Language};
 use crate::read::{self, MOST_BYTES};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -11,8 +11,6 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Another number makes every stored index worthless: the readers find something else now.
-const VERSION: u32 = 1;
 /// A file that was changed so shortly before it was read can be changed again without another time of change.
 const FRESH_NANOS: u128 = 2_000_000_000;
 /// Folders that hold no work of the project, for a folder without git.
@@ -32,26 +30,23 @@ const MOST_FILES: usize = 200_000;
 pub enum IndexError {
     #[error("the files of the project cannot be listed: {0}")]
     List(String),
-    #[error("the index cannot be kept: {0}")]
-    Keep(#[from] std::io::Error),
 }
 
 /// A manifest gives a folder the name by which other files import it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Package {
     pub(crate) name: String,
     /// What each import path leads to, by its name below the package. Empty for the package itself.
     pub(crate) entries: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Content {
     Code(Language, Facts),
     Package(Package),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     sha256: String,
     size: u64,
@@ -68,19 +63,9 @@ pub struct Updated {
     pub removed: usize,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct Index {
-    version: u32,
     files: BTreeMap<String, Entry>,
-}
-
-impl Default for Index {
-    fn default() -> Self {
-        Self {
-            version: VERSION,
-            files: BTreeMap::new(),
-        }
-    }
 }
 
 impl Index {
@@ -89,25 +74,15 @@ impl Index {
         Self::default()
     }
 
-    /// The index that `save` has kept. One that is missing, damaged or of another version is begun anew.
+    /// How many files it has read.
     #[must_use]
-    pub fn load(place: &Path) -> Self {
-        let kept = fs::read(place)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Self>(&bytes).ok());
-        kept.filter(|index| index.version == VERSION)
-            .unwrap_or_default()
+    pub fn len(&self) -> usize {
+        self.files.len()
     }
 
-    /// Keeps the index in one step.
-    pub fn save(&self, place: &Path) -> Result<(), IndexError> {
-        let beside = place.with_extension("new");
-        fs::write(
-            &beside,
-            serde_json::to_vec(self).map_err(std::io::Error::other)?,
-        )?;
-        fs::rename(&beside, place)?;
-        Ok(())
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
     }
 
     /// Brings the index in line with the folder. `paths` are all files that belong to the project, below `root` and with `/`. Only what

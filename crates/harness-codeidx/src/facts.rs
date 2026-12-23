@@ -1,8 +1,8 @@
 //! What the index knows about one file.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
     Python,
@@ -22,7 +22,7 @@ impl Language {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Function,
@@ -36,7 +36,7 @@ pub enum Kind {
 }
 
 /// Something that a file defines.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Symbol {
     pub name: String,
     pub kind: Kind,
@@ -58,7 +58,7 @@ impl Symbol {
 }
 
 /// A name that a file uses.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub(crate) struct Use {
     /// The symbol in which it stands, by its place in the list. None at the top of the file.
     pub(crate) from: Option<u32>,
@@ -70,7 +70,7 @@ pub(crate) struct Use {
 }
 
 /// A name that comes from another file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Import {
     /// The name in this file.
     pub(crate) local: String,
@@ -81,7 +81,7 @@ pub(crate) struct Import {
 }
 
 /// Why the index does not know everything about a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GapKind {
     /// A part of the file does not follow the grammar.
@@ -93,7 +93,7 @@ pub enum GapKind {
     Unreadable,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Gap {
     pub path: String,
     pub kind: GapKind,
@@ -101,7 +101,7 @@ pub struct Gap {
     pub line: u32,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct Facts {
     pub(crate) symbols: Vec<Symbol>,
     pub(crate) uses: Vec<Use>,

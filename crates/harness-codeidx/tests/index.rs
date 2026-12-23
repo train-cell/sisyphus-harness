@@ -1,4 +1,4 @@
-//! What the index keeps, how it is stored, and what it does with files that are not as they should be.
+//! What the index keeps, and what it does with files that are not as they should be.
 #![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
 mod common;
@@ -7,30 +7,6 @@ use common::Project;
 use harness_codeidx::{Asked, GapKind, Graph, Index, files_of};
 use std::os::unix::fs::symlink;
 use std::process::Command;
-
-#[test]
-fn an_index_comes_back_from_its_file_and_a_damaged_one_is_begun_anew() {
-    let mut project = Project::of(&[
-        ("a.py", "def one():\n    pass\n"),
-        ("b.py", "from a import one\none()\n"),
-    ]);
-    let place = project.root().join("kept.json");
-    project.index.save(&place).unwrap();
-    project.index = Index::load(&place);
-    assert_eq!(project.callers("one"), ["b.py"]);
-    for damaged in ["", "{", "{\"version\":0,\"files\":{}}", "[]"] {
-        std::fs::write(&place, damaged).unwrap();
-        assert!(
-            Graph::of(&Index::load(&place)).search("one", 5).is_empty(),
-            "{damaged}"
-        );
-    }
-    assert!(
-        Graph::of(&Index::load(&project.root().join("missing")))
-            .search("one", 5)
-            .is_empty()
-    );
-}
 
 #[test]
 fn a_symbol_is_found_by_a_part_of_its_name_the_closest_first() {

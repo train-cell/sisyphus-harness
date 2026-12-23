@@ -720,6 +720,7 @@ dependencies = [
 name = "harness-codeidx"
 version = "0.1.0"
 dependencies = [
+ "harness-edit",
  "nix",
  "serde",
  "serde_json",
@@ -741,7 +742,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tempfile",
  "thiserror",
 ]
 
