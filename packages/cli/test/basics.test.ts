@@ -2,11 +2,12 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, KernelError } from "@harness/protocol";
+import { BRAND, type KernelClient, KernelError } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { commandIn, readArguments } from "../src/arguments.ts";
 import { COMMANDS } from "../src/commands.ts";
 import { EXIT, EXIT_MEANING, exitOfError, exitOfRun } from "../src/exit.ts";
+import { findRun } from "../src/runs.ts";
 import { cells, duration, fit, table, wrapped } from "../src/show/look.ts";
 import { cli } from "./support/terminal.ts";
 
@@ -90,6 +91,18 @@ describe("exit codes", () => {
     expect(exitOfError(new KernelError(lost))).toBe(7);
     expect(exitOfError(new Error("a mistake in this program"))).toBe(1);
   });
+});
+
+it("the last run is the last one of the person, however many the clock has started since", async () => {
+  const run = (run_id: string, origin_id: string) => ({ run_id, origin_id });
+  const all = [
+    ...Array.from({ length: 60 }, (_, n) => run(`run-cron-${n}`, "cron")),
+    run("run-mine", "user"),
+  ];
+  const call = async (_method: string, { limit }: { limit: number }) => ({
+    runs: all.slice(0, limit),
+  });
+  expect(await findRun({ call } as unknown as KernelClient, "last")).toBe("run-mine");
 });
 
 describe("the look", () => {
