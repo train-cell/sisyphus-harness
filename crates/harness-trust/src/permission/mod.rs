@@ -5,6 +5,7 @@
 
 mod command;
 mod engine;
+mod harmless;
 mod sandbox;
 mod target;
 
