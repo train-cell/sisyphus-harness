@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from harness_memory.vault import Vault
+from harness_memory.vault.index import Json
 from harness_memory.worker import LINE_LIMIT, Memory
 from tests.harness_memory.memory_support import PATIENCE_S, PROJECT, Lab, Program
 
@@ -39,6 +40,39 @@ def test_a_claim_goes_the_whole_way(person: Program) -> None:
     named = {"note": other["note_id"], "claim_sha256": other["content_sha256"]}
     assert person.ok("reject", **named, reason="λάθος")["expired_reason"]
     assert person.ok("waiting", project=PROJECT) == []
+
+
+def test_a_yes_names_the_claim_that_still_stands_beside_it(person: Program) -> None:
+    def yes(note: Json) -> Json:
+        named = {"note": note["note_id"], "claim_sha256": note["content_sha256"]}
+        done: Json = person.ok("confirm", **named)
+        assert not done["note"]["probation"]
+        return done
+
+    first = person.ok("remember", claim=CLAIM)["note"]
+    done = yes(first)
+    assert done["still_in_force"] == [] and done["explanation"] == "the note counts now"
+    second = person.ok("correct", note=first["note_id"], claim=CLAIM | {"body": "Είναι 4480."})
+    third = person.ok(
+        "correct", note=second["note"]["note_id"], claim=CLAIM | {"body": "Η θύρα είναι 4490."}
+    )
+    done = yes(third["note"])
+    assert done["still_in_force"] == [first["note_id"]]
+    assert f"still count beside it: {first['note_id']}." in done["explanation"]
+    hits = person.ok("search", project=PROJECT, query="θύρα")["hits"]
+    assert {hit["note_id"] for hit in hits} == {first["note_id"], third["note"]["note_id"]}
+
+
+def test_two_sessions_also_learn_which_claim_still_stands(lab: Lab, person: Program) -> None:
+    first = person.ok("remember", claim=CLAIM)["note"]
+    lab.yes(first["note_id"])
+    second = person.ok("correct", note=first["note_id"], claim=CLAIM | {"body": "Είναι 4480."})
+    no = {"note": second["note"]["note_id"], "claim_sha256": second["note"]["content_sha256"]}
+    person.ok("reject", **no, reason="όχι")
+    third = CLAIM | {"title": "Άλλη θύρα", "about": "άλλο", "body": "Η πίσω θύρα είναι 22."}
+    for session in (lab.session(), lab.session()):
+        done = person.ok("correct", note=no["note"], claim=third, session=session)
+    assert done["waits"] == "" and done["still_in_force"] == [first["note_id"]]
 
 
 def test_without_a_person_nobody_decides_for_them(lab: Lab, program: Program) -> None:

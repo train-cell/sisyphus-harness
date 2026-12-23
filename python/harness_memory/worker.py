@@ -193,7 +193,8 @@ class Memory:
         return self.problems()
 
     def confirm(self, note: str, claim_sha256: str) -> Json:
-        return self._vault.confirm(note, claim_sha256)
+        done = self._vault.confirm(note, claim_sha256)
+        return asdict(done) | {"explanation": done.explanation()}
 
     def reject(self, note: str, claim_sha256: str, reason: str) -> Json:
         return self._vault.reject(note, claim_sha256, reason)

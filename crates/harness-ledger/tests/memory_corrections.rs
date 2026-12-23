@@ -6,7 +6,7 @@ mod common;
 use common::notes::{confirmed, find, ids, note, put};
 use common::{START_MS, fresh, fresh_clocked};
 use harness_ledger::Ledger;
-use harness_ledger::memory::{self, NoteDraft};
+use harness_ledger::memory::{self, By, NoteDraft};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 /// Before the clock of the tests, which begins on this day at 18:00.
@@ -134,4 +134,59 @@ fn a_claim_that_ended_by_itself_is_not_made_longer_by_a_planned_correction() {
     assert_eq!(ended.valid_to, over.valid_to);
     assert_eq!(ended.expired_reason, over.expired_reason);
     assert_eq!(ended.replaced_by, None);
+}
+
+/// Says yes as the person, and returns the claims that the answer names as still in force.
+fn yes(ledger: &Ledger, draft: &NoteDraft) -> Vec<String> {
+    let waiting = put(ledger, draft);
+    ledger
+        .write(|tx| {
+            let claim = &waiting.content_sha256;
+            let note = memory::approve_in(ledger, tx, &waiting.note_id, claim, By::Owner)?;
+            memory::still_in_force(ledger, tx, &note)
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_yes_names_the_confirmed_claim_that_it_does_not_end() {
+    let (_home, ledger) = fresh();
+    let none: [&str; 0] = [];
+    assert_eq!(yes(&ledger, &first("a")), none);
+    // Nobody said yes to b, so a stays when b is corrected.
+    put(&ledger, &claim("b", TODAY, &["a"]));
+    assert_eq!(yes(&ledger, &claim("c", TODAY, &["b"])), ["note-a"]);
+    assert_eq!(seen(&ledger), ["note-a", "note-c"]);
+    // It is also found behind more than one claim that has no yes, and in a circle.
+    put(&ledger, &claim("d", TODAY, &["b", "d2"]));
+    put(&ledger, &claim("d2", TODAY, &["d"]));
+    assert_eq!(yes(&ledger, &claim("e", TODAY, &["d"])), ["note-a"]);
+    // A correction that names it ends it, and then nothing is left to say.
+    assert_eq!(yes(&ledger, &claim("f", TODAY, &["d", "a"])), none);
+    assert_eq!(seen(&ledger), ["note-c", "note-e", "note-f"]);
+}
+
+#[test]
+fn a_yes_names_only_what_stands_beside_the_new_claim() {
+    let (_home, ledger) = fresh();
+    let ends = |name: &str, at: &str| NoteDraft {
+        valid_to: Some(at.into()),
+        ..first(name)
+    };
+    for draft in [ends("over", TODAY), ends("soon", TOMORROW), first("no")] {
+        confirmed(&ledger, &draft);
+    }
+    let no = memory::get(&ledger, "note-no").unwrap();
+    memory::reject(&ledger, "note-no", &no.content_sha256, "όχι", By::Owner).unwrap();
+    let foreign = NoteDraft {
+        project_id: "project-two".into(),
+        ..first("foreign")
+    };
+    confirmed(&ledger, &foreign);
+    put(&ledger, &first("waits"));
+    let all = ["over", "soon", "no", "foreign", "waits", "gone"];
+    put(&ledger, &claim("b", TODAY, &all));
+    assert_eq!(yes(&ledger, &claim("now", TODAY, &["b"])), ["note-soon"]);
+    let none: [&str; 0] = [];
+    assert_eq!(yes(&ledger, &claim("later", LATER, &["b"])), none);
 }

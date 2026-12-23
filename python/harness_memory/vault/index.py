@@ -93,14 +93,15 @@ class Index:
         return hits
 
     def confirm_by_sessions(self, note_id: str, claim: str, sessions: list[str]) -> Json:
+        """The answer has the note, and the claims that it comes after and does not end."""
         params = {"note_id": note_id, "content_sha256": claim, "sessions": sessions}
-        header: Json = self._system.call("memory.approve_probation", params)
-        return header
+        done: Json = self._system.call("memory.approve_probation", params)
+        return done
 
     def confirm(self, note_id: str, claim: str) -> Json:
         params = {"note_id": note_id, "content_sha256": claim}
-        header: Json = self._person().call("memory.approve_probation", params)
-        return header
+        done: Json = self._person().call("memory.approve_probation", params)
+        return done
 
     def reject(self, note_id: str, claim: str, reason: str) -> Json:
         params = {"note_id": note_id, "content_sha256": claim, "reason": reason}

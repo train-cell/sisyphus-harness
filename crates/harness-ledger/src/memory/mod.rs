@@ -10,7 +10,7 @@ mod search;
 mod settle;
 
 pub use crate::question::{ScoreParts, Word, words};
-pub use decide::{By, approve, approve_in, reject, reject_in};
+pub use decide::{By, approve, approve_in, reject, reject_in, still_in_force};
 pub use index::{
     IndexSync, NoteStamp, RefusedNote, SyncRequest, after_sync, index_sync, index_sync_in, upsert,
     upsert_in,

@@ -58,6 +58,9 @@ The yes is for the text, its title, subject, tags, start and project. The end (`
 out of the file makes the note valid again. When you delete or hide a **correction** by hand, the older claim counts again, because
 the files are the truth. `forget` is the way that does not bring it back.
 
+A claim that you confirmed ends only through a confirmed note that names it. So when you never confirmed its correction, and confirm
+a correction of that correction, the first claim still counts beside the new one; the answer to `confirm` names it and says so.
+
 A vault has at most 20,000 Markdown files. With more, every operation says so and nothing is searched.
 
 ## The search

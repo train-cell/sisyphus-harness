@@ -21,7 +21,8 @@ forms are handled.
 - **Two conversations confirm only what a person said**: separate conversations of a person, in the same project, each with words of
   the person in it, the origin `user`, and no note that still holds with other text about the same subject or named as the one that is
   corrected. Everything else needs the person.
-- **A correction works when it is confirmed.** A proposal ends nothing.
+- **A correction works when it is confirmed.** A proposal ends nothing, and neither does a confirmed correction of a proposal end what
+  the proposal wanted to correct. The answer to the approval names such a claim (`still_in_force`).
 - **Search text is folded in one place, by one version** (`fold` in the ledger). Notes that were folded by older rules are
   asked for again.
 - **Word forms are data** (`crates/harness-tokenizer/src/search/rules.json`): families of endings and a list of aliases,

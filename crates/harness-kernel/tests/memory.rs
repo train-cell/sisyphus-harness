@@ -99,7 +99,8 @@ fn notes_are_read_in_and_a_claim_is_seen_by_the_ai_after_a_yes() {
         "note_id": waiting[0]["note_id"], "content_sha256": waiting[0]["content_sha256"], "command_id": "cmd-yes-1",
     });
     let yes = owner.call("memory.approve_probation", decision.clone());
-    assert_eq!(yes["result"]["probation"], json!(false), "{yes}");
+    assert_eq!(yes["result"]["note"]["probation"], json!(false), "{yes}");
+    assert_eq!(yes["result"]["still_in_force"], json!([]));
     let again = owner.call("memory.approve_probation", decision);
     assert_eq!(
         again["result"], yes["result"],
@@ -109,6 +110,41 @@ fn notes_are_read_in_and_a_claim_is_seen_by_the_ai_after_a_yes() {
         ids(&search(&mut system, "θύρα", true)),
         ["note-port", "note-day"]
     );
+}
+
+#[test]
+fn the_answer_to_a_yes_names_the_claim_that_still_stands_beside_it() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let (mut owner, mut system) = (owner(&home), system(&home));
+    let corrects = |name: &str, body: &str, other: &str| {
+        let mut note = note(name, "semantic", body);
+        note["replaces"] = json!([format!("note-{other}")]);
+        note
+    };
+    let notes = [
+        note("a", "semantic", "Η θύρα είναι 4400."),
+        corrects("b", "Η θύρα είναι 4450.", "a"),
+        corrects("c", "Η θύρα είναι 4470.", "b"),
+    ];
+    read_in(&mut system, &notes);
+    let mut yes = |id: &str| {
+        let note = owner.call("memory.get_note", json!({"note_id": id}));
+        let decision = json!({"note_id": id, "content_sha256": note["result"]["content_sha256"], "command_id": format!("cmd-{id}")});
+        let done = owner.call("memory.approve_probation", decision.clone());
+        let again = owner.call("memory.approve_probation", decision);
+        assert_eq!(again["result"], done["result"]);
+        assert_eq!(done["result"]["note"]["note_id"], json!(id), "{done}");
+        done["result"]["still_in_force"].clone()
+    };
+    assert_eq!(yes("note-a"), json!([]));
+    assert_eq!(yes("note-c"), json!(["note-a"]));
+    let mut found = ids(&search(&mut system, "θύρα", true))
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    found.sort_unstable();
+    assert_eq!(found, ["note-a", "note-c"]);
 }
 
 #[test]

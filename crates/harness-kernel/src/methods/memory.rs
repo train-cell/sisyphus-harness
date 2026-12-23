@@ -24,22 +24,19 @@ pub fn get_note(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     let answer = ledger_call(context, params, |ledger, request: NoteRef| {
         memory::get(ledger, &request.note_id)
     })?;
-    of_the_claimed_project(context, params, answer)
+    check_answer(context, params, &answer)?;
+    Ok(answer)
 }
 
-/// The answer about a note, when the caller did not say that it works for another project. A note of another project is as
-/// unknown as one that never was, also in the answer that is kept for a repeat.
-fn of_the_claimed_project(
-    context: &Context<'_>,
-    params: &Value,
-    answer: Value,
-) -> Result<Value, KernelError> {
+/// Refuses a note of an answer when the caller said that it works for another project. A note of another project is as unknown as
+/// one that never was, also in the answer that is kept for a repeat.
+fn check_answer(context: &Context<'_>, params: &Value, note: &Value) -> Result<(), KernelError> {
     match context.caller.project_id.as_deref() {
-        Some(claimed) if answer["project_id"] != claimed => {
+        Some(claimed) if note["project_id"] != claimed => {
             let note_id = params["note_id"].as_str().unwrap_or_default();
             Err(LedgerError::NotFound(format!("note {note_id}")).into())
         }
-        _ => Ok(answer),
+        _ => Ok(()),
     }
 }
 
@@ -168,6 +165,13 @@ struct Approval {
     sessions: Option<Vec<String>>,
 }
 
+#[derive(Serialize)]
+struct Approved {
+    note: memory::NoteRecord,
+    /// Claims that it comes after and that it does not end.
+    still_in_force: Vec<String>,
+}
+
 /// `memory.approve_probation`: confirms a note. The owner decides alone, and the system needs two independent sessions.
 pub fn approve_probation(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let is_owner = matches!(context.principal, Principal::Owner);
@@ -188,16 +192,16 @@ pub fn approve_probation(context: &Context<'_>, params: &Value) -> Result<Value,
                 None if is_owner => By::Owner,
                 None => By::System,
             };
-            header(memory::approve_in(
-                ledger,
-                tx,
-                &request.note_id,
-                &request.content_sha256,
-                by,
-            )?)
+            let note =
+                memory::approve_in(ledger, tx, &request.note_id, &request.content_sha256, by)?;
+            json_of(Approved {
+                still_in_force: memory::still_in_force(ledger, tx, &note)?,
+                note,
+            })
         },
     )?;
-    of_the_claimed_project(context, params, answer)
+    check_answer(context, params, &answer["note"])?;
+    Ok(answer)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -219,7 +223,7 @@ pub fn reject_probation(context: &Context<'_>, params: &Value) -> Result<Value, 
         params,
         |ledger, tx, request: Rejection| {
             check_claim(context, tx, &request.note_id)?;
-            header(memory::reject_in(
+            json_of(memory::reject_in(
                 ledger,
                 tx,
                 &request.note_id,
@@ -229,10 +233,11 @@ pub fn reject_probation(context: &Context<'_>, params: &Value) -> Result<Value, 
             )?)
         },
     )?;
-    of_the_claimed_project(context, params, answer)
+    check_answer(context, params, &answer)?;
+    Ok(answer)
 }
 
-fn header(note: memory::NoteRecord) -> Result<Value, LedgerError> {
-    serde_json::to_value(note)
+fn json_of(answer: impl Serialize) -> Result<Value, LedgerError> {
+    serde_json::to_value(answer)
         .map_err(|_| LedgerError::Internal("a note does not serialize".into()))
 }

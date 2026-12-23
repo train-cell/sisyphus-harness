@@ -673,7 +673,7 @@ pub const METHODS: &[Spec] = &[
         Registered,
     )
     .takes(Params::Shape("NoteApproval"))
-    .answers(Answer::Shape("NoteHeader"))
+    .answers(Answer::Shape("ApprovedNote"))
     .repeats(Repeat::CommandId),
     row(
         "memory.reject_probation",
@@ -883,6 +883,10 @@ pub const SHAPES: &[Shape] = &[
             ("short_code", "string"),
             ("owner_devices", "[string]"),
         ],
+    },
+    Shape {
+        name: "ApprovedNote",
+        fields: &[("note", "NoteHeader"), ("still_in_force", "[string]")],
     },
     Shape {
         name: "ArenaResultRequest",

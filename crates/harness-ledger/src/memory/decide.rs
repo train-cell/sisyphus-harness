@@ -54,6 +54,29 @@ pub fn approve_in(
     load(tx, note_id)
 }
 
+/// The claims that a confirmed note does not end although it comes after them: they still hold when it begins. A claim with a yes
+/// ends only through a note that has a yes and names it. So when nobody confirmed what corrected it, a correction of that correction
+/// leaves it in force, and whoever decides must learn of it.
+pub fn still_in_force(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    note: &NoteRecord,
+) -> Result<Vec<String>> {
+    let from = ledger.now().max(note.valid_from.clone());
+    let mut statement = tx.prepare_cached(
+        "WITH RECURSIVE earlier (note_id) AS (
+           SELECT r.value FROM memory_notes n, json_each(n.replaces_json) r WHERE n.note_id = ?1
+           UNION
+           SELECT r.value FROM earlier e JOIN memory_notes n ON n.note_id = e.note_id AND n.project_id = ?2,
+                               json_each(n.replaces_json) r)
+         SELECT n.note_id FROM earlier e JOIN memory_notes n ON n.note_id = e.note_id
+         WHERE n.project_id = ?2 AND n.note_id <> ?1 AND NOT n.probation AND (n.valid_to IS NULL OR n.valid_to > ?3)
+         ORDER BY n.note_id",
+    )?;
+    let found = statement.query_map([&note.note_id, &note.project_id, &from], |row| row.get(0))?;
+    Ok(found.collect::<std::result::Result<_, _>>()?)
+}
+
 /// Rejects a note: it ends, with the reason. It stays in the index for a person to see.
 pub fn reject(
     ledger: &Ledger,

@@ -3945,7 +3945,7 @@
       "repeat": "command_id",
       "types": {
         "params": "NoteApproval",
-        "result": "NoteHeader"
+        "result": "ApprovedNote"
       },
       "params": {
         "t": "command",
@@ -3975,8 +3975,19 @@
         "keeps": false
       },
       "result": {
-        "t": "contract",
-        "name": "NoteHeader"
+        "t": "object",
+        "fields": {
+          "note": {
+            "t": "contract",
+            "name": "NoteHeader"
+          },
+          "still_in_force": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
       }
     },
     "memory.fts_search": {
