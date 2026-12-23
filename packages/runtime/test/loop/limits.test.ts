@@ -124,7 +124,7 @@ describe("a limit ends the run with its own reason", () => {
   });
 
   it("of cost: also with a price that counts only what goes in", async () => {
-    const price = { ...priced.price, inputPerMtok: 10, outputPerMtok: 0, asOf: "2026-03-01" };
+    const price = { inputPerMtok: 10, cachedInputPerMtok: 1, outputPerMtok: 0, asOf: "2026-03-01" };
     const turns = [read("a", usage(1_000, 100)), read("b", usage(1_000, 100)), done];
     // The first request costs 0.01. At the limit, and just below it, there is no room for a second one.
     for (const max_cost_usd of [0.01, 0.0101]) {

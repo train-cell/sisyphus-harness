@@ -95,6 +95,32 @@ describe("what a run has used", () => {
     expect(other.reached()).toBe("cost_limit");
   });
 
+  it.each([
+    [{ max_tokens: 1_100 }, "token_limit"],
+    [{ max_cost_usd: 0.02 }, "cost_limit"],
+    [{ max_turns: 1 }, "turn_limit"],
+  ])("is at the limit %j when it has used exactly that much, and not before", (caps, reason) => {
+    const plain = {
+      inputPerMtok: 10,
+      cachedInputPerMtok: 1,
+      outputPerMtok: 100,
+      asOf: "2026-03-01",
+    };
+    const spend = new Spend(caps, { ...testModel, price: plain }, false);
+    const use = (output: number) => ({
+      usage: { ...NO_USE, output_tokens: output },
+      tokens: 1_000 + output,
+      cost: (1_000 * 10 + output * 100) / 1_000_000,
+    });
+    expect(spend.reached()).toBeNull();
+    spend.beginTurn();
+    spend.add(use(100));
+    expect(spend.reached()).toBe(reason);
+    const below = new Spend(caps, { ...testModel, price: plain }, false);
+    below.add(use(99));
+    expect(below.reached()).toBeNull();
+  });
+
   it("measures a message by what is sent, not by what pi keeps with it", () => {
     const result = (words: string, extra = {}): Message => ({
       role: "toolResult",
