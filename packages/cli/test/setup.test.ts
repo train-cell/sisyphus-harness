@@ -1,0 +1,210 @@
+/** `doctor`, `models` and `key`: what is there, what is missing, and what comes next (plan §7.7, §8.1, H12). */
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { folderWith, removeFolders } from "../../importers/test/support/folder.ts";
+import {
+  kernelBinary,
+  killKernel,
+  removeHomes,
+} from "../../protocol/test/client/support/real-kernel.ts";
+import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
+import { type Around, cli } from "./support/terminal.ts";
+
+const servers: Server[] = [];
+afterEach(async () => {
+  removeFolders();
+  for (const server of servers.splice(0)) await new Promise((done) => server.close(done));
+});
+
+async function modelServer(
+  ids: readonly string[],
+): Promise<{ port: number; stop(): Promise<void> }> {
+  const server = createServer((_request, response) =>
+    response.end(JSON.stringify({ data: ids.map((id) => ({ id })) })),
+  );
+  servers.push(server);
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const stop = () =>
+    new Promise<void>(
+      (done) => void servers.splice(servers.indexOf(server), 1)[0]?.close(() => done()),
+    );
+  return { port: (server.address() as AddressInfo).port, stop };
+}
+
+const { PATH = "" } = process.env;
+const emptyHome = (more: Around = {}): Around & { appHome: string } => {
+  const appHome = folderWith({});
+  return { ...more, appHome, env: { PATH, APP_HOME: appHome, HARNESS_KERNEL_BIN: kernelBinary() } };
+};
+interface Report {
+  readonly is_ready: boolean;
+  readonly checks: readonly { id: string; state: string; says: string; next?: string }[];
+}
+const doctor = async (around: Around) => {
+  const said = await cli(["doctor", "--no-servers", "--json"], around);
+  const report = said.json() as Report;
+  const of = (id: string) => report.checks.find((one) => one.id === id);
+  return { exit: said.exit, report, of };
+};
+
+describe("doctor", () => {
+  it("is ready without a model, and begins no home", async () => {
+    const at = emptyHome();
+    const { exit, of } = await doctor(at);
+    expect(exit).toBe(0);
+    expect(of("models")).toMatchObject({
+      state: "limited",
+      next: expect.stringContaining("demo --offline"),
+    });
+    expect(of("sandbox")?.state).toBe("ok");
+    expect(() => statSync(join(at.appHome, "state"))).toThrow("ENOENT");
+  });
+
+  it("names what is missing, each with its next step, and exits with 6", async () => {
+    const at = emptyHome();
+    const env = { ...at.env, HARNESS_KERNEL_BIN: "/nowhere/harness-kernel", PATH: "/nowhere" };
+    const { exit, report, of } = await doctor({ env });
+    expect([exit, report.is_ready]).toEqual([6, false]);
+    for (const id of ["git", "kernel"])
+      expect(of(id)).toMatchObject({ state: "missing", next: expect.any(String) });
+    const { out } = await cli(["doctor", "--no-servers"], { env, columns: 40 });
+    expect(out).toContain("✗ Kernel");
+    expect(out).toContain("Not ready");
+  });
+
+  it("tells about a broken file and an open folder, and goes on", async () => {
+    const at = emptyHome();
+    mkdirSync(join(at.appHome, "config"));
+    writeFileSync(join(at.appHome, "config/models.json"), "{");
+    const { of, report } = await doctor(at);
+    expect(of("models")).toMatchObject({
+      state: "missing",
+      says: expect.stringContaining("models.json"),
+    });
+    expect(report.checks.at(-1)?.id).toBe("keys");
+  });
+});
+
+describe("models", () => {
+  it("finds a server, chooses nothing, and keeps what the person has written", async () => {
+    const at = emptyHome();
+    const { port, stop } = await modelServer(["qwen", "μικρό"]);
+    const found = await cli(["models", "find", String(port)], at);
+    expect([found.exit, found.err]).toEqual([0, ""]);
+    expect(found.out).toContain(`local-${port}/μικρό`);
+    expect(found.out).toContain("Choose one");
+    const file = join(at.appHome, "config/models.json");
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+
+    expect((await cli(["models", "use", `local-${port}/qwen`], at)).exit).toBe(0);
+    const written = JSON.parse(readFileSync(file, "utf8"));
+    written.providers[0].models[0].context_window = 40_000;
+    writeFileSync(file, JSON.stringify(written));
+    await stop();
+    // The server comes back without the chosen model: it stays chosen, with what was written about it.
+    const other = await modelServer(["νέο"]);
+    writeFileSync(file, readFileSync(file, "utf8").replaceAll(String(port), String(other.port)));
+    const { settings } = (
+      await cli(["models", "find", String(other.port), "--json"], at)
+    ).json() as {
+      settings: {
+        default: string;
+        providers: { models: { id: string; context_window: number }[] }[];
+      };
+    };
+    expect(settings.default).toBe(`local-${other.port}/qwen`);
+    expect(settings.providers).toHaveLength(1);
+    expect(settings.providers[0]?.models).toMatchObject([
+      { id: "νέο" },
+      { id: "qwen", context_window: 40_000 },
+    ]);
+  });
+
+  it("refuses a model that is not set up, with the near ones", async () => {
+    const at = emptyHome();
+    const { port } = await modelServer(["qwen-large"]);
+    await cli(["models", "find", String(port)], at);
+    const { exit, err } = await cli(["models", "use", "qwen"], at);
+    expect([exit, err]).toEqual([2, expect.stringContaining(`local-${port}/qwen-large`)]);
+    expect((await cli(["models", "find", "99999"], at)).exit).toBe(2);
+  });
+
+  it("says when nobody answers", async () => {
+    const { port, stop } = await modelServer([]);
+    await stop();
+    expect((await cli(["models", "find", String(port)], emptyHome())).exit).toBe(6);
+    expect((await cli(["models"], emptyHome())).out).toContain("models find");
+  });
+});
+
+describe("a key", () => {
+  let at: KernelHome;
+  let env: Record<string, string>;
+  beforeAll(async () => {
+    at = await kernelHome();
+    env = { PATH, APP_HOME: at.home, HARNESS_KERNEL_BIN: kernelBinary() };
+  });
+  afterAll(async () => {
+    at.system.close();
+    at.owner.close();
+    await killKernel(at.kernel);
+    await removeHomes();
+  });
+  const secret = ["sk", "test", "Ω9x8c7v6b5n4m3q2w1"].join("-");
+
+  it("goes in through a pipe or unseen from the terminal, and never comes out", async () => {
+    const piped = await cli(["key", "set", "cloud"], { env, input: `${secret}\n` });
+    const typed = await cli(["key", "set", "other"], {
+      env,
+      input: `${secret}\n`,
+      isTerminal: true,
+    });
+    for (const { exit, out, err } of [piped, typed]) {
+      expect(exit).toBe(0);
+      expect(out + err).not.toContain(secret);
+    }
+    expect((await cli(["key", "status", "cloud", "--json"], { env })).json()).toEqual({
+      name: "cloud",
+      is_set: true,
+    });
+    expect((await cli(["key", "delete", "cloud"], { env })).exit).toBe(0);
+    expect((await cli(["key", "status", "cloud"], { env })).out).toContain("not stored");
+  });
+
+  it("is not taken from the words of the command, and an empty one changes nothing", async () => {
+    const wrong = await cli(["key", "set", secret], { env });
+    expect(wrong.exit).toBe(2);
+    expect(wrong.err).not.toContain(secret);
+    expect((await cli(["key", "set", "cloud", secret], { env })).exit).toBe(2);
+    for (const input of ["", "\n"])
+      expect((await cli(["key", "set", "empty"], { env, input })).exit).toBe(3);
+    expect((await cli(["key", "set", "two"], { env, input: "a\nb\n" })).exit).toBe(2);
+    expect((await cli(["key", "status", "empty"], { env })).out).toContain("not stored");
+  });
+
+  it("is missing for a provider until it is stored, and the doctor says so", async () => {
+    mkdirSync(join(at.home, "config"), { recursive: true });
+    const provider = {
+      id: "cloud",
+      dialect: "openai",
+      base_url: "https://models.example/v1",
+      secret: "cloud",
+      models: [{ id: "m" }],
+    };
+    writeFileSync(
+      join(at.home, "config/models.json"),
+      JSON.stringify({ default: "cloud/m", providers: [provider] }),
+    );
+    expect((await doctor({ env })).of("keys")).toMatchObject({
+      state: "limited",
+      says: expect.stringContaining("cloud"),
+    });
+    await cli(["key", "set", "cloud"], { env, input: secret });
+    const { of, exit } = await doctor({ env });
+    expect([exit, of("keys")?.state, of("kernel")?.state]).toEqual([0, "ok", "ok"]);
+    expect(of("switches")?.says).toContain("off");
+  });
+});
