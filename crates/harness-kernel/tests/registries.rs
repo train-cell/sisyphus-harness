@@ -9,10 +9,10 @@ mod common;
 use std::sync::Arc;
 
 use common::{Client, Home, start};
+use harness_ledger::Ledger;
 use harness_ledger::clock::SystemClock;
 use harness_ledger::ids::RandomIds;
 use harness_ledger::memory::{self, Layer, NoteDraft};
-use harness_ledger::Ledger;
 use serde_json::{Value, json};
 
 fn owner(home: &Home) -> Client {
@@ -39,7 +39,11 @@ fn code(reply: &Value) -> Value {
 
 fn seed_three_of_each(home: &Home) {
     let mut system = system(home);
-    for (name, job) in [("νυχτερινό", "job-a"), ("ημερήσιο", "job-b"), ("εβδομαδιαίο", "job-c")] {
+    for (name, job) in [
+        ("νυχτερινό", "job-a"),
+        ("ημερήσιο", "job-b"),
+        ("εβδομαδιαίο", "job-c"),
+    ] {
         let made = system.call(
             "cron.register",
             json!({"job_id": job, "name": name, "schedule_expr": "0 2 * * *", "timezone": "Europe/Athens", "origin": "human", "blueprint_sha256": "ab".repeat(32), "delivery_channel": null, "quiet_hours": null, "next_run_utc": null}),
@@ -60,7 +64,10 @@ fn seed_three_of_each(home: &Home) {
         );
         assert!(staged.get("result").is_some(), "staged: {staged}");
     }
-    for (index, summary) in ["Σύνοψη πρώτη", "Σύνοψη δεύτερη", "Σύνοψη τρίτη"].iter().enumerate() {
+    for (index, summary) in ["Σύνοψη πρώτη", "Σύνοψη δεύτερη", "Σύνοψη τρίτη"]
+        .iter()
+        .enumerate()
+    {
         let added = system.call(
             "ideas.add",
             json!({"source_url": format!("https://example.test/idea-{index}"), "source_version": null, "license": "MIT", "summary": summary}),
@@ -96,10 +103,20 @@ fn the_registry_lists_read_every_record_once_in_pages() {
     let _kernel = start(&home);
     seed_three_of_each(&home);
     let mut owner = owner(&home);
-    assert_eq!(all_pages(&mut owner, "cron.list", "job_id", 2), vec!["job-a", "job-b", "job-c"]);
+    assert_eq!(
+        all_pages(&mut owner, "cron.list", "job_id", 2),
+        vec!["job-a", "job-b", "job-c"]
+    );
     let flags = all_pages(&mut owner, "flags.list", "flag_id", 2);
-    assert_eq!(flags, vec!["flag-a", "flag-b", "flag-c"], "one page of two, then one");
-    assert_eq!(all_pages(&mut owner, "profiles.list", "profile_id", 1).len(), 3);
+    assert_eq!(
+        flags,
+        vec!["flag-a", "flag-b", "flag-c"],
+        "one page of two, then one"
+    );
+    assert_eq!(
+        all_pages(&mut owner, "profiles.list", "profile_id", 1).len(),
+        3
+    );
     let ideas = owner.call("ideas.list", json!({"limit": 10}));
     let summaries: Vec<&str> = ideas["result"]["items"]
         .as_array()
@@ -107,7 +124,10 @@ fn the_registry_lists_read_every_record_once_in_pages() {
         .iter()
         .map(|item| item["summary"].as_str().expect("a summary"))
         .collect();
-    assert!(summaries.contains(&"Σύνοψη τρίτη"), "Greek summaries come back as written: {ideas}");
+    assert!(
+        summaries.contains(&"Σύνοψη τρίτη"),
+        "Greek summaries come back as written: {ideas}"
+    );
     assert!(ideas["result"]["next_cursor"].is_null());
 }
 
@@ -119,7 +139,11 @@ fn a_list_refuses_a_wrong_limit_an_unknown_key_a_bad_cursor_and_a_stranger() {
     let mut owner = owner(&home);
     for limit in [0, 201] {
         let refused = owner.call("cron.list", json!({"limit": limit}));
-        assert_eq!(code(&refused), json!("ERR_CONTRACT_RULE"), "limit {limit}: {refused}");
+        assert_eq!(
+            code(&refused),
+            json!("ERR_CONTRACT_RULE"),
+            "limit {limit}: {refused}"
+        );
     }
     let typo = owner.call("cron.list", json!({"page": 2}));
     assert_eq!(code(&typo), json!("ERR_SCHEMA_UNKNOWN_FIELD"), "{typo}");
@@ -128,7 +152,11 @@ fn a_list_refuses_a_wrong_limit_an_unknown_key_a_bad_cursor_and_a_stranger() {
     let mut stranger = anonymous(&home);
     for method in ["cron.list", "flags.list", "profiles.list", "ideas.list"] {
         let refused = stranger.call(method, json!({}));
-        assert_eq!(code(&refused), json!("ERR_UNAUTHENTICATED"), "{method}: {refused}");
+        assert_eq!(
+            code(&refused),
+            json!("ERR_UNAUTHENTICATED"),
+            "{method}: {refused}"
+        );
     }
 }
 
@@ -139,12 +167,24 @@ fn a_recorded_cron_execution_is_for_the_system_and_a_second_record_is_a_conflict
     seed_three_of_each(&home);
     let params = json!({"job_id": "job-a", "scheduled_utc": "2026-03-29T00:30:00.000Z", "started_utc": "2026-03-29T00:30:00.000Z", "finished_utc": "2026-03-29T00:31:00.000Z", "ok": true, "tokens_used": 42});
     let refused = owner(&home).call("cron.record_execution", params.clone());
-    assert_eq!(code(&refused), json!("ERR_DENIED"), "the owner may not record: {refused}");
+    assert_eq!(
+        code(&refused),
+        json!("ERR_DENIED"),
+        "the owner may not record: {refused}"
+    );
     let mut system = system(&home);
     let recorded = system.call("cron.record_execution", params.clone());
-    assert_eq!(recorded["result"]["status"], json!("succeeded"), "recorded: {recorded}");
+    assert_eq!(
+        recorded["result"]["status"],
+        json!("succeeded"),
+        "recorded: {recorded}"
+    );
     let again = system.call("cron.record_execution", params);
-    assert_eq!(code(&again), json!("ERR_COMMAND_CONFLICT"), "the moment is taken: {again}");
+    assert_eq!(
+        code(&again),
+        json!("ERR_COMMAND_CONFLICT"),
+        "the moment is taken: {again}"
+    );
     let wrong = system.call("cron.record_execution", json!({"job_id": "job-b", "scheduled_utc": "yesterday", "started_utc": "2026-03-29T00:30:00.000Z", "finished_utc": "2026-03-29T00:31:00.000Z", "ok": true, "tokens_used": 0}));
     assert_eq!(code(&wrong), json!("ERR_CONTRACT_RULE"), "{wrong}");
 }
@@ -177,13 +217,25 @@ fn probation_is_listed_for_the_owner_and_the_index_is_synced_by_the_system() {
     .expect("the note is stored");
     drop(ledger);
     let mut owner = owner(&home);
-    let listed = owner.call("memory.list_probation", json!({"project_id": "proj-alpha", "limit": 5}));
-    assert_eq!(listed["result"]["items"][0]["note_id"], json!(waiting.note_id), "{listed}");
+    let listed = owner.call(
+        "memory.list_probation",
+        json!({"project_id": "proj-alpha", "limit": 5}),
+    );
+    assert_eq!(
+        listed["result"]["items"][0]["note_id"],
+        json!(waiting.note_id),
+        "{listed}"
+    );
     assert_eq!(listed["result"]["items"][0]["title"], json!("Καλημέρα"));
-    let refused = anonymous(&home).call("memory.list_probation", json!({"project_id": "proj-alpha"}));
+    let refused =
+        anonymous(&home).call("memory.list_probation", json!({"project_id": "proj-alpha"}));
     assert_eq!(code(&refused), json!("ERR_UNAUTHENTICATED"), "{refused}");
     let denied = owner.call("memory.index_sync", json!({"project_id": "proj-alpha"}));
-    assert_eq!(code(&denied), json!("ERR_DENIED"), "the owner may not sync: {denied}");
+    assert_eq!(
+        code(&denied),
+        json!("ERR_DENIED"),
+        "the owner may not sync: {denied}"
+    );
     let synced = system(&home).call("memory.index_sync", json!({"project_id": "proj-alpha"}));
     assert_eq!(synced["result"]["indexed"], json!(1), "{synced}");
     assert_eq!(synced["result"]["removed"], json!(0), "{synced}");

@@ -42,11 +42,7 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
     ("store.check_drift", "M1.1c"),
     ("store.archive_organ", "M1.1c"),
     ("store.restore_organ", "M1.1c"),
-    ("cron.list", "M1.1c"),
     ("cron.trigger_now", "M6.1"),
-    ("cron.record_execution", "M1.1c"),
-    ("memory.index_sync", "M1.1c"),
-    ("memory.list_probation", "M1.1c"),
     ("memory.approve_probation", "M3.1"),
     ("memory.reject_probation", "M3.1"),
     ("codeidx.build_graph", "M1.6"),
@@ -59,8 +55,6 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
     ("tokenizer.tokenize_search", "M1.4"),
     ("tokenizer.compress_tool_output", "M1.4"),
     ("tokenizer.list_profiles", "M1.4"),
-    ("flags.list", "M1.1c"),
-    ("profiles.list", "M1.1c"),
     ("profiles.verify", "M2.1"),
     ("promotion.start_shadow", "M4.4"),
     ("promotion.start_canary", "M4.4"),
@@ -68,7 +62,6 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
     ("promotion.promote", "M4.4"),
     ("promotion.roll_back", "M4.4"),
     ("promotion.drift_check", "M4.4"),
-    ("ideas.list", "M1.1c"),
 ];
 
 /// The names in the table of Appendix B, from the section "Kernel methods" up to "Sandbox" in docs/PLAN.md.

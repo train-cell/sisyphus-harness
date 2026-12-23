@@ -311,7 +311,7 @@ pub const METHODS: &[Spec] = &[
     row("ledger.get_branch", SYSTEM, Global, false, Registered),
     row("ledger.session_search", SYSTEM, Global, false, Registered),
     // cron.*
-    row("cron.list", OWNER_SYSTEM, Global, false, Missing("M1.1c")),
+    row("cron.list", OWNER_SYSTEM, Global, false, Registered),
     row("cron.register", OWNER_SYSTEM, Global, true, Registered),
     row(
         "cron.trigger_now",
@@ -322,16 +322,10 @@ pub const METHODS: &[Spec] = &[
     ),
     row("cron.pause", OWNER_SYSTEM, Global, true, Registered),
     row("cron.resume", OWNER_SYSTEM, Global, true, Registered),
-    row(
-        "cron.record_execution",
-        SYSTEM,
-        Global,
-        true,
-        Missing("M1.1c"),
-    ),
+    row("cron.record_execution", SYSTEM, Global, true, Registered),
     row("cron.history", OWNER_SYSTEM, Global, false, Registered),
     // memory.*
-    row("memory.index_sync", SYSTEM, Global, true, Missing("M1.1c")),
+    row("memory.index_sync", SYSTEM, Global, true, Registered),
     row("memory.fts_search", OWNER_SYSTEM, Global, false, Registered),
     row("memory.get_note", OWNER_SYSTEM, Global, false, Registered),
     row(
@@ -339,7 +333,7 @@ pub const METHODS: &[Spec] = &[
         OWNER_SYSTEM,
         Global,
         false,
-        Missing("M1.1c"),
+        Registered,
     ),
     row(
         "memory.approve_probation",
@@ -398,17 +392,11 @@ pub const METHODS: &[Spec] = &[
         Missing("M1.4"),
     ),
     // flags.*
-    row("flags.list", OWNER_SYSTEM, Global, false, Missing("M1.1c")),
+    row("flags.list", OWNER_SYSTEM, Global, false, Registered),
     row("flags.get", OWNER_SYSTEM, Global, false, Registered),
     row("flags.set", OWNER_SYSTEM, Global, true, Registered),
     // profiles.*
-    row(
-        "profiles.list",
-        OWNER_SYSTEM,
-        Global,
-        false,
-        Missing("M1.1c"),
-    ),
+    row("profiles.list", OWNER_SYSTEM, Global, false, Registered),
     row("profiles.get", OWNER_SYSTEM, Global, false, Registered),
     row("profiles.stage", OWNER_SYSTEM, Global, true, Registered),
     row("profiles.verify", SYSTEM, Global, true, Missing("M2.1")),
@@ -450,7 +438,7 @@ pub const METHODS: &[Spec] = &[
     row("arena.report", OWNER_SYSTEM, Global, false, Registered),
     // ideas.*
     row("ideas.add", OWNER_SYSTEM, Global, true, Registered),
-    row("ideas.list", OWNER_SYSTEM, Global, false, Missing("M1.1c")),
+    row("ideas.list", OWNER_SYSTEM, Global, false, Registered),
     row("ideas.resolve", OWNER_SYSTEM, Global, true, Registered),
 ];
 
