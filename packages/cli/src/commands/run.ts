@@ -1,4 +1,5 @@
 /** `run GOAL`: a task from its goal to its receipt (plan H12). The same run can be watched, answered and stopped from any other terminal. */
+import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
@@ -17,6 +18,7 @@ import { goalIn, MODE_HELP, type Mode, modeOf } from "../work/contract.ts";
 import { copyFor } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
+import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { adapterOf, chooseModel } from "../work/provider.ts";
 
@@ -39,7 +41,8 @@ export const run: Command = {
     ...BUDGET_OPTIONS,
   },
   summary: "do a task: say in your own words what you want",
-  help: `GOAL is what you want, in your own words. With - it is read from standard input.
+  help: `GOAL is what you want, in your own words. With - it is read from standard input. A goal that begins with /NAME sends the command or
+the skill of the project or of your own with that name, and the words after it.
 ${MODE_HELP}
   -C, --project DIR   the project (the folder you are in)
   --model NAME        PROVIDER/MODEL, for this run only
@@ -55,18 +58,24 @@ ${WORKING_HELP}
 
 async function start(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
-  const goal = await goalOf(invocation);
-  const found = await chooseProject(invocation, textOf(given, "project"), goal);
+  const typed = await goalOf(invocation);
+  const found = await chooseProject(invocation, textOf(given, "project"), typed);
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
   // Everything that can be wrong is looked at before the kernel begins anything.
+  const { goal, from } = await spelledOut(
+    typed,
+    { name: "project", root: found.ref.root, setup: await readProject(found.ref.root) },
+    { name: "own", root: kernel.appHome, setup: await readOwn(kernel.appHome) },
+  );
+  if (from !== null) output.note(look.quiet(`· the text is from ${from}`));
   const file = await readModels(kernel.appHome);
-  const typed = textOf(given, "session") ?? null;
-  const goesOn = typed !== null || given.options.continue === true;
+  const session = textOf(given, "session") ?? null;
+  const goesOn = session !== null || given.options.continue === true;
   if (goesOn && !kernel.hasHome) throw new UsageError("there is no conversation yet");
   if (!goesOn) adapterOf(chooseModel(file, textOf(given, "model")));
   const system = await kernel.system();
-  const before = goesOn ? await earlier(system, typed, found.ref.project_id) : null;
+  const before = goesOn ? await earlier(system, session, found.ref.project_id) : null;
   const model = chooseModel(file, textOf(given, "model") ?? before?.model);
   adapterOf(model);
 

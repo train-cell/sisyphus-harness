@@ -88,7 +88,7 @@ describe("run", () => {
     writeFileSync(shop.inProject("a.txt"), "αλλαγμένο\n");
     const done = await run(["Γράψε", "-m", "worktree", "--check", "test -f b.txt"]);
     expect(done.exit).toBe(0);
-    expect(done.err).toContain("1 changed files are in no commit");
+    expect(done.err).toContain("1 changed file is in no commit");
     expect(existsSync(shop.inProject("b.txt"))).toBe(false);
     const [, folder = ""] = /works in (.+) on the branch/.exec(done.err) ?? [];
     expect(readFileSync(join(folder, "b.txt"), "utf8")).toBe("δύο\n");
