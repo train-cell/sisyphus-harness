@@ -260,7 +260,8 @@ def test_a_job_that_runs_seldom_keeps_what_it_used_and_what_its_goal_calls_for(
 ) -> None:
     made_skill(tmp_path, "mender", header="metadata: {triggers-en: failing test}\n")
     made_skill(tmp_path, "notes", header="metadata: {triggers-el: σημειώσεις έκδοσης}\n")
-    made_skill(tmp_path, "release", folder="release_v2")
+    # Its name is another one than its ID.
+    made_skill(tmp_path, "yearly", folder="release_v2")
     made_skill(tmp_path, "free")
     jobs = [
         job(lab, {"goal": "Every two months: look after the build"}),
