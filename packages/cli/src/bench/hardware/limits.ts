@@ -17,10 +17,15 @@ export interface Heat {
 const GIB = 1024 ** 3;
 /** What the system and the other programs of the person keep: this much, or a quarter of the memory when that is more. */
 const RESERVE = 4 * GIB;
-/** What one of each is planned with. A build or a large test takes far more than the small programs of the measurement. */
+/**
+ * What one of each is planned with. A build or a large test takes far more than the small programs of the measurement. It is one of
+ * the commands. All of them work at the same time, so they share the memory.
+ */
 const RUN = GIB / 2;
 const SANDBOX = GIB;
 const TEST_JOB = 2 * GIB;
+/** One place: a run, its command, and half of what the command needs more when it is a test. So the tests find memory too. */
+const PLACE = RUN + SANDBOX + (TEST_JOB - SANDBOX) / 2;
 /** A model larger than this share of the memory leaves nothing for its context. */
 const MODEL_SHARE = 2 / 3;
 const LEVELS = ["normal", "warning", "critical"];
@@ -49,11 +54,7 @@ export function limitsOf(
   const [one, all] = [value("cpu_one_core"), value("cpu_all_cores")];
   const times = one === null || all === null || one <= 0 ? null : all / one;
 
-  const memoryFor = (each: number, what: string): Bound => ({
-    most: Math.floor(spare / each),
-    from: null,
-    says: `${gigabytes(spare)} of ${gigabytes(total)} of memory are for the harness, and each ${what} may need ${gigabytes(each)}.`,
-  });
+  const forHarness = `${gigabytes(spare)} of ${gigabytes(total)} of memory are for the harness`;
   const coresFor = (atOnce: number | null): Bound[] =>
     times === null
       ? []
@@ -79,18 +80,30 @@ export function limitsOf(
     measured("sandboxes_at_once", "commands in the sandbox", clamp(Math.floor(cores / 2), 2, 8)),
     { most: cores, from: null, says: `This computer has ${count(cores, "core")}.` },
     ...coresFor(value("sandboxes_at_once")),
-    memoryFor(SANDBOX, "command"),
+    {
+      most: Math.floor(spare / PLACE),
+      from: null,
+      says: `${forHarness}, and each command may need ${gigabytes(PLACE)} with its run and with room for tests.`,
+    },
   ]);
+  const places = sandboxes.most;
+  const beside = spare - places * RUN;
   const testJobs = lowest(isHotter, [
     measured("test_jobs_at_once", "heavy programs", clamp(Math.floor(cores / 4), 1, 4)),
     { most: cores - 1, from: null, says: `One of ${count(cores, "core")} stays free for you.` },
     ...coresFor(value("test_jobs_at_once")),
-    memoryFor(TEST_JOB, "test or build"),
+    {
+      // Beside the other commands, or alone when every command is a test.
+      most: Math.min((beside - places * SANDBOX) / (TEST_JOB - SANDBOX), beside / TEST_JOB),
+      from: null,
+      says: `${forHarness}. The runs and the other commands need some of it, and each test or build may need ${gigabytes(TEST_JOB)}.`,
+    },
   ]);
   // A run works on one command at a time, so more runs than places would only wait for each other.
-  const runs = sandboxes.most;
+  const runs = places;
   const cron = Math.max(1, Math.floor(runs / 2));
-  const forModel = spare - runs * RUN - testJobs.most * TEST_JOB;
+  const others = Math.max(0, places - testJobs.most);
+  const forModel = beside - others * SANDBOX - testJobs.most * TEST_JOB;
   const model = Math.floor(clamp(forModel, 0, total * MODEL_SHARE));
 
   const limits: Limits = {
@@ -119,8 +132,8 @@ export function limitsOf(
       because(
         "local_model_bytes",
         model < GIB
-          ? `Nothing useful is left of ${gigabytes(total)} of memory when the runs and the tests work.`
-          : `That much of ${gigabytes(total)} of memory is left when the runs and the tests work.`,
+          ? `Nothing useful is left of ${gigabytes(total)} of memory when the runs, their commands and the tests work.`
+          : `That much of ${gigabytes(total)} of memory is left when the runs, their commands and the tests work.`,
       ),
       ...(heat.before === null && heat.after === null
         ? [because(null, "This computer says nothing about its heat, so no limit depends on it.")]

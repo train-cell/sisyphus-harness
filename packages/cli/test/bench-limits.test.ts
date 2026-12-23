@@ -48,7 +48,14 @@ describe("the limits of a computer", () => {
       machine(2, 8),
       { one: 400, all: 780, sandboxes: 2, jobs: 2 },
       [2, 2, 1, 1],
-      1,
+      0,
+    ],
+    [
+      "16 GB and 8 cores",
+      machine(8, 16),
+      { one: 1000, all: 7800, sandboxes: 8, jobs: 8 },
+      [6, 6, 3, 3],
+      0,
     ],
     [
       "128 GB and 18 cores",
@@ -61,7 +68,7 @@ describe("the limits of a computer", () => {
       "many cores and little memory",
       machine(32, 8),
       { one: 1000, all: 30_000, sandboxes: 24, jobs: 24 },
-      [4, 4, 2, 2],
+      [2, 2, 1, 1],
       0,
     ],
     ["one core", machine(1, 4), { one: 300, all: 300, sandboxes: 1, jobs: 1 }, [1, 1, 1, 1], 0],
@@ -69,6 +76,23 @@ describe("the limits of a computer", () => {
     const got = numbers(at, what);
     expect(got.all).toEqual(expected);
     expect(got.model).toBe(model);
+  });
+
+  /** What one of each may need, as the reasons say it: half a GB for a run, 1 for its command, and 2 when that is a test. */
+  it("everything at once and the model beside it fit in what is not kept for the person", () => {
+    for (const cores of [2, 4, 8, 12, 18, 32])
+      for (const gib of [8, 12, 16, 24, 32, 64, 128])
+        for (const atOnce of [2, 6, 24, null]) {
+          const what = { one: 1000, all: 1000 * cores, sandboxes: atOnce, jobs: atOnce };
+          const { runs, sandboxes, test_jobs, local_model_bytes } = numbers(
+            machine(cores, gib),
+            what,
+          ).limits;
+          const others = Math.max(0, sandboxes - test_jobs);
+          const needed = runs / 2 + others + test_jobs * 2 + (local_model_bytes ?? 0) / GIB;
+          const kept = Math.max(Math.min(4, gib / 2), gib / 4);
+          expect(needed + kept, `${cores} cores, ${gib} GB, ${atOnce}`).toBeLessThanOrEqual(gib);
+        }
   });
 
   it("without any reading the numbers are careful, and each one says so", () => {
