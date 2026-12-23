@@ -162,18 +162,7 @@ fn a_socket_path_longer_than_the_system_allows_is_refused_at_start() {
     let base = Home::new();
     let long = base.path().join("x".repeat(90));
     std::fs::create_dir_all(&long).ok();
-    let child = std::process::Command::new(common::kernel_binary())
-        .arg("--app-home")
-        .arg(&long)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .expect("the kernel starts");
-    let mut kernel = common::Kernel {
-        child,
-        home: long.clone(),
-    };
+    let mut kernel = common::spawn_at(&long, &[]);
     let deadline = Instant::now() + Duration::from_secs(10);
     let status = loop {
         if let Ok(Some(status)) = kernel.child.try_wait() {

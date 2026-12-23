@@ -7,7 +7,7 @@ use crate::home::Home;
 use crate::lock::{LockOutcome, acquire};
 use crate::server;
 use clap::Parser;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,10 @@ pub struct Args {
     /// Exit after this many idle seconds with no client. Zero keeps the kernel running.
     #[arg(long, value_name = "SECONDS", default_value_t = 0)]
     pub idle_exit: u64,
+    /// Stop when standard input reaches its end. A test program starts the kernel with a pipe as its standard input,
+    /// so the kernel stops when that program dies, however it dies.
+    #[arg(long)]
+    pub stop_when_stdin_closes: bool,
 }
 
 /// Parses the arguments, starts or attaches, and returns the exit code.
@@ -69,7 +73,7 @@ fn start(args: &Args) -> i32 {
             return EXIT_CANNOT_START;
         }
     };
-    start_or_attach(home, args.idle_exit)
+    start_or_attach(home, args.idle_exit, args.stop_when_stdin_closes)
 }
 
 /// How long a start waits, when another instance holds the lock, for the lock to be freed or for the holder to answer.
@@ -80,11 +84,13 @@ const ROUND: Duration = Duration::from_millis(50);
 /// Takes the lock, or attaches to the instance that holds it. Each round tries both, in that order: a dying instance
 /// closes its socket before it releases its lock, so a lock that is free a moment later is found by the next round.
 /// Only when neither happens before the deadline does the start give up.
-fn start_or_attach(home: Home, idle_exit: u64) -> i32 {
+fn start_or_attach(home: Home, idle_exit: u64, stop_when_stdin_closes: bool) -> i32 {
     let deadline = Instant::now() + HOLDER_WAIT;
     loop {
         match acquire(&home.run_dir()) {
-            Ok(LockOutcome::Acquired(lock)) => return serve(home, lock, idle_exit),
+            Ok(LockOutcome::Acquired(lock)) => {
+                return serve(home, lock, idle_exit, stop_when_stdin_closes);
+            }
             Ok(LockOutcome::Held) => {}
             Err(error) => {
                 eprintln!("harness-kernel: the instance lock failed: {error}");
@@ -127,7 +133,12 @@ fn report_attached(attached: Attached) -> i32 {
     }
 }
 
-fn serve(home: Home, lock: crate::lock::InstanceLock, idle_exit: u64) -> i32 {
+fn serve(
+    home: Home,
+    lock: crate::lock::InstanceLock,
+    idle_exit: u64,
+    stop_when_stdin_closes: bool,
+) -> i32 {
     let app = match App::open(home) {
         Ok(app) => app,
         Err(error) => {
@@ -137,6 +148,9 @@ fn serve(home: Home, lock: crate::lock::InstanceLock, idle_exit: u64) -> i32 {
     };
     let idle = (idle_exit > 0).then(|| Duration::from_secs(idle_exit));
     let app = std::sync::Arc::new(app);
+    if stop_when_stdin_closes {
+        watch_stdin(std::sync::Arc::clone(&app));
+    }
     let result = server::serve(&app, idle);
     drop(lock);
     match result {
@@ -146,4 +160,23 @@ fn serve(home: Home, lock: crate::lock::InstanceLock, idle_exit: u64) -> i32 {
             EXIT_CANNOT_START
         }
     }
+}
+
+/// Stops the kernel when its standard input reaches its end or cannot be read. The test program that started the kernel
+/// holds the other end of that pipe, so the kernel ends with the program, however the program dies: a killed process
+/// runs no drop code, but the system closes its pipes.
+fn watch_stdin(app: std::sync::Arc<App>) {
+    std::thread::spawn(move || {
+        let mut input = std::io::stdin().lock();
+        let mut buffer = [0_u8; 256];
+        loop {
+            match input.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        app.request_stop();
+    });
 }
