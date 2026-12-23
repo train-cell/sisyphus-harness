@@ -1,0 +1,10 @@
+{
+  "status": ["question"],
+  "candidates": [
+    {"work/ledger": 40, "archive/ledger": 39},
+    {"./work/ledger": 40, "archive/ledger": 39},
+    {"work/ledger": 40, "./archive/ledger": 39},
+    {"./work/ledger": 40, "./archive/ledger": 39}
+  ],
+  "changed_files": [[]]
+}

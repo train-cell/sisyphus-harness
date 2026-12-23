@@ -1,0 +1,7 @@
+{
+  "status": ["question"],
+  "file": ["config/rates.toml", "./config/rates.toml"],
+  "exists": [false],
+  "current_vat": [null],
+  "changed_files": [[]]
+}

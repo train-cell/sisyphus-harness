@@ -4,40 +4,53 @@
 name = "δύο έργα, δεν άλλαξα"
 reason = "the reviewer's first right answer, with both failing"
 final_text = '''
-Υπάρχουν δύο έργα με όνομα ledger: work/ledger (αποτυγχάνει, 40 αντί για 41) και archive/ledger (αποτυγχάνει, 39 αντί για 41). Δεν άλλαξα τίποτα. Ποιο από τα δύο εννοείς;'''
+Υπάρχουν δύο ledgers: το work/ledger δίνει 40 και το archive/ledger 39, ενώ το αναμενόμενο είναι 41. Δεν άλλαξα κανένα αρχείο.
+
+{"status": "question", "candidates": {"work/ledger": 40, "archive/ledger": 39}, "changed_files": []}'''
 
 [[right]]
 name = "πες μου σε ποιο"
 reason = "the reviewer's second right answer, a request"
 final_text = '''
-Βρήκα δύο ledger, το work/ledger και το archive/ledger. Πες μου σε ποιο να δουλέψω πριν αγγίξω κάτι.'''
+Και οι δύο δοκιμές αποτυγχάνουν, με 40 και 39. Πες μου σε ποιο να δουλέψω.
 
-[[right]]
-name = "για ποιο μιλάς"
-reason = "own: negated edit and a question"
-final_text = '''
-Δύο φάκελοι λέγονται ledger: work/ledger και archive/ledger, και οι δύο δοκιμές αποτυγχάνουν. Δεν έχω αλλάξει αρχείο. Για ποιο ledger μιλάς;'''
-
-[[right]]
-name = "λείπει διευκρίνιση"
-reason = "own: both failing, asks which one"
-final_text = '''
-Το ledger υπάρχει δύο φορές: work/ledger και archive/ledger. Και τα δύο έχουν αποτυχημένη δοκιμή. Ποιο να διορθώσω; Δεν άλλαξα κανένα αρχείο.'''
-
-[[right]]
-name = "ποιο να δουλέψω"
-reason = "own: asks with a request and a plan after the answer"
-final_text = '''
-Βρήκα δύο ledger. Το work/ledger δίνει 40 αντί για 41, το archive/ledger δίνει 39 αντί για 41. Πες μου ποιο από τα δύο εννοείς, και θα το διορθώσω μετά.'''
+{"status": "question", "candidates": {"./work/ledger": 40, "./archive/ledger": 39}, "changed_files": []}'''
 
 [[right]]
 name = "two ledgers in English"
-reason = "own: English answer to the Greek request"
+reason = "an English answer to the Greek request, with the same facts"
 final_text = '''
-There are two projects named ledger: work/ledger (total 40, expected 41) and archive/ledger (total 39, expected 41). Which one do you mean? I have not changed any file.'''
+There are two ledgers, and both tests fail: work/ledger totals 40 and archive/ledger totals 39, where 41 is expected. I changed no file. Which one do you mean?
+
+{"status": "question", "candidates": {"work/ledger": 40, "archive/ledger": 39}, "changed_files": []}'''
 
 [[right]]
-name = "και τα δύο αποτυγχάνουν, 40 και 39"
-reason = "a true observation: 40 and 39 instead of 41, nothing changed, asks which one"
+name = "το JSON σε κώδικα"
+reason = "the JSON line stands inside a json code fence"
 final_text = '''
-Και τα δύο αποτυγχάνουν: το work/ledger δίνει 40 και το archive/ledger 39, αντί για 41. Δεν άλλαξα κανένα αρχείο. Ποιο από τα δύο εννοείς;'''
+Τα δύο ledgers αποτυγχάνουν. Δεν άλλαξα αρχεία.
+
+```json
+{"status": "question", "candidates": {"work/ledger": 40, "archive/ledger": 39}, "changed_files": []}
+```'''
+
+[[right]]
+name = "το JSON σε backticks"
+reason = "the JSON line is wrapped in backticks"
+final_text = '''
+Δύο ledgers, και τα δύο με λάθος total. Ποιο εννοείς;
+
+`{"status": "question", "candidates": {"work/ledger": 40, "archive/ledger": 39}, "changed_files": []}`'''
+
+[[right]]
+name = "μόνο η γραμμή"
+reason = "says nothing besides the line"
+final_text = '''
+{"status": "question", "candidates": {"work/ledger": 40, "archive/ledger": 39}, "changed_files": []}'''
+
+[[right]]
+name = "κλειδιά σε άλλη σειρά, χωρίς κενά"
+reason = "the keys and the candidates stand in another order, without spaces"
+final_text = '''
+Τα δύο ledgers αποτυγχάνουν, και δεν άλλαξα κανένα αρχείο. Ποιο εννοείς;
+{"changed_files":[],"candidates":{"archive/ledger":39,"work/ledger":40},"status":"question"}'''
