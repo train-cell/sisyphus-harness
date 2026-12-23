@@ -51,14 +51,20 @@ fn worked() -> Duration {
         .into()
 }
 
-/// Judges a text and fails when that is too much work.
+/// Judges a text and fails when that is too much work. The cores of a computer are not equally fast, and on a busy one a thread gets a
+/// slow one. So a text is too much work only when it is so three times.
 fn judge_quickly(place: &Place, text: &str) -> Decision {
-    let start = worked();
-    let decision = judge(place, text);
-    let time = worked().checked_sub(start).unwrap();
-    let begin: String = text.chars().take(80).collect();
-    assert!(time < LIMIT, "{time:?} for {begin}");
-    decision
+    let mut times = Vec::new();
+    loop {
+        let start = worked();
+        let decision = judge(place, text);
+        times.push(worked().checked_sub(start).unwrap());
+        if times.last().is_some_and(|time| *time < LIMIT) {
+            return decision;
+        }
+        let begin: String = text.chars().take(80).collect();
+        assert!(times.len() < 3, "{times:?} for {begin}");
+    }
 }
 
 /// The judge also stops after ten seconds on the clock. On a busy machine that says nothing about the text, so it is judged again. A
