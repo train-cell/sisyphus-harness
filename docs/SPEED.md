@@ -24,7 +24,8 @@ worse than both: 208 and 339 ms for a turn. A measurement on a quiet computer be
 | Overhead of a turn | 50 ms | 51, 79 ms | 89, 210 ms | **missed** |
 | Python programs in a plain session | none | none | none | kept |
 
-Not measured yet: the start of the terminal interface, and how fast it answers a key (at most 200 ms).
+Both starts are measured while the kernel runs already and its files are in the memory of the computer. Not measured yet: the first command
+after a restart, which starts the kernel too, the start of the terminal interface, and how fast it answers a key (at most 200 ms).
 
 ## Where the time of a turn goes
 
