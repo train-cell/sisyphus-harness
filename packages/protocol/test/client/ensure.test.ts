@@ -14,6 +14,7 @@ const homes: string[] = [];
 afterEach(async () => {
   for (const server of servers.splice(0)) await server.close();
   for (const home of homes.splice(0)) {
+    // intentionally ignored: a kernel that already stopped has no socket to answer, and this is teardown only
     await systemCall(home, "kernel.shutdown", {}).catch(() => undefined);
   }
   await removeHomes();

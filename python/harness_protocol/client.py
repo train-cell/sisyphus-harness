@@ -644,6 +644,7 @@ class KernelClient:
     def _read_loop(self) -> None:
         """Reads answers until the connection ends. Each line is one answer or one notification."""
         pending = bytearray()
+        broke: str | None = None
         try:
             while True:
                 chunk = self._sock.recv(65536)
@@ -660,8 +661,9 @@ class KernelClient:
                         "ERR_ANSWER_TOO_LARGE", f"an answer is longer than {MAX_LINE_BYTES} bytes"
                     )
                     return
-        except OSError:
-            pass
+        except OSError as problem:
+            # The socket broke, or close() shut it under this thread. Open calls fail below.
+            broke = problem.strerror or type(problem).__name__
         if self._closed_code is not None:
             return
         if pending:
@@ -677,15 +679,18 @@ class KernelClient:
                 "the kernel closed the connection in the middle of an answer",
             )
             return
+        message = (
+            "the kernel closed the connection" if broke is None else f"the socket failed: {broke}"
+        )
         self._fail_all(
             lambda failed: KernelError(
                 "ERR_CONNECTION_LOST",
-                "the kernel closed the connection",
+                message,
                 outcome="unknown_outcome",
                 retry=_retry(failed.writes),
             ),
             "ERR_CONNECTION_LOST",
-            "the kernel closed the connection",
+            message,
         )
 
     def _on_line(self, line: bytes) -> bool:

@@ -388,6 +388,7 @@ class FakeKernel:
             try:
                 conn.shutdown(socket.SHUT_RDWR)
             except OSError:
+                # intentionally ignored: the peer already closed this connection
                 continue
         self._server.close()
         self._path.unlink(missing_ok=True)

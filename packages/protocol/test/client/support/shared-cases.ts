@@ -277,8 +277,10 @@ async function checkNoToken(run: Run, error: KernelError): Promise<void> {
   for (const name of ["owner.token", "system.token"]) {
     try {
       secrets.push((await readFile(join(run.home, "run", name), "utf8")).trim());
-    } catch {
-      // A home without a token file has no secret to leak.
+    } catch (error: unknown) {
+      // A home without a token file has no secret to leak; any other read error is a real problem.
+      const missing = error instanceof Error && "code" in error && error.code === "ENOENT";
+      if (!missing) throw error;
     }
   }
   const texts = [String(error), JSON.stringify(error), error.stack ?? "", error.message];
