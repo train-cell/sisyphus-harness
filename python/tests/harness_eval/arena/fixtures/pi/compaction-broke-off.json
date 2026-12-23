@@ -1,0 +1,28 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "pi",
+    "case": "good",
+    "source": "https://docs.earendil.com/pi/latest/json",
+    "read_on": "2026-12-23",
+    "note": "an aborted compaction has no usage, so the sum is unknown"
+  },
+  "exit_code": 0,
+  "stdout": "{\"type\":\"session\",\"version\":3,\"id\":\"synthetic-1\",\"cwd\":\"/work\"}\n{\"type\":\"agent_start\"}\n{\"type\":\"turn_start\"}\n{\"type\":\"message_end\",\"message\":{\"role\":\"user\",\"content\":\"Διόρθωσε\"}}\n{\"type\":\"compaction_end\",\"aborted\":true}\n{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"…\"},{\"type\":\"text\",\"text\":\"ok\"}],\"usage\":{\"input\":1,\"output\":2,\"cacheRead\":3,\"cacheWrite\":0,\"totalTokens\":6,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}},\"stopReason\":\"stop\"}}\n{\"type\":\"agent_end\",\"messages\":[],\"willRetry\":false}\n{\"type\":\"agent_settled\",\"aborted\":false}\n",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": false,
+    "usage": {
+      "input_uncached_tokens": null,
+      "input_cached_tokens": null,
+      "cache_write_tokens": null,
+      "output_tokens": null
+    },
+    "turns": 1,
+    "tool_errors": 0,
+    "final_text": "ok",
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

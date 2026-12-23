@@ -1,0 +1,23 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "pi",
+    "case": "truncated",
+    "source": "https://docs.earendil.com/pi/latest/json",
+    "read_on": "2026-12-23",
+    "note": "cut between lines: agent_end, but more work was still to come"
+  },
+  "exit_code": null,
+  "stdout": "{\"type\":\"session\",\"version\":3,\"id\":\"synthetic-1\",\"cwd\":\"/work\"}\n{\"type\":\"agent_start\"}\n{\"type\":\"turn_start\"}\n{\"type\":\"message_end\",\"message\":{\"role\":\"user\",\"content\":\"Διόρθωσε\"}}\n{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"…\"},{\"type\":\"text\",\"text\":\"x\"}],\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}},\"stopReason\":\"error\"}}\n{\"type\":\"agent_end\",\"messages\":[],\"willRetry\":true}\n",
+  "stderr": "",
+  "expected": {
+    "complete": false,
+    "error": false,
+    "usage": null,
+    "turns": null,
+    "tool_errors": null,
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

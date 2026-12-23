@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -40,6 +41,17 @@ def _work(tmp_path: Path, task: TaskSpec, code: str | None = None) -> Path:
     if code is not None:
         (work / task.writes[0]).write_text(code, encoding="utf-8")
     return work
+
+
+def test_the_start_program_outside_of_the_wall_reads_no_compiled_file() -> None:
+    # Whoever can write beside the standard library could put one there, and it runs without a wall.
+    python = str(Path(sys.executable).resolve())
+    command = [python, "-v", *processes.START_COMMAND, "/usr/bin/true"]
+    done = subprocess.run(command, capture_output=True, text=True, check=True)
+
+    assert "import 'resource'" in done.stderr
+    assert "code object from" in done.stderr
+    assert not [line for line in done.stderr.splitlines() if ".pyc" in line and "matches" in line]
 
 
 @pytest.mark.parametrize("name", TASKS)

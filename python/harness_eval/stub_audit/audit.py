@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 
 from harness_eval.stub_audit import python_rules, rust_rules, typescript_rules
 from harness_eval.stub_audit.model import Finding, Source
+from harness_eval.stub_audit.tree import TooDeepError
 
 LANGUAGES = {
     ".py": "python",
@@ -50,12 +51,15 @@ def audit_source(path: str, source: str) -> list[Finding]:
         for match in [MARKERS.search(line)]
         if match
     ]
-    if language == "python":
-        findings += python_rules.check(file, source)
-    elif language == "rust":
-        findings += rust_rules.check(file, source)
-    else:
-        findings += typescript_rules.check(file, source, language)
+    try:
+        if language == "python":
+            findings += python_rules.check(file, source)
+        elif language == "rust":
+            findings += rust_rules.check(file, source)
+        else:
+            findings += typescript_rules.check(file, source, language)
+    except TooDeepError as error:
+        findings.append(file.finding(1, "syntax", str(error)))
     return sorted(findings, key=lambda item: (item.line, item.rule))
 
 

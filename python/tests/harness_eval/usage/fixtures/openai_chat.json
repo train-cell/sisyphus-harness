@@ -1,0 +1,120 @@
+{
+  "header": {
+    "synthetic": true,
+    "dialect": "openai_chat",
+    "sources": [
+      "https://developers.openai.com/api/reference/resources/chat",
+      "https://developers.openai.com/api/docs/guides/prompt-caching",
+      "https://developers.openai.com/api/docs/guides/agents-api/observability"
+    ],
+    "read_on": "2026-12-23",
+    "convention": "inside: 'Cached tokens are included in `input_tokens`, and reasoning tokens are included in `output_tokens`' (observability page); the chat reference calls them 'Cached tokens present in the prompt'. Tokens written to the cache are inside the input too.",
+    "convention_verified": true,
+    "note": "Hand-written numbers. A write was not served from the cache, so it stays in the fresh count and is also reported apart, because it has its own price."
+  },
+  "cases": [
+    {
+      "name": "cached-reported",
+      "raw": {
+        "prompt_tokens": 1000,
+        "completion_tokens": 50,
+        "total_tokens": 1050,
+        "prompt_tokens_details": {
+          "cached_tokens": 400
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 20
+        }
+      },
+      "expected": {
+        "input_uncached_tokens": 600,
+        "input_cached_tokens": 400,
+        "output_tokens": 50,
+        "reasoning_tokens": 20
+      },
+      "hand_calculation": "fresh = 1000 - 400 = 600; cached 400; output 50, the 20 reasoning tokens are inside it; no write count was reported"
+    },
+    {
+      "name": "cached-and-written",
+      "raw": {
+        "prompt_tokens": 2600,
+        "completion_tokens": 9,
+        "total_tokens": 2609,
+        "prompt_tokens_details": {
+          "cached_tokens": 2048,
+          "cache_write_tokens": 512
+        }
+      },
+      "expected": {
+        "input_uncached_tokens": 552,
+        "input_cached_tokens": 2048,
+        "cache_write_tokens": 512,
+        "output_tokens": 9
+      },
+      "hand_calculation": "fresh = 2600 - 2048 = 552; 512 of these 552 were written to the cache, 40 were plain input"
+    },
+    {
+      "name": "no-cache-details-means-unknown",
+      "raw": {
+        "prompt_tokens": 1000,
+        "completion_tokens": 50,
+        "total_tokens": 1050
+      },
+      "expected": {
+        "input_uncached_tokens": null,
+        "input_cached_tokens": null,
+        "output_tokens": 50
+      },
+      "hand_calculation": "no cached count: both input counts unknown; output 50 is known"
+    },
+    {
+      "name": "zero-cached-is-a-known-zero",
+      "raw": {
+        "prompt_tokens": 1000,
+        "completion_tokens": 50,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "expected": {
+        "input_uncached_tokens": 1000,
+        "input_cached_tokens": 0,
+        "output_tokens": 50
+      },
+      "hand_calculation": "cached 0 is reported, so fresh = 1000 - 0 = 1000"
+    },
+    {
+      "name": "cached-larger-than-the-prompt-is-garbled",
+      "raw": {
+        "prompt_tokens": 100,
+        "completion_tokens": 5,
+        "prompt_tokens_details": {
+          "cached_tokens": 400
+        }
+      },
+      "expected": {
+        "input_uncached_tokens": null,
+        "input_cached_tokens": null,
+        "output_tokens": 5
+      },
+      "hand_calculation": "a part cannot be larger than the whole: the split is unknown"
+    },
+    {
+      "name": "more-written-than-fresh-is-garbled",
+      "raw": {
+        "prompt_tokens": 100,
+        "completion_tokens": 5,
+        "prompt_tokens_details": {
+          "cached_tokens": 60,
+          "cache_write_tokens": 50
+        }
+      },
+      "expected": {
+        "input_uncached_tokens": 40,
+        "input_cached_tokens": 60,
+        "output_tokens": 5
+      },
+      "hand_calculation": "fresh = 100 - 60 = 40; 50 written tokens do not fit into 40, so the write count is not kept"
+    }
+  ]
+}

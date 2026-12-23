@@ -1,0 +1,23 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "ours",
+    "case": "truncated",
+    "source": "python/harness_protocol/run_generated.py (ResultReceipt, Usage)",
+    "read_on": "2026-12-23",
+    "note": "cut in the middle of the object"
+  },
+  "exit_code": null,
+  "stdout": "{\"run_id\": \"run-synthetic-1\", \"terminal_state\": \"succeeded\", \"checks\": [], \"evidence\": [], \"base_revision\": null, \"approvals\": [], \"outstanding_effects\": [], \"started_utc\": \"2026-01-01T00:00:00Z\",",
+  "stderr": "",
+  "expected": {
+    "complete": false,
+    "error": false,
+    "usage": null,
+    "turns": null,
+    "tool_errors": null,
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

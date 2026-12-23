@@ -1,0 +1,29 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "antigravity",
+    "case": "good",
+    "source": "https://antigravity.google/docs/cli/headless.md",
+    "read_on": "2026-12-23",
+    "note": "the usage of the sample on the page",
+    "hand_calculation": "10415 + 657 = 11072 = total, and 8113 fits into 10415, so cached is inside the input: fresh = 10415 - 8113 = 2302"
+  },
+  "exit_code": 0,
+  "stdout": "{\"conversation_id\":\"synthetic-1\",\"status\":\"SUCCESS\",\"response\":\"done\",\"duration_seconds\":2.5,\"num_turns\":1,\"usage\":{\"input_tokens\":10415,\"output_tokens\":657,\"thinking_tokens\":616,\"cache_read_tokens\":8113,\"total_tokens\":11072}}",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": false,
+    "usage": {
+      "input_uncached_tokens": 2302,
+      "input_cached_tokens": 8113,
+      "cache_write_tokens": null,
+      "output_tokens": 657
+    },
+    "turns": null,
+    "tool_errors": null,
+    "final_text": "done",
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

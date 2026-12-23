@@ -1,0 +1,362 @@
+# The arena: running arms on a task suite
+
+The arena runs the same tasks through several arms (ways of running an agent) and records every
+attempt, so that a claim about one arm can be checked against the others. This guide covers the
+runner (M0.4). Statistics and comparisons across runs belong to M0.6.
+
+## Run it
+
+```bash
+.venv/bin/python -m harness_eval.arena run \
+  --suite evals/dev \
+  --arms-file path/to/arms.json \
+  --repeat 3 --seed 7 \
+  --out path/to/run-folder
+```
+
+Start the Python of the environment directly, as above. `uv run python -m …` works too, but the
+`uv` process keeps the whole command line, and an arm can read it (see "What an arm can still do").
+
+| Option | Meaning |
+|---|---|
+| `--suite` | a folder with `tasks/<id>/` |
+| `--arms-file`, `--arms a,b` | the arms, and a choice of them (default: all) |
+| `--out` | the results; a new folder for each run, outside the suite |
+| `--repeat`, `--seed` | attempts for each task and arm, and the seed of the order |
+| `--tmp-base` | where attempt folders are made; outside the repository of the suite (default: `harness-arena` in the system's temporary folder) |
+| `--grace-s` | seconds between SIGTERM and SIGKILL (default 5) |
+| `--output-limit` | bytes that an arm may write to stdout, and to stderr (default 1 MiB) |
+| `--prices` | a dated price table; without it every cost is unknown |
+| `--purpose`, `--experiment-id`, `--suite-id`, `--cache-state` | labels for the record |
+| `--allow-live ARM` | lets one foreign arm start its program; see "Foreign arms" |
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | every attempt was made and the report is valid. Failed attempts are results, not errors |
+| 1 | attempts were made, but the report is not valid, or the run stopped before its end |
+| 2 | the run was refused; no arm was started. The reason is on standard error |
+| 130 | stopped by Ctrl-C, SIGTERM or SIGHUP; the arm was stopped too |
+
+After 1 and 130 the same command goes on where the run stopped, unless the run is marked invalid
+because its judge, its suite or its evidence was changed. Then only a new folder helps.
+
+### Before the first attempt
+
+The runner grades the untouched start state of one task of each language with the real grader, in
+the environment of the run. That takes about a second for each language. A tool that is missing,
+such as `node`, refuses the run now (`ERR_TOOL_MISSING`) and not after an hour, and standard error
+names the wall that stands around the judged code:
+
+```
+arena: judged code in python runs behind macos-sandbox-exec
+```
+
+When no sandbox works there, it says `ERR_ISOLATION_NONE` and goes on; see "The wall".
+
+**The runner inside a sandbox.** On macOS a sandbox does not start inside another one, so the wall
+is then `none`. In most sandboxes the runner does not start at all: `ps` has special rights, and a
+sandbox refuses such a program unless its profile lets it out. The runner needs it to find what an
+arm left running, so it refuses at once with `ERR_PROCESS_TABLE`. Start it outside.
+
+## A task
+
+`docs/guides/TASKS.md` describes the format, and how to add a task. The arena has no
+format of its own: it reads each task with `harness_eval.graders.spec.load_task`, and checks
+`evals/frozen` against `FROZEN.sha256` first. In addition it refuses a start state that brings a
+`.git` entry at any depth (its history and hooks would reach the arm) or build products, and any
+symbolic link in a suite.
+
+The suite digest covers every file below `tasks/`. It is checked before each attempt, after each
+arm and after each grading.
+
+## What an arm gets
+
+- A copy of `repo/` as its work folder: every file has the same fixed time, and the folder is one
+  git commit with a fixed author and date. Its id is in the journal and is the same for every arm.
+- The text of the prompt, as an argument or on standard input.
+- Its own new HOME, TMPDIR and APP_HOME, and an environment made of fixed values, the search path
+  and the language settings of the host. No other variable of the user reaches it. The search path
+  loses its relative entries and the folder of the runner's own environment.
+
+It never gets `task.toml`, `answers.toml` or `grader/`, nor their paths. Going up from its work
+folder it finds its own folders, one folder of the run, which holds nothing else, and the temporary
+base.
+
+Its output goes into two pipes that the runner reads while the program works. The runner keeps what
+it read in its own memory, up to `--output-limit`, and judges and counts only that. An arm, or a
+tool that it starts, can add to its output, for example a second usage line, but it cannot change or
+take back what was printed. No file of the runner is open in the arm. `evidence/<attempt>/stdout`
+grows while the arm works, so that something is left when the runner is killed; it is written again
+from the memory when the arm has ended.
+
+## How an attempt is judged
+
+When the arm and everything it started has ended, the runner copies the work folder into the
+evidence, without the top `.git` and without `__pycache__`, `.pytest_cache`, `node_modules`,
+`target` and `*.pyc`. The grader reads it there and never changes it: it makes the copy that it
+judges in a new folder of its own. It runs as `<this Python> -I -X pycache_prefix=<new folder> -m
+harness_eval.graders grade --task … --workspace … --transcript …`. Its exit code counts only
+together with the receipt that says the same.
+
+| Outcome | Meaning |
+|---|---|
+| `solved` | the arm ended with 0 and the grader passed it |
+| `failed` | the grader refused it, the work cannot be judged as it was left, or it used more tokens than `token_limit` |
+| `timeout` | the arm ran past `time_limit_s` and was stopped |
+| `crashed` | exit code other than 0, an output that the adapter cannot read, a write outside its folder, changed rights of a folder above its own, too much output, processes left behind, an error in its own output, or an interruption |
+
+Every attempt is kept. The reasons are the incidents, in the journal and in
+`evidence/<attempt>/incidents.json`; each begins with a stable `ERR_…` code.
+
+**One rule for a failed attempt and an incident** (decision D16). What the arm left behind is its
+own doing. These are failed attempts with a verdict, and never a reason to have none:
+
+- work that cannot be read as it was left (`ERR_WORKSPACE_UNREADABLE`): missing rights, a path that
+  is too long, a pipe, or a work folder that is gone or replaced. The runner repairs no rights, so
+  the same work gets the same verdict as from the graders by hand;
+- more than 256 MiB or 50,000 files and folders (`ERR_WORKSPACE_LIMIT`);
+- an answer that fills the disk while it is judged (`ERR_JUDGED_DISK`);
+- an answer on which the grader needs more than 15 minutes, says too much or breaks down, or that
+  leaves no room for another process (`ERR_JUDGED_WORK`). The grader prints one line when it has
+  read everything of ours and begins with the work. Only after that line is it the doing of the
+  work; a grader that hangs before it, that somebody kills from outside, or that says itself that it
+  could not run, is ours (`ERR_GRADER`);
+- no word at the end of a task that asks for an answer.
+
+An incident is only what lies with us or the machine: a broken grader or task, a missing tool, a
+full disk. Either way the attempt counts, in the cost and in the number of attempts (plan §11.3).
+
+**What an arm does to the folders above its own** is its doing too. Right after each program the
+runner looks at the folder of the run, the temporary base, the results, the suite, the watched
+folders, and every folder above them that is yours: their rights, the marks of macOS (`chflags`) and
+its access lists. What changed is put back and named (`ERR_FOLDER_CHANGED`), and the attempt is
+`crashed`. The folder of the run is made anew for every attempt. When the old one cannot be removed
+it is shut, the next one gets the name `run-…-2`, and the report names the old one under
+`kept_folders`. So the next arm starts as if nothing had happened.
+
+**An attempt that never started because of us** is no attempt. When the runner cannot prepare it, or
+the system has no process, memory or room left for the program, the journal gets a line `unstarted`
+with the reason, and nothing counts: no outcome, no cost, no number. It is tried once more. When
+that fails too, the cell stays empty, the report is not valid (`ERR_NOT_STARTED`), and the same
+command fills it later. `not_started` in the report lists every such try, also when the second one
+worked. After three empty cells in a row the run stops with `ERR_NOTHING_RUNS`. A program that is
+missing, or that the system refuses to run, is the fault of the arms file: `crashed` with
+`ERR_ARM_START`.
+
+When the machine gives up after the arm has started, the attempt is kept as `crashed` and
+`interrupted` with `ERR_ATTEMPT_LOST`, and its cell runs again under a new number. What the arm did
+itself in that attempt counts first: an arm that left no process for anybody (`ERR_PROCESS_LIMIT`)
+or filled the disk (`ERR_DISK_LOW`) does not run again. It filled the disk when more than 256 MiB
+lie in its own folders or become free with its end (files that it removed while they were open). A
+disk that is full for another reason is not its doing. The same rule tells whether judged code
+filled the disk of the grader (`ERR_JUDGED_DISK`).
+
+**When the grader could not run** (`ERR_GRADER`), the attempt has no verdict. It counts as
+`crashed` until then, and the report says `"valid": false`. Repair the cause and grade the kept work
+again. The arm does not run again:
+
+```bash
+.venv/bin/python -m harness_eval.arena regrade --suite evals/dev --out path/to/run-folder
+```
+
+### The wall
+
+The grader runs the judged code behind a sandbox of the system and names it in its receipt as
+`isolation` (decision D15; `docs/guides/TASKS.md` says what each name means). The journal keeps it
+with each attempt, `evidence/<attempt>/grader-stdout` holds the whole receipt, and `report.json`
+counts the names for each arm. `null` means that no judged code ran, for example because the work
+broke a rule that is checked first.
+
+Two warnings stand under `warnings` in the report, and the command prints them too:
+
+| Warning | Meaning |
+|---|---|
+| `ERR_ISOLATION_NONE` | these attempts were judged without a wall, so judged code could read the right values |
+| `ERR_ISOLATION_DIFFERS` | the attempts of the run were not all judged behind the same wall |
+
+The report stays valid, because the numbers are what was measured. A promotion (M4) must refuse such
+a run; each attempt in `arena-runs.json` names its wall (`ArenaAttempt.isolation`).
+
+### Tokens
+
+The tokens of an attempt are fresh input, cached input and output together. When the known counts
+are above `token_limit`, the attempt is marked `over_budget` and is no success. The limit is
+checked after the run: the runner does not see the tokens while a program works.
+
+A record holds counts from 0 to 9007199254740991 and costs from 0 to 100000 dollars. Any other
+number that an arm reports, and any sum that comes out larger, is unknown, and an incident names the
+field (`ERR_NUMBER_REFUSED`). For the totals of a run it is a warning. An unknown cost does not hide
+tokens: an attempt with ten billion of them is still over its limit.
+
+## The results
+
+- `attempts.jsonl`: the journal. A header, then for each attempt a start line, one line for each
+  process group and one end line. Each line holds the SHA-256 of the line before it.
+- `attempts.head`: the number of lines and the hash of the last one. A changed, removed, doubled or
+  cut line is refused (`ERR_JOURNAL_CHANGED`). Somebody who writes the journal and the head anew
+  together is not noticed by these files alone: the command prints the last hash; keep it somewhere
+  else when it matters.
+- `evidence/<attempt>/`: output, final text, work folder, output of the grader, incidents. Its
+  digest is in the record of the attempt and is checked on every start.
+- `arena-runs.json`: one `ArenaRun` for each arm, in the form of the contract.
+- `report.json`: whether the report is valid and why not, warnings, what never started, folders that
+  could not be removed, and for each arm the attempts, outcomes, first and final success, tokens,
+  cost, cost and tokens for each verified success, and the metrics. An unknown value is `null`,
+  never zero. A group without a success has no value for each success, and says why.
+
+Metrics: `wall_ms`, `queue_ms` (from the start of the attempt to the start of the program) and
+`peak_memory_bytes` are measured by the runner. The memory is looked at four times a second, over
+the program and all its children, so a short peak can be missed. `turns`, `tool_errors`,
+`first_token_ms`, `human_corrections` and `false_blocks` are known only when the output of the arm
+says them. Each metric shows how many attempts had a value; a median needs 5, a 95th percentile 20.
+
+## Resume
+
+Run the same command again. The journal must be whole, and suite, arms (with version, command and
+model), settings, labels, prices, computer and the code of the runner and the graders must be the
+same; otherwise the run is refused and nothing is written. An attempt that was open is stopped as
+far as its processes are proven to be ours, kept as `crashed` with `interrupted`, and its cell runs
+again under a new number. One runner at a time works in a folder (`ERR_RUN_BUSY`).
+
+## What is left running
+
+After each program the runner looks for processes that outlived it. One is ours, and is stopped,
+when
+
+- it belongs to the program that this run started, or its group has the recorded start time in the
+  same start of the system;
+- its environment holds the random name of the attempt folder. The judged code gets a new
+  environment from the grader, but its HOME and TMPDIR lie below ours, so the name is in there too;
+- it still has the output of our program open: only its children can have that pipe;
+- one of these started it.
+
+Reported (`ERR_LEFTOVER_NOT_PROVEN`) and left alone is every other process of yours that began
+during the attempt and stands in its folder, or that has no parent and uses a file or a program
+below that folder. It may be your own shell. When somebody still has the output of an arm and cannot
+be found, the attempt says `ERR_OUTPUT_HELD`. The runner compares with the list of processes from
+right before the attempt, not with the clock, so setting the clock hides nothing.
+
+**Not seen** is a program that leaves its parents within a quarter of a second, clears its
+environment, closes its output and goes to another folder. It can live on into the next attempt. The
+same holds for a program of macOS itself such as `/bin/sleep` that left its parents, unless it
+stands in the folder, because macOS does not show the environment of those. On Linux a start time
+comes from the clock, so a clock that is set during a run can make a process that we started look
+like another one; then it is reported and not stopped.
+
+## An arms file
+
+```json
+[
+  {"name": "script", "version": "1.0.0", "adapter": "generic",
+   "command": ["python3", "/path/to/solve.py"], "stdin": "prompt",
+   "usage_dialect": "openai_responses", "model_id": "model-a", "local": false},
+  {"name": "ours", "version": "0.4.0", "adapter": "ours", "model_id": "model-a"}
+]
+```
+
+`version` is what you state. The runner does not measure it and says so in the record ("stated,
+not measured"); the command that would print it is recorded too. `local: true` marks a model on
+this computer: its cost is "not billed", which is not the same as free.
+
+A `generic` arm runs any command; `{prompt}` in it is replaced by the prompt. Without
+`usage_dialect` its whole output is its answer and its tokens are unknown. With it, it prints
+`{"usage": …}` for each call of a model, exactly as the provider sent it, one per line, and
+`{"final_text": "…"}` as the last line. The dialects are `anthropic_messages`, `gemini_generate`,
+`local_openai_compatible`, `ollama_native`, `openai_chat`, `openai_responses` and
+`openrouter_chat`; `harness_eval/usage/dialects.py` cites the page for each.
+
+A price table:
+
+```json
+{"source": "https://example.com/pricing", "as_of": "2026-12-01", "prices": {
+  "model-a": {"input_per_mtok": 3, "cached_per_mtok": 0.3, "output_per_mtok": 15,
+              "cache_write_per_mtok": {"5m": 3.75, "1h": 6}},
+  "model-b": {"input_per_mtok": 1, "cached_per_mtok": 0.1, "output_per_mtok": 4,
+              "writes_billed_as_input": true}}}
+```
+
+A cache write whose price, count or duration is unknown makes the cost unknown, never cheaper.
+
+## Foreign arms
+
+`codex`, `claude_code`, `pi`, `hermes`, `antigravity` and every `generic` command that names one of
+these programs, in any argument, are foreign. A foreign arm runs only when its name is given with
+`--allow-live` **and** its entry has a route:
+
+```json
+"permitted_route": {"terms_url": "https://…", "read_on": "2026-12-23", "allows": "what they allow"}
+```
+
+The gate reads words. A renamed copy of such a program, or a script that starts one, is **not**
+recognized: whoever writes the arms file answers for it. The Claude subscription is never assumed
+as a route (plan §8.6). The build never started a foreign program; the recorded outputs in the
+tests are synthetic and follow the public pages.
+
+Each command has the smallest documented rights with which the agent can edit files and run
+commands in its folder. No command uses a flag that switches all protection off. Pages read on
+2026-12-23:
+
+| Adapter | Command | Why these rights |
+|---|---|---|
+| `codex` | `codex exec --json --sandbox workspace-write <prompt>` | the default sandbox only reads: [non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode.md) |
+| `claude_code` | `claude -p <prompt> --output-format json --bare --permission-mode acceptEdits --allowedTools Bash` | without them a tool that needs a confirmation is denied: [headless](https://code.claude.com/docs/en/headless.md) |
+| `pi` | `pi --mode json <prompt>` | it asks for no confirmation: [JSON mode](https://docs.earendil.com/pi/latest/json) |
+| `hermes` | `hermes chat --oneshot -q <prompt> --format stream-json` | the page does not say what happens to a confirmation without a person: [commands](https://hermesagent.com/docs/reference/cli-commands) |
+| `antigravity` | `agy -p <prompt> --output-format json --mode auto` | `auto` allows edits and safe commands: [headless](https://antigravity.google/docs/cli/headless.md) |
+
+## What an arm can still do
+
+An attempt folder is not a sandbox. A program runs as you, and until the sandbox of M1.2:
+
+- it can read everything that you can read. It can search the disk for the tasks and their answers,
+  and list processes and open files. The runner keeps the paths out of its own command line, and
+  out of the arguments and the environment of the arm, but not out of reach;
+- it can write everywhere. A write into the suite, the results or the judge is noticed: the first
+  two make the attempt `crashed`, and a changed suite, judge or evidence ends the run as invalid.
+  The next section says what counts as the judge. A write anywhere else is not noticed;
+- it can use the network and the login keychain of the user;
+- it can stop the runner, hold it (`SIGSTOP`) or slow it down. The attempt counts, but nothing can
+  force a run to its end;
+- it can leave something behind that the next arm meets and nobody looks at: a hidden process (see
+  "What is left running"), a port or shared memory that is taken, or files elsewhere, also in the
+  temporary base beside the folder of the run.
+
+So a run with a foreign or an untrusted arm is a measurement, not a proof against cheating.
+
+## What counts as the judge
+
+Before each attempt, after the arm and after the grader the runner compares with the start of the
+run (`ERR_SUITE_CHANGED`, `ERR_JUDGE_CHANGED`):
+
+- every file of the suite;
+- every file of the runner, the graders and the contract types, also the helpers that the grader
+  puts beside the judged code for Node and Rust, and the names in the folder where these packages
+  lie;
+- the Python that runs and judges: the interpreter with its links, its shared library and
+  `pyvenv.cfg`, the standard library, and every installed package. It may lie where you can write,
+  for example below `/opt/homebrew`. An update of Python during a run therefore ends the run.
+
+The digest of this Python stands in the header, so a run does not go on with another one. A second
+grading may use another one, and writes the digests of the code and of Python beside its verdict.
+
+Not watched, so an arm that changes one of these can still change a verdict unnoticed:
+
+- the other tools of the grader: `node` for TypeScript tasks, `rustc` with its toolchain and the
+  linker of the system for Rust tasks, and the sandbox itself (`sandbox-exec` belongs to macOS and
+  cannot be changed; `bwrap` on Linux);
+- the tools of the runner: `git`, and `ps`, `lsof` and `sysctl` for the look at processes;
+- shared libraries outside of Python that it loads, for example OpenSSL;
+- compiled files (`__pycache__`), because Python writes them itself. The grader does not read them,
+  and neither does the start program that stands outside of its wall. The judged Python code reads
+  those of the standard library, but behind the wall. The next start of the runner reads those of
+  its own code;
+- what happens before the first line of a run: the runner trusts what it finds then.
+
+The sandbox of M1.2 ends all of these, because an arm can then write only into its own folder.
+
+Not checked: the `ours` command, how the prompt reaches it and the `--all-off` flag are assumptions
+until the product exists, and its receipt has no final text, so it cannot be graded on tasks that
+ask for an answer: that is our gap and stays an incident. No live run of a foreign program was made.
+The runner was tested on macOS; the Linux parts were not run.
