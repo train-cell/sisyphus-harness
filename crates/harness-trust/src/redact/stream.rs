@@ -212,3 +212,50 @@ impl Stream {
         out
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+mod tests {
+    use crate::redact::Redactor;
+    use crate::secrets::Secret;
+
+    /// The number of readings at one place is what a byte costs. Without a limit here a text of some hundred bytes can fill the
+    /// whole memory, so this is counted after each byte and not measured in time.
+    #[test]
+    fn a_place_has_a_small_number_of_readings() {
+        let most = |own: &str, part: &str| {
+            let redactor = Redactor::new([&Secret::new(own.as_bytes().to_vec()).unwrap()]);
+            let mut stream = redactor.stream();
+            let mut most = 0;
+            for byte in part.bytes().cycle().take(4096) {
+                drop(stream.push(&[byte]));
+                most = most.max(stream.alive);
+                assert!(most <= 200, "{own:?} in {part:?}");
+            }
+            most
+        };
+        let parts = [
+            "7", "c", "\\", "%", "\n", "7\n", "7\\n", "7%0A", "\\u000a", "%25", "%37", "\\x37",
+            "\\\\", "\\u0037",
+        ];
+        for own in ["sk-test-7f3a9c2e5b8d1046", "7f3a9c2e5b8d1046"] {
+            for part in parts.iter().chain(&[own]) {
+                let found = most(own, part);
+                assert!(found <= 8, "{own:?} in {part:?}: {found}");
+            }
+        }
+        // A secret that repeats itself has as many beginnings as letters.
+        for own in [
+            "\\".repeat(40),
+            "7".repeat(40),
+            "%25".repeat(13),
+            "\\\"".repeat(20),
+            "7\\n".repeat(13),
+        ] {
+            for part in parts.iter().chain(&[own.as_str()]) {
+                let found = most(&own, part);
+                assert!(found <= 2 * own.len(), "{own:?} in {part:?}: {found}");
+            }
+        }
+    }
+}

@@ -59,6 +59,7 @@ fn grant(origin: &str) -> ProviderGrant {
             input_micro_usd_per_million: 3_000_000,
             output_micro_usd_per_million: 15_000_000,
             max_output_tokens: 8_000,
+            most_tokens_per_image: Some(4_784),
         }],
         ceiling_micro_usd: 200_000,
         longest_answer_bytes: 1 << 20,
@@ -114,10 +115,10 @@ const URL: &str = "https://api.example.com/v1/messages";
 fn a_right_request_goes_out_and_its_highest_cost_is_known() {
     let body = body();
     let bytes = serde_json::to_vec(&body).unwrap().len() as u64;
-    // No token is shorter than one byte, so the body cannot have more tokens than bytes.
+    // No token is shorter than one byte. The provider adds its own words around the messages.
     assert_eq!(
         asked(|_| {}, &request(URL, body)).unwrap(),
-        bytes * 3 + 1000 * 15
+        (bytes + 1_024) * 3 + 1000 * 15
     );
     let list = request("https://api.example.com/v1/models", Value::Null);
     assert_eq!(asked(|_| {}, &list).unwrap(), 0);
@@ -246,6 +247,233 @@ fn another_model_another_body_or_a_higher_cost_is_refused() {
     asked(|_| {}, &request(URL, full)).unwrap();
 }
 
+/// The highest number of tokens that go in, for a body with this content. A token costs one here and the answer nothing.
+fn tokens(images: Option<u64>, change: impl FnOnce(&mut Value)) -> Result<u64> {
+    let mut body = body();
+    change(&mut body);
+    let mut request = request(URL, body);
+    request.ceiling_micro_usd = u64::MAX;
+    let price = |grant: &mut ProviderGrant| {
+        grant.ceiling_micro_usd = u64::MAX;
+        grant.models[0].input_micro_usd_per_million = 1_000_000;
+        grant.models[0].output_micro_usd_per_million = 0;
+        grant.models[0].most_tokens_per_image = images;
+    };
+    asked(price, &request)
+}
+
+fn length(change: impl FnOnce(&mut Value)) -> u64 {
+    let mut body = body();
+    change(&mut body);
+    serde_json::to_vec(&body).unwrap().len() as u64
+}
+
+/// Three ways to put a picture into a message.
+fn pictures(data: &str) -> [Value; 3] {
+    let url = format!("data:image/png;base64,{data}");
+    [
+        json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}),
+        json!({"type": "image_url", "image_url": {"url": url, "detail": "high"}}),
+        json!({"type": "input_image", "image_url": url}),
+    ]
+}
+
+/// A plain picture of 8,000 by 8,000 has a few hundred bytes and costs thousands of tokens. A large file does not cost more.
+#[test]
+fn a_picture_costs_what_the_grant_says() {
+    for size in [8, 200_000] {
+        let data = "A".repeat(size);
+        for picture in pictures(&data) {
+            let part = |body: &mut Value| body["messages"][0]["content"] = json!([picture.clone()]);
+            let rest = length(part) - size as u64;
+            assert_eq!(
+                tokens(Some(4_784), part).unwrap(),
+                rest + 1_024 + 4_784,
+                "{size}"
+            );
+            assert_eq!(tokens(Some(36_000), part).unwrap(), rest + 1_024 + 36_000);
+            // A model without a number takes no pictures.
+            assert_eq!(tokens(None, part).unwrap_err().code(), Code::Denied);
+            // Also inside of the answer of a tool, of a document and of a result, and each of them.
+            let deep = |body: &mut Value| {
+                body["messages"] = json!([
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "1", "content": [picture.clone(), picture.clone()]}]},
+                    {"role": "user", "content": [{"type": "document", "source": {"type": "content", "content": [picture.clone()]}}]},
+                    {"type": "function_call_output", "call_id": "1", "output": [picture.clone()]},
+                    {"role": "tool", "tool_call_id": "1", "content": [picture.clone()]},
+                ]);
+            };
+            let rest = length(deep) - 5 * size as u64;
+            assert_eq!(tokens(Some(1_000), deep).unwrap(), rest + 1_024 + 5 * 1_000);
+            assert_eq!(tokens(None, deep).unwrap_err().code(), Code::Denied);
+        }
+    }
+    // What only says that it is a picture has no price.
+    let wrong = [
+        json!({"type": "image", "source": {"type": "base64", "media_type": "application/pdf", "data": "AAAA"}}),
+        json!({"type": "image", "source": {"type": "base64", "media_type": "image/svg+xml", "data": "AAAA"}}),
+        json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "a text and no base64"}}),
+        json!({"type": "image", "source": {"type": "file", "file_id": "f1"}}),
+        json!({"type": "image", "source": {"type": "url", "media_type": "image/png", "data": "AAAA"}}),
+        json!({"type": "image", "source": {"type": "url", "url": "https://example.com/a.png"}}),
+        json!({"type": "image", "source": "AAAA"}),
+        json!({"type": "image"}),
+        json!({"type": "image_url", "image_url": {"url": "data:application/pdf;base64,AAAA"}}),
+        json!({"type": "image_url", "image_url": {"url": "https://example.com/a.png"}}),
+        json!({"type": "image_url"}),
+        json!({"type": "input_image", "file_id": "f1"}),
+        json!({"type": "input_image", "image_url": "data:image/png;base64,AAAA", "file_id": "f1"}),
+    ];
+    for part in wrong {
+        let put = |body: &mut Value| body["messages"][0]["content"] = json!([part.clone()]);
+        assert_eq!(
+            tokens(Some(1), put).map_err(|error| error.code()),
+            Err(Code::Denied),
+            "{part}"
+        );
+    }
+}
+
+#[test]
+fn what_a_provider_adds_by_itself_is_counted() {
+    let least = |change: fn(&mut Value), added: u64| {
+        assert_eq!(tokens(None, change).unwrap(), length(change) + added)
+    };
+    least(|_| {}, 1_024);
+    // The hidden text for tools has up to 804 tokens at one provider; one small tool has 50 bytes.
+    least(|body| body["tools"] = json!([]), 1_024);
+    least(
+        |body| body["tools"] = json!([{"name": "a", "input_schema": {"type": "object"}}]),
+        1_024 + 2_048 + 64,
+    );
+    least(
+        |body| body["tools"] = json!([{"name": "a"}, {"name": "b"}, {"name": "c"}]),
+        1_024 + 2_048 + 3 * 64,
+    );
+    for name in ["output_config", "response_format", "text"] {
+        let put = |body: &mut Value| body[name] = json!({"format": {"type": "json_schema"}});
+        assert_eq!(
+            tokens(None, put).unwrap(),
+            length(put) + 1_024 + 1_024,
+            "{name}"
+        );
+    }
+    // Some models first write a character with its plain letters. This one has three bytes and becomes eighteen letters.
+    let sign = "\u{fdfa}";
+    let put = |body: &mut Value| body["messages"][0]["content"] = json!(sign.repeat(100));
+    assert_eq!(
+        tokens(None, put).unwrap(),
+        length(put) + 1_024 + 100 * (33 - 3)
+    );
+    let greek = |body: &mut Value| body["messages"][0]["content"] = json!("Καλημέρα, ᾅδης ①");
+    assert!(tokens(None, greek).unwrap() >= length(greek) + 1_024);
+}
+
+#[test]
+fn a_part_that_nobody_can_price_is_refused() {
+    let refused = [
+        // A page of a document has a picture and all its text, and a small file can have hundreds of pages.
+        json!({"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "AAAA"}}),
+        json!({"type": "document", "source": {"type": "url", "url": "https://example.com/a.pdf"}}),
+        json!({"type": "document", "source": {"type": "text", "media_type": "application/pdf", "data": "AAAA"}}),
+        json!({"type": "input_file", "filename": "a.pdf", "file_data": "data:application/pdf;base64,AAAA"}),
+        json!({"type": "file", "file": {"filename": "a.pdf", "file_data": "data:application/pdf;base64,AAAA"}}),
+        json!({"type": "input_audio", "input_audio": {"data": "AAAA", "format": "wav"}}),
+        json!({"type": "video_url", "video_url": {"url": "data:video/mp4;base64,AAAA"}}),
+        json!({"type": "container_upload", "file_id": "f1"}),
+        json!({"type": "item_reference", "id": "msg_1"}),
+        json!({"type": "server_tool_use", "id": "1", "name": "web_search", "input": {}}),
+        json!({"type": "something_new", "text": "x"}),
+        json!({"type": 1}),
+        json!({"text": "no type"}),
+        json!("a bare text"),
+        json!({"type": "text", "text": "x", "file_id": "f1"}),
+        json!({"type": "tool_result", "tool_use_id": "1", "content": [{"type": "input_audio", "input_audio": {"data": "AAAA"}}]}),
+    ];
+    for part in refused {
+        let put = |body: &mut Value| body["messages"][0]["content"] = json!([part.clone()]);
+        let error = tokens(Some(1_000), put).map_err(|error| error.code());
+        assert_eq!(error, Err(Code::Denied), "{part}");
+        if part["type"] != json!("text") {
+            let put = |body: &mut Value| body["system"] = json!([part.clone()]);
+            assert!(tokens(Some(1_000), put).is_err(), "{part}");
+        }
+    }
+    // A message that names a stored recording.
+    let stored = |body: &mut Value| body["messages"][0]["audio"] = json!({"id": "audio_1"});
+    assert_eq!(tokens(None, stored).unwrap_err().code(), Code::Denied);
+    let mut deep = json!([{"type": "text", "text": "x"}]);
+    for _ in 0..200 {
+        deep = json!([{"type": "tool_result", "tool_use_id": "1", "content": deep}]);
+    }
+    assert_eq!(
+        tokens(None, |body| body["messages"][0]["content"] = deep)
+            .unwrap_err()
+            .code(),
+        Code::Denied
+    );
+    // What a conversation of the harness has in it goes through, in all three forms.
+    let conversation = json!([
+        {"role": "system", "content": "Απάντησε στα ελληνικά"},
+        {"role": "user", "content": [
+            {"type": "text", "text": "δες το https://example.com", "cache_control": {"type": "ephemeral"}},
+            {"type": "document", "title": "a", "source": {"type": "text", "media_type": "text/plain", "data": "κείμενο"}, "citations": {"enabled": true}},
+            {"type": "search_result", "source": "https://example.com", "title": "a", "content": [{"type": "text", "text": "x"}]},
+        ]},
+        {"role": "assistant", "content": [
+            {"type": "thinking", "thinking": "x", "signature": "AAAA"},
+            {"type": "redacted_thinking", "data": "AAAA"},
+            {"type": "tool_use", "id": "1", "name": "fetch", "input": {"url": "https://example.com", "type": "x", "file_id": "f1"}},
+        ]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "1", "is_error": false, "content": "x"}]},
+        {"role": "assistant", "content": null, "tool_calls": [{"id": "1", "type": "function", "function": {"name": "a", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "1", "content": "x"},
+        {"type": "message", "id": "m", "status": "completed", "role": "assistant", "content": [{"type": "output_text", "text": "x", "annotations": []}, {"type": "refusal", "refusal": "x"}]},
+        {"type": "reasoning", "id": "r", "summary": [{"type": "summary_text", "text": "x"}], "encrypted_content": "AAAA"},
+        {"type": "function_call", "call_id": "1", "name": "a", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "1", "output": [{"type": "input_text", "text": "x"}]},
+    ]);
+    tokens(None, |body| body["messages"] = conversation.clone()).unwrap();
+    let responses = |body: &mut Value| {
+        drop(body.as_object_mut().unwrap().remove("messages"));
+        body["input"] = conversation.clone();
+        body["instructions"] = json!("x");
+    };
+    // This interface keeps a conversation for thirty days unless it is told not to.
+    assert_eq!(tokens(None, responses).unwrap_err().code(), Code::Denied);
+    tokens(None, |body| {
+        responses(body);
+        body["store"] = json!(false);
+    })
+    .unwrap();
+    // Texts and numbers of tokens are what a model for embeddings reads. A picture is something else.
+    let embedding = |input: Value| {
+        let body = json!({"model": "example/model-1", "input": input});
+        asked(
+            |_| {},
+            &request("https://api.example.com/v1/embeddings", body),
+        )
+        .map_err(|error| error.code())
+    };
+    for input in [
+        json!("x"),
+        json!(["x", ""]),
+        json!([1, 2]),
+        json!([[1], [2]]),
+    ] {
+        embedding(input).unwrap();
+    }
+    for input in [
+        json!([{"image": "AAAA"}]),
+        json!({"text": "x"}),
+        json!([["x"]]),
+        json!([1.5]),
+        Value::Null,
+    ] {
+        assert_eq!(embedding(input.clone()), Err(Code::Denied), "{input}");
+    }
+}
+
 /// With money for more, so that only the limit of the model can stop it.
 #[test]
 fn the_limit_of_the_model_holds_whatever_the_budget_is() {
@@ -273,7 +501,8 @@ fn a_body_with_the_key_in_it_does_not_leave() {
 
 #[test]
 fn a_wrong_grant_is_refused_at_the_start() {
-    let changes: [fn(&mut ProviderGrant); 16] = [
+    let changes: [fn(&mut ProviderGrant); 17] = [
+        |grant| grant.models[0].most_tokens_per_image = Some(0),
         |grant| grant.origin = "http://api.example.com".to_owned(),
         |grant| grant.origin = "http://localhost:1234".to_owned(),
         |grant| grant.origin = "https://api.example.com/".to_owned(),

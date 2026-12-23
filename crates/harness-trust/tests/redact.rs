@@ -381,6 +381,79 @@ fn no_text_makes_the_redactor_slow() {
     });
 }
 
+/// A secret that repeats itself, or one of signs that also begin an escape, can be read in many ways at the same place.
+#[test]
+fn no_secret_makes_the_redactor_slow() {
+    for own in [
+        "\\".repeat(40),
+        "3".repeat(40),
+        "ab".repeat(20),
+        "%25".repeat(14),
+        "\\\"".repeat(20),
+        "7\\n".repeat(13),
+    ] {
+        let redactor = Redactor::new([&secret(&own)]);
+        for part in [
+            own.as_str(),
+            "\\",
+            "3",
+            "ab",
+            "%25",
+            "%33",
+            "\\\"",
+            "\\x33",
+            "\\u0033",
+            "\\\\",
+            "7\\n",
+        ] {
+            let text = String::from_utf8(long_text(part, 1 << 16)).unwrap();
+            let start = std::time::Instant::now();
+            let mut stream = redactor.stream();
+            let mut shown = Vec::new();
+            for piece in text.as_bytes().chunks(1) {
+                shown.extend(stream.push(piece));
+                assert!(
+                    held(&stream) <= 1024 && start.elapsed().as_secs() < 20,
+                    "{own:?} in {part:?}"
+                );
+            }
+            shown.extend(stream.finish());
+            let whole = redactor.text(&text);
+            assert!(
+                shown == whole.as_bytes(),
+                "{own:?} in {part:?}: a cut changes the answer"
+            );
+        }
+        assert_eq!(redactor.text(&format!("[{own}]")), "[***]");
+    }
+    // The older of two readings that meet counts, so nothing of the escape is left before the mark.
+    let redactor = Redactor::new([&secret(&"3".repeat(12))]);
+    assert_eq!(redactor.text(&format!("[%33{}]", "3".repeat(11))), "[***]");
+}
+
+/// A long secret is hidden while it comes in. Nobody waits for its end.
+#[test]
+fn a_long_secret_is_not_held_back() {
+    let own: String = (0..4000u32)
+        .map(|number| char::from(b'!' + u8::try_from(number * number % 89).unwrap()))
+        .collect();
+    let redactor = Redactor::new([&secret(&own)]);
+    for form in forms(&own) {
+        let mut stream = redactor.stream();
+        let mut shown = Vec::new();
+        for piece in form.as_bytes().chunks(100) {
+            shown.extend(stream.push(piece));
+            assert!(held(&stream) <= 100, "{} bytes are held", held(&stream));
+        }
+        shown.extend(stream.finish());
+        assert!(
+            shown.starts_with(b"***") && shown.len() < 12,
+            "{}",
+            String::from_utf8_lossy(&shown)
+        );
+    }
+}
+
 /// A stream says how much it holds back.
 fn held(stream: &harness_trust::redact::Stream) -> usize {
     let text = format!("{stream:?}");
@@ -412,6 +485,11 @@ fn a_secret_over_lines_is_gone_and_other_lines_stay() {
             );
         }
     }
+    // The line break before it is no part of it.
+    for line in ["\n", "\\n", "%0A", "\\u000a"] {
+        let text = format!("a{line}{}{line}b", hex(&key));
+        assert_eq!(redactor.text(&text), format!("a{line}***{line}b"));
+    }
     for text in ["7\n\n\n3", "7\\n\\n\\n\\n", "c\r\n\r\n2s"] {
         assert_eq!(redactor.text(text), text);
     }
@@ -427,6 +505,13 @@ fn a_letter_of_two_escapes_is_read() {
         .map(|unit| format!("\\u{unit:04x}"))
         .collect();
     assert_eq!(redactor.text(&format!("[{ascii}]")), "[***]");
+    for cut in 0..=ascii.len() {
+        let mut stream = redactor.stream();
+        let mut shown = stream.push(&ascii.as_bytes()[..cut]);
+        shown.extend(stream.push(&ascii.as_bytes()[cut..]));
+        shown.extend(stream.finish());
+        assert_eq!(shown, b"***", "cut at {cut}");
+    }
     assert_eq!(
         redactor.text(r"\ud83d and \ud83d\u0041"),
         r"\ud83d and \ud83d\u0041"
