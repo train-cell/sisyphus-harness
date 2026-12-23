@@ -136,9 +136,10 @@ pub fn spawn_at(app_home: &Path, env: &[(&str, &str)]) -> Kernel {
     }
 }
 
-/// Waits until a socket accepts a connection, or fails after ten seconds.
+/// Waits until a socket accepts a connection. Only a test that fails waits two minutes: other full checks can make this computer
+/// many times slower.
 pub fn wait_for_socket(path: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         if std::os::unix::net::UnixStream::connect(path).is_ok() {
             return;
