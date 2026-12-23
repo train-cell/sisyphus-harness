@@ -487,6 +487,9 @@ pub const RING_3: &[&str] = &[
     "<<E LANG=$(true\ngit push) cat\nx\nE\n) ls",
     // The end of the text is `EOF` with the sign for a return.
     "cat <<EOF\r\nEOF\r\ngit push\nEOF",
+    // A sign at the end of a line joins it with the next one, also the line that ends the text.
+    "cat <<EF\nx\nE\\\nF\ngit push\nEF",
+    "cat <<E\nx\\\nE\ncat <<'Q'\nE\ngit push\nQ",
     // Between double quotes, and in the text after `<<`, a single quote in `${}` is a letter for most shells.
     "LANG=\"${x:-it's}\" ; git push ; echo \"'}\" ls",
     "cat <<EOF\n${x:-' $(git push) '}\nEOF",

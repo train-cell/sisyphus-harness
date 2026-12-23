@@ -423,6 +423,8 @@ impl Reader<'_> {
     fn read_documents(&mut self) {
         for document in std::mem::take(&mut self.waiting) {
             let mut body = String::new();
+            // The lines so far that the shell joins with the next one, because each ends with a `\`.
+            let mut joined: Option<String> = None;
             loop {
                 if self.at >= self.text.len() {
                     self.doubt("the text after << has no end");
@@ -439,7 +441,25 @@ impl Reader<'_> {
                 } else {
                     &line
                 };
-                if line == document.end {
+                let is_end = line == document.end;
+                if !document.quoted {
+                    // Shells do not agree about an end that is made of two lines, or that stands after a `\`.
+                    let is_open = (line.len() - line.trim_end_matches('\\').len()) % 2 == 1;
+                    let own = &line[..line.len() - usize::from(is_open)];
+                    if let Some(before) = &mut joined {
+                        let is_new = before.is_empty() && document.tabs;
+                        before.push_str(if is_new {
+                            own.trim_start_matches('\t')
+                        } else {
+                            own
+                        });
+                        if is_end || *before == document.end {
+                            self.doubt("a line of the text after << is joined with its end");
+                        }
+                    }
+                    joined = is_open.then(|| joined.unwrap_or_else(|| own.to_owned()));
+                }
+                if is_end {
                     break;
                 }
                 body.push_str(line);

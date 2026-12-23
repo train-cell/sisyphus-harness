@@ -85,6 +85,10 @@ fn every_command_of_a_line_is_found() {
         ),
         ("cat <<'EOF'\n$(git push)\nEOF\nb", vec!["cat", "b"]),
         ("cat <<-EOF\n\tx\n\tEOF\nb", vec!["cat", "b"]),
+        // Lines that are joined by a sign at their end, as in a Dockerfile.
+        ("cat <<E\nRUN x \\\n  y\nE\nb", vec!["cat", "b"]),
+        ("cat <<'E'\nE\\\n\nx\\\nE\nb", vec!["cat", "b"]),
+        ("cat <<E\nx\\\\\nE\nb", vec!["cat", "b"]),
     ] {
         let mut found = runs(text);
         let mut expected: Vec<String> = expected.into_iter().map(str::to_owned).collect();
@@ -172,6 +176,11 @@ fn what_the_reader_does_not_know_for_sure_is_a_doubt() {
         "echo $(cat <<E)\nx\nE",
         "cat <<E $(a\nb)\nx\nE",
         "cat <<E\r\nx\r\nE\r\n",
+        "cat <<EF\nx\nE\\\nF\nb\nEF\n",
+        "cat <<E\nx\nE\\\n\nb\nE\n",
+        "cat <<E\nx\\\nE\nb\nE\n",
+        "cat <<-E\n\t\\\nE\nb\nE\n",
+        "cat <<-E\n\\\n\tE\nb\nE\n",
         "echo \"${x:-it's}\"",
         "echo \"${x:-\"a\"}\"",
         "cat <<E\n${x:-'a'}\nE",
