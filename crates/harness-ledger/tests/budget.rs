@@ -52,13 +52,13 @@ fn a_reservation_is_settled_to_the_measured_tokens_and_cost() {
     submit(&ledger, "run-one", capped("run-one", None, None), None);
     let entry = budget::reserve(&ledger, &reservation("run-one", 1, 500, Some(0.02))).unwrap();
     assert_eq!(entry.kind, BudgetEntryKind::Reserved);
-    let settled = budget::settle(&ledger, &entry.entry_id, Some(320), Some(0.011)).unwrap();
+    let settled = budget::settle(&ledger, &entry.entry_id, 0, Some(320), Some(0.011)).unwrap();
     assert_eq!(settled.kind, BudgetEntryKind::Settled);
     assert_eq!(settled.tokens, 320);
     let totals = budget::totals_for_tree(&ledger, "run-one").unwrap();
     assert_eq!((totals.reserved_tokens, totals.settled_tokens), (0, 320));
     assert!((totals.cost_known_usd - 0.011).abs() < 1e-12);
-    assert_eq!(budget::settle(&ledger, &entry.entry_id, Some(1), None).unwrap_err().code(), "ERR_INVALID_TRANSITION");
+    assert_eq!(budget::settle(&ledger, &entry.entry_id, 0, Some(1), None).unwrap_err().code(), "ERR_INVALID_TRANSITION");
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn an_unknown_cost_is_counted_apart_and_never_as_zero() {
     submit(&ledger, "run-one", capped("run-one", None, None), None);
     let entry = budget::reserve(&ledger, &reservation("run-one", 1, 100, None)).unwrap();
     assert_eq!(entry.cost_usd, None);
-    budget::settle(&ledger, &entry.entry_id, Some(90), None).unwrap();
+    budget::settle(&ledger, &entry.entry_id, 0, Some(90), None).unwrap();
     let totals = budget::totals_for_tree(&ledger, "run-one").unwrap();
     assert_eq!(totals.unknown_cost_entries, 1);
     assert_eq!(totals.cost_known_usd, 0.0);
@@ -80,11 +80,11 @@ fn a_refund_releases_an_unused_reservation_and_counts_nothing() {
     common::seed_session_on(&ledger, SESSION);
     submit(&ledger, "run-one", capped("run-one", Some(100), None), None);
     let entry = budget::reserve(&ledger, &reservation("run-one", 1, 100, None)).unwrap();
-    budget::refund(&ledger, &entry.entry_id).unwrap();
+    budget::refund(&ledger, &entry.entry_id, 0).unwrap();
     let totals = budget::totals_for_tree(&ledger, "run-one").unwrap();
     assert_eq!((totals.reserved_tokens, totals.refunded_entries), (0, 1));
     budget::reserve(&ledger, &reservation("run-one", 2, 100, None)).expect("the refunded tokens are free again");
-    assert_eq!(budget::refund(&ledger, &entry.entry_id).unwrap_err().code(), "ERR_INVALID_TRANSITION");
+    assert_eq!(budget::refund(&ledger, &entry.entry_id, 0).unwrap_err().code(), "ERR_INVALID_TRANSITION");
 }
 
 #[test]
@@ -93,11 +93,11 @@ fn an_uncertain_charge_stays_counted_until_it_is_settled() {
     common::seed_session_on(&ledger, SESSION);
     submit(&ledger, "run-one", capped("run-one", Some(200), None), None);
     let entry = budget::reserve(&ledger, &reservation("run-one", 1, 150, None)).unwrap();
-    budget::mark_uncertain(&ledger, &entry.entry_id).unwrap();
+    budget::mark_uncertain(&ledger, &entry.entry_id, 0).unwrap();
     let held = budget::totals_for_tree(&ledger, "run-one").unwrap();
     assert_eq!(held.uncertain_tokens, 150);
     assert!(budget::reserve(&ledger, &reservation("run-one", 2, 100, None)).is_err(), "still counted against the limit");
-    budget::settle(&ledger, &entry.entry_id, Some(40), None).unwrap();
+    budget::settle(&ledger, &entry.entry_id, 0, Some(40), None).unwrap();
     let after = budget::totals_for_tree(&ledger, "run-one").unwrap();
     assert_eq!((after.uncertain_tokens, after.settled_tokens), (0, 40));
 }
@@ -176,11 +176,25 @@ fn a_day_boundary_neither_duplicates_nor_moves_a_reservation() {
     let entry = budget::reserve(&ledger, &reservation("run-one", 1, 100, None)).unwrap();
     assert_eq!(entry.day_utc, "2026-12-23");
     clock.advance(7 * 60 * 60 * 1000);
-    let settled = budget::settle(&ledger, &entry.entry_id, Some(70), None).unwrap();
+    let settled = budget::settle(&ledger, &entry.entry_id, 0, Some(70), None).unwrap();
     assert_eq!(settled.day_utc, "2026-12-23", "the day stays the day of the reservation");
     assert_eq!(budget::totals_for_provider_day(&ledger, "provider-one", "2026-12-23").unwrap().settled_tokens, 70);
     assert_eq!(budget::totals_for_provider_day(&ledger, "provider-one", "2026-12-24").unwrap().settled_tokens, 0);
     assert_eq!(budget::totals_for_provider_day(&ledger, "other", "2026-12-23").unwrap().settled_tokens, 0);
+}
+
+#[test]
+fn a_worker_that_lost_the_lease_cannot_settle_or_release_the_budget_of_its_run() {
+    let (_home, ledger, _clock) = fresh_clocked();
+    common::seed_session_on(&ledger, SESSION);
+    submit(&ledger, "run-one", capped("run-one", None, None), None);
+    let entry = budget::reserve(&ledger, &reservation("run-one", 1, 100, None)).unwrap();
+    runs::take_lease(&ledger, "run-one").unwrap();
+    assert_eq!(budget::refund(&ledger, &entry.entry_id, 0).unwrap_err().code(), "ERR_STALE_LEASE");
+    assert_eq!(budget::settle(&ledger, &entry.entry_id, 0, Some(5), None).unwrap_err().code(), "ERR_STALE_LEASE");
+    assert_eq!(budget::mark_uncertain(&ledger, &entry.entry_id, 0).unwrap_err().code(), "ERR_STALE_LEASE");
+    assert_eq!(budget::get(&ledger, &entry.entry_id).unwrap().kind, BudgetEntryKind::Reserved, "nothing changed");
+    budget::refund(&ledger, &entry.entry_id, 1).expect("the new lease holder may release it");
 }
 
 #[test]

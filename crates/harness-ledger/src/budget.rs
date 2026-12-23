@@ -113,13 +113,20 @@ pub fn reserve(ledger: &Ledger, request: &Reservation) -> Result<BudgetEntry> {
 }
 
 /// Settles a reserved or uncertain entry with what was measured. An unknown token count keeps the entry
-/// uncertain, counted at its estimate, until a later settle brings the number.
-pub fn settle(ledger: &Ledger, entry_id: &str, tokens: Option<i64>, cost_usd: Option<f64>) -> Result<BudgetEntry> {
+/// uncertain, counted at its estimate, until a later settle brings the number. The caller holds the run's lease
+/// epoch: a worker that lost the lease cannot change the budget of the run.
+pub fn settle(
+    ledger: &Ledger,
+    entry_id: &str,
+    lease_epoch: i64,
+    tokens: Option<i64>,
+    cost_usd: Option<f64>,
+) -> Result<BudgetEntry> {
     let kind = match tokens {
         Some(_) => BudgetEntryKind::Settled,
         None => BudgetEntryKind::Uncertain,
     };
-    change(ledger, entry_id, &[BudgetEntryKind::Reserved, BudgetEntryKind::Uncertain], kind, |tx| {
+    change(ledger, entry_id, lease_epoch, &[BudgetEntryKind::Reserved, BudgetEntryKind::Uncertain], kind, |tx| {
         if let Some(measured) = tokens {
             tx.execute(
                 "UPDATE budget_entries SET tokens = ?2 WHERE entry_id = ?1",
@@ -134,14 +141,14 @@ pub fn settle(ledger: &Ledger, entry_id: &str, tokens: Option<i64>, cost_usd: Op
     })
 }
 
-/// Releases a reservation that was not used at all.
-pub fn refund(ledger: &Ledger, entry_id: &str) -> Result<BudgetEntry> {
-    change(ledger, entry_id, &[BudgetEntryKind::Reserved], BudgetEntryKind::Refunded, |_| Ok(()))
+/// Releases a reservation that was not used at all. Only the lease holder of its run may release it.
+pub fn refund(ledger: &Ledger, entry_id: &str, lease_epoch: i64) -> Result<BudgetEntry> {
+    change(ledger, entry_id, lease_epoch, &[BudgetEntryKind::Reserved], BudgetEntryKind::Refunded, |_| Ok(()))
 }
 
 /// Keeps a charge as uncertain, for example after a timeout. It stays counted until it is settled.
-pub fn mark_uncertain(ledger: &Ledger, entry_id: &str) -> Result<BudgetEntry> {
-    change(ledger, entry_id, &[BudgetEntryKind::Reserved], BudgetEntryKind::Uncertain, |_| Ok(()))
+pub fn mark_uncertain(ledger: &Ledger, entry_id: &str, lease_epoch: i64) -> Result<BudgetEntry> {
+    change(ledger, entry_id, lease_epoch, &[BudgetEntryKind::Reserved], BudgetEntryKind::Uncertain, |_| Ok(()))
 }
 
 /// Totals over a run and every run below it.
@@ -259,12 +266,16 @@ fn totals_of<P: rusqlite::Params>(statement: &mut rusqlite::Statement<'_>, param
 fn change(
     ledger: &Ledger,
     entry_id: &str,
+    lease_epoch: i64,
     from: &[BudgetEntryKind],
     to: BudgetEntryKind,
     extra: impl FnOnce(&Transaction<'_>) -> Result<()>,
 ) -> Result<BudgetEntry> {
     ledger.write(|tx| {
         let current = entry(tx, entry_id)?;
+        if runs::load(tx, &current.run_id)?.lease_epoch != lease_epoch {
+            return Err(LedgerError::StaleLease);
+        }
         if !from.contains(&current.kind) {
             return Err(LedgerError::InvalidTransition {
                 from: text_of(&current.kind)?,

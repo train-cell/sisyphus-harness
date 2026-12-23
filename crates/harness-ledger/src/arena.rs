@@ -2,7 +2,7 @@
 //! and a sealed confirmation can be asked once (plan §11 and Appendix A "Arena").
 
 use crate::clock::is_utc_text;
-use crate::codec::{canonical, enum_of, text_of};
+use crate::codec::{canonical, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use rusqlite::{OptionalExtension, params};
@@ -236,6 +236,14 @@ pub fn record_result(ledger: &Ledger, arena_run_id: &str, input: &NewResult) -> 
         });
     }
     ledger.write(|tx| {
+        let taken: i64 = tx.query_row(
+            "SELECT count(*) FROM arena_results WHERE arena_run_id = ?1 AND task_id = ?2 AND repetition = ?3",
+            params![arena_run_id, input.task_id, input.repetition],
+            |row| row.get(0),
+        )?;
+        if taken > 0 {
+            return Err(LedgerError::CommandConflict);
+        }
         tx.execute(
             "INSERT INTO arena_results (arena_run_id, task_id, repetition, outcome, cost_usd, input_uncached_tokens,
                  input_cached_tokens, output_tokens, turns, tool_errors, wall_ms, evidence_sha256)
@@ -293,7 +301,3 @@ pub fn set_verdict(ledger: &Ledger, experiment_id: &str, verdict: &str) -> Resul
     })
 }
 
-/// Reads the split of a stored value, for callers that compare.
-pub fn split_of(text: &str) -> Result<Split> {
-    enum_of(text)
-}

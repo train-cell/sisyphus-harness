@@ -21,15 +21,17 @@ pub enum Mode {
     HomeostasisPrune,
 }
 
-/// The trust ring that a change belongs to.
+/// The trust ring that a change belongs to. The names are the ones the schema's CHECK lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum TrustRing {
     /// Ring 1: the harness's own code.
+    #[serde(rename = "ring_1")]
     Ring1,
     /// Ring 2A: automatic, low risk.
+    #[serde(rename = "ring_2a")]
     Ring2a,
     /// Ring 2B: needs a conformance receipt.
+    #[serde(rename = "ring_2b")]
     Ring2b,
 }
 

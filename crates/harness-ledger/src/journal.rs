@@ -47,7 +47,9 @@ pub fn allowed(from: JournalState, to: JournalState) -> bool {
     use JournalState::{Finalized, NeedsReview, Prepared, Reverted, Switched};
     matches!(
         (from, to),
-        (Prepared, Switched | Reverted) | (Switched, Finalized | Reverted | NeedsReview) | (NeedsReview, Finalized | Reverted)
+        (Prepared, Switched | Reverted | NeedsReview)
+            | (Switched, Finalized | Reverted | NeedsReview)
+            | (NeedsReview, Finalized | Reverted)
     )
 }
 
@@ -101,17 +103,11 @@ pub fn reconcile(ledger: &Ledger, journal_id: &str, observed_sha256: &str) -> Re
     } else {
         JournalState::NeedsReview
     };
-    if matches!(current.state, JournalState::Finalized | JournalState::Reverted) {
+    // A settled row is not changed, and a move the table does not allow leaves the row as it is.
+    if current.state == to || !allowed(current.state, to) {
         return Ok(current);
     }
-    if current.state == to || (to == JournalState::Switched && current.state == JournalState::Switched) {
-        return Ok(current);
-    }
-    if allowed(current.state, to) {
-        move_to(ledger, journal_id, to)
-    } else {
-        Ok(current)
-    }
+    move_to(ledger, journal_id, to)
 }
 
 /// The rows that are not settled yet. Recovery looks at these first.
