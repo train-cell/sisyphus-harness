@@ -1,0 +1,15 @@
+/** The TypeScript kernel client (plan H1, Appendix B and C; decision 0002). */
+export {
+  type CallOptions,
+  CLIENT_NAME,
+  CLIENT_VERSION,
+  type ConnectOptions,
+  type ConnectWithOptions,
+  KernelClient,
+  type Principal,
+} from "./client.ts";
+export { type EnsureOptions, ensureKernel, type KernelInfo } from "./ensure.ts";
+export { KernelError, type KernelErrorInit, type Outcome, type Retry } from "./errors.ts";
+export { type EventSource, type FollowOptions, FollowResetError, type RunEvent } from "./follow.ts";
+export { METHODS, type MethodName, type MethodParams, type MethodResults } from "./methods.ts";
+export { readToken, Token, type TokenName } from "./token.ts";
