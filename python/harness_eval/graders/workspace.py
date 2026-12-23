@@ -17,13 +17,7 @@ from harness_eval.graders.model import Answer, Change, TaskSpec
 def safe_relpath(text: str) -> str:
     """Return the path when it is a plain relative path, else raise ERR_TASK_SPEC_PATH."""
     parts = text.split("/")
-    if (
-        not text
-        or text.startswith("/")
-        or "\\" in text
-        or "\x00" in text
-        or any(part in ("", ".", "..") for part in parts)
-    ):
+    if "\\" in text or "\x00" in text or any(part in ("", ".", "..") for part in parts):
         raise ValueError(f"ERR_TASK_SPEC_PATH: {text!r} is not a plain relative path")
     return text
 
@@ -53,11 +47,13 @@ def tree_entries(folder: Path) -> dict[str, str]:
             rel = full.relative_to(folder).as_posix()
             if full.is_symlink():
                 entries[rel] = "link:" + full.readlink().as_posix()
-            elif name in filenames and not full.is_file():
+            elif name in dirnames:
+                continue
+            elif not full.is_file():
                 entries[rel] = "special:"
-            elif name in filenames and full.stat().st_size > GIANT:
+            elif full.stat().st_size > GIANT:
                 entries[rel] = "giant:"
-            elif name in filenames:
+            else:
                 entries[rel] = hashlib.sha256(full.read_bytes()).hexdigest()
     return entries
 

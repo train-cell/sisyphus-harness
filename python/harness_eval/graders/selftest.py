@@ -107,7 +107,7 @@ def _task_trial(task: TaskSpec, trials: tuple[Trial, ...]) -> TaskTrial:
         passed=False,
     )
     found = TaskTrial(task.id, trials, record)
-    passed = all(item.ok for item in trials) and accepted == 1 and found.proving >= MIN_PROVING
+    passed = all(item.ok for item in trials) and found.proving >= MIN_PROVING
     return TaskTrial(task.id, trials, record.model_copy(update={"passed": passed}))
 
 

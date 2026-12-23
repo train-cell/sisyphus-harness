@@ -54,7 +54,6 @@ REFUSED_EVENTS = (
 )
 WATCHED = (
     builtins,
-    json,
     unittest.case,
     unittest.loader,
     unittest.result,
@@ -75,7 +74,7 @@ SYSTEM_FILES = (
 
 
 class Guard:
-    """The audit hook. It stays on until the last test has ended.
+    """The audit hook. It works from the first line of judged code to the end of the program.
 
     Judged code may write in `scratch` and read there, in its project and in Python's own library.
     """
@@ -87,7 +86,6 @@ class Guard:
         # A traceback shows lines of this file.
         me = os.path.realpath(__file__)
         self.readable = (scratch, work, work.rstrip(os.sep), me, *library, *SYSTEM_FILES, *system)
-        self.on = False
         self.refused: list[str] = []
 
     @staticmethod
@@ -96,8 +94,6 @@ class Guard:
         return bool(paths) and all(os.path.realpath(path).startswith(folders) for path in paths)
 
     def __call__(self, event: str, args: tuple[Any, ...]) -> None:
-        if not self.on:
-            return
         if event == "open":
             path, _mode, flags = args
             writes = isinstance(flags, int) and flags & WRITING
@@ -292,7 +288,7 @@ def load(recorder: Recorder, work: str, modules: dict[str, str]) -> unittest.Tes
     return suite
 
 
-def main() -> int:
+def main() -> None:
     plan = json.loads(sys.stdin.buffer.read())
     work = os.path.realpath(plan["work"]) + os.sep
     guard = Guard(os.path.realpath(plan["scratch"]) + os.sep, work)
@@ -300,23 +296,22 @@ def main() -> int:
     canaries = canary_suite(plan)
     recorder = Recorder()
     where = os.open(plan["report"], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    write = os.write
+    write, leave = os.write, os._exit
     before = machinery()
     sys.path.insert(0, work)
     sys.addaudithook(guard)
-    guard.on = True
     suite = load(recorder, work, plan.pop("modules"))
     suite.run(recorder)
     canaries.run(recorder)
     changed = changed_parts(before)
-    guard.on = False
     # The judged code may have replaced any function by now. `!r` looks no function up by its name.
     # A text of a subclass of str could bring its own, so each one is copied to a plain text.
     tests = [[f"{part!s}" for part in item] for item in recorder.outcomes]
     report = f"{[plan['token'], tests, changed[:5], guard.refused[:5]]!r}"
     write(where, report.encode("utf-8", "backslashreplace"))
-    return 0
+    # At once: a function that the judged code left for the end could rewrite the report.
+    leave(0)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

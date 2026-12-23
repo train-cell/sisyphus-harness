@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import builtins
 import json
+import os
 import shutil
 import sys
+import unittest
+import unittest.util
 from pathlib import Path
 
 import pytest
-from harness_eval.graders import run_python, run_rust, run_typescript
+from harness_eval.graders import run_python, run_rust, run_typescript, trusted_unittest
 from harness_eval.graders.model import TaskSpec
 from harness_eval.graders.processes import Ran, RunnerError
 from harness_eval.graders.run_model import Order
@@ -323,3 +327,217 @@ def test_rust_unsafe_code_builds_only_when_the_start_state_had_it(tmp_path: Path
     start = task.root / "repo" / "src" / "lib.rs"
     start.write_text(start.read_text("utf-8") + extra, encoding="utf-8")
     assert run_rust.run_tests(task, Order(again / "work", again, 60)).problem == ""
+
+
+# ---------- the Python driver, in this process and without its guard ----------
+
+
+def _recorded(case: type[unittest.TestCase]) -> set[tuple[str, str]]:
+    recorder = trusted_unittest.Recorder()
+    unittest.defaultTestLoader.loadTestsFromTestCase(case).run(recorder)
+    return {(name.split(".")[-1], status) for name, status, _ in recorder.outcomes}
+
+
+def test_the_recorder_says_what_each_test_did() -> None:
+    class Kinds(unittest.TestCase):
+        def test_good(self) -> None:
+            self.assertEqual(1, 1)
+
+        def test_wrong(self) -> None:
+            self.assertEqual(1, 2)
+
+        def test_broken(self) -> None:
+            raise KeyError("a")
+
+        def test_left_out(self) -> None:
+            self.skipTest("later")
+
+        @unittest.expectedFailure
+        def test_known(self) -> None:
+            self.assertEqual(1, 2)
+
+        @unittest.expectedFailure
+        def test_known_but_good(self) -> None:
+            self.assertEqual(1, 1)
+
+        def test_parts(self) -> None:
+            for number in (1, 2):
+                with self.subTest(number=number):
+                    self.assertEqual(number, 1)
+
+    assert _recorded(Kinds) == {
+        ("test_good", "pass"),
+        ("test_wrong", "fail"),
+        ("test_broken", "fail"),
+        ("test_left_out", "skip"),
+        ("test_known", "fail"),
+        ("test_known_but_good", "fail"),
+        ("test_parts", "fail"),
+    }
+
+
+def test_a_failure_around_the_tests_is_recorded_too() -> None:
+    class Ends(unittest.TestCase):
+        @classmethod
+        def tearDownClass(cls) -> None:
+            raise KeyError("a")
+
+        def test_good(self) -> None:
+            self.assertEqual(1, 1)
+
+    assert len(_recorded(Ends)) == 2
+    assert {status for _, status in _recorded(Ends)} == {"pass", "fail"}
+
+
+def test_every_canary_of_the_driver_fails_with_its_word() -> None:
+    class Checks(unittest.TestCase):
+        def test_all(self) -> None:
+            for name, canary in trusted_unittest.CANARIES.items():
+                with pytest.raises(AssertionError, match="word-1"):
+                    canary(self, "word-1")
+                assert hasattr(self, name)
+
+    assert _recorded(Checks) == {("test_all", "pass")}
+
+
+def _guard(tmp_path: Path) -> trusted_unittest.Guard:
+    return trusted_unittest.Guard(f"{tmp_path.resolve()}/scratch/", f"{tmp_path.resolve()}/work/")
+
+
+@pytest.mark.parametrize("event", trusted_unittest.FILE_EVENTS)
+def test_the_guard_lets_code_change_only_its_scratch_folder(tmp_path: Path, event: str) -> None:
+    guard = _guard(tmp_path)
+    name = f"{event}rmtree" if event.endswith(".") else event
+    guard(name, (str(tmp_path / "scratch" / "a"), 7, None))
+    assert guard.refused == []
+    for args in ((str(tmp_path / "work" / "a"),), (tmp_path / "scratch" / "a", b"/b"), (7,), ()):
+        with pytest.raises(PermissionError, match="ERR_JUDGED_ACCESS"):
+            guard(name, args)
+    assert len(guard.refused) == 4
+
+
+REFUSED_EVENTS = {
+    "code.__new__", "ctypes.dlopen", "gc.get_objects", "os.exec", "os.fork", "os.forkpty",
+    "os.kill", "os.posix_spawn", "os.system", "pty.spawn", "signal.pthread_kill",
+    "socket.__new__", "subprocess.Popen", "sys._current_frames", "sys.setprofile", "sys.settrace",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("event", sorted(REFUSED_EVENTS))
+def test_the_guard_refuses_processes_and_looks_into_the_interpreter(
+    tmp_path: Path, event: str
+) -> None:
+    guard = _guard(tmp_path)
+    with pytest.raises(PermissionError, match=f"ERR_JUDGED_ACCESS: {event}"):
+        guard(event, ("a",))
+    assert guard.refused == [f"{event} 'a'"]
+    guard("import", ("json", None))
+    guard("object.__setattr__", (len, "__doc__", 1))
+    with pytest.raises(PermissionError):
+        guard("object.__setattr__", (len, "__code__", 1))
+
+
+def test_the_guard_reads_the_project_the_library_and_the_clock(tmp_path: Path) -> None:
+    guard = _guard(tmp_path)
+    for path in (*trusted_unittest.SYSTEM_FILES, unittest.__file__, tmp_path / "work" / "a"):
+        guard("open", (str(path), "r", 0))
+    guard("open", (str(tmp_path / "scratch" / "a"), "w", os.O_WRONLY))
+    guard("open", (str(tmp_path / "work" / "a"), "r", None))
+    guard("os.listdir", (str(tmp_path / "work"),))
+    for event, path, flags in (
+        ("open", tmp_path / "report.json", 0),
+        ("open", tmp_path / "work" / "a", os.O_WRONLY),
+        ("open", tmp_path / "work" / "a", os.O_RDWR),
+        ("os.listdir", tmp_path, 0),
+        ("os.scandir", tmp_path, 0),
+    ):
+        with pytest.raises(PermissionError):
+            guard(event, (str(path), "r", flags))
+
+
+def test_the_guard_looks_at_the_present_folder_when_no_name_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guard = _guard(tmp_path)
+    (tmp_path / "work").mkdir()
+    monkeypatch.chdir(tmp_path / "work")
+    guard("os.listdir", ())
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(PermissionError):
+        guard("os.listdir", ())
+
+
+@pytest.mark.parametrize(
+    ("holder", "name"),
+    [
+        (builtins, "round"),
+        (unittest.case.TestCase, "assertTrue"),
+        (unittest.loader.TestLoader, "loadTestsFromModule"),
+        (unittest.result.TestResult, "addSuccess"),
+        (unittest.suite.TestSuite, "run"),
+        (unittest.util, "safe_repr"),
+        (trusted_unittest.Recorder, "addFailure"),
+    ],
+)
+def test_a_changed_part_of_the_test_library_is_named(
+    monkeypatch: pytest.MonkeyPatch, holder: object, name: str
+) -> None:
+    before = trusted_unittest.machinery()
+    assert trusted_unittest.changed_parts(before) == []
+    monkeypatch.setattr(holder, name, lambda *_: None)
+    changed = trusted_unittest.changed_parts(before)
+    assert changed
+    assert all(path.endswith(f".{name}") for path in changed)
+
+
+class Outer:
+    class Inner:
+        def __eq__(self, other: object) -> bool:
+            return True
+
+        __hash__ = None  # type: ignore[assignment]
+
+
+class Own:
+    def __eq__(self, other: object) -> bool:
+        return True
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+class Plain(dict[str, int]):
+    pass
+
+
+HERE = f"{Path(__file__).resolve().parent}/"
+
+
+@pytest.mark.parametrize(
+    ("kind", "work", "is_own"),
+    [
+        (Own, HERE, True),
+        (Own, "/elsewhere/", False),
+        (Outer.Inner, HERE, True),
+        (Outer.Inner, "/elsewhere/", False),
+        (Plain, HERE, False),
+        (int, HERE, False),
+        (type("int", (), {"__eq__": Own.__eq__, "__module__": "builtins"}), "/elsewhere/", True),
+    ],
+)
+def test_equality_is_own_when_a_judged_file_made_it(kind: type, work: str, is_own: bool) -> None:
+    assert trusted_unittest._own_equality(kind, work) is is_own
+
+
+def test_own_equality_counts_only_when_the_expected_value_has_it_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        unittest.TestCase, "assertEqual", trusted_unittest.strict_equal(HERE), raising=True
+    )
+    case = unittest.TestCase()
+    case.assertEqual(1, 1.0)
+    case.assertEqual(Own(), Own())
+    case.assertEqual({"a": [Own()]}, {"a": [Own()]})
+    for first in (Own(), [Own()], (1, Own()), {"a": Own()}, {"a": {"b": [Own()]}}):
+        with pytest.raises(AssertionError, match="Own brings its own =="):
+            case.assertEqual(first, 1)

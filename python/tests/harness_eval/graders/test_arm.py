@@ -56,8 +56,27 @@ def test_a_link_in_the_start_state_never_reaches_an_arm(tmp_path: Path) -> None:
 
 
 def test_a_folder_that_is_no_task_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(ArmViewError, match="ERR_ARM_TASK"):
-        arm_view(tmp_path, tmp_path / "arm")
+    folder = task_dir(tmp_path, code_draft())
+    for name in ("repo", "prompt.md"):
+        kept = tmp_path / f"kept-{name}"
+        (folder / name).rename(kept)
+        with pytest.raises(ArmViewError, match="ERR_ARM_TASK"):
+            arm_view(folder, tmp_path / "arm")
+        (folder / name).symlink_to(kept)
+        with pytest.raises(ArmViewError, match="ERR_ARM_TASK"):
+            arm_view(folder, tmp_path / "arm")
+        (folder / name).unlink()
+        kept.rename(folder / name)
+    assert not (tmp_path / "arm").exists()
+
+
+def test_the_view_can_stand_in_a_new_folder_but_not_behind_a_link(tmp_path: Path) -> None:
+    folder = task_dir(tmp_path, code_draft())
+    arm_view(folder, tmp_path / "new" / "arm")
+    (tmp_path / "link").symlink_to(tmp_path / "nowhere")
+    with pytest.raises(ArmViewError, match="ERR_ARM_EXISTS"):
+        arm_view(folder, tmp_path / "link")
+    assert not (tmp_path / "nowhere").exists()
 
 
 def test_every_task_of_the_suite_gives_a_view_that_names_no_check(tmp_path: Path) -> None:

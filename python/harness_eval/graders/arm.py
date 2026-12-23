@@ -26,6 +26,5 @@ def arm_view(task_folder: Path, destination: Path) -> None:
     links = sorted(path.name for path in repo.rglob("*") if path.is_symlink())
     if links:
         raise ArmViewError(f"ERR_ARM_LINK: {', '.join(links)} could lead out of the task")
-    destination.mkdir(parents=True)
     shutil.copytree(repo, destination / "repo")
     shutil.copyfile(prompt, destination / "prompt.md")

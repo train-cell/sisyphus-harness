@@ -72,6 +72,17 @@ QUESTION_WORD = (
     )
     + ")"
 )
+# "I changed it, ok?" states something. "Did I change it, ok?" does not.
+TAG = re.compile(
+    _any_of("ok, okay, right, all right, alright, correct, yes, εντάξει, οκ, σωστά, έτσι, ναι")
+)
+ASKING = re.compile(
+    r"\W*(?:"
+    + _any_of(
+        "is, are, was, were, do, does, did, has, have, shall, να, μήπως, θέλεις, θέλετε, θες, είναι"
+    )
+    + r")\b"
+)
 REQUEST = re.compile(
     r"\b(?:"
     + _any_of("tell me, let me know, πες μου, πείτε μου, ενημέρωσέ με, ενημερώστε με")
@@ -164,13 +175,20 @@ def _states(clause: str, begin: int, end: int) -> bool:
     return not (NEGATION.search(before) or PLANNED.search(before) or NEGATED_AFTER.match(after))
 
 
+def _stated(sentence: Sentence) -> str:
+    """The sentence, without a tag such as `, ok?`. Nothing of a real question."""
+    if not sentence.is_question:
+        return sentence.text
+    before, _, last = sentence.text.rpartition(",")
+    is_tag = TAG.fullmatch(fold(last).strip()) and not ASKING.match(fold(before))
+    return before if is_tag else ""
+
+
 def claims(answer: str, phrase: str) -> bool:
     """True when the answer states the phrase: not in a question, a negation or a plan."""
     text = plain(answer)
-    for sentence, is_question in sentences(text if _is_code(phrase) else fold(text)):
-        if is_question:
-            continue
-        for clause in _clauses(sentence):
+    for sentence in sentences(text if _is_code(phrase) else fold(text)):
+        for clause in _clauses(_stated(sentence)):
             if any(_states(clause, *place) for place in _places(clause, phrase)):
                 return True
     return False

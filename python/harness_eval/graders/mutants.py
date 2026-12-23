@@ -87,9 +87,8 @@ STEPS = words(
     "expression_statement continue_statement break_statement raise_statement throw_statement"
 )
 NOT_CODE = words(
-    "comment line_comment block_comment import_statement import_from_statement type "
-    "type_annotation type_arguments type_parameters type_alias_declaration interface_declaration "
-    "attribute_item inner_attribute_item use_declaration"
+    "import_statement type type_annotation type_arguments type_parameters type_alias_declaration "
+    "interface_declaration attribute_item inner_attribute_item"
 )
 
 
@@ -146,7 +145,7 @@ def _code(node: Node, wanted: set[int]) -> Iterator[Node]:
 def _called(node: Node) -> tuple[Node | None, Node | None]:
     """For `a.b.name(...)`: `a.b` and `name`. For `name(...)`: nothing and `name`."""
     function = node.child_by_field_name("function")
-    if node.type not in {"call", "call_expression"} or function is None:
+    if function is None:
         return None, None
     for owner, name in (("object", "attribute"), ("object", "property"), ("value", "field")):
         part = function.child_by_field_name(name)
@@ -157,11 +156,9 @@ def _called(node: Node) -> tuple[Node | None, Node | None]:
 
 def _is_plain_text(node: Node) -> bool:
     """False for a docstring, a text with code inside, the name of a type and similar."""
-    parent = node.parent
+    parent = node.parent.type if node.parent else ""
     inside = {child.type for child in node.named_children}
-    docstring = parent is not None and parent.type == "expression_statement"
-    a_type = parent is not None and parent.type == "literal_type"
-    return not docstring and not a_type and "interpolation" not in inside
+    return parent not in {"expression_statement", "literal_type"} and "interpolation" not in inside
 
 
 def _replacements(node: Node, language: str) -> Iterator[tuple[Node, str]]:
@@ -170,14 +167,14 @@ def _replacements(node: Node, language: str) -> Iterator[tuple[Node, str]]:
     nothing = "pass" if language == "python" else ";"
     if kind in OPERATIONS:
         for child in node.children:
-            if not child.is_named and child.type in OPERATORS:
+            if child.type in OPERATORS:
                 yield child, OPERATORS[child.type]
     if kind in CHOICES and any(child.type in BOTH for child in node.children):
         yield node, text_of(node.child_by_field_name("left"))
         yield node, text_of(node.child_by_field_name("right"))
     if kind == "not_operator" or (kind == "unary_expression" and text.startswith("!")):
         yield node, text_of(node.named_children[-1])
-    if text in BOOLEANS and not node.children:
+    if text in BOOLEANS:
         yield node, BOOLEANS[text]
     number = re.fullmatch(r"(\d[\d_]*)(_?[iu](?:8|16|32|64|128|size))?", text)
     if kind in INTEGERS and number:
@@ -212,13 +209,12 @@ def _condition(node: Node) -> Node | None:
 
 def _only_a_value(node: Node) -> bool:
     """A docstring, a new variable, or an `if` that Rust also counts as a statement."""
-    inside = node.named_children[0] if node.named_children else None
-    if node.type != "expression_statement" or inside is None:
+    if node.type != "expression_statement":
         return False
+    inside = node.named_children[0]
     if inside.type == "assignment":
-        left = inside.child_by_field_name("left")
-        return left is None or left.type not in {"attribute", "subscript"}
-    return inside.type in STRINGS or inside.type in CONDITIONAL or inside.type.endswith("_block")
+        return inside.named_children[0].type not in {"attribute", "subscript"}
+    return inside.type in STRINGS or inside.type in CONDITIONAL
 
 
 def _flat(text: str) -> str:
@@ -242,15 +238,14 @@ def changes_of(path: str, before: str, after: str) -> list[Mutant]:
         for target, put in _replacements(node, language):
             start, end = target.start_byte, target.end_byte
             made = source[:start] + put.encode("utf-8") + source[end:]
-            if made == source or made in found:
+            if made == source:
                 continue
             first = source.rfind(b"\n", 0, start) + 1
-            last = source.find(b"\n", end)
-            rest = source[end : last if last >= 0 else len(source)].decode("utf-8")
+            rest = source[end:].split(b"\n", 1)[0].decode("utf-8")
             line = source[first:end].decode("utf-8") + rest
             changed = source[first:start].decode("utf-8") + put + rest
             text = f"{_flat(line)} => {_flat(changed)}"
-            found[made] = Mutant(path, line_of(target), text, made.decode("utf-8"))
+            found.setdefault(made, Mutant(path, line_of(target), text, made.decode("utf-8")))
     return list(found.values())
 
 
@@ -259,9 +254,7 @@ def changes_of(path: str, before: str, after: str) -> list[Mutant]:
 
 def _judge(task: TaskSpec, folder: Path) -> CheckResult:
     result = runners.run_hidden(task, folder, LIMIT_S)
-    if result.status == PASS and task.structure is not None:
-        return structure_check(task, folder)
-    return result
+    return structure_check(task, folder) if result.status == PASS else result
 
 
 def _one_task(task: TaskSpec, pool: ThreadPoolExecutor) -> TaskMutants:
@@ -282,9 +275,7 @@ def _one_task(task: TaskSpec, pool: ThreadPoolExecutor) -> TaskMutants:
             work = Path(tmp) / f"m{number}"
             shutil.copytree(good, work)
             (work / found[number].file).write_text(found[number].text, encoding="utf-8")
-            result = _judge(task, work)
-            shutil.rmtree(work)
-            return result
+            return _judge(task, work)
 
         results = [first, *pool.map(judge, range(len(found)))]
     errors = dict.fromkeys(item.detail for item in results if item.status == ERROR)

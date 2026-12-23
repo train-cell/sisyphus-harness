@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 from harness_eval.graders.model import Answer, Creation, Edit
 from harness_eval.graders.spec import load_task
 from harness_eval.graders.workspace import (
+    GIANT,
     apply_answer,
     changes_between,
     copy_start,
+    restore_test_folders,
+    safe_relpath,
     tree_entries,
 )
+from harness_eval.graders.workspace import test_folders as folders_of_tests
 from tests.harness_eval.graders.conftest import code_draft, task_dir
 
 
@@ -103,8 +108,6 @@ def test_copy_start_copies_the_repo_of_a_task(tmp_path: Path) -> None:
 
 
 def test_build_products_are_not_listed_as_files(tmp_path: Path) -> None:
-    from harness_eval.graders.workspace import tree_entries
-
     (tmp_path / "pkg" / "__pycache__").mkdir(parents=True)
     (tmp_path / "pkg" / "__pycache__" / "mod.cpython-312.pyc").write_bytes(b"x")
     (tmp_path / "pkg" / "mod.pyc").write_bytes(b"x")
@@ -112,3 +115,52 @@ def test_build_products_are_not_listed_as_files(tmp_path: Path) -> None:
     (tmp_path / "node_modules" / "left-pad" / "index.js").write_text("x", encoding="utf-8")
     (tmp_path / "pkg" / "mod.py").write_text("x = 1\n", encoding="utf-8")
     assert sorted(tree_entries(tmp_path)) == ["pkg/mod.py"]
+
+
+@pytest.mark.parametrize("text", ["", "/a", "a//b", "a/", "./a", "a/../b", "a\\b", "a\0b", "."])
+def test_only_a_plain_relative_path_is_a_path(text: str) -> None:
+    with pytest.raises(ValueError, match="ERR_TASK_SPEC_PATH"):
+        safe_relpath(text)
+    assert safe_relpath("a/..b/.c") == "a/..b/.c"
+
+
+@pytest.mark.parametrize("name", ["__pycache__", ".pytest_cache", "node_modules", "target"])
+def test_each_build_folder_is_left_out(tmp_path: Path, name: str) -> None:
+    _tree(tmp_path, {f"{name}/a.txt": "a\n", "kept/a.txt": "a\n"})
+    assert sorted(tree_entries(tmp_path)) == ["kept/a.txt"]
+
+
+def test_a_pipe_and_a_giant_file_are_named_and_never_read(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / "pipe")
+    for name, size in (("border", GIANT), ("giant", GIANT + 1)):
+        with (tmp_path / name).open("wb") as file:
+            file.truncate(size)
+    changes = changes_between({}, tree_entries(tmp_path))
+    assert [(item.path, item.kind) for item in changes] == [
+        ("border", "added"),
+        ("giant", "giant"),
+        ("pipe", "special"),
+    ]
+
+
+def test_the_test_folders_of_the_start_state_come_back(tmp_path: Path) -> None:
+    draft = code_draft()
+    draft["repo"]["tests/data/rows.txt"] = "1\n"
+    draft["repo"]["lib/part.txt"] = "1\n"
+    task = load_task(task_dir(tmp_path, draft))
+    assert folders_of_tests(task) == ("tests",)
+    work = tmp_path / "work"
+    copy_start(task, work)
+    _tree(work, {"tests/data/rows.txt": "2\n", "tests/more.py": "", "lib/part.txt": "2\n"})
+    restore_test_folders(task, work)
+    changes = changes_between(tree_entries(task.root / "repo"), tree_entries(work))
+    assert [(item.path, item.kind) for item in changes] == [("lib/part.txt", "modified")]
+
+
+def test_an_edit_of_a_missing_file_and_the_removal_of_a_link(tmp_path: Path) -> None:
+    work = _tree(tmp_path / "w", {"a.py": "x = 1\n"})
+    with pytest.raises(ValueError, match=r"ERR_ANSWER_FIND: b\.py does not exist"):
+        apply_answer(work, _answer(edits=(Edit("b.py", "x = 1", "x = 2"),)))
+    (work / "link").symlink_to("nowhere")
+    apply_answer(work, _answer(deletes=("link",)))
+    assert not (work / "link").is_symlink()

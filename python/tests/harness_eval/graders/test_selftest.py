@@ -7,9 +7,10 @@ from pathlib import Path
 import pytest
 from harness_eval.graders import grading, runners
 from harness_eval.graders.model import CheckResult, GradeResult
-from harness_eval.graders.selftest import report, self_test
+from harness_eval.graders.selftest import TaskTrial, Trial, report, self_test
 from harness_eval.graders.spec import TaskSpecError, load_task
-from tests.harness_eval.graders.conftest import code_draft, task_dir
+from harness_protocol.eval_generated import GraderSelfTest
+from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
 
 
 def _synthetic(tmp_path: Path) -> list[object]:
@@ -65,8 +66,6 @@ def test_an_answer_that_does_not_apply_is_an_error_not_a_pass(tmp_path: Path) ->
 
 
 def test_record_is_the_pydantic_grader_self_test(tmp_path: Path) -> None:
-    from harness_protocol.eval_generated import GraderSelfTest
-
     (trial,) = self_test(_synthetic(tmp_path), workers=2)  # type: ignore[arg-type]
     assert isinstance(trial.record, GraderSelfTest)
     assert trial.record.grader_id == "py-add-sum"
@@ -123,3 +122,64 @@ def test_self_test_needs_ten_bad_answers_in_the_task(tmp_path: Path) -> None:
     draft["bad"] = [item for item in draft["bad"] if item["expect"] == "hidden-tests"]
     with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_BAD_COUNT"):
         load_task(task_dir(tmp_path, draft))
+
+
+def _trial(kind: str, failing: tuple[str, ...], ok: bool, verdict: str = "fail") -> Trial:
+    return Trial("a", kind, "hidden-tests", verdict, failing, f"{verdict} of {failing}", ok)
+
+
+def test_only_a_refusal_by_the_own_checks_alone_proves_something() -> None:
+    trials = (
+        _trial("bad", ("hidden-tests",), True),
+        _trial("bad", ("structure", "hidden-tests"), True),
+        _trial("bad", ("answer-facts",), True),
+        _trial("bad", ("structure",), False),
+        _trial("bad", ("hidden-tests", "no-stub"), True),
+        _trial("imitation", ("hidden-tests",), True),
+        _trial("good", (), True, "pass"),
+    )
+    found = TaskTrial("a", trials, GraderSelfTest.model_construct())
+    assert found.proving == 3
+    assert found.refused_by["hidden-tests"] == 3
+    assert found.could_not_run == ()
+
+
+def test_a_reason_why_nothing_could_run_is_named_once() -> None:
+    trials = tuple(_trial("bad", names, False, "error") for names in ((), (), ("a",)))
+    found = TaskTrial("a", (*trials, _trial("bad", (), False)), GraderSelfTest.model_construct())
+    assert found.could_not_run == ("error of ()", "error of ('a',)")
+
+
+def test_an_error_proves_nothing_although_the_right_check_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checks = (
+        CheckResult("hidden-tests", "fail", "wrong"),
+        CheckResult("no-stub", "error", "no parser"),
+        CheckResult("structure", "pass", "fine"),
+    )
+    tasks = [load_task(task_dir(tmp_path, code_draft()))]
+    monkeypatch.setattr(grading, "grade", lambda *_: GradeResult("a", "error", checks))
+    (trial,) = self_test(tasks, workers=0)
+    assert trial.record.rejected_bad == 0
+    assert {item.detail for item in trial.trials} == {"no-stub: no parser"}
+    assert "refused by hidden-tests" in report(trial)
+    monkeypatch.setattr(grading, "grade", lambda *_: GradeResult("a", "error", checks[1:]))
+    (trial,) = self_test(tasks, workers=2)
+    assert "refused by nothing. no-stub: no parser" in report(trial)
+
+
+def test_each_task_gets_only_its_own_trials(tmp_path: Path) -> None:
+    tasks = [
+        load_task(task_dir(tmp_path, code_draft())),
+        load_task(task_dir(tmp_path, question_draft())),
+    ]
+    first, second = self_test(tasks, workers=4)
+    assert (first.task_id, second.task_id) == ("py-add-sum", "none-where-limit")
+    assert {item.expect for item in second.trials} <= {
+        "every check passes",
+        "answer-facts",
+        "allowed-writes",
+    }
+    assert (first.passed, second.passed) == (True, True)
+    assert "\n" not in report(first)
