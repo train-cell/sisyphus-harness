@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 
 import pytest
-from harness_eval.graders.spec import TaskSpecError, load_task
+from harness_eval.graders.spec import TaskSpecError, discover_tasks, load_task
 from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
 
 
@@ -174,3 +175,116 @@ def test_a_wrong_value_in_task_toml_is_refused(tmp_path: Path, line: str, replac
     (folder / "task.toml").write_text(text.replace(line, replacement), encoding="utf-8")
     with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC"):
         load_task(folder)
+
+
+def _broken(folder: Path, name: str, find: str, replace: str) -> None:
+    text = (folder / name).read_text(encoding="utf-8")
+    assert find in text
+    (folder / name).write_text(text.replace(find, replace, 1), encoding="utf-8")
+
+
+NOTHING = '[[bad]]\nname = "nothing"\nreason = "a"\nexpect = "hidden-tests"\n'
+
+
+@pytest.mark.parametrize(
+    ("name", "find", "replace", "code"),
+    [
+        ("answers.toml", "[good]", "other = 1\n[good]", "KEY"),
+        ("answers.toml", "[good]", "[good]\nmore = 1", "KEY"),
+        ("answers.toml", "[good]", '[good]\nbase = "good"', "VALUE"),
+        ("answers.toml", "[good]", "[good]\nfinal_text = 5", "VALUE"),
+        ("answers.toml", 'base = "good"', 'base = "other"', "VALUE"),
+        ("answers.toml", 'name = "hard-coded"', 'name = "Hard coded"', "VALUE"),
+        ("answers.toml", 'name = "hard-coded"', 'name = "stub"', "VALUE"),
+        ("answers.toml", 'reason = "stub is wrong"', 'reason = " "', "REASON"),
+        ("answers.toml", 'reason = "stub is wrong"', f'reason = "{"a" * 301}"', "REASON"),
+        ("answers.toml", "find = ", "more = 1\nfind = ", "KEY"),
+        ("answers.toml", "find = '''\na - b'''", 'find = ""', "VALUE"),
+        ("answers.toml", "find = '''\na - b'''", "find = 5", "VALUE"),
+        ("answers.toml", "text = ", "more = 1\ntext = ", "KEY"),
+        ("answers.toml", "[[bad]]", f"{NOTHING}\n[[bad]]", "EMPTY"),
+        ("task.toml", 'prompt = "prompt.md"', 'prompt = "other.md"', "MISSING"),
+        (
+            "task.toml",
+            'writes = ["calc/add.py"]',
+            'writes = ["calc/add.py", "calc/add.py"]',
+            "PATH",
+        ),
+        ("task.toml", "tests_expected = 3", "tests_expected = 0", "TESTS"),
+        ("task.toml", "tests_expected = 3", "tests_expected = 1000", "VALUE"),
+        ("task.toml", 'tests = ["tests/test_add.py"]', 'tests = ["tests/none.py"]', "TESTS"),
+        ("task.toml", 'family = "add"', 'family = "add"\ntwin_of = 5', "VALUE"),
+        ("task.toml", 'family = "add"', 'family = "add"\ntwin_of = "Bad Id"', "VALUE"),
+        ("prompt.md", "Fix add() in calc/add.py so that it returns the sum.", " ", "MISSING"),
+    ],
+)
+def test_each_rule_of_the_loader_has_its_own_code(
+    tmp_path: Path, name: str, find: str, replace: str, code: str
+) -> None:
+    folder = task_dir(tmp_path, code_draft())
+    _broken(folder, name, find, replace)
+    with pytest.raises(TaskSpecError, match=f"ERR_TASK_SPEC_{code}:"):
+        load_task(folder)
+
+
+@pytest.mark.parametrize(
+    ("find", "replace"),
+    [
+        ("tests_expected = 0", "tests_expected = 1"),
+        ("tests = []", 'tests = ["config/service.toml"]'),
+    ],
+)
+def test_a_task_without_code_names_no_tests(tmp_path: Path, find: str, replace: str) -> None:
+    folder = task_dir(tmp_path, question_draft())
+    _broken(folder, "task.toml", find, replace)
+    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_TESTS"):
+        load_task(folder)
+
+
+@pytest.mark.parametrize("part", ["repo", "grader"])
+def test_both_folders_of_a_task_must_be_there(tmp_path: Path, part: str) -> None:
+    draft = code_draft()
+    folder = task_dir(tmp_path, draft)
+    shutil.rmtree(folder / part)
+    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC"):
+        load_task(folder)
+
+
+def test_the_borders_of_the_rules_are_allowed(tmp_path: Path) -> None:
+    draft = code_draft()
+    draft["bad"] = draft["bad"][:10]
+    draft["bad"][0]["reason"] = "a" * 300
+    draft["twin_of"] = "py-other"
+    folder = task_dir(tmp_path / "dev" / "tasks", draft)
+    task = load_task(folder)
+    assert (len(task.bad), task.twin_of, task.split) == (10, "py-other", "dev")
+    assert load_task(task_dir(tmp_path / "loose", draft)).split == "unfiled"
+
+
+def test_a_folder_name_that_is_no_id_is_refused_also_when_both_are_the_same(tmp_path: Path) -> None:
+    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_ID"):
+        load_task(task_dir(tmp_path, code_draft("Py Add")))
+
+
+def test_a_file_in_the_place_of_a_table_is_refused(tmp_path: Path) -> None:
+    folder = task_dir(tmp_path, code_draft())
+    for text in ("good = 1\nbad = []\n", "[good]\nfinal_text = 'a'\n[bad]\nname = 'a'\n"):
+        (folder / "answers.toml").write_text(text, encoding="utf-8")
+        with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_VALUE"):
+            load_task(folder)
+    (folder / "answers.toml").write_text("bad = []\n", encoding="utf-8")
+    with pytest.raises(TaskSpecError, match=r"ERR_TASK_SPEC_KEY: answers\.toml lacks"):
+        load_task(folder)
+
+
+def test_a_missing_or_empty_split_is_an_error_and_a_loose_file_is_no_task(tmp_path: Path) -> None:
+    tasks = tmp_path / "evals" / "dev" / "tasks"
+    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_MISSING: no tasks folder"):
+        discover_tasks(tmp_path, ("dev",))
+    tasks.mkdir(parents=True)
+    (tasks / "README.md").write_text("a\n", encoding="utf-8")
+    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_MISSING: no tasks in"):
+        discover_tasks(tmp_path, ("dev",))
+    for name in ("b", "a"):
+        (tasks / name).mkdir()
+    assert [path.name for path in discover_tasks(tmp_path, ("dev",))] == ["a", "b"]

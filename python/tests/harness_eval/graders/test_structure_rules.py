@@ -138,3 +138,133 @@ def test_a_wrong_structure_file_is_refused(tmp_path: Path, rules: str) -> None:
     draft["structure"] = rules
     with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC"):
         load_task(task_dir(tmp_path, draft))
+
+
+# One definition of each kind, and the same with a real change.
+KINDS = [
+    ("ts", "export function part(): number { return 1; }", "1", "2"),
+    ("ts", "export function* part() { yield 1; }", "1", "2"),
+    ("ts", "export class part { a = 1; }", "1", "2"),
+    ("ts", "export abstract class part { a = 1; }", "1", "2"),
+    ("ts", "export class Box { part() { return 1; } }", "1", "2"),
+    ("ts", "export class Box { part = 1; }", "1", "2"),
+    ("ts", "export type part = 1;", "1", "2"),
+    ("ts", "export enum part { a = 1 }", "1", "2"),
+    ("ts", "export const part = 1;", "1", "2"),
+    ("rs", "pub enum part { A(u8) }", "u8", "u16"),
+    ("rs", "pub trait part { fn a(&self) -> u8; }", "u8", "u16"),
+    ("rs", "pub trait Box { fn part(&self) -> u8; }", "u8", "u16"),
+    ("rs", "pub type part = u8;", "u8", "u16"),
+    ("rs", "pub const part: u8 = 1;", "1", "2"),
+    ("rs", "pub static part: u8 = 1;", "1", "2"),
+    ("rs", "pub mod part { pub fn a() -> u8 { 1 } }", "1", "2"),
+    ("rs", "macro_rules! part { () => { 1 }; }", "1", "2"),
+    ("rs", "pub fn part(a: u8) { drop(a); }", "drop(a);", "drop(a)"),
+    ("rs", "// one\n#[derive(Debug)]\n// two\npub struct part(u8);", "Debug", "Clone"),
+    ("py", "part = 1", "1", "2"),
+    ("py", "part: int = 1", "1", "2"),
+    ("py", "class Box:\n    def part(self): return 1", "1", "2"),
+]
+
+
+@pytest.mark.parametrize(("language", "text", "find", "replace"), KINDS)
+def test_every_kind_of_definition_can_be_named(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    language: str,
+    text: str,
+    find: str,
+    replace: str,
+) -> None:
+    monkeypatch.setitem(STARTS, language, f"{text}\n")
+    rules = UNCHANGED.format(file=FILES[language], name="part")
+    assert _check(tmp_path / "same", language, rules, f"{text}\n")[0] == "pass"
+    status, detail = _check(tmp_path / "other", language, rules, text.replace(find, replace, 1))
+    assert (status, detail) == ("fail", f"part in {FILES[language]} is not as it was")
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "same"),
+    [
+        ("ts", "export const part = f(1, 2);", "export const part = f(1, 2,)"),
+        ("ts", "export const part = [1, 2];", "export const part = [\n  1,\n  2,\n];"),
+        ("ts", "export const part = { a: 1 };", "export const part = { a: 1, };"),
+        ("ts", "export type part = Map<string, 1>;", "export type part = Map<string, 1,>;"),
+        ("rs", "pub fn part(a: u8) {}", "pub fn part(a: u8,) {}"),
+        ("rs", "pub struct part { a: u8 }", "/// More.\npub struct part { a: u8, }"),
+    ],
+)
+def test_a_trailing_comma_and_a_semicolon_of_typescript_are_layout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, language: str, text: str, same: str
+) -> None:
+    monkeypatch.setitem(STARTS, language, f"{text}\n")
+    rules = UNCHANGED.format(file=FILES[language], name="part")
+    assert _check(tmp_path, language, rules, same)[0] == "pass"
+
+
+def test_a_method_of_an_impl_is_found_by_type_and_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "pub struct Row<T>(T);\nimpl<T> Row<T> {\n    pub fn size(&self) -> u8 { 1 }\n}\n"
+    text += "pub struct Other;\nimpl Other {\n    pub fn size(&self) -> u8 { 1 }\n}\n"
+    monkeypatch.setitem(STARTS, "rs", text)
+    rules = UNCHANGED.format(file="src/lib.rs", name="Row::size")
+    other = text[::-1].replace("1", "2", 1)[::-1]
+    assert _check(tmp_path / "other", "rs", rules, other)[0] == "pass"
+    changed = text.replace("{ 1 }", "{ 2 }", 1)
+    assert _check(tmp_path / "changed", "rs", rules, changed)[0] == "fail"
+
+
+COUNTED = [
+    ("py", "def one(r): return one(r)\ndef total(rows): return one(rows)\n", 1),
+    ("py", "def one(r): return r\ndef total(rows): return total(one(rows))\n", 1),
+    ("py", "def one(r): return r\ndef total(rows): return rows.one(key=one)\n", 2),
+    ("py", "def one(r): return r\ndef total(rows): return one\n", 0),
+    ("ts", "class one {}\nexport function total() { return new one(); }\n", 1),
+    ("ts", "export function total(a: any) { return a.one(1) + this.one(2); }\n", 2),
+    ("ts", "export function total(a: any) { return a.one; }\n", 0),
+    ("rs", "pub fn total() -> usize { Row::one(1) + one::<u8>(2) }\n", 2),
+    ("rs", 'pub fn total() { println!("{}", one [0]); }\n', 0),
+]
+
+
+@pytest.mark.parametrize(("language", "answer", "count"), COUNTED)
+def test_the_number_of_calls_is_exact(
+    tmp_path: Path, language: str, answer: str, count: int
+) -> None:
+    rules = CALLS.format(file=FILES[language], n=99)
+    status, detail = _check(tmp_path, language, rules, answer)
+    assert (status, detail) == ("fail", f"total calls one {count} time(s), needed 99")
+
+
+@pytest.mark.parametrize(
+    ("language", "answer"), [("py", "def total(:\n"), ("ts", "function total( {\n")]
+)
+def test_code_that_does_not_parse_fails(tmp_path: Path, language: str, answer: str) -> None:
+    for number, rules in enumerate((CALLS, UNCHANGED)):
+        text = rules.format(file=FILES[language], n=1, name="Row")
+        status, detail = _check(tmp_path / str(number), language, text, answer)
+        assert status == "fail"
+        assert f"{FILES[language]} does not parse" in detail
+
+
+def test_a_file_that_the_answer_removed_fails(tmp_path: Path) -> None:
+    draft = code_draft()
+    draft["structure"] = CALLS.format(file="calc/add.py", n=1)
+    task = load_task(task_dir(tmp_path, draft))
+    result = structure_check(task, tmp_path / "empty")
+    assert (result.status, result.detail) == ("fail", "calc/add.py is missing")
+    draft["structure"] = UNCHANGED.format(file="calc/add.py", name="add")
+    task = load_task(task_dir(tmp_path / "two", draft))
+    assert structure_check(task, tmp_path / "empty").status == "fail"
+    del draft["structure"]
+    task = load_task(task_dir(tmp_path / "three", draft))
+    assert structure_check(task, tmp_path / "empty").status == "pass"
+
+
+def test_the_number_of_rules_is_a_whole_number(tmp_path: Path) -> None:
+    for number, value in enumerate(('"2"', "true", "1.5")):
+        draft = code_draft()
+        draft["structure"] = CALLS.format(file="calc/add.py", n=value)
+        with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_STRUCTURE: at_least"):
+            load_task(task_dir(tmp_path / str(number), draft))
