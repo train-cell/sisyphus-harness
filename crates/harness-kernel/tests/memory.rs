@@ -288,3 +288,72 @@ fn a_forgotten_note_leaves_nothing_behind_in_the_state_of_a_running_kernel() {
     assert_eq!(gone["result"]["removed"], json!(1), "{gone}");
     assert_eq!(left(&words), Vec::<String>::new());
 }
+
+/// A call in which the caller says for which project it works.
+fn claiming(client: &mut Client, project: &str, method: &str, params: &Value) -> Value {
+    client.call_with(
+        json!({"jsonrpc": "2.0", "id": "claim-1", "method": method, "params": params,
+        "caller": {"principal": {"kind": "system", "id": "system"}, "project_id": project}}),
+    )
+}
+
+#[test]
+fn a_caller_that_works_for_one_project_gets_and_changes_nothing_of_another() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    read_in(
+        &mut system,
+        &[
+            note("day", "episodic", "κρυφό"),
+            note("fact", "semantic", "μυστικό"),
+        ],
+    );
+    let stored = system.call("memory.get_note", json!({"note_id": "note-fact"}));
+    let claim = stored["result"]["content_sha256"].clone();
+    let asked = json!({"project_id": PROJECT, "query": "κρυφό", "for_ai": true, "limit": 5});
+    let named = |id: &str| json!({"note_id": id});
+    let yes = |id: &str| json!({"note_id": id, "content_sha256": claim, "sessions": ["sess-1", "sess-2"]});
+    let no = |id: &str| json!({"note_id": id, "content_sha256": claim, "reason": "όχι"});
+
+    let refused = claiming(&mut system, "proj-beta", "memory.fts_search", &asked);
+    assert_eq!(code(&refused), json!("ERR_DENIED"));
+    let stale = json!({"note_id": "note-fact", "content_sha256": "cd".repeat(32), "reason": "όχι"});
+    for (method, params) in [
+        ("memory.get_note", named("note-fact")),
+        ("memory.approve_probation", yes("note-fact")),
+        ("memory.reject_probation", no("note-fact")),
+        ("memory.reject_probation", stale),
+    ] {
+        let foreign = claiming(&mut system, "proj-beta", method, &params);
+        assert_eq!(code(&foreign), json!("ERR_NOT_FOUND"), "{method}");
+        // The same words as for a note that never was.
+        let mut nobody = params.clone();
+        nobody["note_id"] = json!("note-gone");
+        let nobody = claiming(&mut system, "proj-beta", method, &nobody).to_string();
+        assert_eq!(
+            foreign.to_string().replace("note-fact", "note-gone"),
+            nobody
+        );
+    }
+    let after = system.call("memory.get_note", json!({"note_id": "note-fact"}));
+    assert_eq!(after["result"], stored["result"], "nothing was decided");
+
+    // For its own project the same caller works as before, and the answer that is kept for a repeat is for it alone.
+    assert_eq!(
+        claiming(&mut system, PROJECT, "memory.get_note", &named("note-fact"))["result"],
+        stored["result"]
+    );
+    let hits = claiming(&mut system, PROJECT, "memory.fts_search", &asked);
+    assert_eq!(hits["result"][0]["note_id"], json!("note-day"));
+    let mut once = no("note-fact");
+    once["command_id"] = json!("cmd-no");
+    let done = claiming(&mut system, PROJECT, "memory.reject_probation", &once);
+    assert_eq!(done["result"]["expired_reason"], json!("όχι"));
+    assert_eq!(
+        claiming(&mut system, PROJECT, "memory.reject_probation", &once),
+        done
+    );
+    let repeat = claiming(&mut system, "proj-beta", "memory.reject_probation", &once);
+    assert_eq!(code(&repeat), json!("ERR_NOT_FOUND"));
+}

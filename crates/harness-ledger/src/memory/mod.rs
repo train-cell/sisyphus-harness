@@ -168,6 +168,19 @@ pub fn get(ledger: &Ledger, note_id: &str) -> Result<NoteRecord> {
     ledger.read(|connection| load(connection, note_id))
 }
 
+/// Refuses a note of another project, in the words for a note that never was.
+pub fn check_project(connection: &Connection, note_id: &str, project_id: &str) -> Result<()> {
+    if load(connection, note_id)?.project_id == project_id {
+        Ok(())
+    } else {
+        Err(unknown(note_id))
+    }
+}
+
+fn unknown(note_id: &str) -> LedgerError {
+    LedgerError::NotFound(format!("note {note_id}"))
+}
+
 /// The columns of a note as the queries read them. The JSON columns are parsed after the read.
 struct NoteRow {
     record: NoteRecord,
@@ -213,7 +226,7 @@ fn load(connection: &Connection, id: &str) -> Result<NoteRecord> {
             row_of,
         )
         .optional()?
-        .ok_or_else(|| LedgerError::NotFound(format!("note {id}")))?;
+        .ok_or_else(|| unknown(id))?;
     Ok(NoteRecord {
         layer: enum_of(&row.layer)?,
         tags: from_stored(&row.tags)?,
