@@ -3,7 +3,7 @@
 
 use crate::blobs;
 use crate::clock::utc_input;
-use crate::codec::{canonical, text_of};
+use crate::codec::{canonical, check_contract, fitting, text_of, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -124,16 +124,11 @@ pub fn register(ledger: &Ledger, input: &NewExperiment) -> Result<NewExperiment>
 
 /// The change of `register`, inside a transaction that the caller holds.
 pub fn register_in(tx: &Transaction<'_>, input: &NewExperiment) -> Result<NewExperiment> {
-    if input.max_attempts < 1 {
-        return Err(LedgerError::ContractRule {
-            path: "/max_attempts".into(),
-            message: "an experiment allows at least one look".into(),
-        });
-    }
     let input = NewExperiment {
         registered_utc: utc_input("/registered_utc", &input.registered_utc)?,
         ..input.clone()
     };
+    let input = fitting("ExperimentRegistration", input)?;
     let taken: i64 = tx.query_row(
         "SELECT count(*) FROM experiments WHERE experiment_id = ?1",
         [&input.experiment_id],
@@ -221,12 +216,7 @@ pub fn record_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAre
             .transpose()?,
         ..input.clone()
     };
-    if !["cold", "warm", "unknown"].contains(&input.cache_state.as_str()) {
-        return Err(LedgerError::ContractRule {
-            path: "/cache_state".into(),
-            message: "the cache state is cold, warm or unknown".into(),
-        });
-    }
+    let input = fitting("ArenaRun", input)?;
     if input
         .finished_utc
         .as_ref()
@@ -282,10 +272,6 @@ pub fn record_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAre
     for (index, attempt) in input.attempts.iter().enumerate() {
         let at = format!("/attempts/{index}");
         record_result_in(tx, &input.arena_run_id, attempt).map_err(|error| match error {
-            LedgerError::ContractRule { path, message } => LedgerError::ContractRule {
-                path: format!("{at}{path}"),
-                message,
-            },
             LedgerError::CommandConflict => LedgerError::ContractRule {
                 path: at,
                 message: "a task and repetition has one attempt".into(),
@@ -328,12 +314,7 @@ pub fn record_result_in(
     arena_run_id: &str,
     input: &NewResult,
 ) -> Result<NewResult> {
-    if !["solved", "failed", "timeout", "crashed"].contains(&input.outcome.as_str()) {
-        return Err(LedgerError::ContractRule {
-            path: "/outcome".into(),
-            message: "an outcome is solved, failed, timeout or crashed".into(),
-        });
-    }
+    check_contract("ArenaAttempt", &to_json(input)?)?;
     let taken: i64 = tx.query_row(
         "SELECT count(*) FROM arena_results WHERE arena_run_id = ?1 AND task_id = ?2 AND repetition = ?3",
         params![arena_run_id, input.task_id, input.repetition],

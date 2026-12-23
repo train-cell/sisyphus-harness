@@ -88,7 +88,7 @@ fn effect(approval_id: Option<String>) -> NewEffect {
 /// The member that a contract rule names.
 fn refused_member<T: std::fmt::Debug>(result: Result<T, LedgerError>) -> String {
     match result {
-        Err(LedgerError::ContractRule { path, .. }) => path,
+        Err(LedgerError::ContractRule { path, .. } | LedgerError::Schema { path, .. }) => path,
         other => panic!("a contract rule is expected: {other:?}"),
     }
 }
@@ -274,7 +274,7 @@ fn a_job_is_not_paused_from_a_state_that_it_does_not_have() {
     let job = NewJob {
         job_id: Some("job-one".into()),
         name: "πρωινό".into(),
-        trigger: json!({"kind": "once"}),
+        trigger: json!({"kind": "once", "at_utc": "2026-12-24T06:00:00Z"}),
         timezone: "Europe/Athens".into(),
         origin_kind: OriginKind::Human,
         blueprint_sha256: common::hash_of("blueprint"),
@@ -427,7 +427,7 @@ fn a_retired_profile_is_not_staged_again() {
         profile_id: "profile-one".into(),
         model_id: "model-one".into(),
         model_version: "2026-12".into(),
-        settings: json!({}),
+        settings: common::profile_settings(),
         expected: None,
     };
     profiles::stage(&ledger, &staging).unwrap();

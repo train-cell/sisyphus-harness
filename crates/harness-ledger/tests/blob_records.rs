@@ -354,7 +354,7 @@ fn job(blueprint: &str) -> NewJob {
     NewJob {
         job_id: Some("job-1".into()),
         name: "πρωινό".into(),
-        trigger: json!({"kind": "once"}),
+        trigger: json!({"kind": "once", "at_utc": "2026-12-24T06:00:00Z"}),
         timezone: "Europe/Athens".into(),
         origin_kind: OriginKind::Human,
         blueprint_sha256: blueprint.into(),

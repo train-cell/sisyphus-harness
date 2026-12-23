@@ -2,6 +2,7 @@
 //! records in key order. Its cursor is the key of its last record, and the next page starts after it. Nothing
 //! here changes data. Each record is read by the module that owns it.
 
+use crate::codec::parse_stored;
 use crate::cron::{self, JobRecord};
 use crate::error::{LedgerError, Result};
 use crate::evolution::ideas::{self, IdeaCard};
@@ -168,21 +169,31 @@ pub fn flags(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Page<Fl
         )?;
         let rows = statement
             .query_map(params![flag_after, model_after, fetch], |row| {
-                let value_text: String = row.get(2)?;
-                let default_text: String = row.get(3)?;
-                Ok(FlagRow {
-                    flag_id: row.get(0)?,
-                    model_id: row.get(1)?,
-                    value: serde_json::from_str(&value_text).unwrap_or(Value::Null),
-                    default_value: serde_json::from_str(&default_text).unwrap_or(Value::Null),
-                    proven_benefit: row.get::<_, i64>(4)? == 1,
-                    evidence_run_id: row.get(5)?,
-                    times_fired_30d: row.get(6)?,
-                    updated_at: row.get(7)?,
-                })
+                Ok((
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    FlagRow {
+                        flag_id: row.get(0)?,
+                        model_id: row.get(1)?,
+                        value: Value::Null,
+                        default_value: Value::Null,
+                        proven_benefit: row.get::<_, i64>(4)? == 1,
+                        evidence_run_id: row.get(5)?,
+                        times_fired_30d: row.get(6)?,
+                        updated_at: row.get(7)?,
+                    },
+                ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
+        rows.into_iter()
+            .map(|(value, default_value, row)| {
+                Ok(FlagRow {
+                    value: parse_stored(&value)?,
+                    default_value: parse_stored(&default_value)?,
+                    ..row
+                })
+            })
+            .collect::<Result<Vec<_>>>()
     })?;
     let next_cursor = if rows.len() > limit {
         rows.truncate(limit);

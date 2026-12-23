@@ -209,6 +209,44 @@ fn is_identifier(text: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// The refusal of a table names the member and a plain reason, never the text of the constraint.
+    #[test]
+    fn a_constraint_of_a_table_is_refused_by_the_name_of_its_column() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "PRAGMA foreign_keys = ON; CREATE TABLE a (id TEXT PRIMARY KEY);
+                 CREATE TABLE b (name TEXT NOT NULL UNIQUE CHECK (length(name) <= 3),
+                                 state TEXT CHECK (NOT state LIKE '%x'), a_id TEXT REFERENCES a(id));
+                 INSERT INTO b (name) VALUES ('one');",
+            )
+            .unwrap();
+        for (sql, at, reason) in [
+            ("INSERT INTO b (name) VALUES ('long')", "/name", "accepts"),
+            ("INSERT INTO b (name) VALUES ('one')", "/name", "exists"),
+            ("INSERT INTO b (state) VALUES ('ok')", "/name", "missing"),
+            (
+                "INSERT INTO b (name, state) VALUES ('a', 'x')",
+                "/state",
+                "accepts",
+            ),
+            (
+                "INSERT INTO b (name, a_id) VALUES ('a', 'no')",
+                "/",
+                "refers",
+            ),
+        ] {
+            match LedgerError::from(connection.execute(sql, []).unwrap_err()) {
+                LedgerError::ContractRule { path, message } => {
+                    assert_eq!(path, at, "{sql}");
+                    assert!(message.contains(reason), "{message}");
+                    assert!(!message.contains("constraint"), "{message}");
+                }
+                other => panic!("{sql}: {other}"),
+            }
+        }
+    }
+
     #[test]
     fn every_case_has_a_stable_code_and_a_rpc_family() {
         let cases = [

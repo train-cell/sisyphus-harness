@@ -1,6 +1,7 @@
 //! Idea cards: outside ideas, kept with their source and license. The summary is untrusted text: it is kept
 //! for reading and never run. An idea moves new → testing → adopted or rejected; a rejection needs a reason.
 
+use crate::codec::{enum_of, fitting, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -74,7 +75,7 @@ pub fn add_in(
          VALUES (?1, ?2, ?3, ?4, ?5, 'new', ?6)",
         params![id, source_url, source_version, license, summary, now],
     )?;
-    load(tx, &id)
+    fitting("IdeaCard", load(tx, &id)?)
 }
 
 /// Moves an idea to a new state. Rejecting needs a reason. `expected` is the state the caller saw: another state
@@ -108,8 +109,8 @@ pub fn move_to_in(
     );
     if !allowed {
         return Err(LedgerError::InvalidTransition {
-            from: state_text(current.state).into(),
-            to: state_text(to).into(),
+            from: text_of(&current.state)?,
+            to: text_of(&to)?,
         });
     }
     if to == IdeaState::Rejected && reason.is_none() {
@@ -120,9 +121,9 @@ pub fn move_to_in(
     }
     tx.execute(
         "UPDATE idea_cards SET state = ?2, reason = COALESCE(?3, reason) WHERE idea_id = ?1",
-        params![idea_id, state_text(to), reason],
+        params![idea_id, text_of(&to)?, reason],
     )?;
-    load(tx, idea_id)
+    fitting("IdeaCard", load(tx, idea_id)?)
 }
 
 /// Reads one card.
@@ -130,43 +131,35 @@ pub fn get(ledger: &Ledger, idea_id: &str) -> Result<IdeaCard> {
     ledger.read(|connection| load_on(connection, idea_id))
 }
 
-fn state_text(state: IdeaState) -> &'static str {
-    match state {
-        IdeaState::New => "new",
-        IdeaState::Testing => "testing",
-        IdeaState::Adopted => "adopted",
-        IdeaState::Rejected => "rejected",
-    }
-}
-
 fn load(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<IdeaCard> {
     load_on(tx, id)
 }
 
 fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<IdeaCard> {
-    connection
+    let (state, card) = connection
         .query_row(
             "SELECT idea_id, source_url, source_version, license, summary, state, reason, created_at FROM idea_cards WHERE idea_id = ?1",
             [id],
             |row| {
-                let state: String = row.get(5)?;
-                Ok(IdeaCard {
-                    idea_id: row.get(0)?,
-                    source_url: row.get(1)?,
-                    source_version: row.get(2)?,
-                    license: row.get(3)?,
-                    summary: row.get(4)?,
-                    state: match state.as_str() {
-                        "testing" => IdeaState::Testing,
-                        "adopted" => IdeaState::Adopted,
-                        "rejected" => IdeaState::Rejected,
-                        _ => IdeaState::New,
+                Ok((
+                    row.get::<_, String>(5)?,
+                    IdeaCard {
+                        idea_id: row.get(0)?,
+                        source_url: row.get(1)?,
+                        source_version: row.get(2)?,
+                        license: row.get(3)?,
+                        summary: row.get(4)?,
+                        state: IdeaState::New,
+                        reason: row.get(6)?,
+                        created_at: row.get(7)?,
                     },
-                    reason: row.get(6)?,
-                    created_at: row.get(7)?,
-                })
+                ))
             },
         )
         .optional()?
-        .ok_or_else(|| LedgerError::NotFound(format!("idea {id}")))
+        .ok_or_else(|| LedgerError::NotFound(format!("idea {id}")))?;
+    Ok(IdeaCard {
+        state: enum_of(&state)?,
+        ..card
+    })
 }

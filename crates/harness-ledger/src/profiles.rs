@@ -5,7 +5,7 @@
 //! read earlier is stale after any change (decision 0002, "Repeats").
 
 use crate::clock::revision_after;
-use crate::codec::{canonical, enum_of, parse_stored, text_of};
+use crate::codec::{canonical, enum_of, fitting, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -52,7 +52,7 @@ pub struct Staging {
     pub model_id: String,
     /// The model version.
     pub model_version: String,
-    /// The settings, already checked against `ProfileSettings` by the caller.
+    /// The settings, a `ProfileSettings`.
     pub settings: Value,
     /// The `updated_at` the caller read. A different revision now is `ERR_STALE_BASE`.
     pub expected: Option<String>,
@@ -98,7 +98,7 @@ pub fn stage_in(ledger: &Ledger, tx: &Transaction<'_>, staging: &Staging) -> Res
             revision
         ],
     )?;
-    load(tx, &staging.profile_id)
+    fitting("ModelProfile", load(tx, &staging.profile_id)?)
 }
 
 /// Marks a profile verified. Verification needs the run that proved it.
@@ -131,7 +131,7 @@ pub fn verify_in(
         "UPDATE model_profiles SET status = 'verified', evidence_run_id = ?2, updated_at = ?3 WHERE profile_id = ?1",
         params![profile_id, evidence_run_id, revision],
     )?;
-    load(tx, profile_id)
+    fitting("ModelProfile", load(tx, profile_id)?)
 }
 
 /// Retires a profile. Retiring is final.
@@ -153,7 +153,7 @@ pub fn retire_in(ledger: &Ledger, tx: &Transaction<'_>, profile_id: &str) -> Res
         "UPDATE model_profiles SET status = 'retired', updated_at = ?2 WHERE profile_id = ?1",
         params![profile_id, revision],
     )?;
-    load(tx, profile_id)
+    fitting("ModelProfile", load(tx, profile_id)?)
 }
 
 /// Reads one profile.

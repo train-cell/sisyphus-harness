@@ -73,7 +73,8 @@ impl StoreError {
     }
 }
 
-/// A full disk is `ERR_LOW_DISK` (plan Appendix A, storage limits). Other failures are internal.
+/// A full disk is `ERR_LOW_DISK` (plan Appendix A, storage limits), and a name that the disk cannot hold is
+/// `ERR_ARTIFACT_PATH`. Other failures are internal.
 impl From<io::Error> for StoreError {
     fn from(error: io::Error) -> Self {
         // 28 is ENOSPC on every Unix; 69 (macOS) and 122 (Linux) are EDQUOT.
@@ -81,6 +82,8 @@ impl From<io::Error> for StoreError {
             || error.kind() == io::ErrorKind::StorageFull;
         if full {
             Self::new(ErrorCode::LowDisk, "the disk is full or over its quota")
+        } else if error.kind() == io::ErrorKind::InvalidFilename {
+            Self::new(ErrorCode::ArtifactPath, "a name is too long for this disk")
         } else {
             Self::new(
                 ErrorCode::Internal,

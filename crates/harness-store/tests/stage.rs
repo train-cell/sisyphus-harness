@@ -255,3 +255,44 @@ fn staging_again_completes_a_version_without_a_manifest_and_names_a_damaged_one(
     assert_eq!(refused.code(), ErrorCode::ArtifactCorrupt);
     assert_eq!(fs::read(&file).expect("the file"), b"{}");
 }
+
+/// The contract allows a path of 4,096 characters, and a disk allows less. The limit is met before anything is
+/// written, for the longest path that the store makes of the name: the one inside the version folder.
+#[test]
+fn a_path_that_the_disk_cannot_hold_is_refused_before_anything_is_written() {
+    let env = Env::new();
+    let limit = usize::try_from(nix::libc::PATH_MAX).expect("a limit") - 1;
+    let version = env
+        .root
+        .join("artifacts/tool-a/versions")
+        .join("0".repeat(64));
+    let room = limit - version.as_os_str().len() - 1;
+    let path_of = |length: usize| {
+        let folders = "φ".repeat(30) + "/";
+        let count = (length - 20) / folders.len();
+        let start = folders.repeat(count);
+        format!("{start}{}", "x".repeat(length - start.len()))
+    };
+    let stage = |length: usize| {
+        let scratch = env.root.parent().expect("a parent").join("c");
+        let path = path_of(length);
+        assert_eq!(path.len(), length);
+        let manifest = write_candidate(
+            &scratch,
+            "tool-a",
+            ArtifactKind::Skill,
+            TrustRing::Ring2b,
+            None,
+            &[part(&path, b"x")],
+        );
+        let staged = env.store().artifacts.stage(&scratch, &manifest);
+        fs::remove_dir_all(&scratch).expect("the candidate is removed");
+        staged
+    };
+    let refused = stage(room + 1).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::ArtifactPath);
+    assert!(!env.root.join("artifacts/tool-a").exists());
+    let digest = stage(room).expect("the longest path that fits");
+    let versions = env.store().artifacts.versions("tool-a").expect("versions");
+    assert_eq!(versions, vec![digest]);
+}

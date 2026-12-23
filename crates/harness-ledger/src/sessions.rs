@@ -2,7 +2,7 @@
 //! turn, so that the forked branch can be inspected without touching the original (plan Appendix A, "Core
 //! Sessions" and "Time-Travel").
 
-use crate::codec::{enum_of, text_of};
+use crate::codec::{check_id, enum_of, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use harness_protocol::contracts_generated::run_generated::{RunMode, SessionStatus, Surface};
@@ -76,6 +76,10 @@ pub fn create_in(
         .session_id
         .clone()
         .unwrap_or_else(|| ledger.new_id("session"));
+    check_id("/session_id", &id)?;
+    if let Some(project) = &request.project_id {
+        check_id("/project_id", project)?;
+    }
     if session_exists(tx, &id)? {
         return Err(LedgerError::CommandConflict);
     }
@@ -181,6 +185,7 @@ pub fn fork_in(
     let now = ledger.now();
     let id = new_id.unwrap_or_else(|| ledger.new_id("session"));
     let source = load(tx, source_id)?;
+    check_id("/new_id", &id)?;
     if session_exists(tx, &id)? {
         return Err(LedgerError::CommandConflict);
     }

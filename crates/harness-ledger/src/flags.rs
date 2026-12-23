@@ -6,7 +6,7 @@
 //! earlier is stale after any change (decision 0002, "Repeats").
 
 use crate::clock::revision_after;
-use crate::codec::{canonical, parse_stored};
+use crate::codec::{canonical, fitting, parse_stored};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -44,9 +44,9 @@ pub struct FlagSetting {
     pub flag_id: String,
     /// The model, or `*` for every model.
     pub model_id: String,
-    /// The value, already checked against `FlagValue` by the caller.
+    /// The value, a `FlagValue`.
     pub value: Value,
-    /// The default, already checked against `FlagValue` by the caller.
+    /// The default, a `FlagValue`.
     pub default_value: Value,
     /// Whether a run proved that the flag helps.
     pub proven_benefit: bool,
@@ -95,7 +95,10 @@ pub fn set_in(ledger: &Ledger, tx: &Transaction<'_>, setting: &FlagSetting) -> R
             revision
         ],
     )?;
-    load(tx, &setting.flag_id, &setting.model_id)
+    fitting(
+        "FeatureFlag",
+        load(tx, &setting.flag_id, &setting.model_id)?,
+    )
 }
 
 /// Reads the row that applies to one model: its own row, or else the row for every model. The record names the model

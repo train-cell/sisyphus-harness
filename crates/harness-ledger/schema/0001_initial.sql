@@ -199,7 +199,7 @@ CREATE TABLE cron_executions (
   started_utc TEXT NOT NULL,
   finished_utc TEXT,
   status TEXT NOT NULL,
-  tokens_used INTEGER DEFAULT 0,
+  tokens_used INTEGER,             -- null while it is unknown, never 0
   delivery_status TEXT,
   summary_json TEXT NOT NULL,
   UNIQUE(job_id, scheduled_utc)    -- one logical run per scheduled moment

@@ -173,3 +173,14 @@ pub fn hash_of(text: &str) -> String {
         .map(|byte| format!("{byte:02x}"))
         .collect()
 }
+
+/// The settings of a model profile: the schema's own example, which has every member of `ProfileSettings`.
+pub fn profile_settings() -> serde_json::Value {
+    let example = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../schemas/examples/model-profile/good/profile-settings-unverified.json"
+    );
+    let example: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(example).unwrap()).unwrap();
+    example["value"].clone()
+}

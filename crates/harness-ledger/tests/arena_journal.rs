@@ -183,7 +183,7 @@ fn arena_results_count_every_attempt_per_arm_and_an_outcome_is_one_of_four() {
         arena::record_result(&ledger, "run-a", &result("task-4", "lost", None))
             .unwrap_err()
             .code(),
-        "ERR_CONTRACT_RULE"
+        "ERR_SCHEMA_ENUM"
     );
     let counts = arena::outcome_counts(&ledger, "exp-count").unwrap();
     assert!(counts.contains(&("arm-a".into(), "failed".into(), 2)));
@@ -284,7 +284,7 @@ fn a_finished_run_of_the_contract_is_kept_with_its_attempts_and_its_report() {
     let mut wrong = run.clone();
     wrong.attempts[1].outcome = "almost".into();
     match arena::record_run(&ledger, &wrong).unwrap_err() {
-        harness_ledger::LedgerError::ContractRule { path, .. } => {
+        harness_ledger::LedgerError::Schema { path, .. } => {
             assert_eq!(path, "/attempts/1/outcome");
         }
         other => panic!("{other}"),

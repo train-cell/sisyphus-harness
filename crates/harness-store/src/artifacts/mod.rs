@@ -219,6 +219,7 @@ impl ArtifactStore {
             .map(|file| file.path.0.clone())
             .collect();
         check_distinct(&listed)?;
+        self.check_path_room(&checked.artifact_id.0, &checked.sha256.0, &listed)?;
 
         let mut on_disk: Vec<_> = scan(candidate)?.into_iter().map(|item| item.file).collect();
         let mut wanted = checked.files.clone();
@@ -266,6 +267,24 @@ impl ArtifactStore {
         }
         let id = checked.artifact_id.0.clone();
         self.with_artifact(&id, || self.store_version(candidate, &checked, &digest))
+    }
+
+    /// Refuses a path that is too long for the disk once it stands below the version folder, the deepest place that the
+    /// store copies a file to. The limit of the system counts the byte that ends the text.
+    fn check_path_room(&self, id: &str, digest: &str, paths: &[String]) -> Result<(), StoreError> {
+        let limit = usize::try_from(nix::libc::PATH_MAX).unwrap_or(usize::MAX);
+        let folder = self.version_dir(id, digest);
+        let longest = paths
+            .iter()
+            .map(|path| folder.join(path).as_os_str().len())
+            .max();
+        if longest.is_some_and(|length| length >= limit) {
+            return Err(StoreError::new(
+                ErrorCode::ArtifactPath,
+                "a path is too long for this disk",
+            ));
+        }
+        Ok(())
     }
 
     fn store_version(

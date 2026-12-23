@@ -46,6 +46,24 @@ pub fn check_contract(name: &str, record: &Value) -> Result<()> {
     Ok(harness_protocol::validate(name, &record)?)
 }
 
+/// A record that was just written, when its contract allows it. The caller's transaction ends with the refusal, so a record
+/// that does not fit is not kept.
+pub fn fitting<T: Serialize>(name: &str, record: T) -> Result<T> {
+    check_contract(name, &to_json(&record)?)?;
+    Ok(record)
+}
+
+/// Checks an ID that a caller chose or named. `path` names the member in the refusal.
+pub fn check_id(path: &str, id: &str) -> Result<()> {
+    harness_protocol::validate("Id", &Value::String(id.to_owned())).map_err(|error| {
+        LedgerError::Schema {
+            code: error.code.as_str(),
+            path: path.to_owned(),
+            message: error.message,
+        }
+    })
+}
+
 /// Reads stored JSON text. Text that is not JSON means the file is damaged.
 pub fn parse_stored(text: &str) -> Result<Value> {
     serde_json::from_str(text)

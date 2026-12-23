@@ -7,7 +7,7 @@
 
 use crate::blobs;
 use crate::clock::utc_input;
-use crate::codec::{canonical, parse_stored, text_of};
+use crate::codec::{canonical, fitting, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -163,7 +163,7 @@ pub fn register_in(ledger: &Ledger, tx: &Transaction<'_>, input: &NewJob) -> Res
     )?;
     let blueprint = [input.blueprint_sha256.as_str()];
     blobs::refer(tx, "artifact", &id, blueprint)?;
-    load_job(tx, &id)
+    fitting("CronJob", load_job(tx, &id)?)
 }
 
 /// Pauses or resumes a job. `expected` is the state the caller saw: a different state now is `ERR_STALE_BASE`.
@@ -223,7 +223,7 @@ fn claim_in(
     }
     let inserted = tx.execute(
         "INSERT INTO cron_executions (exec_id, job_id, scheduled_utc, lease_epoch, started_utc, status, tokens_used, summary_json)
-         VALUES (?1, ?2, ?3, 0, ?4, 'running', 0, '{}')
+         VALUES (?1, ?2, ?3, 0, ?4, 'running', NULL, '{}')
          ON CONFLICT(job_id, scheduled_utc) DO NOTHING",
         params![id, job_id, scheduled_utc, started_utc],
     )?;
@@ -327,7 +327,7 @@ fn finish_in(
          WHERE job_id = ?1",
         params![current.job_id, current.scheduled_utc, ok],
     )?;
-    load_exec(tx, exec_id)
+    fitting("CronExecution", load_exec(tx, exec_id)?)
 }
 
 /// The executions of a job, newest scheduled moment first.

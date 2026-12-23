@@ -160,6 +160,11 @@ the run had ended at its cursor: the kernel sends nothing more for such a run.
 "Cross-field rules" before it stores a value, and answers `-32602` with `ERR_CONTRACT_RULE` and the path of the field. A caller's
 `caller`, `run_id` or `project_id` is a claim: the token decides, and a difference is `ERR_DENIED`.
 
+**Records that an answer shows.** A record is checked against its contract inside the transaction that writes it (`fitting` and
+`check_contract` in the ledger). A value that the contract cannot hold is refused with its member, and nothing is kept: without this rule
+one job with an empty name made every later `cron.list` fail. A path below an artifact folder that the disk cannot hold is
+`ERR_ARTIFACT_PATH` before anything is written. No value of a caller leads to `ERR_INTERNAL`.
+
 **Times.** A time in a request may have any form of the contract type `UtcTime` (no fraction, or 1 to 9 digits of it). The ledger stores
 and compares one form, `YYYY-MM-DDTHH:MM:SS.mmmZ`, so an answer shows the time in that form. Other text is `ERR_CONTRACT_RULE` with the
 path of the member.

@@ -157,13 +157,13 @@ fn one_handoff_per_session_and_epoch_and_a_repeat_returns_it() {
 fn a_flag_is_off_until_a_row_turns_it_on_and_a_model_row_beats_the_wildcard() {
     let (_home, ledger, _clock) = fresh_clocked();
     assert!(
-        !flags::enabled(&ledger, "stream-tokens", "model-one").unwrap(),
+        !flags::enabled(&ledger, "stream_tokens", "model-one").unwrap(),
         "default off"
     );
     flags::set(
         &ledger,
         &FlagSetting {
-            flag_id: "stream-tokens".into(),
+            flag_id: "stream_tokens".into(),
             model_id: "*".into(),
             value: switch(true),
             default_value: switch(false),
@@ -173,11 +173,11 @@ fn a_flag_is_off_until_a_row_turns_it_on_and_a_model_row_beats_the_wildcard() {
         },
     )
     .unwrap();
-    assert!(flags::enabled(&ledger, "stream-tokens", "model-one").unwrap());
+    assert!(flags::enabled(&ledger, "stream_tokens", "model-one").unwrap());
     flags::set(
         &ledger,
         &FlagSetting {
-            flag_id: "stream-tokens".into(),
+            flag_id: "stream_tokens".into(),
             model_id: "model-one".into(),
             value: switch(false),
             default_value: switch(false),
@@ -187,15 +187,15 @@ fn a_flag_is_off_until_a_row_turns_it_on_and_a_model_row_beats_the_wildcard() {
         },
     )
     .unwrap();
-    assert!(!flags::enabled(&ledger, "stream-tokens", "model-one").unwrap());
-    assert!(flags::enabled(&ledger, "stream-tokens", "model-two").unwrap());
+    assert!(!flags::enabled(&ledger, "stream_tokens", "model-one").unwrap());
+    assert!(flags::enabled(&ledger, "stream_tokens", "model-two").unwrap());
 }
 
 #[test]
 fn a_proven_benefit_needs_the_run_that_proved_it_and_firing_is_counted() {
     let (_home, ledger, _clock) = fresh_clocked();
     let unproven = FlagSetting {
-        flag_id: "cache-first".into(),
+        flag_id: "cache_first".into(),
         model_id: "*".into(),
         value: switch(true),
         default_value: switch(false),
@@ -212,9 +212,9 @@ fn a_proven_benefit_needs_the_run_that_proved_it_and_firing_is_counted() {
         ..unproven
     };
     flags::set(&ledger, &proven).unwrap();
-    flags::record_fire(&ledger, "cache-first", "*").unwrap();
-    flags::record_fire(&ledger, "cache-first", "*").unwrap();
-    assert_eq!(flags::times_fired(&ledger, "cache-first", "*").unwrap(), 2);
+    flags::record_fire(&ledger, "cache_first", "*").unwrap();
+    flags::record_fire(&ledger, "cache_first", "*").unwrap();
+    assert_eq!(flags::times_fired(&ledger, "cache_first", "*").unwrap(), 2);
 }
 
 #[test]
@@ -222,7 +222,7 @@ fn a_profile_starts_unverified_and_only_a_run_verifies_it() {
     let (_home, ledger, _clock) = fresh_clocked();
     let profile = profiles::stage(
         &ledger,
-        &staging("profile-one", &json!({ "ctx": 8192 }), None),
+        &staging("profile-one", &common::profile_settings(), None),
     )
     .unwrap();
     assert_eq!(profile.status, profiles::ProfileStatus::Unverified);
@@ -251,9 +251,11 @@ fn a_profile_starts_unverified_and_only_a_run_verifies_it() {
 #[test]
 fn a_restage_needs_the_revision_that_was_read_and_a_stale_one_is_refused() {
     let (_home, ledger, clock) = fresh_clocked();
+    let mut later = common::profile_settings();
+    later["compaction_point_ratio"] = json!(0.5);
     let first = profiles::stage(
         &ledger,
-        &staging("profile-two", &json!({ "ctx": 8192 }), None),
+        &staging("profile-two", &common::profile_settings(), None),
     )
     .unwrap();
     profiles::verify(&ledger, "profile-two", "run-one").unwrap();
@@ -261,11 +263,7 @@ fn a_restage_needs_the_revision_that_was_read_and_a_stale_one_is_refused() {
     assert_eq!(
         profiles::stage(
             &ledger,
-            &staging(
-                "profile-two",
-                &json!({ "ctx": 4096 }),
-                Some(&first.updated_at)
-            )
+            &staging("profile-two", &later, Some(&first.updated_at))
         )
         .unwrap_err()
         .code(),
@@ -274,15 +272,11 @@ fn a_restage_needs_the_revision_that_was_read_and_a_stale_one_is_refused() {
     let current = profiles::get(&ledger, "profile-two").unwrap();
     let restaged = profiles::stage(
         &ledger,
-        &staging(
-            "profile-two",
-            &json!({ "ctx": 4096 }),
-            Some(&current.updated_at),
-        ),
+        &staging("profile-two", &later, Some(&current.updated_at)),
     )
     .unwrap();
     assert_eq!(restaged.status, profiles::ProfileStatus::Unverified);
-    assert_eq!(restaged.settings, json!({ "ctx": 4096 }));
+    assert_eq!(restaged.settings, later);
     assert_ne!(
         restaged.updated_at, current.updated_at,
         "a change gives a new revision"

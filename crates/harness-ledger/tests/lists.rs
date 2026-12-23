@@ -12,7 +12,6 @@ use harness_ledger::flags::{self, FlagSetting};
 use harness_ledger::lists;
 use harness_ledger::memory::{self, Layer, NoteDraft};
 use harness_ledger::profiles;
-use serde_json::json;
 
 fn job(name: &str) -> NewJob {
     NewJob {
@@ -114,7 +113,7 @@ fn feature_flags_are_listed_by_flag_and_model_with_a_cursor() {
 fn model_profiles_and_idea_cards_are_listed_in_pages() {
     let (_home, ledger) = fresh();
     for id in ["profile-a", "profile-b"] {
-        profiles::stage(&ledger, &staging(id, &json!({ "ctx": 8192 }), None)).unwrap();
+        profiles::stage(&ledger, &staging(id, &common::profile_settings(), None)).unwrap();
     }
     let page = lists::profiles(&ledger, 1, None).unwrap();
     assert_eq!(page.items.len(), 1);

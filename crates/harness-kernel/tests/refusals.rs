@@ -42,25 +42,22 @@ fn assert_refused_by_field(reply: &Value, field: &str) {
 }
 
 #[test]
-fn an_arena_purpose_the_table_refuses_is_a_contract_rule_on_purpose() {
+fn an_entry_id_that_the_table_refuses_is_a_contract_rule_on_purpose() {
     let home = Home::new();
     let _kernel = start(&home);
     let mut system = system(&home);
-    let digest = "ab".repeat(32);
-    let registered = system.call(
-        "arena.register_experiment",
-        json!({"experiment_id": "exp-1", "hypothesis": "ο βοηθός απαντά σωστά", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z", "verdict": null}),
-    );
-    assert_eq!(
-        registered["result"]["experiment_id"],
-        json!("exp-1"),
-        "{registered}"
-    );
-    let refused = system.call(
-        "arena.record_run",
-        json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": "validation", "arm": "candidate", "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": digest, "started_utc": "2026-12-23T10:01:00.000Z", "settings": {"temperature": 0}, "cache_state": "unknown", "attempts": []}),
-    );
-    assert_refused_by_field(&refused, "purpose");
+    let session =
+        json!({"session_id": "session-one", "surface": "tui", "mode": "ask", "model_profile": "p"});
+    let created = system.call("ledger.session_create", session);
+    assert!(created.get("result").is_some(), "{created}");
+    let entry = |body: &str| {
+        json!({"session_id": "session-one", "entry_id": "entry-one", "turn_index": 1, "role": "user",
+            "body": body})
+    };
+    let first = system.call("ledger.append_entry", entry("Καλημέρα"));
+    assert!(first.get("result").is_some(), "{first}");
+    let refused = system.call("ledger.append_entry", entry("Καλησπέρα"));
+    assert_refused_by_field(&refused, "entry_id");
 }
 
 /// A value that a contract refuses inside a write names the member too, so that the caller knows what to change.
@@ -75,6 +72,14 @@ fn a_value_that_a_contract_refuses_is_named_by_its_member() {
             "evidence_run_id": null, "expected": null})
     };
     let good = json!({"kind": "switch", "value": true});
+    let digest = "ab".repeat(32);
+    let run = json!({"arena_run_id": "arun-1", "purpose": "validation", "arm": "candidate", "model_id": "model-a",
+        "suite_id": "suite-1", "suite_sha256": digest, "started_utc": "2026-12-23T10:01:00.000Z",
+        "settings": {}, "cache_state": "unknown", "attempts": []});
+    let refused = system.call("arena.record_run", run);
+    assert_eq!(refused["error"]["code"], json!(-32602), "{refused}");
+    let text = refused["error"]["message"].as_str().expect("a message");
+    assert!(text.contains("at /purpose"), "{refused}");
     for (params, field) in [
         (flag("Not A Flag", good), "at /flag_id"),
         (flag("lab.one", json!({"kind": "switch"})), "at /value"),

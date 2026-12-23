@@ -3,15 +3,13 @@
 //! & Search", and Appendix H7).
 
 use crate::blobs;
+use crate::codec::fitting;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::migrate::sha256_hex;
 use crate::search_text;
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
-
-/// Roles that an entry may have. Anything else is refused before it is stored.
-pub const ROLES: [&str; 5] = ["user", "assistant", "tool", "summary", "steer"];
 
 /// A new entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -24,7 +22,7 @@ pub struct NewEntry {
     pub parent_entry_id: Option<String>,
     /// The turn.
     pub turn_index: i64,
-    /// One of `ROLES`.
+    /// A `SessionRole`.
     pub role: String,
     /// The text. It is hashed and indexed; the caller stores the original body first (`blobs::put_in`, in the same
     /// transaction), and the entry then refers to it.
@@ -69,12 +67,6 @@ pub fn append(ledger: &Ledger, request: &NewEntry) -> Result<EntryRecord> {
 }
 
 pub fn append_in(ledger: &Ledger, tx: &Transaction<'_>, request: &NewEntry) -> Result<EntryRecord> {
-    if !ROLES.contains(&request.role.as_str()) {
-        return Err(LedgerError::ContractRule {
-            path: "/role".into(),
-            message: "the role is one of user, assistant, tool, summary, steer".into(),
-        });
-    }
     let now = ledger.now();
     let id = request
         .entry_id
@@ -119,7 +111,7 @@ pub fn append_in(ledger: &Ledger, tx: &Transaction<'_>, request: &NewEntry) -> R
         request.project_id.as_deref(),
         &request.body,
     )?;
-    let written = load(tx, &id)?;
+    let written = fitting("SessionEntry", load(tx, &id)?)?;
     blobs::refer(tx, "snapshot", &id, [written.content_sha256.as_str()])?;
     Ok(written)
 }
