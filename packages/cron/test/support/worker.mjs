@@ -5,6 +5,9 @@
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 
+/** It ends by itself after this time, because the tests that should end it may be gone. */
+const LONGEST_MS = 20_000;
+
 const work = JSON.parse(readFileSync(0, "utf8"));
 const said = {
   env: () => JSON.stringify(process.env),
@@ -22,10 +25,10 @@ else if (act === "flood") process.stdout.write("x".repeat(3 * 1024 * 1024));
 else if (act === "stubborn") {
   process.on("SIGTERM", () => undefined);
   writeFileSync(target, String(process.pid));
-  setInterval(() => undefined, 1000);
+  setTimeout(() => undefined, LONGEST_MS);
 } else if (act === "child") {
   // A program that outlives the worker and keeps its output open.
-  const child = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], {
+  const child = spawn(process.execPath, ["-e", `setTimeout(() => undefined, ${LONGEST_MS})`], {
     stdio: "inherit",
   });
   writeFileSync(target, String(child.pid));

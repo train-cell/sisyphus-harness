@@ -8,11 +8,15 @@ import { cleanEnvironment, ProcessWorker, type Work, type WorkerRun } from "../s
 
 const PROGRAM = fileURLToPath(new URL("./support/worker.mjs", import.meta.url));
 let folder: string;
+/** What the tests started. A test that fails on its way leaves no program behind. */
+const runs: WorkerRun[] = [];
 
 beforeEach(() => {
   folder = realpathSync(mkdtempSync(join(tmpdir(), "cron-work-")));
 });
-afterEach(() => {
+afterEach(async () => {
+  for (const run of runs) run.stop();
+  await Promise.all(runs.splice(0).map((run) => run.done));
   vi.unstubAllEnvs();
   rmSync(folder, { recursive: true, force: true });
 });
@@ -40,7 +44,9 @@ function start(goal: string, stopGraceMs = 200, command = [process.execPath, PRO
     caps: {},
   });
   const work: Work = { format: "cron_work/1", contract, model_profile: "small", worktree: null };
-  return worker.start(work);
+  const run = worker.start(work);
+  runs.push(run);
+  return run;
 }
 
 const isAlive = (pid: number): boolean => {
