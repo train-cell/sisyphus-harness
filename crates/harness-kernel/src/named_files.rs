@@ -76,7 +76,8 @@ pub fn of(
         let opened = match (of_project, &in_results) {
             (Some(opened), _) => opened,
             (None, None) => continue,
-            (None, Some(results)) => match results.open_read(name) {
+            // A link of the project can lead there, and its name begins in the project.
+            (None, Some(results)) => match results.open_read(&guard.root().join(name)) {
                 Ok(opened) => opened,
                 Err(error) => {
                     // The sandbox does not look at the second names of a result, so the command could read what the guard refuses.

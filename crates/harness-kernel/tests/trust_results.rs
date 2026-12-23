@@ -8,6 +8,7 @@ use common::machine::{decision, ok, project, refused, run_in, start_calm};
 use common::sandbox::{RUN, approved, text_of, wish};
 use common::{Client, Home};
 use serde_json::{Value, json};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 /// Asks the owner, who says yes. The answer is the question.
@@ -53,10 +54,16 @@ fn a_yes_binds_a_program_in_the_folder_for_results() {
     let app = build(&home, &mut system, lease, &root);
     let by_name = format!("sh '{}'", app.display());
     let moved = format!("cd '{}' && sh app", app.parent().unwrap().display());
+    // Many projects have such a link, so that a build is found where it always was.
+    symlink(app.parent().unwrap(), root.join("χτισμένα")).unwrap();
+    symlink(&app, root.join("εφαρμογή")).unwrap();
     let texts = [
         by_name.as_str(),
         "sh \"$CARGO_TARGET_DIR/app\"",
         moved.as_str(),
+        "sh χτισμένα/app",
+        "cd χτισμένα && sh app",
+        "sh ./εφαρμογή",
     ];
     for (at, text) in texts.into_iter().enumerate() {
         std::fs::write(&app, "echo το σωστό\n").unwrap();
