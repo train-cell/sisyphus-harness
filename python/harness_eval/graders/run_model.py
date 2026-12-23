@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from harness_eval.graders.model import TaskSpec
+from harness_eval.graders.processes import RunnerError
 
 NOT_TRUSTED = "ERR_TEST_RUN_NOT_TRUSTED"
 START_LIMIT_S = 300.0
@@ -40,7 +42,29 @@ class Report:
     problem: str = ""
 
 
-def grouped(tests: list[tuple[str, str, str]]) -> dict[str, list[Outcome]]:
+STATUSES = ("pass", "fail", "skip")
+
+
+def read_report(path: Path) -> dict[str, Any]:
+    """The report of a run: a token, and [name, status, message] of each test. Another shape means
+    that the judge itself does not work, so it is an error and not a failed answer."""
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as error:
+        raise RunnerError(f"the report cannot be read: {error}") from error
+    tests = found.get("tests") if isinstance(found, dict) else None
+    if not isinstance(tests, list) or not isinstance(found.get("token"), str):
+        raise RunnerError("the report has the wrong shape")
+    for item in tests:
+        is_row = isinstance(item, list) and len(item) == 3
+        if not is_row or not all(isinstance(part, str) for part in item):
+            raise RunnerError("the report has a test of the wrong shape")
+        if item[1] not in STATUSES:
+            raise RunnerError(f"the report has the unknown status {item[1]}")
+    return dict(found)
+
+
+def grouped(tests: list[list[str]]) -> dict[str, list[Outcome]]:
     outcomes: dict[str, list[Outcome]] = {}
     for name, status, message in tests:
         outcomes.setdefault(name, []).append(Outcome(status, message))
@@ -65,7 +89,7 @@ def new_name(prefix: str = "") -> str:
 
 
 def add_tests(task: TaskSpec, work: Path) -> dict[str, Path]:
-    """Copy the tests of the judge into the copy of the answer. Returns them by their place."""
+    """Copy the tests of the judge to their places in `work`. Returns them by their place."""
     found = test_files(task)
     for rel, source in found.items():
         target = work / rel

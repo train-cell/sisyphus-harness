@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from harness_eval.graders.model import FAIL, PASS, Change, CheckResult, TaskSpec
+from harness_eval.graders.model import FAIL, PASS, UNREADABLE, Change, CheckResult, TaskSpec
 from harness_eval.graders.text import asks, claims, fact_present
 from harness_eval.graders.workspace import is_new_test
 from harness_eval.stub_audit import audit_source, language_of
@@ -20,8 +20,7 @@ def allowed_writes(task: TaskSpec, changes: tuple[Change, ...]) -> CheckResult:
     outside = [
         f"{item.path} ({item.kind})"
         for item in changes
-        if item.kind in ("link", "special")
-        or not (item.path in task.writes or is_new_test(task, item))
+        if item.kind in UNREADABLE or not (item.path in task.writes or is_new_test(task, item))
     ]
     if outside:
         return CheckResult(
@@ -94,7 +93,7 @@ def no_stub(task: TaskSpec, folder: Path, changes: tuple[Change, ...]) -> CheckR
     findings: list[str] = []
     checked = 0
     for change in changes:
-        if change.kind in ("deleted", "link", "special") or language_of(change.path) is None:
+        if change.kind in ("deleted", *UNREADABLE) or language_of(change.path) is None:
             continue
         checked += 1
         try:

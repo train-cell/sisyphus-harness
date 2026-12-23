@@ -31,6 +31,8 @@ TEST = re.compile(r"#\[test\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?fn\s+(\w+)")
 LINE = re.compile(r"^test ([\w:]+)(?: - should panic)? \.\.\. (ok|FAILED|ignored)\b", re.MULTILINE)
 LISTED = re.compile(r"^([\w:]+): test$", re.MULTILINE)
 SUMMARY = re.compile(r"^test result: FAILED\. (\d+) passed; (\d+) failed; (\d+) ignored;", re.M)
+# A macro of the answer would then stand in the place of `assert_eq!`.
+TAKES_EVERYTHING = re.compile(r"\buse\s+(?:self::|super::|crate::)?app\s*::\s*(?:\*|\{[^;]*\*)")
 STATUS = {"ok": "pass", "FAILED": "fail", "ignored": "skip"}
 FAILED_TESTS = 101
 BUILD_LIMIT_S = 120.0
@@ -78,6 +80,8 @@ def _lay_out_judge(task: TaskSpec, judge: Path, canary: str, word: str) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         if rel.endswith(".rs"):
+            if TAKES_EVERYTHING.search(target.read_text(encoding="utf-8")):
+                raise RunnerError(f"{rel} says `use app::*`; a test names what it takes")
             modules.append(f'#[path = "{rel}"]\nmod {Path(rel).stem};\n')
     (judge / "src").mkdir(exist_ok=True)
     (judge / LIBRARY).write_text("pub use answer::*;\n", encoding="utf-8")
@@ -97,11 +101,6 @@ def _read(text: str, canary: str, word: str) -> dict[str, list[Outcome]]:
 def run_tests(task: TaskSpec, order: Order) -> Report:
     if not (order.work / LIBRARY).is_file():
         return Report(problem=f"{LIBRARY} is missing")
-    judge = order.workdir / "judge"
-    canary = new_name()
-    _lay_out_judge(task, judge, canary, order.word)
-    # The source of the answer lies next to the tests, for a test that reads how a helper is used.
-    shutil.copytree(order.work, judge / "answer", symlinks=True)
     start = (task.root / "repo" / LIBRARY).read_text(encoding="utf-8")
     safe = [] if re.search(r"\bunsafe\b", start) else ["-F", "unsafe_code"]
     library = str(order.workdir / "libanswer.rlib")
@@ -109,12 +108,17 @@ def run_tests(task: TaskSpec, order: Order) -> Report:
     problem = _build(crate, order.work, order.workdir)
     if problem:
         return Report(problem=f"the answer {problem}")
+    # Only now, so that the answer could not take the hidden tests in while it was built.
+    judge, canary = order.workdir / "judge", new_name()
+    _lay_out_judge(task, judge, canary, order.word)
     binary = str(order.workdir / "judge-tests")
     problem = _build(
         ["--test", "--extern", f"answer={library}", "-o", binary, "judge.rs"], judge, order.workdir
     )
     if problem:
         return Report(problem=f"the tests of the answer: {problem}")
+    shutil.rmtree(judge)
+    shutil.rmtree(order.work)
     return _run_binary(binary, canary, order)
 
 

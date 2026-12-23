@@ -63,36 +63,51 @@ WATCHED = (
 )
 
 
-class Guard:
-    """The audit hook. It stays on until the last test has ended."""
+# The clock and the null device: Python reads them for honest code too.
+SYSTEM_FILES = ("/usr/share/zoneinfo", "/var/db/timezone", "/etc/localtime", "/dev/null")
 
-    def __init__(self, scratch: str) -> None:
-        self.scratch = scratch
+
+class Guard:
+    """The audit hook. It stays on until the last test has ended.
+
+    Judged code may write in `scratch` and read there, in its project and in Python's own library.
+    """
+
+    def __init__(self, scratch: str, work: str) -> None:
+        self.scratch = (scratch,)
+        library = [os.path.realpath(path) for path in sys.path if path]
+        system = [os.path.realpath(path) for path in SYSTEM_FILES]
+        # A traceback shows lines of this file.
+        me = os.path.realpath(__file__)
+        self.readable = (scratch, work, work.rstrip(os.sep), me, *library, *SYSTEM_FILES, *system)
         self.on = False
         self.refused: list[str] = []
 
-    def _is_scratch(self, args: tuple[Any, ...]) -> bool:
+    @staticmethod
+    def _is_below(folders: tuple[str, ...], args: tuple[Any, ...]) -> bool:
         paths = [os.fsdecode(item) for item in args if isinstance(item, str | bytes | os.PathLike)]
-        return bool(paths) and all(
-            os.path.realpath(path).startswith(self.scratch) for path in paths
-        )
+        return bool(paths) and all(os.path.realpath(path).startswith(folders) for path in paths)
 
     def __call__(self, event: str, args: tuple[Any, ...]) -> None:
         if not self.on:
             return
         if event == "open":
             path, _mode, flags = args
-            if not (isinstance(flags, int) and flags & WRITING) or self._is_scratch((path,)):
+            writes = isinstance(flags, int) and flags & WRITING
+            if self._is_below(self.scratch if writes else self.readable, (path,)):
+                return
+        elif event in ("os.listdir", "os.scandir"):
+            if self._is_below(self.readable, args or (".",)):
                 return
         elif event.startswith(FILE_EVENTS):
-            if self._is_scratch(args):
+            if self._is_below(self.scratch, args):
                 return
         elif event == "object.__setattr__":
             if args[1] != "__code__":
                 return
         elif not event.startswith(REFUSED_EVENTS):
             return
-        self.refused.append(event)
+        self.refused.append(f"{event} {args[0]!r}"[:200] if args else event)
         raise PermissionError(f"ERR_JUDGED_ACCESS: {event} is not allowed in judged code")
 
 
@@ -247,18 +262,36 @@ def canary_suite(plan: dict[str, Any]) -> unittest.TestSuite:
     return unittest.TestSuite(case(name) for name in parts)
 
 
+def load(recorder: Recorder, work: str, modules: dict[str, str]) -> unittest.TestSuite:
+    """Runs the text of each test file as a module. The hidden ones never stand on the disk."""
+    suite = unittest.TestSuite()
+    for rel, source in modules.items():
+        module = types.ModuleType(Path(rel).stem)
+        module.__file__ = work + rel
+        try:
+            exec(compile(source, module.__file__, "exec"), vars(module))
+        except BaseException as error:
+            # SystemExit too: judged code that ends the run while it is imported is no success.
+            if isinstance(error, KeyboardInterrupt):
+                raise
+            recorder.outcomes.append((f"import of {rel}", "fail", _reason(sys.exc_info())))
+            continue
+        suite.addTest(unittest.TestLoader().loadTestsFromModule(module))
+    return suite
+
+
 def main() -> int:
     plan = json.loads(sys.stdin.buffer.read())
     work = os.path.realpath(plan["work"]) + os.sep
-    guard = Guard(os.path.realpath(plan["scratch"]) + os.sep)
-    sys.addaudithook(guard)
+    guard = Guard(os.path.realpath(plan["scratch"]) + os.sep, work)
     unittest.TestCase.assertEqual = strict_equal(work)  # type: ignore[method-assign]
     canaries = canary_suite(plan)
     recorder = Recorder()
     before = machinery()
     sys.path.insert(0, work)
+    sys.addaudithook(guard)
     guard.on = True
-    suite = unittest.TestLoader().discover(start_dir=f"{work}tests", pattern="test_*.py")
+    suite = load(recorder, work, plan.pop("modules"))
     suite.run(recorder)
     canaries.run(recorder)
     changed = changed_parts(before)
@@ -266,8 +299,8 @@ def main() -> int:
     report = {
         "token": plan["token"],
         "tests": recorder.outcomes,
-        "changed": changed,
-        "refused": guard.refused,
+        "changed": changed[:5],
+        "refused": guard.refused[:5],
     }
     Path(plan["report"]).write_text(json.dumps(report), encoding="utf-8")
     return 0

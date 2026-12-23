@@ -114,8 +114,14 @@ class TaskSpec:
 
 @dataclass(frozen=True)
 class Change:
+    """`kind` is added, modified or deleted, or one of UNREADABLE."""
+
     path: str
     kind: str
+
+
+# A changed file of these kinds is never allowed and never read.
+UNREADABLE = ("link", "special", "giant")
 
 
 def words(text: str) -> frozenset[str]:
@@ -144,3 +150,4 @@ class GradeResult:
     task_id: str
     verdict: str
     checks: tuple[CheckResult, ...]
+    scorer_sha256: str = ""

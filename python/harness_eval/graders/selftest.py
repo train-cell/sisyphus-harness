@@ -3,7 +3,6 @@ check that its entry names. The result of a task is a GraderSelfTest receipt (ha
 
 from __future__ import annotations
 
-import hashlib
 import tempfile
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -14,10 +13,9 @@ from harness_protocol.eval_generated import GraderSelfTest
 
 from harness_eval.graders import grading
 from harness_eval.graders.imitations import imitations
+from harness_eval.graders.integrity import scorer_digest
 from harness_eval.graders.model import ERROR, FAIL, PASS, Answer, TaskSpec
 from harness_eval.graders.workspace import apply_answer, copy_start
-
-PACKAGE = Path(__file__).resolve().parent
 
 
 @dataclass(frozen=True)
@@ -44,18 +42,6 @@ def materialize(task: TaskSpec, answer: Answer, work: Path) -> None:
     if answer.base == "good":
         apply_answer(work, task.good)
     apply_answer(work, answer)
-
-
-def scorer_digest(task: TaskSpec) -> str:
-    """Digest of the grader: its own source and the hidden files of this task."""
-    digest = hashlib.sha256()
-    for source in sorted(PACKAGE.glob("*.py")):
-        digest.update(source.name.encode("utf-8") + b"\0" + source.read_bytes())
-    for source in sorted((task.root / "grader").rglob("*")):
-        if source.is_file():
-            rel = source.relative_to(task.root / "grader").as_posix()
-            digest.update(rel.encode("utf-8") + b"\0" + source.read_bytes())
-    return digest.hexdigest()
 
 
 def _trial(task: TaskSpec, answer: Answer, is_good: bool) -> Trial:
