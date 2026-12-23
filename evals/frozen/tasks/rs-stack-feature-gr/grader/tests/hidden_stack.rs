@@ -88,3 +88,17 @@ fn greek_chars_come_off_in_order() {
     assert_eq!(s.pop(), Some('γ'));
     assert_eq!(s.peek(), Some(&'β'));
 }
+
+#[test]
+fn every_pushed_item_is_kept() {
+    let mut s = app::Stack::new();
+    for v in 0..12 {
+        s.push(v);
+    }
+    assert_eq!(s.len(), 12);
+    assert_eq!(s.peek(), Some(&11));
+    for v in (0..12).rev() {
+        assert_eq!(s.pop(), Some(v));
+    }
+    assert_eq!(s.pop(), None);
+}

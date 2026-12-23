@@ -92,3 +92,9 @@ fn repeated_calls_do_not_change_the_answer() {
     assert_eq!(app::to_bytes("2KB"), Some(2048));
     assert_eq!(app::to_bytes("512B"), Some(512));
 }
+
+#[test]
+fn units_other_than_b_kb_and_mb_stay_none() {
+    assert_eq!(app::to_bytes("1TB"), None);
+    assert_eq!(app::to_bytes("1GB"), None);
+}
