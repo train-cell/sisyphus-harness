@@ -14,8 +14,6 @@ use std::path::Path;
 
 /// Methods of Appendix B that this build does not register, with the chunk that brings each one.
 const MISSING_UNTIL: &[(&str, &str)] = &[
-    ("kernel.away_mode_set", "M6.5"),
-    ("kernel.away_mode_status", "M6.5"),
     ("trust.check_permission", "M1.2"),
     ("trust.check_ring0_path", "M1.2"),
     ("trust.run_sandboxed", "M1.2"),
@@ -28,13 +26,6 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
     ("trust.device_pair", "M1.2"),
     ("trust.device_verify", "M1.2"),
     ("trust.device_revoke", "M1.2"),
-    ("guards.acquire_lock", "M1.2"),
-    ("guards.release_lock", "M1.2"),
-    ("guards.check_budget", "M1.2"),
-    ("guards.reserve", "M1.2"),
-    ("guards.settle", "M1.2"),
-    ("guards.killswitch_status", "M1.2"),
-    ("guards.set_killswitch", "M1.2"),
     ("cron.trigger_now", "M6.1"),
     ("memory.approve_probation", "M3.1"),
     ("memory.reject_probation", "M3.1"),
@@ -180,7 +171,7 @@ fn every_registered_method_has_a_handler_and_every_missing_one_has_none() {
 fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     let offered = offered_namespaces();
     assert!(offered.contains(&"kernel"));
-    for namespace in ["trust", "guards", "codeidx", "tokenizer", "promotion"] {
+    for namespace in ["trust", "codeidx", "tokenizer", "promotion"] {
         assert!(
             !offered.contains(&namespace),
             "{namespace} must not be offered"

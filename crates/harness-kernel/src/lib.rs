@@ -9,6 +9,7 @@ pub mod cli;
 pub mod envelope;
 pub mod errors;
 pub mod fault;
+pub mod guards;
 pub mod home;
 pub mod intents;
 pub mod line;
@@ -19,11 +20,13 @@ pub mod methods;
 pub mod peer;
 pub mod reply;
 pub mod rules;
+pub mod secret_place;
 pub mod server;
 pub mod session;
 pub mod store_ports;
 pub mod table;
 pub mod tokens;
+pub mod trust;
 
 /// The protocol this build speaks: major 1, minor 0 (decision 0002, Appendix H1).
 pub use harness_protocol::version::PROTOCOL_VERSION;

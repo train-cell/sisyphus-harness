@@ -14,9 +14,11 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
+harness-guards = { path = "../harness-guards" }
 harness-ledger.workspace = true
 harness-protocol.workspace = true
 harness-store.workspace = true
+harness-trust = { path = "../harness-trust" }
 hmac.workspace = true
 nix.workspace = true
 rand.workspace = true
@@ -27,6 +29,7 @@ signal-hook.workspace = true
 subtle.workspace = true
 thiserror.workspace = true
 time.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

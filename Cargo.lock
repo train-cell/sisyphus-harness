@@ -739,9 +739,11 @@ name = "harness-kernel"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "harness-guards",
  "harness-ledger",
  "harness-protocol",
  "harness-store",
+ "harness-trust",
  "hmac",
  "nix",
  "rand",
@@ -754,6 +756,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "time",
+ "zeroize",
 ]
 
 [[package]]

@@ -14,7 +14,7 @@ pub const RUN: &str = "run-followed";
 /// A kernel without a socket, with one run.
 pub struct World {
     pub app: Arc<App>,
-    _home: Home,
+    pub home: Home,
 }
 
 impl World {
@@ -24,7 +24,7 @@ impl World {
             .expect("the app opens");
         let world = Self {
             app: Arc::new(app),
-            _home: home,
+            home,
         };
         let mut system = world.session("system.token");
         call(

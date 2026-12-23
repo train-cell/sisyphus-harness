@@ -43,7 +43,7 @@ pub fn shutdown(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     Ok(json!({"stopping": true}))
 }
 
-/// `kernel.resource_status`: the connections in use against the cap, and the free space of the app home.
+/// `kernel.resource_status`: the connections in use against the cap, the free space of the app home, and what the machine says.
 pub fn resource_status(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &[])?;
     let free_bytes = statvfs(context.app.home.root())
@@ -53,5 +53,6 @@ pub fn resource_status(context: &Context<'_>, params: &Value) -> Result<Value, K
         "clients": context.app.clients.load(Ordering::SeqCst),
         "max_clients": MAX_CLIENTS,
         "free_bytes": free_bytes,
+        "machine": super::guards_machine::machine(context)?,
     }))
 }

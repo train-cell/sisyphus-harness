@@ -45,7 +45,7 @@ fn a_handshake_returns_the_protocol_the_version_and_the_offered_namespaces() {
         capabilities.contains(&json!("kernel")),
         "capabilities {capabilities:?}"
     );
-    for missing in ["trust", "guards", "codeidx", "tokenizer", "promotion"] {
+    for missing in ["trust", "codeidx", "tokenizer", "promotion"] {
         assert!(
             !capabilities.contains(&json!(missing)),
             "{missing} is not offered until its chunk builds it"

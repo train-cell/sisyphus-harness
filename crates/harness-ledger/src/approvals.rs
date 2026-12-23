@@ -260,15 +260,24 @@ fn mark_expired(ledger: &Ledger, approval_id: &str) -> Result<()> {
     })
 }
 
-/// Marks every unused approval whose time has passed as expired. Returns how many changed.
+/// The unused approvals whose time has passed.
+const DUE: &str =
+    "status IN ('pending', 'approved') AND consumed_at_utc IS NULL AND expires_at_utc <= ?1";
+
+/// Marks every unused approval whose time has passed as expired. Returns how many changed. The kernel calls it every few seconds,
+/// so it looks first: a write waits for the drive also when it changes nothing.
 pub fn expire_due(ledger: &Ledger) -> Result<usize> {
     let now = ledger.now();
+    let is_due: bool = ledger.read(|connection| {
+        let query = format!("SELECT EXISTS (SELECT 1 FROM pending_approvals WHERE {DUE})");
+        Ok(connection.query_row(&query, [&now], |row| row.get(0))?)
+    })?;
+    if !is_due {
+        return Ok(0);
+    }
     ledger.write(|tx| {
-        Ok(tx.execute(
-            "UPDATE pending_approvals SET status = 'expired'
-             WHERE status IN ('pending', 'approved') AND consumed_at_utc IS NULL AND expires_at_utc <= ?1",
-            [now],
-        )?)
+        let change = format!("UPDATE pending_approvals SET status = 'expired' WHERE {DUE}");
+        Ok(tx.execute(&change, [now])?)
     })
 }
 

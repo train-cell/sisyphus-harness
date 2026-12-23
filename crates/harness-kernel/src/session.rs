@@ -110,13 +110,22 @@ pub const MAX_BEHIND: i64 = 1000;
 /// The protocol state of one connection.
 pub struct Session {
     app: Arc<App>,
+    /// Locks belong to this number, and end with it.
+    connection: u64,
     principal: Option<Principal>,
     subscription: Option<Subscription>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.app.guards.release_all(self.connection);
+    }
 }
 
 impl Session {
     pub fn new(app: Arc<App>) -> Self {
         Self {
+            connection: app.guards.connection(),
             app,
             principal: None,
             subscription: None,
@@ -362,6 +371,7 @@ impl Session {
                     principal: &principal,
                     caller: claims,
                     command_id,
+                    connection: self.connection,
                 };
                 match handler(&context, &request) {
                     Ok(value) => match answer::answer(method, value) {

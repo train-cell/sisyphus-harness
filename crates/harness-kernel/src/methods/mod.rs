@@ -3,6 +3,9 @@
 //! own content, such as the project of a submitted contract.
 
 pub mod artifacts;
+pub mod guarded;
+pub mod guards;
+pub mod guards_machine;
 pub mod kernel;
 pub mod ledger;
 pub mod records;
@@ -28,6 +31,8 @@ pub struct Context<'a> {
     pub caller: &'a Claims,
     /// The command ID of a writing method, when the request named one (decision 0002, "Repeats").
     pub command_id: Option<String>,
+    /// The number of the connection. Locks belong to it.
+    pub connection: u64,
 }
 
 impl Context<'_> {
@@ -227,6 +232,15 @@ pub fn handler(name: &str) -> Option<Handler> {
         "kernel.health" => Some(kernel::health),
         "kernel.shutdown" => Some(kernel::shutdown),
         "kernel.resource_status" => Some(kernel::resource_status),
+        "kernel.away_mode_set" => Some(guards_machine::away_mode_set),
+        "kernel.away_mode_status" => Some(guards_machine::away_mode_status),
+        "guards.acquire_lock" => Some(guards::acquire_lock),
+        "guards.release_lock" => Some(guards::release_lock),
+        "guards.check_budget" => Some(guards::check_budget),
+        "guards.reserve" => Some(guards::reserve),
+        "guards.settle" => Some(guards::settle),
+        "guards.killswitch_status" => Some(guards::killswitch_status),
+        "guards.set_killswitch" => Some(guards::set_killswitch),
         "run.submit" => Some(run::submit),
         "run.get" => Some(run::get),
         "run.cancel" => Some(run::cancel),

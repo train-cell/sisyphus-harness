@@ -103,6 +103,14 @@ impl KernelError {
         Self::new(-32001, "ERR_DENIED", "this caller may not use this method")
     }
 
+    /// The kernel cannot take this now, and later it may.
+    pub fn paused(message: &str) -> Self {
+        Self {
+            retry: Retry::Safe,
+            ..Self::new(-32004, "ERR_PAUSED", message)
+        }
+    }
+
     /// The caller has no valid token for this method, or no handshake: -32001.
     pub fn unauthenticated(message: &str) -> Self {
         Self::new(-32001, "ERR_UNAUTHENTICATED", message)
@@ -200,6 +208,61 @@ pub fn short(text: &str) -> String {
         out = "the call was refused".to_owned();
     }
     out
+}
+
+/// The family of a code of `harness-trust` (decision 0002). Every code is named, so a new one has to choose.
+#[must_use]
+pub const fn trust_family(code: harness_trust::Code) -> i32 {
+    use harness_trust::Code as T;
+    match code {
+        T::PathOutside
+        | T::PathProtected
+        | T::PathHardLink
+        | T::Ring0
+        | T::Denied
+        | T::ApprovalTampered => -32001,
+        T::PathChanged | T::ApprovalDrift | T::StaleBase | T::CommandConflict => -32002,
+        T::NotFound | T::SecretMissing => -32003,
+        T::TooManyTries => -32004,
+        T::RulesInvalid
+        | T::RulesExample
+        | T::SandboxUnavailable
+        | T::SandboxTeardown
+        | T::SecretStore
+        | T::VaultLocked
+        | T::ApprovalRequired
+        | T::ApprovalExpired => -32005,
+        T::PathInvalid | T::PathKind | T::SandboxSpec | T::SecretInvalid | T::InvalidInput => {
+            -32602
+        }
+        T::Internal => -32603,
+    }
+}
+
+impl From<harness_trust::TrustError> for KernelError {
+    fn from(error: harness_trust::TrustError) -> Self {
+        match error.code() {
+            harness_trust::Code::Internal => Self::internal(),
+            code => Self::new(trust_family(code), code.as_str(), short(error.message())),
+        }
+    }
+}
+
+impl From<harness_guards::GuardError> for KernelError {
+    fn from(error: harness_guards::GuardError) -> Self {
+        use harness_guards::Code as G;
+        let code = error.code();
+        let retry = match code {
+            G::Internal => return Self::internal(),
+            // Nothing was done, and later it may be possible.
+            G::Locked | G::Paused | G::Cooldown => Retry::Safe,
+            _ => Retry::Never,
+        };
+        Self {
+            retry,
+            ..Self::new(code.rpc_code(), code.as_str(), short(error.message()))
+        }
+    }
 }
 
 impl From<harness_store::StoreError> for KernelError {

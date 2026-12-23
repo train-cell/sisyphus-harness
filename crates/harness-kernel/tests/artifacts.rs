@@ -297,3 +297,65 @@ fn rollback_and_the_drift_check_work_for_the_owner_after_a_restart() {
         "the pointer moved back: {listed}"
     );
 }
+
+/// What the harness wrote by itself needs the switch of its part. A person's own change does not.
+#[test]
+fn a_candidate_of_the_harness_is_stored_only_while_its_switch_is_on() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let mut grown = candidate(&home, "skill.grown", b"nea");
+    grown["origin"] = json!({"kind": "harness", "reference": "case-1"});
+    let ask = |command: &str| json!({"command_id": command, "candidate": "skill.grown", "manifest": grown});
+    for (evolution, growth) in [(false, false), (true, false)] {
+        home.switches(evolution, growth);
+        let refused = system.call("store.stage_candidate", ask("cmd-1"));
+        assert_eq!(code(&refused), json!("ERR_GROWTH_OFF"), "{refused}");
+    }
+    let listed = system.call("store.list_artifacts", json!({}));
+    assert_eq!(listed["result"]["items"], json!([]), "nothing was stored");
+    home.switches(false, true);
+    let stored = system.call("store.stage_candidate", ask("cmd-1"));
+    assert_eq!(stored["result"]["sha256"], grown["sha256"], "{stored}");
+    // A repeat answers what happened, also when the switch is off by now.
+    home.switches(false, false);
+    assert_eq!(
+        system.call("store.stage_candidate", ask("cmd-1"))["result"],
+        stored["result"]
+    );
+    let own = candidate(&home, "skill.own", b"dikh mou");
+    let own = json!({"candidate": "skill.own", "manifest": own});
+    assert!(
+        system
+            .call("store.stage_candidate", own)
+            .get("result")
+            .is_some()
+    );
+}
+
+/// A change of a part that is live asks the other switch.
+#[test]
+fn a_change_of_a_live_part_asks_the_switch_for_evolution() {
+    let world = common::in_process::World::new();
+    let mut system = world.session("system.token");
+    let first = candidate(&world.home, "skill.live", b"prwth");
+    let stage = |manifest: &Value| json!({"candidate": "skill.live", "manifest": manifest});
+    common::in_process::call(&mut system, "store.stage_candidate", stage(&first));
+    let digest = first["sha256"].as_str().unwrap();
+    world
+        .app
+        .store
+        .artifacts
+        .promote("skill.live", digest)
+        .unwrap();
+    let mut second = candidate(&world.home, "skill.live", b"deuterh");
+    second["origin"] = json!({"kind": "harness", "reference": "case-1"});
+    second["version"] = json!("1.0.1");
+    second["previous_version"] = json!("1.0.0");
+    second["previous_sha256"] = json!(digest);
+    world.home.switches(false, true);
+    let refused = common::in_process::code(&mut system, "store.stage_candidate", stage(&second));
+    assert_eq!(refused, "ERR_EVOLUTION_OFF");
+    world.home.switches(true, false);
+    common::in_process::call(&mut system, "store.stage_candidate", stage(&second));
+}
