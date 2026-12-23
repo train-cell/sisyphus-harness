@@ -98,6 +98,33 @@ A folder with 5,000 notes, debug build of the kernel, on an Apple M5 Max that wa
 | Read one changed file in | 120 ms | 132 ms |
 | Read everything for the first time | 6 s | |
 
+## Past conversations
+
+The same kind of question finds what was said and done in past conversations, in Greek and English: exact words first, then other
+accents and word forms, then a part of the words when nothing has them all. There is no second index. Each hit is a link to the
+exact place:
+
+```text
+session://sess-7/12/entry-3f#120-245
+          │      │  │        └ the characters of the passage in the entry
+          │      │  └ the entry
+          │      └ the turn
+          └ the conversation
+```
+
+The link opens that one entry, also after a summary of the conversation or a fork. A link whose parts do not belong together opens nothing.
+
+- **One project.** A search stays in its project, and nothing tells that another one has hits as well. Only you can search in all
+  of them, and you have to choose it.
+- **Who said it.** Each hit has its role. `by_person` is true for what you typed yourself. What a tool or a file wrote is never
+  shown as your words.
+- **Forks.** A turn that a fork took along is one hit. `also_in` has the links to the copies.
+- **Filters:** one conversation, role, Git branch, from and until (with a time zone), and how the work ended.
+- Trials that the harness makes with itself are not searched.
+
+Measured with 100,000 entries in a debug build: 4 ms for a rare word, 30 to 40 ms for common words, about 0.6 s of processor time when
+every single entry has all the words.
+
 ## Forget
 
 `forget` removes the file, the entry in the index, its vector and the words of it that the kernel had kept in
@@ -129,7 +156,9 @@ input closes or when nobody asks for five minutes.
 | `waiting` | `project` |
 | `inspect` | `note` |
 | `problems`, `rebuild` | |
-| `confirm`, `reject`, `forget`, `adopt` | Only with `--as-owner`, which a program gives when a person sits in front of it |
+| `search_sessions` | `project`, `query`, `session`, `roles`, `branch`, `since`, `until`, `outcome`, `limit`, `cursor` |
+| `open_turn` | `project`, `link` |
+| `confirm`, `reject`, `forget`, `adopt`, `search_everywhere` | Only with `--as-owner`, which a program gives when a person sits in front of it |
 
 `--embedding-url http://127.0.0.1:<port>` and `--embedding-model <name>` turn the search by meaning on. The
 address must be this machine, by number. No password is sent and no model is started or loaded.

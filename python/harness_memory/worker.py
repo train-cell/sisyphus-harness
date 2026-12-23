@@ -34,14 +34,16 @@ from harness_protocol.reader import JsonValue, parse_strict
 
 from harness_memory.errors import MemoryFailure
 from harness_memory.search import Embedder, LocalEmbedder, Retriever, Vectors
+from harness_memory.sessions import Question, Sessions
 from harness_memory.vault import Claim, Index, Vault
 from harness_memory.vault.forget import Forgetter
 from harness_memory.vault.index import Json
 
 LINE_LIMIT: Final = 1 << 20
 IDLE_SECONDS: Final = 300.0
-# What only a person decides. The kernel refuses the first two by itself.
-OF_A_PERSON: Final = frozenset({"confirm", "reject", "forget", "adopt"})
+# What only a person decides or may look at. The kernel refuses these to a program as well, except
+# for the files of `forget` and `adopt`.
+OF_A_PERSON: Final = frozenset({"confirm", "reject", "forget", "adopt", "search_everywhere"})
 
 
 def _is_words(value: Any) -> bool:
@@ -104,6 +106,7 @@ class Memory:
         self._has_person = owner is not None
         self._vault = Vault(app_home, Index(system, owner))
         self._vectors = Vectors(app_home)
+        self._sessions = Sessions(system, owner)
         self._forgetter = Forgetter(self._vault, self._vectors.drop)
         self._retriever = Retriever(self._vault, self._vectors, embedder)
         self._operations: dict[str, Callable[..., Any]] = {
@@ -113,6 +116,7 @@ class Memory:
                 self.remember, self.correct,
                 self.waiting, self.inspect, self.problems, self.rebuild,
                 self.confirm, self.reject, self.forget, self.adopt,
+                self.search_sessions, self.search_everywhere, self.open_turn,
             )
         }  # fmt: skip
         self._forgetter.finish_open()
@@ -194,6 +198,41 @@ class Memory:
 
     def adopt(self, path: str, project: str) -> Json:
         return self._vault.adopt(path, project)
+
+    def search_sessions(
+        self,
+        project: str,
+        query: str,
+        session: str = "",
+        roles: tuple[str, ...] = (),
+        branch: str = "",
+        since: str = "",
+        until: str = "",
+        outcome: str = "",
+        limit: int = 10,
+        cursor: str = "",
+    ) -> Json:
+        asked = Question(query, session, tuple(roles), branch, since, until, outcome, limit, cursor)
+        return asdict(self._sessions.search(project, asked))
+
+    def search_everywhere(
+        self,
+        query: str,
+        roles: tuple[str, ...] = (),
+        since: str = "",
+        until: str = "",
+        outcome: str = "",
+        limit: int = 10,
+        cursor: str = "",
+    ) -> Json:
+        asked = Question(
+            query, roles=tuple(roles), since=since, until=until, outcome=outcome, limit=limit,
+            cursor=cursor,
+        )  # fmt: skip
+        return asdict(self._sessions.search_everywhere(asked))
+
+    def open_turn(self, project: str, link: str) -> Json:
+        return asdict(self._sessions.open(project, link))
 
 
 def lines(source: int, idle_seconds: float) -> Iterator[bytes | None]:
