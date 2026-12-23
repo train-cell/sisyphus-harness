@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from itertools import groupby
+from itertools import groupby, islice
 
 from harness_eval.stats.plan import ComparisonPlan
 from harness_eval.stats.result import Place, Problem
@@ -65,18 +65,20 @@ def _rounds(table: Table) -> dict[Round, list[AttemptRow]]:
 
 
 def _gaps(table: Table, runs: Iterable[str]) -> Problem | None:
-    absent = []
+    absent, first = 0, list[int]()
     for run in sorted(runs):
         numbers = {
             row.attempt for rows in table.attempts.values() for row in rows if row.run == run
         }
-        absent += [n for n in range(1, max(numbers) + 1) if n not in numbers]
+        absent += max(numbers) - len(numbers)
+        gaps = (n for n in range(1, max(numbers)) if n not in numbers)
+        first += islice(gaps, _NAMED + 1 - len(first))
     if not absent:
         return None
-    more = ", ..." if len(absent) > _NAMED else ""
+    more = ", ..." if len(first) > _NAMED else ""
     text = (
-        f"{len(absent)} attempts of the run were not handed in (no. "
-        f"{', '.join(map(str, absent[:_NAMED]))}{more}), and what they show is not known"
+        f"{absent:,} attempts of the run were not handed in (no. "
+        f"{', '.join(map(str, first[:_NAMED]))}{more}), and what they show is not known"
     )
     return Problem("ERR_STATS_GAP", text)
 

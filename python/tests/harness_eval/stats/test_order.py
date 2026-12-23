@@ -237,6 +237,11 @@ def test_a_gap_names_the_numbers_that_are_not_there() -> None:
     (problem,) = problems(moved, LARGE)
     assert problem.code == "ERR_STATS_GAP"
     assert "3 attempts" in problem.message and "8, 11, 12)" in problem.message
+    last = max(rows, key=lambda row: row.attempt)
+    absurd = change(rows, {"attempt": last.attempt}, attempt=10**15)
+    (problem,) = problems(absurd, LARGE)
+    assert f"{10**15 - 1125:,} attempts" in problem.message
+    assert "(no. 1125, 1126, 1127, 1128, 1129, ...)" in problem.message
 
 
 def test_a_round_that_an_interruption_cut_in_two_is_still_one_round() -> None:
