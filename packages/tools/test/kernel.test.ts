@@ -111,9 +111,12 @@ describe("a command", () => {
     const { call, system, contract } = await kernelWorld({});
     const stop = new AbortController();
     const began = Date.now();
-    const work = call("bash", { command: "sleep 30" }, stop.signal);
-    // The kernel writes this down right before the command begins.
-    for (;;) {
+    let isOver = false;
+    const work = call("bash", { command: "sleep 30" }, stop.signal).finally(() => {
+      isOver = true;
+    });
+    // The kernel writes this down right before the command begins. One that is over already says below why.
+    while (!isOver) {
       const { effects } = await system.call("run.review", { run_id: contract.run_id });
       if (effects.some(({ state }) => state === "dispatched")) break;
       await new Promise((done) => setTimeout(done, 20));
