@@ -13,9 +13,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// So many places on the disk are looked at for one command, and for so long. A project on a slow disk, or one whose files have
-/// many names, can need long for one place.
+/// So many places on the disk are looked at for one command, with so many names on the way to them, and for so long. A project
+/// on a slow disk, or one whose files have many names, can need long for one place.
 const MAX_LOOKS: usize = 8192;
+const MAX_STEPS: usize = 8 * MAX_LOOKS;
 const MAX_TIME: Duration = Duration::from_secs(10);
 
 /// Programs that print or compare their words and open none of them.
@@ -60,6 +61,7 @@ pub(super) fn judge(
         granted,
         known: RefCell::default(),
         looked: Cell::new(0),
+        steps: Cell::new(0),
         began: Instant::now(),
     };
     let parts = script.parts.iter().map(|part| judge.part(part));
@@ -82,6 +84,8 @@ struct Judge<'a> {
     known: RefCell<HashMap<(Use, Folders, String), Option<Decision>>>,
     /// How many places on the disk were looked at.
     looked: Cell<usize>,
+    /// How many names were on the way to them.
+    steps: Cell<usize>,
     began: Instant,
 }
 
@@ -108,24 +112,34 @@ impl Judge<'_> {
         text: &str,
         look: impl FnOnce() -> Option<Decision>,
     ) -> Option<Decision> {
+        if self.is_over() {
+            return Some(too_much());
+        }
         let key = (why, part.folders.clone(), text.to_owned());
         if let Some(known) = self.known.borrow().get(&key) {
             return known.clone();
         }
-        let places = match &part.folders {
-            Folders::Known(names) => names.len(),
-            Folders::Unknown => 1,
+        let steps = |name: &str| 1 + name.matches('/').count();
+        let (places, on_the_way) = match &part.folders {
+            Folders::Known(names) => (names.len(), names.iter().map(|name| steps(name)).sum()),
+            Folders::Unknown => (1, 0),
         };
         self.looked.set(self.looked.get() + places);
-        if self.looked.get() > MAX_LOOKS || self.began.elapsed() > MAX_TIME {
-            return Some(Decision::deny(
-                "core:unclear",
-                "it names more places than can be checked; split it into several commands",
-            ));
+        self.steps
+            .set(self.steps.get() + on_the_way + places * steps(text));
+        if self.is_over() {
+            return Some(too_much());
         }
         let found = look();
         self.known.borrow_mut().insert(key, found.clone());
         found
+    }
+
+    /// Whether the work for this command has reached its limit. Then nothing more is looked at.
+    fn is_over(&self) -> bool {
+        self.looked.get() > MAX_LOOKS
+            || self.steps.get() > MAX_STEPS
+            || self.began.elapsed() > MAX_TIME
     }
 
     fn plans(&self) -> bool {
@@ -452,6 +466,14 @@ impl Judge<'_> {
         };
         strictest(places.into_iter().filter_map(judge))
     }
+}
+
+/// What was not looked at could be a protected place.
+fn too_much() -> Decision {
+    Decision::deny(
+        "core:unclear",
+        "it names more places than can be checked; split it into several commands",
+    )
 }
 
 fn whole_project() -> Decision {

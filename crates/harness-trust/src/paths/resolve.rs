@@ -50,13 +50,20 @@ pub(super) fn invalid(message: &str) -> TrustError {
 
 /// Walks an absolute path like the system does. `a/link/..` is the parent of the target of the link.
 pub(super) fn resolve(path: &Path) -> Result<Resolved> {
-    let mut waiting: VecDeque<Step> = steps(path).collect();
     let mut place = PathBuf::from("/");
+    walk(path, &mut place)
+}
+
+/// Like `resolve`. When the walk fails, `place` is the real folder where it stopped, so the caller need not walk again to
+/// learn where that was.
+pub(super) fn walk(path: &Path, place: &mut PathBuf) -> Result<Resolved> {
+    let mut waiting: VecDeque<Step> = steps(path).collect();
+    *place = PathBuf::from("/");
     let mut links = 0;
     while let Some(step) = waiting.pop_front() {
         let name = match step {
             Step::Top => {
-                place = PathBuf::from("/");
+                *place = PathBuf::from("/");
                 continue;
             }
             Step::Up => {
@@ -69,7 +76,7 @@ pub(super) fn resolve(path: &Path) -> Result<Resolved> {
         let kind = match fs::symlink_metadata(&next) {
             Ok(meta) => meta.file_type(),
             Err(error) if error.kind() == ErrorKind::NotFound => {
-                return finish(&place, name, waiting);
+                return finish(place, name, waiting);
             }
             Err(error) => return Err(io_error(Code::PathInvalid, "a path cannot be read", &error)),
         };
@@ -84,19 +91,19 @@ pub(super) fn resolve(path: &Path) -> Result<Resolved> {
                 waiting.push_front(step);
             }
         } else if kind.is_dir() || waiting.is_empty() {
-            place = next;
             if !(kind.is_dir() || kind.is_file()) {
                 return Err(TrustError::new(
                     Code::PathKind,
                     "only files and folders can be used",
                 ));
             }
+            *place = next;
         } else {
             return Err(invalid("the path goes on below a file"));
         }
     }
     Ok(Resolved {
-        existing: spelled(&place)?,
+        existing: spelled(place)?,
         missing: Vec::new(),
     })
 }
@@ -125,7 +132,7 @@ fn finish(place: &Path, name: OsString, rest: VecDeque<Step>) -> Result<Resolved
 ///
 /// For a file with several names the system answers with any one of them, so then the folder is asked, which has
 /// only one name, and the file is looked up in it.
-fn spelled(place: &Path) -> Result<PathBuf> {
+pub(super) fn spelled(place: &Path) -> Result<PathBuf> {
     let unread = |error| io_error(Code::PathInvalid, "a path cannot be read", &error);
     let meta = fs::symlink_metadata(place).map_err(unread)?;
     let (Some(folder), Some(name)) = (place.parent(), place.file_name()) else {
