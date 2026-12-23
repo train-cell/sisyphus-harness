@@ -139,6 +139,22 @@ describe("a run now", () => {
     expect(await begun(job)).toEqual(["09:50:00 succeeded"]);
   });
 
+  it("takes the planned moment that comes meanwhile along, which then waits as long and is not skipped", async () => {
+    await open("2025-12-23T09:50:00Z");
+    const job = await lab.job({ name: "υπομονετική", policy: "skip", trigger: "0 10 * * *" });
+    const scheduler = lab.scheduler();
+    lab.waits = ["memory"];
+    await service.runNow(job.job_id);
+    // A planned moment alone gives up after half an hour.
+    await live(lab, scheduler, 60, 5);
+    expect(await lab.rows(job)).toEqual([]);
+    lab.waits = [];
+    await look(scheduler);
+    await look(scheduler);
+    expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
+    expect(await lab.read(job)).not.toHaveProperty("asked_utc");
+  });
+
   it("that waits when the job is paused comes with the resume", async () => {
     await open("2025-12-23T09:59:00Z");
     const job = await lab.job({ name: "σπασμένη", does: taskText("work") });
