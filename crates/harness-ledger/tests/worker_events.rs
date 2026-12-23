@@ -123,6 +123,32 @@ fn an_event_names_the_effects_that_it_prepared_and_never_uses_an_approval() {
     assert_eq!(count(&home, "effects"), 2);
 }
 
+/// The receipt of a run lists its open effects in the form of the protocol. One that does not fit would stand in the way of every
+/// end of the run, so it is refused before it begins.
+#[test]
+fn an_effect_that_no_receipt_could_name_is_refused() {
+    let (home, ledger) = setup();
+    running(&ledger);
+    for (kind, target) in [
+        ("File Write", "src/lib.rs".to_owned()),
+        ("", "src/lib.rs".to_owned()),
+        ("file_write", String::new()),
+        ("file_write", "x".repeat(4097)),
+    ] {
+        let effect = NewEffect {
+            kind: kind.into(),
+            target,
+            ..write_effect()
+        };
+        assert!(effects::prepare(&ledger, RUN, 0, &effect).is_err());
+        let mut told = event(0, None, None, vec![]);
+        told.effects = vec![write_effect(), effect];
+        assert!(runs::append_event(&ledger, &told).is_err());
+    }
+    assert_eq!(count(&home, "effects"), 0, "the whole event is refused");
+    runs::close(&ledger, &key("c"), RUN, |_| true).unwrap();
+}
+
 #[test]
 fn a_run_that_waits_prepares_and_dispatches_nothing() {
     let (home, ledger) = setup();
