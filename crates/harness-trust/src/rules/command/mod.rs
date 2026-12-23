@@ -41,7 +41,7 @@ impl Word {
 
 /// The folders that a command may run in, relative to where the script starts. There are several after a `cd` that may
 /// have failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Folders {
     Known(Vec<String>),
     Unknown,

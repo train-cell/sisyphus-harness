@@ -195,12 +195,9 @@ impl Engine {
 
     /// What the rules say about a path that the guard has found.
     pub(super) fn path_rule(&self, found: &CheckedPath, access: Access) -> Option<Decision> {
-        strictest(
-            self.rules
-                .iter()
-                .filter_map(|set| set.judge_path(&found.relative, access))
-                .map(by_hit),
-        )
+        let sets = self.rules.iter();
+        crate::rules::strictest(sets.filter_map(|set| set.judge_path(&found.relative, access)))
+            .map(by_hit)
     }
 
     fn judge_target(

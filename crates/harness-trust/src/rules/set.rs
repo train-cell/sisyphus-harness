@@ -40,6 +40,14 @@ pub struct Hit {
     pub ring_2b: bool,
 }
 
+impl Hit {
+    /// How strict it is: the verdict, then a question for a person only, then an allowance that does not say that it only reads.
+    /// So each rule counts as if it were alone, and the place of a rule in a file says nothing.
+    fn strictness(&self) -> (Verdict, bool, bool) {
+        (self.verdict, self.ring_2b, !self.reads_only)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileForm {
@@ -245,7 +253,7 @@ impl RuleSet {
             self.commands
                 .iter()
                 .filter(|rule| rule.fits(part))
-                .map(|rule| &rule.hit),
+                .map(|rule| rule.hit.clone()),
         )
     }
 
@@ -256,7 +264,7 @@ impl RuleSet {
             self.paths
                 .iter()
                 .filter(|rule| rule.fits(relative, access))
-                .map(|rule| &rule.hit),
+                .map(|rule| rule.hit.clone()),
         )
     }
 
@@ -277,13 +285,16 @@ impl RuleSet {
     }
 }
 
-fn strictest<'a>(hits: impl Iterator<Item = &'a Hit>) -> Option<Hit> {
-    // The first of equally strict rules, so the answer does not depend on anything but the file.
-    hits.fold(None, |best: Option<&Hit>, hit| match best {
-        Some(best) if best.verdict >= hit.verdict => Some(best),
-        _ => Some(hit),
+/// The strictest of all rules that fit, in one file or in several. The first of equally strict ones gives its name and its reason.
+/// This is the only place that compares rules.
+pub fn strictest(hits: impl IntoIterator<Item = Hit>) -> Option<Hit> {
+    hits.into_iter().reduce(|best, hit| {
+        if hit.strictness() > best.strictness() {
+            hit
+        } else {
+            best
+        }
     })
-    .cloned()
 }
 
 fn check_head(
@@ -320,12 +331,19 @@ fn wrong_example(id: &str, example: &str, member: &str) -> TrustError {
     )
 }
 
-fn ring_2b_asks(id: &str) -> TrustError {
-    invalid(format!("rule {id}: ring_2b goes with the decision ask"))
+/// `ring_2b` says who answers a question. With another decision it would say nothing, and its author would not know.
+fn check_ring_2b(id: &str, decision: Verdict, ring_2b: bool) -> Result<()> {
+    if ring_2b && decision != Verdict::Ask {
+        return Err(invalid(format!(
+            "rule {id}: ring_2b goes with the decision ask"
+        )));
+    }
+    Ok(())
 }
 
 fn command_rule(form: CommandForm) -> Result<CommandRule> {
     let id = form.id;
+    check_ring_2b(&id, form.decision, form.ring_2b)?;
     let is_allowance = form.decision == Verdict::Allow;
     if !is_allowance && (form.reads_only || !form.unless.is_empty()) {
         return Err(invalid(format!(
@@ -406,9 +424,7 @@ fn path_rule(form: PathForm) -> Result<PathRule> {
             "rule {id}: a pattern names a place in the project"
         )));
     }
-    if form.ring_2b && form.decision != Verdict::Ask {
-        return Err(ring_2b_asks(&id));
-    }
+    check_ring_2b(&id, form.decision, form.ring_2b)?;
     let access = match form.access.as_slice() {
         [] => vec![Access::Read, Access::Write],
         some => some
