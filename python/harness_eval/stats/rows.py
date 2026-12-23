@@ -25,10 +25,10 @@ SOLVED = "solved"
 class AttemptRow:
     """One attempt. None is unknown, never zero.
 
-    `attempt` is its number in the run of its arm. `tokens` are fresh input, cached input and
-    output together. `isolation` is the wall around the judged code; None means that no judged code
-    ran. `incident` means that the fault was ours: the attempt was interrupted or could not be
-    graded, so its outcome says nothing about the arm.
+    `attempt` is its number in its run, and a run has one suite. `tokens` are fresh input, cached
+    input and output together. `isolation` is the wall around the judged code; None means that no
+    judged code ran. `incident` means that the fault was ours: the attempt was interrupted or could
+    not be graded, so its outcome says nothing about the arm.
     """
 
     task: str
@@ -145,10 +145,11 @@ def read_rows(rows: Iterable[AttemptRow], plan: ComparisonPlan) -> Table:
 
 
 def _refuse_doubles(rows: list[AttemptRow]) -> None:
-    numbers = Counter((row.arm, row.attempt) for row in rows)
+    # A run has one suite and counts from 1, so two suites may have the same number.
+    numbers = Counter((row.arm, row.suite_sha256, row.attempt) for row in rows)
     results = Counter((row.arm, row.task, row.repetition) for row in rows if not row.incident)
     for row in rows:
-        if numbers[row.arm, row.attempt] > 1:
+        if numbers[row.arm, row.suite_sha256, row.attempt] > 1:
             raise StatsError("ERR_STATS_DOUBLE_ROW", f"{_place(row)} is there twice")
         if results[row.arm, row.task, row.repetition] > 1:
             raise StatsError("ERR_STATS_DOUBLE_RESULT", f"{_place(row)} has more than one result")

@@ -110,6 +110,19 @@ def test_two_declared_suites_are_allowed_but_not_for_one_task() -> None:
     assert code_of(mixed, suites=both) == "ERR_STATS_TASK_DIFFERS"
 
 
+def test_each_suite_is_a_run_with_its_own_numbers() -> None:
+    """The runner counts attempts from 1 in every run, and a run has one suite."""
+    rows = good()
+    tasks = plan_for(SHAPE).tasks
+    second = [replace(item, suite_sha256=OTHER_SUITE) for item in rows if item.task in tasks[3:]]
+    first = [item for item in rows if item.task in tasks[:3]]
+    again = [replace(item, attempt=item.attempt - 9) for item in second]
+    assert {item.attempt for item in again} == {item.attempt for item in first}
+    both = (SUITE, OTHER_SUITE)
+    assert read_rows([*first, *again], plan_for(SHAPE, suites=both)).missing("lean") == ()
+    assert code_of([*first, *again, again[0]], suites=both) == "ERR_STATS_DOUBLE_ROW"
+
+
 def test_a_missing_pair_is_named_with_its_place() -> None:
     rows = good()
     gone = rows.pop()
