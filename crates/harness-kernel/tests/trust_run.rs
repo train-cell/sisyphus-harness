@@ -258,6 +258,35 @@ fn a_yes_ends_when_the_rules_the_base_or_the_contract_are_others() {
 }
 
 #[test]
+fn a_yes_to_a_script_is_a_yes_to_what_the_script_says_now() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    let script = root.join("src/φτιάξε.sh");
+    std::fs::write(&script, "echo καλό > src/out.txt\n").unwrap();
+    let lease = run_in(&mut system, RUN, &root, "ask");
+    let command = "cd src && cd .. && sh src/φτιάξε.sh";
+    let mut request = wish("cmd-1", lease, command);
+    request["approval_id"] = approved(&home, "cmd-q", lease, command);
+    std::fs::write(&script, "echo κακό > src/out.txt\n").unwrap();
+    assert_eq!(
+        refused(&mut system, "trust.run_sandboxed", request.clone()),
+        "ERR_APPROVAL_DRIFT"
+    );
+    assert!(!root.join("src/out.txt").exists());
+    // The changed script is another question.
+    let question = ask(&mut system, "cmd-q2", RUN, lease, command);
+    assert_eq!(question["approval"]["status"], json!("pending"));
+    std::fs::write(&script, "echo καλό > src/out.txt\n").unwrap();
+    ok(&mut system, "trust.run_sandboxed", request);
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/out.txt")).unwrap(),
+        "καλό\n"
+    );
+}
+
+#[test]
 fn a_command_that_cannot_start_costs_no_yes_and_leaves_no_trace() {
     let home = Home::new();
     let _kernel = start_calm(&home);

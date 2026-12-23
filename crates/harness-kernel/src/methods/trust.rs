@@ -16,7 +16,7 @@ use harness_protocol::error::{Code, ContractError};
 use harness_trust::TrustError;
 use harness_trust::approvals::Action;
 use harness_trust::paths::{PathGuard, check_ring0_path as judge_path};
-use harness_trust::permission::{Engine, RunRights};
+use harness_trust::permission::{Engine, Request, RunRights};
 use harness_trust::secrets::{Secret, SecretName, SecretStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -53,8 +53,11 @@ impl Judge {
     /// drift.
     pub fn action(&self, command: &Command, to: &Addressee) -> Result<Action, KernelError> {
         let contract = &self.run.contract;
+        let request = Request::parse(&command.request)?;
+        let files = crate::named_files::of(self.engine.guard(), &request);
         let mut payload = Map::new();
         payload.insert("request".into(), command.request.clone());
+        payload.insert("files".into(), Value::Object(files));
         payload.insert("wall_ms".into(), command.wall_ms().into());
         payload.insert("root".into(), contract.project.root.clone().into());
         payload.insert("mode".into(), json!(contract.mode));

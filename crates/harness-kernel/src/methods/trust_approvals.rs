@@ -172,8 +172,7 @@ pub(super) fn questions(context: &Context<'_>, run_id: &str) -> Result<Value, Ke
     let app = context.app;
     let is_of_run =
         |record: &ApprovalRecord| record.run_id.as_ref().is_some_and(|id| id.0 == run_id);
-    let open = sealed_approvals::open(&app.ledger)?;
-    if !open.iter().any(is_of_run) {
+    if sealed_approvals::open(&app.ledger)?.is_empty() {
         return Ok(json!({"questions": [], "tampered": [], "fault": null}));
     }
     let approvals = match app.trust.approvals() {
@@ -189,16 +188,18 @@ pub(super) fn questions(context: &Context<'_>, run_id: &str) -> Result<Value, Ke
         .filter(|open| is_of_run(&open.record))
         .map(question)
         .collect::<Result<_, _>>()?;
-    let is_here = |id: &&Id| {
-        open.iter()
-            .any(|row| row.approval_id == **id && is_of_run(row))
-    };
-    let tampered: Vec<&Id> = waiting.tampered.iter().filter(is_here).collect();
-    Ok(json!({"questions": questions, "tampered": tampered, "fault": null}))
+    // A changed row can also say that it belongs to another run, so each of them is named here.
+    Ok(json!({"questions": questions, "tampered": waiting.tampered, "fault": null}))
 }
 
-fn device_value(device: &Device) -> Value {
-    json!({"device_id": device.device_id.0, "name": device.name, "paired_at": device.paired_at.0})
+/// A device as the ledger has it, so that everybody is told the same time.
+fn device_value(ledger: &Ledger, device: &Device) -> Result<Value, KernelError> {
+    let stored = devices::get(ledger, &device.device_id.0)?;
+    Ok(json!({
+        "device_id": stored.device_id,
+        "name": stored.device_name,
+        "paired_at": stored.paired_at_utc,
+    }))
 }
 
 fn once_shown(token: DeviceToken) -> Value {
@@ -235,7 +236,7 @@ pub fn device_pair(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
     let (invitation, name) = (text("invitation")?, text("name")?);
     let (device, token) = call(|| trust.devices.pair(invitation, name, now_ms))?;
     Ok(
-        json!({"invitation": null, "device": device_value(&device), "device_token": once_shown(token)}),
+        json!({"invitation": null, "device": device_value(&context.app.ledger, &device)?, "device_token": once_shown(token)}),
     )
 }
 
@@ -253,7 +254,7 @@ pub fn device_verify(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             )
         })?;
     let device = call(|| context.app.trust.devices.verify(token))?;
-    Ok(device_value(&device))
+    device_value(&context.app.ledger, &device)
 }
 
 /// `trust.device_revoke`: the device is gone at once, and with it every question that waits for it and every yes of it that was not used.

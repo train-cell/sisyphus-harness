@@ -293,7 +293,7 @@ fn a_changed_record_is_shown_as_changed_and_nobody_can_answer_it() {
     let (mut owner, mut system) = (home.owner(), home.system());
     let lease = run_in(&mut system, RUN, &project(&home), "ask");
     let good = ask(&mut system, "cmd-good", RUN, lease, "cp a good");
-    let changes: [(&str, Change); 5] = [
+    let changes: [(&str, Change); 6] = [
         ("cp a 1", |record| {
             record["payload"]["request"]["command"]["shell"] = json!("cp evil b")
         }),
@@ -305,6 +305,7 @@ fn a_changed_record_is_shown_as_changed_and_nobody_can_answer_it() {
             record["summary"] = json!("Run in Alpha: ls")
         }),
         ("cp a 5", |record| record["principal"] = json!("someone")),
+        ("cp a 6", |record| record["run_id"] = json!("run-other")),
     ];
     for (command, change) in changes {
         let question = ask(

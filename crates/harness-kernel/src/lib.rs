@@ -18,6 +18,7 @@ pub mod lock;
 pub mod logs;
 pub mod maintenance;
 pub mod methods;
+pub mod named_files;
 pub mod peer;
 pub mod reply;
 pub mod rules;

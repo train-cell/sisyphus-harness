@@ -97,6 +97,21 @@ fn a_device_is_paired_with_an_invitation_of_the_owner_that_works_once() {
 }
 
 #[test]
+fn a_device_has_one_time_of_its_pairing_whoever_tells_it() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let (mut owner, mut system) = (home.owner(), home.system());
+    for number in 0..40 {
+        let invited = ok(&mut owner, "trust.device_pair", json!({}));
+        let with = json!({"invitation": invited["invitation"]["code"], "name": format!("Κινητό {number}")});
+        let paired = ok(&mut system, "trust.device_pair", with);
+        let proof = json!({"device_token": paired["device_token"]});
+        let known = ok(&mut system, "trust.device_verify", proof);
+        assert_eq!(known, paired["device"]);
+    }
+}
+
+#[test]
 fn a_device_answers_its_own_questions_and_can_do_nothing_else() {
     let home = Home::new();
     let _kernel = start_calm(&home);
