@@ -192,6 +192,21 @@ describe("a question", () => {
     expect(() => read(root, "b.txt")).toThrow();
   });
 
+  it("shows a person nothing hidden", async () => {
+    let shown = "";
+    const { call, kernel } = await world({
+      approver: {
+        ask: async ({ summary }) => {
+          shown = summary;
+          return { yes: false, reason: "no" };
+        },
+      },
+    });
+    kernel.rule = () => asks();
+    await call("bash", { command: "echo \u202e\u0007ok" });
+    expect(shown).toBe("bash: echo ok");
+  });
+
   it("goes to the approver with what will happen, and its answer counts", async () => {
     const seen: Question[] = [];
     let yes = true;
@@ -268,12 +283,12 @@ describe("the limits of a call", () => {
   });
 
   it("stop a tool when the run is stopped", async () => {
-    const { call } = await world({
-      settings: ALL_OFF,
-      more: [spy([], slow(true), { changes: true })],
-    });
     const stop = new AbortController();
-    setTimeout(() => stop.abort(), 20);
+    const run: Action["run"] = (context) => {
+      setTimeout(() => stop.abort(), 5);
+      return slow(true)(context);
+    };
+    const { call } = await world({ settings: ALL_OFF, more: [spy([], run, { changes: true })] });
     expect(await call("spy", {}, stop.signal)).toMatchObject({
       code: "ERR_TOOL_FAILED",
       effect: "unknown",
@@ -307,6 +322,19 @@ describe("credentials in a result", () => {
     expect((await call("spy", {})).text).toBe(
       "κλειδί [key removed], [key removed] and [key removed]\n[private key removed]\nAuthorization: Bearer [token removed]\nτέλος sk-1 AKIA",
     );
+  });
+
+  it("are taken out of the line that goes into the record and to whoever is asked", async () => {
+    const { call, kernel, events } = await world({
+      approver: { ask: async () => ({ yes: true }) },
+    });
+    const command = `curl -H "Authorization: Bearer ${"t0k".repeat(8)}" ${key}`;
+    await call("code", { script: `await tools.bash({ command: ${JSON.stringify(command)} })` });
+    expect(events("inside_call")[0]?.summary).toBe(
+      'bash: curl -H "Authorization: Bearer [token removed]" [key removed]',
+    );
+    // The command itself is not changed: the kernel judges it as it is.
+    expect(kernel.commands[0]?.request.command).toEqual({ shell: command });
   });
 
   it("are taken out by the filter of the caller too, and out of what a script gets", async () => {

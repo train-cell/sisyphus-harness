@@ -33,7 +33,8 @@ export class Shelf {
         names.filter((name) => !this.direct.some((tool) => tool.name === name));
       for (const name of [...change.removed, ...change.changed]) this.#loaded.delete(name);
       const parts = [
-        ["New", mine(change.added)],
+        // Without `tool_search` nobody could call them before the next run.
+        ["New", settings.deferral ? mine(change.added) : []],
         ["Changed, so load them again", mine(change.changed)],
         ["Gone", change.removed],
       ] as const;

@@ -112,7 +112,9 @@ export class Pipeline {
         throw new ToolError(code, reason, "none");
       }
     }
-    const action = await tool.prepare(values, context);
+    const planned = await tool.prepare(values, context);
+    // This line goes into the record and to whoever is asked.
+    const action = { ...planned, summary: this.#redact(planned.summary) };
     if (!tool.changes && action.effects.length > 0) {
       const text = `the tool ${tool.name} says that it only reads and has planned a change`;
       throw new ToolError("ERR_TOOL_INVALID", text, "none");
@@ -209,14 +211,17 @@ export class Pipeline {
     }
   }
 
-  #clean(outcome: Outcome, maxBytes: number, changedByHook: boolean): Outcome {
+  readonly #redact: Redact = (text) => {
     const more = this.#options.redact;
-    const redact: Redact = (text) => (more === undefined ? byForm(text) : more(byForm(text)));
-    const text = shortened(redact(outcome.text), maxBytes, "They were not kept.");
+    return more === undefined ? byForm(text) : more(byForm(text));
+  };
+
+  #clean(outcome: Outcome, maxBytes: number, changedByHook: boolean): Outcome {
+    const text = shortened(this.#redact(outcome.text), maxBytes, "They were not kept.");
     const note = changedByHook ? "[a hook has changed the arguments of this call]\n" : "";
     const { value, ...rest } = outcome;
     if (value === undefined) return { ...rest, text: note + text };
-    const clean = redactValue(value, redact);
+    const clean = redactValue(value, this.#redact);
     if (Buffer.byteLength(JSON.stringify(clean)) > maxBytes) {
       const why = "the result is larger than a script may get. Ask for less at once.";
       return { ok: false, code: "ERR_OUTPUT_LIMIT", text: why, effect: outcome.effect ?? "done" };

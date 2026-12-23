@@ -119,6 +119,8 @@ describe("the system prompt", () => {
     expect(text).toMatch(/- a: Does a\n\nSkills/);
     // Nothing that changes by itself: no date, no folder of this computer.
     expect(text).not.toMatch(/\b20\d\d\b|\/x\b/);
+    const all = systemPrompt({ contract: { ...contract, editable_scope: ["."] } });
+    expect(all).toContain("You may change: the whole project.");
     expect(systemPrompt({ contract: { ...contract, mode: "plan" } })).not.toContain(
       "You may change",
     );

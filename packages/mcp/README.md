@@ -16,7 +16,8 @@ await servers.close();                        // says for each program whether i
 - **Checked before use:** the schema of each tool, its name, the size of the list, of messages and of results. A tool that
   does not pass is named in `status()`, and the others work.
 - **Deadlines and cancel.** After a deadline or a cancel the server gets `notifications/cancelled`. A program is then ended,
-  and the call is over only when nobody of its process group is left. It starts again with the next call, at most three times.
+  and the call is over only when nobody of its process group is left. It starts again with the next call, at most
+  three times without a good answer in between.
 - **A timeout is no proof.** A change without an answer is `unknown`. The runtime looks, and a person decides. No request is
   sent twice.
 - **A server that floods** or sends what nobody can read is stopped, and the call says why.

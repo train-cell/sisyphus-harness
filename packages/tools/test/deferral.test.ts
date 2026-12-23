@@ -78,6 +78,34 @@ describe("tool_search", () => {
     expect(refused.code).toBe("ERR_DENIED");
   });
 
+  it("shows a definition whole or not at all", async () => {
+    const big = (name: string, letters: number) =>
+      toolOf(name, { description: `Big. ${"x".repeat(letters)}` });
+    const settings = { ...ALL_OFF, deferral: true, outputBytes: 4_000 };
+    const more = [big("one", 2_000), big("two", 2_000), big("three", 5_000)];
+    const { call } = await world({ more, settings });
+    const both = await call("tool_search", { load: ["one", "two"] });
+    expect(both.text).toContain('"name":"one"');
+    expect(both.text).toMatch(/Not loaded, because the answer would be too long: two\.$/);
+    expect(Buffer.byteLength(both.text)).toBeLessThanOrEqual(4_000);
+    expect((await call("tool_search", { call: "one", arguments: {} })).ok).toBe(true);
+    expect((await call("tool_search", { call: "two", arguments: {} })).code).toBe(
+      "ERR_TOOL_NOT_LOADED",
+    );
+    expect((await call("tool_search", { load: ["three"] })).code).toBe("ERR_TOOL_TOO_LARGE");
+    expect((await call("tool_search", { call: "three" })).code).toBe("ERR_TOOL_TOO_LARGE");
+  });
+
+  it("says nothing about new tools to a model that could not load them", async () => {
+    const { registry, tools } = await world({ more: [weather], settings: ALL_OFF });
+    registry.replace("mcp:test", [weather, toolOf("new_one")]);
+    expect(await tools.steering()()).toEqual([]);
+    registry.replace("mcp:test", []);
+    expect(await tools.steering()()).toEqual([
+      "[harness] The tools of mcp:test have changed. Gone: new_one, weather.",
+    ]);
+  });
+
   it("never calls itself or a script", async () => {
     const { call } = await world();
     for (const name of ["tool_search", "code"])

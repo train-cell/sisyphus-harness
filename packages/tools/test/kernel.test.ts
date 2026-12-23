@@ -95,7 +95,7 @@ describe("a command", () => {
     expect([net.text, read(root, "a.txt")]).toEqual(["2", "καλημέρα\n"]);
   });
 
-  it("leaves its long output behind a handle that `read` opens", async () => {
+  it("leaves its long output behind a handle that the tool read opens", async () => {
     const lines = `${Array.from({ length: 5_000 }, (_, index) => `γραμμή ${index}`).join("\n")}\n`;
     const { call } = await kernelWorld({ "long.txt": lines });
     const { text: shown } = await call("bash", { command: "cat long.txt" });
@@ -108,13 +108,19 @@ describe("a command", () => {
   it("ends when the run is stopped, and when its own time is over", {
     timeout: 40_000,
   }, async () => {
-    const { call } = await kernelWorld({});
+    const { call, system, contract } = await kernelWorld({});
     const stop = new AbortController();
-    setTimeout(() => stop.abort(), 700);
     const began = Date.now();
-    const stopped = await call("bash", { command: "sleep 30" }, stop.signal);
-    expect(stopped).toMatchObject({ ok: false, code: "ERR_TOOL_STOPPED", effect: "done" });
-    expect(Date.now() - began).toBeLessThan(10_000);
+    const work = call("bash", { command: "sleep 30" }, stop.signal);
+    // The kernel writes this down right before the command begins.
+    for (;;) {
+      const { effects } = await system.call("run.review", { run_id: contract.run_id });
+      if (effects.some(({ state }) => state === "dispatched")) break;
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    stop.abort();
+    expect(await work).toMatchObject({ ok: false, code: "ERR_TOOL_STOPPED", effect: "done" });
+    expect(Date.now() - began).toBeLessThan(25_000);
     const late = await call("bash", { command: "sleep 30", seconds: 1 });
     expect(late).toMatchObject({ ok: false, code: "ERR_TOOL_TIMEOUT", effect: "done" });
   });

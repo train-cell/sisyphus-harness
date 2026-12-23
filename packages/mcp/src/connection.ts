@@ -106,10 +106,10 @@ export class McpConnection {
     }
     try {
       const options = { signal, timeoutMs: this.limits.callMs };
-      return {
-        kind: "result",
-        result: await session.client.callTool(name, { ...values }, options),
-      };
+      const result = await session.client.callTool(name, { ...values }, options);
+      // It works, so what ended it before is over.
+      this.#starts = 1;
+      return { kind: "result", result };
     } catch (error) {
       const failure = failureOf(error);
       // The next call gets a new session. This one was not taken, and it is not sent again by itself.

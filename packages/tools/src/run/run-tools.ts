@@ -78,7 +78,7 @@ export class RunTools implements ToolHost, ToolGate {
     const code = codeTool(this.shelf, changes, { ...SCRIPT_LIMITS, ...options.scriptLimits });
     const callers = [
       ...(settings.codeMode ? [code] : []),
-      ...(settings.deferral ? [toolSearchTool(this.shelf, changes)] : []),
+      ...(settings.deferral ? [toolSearchTool(this.shelf, changes, settings.outputBytes)] : []),
     ].filter((tool) => tool_classes.includes(tool.toolClass));
     this.#callers = new Map(callers.map((tool) => [tool.name, tool]));
     this.tools = [...this.shelf.direct, ...callers].map(specOf);

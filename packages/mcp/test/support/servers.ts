@@ -154,6 +154,18 @@ export async function withServers(
   return { ...at, servers };
 }
 
+/** A signal that comes when the server has the call, however long that takes on a busy computer. */
+export function stopWhenCalled(server: StandIn): AbortSignal {
+  const stop = new AbortController();
+  const look = setInterval(() => {
+    if (!server.log().some(({ method }) => method === "tools/call")) return;
+    clearInterval(look);
+    stop.abort();
+  }, 20);
+  look.unref();
+  return stop.signal;
+}
+
 /** Whether a program is there. The signal 0 only asks. */
 export function isAlive(pid: number | undefined): boolean {
   if (pid === undefined) throw new Error("no process id was written down");

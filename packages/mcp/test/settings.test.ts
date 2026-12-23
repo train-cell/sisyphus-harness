@@ -28,6 +28,7 @@ describe("the settings of a server", () => {
     ["no address", { ...http, url: "example" }, "no usable address"],
     ["another protocol", { ...http, url: "file:///etc/passwd" }, "no usable address"],
     ["a password in the address", { ...http, url: "https://a:b@example.com" }, "password"],
+    ["a key in the address", { ...http, url: "https://example.com/mcp?api_key=x" }, "credential"],
     ["plain HTTP to another computer", { ...http, url: "http://example.com" }, "needs https"],
     [
       "a name that only begins like this computer",

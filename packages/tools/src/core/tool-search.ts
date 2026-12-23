@@ -17,7 +17,12 @@ export const MAX_LINE = 100;
 /** Longer than any tool that it can call. */
 const TIMEOUT_MS = 1_200_000;
 
-export function toolSearchTool(shelf: Shelf, changes: boolean): Tool {
+/** Room for what stands around the definitions. */
+const FRAME_BYTES = 600;
+
+/** `outputBytes`: what the model reads of one result. A definition is shown whole or not at all. */
+export function toolSearchTool(shelf: Shelf, changes: boolean, outputBytes: number): Tool {
+  const room = outputBytes - FRAME_BYTES;
   return withoutRights({
     name: TOOL_SEARCH,
     source: CORE,
@@ -45,12 +50,12 @@ export function toolSearchTool(shelf: Shelf, changes: boolean): Tool {
       }
       if (way === "load") {
         const names = values.load as string[];
-        return done(`tool_search load ${names.join(", ")}`, async () => loaded(shelf, names));
+        return done(`tool_search load ${names.join(", ")}`, async () => loaded(shelf, names, room));
       }
       const name = String(values.call);
       const tool = shelf.find(name);
       if (!shelf.knows(name)) {
-        const text = `you have not seen the definition of ${name}. Here it is, so call it again if it fits.\n${define(shelf.load(name))}`;
+        const text = `you have not seen the definition of ${name}. Here it is, so call it again if it fits.\n${await loaded(shelf, [name], room)}`;
         throw new ToolError("ERR_TOOL_NOT_LOADED", text, "none");
       }
       return {
@@ -93,10 +98,29 @@ function found(shelf: Shelf, words: string): string {
   return [...hits.map(lineOf), "Load the ones you need."].join("\n");
 }
 
-async function loaded(shelf: Shelf, names: readonly string[]): Promise<string> {
+async function loaded(shelf: Shelf, names: readonly string[], room: number): Promise<string> {
   // All of them or none, so a wrong name is not lost behind the others.
-  for (const name of names) shelf.find(name);
-  return names.map((name) => define(shelf.load(name))).join("\n");
+  const found = names.map((name) => ({ name, text: define(shelf.find(name)) }));
+  const shown: string[] = [];
+  const left: string[] = [];
+  let used = 0;
+  for (const { name, text } of found) {
+    const size = Buffer.byteLength(text) + 1;
+    if (size > room) {
+      const why = `the definition of ${name} has ${size} bytes, more than you can be shown (${room})`;
+      throw new ToolError("ERR_TOOL_TOO_LARGE", why, "none");
+    }
+    if (used + size > room) {
+      left.push(name);
+      continue;
+    }
+    used += size;
+    shown.push(text);
+    shelf.load(name);
+  }
+  if (left.length > 0)
+    shown.push(`Not loaded, because the answer would be too long: ${left.join(", ")}.`);
+  return shown.join("\n");
 }
 
 /** The definition in the form in which a provider would get it, with what the harness knows about the tool. */

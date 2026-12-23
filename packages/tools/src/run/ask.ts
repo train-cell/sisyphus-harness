@@ -4,6 +4,7 @@
  */
 import type { TaskContract } from "@harness/runtime";
 import type { KernelAccess } from "../kernel/access.ts";
+import { visible } from "../text.ts";
 import type { ActionRequest } from "../tool.ts";
 import type { Approver, PermissionAnswer } from "./approver.ts";
 
@@ -46,7 +47,7 @@ export async function askSomebody(
   const answeredBy = answer?.answered_by ?? "review";
   const ring = answer?.ring ?? null;
   const given = await approver.ask(
-    { contract, tool, summary, request, reason, answeredBy, ring },
+    { contract, tool, summary: visible(summary), request, reason, answeredBy, ring },
     signal,
   );
   if (!given.yes) return no("ERR_APPROVAL_DENIED", `it was not allowed: ${given.reason}`);

@@ -37,7 +37,9 @@ if (mode === "good") {
     if (method?.startsWith("notifications/")) log(behavior, { method, params });
   });
   const transport = new StdioServerTransport();
-  if (behavior.stubborn !== true) process.stdin.on("end", () => process.exit(0));
+  // What came right before the end is still worked on.
+  if (behavior.stubborn !== true)
+    process.stdin.on("end", () => setTimeout(() => process.exit(0), 100));
   await goodServer(behavior).connect(transport);
 } else {
   const lines = createInterface({ input: process.stdin });

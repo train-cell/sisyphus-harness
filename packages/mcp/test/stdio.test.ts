@@ -21,6 +21,7 @@ import {
   type McpWorld,
   program,
   saysYes,
+  stopWhenCalled,
   withServers,
 } from "./support/servers.ts";
 
@@ -111,9 +112,7 @@ describe("a call that is cancelled", () => {
   it("tells the server, and is over only when its program has ended", async () => {
     const server = program();
     const at = await withServers([server.settings], direct);
-    const stop = new AbortController();
-    setTimeout(() => stop.abort(), 300);
-    const done = await at.call("mcp__demo__slow", {}, stop.signal);
+    const done = await at.call("mcp__demo__slow", {}, stopWhenCalled(server));
     expect(done).toEqual({
       ok: false,
       code: "ERR_TOOL_STOPPED",
@@ -159,12 +158,15 @@ describe("a call that is cancelled", () => {
   it("starts the server again for the next call", async () => {
     const server = program();
     const at = await withServers([server.settings], direct);
-    const stop = new AbortController();
-    setTimeout(() => stop.abort(), 200);
-    await at.call("mcp__demo__slow", {}, stop.signal);
+    await at.call("mcp__demo__slow", {}, stopWhenCalled(server));
     expect(at.servers.status()[0]?.state).toBe("idle");
     expect((await at.call("mcp__demo__echo", { text: "πάλι" })).text).toBe("Είπες: πάλι");
     expect(server.log().filter(({ method }) => method === "started")).toHaveLength(2);
+    // A good answer in between begins the count again, so a long run can cancel often.
+    for (let round = 0; round < 4; round += 1) {
+      await at.call("mcp__demo__slow", {}, AbortSignal.timeout(150));
+      expect((await at.call("mcp__demo__echo", { text: "x" })).ok).toBe(true);
+    }
   });
 });
 

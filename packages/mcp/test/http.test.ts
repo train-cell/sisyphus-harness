@@ -3,7 +3,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { ALL_OFF } from "@harness/tools";
 import { afterEach, describe, expect, it } from "vitest";
 import { asks, denies } from "../../tools/test/support/world.ts";
-import { closeServers, overHttp, saysYes, withServers } from "./support/servers.ts";
+import { closeServers, overHttp, saysYes, stopWhenCalled, withServers } from "./support/servers.ts";
 
 afterEach(closeServers);
 const direct = { settings: ALL_OFF };
@@ -72,9 +72,7 @@ describe("a call over HTTP that gets no result", () => {
   it("is cancelled in the server too, and a change stays unknown, because the server is elsewhere", async () => {
     const server = await overHttp();
     const at = await withServers([server.settings], direct);
-    const stop = new AbortController();
-    setTimeout(() => stop.abort(), 200);
-    expect(await at.call("mcp__demo__slow", {}, stop.signal)).toEqual({
+    expect(await at.call("mcp__demo__slow", {}, stopWhenCalled(server))).toEqual({
       ok: false,
       code: "ERR_TOOL_STOPPED",
       text: "demo was told to stop. It runs elsewhere, so nobody here knows whether it still works on this.",
@@ -100,7 +98,9 @@ describe("a call over HTTP that gets no result", () => {
     ["wrong-json", "ERR_MCP_LOST", "unknown", "JSON"],
     ["flood-line", "ERR_MCP_LOST", "unknown", "exceeds 100000 bytes"],
   ] as const)("%s", async (mode, code, effect, why) => {
-    const server = await overHttp({ mode }, { limits: { callMs: 500, messageBytes: 100_000 } });
+    // Only the one that hangs may run into its time, also on a busy computer.
+    const callMs = mode === "hang-call" ? 500 : 15_000;
+    const server = await overHttp({ mode }, { limits: { callMs, messageBytes: 100_000 } });
     const at = await withServers([server.settings], direct);
     const done = await at.call("mcp__demo__note", { text: "x" });
     expect(done).toMatchObject({ ok: false, code, effect });

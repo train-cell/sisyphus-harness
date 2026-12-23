@@ -74,8 +74,11 @@ export class ServerProgram {
 
   /** Closes its input, then tells it to end, then kills it. Says what is certain about its end. */
   async stop(): Promise<ProgramEnd> {
-    await this.transport.close();
-    return this.ended;
+    const all = this.transport.close().then(() => this.ended);
+    // What the system itself holds does not even end when it is killed, and nobody waits for that.
+    const most = BY_ITSELF_MS + 2 * this.#options.stopMs + 2 * AFTER_KILL_MS;
+    const late = pause(most, { ended: false, killed: true }, { ref: false });
+    return Promise.race([all, late]);
   }
 
   async #open(handlers: McpPipeHandlers): Promise<McpPipe> {

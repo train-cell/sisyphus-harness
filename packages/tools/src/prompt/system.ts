@@ -42,7 +42,7 @@ export function corePrompt({ contract }: Pick<PromptParts, "contract">): string 
   const scope =
     mode === "plan" || places.length === 0
       ? ""
-      : ` You may change: ${places.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
+      : ` You may change: ${editable_scope.includes(".") ? "the whole project" : places.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
   return [
     `You are ${BRAND.name}, a coding agent.`,
     RULES,

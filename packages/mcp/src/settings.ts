@@ -20,7 +20,7 @@ export interface ServerLimits {
   readonly defects: number;
   /** Messages that nobody asked for, in one second. */
   readonly notices: number;
-  /** How often the program is started again after it ended. */
+  /** How often it is started again after it ended, without one good answer in between. */
   readonly restarts: number;
 }
 
@@ -101,6 +101,8 @@ function addressProblem(address: string): string | null {
   const url = URL.canParse(address) ? new URL(address) : null;
   if (url === null || !["http:", "https:"].includes(url.protocol)) return "has no usable address";
   if (url.username !== "" || url.password !== "") return "has a password in its address";
+  if ([...url.searchParams.keys()].some((name) => SECRET.test(name)))
+    return "has a credential in its address. It would be stored as plain text";
   const isOpen = url.protocol === "http:" && !LOOPBACK.test(url.hostname);
   return isOpen ? "is on another computer and needs https" : null;
 }

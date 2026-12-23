@@ -125,8 +125,8 @@ describe("what a script does not have", () => {
     ["a module through eval", "return await (0, eval)(\"import('node:child_process')\")"],
     ["an import line", 'import fs from "node:fs"; return 1'],
     ["the program through a constructor", 'return Array.constructor("return process")().pid'],
-    ["the tool `code` itself", 'return await tools.code({ script: "return 1" })'],
-    ["the tool `tool_search`", 'return await tools.tool_search({ query: "x" })'],
+    ["the tool code itself", 'return await tools.code({ script: "return 1" })'],
+    ["the tool tool_search", 'return await tools.tool_search({ query: "x" })'],
   ])("%s", async (_what, text) => {
     const { call, events } = await world();
     const done = await call("code", script(text));
@@ -177,15 +177,15 @@ describe("the limits of a script", () => {
   it("stop it when the run is stopped, and the command that it waits for", async () => {
     const { call, kernel } = await world();
     let stopped = false;
+    const stop = new AbortController();
     kernel.onCommand = (_ask, signal) =>
       new Promise((done) => {
+        setTimeout(() => stop.abort(), 20);
         signal.addEventListener("abort", () => {
           stopped = true;
           done(kernel.end({ end: "stopped", code: null }));
         });
       });
-    const stop = new AbortController();
-    setTimeout(() => stop.abort(), 100);
     const done = await call(
       "code",
       script('return await tools.bash({ command: "sleep 100" })'),
