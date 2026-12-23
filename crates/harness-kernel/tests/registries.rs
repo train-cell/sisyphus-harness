@@ -46,7 +46,7 @@ fn seed_three_of_each(home: &Home) {
     ] {
         let made = system.call(
             "cron.register",
-            json!({"job_id": job, "name": name, "trigger": {"kind": "cron_expression", "expression": "0 2 * * *"}, "missed_run_policy": "skip", "permissions": [], "timezone": "Europe/Athens", "origin_kind": "human", "blueprint_sha256": "ab".repeat(32), "delivery_channel": null, "quiet_hours": null, "next_run_utc": null}),
+            json!({"job_id": job, "name": name, "trigger": {"kind": "cron_expression", "expression": "0 2 * * *"}, "missed_run_policy": "skip", "permissions": [], "timezone": "Europe/Athens", "origin_kind": "human", "blueprint_sha256": "ab".repeat(32), "delivery_channel": null, "quiet_hours": null, "next_run_utc": MOMENT}),
         );
         assert_eq!(made["result"]["job_id"], json!(job), "registered: {made}");
     }
@@ -164,33 +164,46 @@ fn a_list_refuses_a_wrong_limit_an_unknown_key_a_bad_cursor_and_a_stranger() {
     }
 }
 
+/// The planned moment of the seeded jobs, and the one after it.
+const MOMENT: &str = "2026-03-29T00:30:00.000Z";
+const NEXT: &str = "2026-03-30T00:30:00.000Z";
+
+/// A report about `MOMENT` of job-a with more members.
+fn report(more: Value) -> Value {
+    let mut report =
+        json!({"job_id": "job-a", "scheduled_utc": MOMENT, "at_utc": "2026-03-29T00:31:00.000Z"});
+    for (key, value) in more.as_object().expect("an object") {
+        report[key] = value.clone();
+    }
+    report
+}
+
 #[test]
 fn a_recorded_cron_execution_is_for_the_system_and_a_repeat_answers_the_first_time() {
     let home = Home::new();
     let _kernel = start(&home);
     seed_three_of_each(&home);
-    let params = json!({"job_id": "job-a", "scheduled_utc": "2026-03-29T00:30:00.000Z", "started_utc": "2026-03-29T00:30:00.000Z", "finished_utc": "2026-03-29T00:31:00.000Z", "ok": true, "tokens_used": 42});
-    let refused = owner(&home).call("cron.record_execution", params.clone());
+    let begin =
+        report(json!({"status": "running", "next_run_utc": NEXT, "command_id": "cmd-exec-1"}));
+    let refused = owner(&home).call("cron.record_execution", begin.clone());
     assert_eq!(
         code(&refused),
         json!("ERR_DENIED"),
         "the owner may not record: {refused}"
     );
     let mut system = system(&home);
-    let mut params = params;
-    params["command_id"] = json!("cmd-exec-1");
-    let recorded = system.call("cron.record_execution", params.clone());
+    let recorded = system.call("cron.record_execution", begin.clone());
     assert_eq!(
         recorded["result"]["status"],
-        json!("succeeded"),
+        json!("running"),
         "recorded: {recorded}"
     );
     // A repeat with the same request answers the first time, and changes nothing (decision 0002, "Repeats").
-    let again = system.call("cron.record_execution", params.clone());
+    let again = system.call("cron.record_execution", begin.clone());
     assert_eq!(again["result"], recorded["result"], "a repeat: {again}");
     // The same command with other content is a command conflict, and changes nothing.
-    let mut other = params.clone();
-    other["tokens_used"] = json!(999_999);
+    let mut other = begin.clone();
+    other["next_run_utc"] = json!(null);
     let conflict = system.call("cron.record_execution", other);
     assert_eq!(
         code(&conflict),
@@ -198,7 +211,7 @@ fn a_recorded_cron_execution_is_for_the_system_and_a_repeat_answers_the_first_ti
         "other content under the command: {conflict}"
     );
     // Another command for the same moment finds the moment taken: a conflict too.
-    let mut fresh = params;
+    let mut fresh = begin;
     fresh
         .as_object_mut()
         .expect("an object")
@@ -209,8 +222,156 @@ fn a_recorded_cron_execution_is_for_the_system_and_a_repeat_answers_the_first_ti
         json!("ERR_COMMAND_CONFLICT"),
         "the moment is taken: {taken}"
     );
-    let wrong = system.call("cron.record_execution", json!({"job_id": "job-b", "scheduled_utc": "yesterday", "started_utc": "2026-03-29T00:30:00.000Z", "finished_utc": "2026-03-29T00:31:00.000Z", "ok": true, "tokens_used": 0}));
-    assert_eq!(code(&wrong), json!("ERR_CONTRACT_RULE"), "{wrong}");
+}
+
+#[test]
+fn an_execution_is_begun_taken_over_and_ended_and_the_owner_reads_it() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    seed_three_of_each(&home);
+    let mut system = system(&home);
+    let mut step = |more: Value| system.call("cron.record_execution", report(more));
+    let begun = step(json!({"status": "running", "next_run_utc": NEXT, "summary": {"missed": 2}}));
+    assert_eq!(begun["result"]["lease_epoch"], json!(0), "{begun}");
+    let taken = step(json!({"status": "running", "lease_epoch": 0}));
+    assert_eq!(taken["result"]["lease_epoch"], json!(1), "{taken}");
+    let late = step(json!({"status": "succeeded", "lease_epoch": 0, "tokens_used": 5}));
+    assert_eq!(code(&late), json!("ERR_STALE_LEASE"), "{late}");
+    let ended = step(
+        json!({"status": "failed", "lease_epoch": 1, "tokens_used": null,
+        "delivery_status": "queued", "summary": {"text": "ο δίσκος ήταν γεμάτος"}}),
+    );
+    let ended = &ended["result"];
+    assert_eq!(ended["status"], json!("failed"), "{ended}");
+    assert_eq!(ended["tokens_used"], json!(null), "unknown is not zero");
+    assert_eq!(
+        ended["summary"],
+        json!({"missed": 2, "text": "ο δίσκος ήταν γεμάτος"})
+    );
+    let skipped = system.call(
+        "cron.record_execution",
+        json!({"job_id": "job-b", "scheduled_utc": MOMENT, "at_utc": MOMENT, "status": "skipped_quiet",
+            "next_run_utc": NEXT}),
+    );
+    assert_eq!(
+        skipped["result"]["finished_utc"],
+        json!(MOMENT),
+        "{skipped}"
+    );
+    let mut owner = owner(&home);
+    let mut history = |more: Value| {
+        let mut asked = json!({"job_id": "job-a"});
+        for (key, value) in more.as_object().expect("an object") {
+            asked[key] = value.clone();
+        }
+        owner.call("cron.history", asked)
+    };
+    assert_eq!(history(json!({}))["result"], json!([ended]));
+    assert_eq!(history(json!({"status": "succeeded"}))["result"], json!([]));
+    assert_eq!(
+        history(json!({"before_utc": MOMENT, "limit": 5}))["result"],
+        json!([])
+    );
+    for wrong in [
+        json!({"limit": 0}),
+        json!({"limit": 1001}),
+        json!({"before_utc": "χθες"}),
+    ] {
+        let refused = history(wrong.clone());
+        assert_eq!(
+            code(&refused),
+            json!("ERR_CONTRACT_RULE"),
+            "{wrong}: {refused}"
+        );
+    }
+}
+
+#[test]
+fn a_report_that_says_more_or_less_than_its_step_is_refused_and_changes_nothing() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    seed_three_of_each(&home);
+    let mut system = system(&home);
+    for (wrong, at) in [
+        (json!({"status": "running"}), "/next_run_utc"),
+        (
+            json!({"status": "running", "next_run_utc": NEXT, "tokens_used": 1}),
+            "/tokens_used",
+        ),
+        (
+            json!({"status": "running", "next_run_utc": MOMENT}),
+            "/next_run_utc",
+        ),
+        (
+            json!({"status": "running", "next_run_utc": "αύριο"}),
+            "/next_run_utc",
+        ),
+        (
+            json!({"status": "succeeded", "next_run_utc": NEXT}),
+            "/status",
+        ),
+        (
+            json!({"status": "running", "lease_epoch": 0, "next_run_utc": NEXT}),
+            "/next_run_utc",
+        ),
+        (
+            json!({"status": "running", "lease_epoch": 0, "summary": {}}),
+            "/summary",
+        ),
+        (
+            json!({"status": "running", "next_run_utc": NEXT, "at_utc": "2026-03-29T00:29:00.000Z"}),
+            "/at_utc",
+        ),
+        (
+            json!({"status": "running", "next_run_utc": NEXT, "scheduled_utc": "yesterday"}),
+            "/scheduled_utc",
+        ),
+    ] {
+        let refused = system.call("cron.record_execution", report(wrong.clone()));
+        assert_eq!(
+            code(&refused),
+            json!("ERR_CONTRACT_RULE"),
+            "{wrong}: {refused}"
+        );
+        let message = refused["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.starts_with(&format!("{at}: ")),
+            "{wrong}: {refused}"
+        );
+    }
+    let unknown = report(json!({"status": "done", "next_run_utc": NEXT}));
+    let unknown = system.call("cron.record_execution", unknown);
+    assert_eq!(unknown["error"]["code"], json!(-32602), "{unknown}");
+    let history = system.call("cron.history", json!({"job_id": "job-a"}));
+    assert_eq!(history["result"], json!([]));
+}
+
+#[test]
+fn a_job_is_asked_for_now_by_the_owner_and_a_resume_brings_its_new_plan() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    seed_three_of_each(&home);
+    let mut owner = owner(&home);
+    let far = "2999-01-01T00:00:00.000Z";
+    let mut job = |method: &str, more: Value| {
+        let mut asked = json!({"job_id": "job-a"});
+        for (key, value) in more.as_object().expect("an object") {
+            asked[key] = value.clone();
+        }
+        owner.call(method, asked)
+    };
+    job("cron.pause", json!({}));
+    let paused = job("cron.trigger_now", json!({}));
+    assert_eq!(code(&paused), json!("ERR_INVALID_TRANSITION"), "{paused}");
+    let resumed = job("cron.resume", json!({"next_run_utc": far}));
+    assert_eq!(resumed["result"]["next_run_utc"], json!(far), "{resumed}");
+    let asked = job("cron.trigger_now", json!({"command_id": "cmd-now-1"}));
+    let due = asked["result"]["next_run_utc"].clone();
+    assert!(due.as_str().is_some_and(|due| due < far), "{asked}");
+    let twice = job("cron.trigger_now", json!({}));
+    assert_eq!(twice["result"]["next_run_utc"], due, "it is due already");
+    let nobody = owner.call("cron.trigger_now", json!({"job_id": "job-none"}));
+    assert_eq!(code(&nobody), json!("ERR_NOT_FOUND"), "{nobody}");
 }
 
 #[test]

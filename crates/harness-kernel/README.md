@@ -179,7 +179,7 @@ Registered now, by namespace (69 methods):
   `outbox_ack`, `save_handoff`, `get_latest_handoff`, `append_entry`, `get_branch`, `prune_expired`.
 - `store.*`: `put_blob`, `get_blob`, `stage_candidate`, `get_manifest`, `list_artifacts`, `list_organs`,
   `check_drift`, `rollback`, `approve_and_promote`, `archive_organ`, `restore_organ`.
-- `cron.*`: `register`, `pause`, `resume`, `history`, `list`, `record_execution`.
+- `cron.*`: `register`, `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
 - `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`. `ideas.*`: `add`, `resolve`, `list`.
 - `memory.*`: `get_note`, `fts_search`, `index_sync` (system only), `list_probation`.
 - `arena.*`: `register_experiment`, `record_run`, `record_result`, `report`.

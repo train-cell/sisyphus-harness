@@ -2,10 +2,11 @@
 //! (plan Appendix B). Each is a thin call over the ledger's function, with its parameters decoded as the
 //! ledger takes them. Methods that no ledger function serves yet stay out of the table's `Registered` state.
 
-use super::{Context, decode, ledger_call, write};
+use super::{Context, decode, ledger_call, write, write_with};
 use crate::errors::KernelError;
+use harness_ledger::Space;
 use harness_ledger::arena::{NewArenaRun, NewExperiment, NewResult};
-use harness_ledger::cron::{MissedRunPolicy, NewJob, OriginKind};
+use harness_ledger::cron::{Ending, HistoryQuery, MissedRunPolicy, Moment, NewJob, OriginKind};
 use harness_ledger::error::LedgerError;
 use harness_ledger::evolution::ideas::{self, IdeaState};
 use harness_ledger::flags::{self, FlagSetting};
@@ -13,9 +14,10 @@ use harness_ledger::lists;
 use harness_ledger::memory;
 use harness_ledger::profiles;
 use harness_ledger::{arena, cron};
+use harness_protocol::contracts_generated::cron_generated::CronStatus;
 use harness_protocol::validate;
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value, json};
 
 #[derive(Serialize, Deserialize)]
 struct FlagRef {
@@ -131,9 +133,14 @@ pub fn cron_register(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     )
 }
 
-/// The members of a pause or a resume: the job, and the `enabled` state the caller saw, when it names one.
+fn job_value(record: &cron::JobRecord) -> Result<Value, LedgerError> {
+    serde_json::to_value(record)
+        .map_err(|_| LedgerError::Internal("a job does not serialize".into()))
+}
+
+/// The members of a pause: the job, and the `enabled` state the caller saw, when it names one.
 #[derive(Serialize, Deserialize)]
-struct JobStateChange {
+struct JobPause {
     job_id: String,
     expected: Option<bool>,
 }
@@ -141,36 +148,74 @@ struct JobStateChange {
 /// `cron.pause`: the job does not run until it is resumed. An `expected` that is not the job's state now is
 /// `ERR_STALE_BASE`.
 pub fn cron_pause(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write(
-        context,
-        "cron.pause",
-        params,
-        |_, tx, request: JobStateChange| {
-            let record = cron::set_enabled_in(tx, &request.job_id, false, request.expected)?;
-            serde_json::to_value(record)
-                .map_err(|_| LedgerError::Internal("a job does not serialize".into()))
-        },
-    )
+    write(context, "cron.pause", params, |_, tx, request: JobPause| {
+        job_value(&cron::pause_in(tx, &request.job_id, request.expected)?)
+    })
 }
 
-/// `cron.resume`: the job runs again on its schedule. The same `expected` rule as `cron.pause`.
+/// The members of a resume. `next_run_utc` is the new plan: without it the old one stays, and its moments count as missed.
+#[derive(Serialize, Deserialize)]
+struct JobResume {
+    job_id: String,
+    expected: Option<bool>,
+    next_run_utc: Option<String>,
+}
+
+/// `cron.resume`: the job runs again on its schedule, and its failures in a row are forgotten. The same `expected` rule as
+/// `cron.pause`.
 pub fn cron_resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     write(
         context,
         "cron.resume",
         params,
-        |_, tx, request: JobStateChange| {
-            let record = cron::set_enabled_in(tx, &request.job_id, true, request.expected)?;
-            serde_json::to_value(record)
-                .map_err(|_| LedgerError::Internal("a job does not serialize".into()))
+        |_, tx, request: JobResume| {
+            let next = request.next_run_utc.as_deref();
+            job_value(&cron::resume_in(
+                tx,
+                &request.job_id,
+                request.expected,
+                next,
+            )?)
         },
     )
 }
 
-/// `cron.history`: the executions of one job, as the ledger keeps them.
+/// `cron.trigger_now`: the job is due right now, besides its schedule. The scheduler starts it with its next look, so the answer is
+/// the job and no result. A job that is due already stays as it is.
+pub fn cron_trigger_now(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    write(
+        context,
+        "cron.trigger_now",
+        params,
+        |ledger, tx, request: JobRef| {
+            job_value(&cron::trigger_now_in(ledger, tx, &request.job_id)?)
+        },
+    )
+}
+
+#[derive(Serialize, Deserialize)]
+struct HistoryRequest {
+    job_id: String,
+    status: Option<CronStatus>,
+    before_utc: Option<String>,
+    limit: Option<u32>,
+}
+
+/// Without a limit an answer has so many executions.
+const HISTORY_PAGE: u32 = 100;
+
+/// `cron.history`: the executions of one job, the newest moment first. `before_utc` asks for the page after a moment.
 pub fn cron_history(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: JobRef| {
-        cron::history(ledger, &request.job_id)
+    ledger_call(context, params, |ledger, request: HistoryRequest| {
+        cron::history(
+            ledger,
+            &HistoryQuery {
+                job_id: request.job_id,
+                status: request.status,
+                before_utc: request.before_utc,
+                limit: request.limit.unwrap_or(HISTORY_PAGE),
+            },
+        )
     })
 }
 
@@ -482,36 +527,107 @@ pub fn memory_index_sync(context: &Context<'_>, params: &Value) -> Result<Value,
 struct ExecutionReport {
     job_id: String,
     scheduled_utc: String,
-    started_utc: String,
-    finished_utc: String,
-    ok: bool,
-    tokens_used: i64,
+    status: CronStatus,
+    at_utc: String,
+    lease_epoch: Option<i64>,
+    #[serde(default, deserialize_with = "given")]
+    next_run_utc: Option<Option<String>>,
+    tokens_used: Option<i64>,
+    delivery_status: Option<String>,
+    summary: Option<Map<String, Value>>,
 }
 
-/// `cron.record_execution`: one finished execution of a scheduled moment (system only). A moment that is
-/// already recorded, or a paused job, is a state conflict and records nothing. The answer is the stored
-/// `CronExecution`.
+/// Tells `null` from a member that was left out.
+fn given<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
+}
+
+/// The steps of an execution that one report can be.
+enum Step {
+    Open(Moment),
+    TakeOver(i64),
+    End(Ending),
+}
+
+impl ExecutionReport {
+    /// What this report says. A member that has nothing to say in its step is refused, because its writer meant something else.
+    fn step(self) -> Result<Step, LedgerError> {
+        let refuse = |path: &str, why: &str| {
+            Err(LedgerError::ContractRule {
+                path: path.into(),
+                message: why.into(),
+            })
+        };
+        let has_result = self.tokens_used.is_some() || self.delivery_status.is_some();
+        let Some(lease_epoch) = self.lease_epoch else {
+            let Some(next_run_utc) = self.next_run_utc else {
+                return refuse(
+                    "/next_run_utc",
+                    "whoever decides a moment says what is planned after it, or null",
+                );
+            };
+            if has_result {
+                return refuse("/tokens_used", "what begins now has no result");
+            }
+            return Ok(Step::Open(Moment {
+                job_id: self.job_id,
+                scheduled_utc: self.scheduled_utc,
+                at_utc: self.at_utc,
+                next_run_utc,
+                summary: self.summary.unwrap_or_default(),
+            }));
+        };
+        if self.next_run_utc.is_some() {
+            return refuse("/next_run_utc", "the plan was made when it began");
+        }
+        if self.status == CronStatus::Running {
+            if has_result || self.summary.is_some() {
+                return refuse("/summary", "to take over changes the lease only");
+            }
+            return Ok(Step::TakeOver(lease_epoch));
+        }
+        Ok(Step::End(Ending {
+            job_id: self.job_id,
+            scheduled_utc: self.scheduled_utc,
+            lease_epoch,
+            status: self.status,
+            at_utc: self.at_utc,
+            tokens_used: self.tokens_used,
+            delivery_status: self.delivery_status,
+            summary: self.summary.unwrap_or_default(),
+        }))
+    }
+}
+
+/// `cron.record_execution`: what the scheduler did with a planned moment (system only). The status and the lease say which step it is:
+///
+/// - `running` without a lease begins the moment, `skipped_*` decides that it does not run. Both name the next moment or null;
+/// - `running` with a lease takes the execution over from a scheduler that is gone;
+/// - `succeeded`, `failed` and `cancelled` with the lease end it.
+///
+/// The answer is the stored `CronExecution`. A moment that was decided before is `ERR_COMMAND_CONFLICT`.
 pub fn cron_record_execution(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write(
+    // What has run is written down on a full disk too. A new run is not begun there.
+    let space = if params.get("lease_epoch").is_some_and(Value::is_i64) {
+        Space::Reserve
+    } else {
+        Space::Normal
+    };
+    write_with(
+        space,
         context,
         "cron.record_execution",
         params,
-        |ledger, tx, request: ExecutionReport| {
-            let recorded = cron::record_in(
-                ledger,
-                tx,
-                &request.job_id,
-                &request.scheduled_utc,
-                &request.started_utc,
-                &request.finished_utc,
-                request.ok,
-                request.tokens_used,
-            )?;
-            match recorded {
-                Some(execution) => serde_json::to_value(execution)
-                    .map_err(|_| LedgerError::Internal("an execution does not serialize".into())),
-                None => Err(LedgerError::CommandConflict),
-            }
+        |ledger, tx, report: ExecutionReport| {
+            let (job_id, scheduled) = (report.job_id.clone(), report.scheduled_utc.clone());
+            let status = report.status;
+            let execution = match report.step()? {
+                Step::Open(moment) => cron::open_in(ledger, tx, &moment, status),
+                Step::TakeOver(lease) => cron::take_over_in(tx, &job_id, &scheduled, lease),
+                Step::End(ending) => cron::end_in(tx, &ending),
+            }?;
+            serde_json::to_value(execution)
+                .map_err(|_| LedgerError::Internal("an execution does not serialize".into()))
         },
     )
 }

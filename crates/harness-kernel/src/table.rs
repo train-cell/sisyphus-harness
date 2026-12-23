@@ -529,21 +529,16 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("NewJob"))
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
-    row(
-        "cron.trigger_now",
-        OWNER_SYSTEM,
-        Global,
-        true,
-        Missing("M6.1"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
+    row("cron.trigger_now", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("JobRef"))
+        .answers(Answer::Shape("CronJob"))
+        .repeats(Repeat::CommandId),
     row("cron.pause", OWNER_SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("JobStateChange"))
+        .takes(Params::Shape("JobPause"))
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
     row("cron.resume", OWNER_SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("JobStateChange"))
+        .takes(Params::Shape("JobResume"))
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
     row("cron.record_execution", SYSTEM, Global, true, Registered)
@@ -551,7 +546,7 @@ pub const METHODS: &[Spec] = &[
         .answers(Answer::Shape("CronExecution"))
         .repeats(Repeat::CommandId),
     row("cron.history", OWNER_SYSTEM, Global, false, Registered)
-        .takes(Params::Shape("JobRef"))
+        .takes(Params::Shape("HistoryRequest"))
         .answers(Answer::Shape("[CronExecution]")),
     row("memory.index_sync", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("ProjectRef"))
@@ -990,10 +985,13 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("job_id", "string"),
             ("scheduled_utc", "string"),
-            ("started_utc", "string"),
-            ("finished_utc", "string"),
-            ("ok", "boolean"),
-            ("tokens_used", "integer"),
+            ("status", "CronStatus"),
+            ("at_utc", "string"),
+            ("lease_epoch", "?integer|null"),
+            ("next_run_utc", "?string|null"),
+            ("tokens_used", "?integer|null"),
+            ("delivery_status", "?string|null"),
+            ("summary", "?any"),
         ],
     },
     Shape {
@@ -1076,6 +1074,15 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("items", "[IdeaCard]"), ("next_cursor", "string|null")],
     },
     Shape {
+        name: "HistoryRequest",
+        fields: &[
+            ("job_id", "string"),
+            ("status", "?CronStatus"),
+            ("before_utc", "?string"),
+            ("limit", "?integer"),
+        ],
+    },
+    Shape {
         name: "IndexSync",
         fields: &[
             ("indexed", "integer"),
@@ -1084,8 +1091,20 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "JobPause",
+        fields: &[("job_id", "string"), ("expected", "?boolean")],
+    },
+    Shape {
         name: "JobRef",
         fields: &[("job_id", "string")],
+    },
+    Shape {
+        name: "JobResume",
+        fields: &[
+            ("job_id", "string"),
+            ("expected", "?boolean"),
+            ("next_run_utc", "?string"),
+        ],
     },
     Shape {
         name: "LatestHandoff",
@@ -1181,10 +1200,6 @@ pub const SHAPES: &[Shape] = &[
             ("permissions", "[PermissionGrant]"),
             ("next_run_utc", "?string|null"),
         ],
-    },
-    Shape {
-        name: "JobStateChange",
-        fields: &[("job_id", "string"), ("expected", "?boolean")],
     },
     Shape {
         name: "NewSession",

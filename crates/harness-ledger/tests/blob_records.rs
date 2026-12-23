@@ -10,7 +10,7 @@ use common::{Home, fresh_clocked, hash_of, receipt, seed_session_on};
 use harness_ledger::approvals::{self, ApprovalKind, NewApproval};
 use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult, Usage};
 use harness_ledger::blobs::{self, GRACE_SECONDS};
-use harness_ledger::cron::{self, MissedRunPolicy, NewJob, OriginKind};
+use harness_ledger::cron::{self, Ending, MissedRunPolicy, Moment, NewJob, OriginKind};
 use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::entries::{self, NewEntry};
 use harness_ledger::evolution::candidates::{
@@ -22,8 +22,9 @@ use harness_ledger::memory::{self, Layer, NoteDraft};
 use harness_ledger::runs::{self, EventDraft, RunEventRequest};
 use harness_ledger::snapshots::{self, NewSnapshot};
 use harness_ledger::{FixedClock, Ledger, outbox, sessions};
+use harness_protocol::contracts_generated::cron_generated::CronStatus;
 use harness_protocol::contracts_generated::run_generated::RunEventType;
-use serde_json::json;
+use serde_json::{Map, json};
 
 fn store(ledger: &Ledger, text: &str) -> String {
     let digest = hash_of(text);
@@ -272,7 +273,28 @@ fn every_record_that_names_content_keeps_it() {
     let message = json!({ "attachment": handle("what is delivered") });
     outbox::enqueue(&ledger, "vault", "key-1", &message, due).unwrap();
     let blueprint = handle("the blueprint of the job")["evidence://".len()..].to_owned();
-    cron::register(&ledger, &job(&blueprint)).unwrap();
+    let planned = cron::register(&ledger, &job(&blueprint)).unwrap();
+    let moment = Moment {
+        job_id: planned.job_id.clone(),
+        scheduled_utc: due.into(),
+        at_utc: due.into(),
+        next_run_utc: None,
+        summary: Map::new(),
+    };
+    let begun = cron::begin(&ledger, &moment).unwrap();
+    let mut said = Map::new();
+    said.insert("full".into(), json!(handle("what the job said in full")));
+    let ending = Ending {
+        job_id: planned.job_id,
+        scheduled_utc: begun.scheduled_utc,
+        lease_epoch: 0,
+        status: CronStatus::Succeeded,
+        at_utc: due.into(),
+        tokens_used: None,
+        delivery_status: None,
+        summary: said,
+    };
+    cron::end(&ledger, &ending).unwrap();
     let mut candidate = candidate();
     candidate.summary = json!({ "why": handle("why it is proposed") });
     candidates::propose(&ledger, &candidate).unwrap();
@@ -362,7 +384,7 @@ fn job(blueprint: &str) -> NewJob {
         quiet_hours: None,
         missed_run_policy: MissedRunPolicy::Skip,
         permissions: json!([]),
-        next_run_utc: None,
+        next_run_utc: Some("2026-12-23T18:00:00.000Z".into()),
     }
 }
 

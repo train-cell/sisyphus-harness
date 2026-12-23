@@ -1,15 +1,23 @@
-//! Cron: one execution per scheduled UTC moment, a stale worker cannot finish. Memory: visibility before
+//! Cron: one execution per planned UTC moment, a plan that only goes forward, a stale worker cannot finish. Memory: visibility before
 //! indexing, probation and rejection, private paths refused, Greek search.
 #![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
 mod common;
 
 use common::fresh;
-use harness_ledger::cron::{self, MissedRunPolicy, NewJob, OriginKind};
+use harness_ledger::Ledger;
+use harness_ledger::clock::utc_millis;
+use harness_ledger::cron::{
+    self, Ending, ExecutionRecord, HistoryQuery, JobRecord, MissedRunPolicy, Moment, NewJob,
+    OriginKind,
+};
 use harness_ledger::memory::{self, Layer, NoteDraft};
+use harness_protocol::contracts_generated::cron_generated::CronStatus;
+use serde_json::{Map, Value, json};
 
 const SCHEDULED: &str = "2026-03-29T00:30:00.000Z";
 const LATER: &str = "2026-03-29T01:30:00.000Z";
+const AFTER: &str = "2026-03-30T00:30:00.000Z";
 
 fn job(name: &str) -> NewJob {
     NewJob {
@@ -41,39 +49,155 @@ fn a_job_has_one_unique_name_and_starts_enabled() {
     );
 }
 
+/// The moment `scheduled` as a scheduler decides it one second later, with `next` as the plan after it.
+fn moment(job: &JobRecord, scheduled: &str, next: Option<&str>) -> Moment {
+    Moment {
+        job_id: job.job_id.clone(),
+        scheduled_utc: scheduled.into(),
+        at_utc: scheduled.replace(":00.000Z", ":01.000Z"),
+        next_run_utc: next.map(str::to_owned),
+        summary: Map::new(),
+    }
+}
+
+fn ending(begun: &ExecutionRecord, status: CronStatus, tokens_used: Option<i64>) -> Ending {
+    Ending {
+        job_id: begun.job_id.clone(),
+        scheduled_utc: begun.scheduled_utc.clone(),
+        lease_epoch: begun.lease_epoch,
+        status,
+        at_utc: begun.started_utc.replace(":01.000Z", ":45.000Z"),
+        tokens_used,
+        delivery_status: None,
+        summary: Map::new(),
+    }
+}
+
+fn all(ledger: &Ledger, job: &JobRecord) -> Vec<ExecutionRecord> {
+    history(ledger, job, None, None, 100).unwrap()
+}
+
+fn history(
+    ledger: &Ledger,
+    job: &JobRecord,
+    status: Option<CronStatus>,
+    before_utc: Option<&str>,
+    limit: u32,
+) -> harness_ledger::Result<Vec<ExecutionRecord>> {
+    let query = HistoryQuery {
+        job_id: job.job_id.clone(),
+        status,
+        before_utc: before_utc.map(str::to_owned),
+        limit,
+    };
+    cron::history(ledger, &query)
+}
+
+fn code<T: std::fmt::Debug>(result: harness_ledger::Result<T>) -> &'static str {
+    result.unwrap_err().code()
+}
+
+fn members(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(members) => members,
+        other => panic!("no object: {other}"),
+    }
+}
+
 #[test]
 fn a_scheduled_moment_is_claimed_once_however_often_it_is_woken() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("daily")).unwrap();
-    let first = cron::claim(
-        &ledger,
-        &registered.job_id,
-        SCHEDULED,
-        "2026-03-29T00:30:01.000Z",
-    )
-    .unwrap();
-    assert!(first.is_some());
+    let first = cron::begin(&ledger, &moment(&registered, SCHEDULED, Some(LATER))).unwrap();
+    assert_eq!(
+        (first.status.as_str(), first.finished_utc.as_deref()),
+        ("running", None)
+    );
+    assert_eq!(first.tokens_used, None, "unknown is not zero");
     for _ in 0..3 {
-        assert!(
-            cron::claim(
-                &ledger,
-                &registered.job_id,
-                SCHEDULED,
-                "2026-03-29T00:31:00.000Z"
-            )
-            .unwrap()
-            .is_none()
-        );
+        let again = cron::begin(&ledger, &moment(&registered, SCHEDULED, Some(LATER)));
+        assert_eq!(code(again), "ERR_COMMAND_CONFLICT");
     }
-    let next = cron::claim(
-        &ledger,
-        &registered.job_id,
-        LATER,
-        "2026-03-29T01:30:01.000Z",
-    )
-    .unwrap();
-    assert!(next.is_some(), "the next moment is a new logical run");
-    assert_eq!(cron::history(&ledger, &registered.job_id).unwrap().len(), 2);
+    let planned = cron::job(&ledger, &registered.job_id).unwrap();
+    assert_eq!(planned.next_run_utc.as_deref(), Some(LATER));
+    cron::end(&ledger, &ending(&first, CronStatus::Succeeded, Some(1))).unwrap();
+    cron::begin(&ledger, &moment(&registered, LATER, Some(AFTER))).unwrap();
+    assert_eq!(
+        all(&ledger, &registered).len(),
+        2,
+        "the next moment is a new logical run"
+    );
+}
+
+#[test]
+fn of_two_schedulers_with_one_moment_one_begins_it() {
+    let (home, ledger) = fresh();
+    let registered = cron::register(&ledger, &job("daily")).unwrap();
+    let begun: usize = std::thread::scope(|scope| {
+        let schedulers: Vec<_> = (0..8)
+            .map(|_| {
+                let path = home.ledger_path();
+                let moment = moment(&registered, SCHEDULED, Some(LATER));
+                scope.spawn(move || {
+                    let own = common::open_at(&path);
+                    usize::from(cron::begin(&own, &moment).is_ok())
+                })
+            })
+            .collect();
+        schedulers.into_iter().map(|one| one.join().unwrap()).sum()
+    });
+    assert_eq!(begun, 1);
+    assert_eq!(all(&ledger, &registered).len(), 1);
+}
+
+#[test]
+fn a_moment_before_the_plan_was_decided_already_and_a_clock_set_back_repeats_nothing() {
+    let (_home, ledger) = fresh();
+    let registered = cron::register(&ledger, &job("daily")).unwrap();
+    // One report stands for all missed moments, so the ones before it have no row of their own.
+    let skipped = Moment {
+        summary: members(json!({"missed": 3})),
+        ..moment(&registered, LATER, Some(AFTER))
+    };
+    let skipped = cron::open(&ledger, &skipped, CronStatus::SkippedMissed).unwrap();
+    assert_eq!(skipped.finished_utc.as_ref(), Some(&skipped.started_utc));
+    assert_eq!(skipped.summary, json!({"missed": 3}));
+    let earlier = cron::begin(&ledger, &moment(&registered, SCHEDULED, Some(LATER)));
+    assert_eq!(code(earlier), "ERR_COMMAND_CONFLICT");
+    let job = cron::job(&ledger, &registered.job_id).unwrap();
+    assert_eq!(
+        (job.last_run_utc, job.next_run_utc.as_deref()),
+        (None, Some(AFTER)),
+        "a skipped moment is no run"
+    );
+}
+
+#[test]
+fn a_job_without_a_plan_begins_nothing_and_a_plan_goes_forward() {
+    let (_home, ledger) = fresh();
+    let registered = cron::register(&ledger, &job("daily")).unwrap();
+    let back = cron::begin(&ledger, &moment(&registered, SCHEDULED, Some(SCHEDULED)));
+    assert_eq!(code(back), "ERR_CONTRACT_RULE");
+    let early = Moment {
+        at_utc: "2026-03-29T00:29:59.000Z".into(),
+        ..moment(&registered, SCHEDULED, Some(LATER))
+    };
+    assert_eq!(code(cron::begin(&ledger, &early)), "ERR_CONTRACT_RULE");
+    let last = cron::begin(&ledger, &moment(&registered, SCHEDULED, None)).unwrap();
+    cron::end(&ledger, &ending(&last, CronStatus::Succeeded, None)).unwrap();
+    let more = cron::begin(&ledger, &moment(&registered, LATER, None));
+    assert_eq!(code(more), "ERR_COMMAND_CONFLICT", "a timer runs once");
+}
+
+#[test]
+fn a_job_runs_once_at_a_time() {
+    let (_home, ledger) = fresh();
+    let registered = cron::register(&ledger, &job("daily")).unwrap();
+    let first = cron::begin(&ledger, &moment(&registered, SCHEDULED, Some(LATER))).unwrap();
+    let second = cron::begin(&ledger, &moment(&registered, LATER, Some(AFTER)));
+    assert_eq!(code(second), "ERR_INVALID_TRANSITION");
+    cron::end(&ledger, &ending(&first, CronStatus::Cancelled, None)).unwrap();
+    cron::begin(&ledger, &moment(&registered, LATER, Some(AFTER))).unwrap();
 }
 
 #[test]
@@ -81,138 +205,170 @@ fn a_paused_job_claims_nothing_and_resumes_on_its_next_moment() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("daily")).unwrap();
     cron::set_enabled(&ledger, &registered.job_id, false, None).unwrap();
-    assert!(
-        cron::claim(
-            &ledger,
-            &registered.job_id,
-            SCHEDULED,
-            "2026-03-29T00:30:01.000Z"
-        )
-        .unwrap()
-        .is_none()
-    );
-    cron::set_enabled(&ledger, &registered.job_id, true, None).unwrap();
-    assert!(
-        cron::claim(
-            &ledger,
-            &registered.job_id,
-            SCHEDULED,
-            "2026-03-29T00:30:01.000Z"
-        )
-        .unwrap()
-        .is_some()
-    );
+    let paused = cron::begin(&ledger, &moment(&registered, SCHEDULED, Some(LATER)));
+    assert_eq!(code(paused), "ERR_INVALID_TRANSITION");
+    let now = ledger.write(|tx| cron::trigger_now_in(&ledger, tx, &registered.job_id));
+    assert_eq!(code(now), "ERR_INVALID_TRANSITION");
+    // The new plan leaves the moments of the pause out. Without one the old plan stays.
+    let resumed = ledger
+        .write(|tx| cron::resume_in(tx, &registered.job_id, Some(false), Some(LATER)))
+        .unwrap();
+    assert_eq!(resumed.next_run_utc.as_deref(), Some(LATER));
+    let kept = cron::set_enabled(&ledger, &registered.job_id, true, Some(true)).unwrap();
+    assert_eq!(kept.next_run_utc.as_deref(), Some(LATER));
+    cron::begin(&ledger, &moment(&registered, LATER, Some(AFTER))).unwrap();
 }
 
 #[test]
 fn a_finished_execution_records_its_result_and_failures_in_a_row_are_counted() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("daily")).unwrap();
-    let exec = cron::claim(
+    let begun = Moment {
+        summary: members(json!({"missed": 2, "text": "άρχισε"})),
+        ..moment(&registered, SCHEDULED, Some(LATER))
+    };
+    let first = cron::begin(&ledger, &begun).unwrap();
+    let failed = cron::end(
         &ledger,
-        &registered.job_id,
-        SCHEDULED,
-        "2026-03-29T00:30:01.000Z",
-    )
-    .unwrap()
-    .unwrap();
-    let failed = cron::finish(
-        &ledger,
-        &exec.exec_id,
-        0,
-        false,
-        120,
-        "2026-03-29T00:31:00.000Z",
+        &Ending {
+            summary: members(json!({"text": "δεν βρέθηκε το αρχείο"})),
+            delivery_status: Some("queued".into()),
+            ..ending(&first, CronStatus::Failed, Some(120))
+        },
     )
     .unwrap();
-    assert_eq!(failed.status, "failed");
     assert_eq!(
-        cron::job(&ledger, &registered.job_id)
-            .unwrap()
-            .consecutive_failures,
-        1
+        (failed.status.as_str(), failed.tokens_used),
+        ("failed", Some(120))
     );
-    let second = cron::claim(
-        &ledger,
-        &registered.job_id,
-        LATER,
-        "2026-03-29T01:30:01.000Z",
-    )
-    .unwrap()
-    .unwrap();
-    cron::finish(
-        &ledger,
-        &second.exec_id,
-        0,
-        true,
-        80,
-        "2026-03-29T01:31:00.000Z",
-    )
-    .unwrap();
+    assert_eq!(failed.delivery_status.as_deref(), Some("queued"));
     assert_eq!(
-        cron::job(&ledger, &registered.job_id)
-            .unwrap()
-            .consecutive_failures,
-        0
+        failed.summary,
+        json!({"missed": 2, "text": "δεν βρέθηκε το αρχείο"}),
+        "what was said at the start stays"
     );
+    let failures = |ledger: &Ledger| {
+        let job = cron::job(ledger, &registered.job_id).unwrap();
+        (job.consecutive_failures, job.last_run_utc)
+    };
+    assert_eq!(failures(&ledger), (1, Some(SCHEDULED.into())));
+    let second = cron::begin(&ledger, &moment(&registered, LATER, Some(AFTER))).unwrap();
+    cron::end(&ledger, &ending(&second, CronStatus::Succeeded, Some(80))).unwrap();
+    assert_eq!(failures(&ledger), (0, Some(LATER.into())));
+    let twice = cron::end(&ledger, &ending(&second, CronStatus::Succeeded, Some(80)));
     assert_eq!(
-        cron::finish(
-            &ledger,
-            &second.exec_id,
-            0,
-            true,
-            80,
-            "2026-03-29T01:32:00.000Z"
-        )
-        .unwrap_err()
-        .code(),
+        code(twice),
         "ERR_INVALID_TRANSITION",
         "a finished execution is final"
     );
 }
 
 #[test]
+fn five_failures_in_a_row_pause_a_job_and_a_resume_begins_to_count_again() {
+    let (_home, ledger) = fresh();
+    let registered = cron::register(&ledger, &job("daily")).unwrap();
+    let at = |minute: u32| format!("2026-03-29T01:{minute:02}:00.000Z");
+    let run = |minute: u32, status: CronStatus| {
+        let next = at(minute + 1);
+        let begun = cron::begin(&ledger, &moment(&registered, &at(minute), Some(&next))).unwrap();
+        cron::end(&ledger, &ending(&begun, status, None)).unwrap();
+        let job = cron::job(&ledger, &registered.job_id).unwrap();
+        (job.enabled, job.consecutive_failures)
+    };
+    for failure in 1..=4 {
+        assert_eq!(run(failure, CronStatus::Failed), (true, i64::from(failure)));
+    }
+    // Somebody stopped it: that is neither a failure nor a success.
+    assert_eq!(run(5, CronStatus::Cancelled), (true, 4));
+    assert_eq!(run(6, CronStatus::Failed), (false, 5));
+    let paused = cron::begin(&ledger, &moment(&registered, &at(7), None));
+    assert_eq!(code(paused), "ERR_INVALID_TRANSITION");
+    cron::set_enabled(&ledger, &registered.job_id, true, None).unwrap();
+    assert_eq!(run(7, CronStatus::Failed), (true, 1));
+}
+
+#[test]
 fn a_worker_with_an_old_lease_cannot_finish_an_execution() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("daily")).unwrap();
-    let exec = cron::claim(
-        &ledger,
-        &registered.job_id,
-        SCHEDULED,
-        "2026-03-29T00:30:01.000Z",
-    )
-    .unwrap()
-    .unwrap();
+    let begun = cron::begin(&ledger, &moment(&registered, SCHEDULED, Some(LATER))).unwrap();
+    let take = |lease| ledger.write(|tx| cron::take_over_in(tx, &begun.job_id, SCHEDULED, lease));
+    let taken = take(0).unwrap();
+    assert_eq!((taken.lease_epoch, taken.status.as_str()), (1, "running"));
+    assert_eq!(code(take(0)), "ERR_STALE_LEASE", "one takes it over");
+    let old = cron::end(&ledger, &ending(&begun, CronStatus::Succeeded, Some(1)));
+    assert_eq!(code(old), "ERR_STALE_LEASE");
+    cron::end(&ledger, &ending(&taken, CronStatus::Failed, None)).unwrap();
+    assert_eq!(code(take(1)), "ERR_INVALID_TRANSITION", "it is over");
+    let nothing = ledger.write(|tx| cron::take_over_in(tx, &begun.job_id, LATER, 0));
+    assert_eq!(code(nothing), "ERR_NOT_FOUND");
+}
+
+#[test]
+fn a_job_that_is_asked_for_now_is_due_now_and_goes_back_to_its_schedule() {
+    let (_home, ledger, clock) = common::fresh_clocked();
+    clock.set(utc_millis("2026-03-28T20:00:00.000Z").unwrap());
+    let registered = cron::register(&ledger, &job("daily")).unwrap();
+    let now = || ledger.write(|tx| cron::trigger_now_in(&ledger, tx, &registered.job_id));
+    let due = now().unwrap();
+    let first = due.next_run_utc.unwrap();
+    assert_eq!(first, "2026-03-28T20:00:00.000Z");
+    clock.set(utc_millis("2026-03-28T20:00:09.000Z").unwrap());
     assert_eq!(
-        cron::finish(
-            &ledger,
-            &exec.exec_id,
-            4,
-            true,
-            1,
-            "2026-03-29T00:31:00.000Z"
-        )
-        .unwrap_err()
-        .code(),
-        "ERR_STALE_LEASE"
+        now().unwrap().next_run_utc.as_ref(),
+        Some(&first),
+        "it is due already, so nothing is added"
     );
+    let begun = cron::begin(&ledger, &moment(&registered, &first, Some(SCHEDULED))).unwrap();
+    clock.set(utc_millis("2026-03-28T20:00:00.000Z").unwrap());
+    assert_eq!(
+        now().unwrap().next_run_utc.as_deref(),
+        Some("2026-03-28T20:00:00.001Z"),
+        "a moment that has a run gets no second one"
+    );
+    cron::end(&ledger, &ending(&begun, CronStatus::Succeeded, None)).unwrap();
+}
+
+#[test]
+fn the_history_is_given_in_pages_and_by_status() {
+    let (_home, ledger) = fresh();
+    let registered = cron::register(&ledger, &job("daily")).unwrap();
+    let skipped = moment(&registered, SCHEDULED, Some(LATER));
+    cron::open(&ledger, &skipped, CronStatus::SkippedQuiet).unwrap();
+    cron::begin(&ledger, &moment(&registered, LATER, Some(AFTER))).unwrap();
+    let moments = |status, before, limit| -> Vec<String> {
+        let page = history(&ledger, &registered, status, before, limit).unwrap();
+        page.into_iter().map(|one| one.scheduled_utc).collect()
+    };
+    assert_eq!(moments(None, None, 10), [LATER, SCHEDULED]);
+    assert_eq!(moments(None, None, 1), [LATER]);
+    assert_eq!(moments(None, Some(LATER), 1), [SCHEDULED]);
+    assert_eq!(moments(Some(CronStatus::Running), None, 10), [LATER]);
+    let none = history(&ledger, &registered, None, None, 0);
+    assert_eq!(code(none), "ERR_CONTRACT_RULE");
+    let stranger = JobRecord {
+        job_id: "job-of-nobody".into(),
+        ..registered
+    };
+    let nobody = history(&ledger, &stranger, None, None, 1);
+    assert_eq!(code(nobody), "ERR_NOT_FOUND");
 }
 
 #[test]
 fn a_scheduled_moment_that_is_not_utc_is_refused() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("daily")).unwrap();
-    assert_eq!(
-        cron::claim(
-            &ledger,
-            &registered.job_id,
-            "2026-03-29 00:30",
-            "2026-03-29T00:30:01.000Z"
-        )
-        .unwrap_err()
-        .code(),
-        "ERR_CONTRACT_RULE"
-    );
+    for wrong in ["2026-03-29 00:30", "2026-03-29T00:30:00+02:00", "αύριο"] {
+        let moment = Moment {
+            at_utc: LATER.into(),
+            ..moment(&registered, wrong, None)
+        };
+        assert_eq!(
+            code(cron::begin(&ledger, &moment)),
+            "ERR_CONTRACT_RULE",
+            "{wrong}"
+        );
+    }
 }
 
 fn note(path: &str, title: &str, body: &str) -> NoteDraft {
@@ -417,50 +573,6 @@ fn an_empty_search_is_refused() {
             .code(),
         "ERR_CONTRACT_RULE"
     );
-}
-
-/// One call records the claim and the finish of a moment. A second record of the same moment is refused by
-/// `None`, and a paused job records nothing.
-#[test]
-fn a_recorded_execution_is_finished_once_and_a_paused_job_records_nothing() {
-    let (_home, ledger) = fresh();
-    let registered = cron::register(&ledger, &job("nightly")).unwrap();
-    let done = cron::record(
-        &ledger,
-        &registered.job_id,
-        SCHEDULED,
-        SCHEDULED,
-        LATER,
-        true,
-        42,
-    )
-    .unwrap()
-    .expect("the moment is recorded");
-    assert_eq!(
-        (done.status.as_str(), done.tokens_used),
-        ("succeeded", Some(42))
-    );
-    assert!(
-        cron::record(
-            &ledger,
-            &registered.job_id,
-            SCHEDULED,
-            SCHEDULED,
-            LATER,
-            true,
-            1
-        )
-        .unwrap()
-        .is_none()
-    );
-    cron::set_enabled(&ledger, &registered.job_id, false, None).unwrap();
-    let next = "2026-03-30T00:30:00.000Z";
-    assert!(
-        cron::record(&ledger, &registered.job_id, next, next, LATER, true, 0)
-            .unwrap()
-            .is_none()
-    );
-    assert_eq!(cron::history(&ledger, &registered.job_id).unwrap().len(), 1);
 }
 
 #[test]

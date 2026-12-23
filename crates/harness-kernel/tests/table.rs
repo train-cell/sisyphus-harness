@@ -26,7 +26,6 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
     ("trust.device_pair", "M1.2"),
     ("trust.device_verify", "M1.2"),
     ("trust.device_revoke", "M1.2"),
-    ("cron.trigger_now", "M6.1"),
     ("memory.approve_probation", "M3.1"),
     ("memory.reject_probation", "M3.1"),
     ("codeidx.build_graph", "M1.6"),

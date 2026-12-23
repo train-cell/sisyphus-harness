@@ -151,3 +151,38 @@ fn what_has_begun_can_end_and_the_cleanup_still_runs() {
     assert_eq!(call(&mut owner, "run.cancel", cancel), ended);
     call(&mut system, "ledger.prune_expired", json!({}));
 }
+
+#[test]
+fn a_scheduled_job_that_runs_can_end_and_no_other_begins() {
+    let world = World::new();
+    let mut system = world.session("system.token");
+    let (moment, next) = ("2026-12-23T18:00:00.000Z", "2026-12-24T18:00:00.000Z");
+    let job = json!({"job_id": "job-disk", "name": "αντίγραφο", "timezone": "Europe/Athens", "origin_kind": "human",
+        "trigger": {"kind": "cron_expression", "expression": "0 20 * * *"}, "blueprint_sha256": "ab".repeat(32),
+        "missed_run_policy": "skip", "permissions": [], "next_run_utc": moment});
+    call(&mut system, "cron.register", job);
+    let report = |scheduled: &str, more: Value| {
+        let mut report =
+            json!({"job_id": "job-disk", "scheduled_utc": scheduled, "at_utc": scheduled});
+        for (key, value) in more.as_object().unwrap() {
+            report[key] = value.clone();
+        }
+        report
+    };
+    let begin = json!({"status": "running", "next_run_utc": next});
+    call(
+        &mut system,
+        "cron.record_execution",
+        report(moment, begin.clone()),
+    );
+    world.app.ledger.set_min_free_bytes(u64::MAX);
+    // Without its end the job would count as running for ever, and the next scheduler would start it again.
+    let end = json!({"status": "failed", "lease_epoch": 0, "tokens_used": null});
+    let ended = call(&mut system, "cron.record_execution", report(moment, end));
+    assert_eq!(ended["status"], json!("failed"));
+    let more = report(next, json!({"status": "running", "next_run_utc": null}));
+    assert_eq!(
+        code(&mut system, "cron.record_execution", more),
+        "ERR_LOW_DISK"
+    );
+}

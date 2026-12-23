@@ -216,6 +216,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "cron.register" => Some(records::cron_register),
         "cron.pause" => Some(records::cron_pause),
         "cron.resume" => Some(records::cron_resume),
+        "cron.trigger_now" => Some(records::cron_trigger_now),
         "cron.history" => Some(records::cron_history),
         "profiles.get" => Some(records::profiles_get),
         "profiles.stage" => Some(records::profiles_stage),

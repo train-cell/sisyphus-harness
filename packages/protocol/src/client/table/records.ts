@@ -6,7 +6,9 @@
  */
 
 import type { ContractTypes } from "../../contracts.generated.ts";
+import type { JsonValue } from "../../reader.ts";
 import {
+  anyJson,
   bool,
   type Check,
   contract,
@@ -64,20 +66,41 @@ export interface NewJob {
   readonly permissions: C["PermissionGrant"][];
   readonly next_run_utc?: string | null;
 }
-export interface JobStateChange {
+export interface JobPause {
   readonly job_id: string;
   readonly expected?: boolean;
+}
+/** `next_run_utc` is the new plan. Without it the old one stays, and its moments count as missed. */
+export interface JobResume {
+  readonly job_id: string;
+  readonly expected?: boolean;
+  readonly next_run_utc?: string;
 }
 export interface JobRef {
   readonly job_id: string;
 }
+/**
+ * What the scheduler did with a planned moment. Without a lease it is decided: `running` begins it, `skipped_*` does not, and
+ * `next_run_utc` says what is planned after it, or null. With the lease, `running` takes the execution over and the other statuses end
+ * it.
+ */
 export interface ExecutionReport {
   readonly job_id: string;
   readonly scheduled_utc: string;
-  readonly started_utc: string;
-  readonly finished_utc: string;
-  readonly ok: boolean;
-  readonly tokens_used: number;
+  readonly status: C["CronStatus"];
+  readonly at_utc: string;
+  readonly lease_epoch?: number | null;
+  readonly next_run_utc?: string | null;
+  readonly tokens_used?: number | null;
+  readonly delivery_status?: string | null;
+  readonly summary?: JsonValue;
+}
+/** The newest moment comes first. The last moment of a page is the `before_utc` of the next one. */
+export interface HistoryRequest {
+  readonly job_id: string;
+  readonly status?: C["CronStatus"];
+  readonly before_utc?: string;
+  readonly limit?: number;
 }
 export interface ProjectRef {
   readonly project_id: string;
@@ -138,10 +161,11 @@ export interface IdeaMove {
 export interface RecordMethods {
   "cron.list": { params: Listing; result: Page<C["CronJob"]> };
   "cron.register": { params: NewJob; result: C["CronJob"] };
-  "cron.pause": { params: JobStateChange; result: C["CronJob"] };
-  "cron.resume": { params: JobStateChange; result: C["CronJob"] };
+  "cron.pause": { params: JobPause; result: C["CronJob"] };
+  "cron.resume": { params: JobResume; result: C["CronJob"] };
+  "cron.trigger_now": { params: JobRef; result: C["CronJob"] };
   "cron.record_execution": { params: ExecutionReport; result: C["CronExecution"] };
-  "cron.history": { params: JobRef; result: C["CronExecution"][] };
+  "cron.history": { params: HistoryRequest; result: C["CronExecution"][] };
   "memory.index_sync": { params: ProjectRef; result: IndexSync };
   "memory.fts_search": { params: NoteSearch; result: C["MemoryHit"][] };
   "memory.get_note": { params: NoteRef; result: C["NoteHeader"] };
@@ -204,16 +228,28 @@ export const recordSpecs: Specs<RecordMethods> = {
     principals: OWNER_SYSTEM,
     writes: true,
     repeat: "command_id",
-    types: { params: "JobStateChange", result: "CronJob" },
-    params: object<JobStateChange>({ job_id: str, expected: optional(bool) }),
+    types: { params: "JobPause", result: "CronJob" },
+    params: object<JobPause>({ job_id: str, expected: optional(bool) }),
     result: contract("CronJob"),
   },
   "cron.resume": {
     principals: OWNER_SYSTEM,
     writes: true,
     repeat: "command_id",
-    types: { params: "JobStateChange", result: "CronJob" },
-    params: object<JobStateChange>({ job_id: str, expected: optional(bool) }),
+    types: { params: "JobResume", result: "CronJob" },
+    params: object<JobResume>({
+      job_id: str,
+      expected: optional(bool),
+      next_run_utc: optional(str),
+    }),
+    result: contract("CronJob"),
+  },
+  "cron.trigger_now": {
+    principals: OWNER_SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "JobRef", result: "CronJob" },
+    params: object<JobRef>({ job_id: str }),
     result: contract("CronJob"),
   },
   "cron.record_execution": {
@@ -224,10 +260,13 @@ export const recordSpecs: Specs<RecordMethods> = {
     params: object<ExecutionReport>({
       job_id: str,
       scheduled_utc: str,
-      started_utc: str,
-      finished_utc: str,
-      ok: bool,
-      tokens_used: int,
+      status: contract("CronStatus"),
+      at_utc: str,
+      lease_epoch: optional(nullable(int)),
+      next_run_utc: optional(nullable(str)),
+      tokens_used: optional(nullable(int)),
+      delivery_status: optional(nullable(str)),
+      summary: optional(anyJson),
     }),
     result: contract("CronExecution"),
   },
@@ -235,8 +274,13 @@ export const recordSpecs: Specs<RecordMethods> = {
     principals: OWNER_SYSTEM,
     writes: false,
     repeat: "none",
-    types: { params: "JobRef", result: "[CronExecution]" },
-    params: object<JobRef>({ job_id: str }),
+    types: { params: "HistoryRequest", result: "[CronExecution]" },
+    params: object<HistoryRequest>({
+      job_id: str,
+      status: optional(contract("CronStatus")),
+      before_utc: optional(str),
+      limit: optional(int),
+    }),
     result: list(contract("CronExecution")),
   },
   "memory.index_sync": {

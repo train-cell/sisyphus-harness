@@ -69,10 +69,10 @@ fn result(cost: f64) -> Value {
             "output_tokens": null}}})
 }
 
-fn execution(tokens: i64) -> Value {
+fn execution(text: &str) -> Value {
     json!({"job_id": "job-nightly", "scheduled_utc": "2026-12-23T02:00:00.000Z",
-        "started_utc": "2026-12-23T02:00:05.000Z", "finished_utc": "2026-12-23T02:03:00.000Z",
-        "ok": true, "tokens_used": tokens})
+        "status": "running", "at_utc": "2026-12-23T02:00:05.000Z", "next_run_utc": null,
+        "summary": {"text": text}})
 }
 
 fn snapshot(model: &str) -> Value {
@@ -113,7 +113,7 @@ fn prepare(system: &mut Client) {
             "trigger": {"kind": "cron_expression", "expression": "0 2 * * *"},
             "timezone": "Europe/Athens", "origin_kind": "human", "blueprint_sha256": DIGEST.repeat(32),
             "delivery_channel": null, "quiet_hours": null, "missed_run_policy": "skip", "permissions": [],
-            "next_run_utc": null}),
+            "next_run_utc": "2026-12-23T02:00:00.000Z"}),
     );
     result_of(&job, "cron job");
 }
@@ -137,8 +137,8 @@ fn cases() -> Vec<Case> {
         },
         Case {
             method: "cron.record_execution",
-            first: execution(1200),
-            other: execution(900),
+            first: execution("the first text"),
+            other: execution("another text"),
         },
         Case {
             method: "ideas.add",
@@ -244,7 +244,7 @@ fn a_refused_first_call_keeps_no_command_so_the_next_call_with_its_id_runs() {
     let home = Home::new();
     let _kernel = start(&home);
     let mut system = system(&home);
-    let request = with_command(&execution(700), "cmd-late-1");
+    let request = with_command(&execution("late"), "cmd-late-1");
     let refused = system.call("cron.record_execution", request.clone());
     assert!(refused.get("error").is_some(), "no job yet: {refused}");
     prepare(&mut system);
