@@ -22,6 +22,20 @@ export interface NewEvent {
   readonly effects?: readonly EffectIntent[];
   /** The message that the event names. It is kept together with the event, or not at all. */
   readonly message?: KeptMessage;
+  /** The place in the session that the next entry comes after. The payload gets it too, for a worker that goes on. */
+  readonly follows?: Follows;
+}
+
+/** An entry of the session and its turn. The turns of the entries after it are counted on from there. */
+export interface Follows {
+  readonly entry: string;
+  readonly turn: number;
+}
+
+/** The place that an event of the record names, or null. */
+export function followsIn(event: RunEvent): Follows | null {
+  const { follows } = event.payload as { readonly follows?: Follows };
+  return follows ?? null;
 }
 
 export interface KeptMessage {
@@ -29,6 +43,11 @@ export interface KeptMessage {
   readonly content: string;
   /** What the session gets. The payload gets its ID as `entry_id`. */
   readonly entry?: Entry;
+  /**
+   * The message that waited for the session and now is this one. It is delivered with the event or not at all. When nobody waits
+   * under this ID any more, the event is refused with `ERR_NOT_FOUND`, and nothing of it is kept.
+   */
+  readonly delivers?: string;
 }
 
 export interface WrittenEvent {
@@ -43,6 +62,7 @@ export interface MessageNames {
   /** The handles of the content, in order. */
   readonly message?: readonly string[];
   readonly entry_id?: string;
+  readonly delivers?: string;
 }
 
 /** A run as it stands when a worker begins with it. */

@@ -2,6 +2,7 @@
 //! end, like a language server. Nobody waits here for ever: whoever writes too much without being read is ended, and whoever asks for
 //! an answer says how long.
 
+use crate::redact::{Redactor, Stream};
 use std::io::{Read, Write};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -14,6 +15,8 @@ const MOST_WAITING: usize = 16 << 20;
 struct Ways {
     to_program: Vec<u8>,
     from_program: Vec<u8>,
+    /// Takes the secrets out of what the program says, before anybody can ask for it.
+    clean: Option<Stream>,
     /// Nobody sends anything more.
     is_closed: bool,
     /// The program reads and writes nothing more.
@@ -25,6 +28,15 @@ struct Ways {
 pub struct Talk(Arc<(Mutex<Ways>, Condvar)>);
 
 impl Talk {
+    /// A conversation in which no secret is heard. The number of bytes stays, because a protocol counts them. A piece that could still
+    /// become a secret waits for the next one.
+    #[must_use]
+    pub fn without_secrets(redactor: &Redactor) -> Self {
+        let talk = Self::default();
+        talk.ways().clean = Some(redactor.stream_of_same_length());
+        talk
+    }
+
     fn ways(&self) -> MutexGuard<'_, Ways> {
         self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -69,13 +81,21 @@ impl Talk {
     }
 
     pub(super) fn end(&self) {
-        self.change(|ways| ways.has_ended = true);
+        self.change(|ways| {
+            if let Some(clean) = ways.clean.take() {
+                ways.from_program.extend(clean.finish());
+            }
+            ways.has_ended = true;
+        });
     }
 
     /// Keeps what the program says. False when nobody has read far too much of it.
     pub(super) fn keep(&self, bytes: &[u8]) -> bool {
         self.change(|ways| {
-            ways.from_program.extend_from_slice(bytes);
+            match &mut ways.clean {
+                Some(clean) => ways.from_program.extend(clean.push(bytes)),
+                None => ways.from_program.extend_from_slice(bytes),
+            }
             ways.from_program.len() <= MOST_WAITING
         })
     }
@@ -138,6 +158,37 @@ mod tests {
         );
         assert_eq!(talk.receive(100, LONG), (Vec::new(), true));
         assert!(!talk.send(b"x"), "nobody is there any more");
+    }
+
+    #[test]
+    fn no_secret_is_heard_in_any_pieces_and_nothing_else_is_lost() {
+        let own = ["sk-", "example-", "7f3a9c2e5b8d1046"].concat();
+        let secret = crate::secrets::Secret::new(own.as_bytes().to_vec()).unwrap();
+        let redactor = Redactor::new([&secret]);
+        let said = format!("Content-Length: 40\r\n\r\n{{\"κλειδί\": \"{own}\"}} sk-exam");
+        for size in [1, 2, 3, 7, 16, said.len()] {
+            let talk = Talk::without_secrets(&redactor);
+            let mut heard = Vec::new();
+            for piece in said.as_bytes().chunks(size) {
+                assert!(talk.keep(piece));
+                heard.extend(talk.receive(100, Duration::ZERO).0);
+            }
+            let text = String::from_utf8(heard.clone()).unwrap();
+            assert!(
+                text.ends_with("\"} "),
+                "the rest can still become one: {text}"
+            );
+            talk.end();
+            let (rest, has_ended) = talk.receive(100, LONG);
+            assert!(has_ended);
+            heard.extend(rest);
+            let wanted = said.replace(&own, &"*".repeat(own.len()));
+            assert_eq!(
+                String::from_utf8(heard).unwrap(),
+                wanted,
+                "in pieces of {size}"
+            );
+        }
     }
 
     #[test]

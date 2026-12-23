@@ -40,6 +40,11 @@ export interface MessageEntry {
 export interface MessageIntent {
   readonly content?: string | null;
   readonly entry?: MessageEntry | null;
+  /**
+   * The message that waited for the session (`ledger.outbox_pending`) and now is this one. It is delivered with the event, once:
+   * whoever names it later gets `ERR_NOT_FOUND`, and nothing of the event is kept.
+   */
+  readonly delivers?: string | null;
 }
 
 export interface WorkerEvent {
@@ -98,6 +103,7 @@ const messageIntent = object<MessageIntent>({
       }),
     ),
   ),
+  delivers: optional(nullable(str)),
 });
 
 const written = { writes: true, repeat: "command_id" } as const;

@@ -7,7 +7,7 @@
  */
 import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { Defect } from "../checks/arguments.ts";
-import type { NewEvent, RunStore, WrittenEvent } from "../kernel/run-store.ts";
+import type { Follows, NewEvent, RunStore, WrittenEvent } from "../kernel/run-store.ts";
 import type { AttemptFailure } from "../retry/policy.ts";
 import { withWholeLetters } from "../text.ts";
 import type { AttemptUse } from "./spend.ts";
@@ -82,13 +82,35 @@ export class Journal {
     return this.#writing;
   }
 
-  input(message: Message, turn: number, role: "system" | "user" | "steer"): Promise<void> {
+  /** `delivers` is the ID of the waiting message that this one is. */
+  input(
+    message: Message,
+    turn: number,
+    role: "system" | "user" | "steer",
+    delivers?: string,
+  ): Promise<void> {
     return this.#inOrder(async () => {
       const entry = role === "system" ? {} : { entry: { role, turn, text: textOf(message) } };
       await this.event({
         type: "status",
         payload: { phase: "input", turn, role },
-        message: { content: JSON.stringify(message), ...entry },
+        message: {
+          content: JSON.stringify(message),
+          ...entry,
+          ...(delivers === undefined ? {} : { delivers }),
+        },
+      });
+    });
+  }
+
+  /** The conversation is these messages from here on, whatever it was before. */
+  context(messages: readonly Message[], turn: number, follows?: Follows): Promise<void> {
+    return this.#inOrder(async () => {
+      await this.event({
+        type: "status",
+        payload: { phase: "context", turn, messages: messages.length },
+        message: { content: JSON.stringify(messages) },
+        ...(follows === undefined ? {} : { follows }),
       });
     });
   }

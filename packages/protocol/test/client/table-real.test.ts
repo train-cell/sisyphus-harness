@@ -142,6 +142,8 @@ describe("the typed table against the real kernel", () => {
       payload: {},
       next_retry_utc: UTC,
     });
+    await step("ledger.session_entries", { session_id: "sess-s", after: 0, limit: 10 });
+    await step("ledger.outbox_pending", { target: "t", limit: 10 });
     await step("ledger.outbox_ack", { outbox_id: field(enqueued, "outbox", "outbox_id") });
     await step("ledger.save_handoff", {
       project_id: "proj-alpha",
@@ -239,6 +241,9 @@ describe("the typed table against the real kernel", () => {
       offset: 0,
       length: 2,
     });
+    await step("tokenizer.count", { text: "Δες γιατί σπάει το τεστ", text_class: "greek" });
+    await step("tokenizer.discover_local", { root: home });
+    await step("tokenizer.list_profiles", {});
     await step("store.list_artifacts", {});
     await step("store.list_organs", {});
     await step("store.check_drift", { artifact_id: "a" });

@@ -10,6 +10,15 @@ use std::sync::Arc;
 use zeroize::{Zeroize, Zeroizing};
 
 const MARK: &[u8] = b"***";
+
+/// What stands in the place of a secret.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mark {
+    /// One mark for the whole secret. It does not say how long the secret was.
+    Short,
+    EachByte,
+}
+
 /// So many signs of a line break can stand between two characters: `\r\n` has two. An encoder ends a line after a full line and
 /// never twice in a row. With more of them in between a secret passes. Whoever puts them there on purpose can put any other
 /// character there too, and no search for a secret finds that.
@@ -45,6 +54,7 @@ pub struct Stream {
     alive: usize,
     /// The last thing that went out was a mark.
     is_marked: bool,
+    mark: Mark,
 }
 
 impl fmt::Debug for Stream {
@@ -54,7 +64,7 @@ impl fmt::Debug for Stream {
 }
 
 impl Stream {
-    pub(super) fn new(patterns: Arc<Patterns>) -> Self {
+    pub(super) fn new(patterns: Arc<Patterns>, mark: Mark) -> Self {
         Self {
             patterns,
             held: Zeroizing::default(),
@@ -64,6 +74,7 @@ impl Stream {
             waiting: std::array::from_fn(|_| Vec::new()),
             alive: 0,
             is_marked: false,
+            mark,
         }
     }
 
@@ -198,6 +209,8 @@ impl Stream {
         for (byte, is_hidden) in self.held[..until].iter().zip(&self.is_hidden) {
             if !is_hidden {
                 out.push(*byte);
+            } else if self.mark == Mark::EachByte {
+                out.push(b'*');
             } else if !self.is_marked {
                 out.extend_from_slice(MARK);
             }

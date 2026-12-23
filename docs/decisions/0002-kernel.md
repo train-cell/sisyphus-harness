@@ -330,8 +330,13 @@ project in the sandbox, one program for each run. It changes nothing, reaches no
   of the version and the same journal as every write. So all of these are reads, also `codeidx.build_graph`.
 - **The kernel judges first.** A path that the rules deny is refused; for a proposal that holds for reading and for writing. Where the rules ask a
   person the call goes on, because the runtime asks before it shows or writes anything, as for a file that it reads itself. What
-  nobody may read is also closed for the program by the sandbox. When the rules of a run change, a new program with the new rules answers.
-- **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file.
+  nobody may read is also closed for the program by the sandbox. When the rules of a run change, a new program with the new rules answers,
+  and a language server that was started with the old ones is stopped at the next word (`ERR_CODE_STOPPED`).
+- **What is closed is missing, and the answer says so.** A code file or a folder that the program may not look at is a gap, so `is_complete`
+  is false.
+- **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file. In what a
+  language server says each byte of a secret becomes a `*`, because its protocol counts bytes. That holds for the secrets that were stored
+  when it started, as for a command, and a piece that could still become a secret waits for the next one.
 
 M1.6 adds four methods that Appendix B does not have:
 
@@ -339,11 +344,12 @@ M1.6 adds four methods that Appendix B does not have:
 |---|---|
 | `codeidx.read` | Lines of a file with their anchors. An edit points to them, so the anchors must come from the program that reads the edit |
 | `codeidx.changes` | Which files are new, changed or gone since an earlier answer. A language server keeps what it has read and does not see in the sandbox what other programs do, so whoever talks with it asks here first |
-| `codeidx.open_server` | Starts the language server that the owner has set up for a language in `$APP_HOME/config/code.json` (`trusted`, `servers` with `language`, `argv`, `tools`, `environment`, `idle_seconds`), when the project lies in a folder of `trusted` or is a worktree of such a project. Otherwise the answer is `ERR_FOLDER_UNTRUSTED` |
+| `codeidx.open_server` | Starts the language server that the owner has set up for a language in `$APP_HOME/config/code.json` (`trusted`, `servers` with `language`, `argv`, `tools`, `environment`, `idle_seconds`), when the project lies in a folder of `trusted` (a path from the top of the disk) or is a worktree of such a project. Otherwise the answer is `ERR_FOLDER_UNTRUSTED` |
 | `codeidx.talk_server` | Gives bytes to such a server, and with `wait_ms` gets what it has said. A call without it takes nothing, so one connection can listen while another one speaks. The runtime speaks the protocol; the kernel carries bytes |
 
 A program of a run ends with the run, with `trust.kill_sandbox`, with the kernel, when a new one of its kind starts, and when nobody has
 said anything for its idle time. Whoever only listens keeps nothing alive. First its input is closed, and five seconds later it is stopped.
+A run has at most 6 open programs and all runs together 24. With those that are ending there are at most twice as many.
 
 ## Looking for a run or a question
 
@@ -395,6 +401,31 @@ The order around an effect is: prepare (with the event `tool_start`), dispatch, 
 between the commit of the dispatch and its answer. A repeated dispatch answers as the first time, so only the process that asked may
 repeat it, and only before it has acted. A kill there leaves an effect that was not sent and that nobody can tell from one that
 was, so it is `unknown` after the start and is never sent again; somebody looks and reconciles it.
+
+## Messages that wait for a session
+
+What a person writes while the agent works, and the end of a job, must reach a run once, also when the worker or the kernel stops in between
+(plan §7.6). Both are rows of the outbox with the target `session/<session ID>`. Nothing that delivers outward may take a target of this form.
+
+- `ledger.outbox_pending` (M1.8) shows what waits for one target, oldest first. Appendix B can add to the outbox and close a row, but not read it.
+- The worker names the row in `message.delivers` of `run.append_event`. The row is closed in the transaction of the event that carries the
+  message. So the record has the message exactly when nobody will get it again. A row that is gone, or that waits for another session, is
+  `ERR_NOT_FOUND`, and nothing of the event is kept. A message gives no right: it is text in the conversation, and the contract of the run
+  stays as it is.
+
+## The session as a tree
+
+A session is a tree of entries (plan §7.6), and a conversation can go on from any of them. Migration 4 (`0004_interaction.sql`) adds two
+columns to `session_entries` for that: the run that wrote the entry, and the handles of the exact message behind it. `runs::message` fills
+them in the transaction of the event. The body of an entry stays the text for people.
+
+- `ledger.session_entries` (M1.8) gives the entries of every branch, oldest first, after a `seq` that grows with every entry. Each has its
+  parent, its run and its message handles. `open_runs` has the runs of the session that have not ended. `ledger.get_branch` needs a leaf
+  that the caller knows, and nothing in Appendix B gives one.
+- `ledger.fork_session` takes `at_entry`: the fork gets the path to that entry and no other branch. Without it the fork has every branch up
+  to the turn, as before. `at_turn` has to be the turn of the entry, so the entries and the turn snapshots of a fork end at the same point.
+  A copy keeps its message handles and not its run: the run, its approvals and its effects belong to the first session, so a fork begins
+  with no right at all.
 
 ## A lost worker
 

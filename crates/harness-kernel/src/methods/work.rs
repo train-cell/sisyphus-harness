@@ -60,6 +60,7 @@ struct EffectIntent {
 struct MessageIntent {
     content: Option<String>,
     entry: Option<RunEntry>,
+    delivers: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -85,7 +86,7 @@ pub fn append_event(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         }
     }
     if let Some(message) = params.get("message").filter(|message| !message.is_null()) {
-        only_keys(message, &["content", "entry"])?;
+        only_keys(message, &["content", "entry", "delivers"])?;
         if let Some(entry) = message.get("entry").filter(|entry| !entry.is_null()) {
             only_keys(entry, &["parent_entry_id", "turn_index", "role", "body"])?;
         }
@@ -108,6 +109,7 @@ pub fn append_event(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         project_id: lease.project_id.clone(),
         content: message.content,
         entry: message.entry,
+        delivers: message.delivers,
     });
     let event = RunEventRequest {
         key: context.command_id.clone().map(|id| key_of(context, id)),

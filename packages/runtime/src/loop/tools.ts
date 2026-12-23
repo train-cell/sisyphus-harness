@@ -15,6 +15,7 @@ import { CallOrder } from "./order.ts";
 import { shorten } from "./output.ts";
 import type {
   GateDecision,
+  Inbox,
   PlannedCall,
   TaskContract,
   ToolCall,
@@ -40,6 +41,7 @@ export interface ToolRunnerOptions extends Looker {
   readonly repeats: Repeats;
   readonly maxOutputBytes: number;
   readonly width: number;
+  readonly inbox?: Inbox;
 }
 
 interface Job {
@@ -58,6 +60,11 @@ interface Batch {
 }
 
 const NOT_RUN = "Not run, because the run has ended.";
+const HELD: ToolOutcome = {
+  ok: false,
+  code: "ERR_HELD_FOR_MESSAGE",
+  text: "Not run: the user has written meanwhile. Read the message first, then decide whether this call is still right.",
+};
 
 export class ToolRunner {
   readonly #options: ToolRunnerOptions;
@@ -142,7 +149,8 @@ export class ToolRunner {
       const { control } = this.#options;
       if (control.stop !== null) return resultOf(NOT_RUN, true);
       try {
-        const outcome = await this.#perform(batch.turn, { index, checked, tool });
+        const held = tool.changes && (await this.#mustReadFirst());
+        const outcome = held ? HELD : await this.#perform(batch.turn, { index, checked, tool });
         if (outcome === null) return resultOf(NOT_RUN, true);
         return await this.#record(batch, callId, { index, checked, tool }, outcome);
       } catch (error) {
@@ -151,6 +159,12 @@ export class ToolRunner {
         return resultOf(NOT_RUN, true);
       }
     });
+  }
+
+  /** Words of the user come after the call that runs now. So a change that has not begun does not begin before them. */
+  async #mustReadFirst(): Promise<boolean> {
+    const waiting = (await this.#options.inbox?.()) ?? [];
+    return waiting.some(({ holds }) => holds);
   }
 
   /** Null when the run ended before the call began. */
@@ -259,8 +273,10 @@ export class ToolRunner {
     let text = shorten(whole, maxOutputBytes, output ?? []).text;
     const key = callKey(job.tool.name, job.checked.values);
     const code = (outcome.code ?? "ERR_TOOL_FAILED").toWellFormed();
-    const failed = outcome.ok ? null : failureKey(key, code, whole);
-    if (failed === null) repeats.worked(key);
+    // A call that waited for the user did not fail, and the model may make it again.
+    const failed = outcome.ok || outcome === HELD ? null : failureKey(key, code, whole);
+    if (outcome === HELD) text = `${code}: ${text}`;
+    else if (failed === null) repeats.worked(key);
     else text = this.#counted(key, failed, batch.turn, `${code}: ${text}`);
     const note: ToolResultNote = {
       turn: batch.turn,
@@ -268,7 +284,7 @@ export class ToolRunner {
       ok: outcome.ok,
       ...(outcome.ok ? {} : { code }),
       ...(output === undefined ? {} : { output }),
-      callKey: key,
+      callKey: outcome === HELD ? "" : key,
       ...(failed === null ? {} : { failureKey: failed }),
     };
     batch.recorded.add(callId);
