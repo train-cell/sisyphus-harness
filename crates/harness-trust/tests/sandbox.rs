@@ -977,6 +977,50 @@ fn files_cannot_get_special_rights() {
     assert_ne!(outcome.end, End::Exited(0));
 }
 
+/// A list of rights can say that nobody deletes a file, not even its owner. Then the folder of the run would stay for good.
+#[test]
+#[cfg(target_os = "macos")]
+fn no_file_gets_a_list_of_rights() {
+    let place = place();
+    let outcome = place.shell(
+        "echo \"$TMPDIR\"; mkdir -p \"$TMPDIR/a\" && cp -p src/a.txt src/b.txt && cp -Rp src \"$TMPDIR/a\" && echo copied
+         for file in \"$TMPDIR/a/src/a.txt\" \"$TMPDIR/a\" \"$TMPDIR\" \"$HOME\" src/a.txt src; do
+             /bin/chmod +a 'everyone deny delete,delete_child' \"$file\" && echo \"changed $file\"; done",
+    );
+    let said = String::from_utf8(outcome.stdout).unwrap();
+    let (own, rest) = said.split_once('\n').unwrap();
+    let own = Path::new(own);
+    let is_left = own.exists();
+    // So a failure of this test leaves nothing behind.
+    if is_left {
+        for file in [
+            own.join("a/src/a.txt"),
+            own.join("a"),
+            own.to_path_buf(),
+            own.with_file_name("home"),
+        ] {
+            Command::new("/bin/chmod")
+                .arg("-N")
+                .arg(file)
+                .status()
+                .unwrap();
+        }
+        fs::remove_dir_all(own.ancestors().nth(2).unwrap()).unwrap();
+    }
+    for file in ["src/a.txt", "src"] {
+        Command::new("/bin/chmod")
+            .arg("-N")
+            .arg(place.project.join(file))
+            .status()
+            .unwrap();
+    }
+    assert_eq!((rest, is_left), ("copied\n", false));
+    assert_eq!(
+        fs::read(place.project.join("src/b.txt")).unwrap(),
+        b"planted"
+    );
+}
+
 /// An evaluation: the project is copied, the copy can be changed, results have a place of their own, and the project itself
 /// cannot even be seen.
 #[test]
