@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -69,6 +70,23 @@ def test_inside_another_sandbox_nothing_runs() -> None:
     command = [*outer, str(SCRIPTS / "no-network.sh"), "/bin/echo", "ran"]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     assert (done.returncode, done.stdout) == (6, "")
+
+
+def test_the_wall_of_the_demo_has_no_hole_either(tmp_path: Path) -> None:
+    """The probe takes the place of the demo. This wall refuses Unix sockets too."""
+    node = tmp_path / "node"
+    probe = " ".join(f"'{part}'" for part in PROBE)
+    node.write_text(f'#!/bin/sh\n[ "$1" = -e ] && exit 0\nexec {probe}\n', encoding="utf-8")
+    node.chmod(0o755)
+    done = subprocess.run(
+        ["bash", str(SCRIPTS / "demo.sh"), "--blocked-network"],
+        env={**os.environ, "NODE": str(node)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.stdout.startswith("Unix sockets do not work: "), done.stdout + done.stderr
+    assert len(done.stdout.splitlines()) == 1
 
 
 def test_no_command_is_an_error_of_use() -> None:
