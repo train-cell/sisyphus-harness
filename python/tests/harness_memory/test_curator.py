@@ -274,6 +274,9 @@ def test_a_job_that_runs_seldom_keeps_what_it_used_and_what_its_goal_calls_for(
     bench.used("skill.mender", origin="cron_run")
     seen = [step for day in (0, 20, 40, 58, 80, 300) for step in steps(bench.after(day))]
     assert seen == [("skill.free", "active", "stale"), ("skill.free", "stale", "archived")]
+    # A job may be described without a goal, and what jobs used counts all the same.
+    bare = Bench(lab, tmp_path, jobs=[job(lab, {"steps": ["1", "2"]})])
+    assert "skill.mender" not in {skill for skill, _, _ in steps(bare.after(301))}
     # A job that was switched off needs nothing any more.
     off = Bench(lab, tmp_path, jobs=[{**one, "enabled": False} for one in jobs])
     assert ("skill.mender", "active", "stale") in steps(off.after(301))

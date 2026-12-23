@@ -168,7 +168,7 @@ class Curator:
     def _for_jobs(self, jobs: Jobs, catalog: Catalog, now: datetime) -> set[str]:
         """What jobs used in the last year, and what would be chosen for them by their goals: a job
         that has never run needs its skill as well."""
-        if not jobs.goals:
+        if not jobs.number:
             return set()
         since = {"since_utc": text_of(now - OF_A_JOB)}
         used = self._system.call("ledger.organ_usage", since)
