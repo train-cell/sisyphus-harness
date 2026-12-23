@@ -9,13 +9,14 @@ import type { Check } from "../checks.ts";
 export type Who = "anonymous" | "owner" | "system" | "worker" | "device";
 
 /**
- * Who may call a method: any caller, the owner or the system, the system only, the owner only, a worker that reads its
- * run, or a person (the owner, or a device that the owner paired).
+ * Who may call a method: any caller, the owner or the system, the system only, the owner only, the worker of the run only, also a
+ * worker that reads its run, or a person (the owner, or a device that the owner paired).
  */
 export const ANY: readonly Who[] = ["anonymous", "owner", "system", "worker", "device"];
 export const OWNER_SYSTEM: readonly Who[] = ["owner", "system"];
 export const SYSTEM: readonly Who[] = ["system"];
 export const OWNER: readonly Who[] = ["owner"];
+export const WORKER: readonly Who[] = ["worker"];
 export const PERSON: readonly Who[] = ["owner", "device"];
 export const WORKER_READ: readonly Who[] = ["owner", "system", "worker"];
 
@@ -36,10 +37,18 @@ export interface Spec<P, R> {
   readonly principals: readonly Who[];
   readonly writes: boolean;
   readonly repeat: Repeat;
+  /** How long a call waits when the caller does not say. Only for a method whose answer can take longer than others. */
+  readonly deadlineMs?: number;
   readonly types: TypeNames;
   readonly params: Check<P>;
   readonly result: Check<R>;
 }
+
+/**
+ * For a method that gives a run to somebody else. The kernel first waits up to 25 seconds for the end of the old commands
+ * (`SANDBOX_END` in crates/harness-kernel/src/guards.rs). Who gave up before that would not have the token of the run.
+ */
+export const AFTER_OLD_COMMANDS = { deadlineMs: 30_000 } as const;
 
 /** The specs of a namespace, typed against its interface: each method's parameters and result. */
 export type Specs<T> = {

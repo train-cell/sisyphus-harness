@@ -24,13 +24,17 @@ const FRESH: Duration = Duration::from_secs(1);
 const FOREGROUND_SECONDS: i64 = 15 * 60;
 /// Away mode and the end of approvals are looked at this often.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
-/// How long a stop waits for the commands in the sandbox: their grace, and the time to end every process of theirs.
+/// How long a stop waits for the commands in the sandbox: their grace, and the time to end every process of theirs. The clients wait longer
+/// than this (`AFTER_OLD_COMMANDS` in packages/protocol/src/client/table/shape.ts). A caller that gives up before asks again with the same
+/// `command_id`, and that answer waits for the same end.
 const SANDBOX_END: Duration = Duration::from_secs(25);
 
 /// A command that runs now.
 #[derive(Debug)]
 struct Running {
     run_id: String,
+    /// The lease of the worker that asked for it.
+    lease_epoch: i64,
     /// The key of its call, so that a second equal call does not begin it again.
     call: String,
     stop: Stop,
@@ -255,7 +259,12 @@ impl Guards {
     }
 
     /// Puts a command in the list of those that run. An equal call that still runs, or a kernel that stops, refuses it.
-    pub fn enter(&self, run_id: &str, call: &str) -> Result<Entry<'_>, KernelError> {
+    pub fn enter(
+        &self,
+        run_id: &str,
+        lease_epoch: i64,
+        call: &str,
+    ) -> Result<Entry<'_>, KernelError> {
         let mut commands = locked(&self.commands);
         if commands.is_closed {
             return Err(KernelError::paused("the kernel stops"));
@@ -271,6 +280,7 @@ impl Guards {
         let stop = Stop::default();
         let running = Running {
             run_id: run_id.to_owned(),
+            lease_epoch,
             call: call.to_owned(),
             stop: stop.clone(),
         };
@@ -291,6 +301,46 @@ impl Guards {
             asked += 1;
         }
         asked
+    }
+
+    /// Ends the commands of a run that were asked for under this lease or one before it, and waits until none is left. A command of a later
+    /// lease goes on. `meanwhile` is called again and again. When one does not end, the answer is an error, and the caller asks again.
+    pub fn end_commands(
+        &self,
+        run_id: &str,
+        lease_epoch: i64,
+        meanwhile: impl Fn(),
+    ) -> Result<(), KernelError> {
+        self.end_commands_within(SANDBOX_END, run_id, lease_epoch, meanwhile)
+    }
+
+    fn end_commands_within(
+        &self,
+        time: Duration,
+        run_id: &str,
+        lease_epoch: i64,
+        meanwhile: impl Fn(),
+    ) -> Result<(), KernelError> {
+        let deadline = Instant::now() + time;
+        loop {
+            let mut are_left = false;
+            for running in locked(&self.commands).running.values() {
+                if running.run_id == run_id && running.lease_epoch <= lease_epoch {
+                    running.stop.now();
+                    are_left = true;
+                }
+            }
+            if !are_left {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(KernelError::paused(
+                    "a command of the worker before still runs; ask again with the same command_id",
+                ));
+            }
+            meanwhile();
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// The end of the kernel: no command of it stays behind, and the machine may sleep again. False when a command did not end.
@@ -314,3 +364,6 @@ impl Guards {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -251,7 +251,7 @@ fn approval_and_effect_an_unknown_outcome_requires_reconciliation_after_a_restar
         RunState::Reconciling
     );
     assert_eq!(
-        runs::resume(&ledger, &key("resume-1"), RUN)
+        runs::resume(&ledger, &key("resume-1"), RUN, |_| true)
             .unwrap_err()
             .code(),
         "ERR_RECONCILE_REQUIRED"

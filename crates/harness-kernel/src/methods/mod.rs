@@ -12,9 +12,11 @@ pub mod ledger;
 pub mod records;
 pub mod run;
 pub mod store;
+pub mod token_count;
 pub mod trust;
 pub mod trust_approvals;
 pub mod trust_run;
+pub mod work;
 
 use crate::app::App;
 use crate::errors::KernelError;
@@ -266,6 +268,12 @@ pub fn handler(name: &str) -> Option<Handler> {
         "run.review" => Some(run::review),
         "run.reconcile" => Some(run::reconcile),
         "run.events" => Some(run::events),
+        "run.append_event" => Some(work::append_event),
+        "run.dispatch_effect" => Some(work::dispatch_effect),
+        "run.settle_effect" => Some(work::settle_effect),
+        "run.finish" => Some(work::finish),
+        "run.take_over" => Some(work::take_over),
+        "run.close" => Some(work::close),
         "store.put_blob" => Some(store::put_blob),
         "store.get_blob" => Some(store::get_blob),
         "store.list_artifacts" => Some(artifacts::list_artifacts),
@@ -277,6 +285,9 @@ pub fn handler(name: &str) -> Option<Handler> {
         "store.check_drift" => Some(artifacts::check_drift),
         "store.archive_organ" => Some(artifacts::archive_organ),
         "store.restore_organ" => Some(artifacts::restore_organ),
+        "tokenizer.count" => Some(token_count::count),
+        "tokenizer.discover_local" => Some(token_count::discover_local),
+        "tokenizer.list_profiles" => Some(token_count::list_profiles),
         "ledger.session_create" => Some(ledger::session_create),
         "ledger.session_get" => Some(ledger::session_get),
         "ledger.session_list" => Some(ledger::session_list),

@@ -21,6 +21,7 @@ use harness_protocol::error::{Code, ContractError};
 use harness_protocol::{canonical_json, validate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::time::Instant;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -28,7 +29,7 @@ use time::format_description::well_known::Rfc3339;
 const DEFAULT_TOKEN_LIFETIME: i64 = 24 * 60 * 60;
 
 /// The command ID that the session took out of a run command's parameters. A run command needs one.
-fn required_command(context: &Context<'_>) -> Result<String, KernelError> {
+pub(super) fn required_command(context: &Context<'_>) -> Result<String, KernelError> {
     context.command_id.clone().ok_or_else(|| {
         KernelError::params(&ContractError::new(
             harness_protocol::error::Code::SchemaRequired,
@@ -79,6 +80,7 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
                 "this is no origin",
             ))
         })?;
+    let _giving = context.app.workers.giving();
     let answer = runs::submit_from(
         &context.app.ledger,
         SubmitRun {
@@ -92,9 +94,17 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         origin,
     )
     .map_err(KernelError::from)?;
-    let record = answer.value;
-    let token = context.app.runs.mint(&claims_of(&record)?);
-    Ok(json!({"run": to_value(&record)?, "run_token": token}))
+    with_token(context, &answer.value)
+}
+
+/// The run and the token of its lease. The worker that gets the token has time to connect before it counts as lost.
+pub(super) fn with_token(context: &Context<'_>, record: &RunRecord) -> Result<Value, KernelError> {
+    let token = context.app.runs.mint(&claims_of(record)?);
+    context
+        .app
+        .workers
+        .expect(&record.run_id, record.lease_epoch, Instant::now());
+    Ok(json!({"run": to_value(record)?, "run_token": token}))
 }
 
 /// What the answer of a submit or a resume holds besides the contract: the other members of the run, the token and the
@@ -147,7 +157,7 @@ fn unix_of(text: &str) -> Result<i64, KernelError> {
         .map_err(|_| KernelError::internal())
 }
 
-fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, KernelError> {
+pub(super) fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, KernelError> {
     serde_json::to_value(value).map_err(|_| KernelError::internal())
 }
 
@@ -193,6 +203,7 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     only_keys(params, &["run_id"])?;
     let command_id = required_command(context)?;
     let run_id = id_param(params, "run_id")?;
+    let giving = context.app.workers.giving();
     let answer = runs::resume(
         &context.app.ledger,
         &CommandKey {
@@ -200,11 +211,12 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             command_id,
         },
         run_id,
+        super::work::is_lost(context),
     )
     .map_err(KernelError::from)?;
+    super::work::end_commands_of_lost(context, &answer.value, giving)?;
     // The resume started a new lease epoch, so the reply carries the token of that epoch.
-    let token = context.app.runs.mint(&claims_of(&answer.value)?);
-    Ok(json!({"run": to_value(&answer.value)?, "run_token": token}))
+    with_token(context, &answer.value)
 }
 
 /// `run.receipt`: the receipt of an ended run, or `null` while the run is still going.

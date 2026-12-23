@@ -8,7 +8,12 @@ export {
   KernelClient,
   type Principal,
 } from "./client.ts";
-export { type EnsureOptions, ensureKernel, type KernelInfo } from "./ensure.ts";
+export {
+  DEFAULT_IDLE_EXIT_SECONDS,
+  type EnsureOptions,
+  ensureKernel,
+  type KernelInfo,
+} from "./ensure.ts";
 export {
   CommandConflictError,
   KernelError,
@@ -20,4 +25,14 @@ export {
 } from "./errors.ts";
 export { type EventSource, type FollowOptions, FollowResetError, type RunEvent } from "./follow.ts";
 export { METHODS, type MethodName, type MethodParams, type MethodResults } from "./methods.ts";
+export type { EffectRecord } from "./table/run.ts";
+export type { ParitySample, TokenizerReport } from "./table/tokens.ts";
+export type {
+  EffectIntent,
+  EffectOutcome,
+  EventReceipt,
+  MessageEntry,
+  MessageIntent,
+  WorkerEvent,
+} from "./table/work.ts";
 export { readToken, Token, type TokenName } from "./token.ts";

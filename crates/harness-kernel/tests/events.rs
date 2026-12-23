@@ -5,6 +5,7 @@
 
 mod common;
 
+use common::work::until_lost;
 use common::{Client, Home, start};
 use harness_ledger::runs::{EventDraft, RunEventRequest};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
@@ -329,10 +330,13 @@ fn a_waiting_run_resumes_to_queued_once_per_command() {
         "need an answer",
         Some(RunState::WaitingInput),
     );
-    let first = client.call(
-        "run.resume",
-        json!({"command_id": "cmd-go", "run_id": "run-wait"}),
-    );
+    // Whoever submitted the run still has time to connect as its worker.
+    let first = until_lost(|| {
+        client.call(
+            "run.resume",
+            json!({"command_id": "cmd-go", "run_id": "run-wait"}),
+        )
+    });
     let second = client.call(
         "run.resume",
         json!({"command_id": "cmd-go", "run_id": "run-wait"}),

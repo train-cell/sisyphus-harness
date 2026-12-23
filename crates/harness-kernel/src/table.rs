@@ -150,6 +150,7 @@ const OWNER: &[Who] = &[Who::Owner];
 const PERSON: &[Who] = &[Who::Owner, Who::Device];
 const OWNER_SYSTEM: &[Who] = &[Who::Owner, Who::System];
 const SYSTEM: &[Who] = &[Who::System];
+const WORKER: &[Who] = &[Who::Worker];
 const WORKER_READ: &[Who] = &[Who::Owner, Who::System, Who::Worker];
 
 const fn row(
@@ -374,6 +375,31 @@ pub const METHODS: &[Spec] = &[
     row("run.reconcile", OWNER_SYSTEM, Run, true, Registered)
         .takes(Params::Shape("ReconcileRequest"))
         .answers(Answer::Shape("EffectRecord"))
+        .repeats(Repeat::CommandId),
+    // Added to Appendix B by M1.3 (decision 0002, "What a worker writes" and "A lost worker").
+    row("run.append_event", WORKER, Run, true, Registered)
+        .takes(Params::Shape("WorkerEvent"))
+        .answers(Answer::Shape("EventReceipt"))
+        .repeats(Repeat::CommandId),
+    row("run.dispatch_effect", WORKER, Run, true, Registered)
+        .takes(Params::Shape("DispatchRequest"))
+        .answers(Answer::Shape("EffectRecord"))
+        .repeats(Repeat::CommandId),
+    row("run.settle_effect", WORKER, Run, true, Registered)
+        .takes(Params::Shape("SettleRequest"))
+        .answers(Answer::Shape("EffectRecord"))
+        .repeats(Repeat::CommandId),
+    row("run.finish", WORKER, Run, true, Registered)
+        .takes(Params::Shape("FinishRequest"))
+        .answers(Answer::Shape("RunReply"))
+        .repeats(Repeat::CommandId),
+    row("run.take_over", OWNER_SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("RunRef"))
+        .answers(Answer::Shape("RunWithToken"))
+        .repeats(Repeat::CommandId),
+    row("run.close", OWNER_SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("RunRef"))
+        .answers(Answer::Shape("RunReply"))
         .repeats(Repeat::CommandId),
     row(
         "store.list_artifacts",
@@ -625,21 +651,24 @@ pub const METHODS: &[Spec] = &[
     row("codeidx.propose_patch", SYSTEM, Run, true, Missing("M1.6"))
         .answers(Answer::Unset)
         .repeats(Repeat::CommandId),
-    row("tokenizer.count", SYSTEM, Global, false, Missing("M1.4")).answers(Answer::Unset),
+    row("tokenizer.count", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("CountRequest"))
+        .answers(Answer::Shape("TokenCount")),
     row(
         "tokenizer.discover_local",
         SYSTEM,
         Global,
         false,
-        Missing("M1.4"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("DiscoverRequest"))
+    .answers(Answer::Shape("TokenizerDiscovery")),
     row(
         "tokenizer.calibrate_drift",
         SYSTEM,
         Global,
         false,
-        Missing("M1.4"),
+        Missing("M5.6"),
     )
     .answers(Answer::Unset),
     row(
@@ -647,7 +676,7 @@ pub const METHODS: &[Spec] = &[
         SYSTEM,
         Global,
         false,
-        Missing("M1.4"),
+        Missing("M3.4"),
     )
     .answers(Answer::Unset),
     row(
@@ -655,17 +684,12 @@ pub const METHODS: &[Spec] = &[
         SYSTEM,
         Run,
         false,
-        Missing("M1.4"),
+        Missing("M2.5"),
     )
     .answers(Answer::Unset),
-    row(
-        "tokenizer.list_profiles",
-        SYSTEM,
-        Global,
-        false,
-        Missing("M1.4"),
-    )
-    .answers(Answer::Unset),
+    row("tokenizer.list_profiles", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("ProfilesOfModel"))
+        .answers(Answer::Shape("TokenizerProfileList")),
     row("flags.list", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("Listing"))
         .answers(Answer::Shape("FlagPage")),
@@ -986,6 +1010,15 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("argv", "?[string]"), ("shell", "?string")],
     },
     Shape {
+        name: "CountRequest",
+        fields: &[
+            ("profile_id", "?string|null"),
+            ("text", "string"),
+            ("serialized", "?boolean"),
+            ("text_class", "?string|null"),
+        ],
+    },
+    Shape {
         name: "CronPage",
         fields: &[
             ("items", "[CronJob]"),
@@ -1027,6 +1060,18 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("device_token", "string")],
     },
     Shape {
+        name: "DiscoverRequest",
+        fields: &[
+            ("root", "string"),
+            ("model_id", "?string|null"),
+            ("samples", "?[ParitySample]"),
+        ],
+    },
+    Shape {
+        name: "DispatchRequest",
+        fields: &[("run_id", "string"), ("effect_id", "string")],
+    },
+    Shape {
         name: "DriftReport",
         fields: &[
             ("artifact_id", "string"),
@@ -1034,6 +1079,15 @@ pub const SHAPES: &[Shape] = &[
             ("live", "string|null"),
             ("drifted", "boolean"),
             ("detail", "string|null"),
+        ],
+    },
+    Shape {
+        name: "EffectIntent",
+        fields: &[
+            ("kind", "string"),
+            ("target", "string"),
+            ("before_sha256", "?string|null"),
+            ("after_sha256", "?string|null"),
         ],
     },
     Shape {
@@ -1079,6 +1133,17 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "EventReceipt",
+        fields: &[
+            ("run_id", "string"),
+            ("run_seq", "integer"),
+            ("state", "string"),
+            ("effect_ids", "[string]"),
+            ("message", "?string"),
+            ("entry_id", "?string"),
+        ],
+    },
+    Shape {
         name: "EventsReply",
         fields: &[
             ("run_id", "string"),
@@ -1115,6 +1180,10 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "ExperimentRef",
         fields: &[("experiment_id", "string")],
+    },
+    Shape {
+        name: "FinishRequest",
+        fields: &[("run_id", "string"), ("receipt", "ResultReceipt")],
     },
     Shape {
         name: "FlagPage",
@@ -1295,6 +1364,19 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "MessageEntry",
+        fields: &[
+            ("parent_entry_id", "?string|null"),
+            ("turn_index", "integer"),
+            ("role", "string"),
+            ("body", "string"),
+        ],
+    },
+    Shape {
+        name: "MessageIntent",
+        fields: &[("content", "?string|null"), ("entry", "?MessageEntry|null")],
+    },
+    Shape {
         name: "NewEntry",
         fields: &[
             ("entry_id", "?string|null"),
@@ -1470,6 +1552,14 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "ParitySample",
+        fields: &[
+            ("text_class", "string"),
+            ("input", "string"),
+            ("tokens", "integer"),
+        ],
+    },
+    Shape {
         name: "PathRef",
         fields: &[("path", "string")],
     },
@@ -1521,6 +1611,10 @@ pub const SHAPES: &[Shape] = &[
             ("settings", "ProfileSettings"),
             ("expected", "?string"),
         ],
+    },
+    Shape {
+        name: "ProfilesOfModel",
+        fields: &[("model_id", "?string|null")],
     },
     Shape {
         name: "ProjectRef",
@@ -1718,8 +1812,20 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "SettleRequest",
+        fields: &[
+            ("run_id", "string"),
+            ("effect_id", "string"),
+            ("outcome", "string"),
+        ],
+    },
+    Shape {
         name: "SinceRequest",
         fields: &[("since_utc", "string")],
+    },
+    Shape {
+        name: "SkippedModel",
+        fields: &[("path", "string"), ("reason", "string")],
     },
     Shape {
         name: "SnapshotRecord",
@@ -1812,6 +1918,25 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "TokenizerDiscovery",
+        fields: &[
+            ("profiles", "[TokenizerReport]"),
+            ("skipped", "[SkippedModel]"),
+        ],
+    },
+    Shape {
+        name: "TokenizerProfileList",
+        fields: &[("profiles", "[TokenizerReport]")],
+    },
+    Shape {
+        name: "TokenizerReport",
+        fields: &[
+            ("profile", "TokenizerProfile"),
+            ("parity", "string"),
+            ("needs_diagnosis", "boolean"),
+        ],
+    },
+    Shape {
         name: "TraceRequest",
         fields: &[("trace_id", "string")],
     },
@@ -1854,6 +1979,20 @@ pub const SHAPES: &[Shape] = &[
             ("answers", "[GivenAnswer]"),
             ("tampered", "[string]"),
             ("fault", "string|null"),
+        ],
+    },
+    Shape {
+        name: "WorkerEvent",
+        fields: &[
+            ("run_id", "string"),
+            ("event_type", "string"),
+            ("payload", "object"),
+            ("handle", "?string|null"),
+            ("correlation_id", "?string|null"),
+            ("next_state", "?string|null"),
+            ("state_reason", "?string|null"),
+            ("effects", "?[EffectIntent]|null"),
+            ("message", "?MessageIntent|null"),
         ],
     },
 ];

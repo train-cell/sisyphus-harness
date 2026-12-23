@@ -18,6 +18,11 @@ export interface EnsureOptions {
   readonly binary?: string;
   /** How long to wait for the socket after a start. Default 10 seconds. */
   readonly deadlineMs?: number;
+  /**
+   * A kernel that this call starts stops after this many seconds without a client. Default 30 minutes; 0 keeps it
+   * running. A worker keeps a connection, so a kernel never stops below a run that somebody works on.
+   */
+  readonly idleExitSeconds?: number;
   /** Starts the binary. Tests replace it to count the starts. */
   readonly spawn?: (binary: string, args: string[]) => ChildProcess;
 }
@@ -32,6 +37,7 @@ export interface KernelInfo {
   readonly instanceId: string;
 }
 
+export const DEFAULT_IDLE_EXIT_SECONDS = 1_800;
 const DEFAULT_START_DEADLINE_MS = 10_000;
 const PROBE_DEADLINE_MS = 1_000;
 const POLL_MS = 50;
@@ -74,7 +80,8 @@ async function bringUp(options: EnsureOptions): Promise<KernelInfo> {
     });
   }
   const start = options.spawn ?? detachedSpawn;
-  start(binary, ["--app-home", appHome]);
+  const idleExit = options.idleExitSeconds ?? DEFAULT_IDLE_EXIT_SECONDS;
+  start(binary, ["--app-home", appHome, "--idle-exit", String(idleExit)]);
 
   const waitMs = options.deadlineMs ?? DEFAULT_START_DEADLINE_MS;
   const until = Date.now() + waitMs;

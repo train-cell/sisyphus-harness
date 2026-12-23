@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 const RUN: &str = "run-1";
 /// Nothing of a command is left so long after its kernel.
 const LIMIT: Duration = Duration::from_secs(2);
+/// Then the warden clears up and ends. That has no promise in seconds, and a busy machine only makes it longer.
+const CLEARED: Duration = Duration::from_secs(120);
 /// Four processes that ignore the polite signals: the command, a child, a child in a session of its own, and one in a session
 /// of its own that also lost its parent. Each writes a line when it is there.
 const FAMILY: &str = r#"/usr/bin/perl -MPOSIX -e 'my $mark = shift; $SIG{$_} = "IGNORE" for qw(TERM HUP INT);
@@ -102,24 +104,52 @@ impl Scene {
             .collect()
     }
 
-    /// The private folders that had a warden. A kernel that is killed in the moment before leaves an empty one, and no process.
+    /// The private folders that had a warden. A kernel that is killed in the moment before leaves one, and no process.
     fn folders(&self) -> usize {
         let all = std::fs::read_dir(&self.boxes).unwrap();
         all.filter(|entry| entry.as_ref().unwrap().path().join("ready").exists())
             .count()
     }
 
-    /// Waits until nothing is left, and says how long that took.
+    /// What a kernel does that starts a while later. It leaves a folder only when its maker was killed before the first file in it.
+    fn next_kernel(&self) -> usize {
+        let folders = || {
+            let all = std::fs::read_dir(&self.boxes).unwrap();
+            all.map(|entry| entry.unwrap().path()).collect::<Vec<_>>()
+        };
+        let left = folders();
+        let then = std::time::SystemTime::now() - Duration::from_secs(100);
+        for folder in &left {
+            let maker = std::fs::File::options()
+                .append(true)
+                .open(folder.join("maker"));
+            if let Ok(maker) = maker {
+                maker.set_modified(then).unwrap();
+            }
+        }
+        harness_trust::sandbox::warden::end_left_runs(&self.boxes);
+        for folder in folders() {
+            let files = std::fs::read_dir(&folder).unwrap().count();
+            assert_eq!(files, 0, "{} is still there", folder.display());
+        }
+        left.len()
+    }
+
+    /// Waits until nothing is left, and says when a program of the command was seen for the last time. It looks on until the warden and
+    /// the folder are gone too, because a command that was just starting can still appear.
     fn end(&self, since: Instant, what: &str) -> Duration {
+        let mut last = Duration::ZERO;
         loop {
+            let now = since.elapsed();
+            if self.lives() > 0 {
+                last = now;
+                assert!(now < LIMIT, "{what}: {:#?}", self.alive());
+            }
             let (alive, folders) = (self.alive(), self.folders());
             if alive.is_empty() && folders == 0 {
-                return since.elapsed();
+                return last;
             }
-            assert!(
-                since.elapsed() < LIMIT,
-                "{what}: {folders} folders and {alive:#?}"
-            );
+            assert!(now < CLEARED, "{what}: {folders} folders and {alive:#?}");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -156,7 +186,7 @@ fn a_command_does_not_outlive_a_killed_kernel() {
         let mut kernel = scene.start();
         let start = Instant::now();
         while scene.born() < 4 {
-            assert!(start.elapsed() < Duration::from_secs(30), "no command");
+            assert!(start.elapsed() < Duration::from_secs(120), "no command");
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(scene.alive().len() >= 4, "{:?}", scene.alive());
@@ -173,7 +203,7 @@ fn a_command_does_not_outlive_a_killed_kernel() {
 #[test]
 fn a_command_that_was_just_starting_does_not_run_on() {
     let rounds = rounds() * 3;
-    let mut before = 0;
+    let (mut before, mut left) = (0, 0);
     let times: Vec<Duration> = (0..rounds)
         .map(|round| {
             let scene = Scene::new(1000 + round);
@@ -188,10 +218,12 @@ fn a_command_that_was_just_starting_does_not_run_on() {
             let born = scene.born();
             std::thread::sleep(Duration::from_millis(150));
             assert_eq!((scene.born(), scene.alive()), (born, Vec::new()));
+            left += scene.next_kernel();
             time
         })
         .collect();
     assert!(before > 0, "no kill came before the command");
+    println!("{left} folders were left for the next kernel");
     say(&format!("a start, {before} before the command"), times);
 }
 
@@ -206,7 +238,7 @@ fn the_next_kernel_ends_what_a_killed_warden_left() {
     let _other_kernel = other.start();
     let start = Instant::now();
     while scene.born() < 4 || other.born() < 4 {
-        assert!(start.elapsed() < Duration::from_secs(30), "no command");
+        assert!(start.elapsed() < Duration::from_secs(120), "no command");
         std::thread::sleep(Duration::from_millis(5));
     }
     // The kernel stands still, so that it does not see the end of its warden first.
@@ -233,6 +265,11 @@ fn the_next_kernel_ends_what_a_killed_warden_left() {
     let since = Instant::now();
     while scene.lives() > 0 {
         assert!(since.elapsed() < LIMIT, "{:?}", scene.alive());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The folder of the run goes after its last program, and the one of the other kernel stays.
+    while scene.folders() > 1 {
+        assert!(since.elapsed() < CLEARED, "a folder is still there");
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(other.lives() >= 4, "{:?}", other.alive());

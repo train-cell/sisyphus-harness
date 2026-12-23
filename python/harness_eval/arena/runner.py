@@ -18,29 +18,32 @@ from typing import Any
 
 from harness_eval.arena import accounting
 from harness_eval.arena.adapters import Arm
-from harness_eval.arena.attempt import Run, run_attempt
+from harness_eval.arena.attempt import Ended, Run, run_attempt
 from harness_eval.arena.bounded import MIN_FREE_BYTES, disk_is_low
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.evidence import EVIDENCE
 from harness_eval.arena.gate import check_gate
 from harness_eval.arena.guard import Guard
-from harness_eval.arena.isolate import (
-    check_layout,
-    clean_path,
-    close_run_folder,
-    open_run_folder,
-    run_folder_of,
-)
+from harness_eval.arena.isolate import RunPlace, check_layout, clean_path
 from harness_eval.arena.journal import HEAD, JOURNAL, Journal, locked, write_atomically
 from harness_eval.arena.plan import Cell, RunLabels, RunSettings, plan_cells
 from harness_eval.arena.preflight import check_judge, check_tools
 from harness_eval.arena.record import arena_runs, identity, new_run, utc_now
-from harness_eval.arena.resume import State, check_evidence, close_open_attempt, read_state
+from harness_eval.arena.resume import (
+    State,
+    Unstarted,
+    check_evidence,
+    close_open_attempt,
+    read_state,
+)
+from harness_eval.arena.surroundings import Surroundings
 from harness_eval.arena.task import Suite
 from harness_eval.usage import PriceTable
 
 REPORT = "report.json"
 RUNS = "arena-runs.json"
+# An attempt that could not be made is tried so often, and so many empty cells in a row end the run.
+TRIES, MAX_EMPTY = 2, 3
 
 
 class RunStoppedError(ArenaError):
@@ -91,31 +94,33 @@ def run_suite(
         journal = Journal(out)
         state = _read(journal, out, same, cells)
         if state is not None:
-            _close(journal, out, folder_of(journal), state, settings.grace_s)
+            check_layout(suite.root, out, place_of(journal).base)
+            _close(journal, out, state, settings.grace_s)
+        around = Surroundings(out, journal, guard, tuple(path.resolve() for path in watch))
         if state is None or len(state.done) < len(cells) * len(arms):
+            around.check_readable()
             for text in check_judge(suite, out, tmp_base, host_env, settings.grace_s):
                 if tell is not None:
                     tell(text)
         if state is None:
             journal.append("header", identity=same, run=new_run(arms, tmp_base))
             state = State()
-        folder = folder_of(journal)
-        open_run_folder(folder)
+        before = len(state.attempts)
         run = Run(
             settings=settings,
             out=out,
-            journal=journal,
-            run_folder=folder,
-            tmp_base=folder.parent,
+            place=place_of(journal),
+            around=around,
             host_env=host_env,
-            watch=tuple(path.resolve() for path in watch),
-            guard=guard,
             prices=prices,
         )
         ended = False
+        stopped: RunStoppedError | None = None
         try:
-            made = _run_cells(run, cells, state)
+            _run_cells(run, cells, state)
             ended = True
+        except RunStoppedError as error:
+            stopped, ended = error, True
         finally:
             if not ended:
                 # Ctrl-C, or a full disk. The arm is stopped already; close its attempt too, as
@@ -124,25 +129,32 @@ def run_suite(
                     journal = Journal(out)
                     journal.load()
                     state = read_state(journal.lines[1:], _keys(cells))
-                    _close(journal, out, folder, state, 0)
+                    _close(journal, out, state, 0)
         state = read_state(journal.lines[1:], _keys(cells))
-        _close(journal, out, folder, state, 0)
-        return write_report(out, journal, state, made, len(cells) * len(arms))
+        _close(journal, out, state, 0)
+        made, planned = len(state.attempts) - before, len(cells) * len(arms)
+        if stopped is not None:
+            # The report says why cells are empty. On a full disk there may be no room for it.
+            with contextlib.suppress(OSError, ArenaError):
+                write_report(out, journal, state, made, planned)
+            raise stopped
+        return write_report(out, journal, state, made, planned)
 
 
-def folder_of(journal: Journal) -> Path:
-    """The temporary folder of the run that this journal belongs to."""
+def place_of(journal: Journal) -> RunPlace:
+    """Where the run that this journal belongs to makes its attempts."""
     info = journal.lines[0]["run"]
-    return run_folder_of(Path(info["tmp_base"]), info["token"])
+    return RunPlace(Path(info["tmp_base"]), info["token"])
 
 
-def _close(journal: Journal, out: Path, folder: Path, state: State, grace_s: float) -> None:
+def _close(journal: Journal, out: Path, state: State, grace_s: float) -> None:
     """End the attempt that was left open, and remove the folder of the run."""
-    close_open_attempt(journal, out, folder, state, grace_s)
-    place = close_run_folder(folder)
-    if place is not None and state.attempts:
-        state.kept_folders.append(place)
-        journal.append("aside", attempt=max(state.attempts), path=place)
+    place = place_of(journal)
+    close_open_attempt(journal, out, place.mark, state, grace_s)
+    for kept in place.close():
+        state.kept_folders.append(kept)
+        if state.attempts:
+            journal.append("aside", attempt=max(state.attempts), path=kept)
 
 
 def _keys(cells: Sequence[Cell]) -> set[tuple[str, int, str]]:
@@ -182,29 +194,48 @@ def _differences(old: object, new: Mapping[str, Any]) -> list[str]:
     return sorted(name for name in set(old) | set(now) if old.get(name) != now.get(name))
 
 
-def _run_cells(run: Run, cells: Sequence[Cell], state: State) -> int:
-    made = 0
+def _run_cells(run: Run, cells: Sequence[Cell], state: State) -> None:
+    """Fill every empty cell. An attempt that says nothing about its arm is made once more. When
+    that fails too, the next cell has its turn and this one stays empty. When one cell after the
+    other stays empty, the machine is the reason, and the run stops."""
     number = state.next_number
+    empty = 0
     for cell in cells:
         for arm in cell.order:
             if (cell.task.spec.id, cell.repetition, arm.name) in state.done:
                 continue
-            problem = run.guard.problem()
-            broken = [problem] if problem is not None else []
-            if not broken:
-                if disk_is_low(run.run_folder) or disk_is_low(run.out):
-                    raise RunStoppedError(
-                        "ERR_DISK_LOW",
-                        f"less than {MIN_FREE_BYTES >> 20} MiB are free; make room and run the "
-                        "same command again",
-                    )
-                broken = run_attempt(run, number, cell.task, cell.repetition, arm)
-                number += 1
-                made += 1
-            if broken:
-                run.journal.append("invalid", reason=broken[0], utc=utc_now())
-                return made
-    return made
+            for _ in range(TRIES):
+                noticed = run.around.ground.mend()
+                ended = Ended(_problems(run))
+                if not ended.broken:
+                    ended = run_attempt(run, number, cell.task, cell.repetition, arm, noticed)
+                    number += ended.started
+                if ended.broken:
+                    run.journal.append("invalid", reason=ended.broken[0], utc=utc_now())
+                    return
+                if not ended.again:
+                    break
+            empty = empty + 1 if ended.again else 0
+            if empty == MAX_EMPTY:
+                raise RunStoppedError(
+                    "ERR_NOTHING_RUNS",
+                    f"{MAX_EMPTY} attempts one after the other could not be made: {ended.again}; "
+                    "repair the cause and run the same command again",
+                )
+
+
+def _problems(run: Run) -> tuple[str, ...]:
+    """Why no attempt may be made any more. Raises when it is only a matter of room."""
+    problem = run.around.guard.problem()
+    if problem is not None:
+        return (problem,)
+    if disk_is_low(run.place.base) or disk_is_low(run.out):
+        raise RunStoppedError(
+            "ERR_DISK_LOW",
+            f"less than {MIN_FREE_BYTES >> 20} MiB are free; make room and run the same command "
+            "again",
+        )
+    return ()
 
 
 def write_report(out: Path, journal: Journal, state: State, made: int, planned: int) -> RunSummary:
@@ -217,8 +248,18 @@ def write_report(out: Path, journal: Journal, state: State, made: int, planned: 
         reasons.append(f"ERR_GRADER: attempts {ungraded} have no verdict; grade them again")
     if not complete:
         reasons.append(f"{planned - len(state.done)} of {planned} attempts were not made")
-    groups = accounting.report(attempts).to_json()["groups"]
-    warnings = accounting.isolation_warnings(attempts)
+        last = {item.cell: item.reason for item in state.unstarted if item.cell not in state.done}
+        reasons += [
+            f"ERR_NOT_STARTED: {arm} on {task}: {why}" for (task, _, arm), why in last.items()
+        ]
+    found = accounting.report(attempts)
+    groups = found.to_json()["groups"]
+    warnings = [*accounting.isolation_warnings(attempts), *found.warnings]
+    if complete and state.unstarted:
+        warnings.append(
+            f"ERR_NOT_STARTED: {len(state.unstarted)} times an attempt could not start because of "
+            "us or of the machine; each was made again, see not_started"
+        )
     data = {
         "valid": not reasons,
         "invalid_reasons": reasons,
@@ -227,6 +268,7 @@ def write_report(out: Path, journal: Journal, state: State, made: int, planned: 
         "interrupted": sum(1 for item in attempts if item.interrupted),
         "ungraded_attempts": ungraded,
         "regraded_attempts": sorted(state.grades),
+        "not_started": [_unstarted_json(item) for item in state.unstarted],
         "kept_folders": state.kept_folders,
         "journal": journal.head,
         "groups": groups,
@@ -236,6 +278,11 @@ def write_report(out: Path, journal: Journal, state: State, made: int, planned: 
     write_atomically(out / RUNS, _pretty(records))
     write_atomically(out / REPORT, _pretty(data))
     return RunSummary(made, len(attempts), not reasons, out / REPORT, journal.head, tuple(warnings))
+
+
+def _unstarted_json(item: Unstarted) -> dict[str, Any]:
+    task, repetition, arm = item.cell
+    return {"task": task, "repetition": repetition, "arm": arm, "reason": item.reason}
 
 
 def _pretty(data: object) -> str:

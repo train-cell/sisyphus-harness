@@ -1,0 +1,28 @@
+[package]
+name = "harness-tokenizer"
+description = "Token counts with their error; word forms and aliases for search and output filters stand beside it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[dependencies]
+harness-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+# Without `normalizers`: that feature needs unicode-normalization 0.1.25, and the workspace has 0.1.26. The four Unicode
+# forms are done in `count/encoder.rs` instead. Without `http`: nothing here may load anything from a network.
+tokenizers.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+nix.workspace = true
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

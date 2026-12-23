@@ -3916,6 +3916,199 @@
         "name": "ModelProfile"
       }
     },
+    "run.append_event": {
+      "principals": [
+        "worker"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "WorkerEvent",
+        "result": "EventReceipt"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "event_type": {
+              "t": "contract",
+              "name": "RunEventType"
+            },
+            "payload": {
+              "t": "json"
+            },
+            "handle": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "correlation_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "contract",
+                  "name": "Id"
+                }
+              }
+            },
+            "next_state": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "contract",
+                  "name": "RunState"
+                }
+              }
+            },
+            "state_reason": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "effects": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "kind": {
+                        "t": "str"
+                      },
+                      "target": {
+                        "t": "str"
+                      },
+                      "before_sha256": {
+                        "t": "optional",
+                        "of": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "contract",
+                            "name": "Sha256"
+                          }
+                        }
+                      },
+                      "after_sha256": {
+                        "t": "optional",
+                        "of": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "contract",
+                            "name": "Sha256"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "message": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "object",
+                  "fields": {
+                    "content": {
+                      "t": "optional",
+                      "of": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "str"
+                        }
+                      }
+                    },
+                    "entry": {
+                      "t": "optional",
+                      "of": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "parent_entry_id": {
+                              "t": "optional",
+                              "of": {
+                                "t": "nullable",
+                                "of": {
+                                  "t": "contract",
+                                  "name": "Id"
+                                }
+                              }
+                            },
+                            "turn_index": {
+                              "t": "int"
+                            },
+                            "role": {
+                              "t": "contract",
+                              "name": "SessionRole"
+                            },
+                            "body": {
+                              "t": "str"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "run_seq": {
+            "t": "int"
+          },
+          "state": {
+            "t": "contract",
+            "name": "RunState"
+          },
+          "effect_ids": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "message": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
+          "entry_id": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "run.cancel": {
       "principals": [
         "owner",
@@ -3941,6 +4134,111 @@
           "run": {
             "t": "contract",
             "name": "Run"
+          }
+        }
+      }
+    },
+    "run.close": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 30000,
+      "types": {
+        "params": "RunRef",
+        "result": "RunReply"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run": {
+            "t": "contract",
+            "name": "Run"
+          }
+        }
+      }
+    },
+    "run.dispatch_effect": {
+      "principals": [
+        "worker"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "DispatchRequest",
+        "result": "EffectRecord"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "effect_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "effect_id": {
+            "t": "str"
+          },
+          "run_id": {
+            "t": "str"
+          },
+          "approval_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "kind": {
+            "t": "str"
+          },
+          "target": {
+            "t": "str"
+          },
+          "before_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "after_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "state": {
+            "t": "contract",
+            "name": "EffectState"
+          },
+          "updated_at": {
+            "t": "str"
           }
         }
       }
@@ -4017,6 +4315,44 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "run.finish": {
+      "principals": [
+        "worker"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 30000,
+      "types": {
+        "params": "FinishRequest",
+        "result": "RunReply"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "receipt": {
+              "t": "contract",
+              "name": "ResultReceipt"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run": {
+            "t": "contract",
+            "name": "Run"
           }
         }
       }
@@ -4162,6 +4498,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "ResumeRequest",
         "result": "RunWithToken"
@@ -4361,6 +4698,83 @@
         }
       }
     },
+    "run.settle_effect": {
+      "principals": [
+        "worker"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "SettleRequest",
+        "result": "EffectRecord"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "effect_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "outcome": {
+              "t": "enum",
+              "v": [
+                "confirmed",
+                "unknown"
+              ]
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "effect_id": {
+            "t": "str"
+          },
+          "run_id": {
+            "t": "str"
+          },
+          "approval_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "kind": {
+            "t": "str"
+          },
+          "target": {
+            "t": "str"
+          },
+          "before_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "after_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "state": {
+            "t": "contract",
+            "name": "EffectState"
+          },
+          "updated_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
     "run.submit": {
       "principals": [
         "owner",
@@ -4400,6 +4814,44 @@
               "of": {
                 "t": "str"
               }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run": {
+            "t": "contract",
+            "name": "Run"
+          },
+          "run_token": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "run.take_over": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 30000,
+      "types": {
+        "params": "RunRef",
+        "result": "RunWithToken"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
             }
           }
         },
@@ -4909,6 +5361,204 @@
           "sha256": {
             "t": "contract",
             "name": "Sha256"
+          }
+        }
+      }
+    },
+    "tokenizer.count": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "CountRequest",
+        "result": "TokenCount"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "profile_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "text": {
+            "t": "str"
+          },
+          "serialized": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
+          },
+          "text_class": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "contract",
+                "name": "TextClass"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "contract",
+        "name": "TokenCount"
+      }
+    },
+    "tokenizer.discover_local": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "DiscoverRequest",
+        "result": "TokenizerDiscovery"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "root": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "samples": {
+            "t": "optional",
+            "of": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "text_class": {
+                    "t": "contract",
+                    "name": "TextClass"
+                  },
+                  "input": {
+                    "t": "str"
+                  },
+                  "tokens": {
+                    "t": "int"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "profiles": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "profile": {
+                  "t": "contract",
+                  "name": "TokenizerProfile"
+                },
+                "parity": {
+                  "t": "enum",
+                  "v": [
+                    "not_tested",
+                    "passed",
+                    "incomplete",
+                    "template_mismatch",
+                    "corrected",
+                    "wrong_tokenizer"
+                  ]
+                },
+                "needs_diagnosis": {
+                  "t": "bool"
+                }
+              }
+            }
+          },
+          "skipped": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "reason": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "tokenizer.list_profiles": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ProfilesOfModel",
+        "result": "TokenizerProfileList"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "model_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "profiles": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "profile": {
+                  "t": "contract",
+                  "name": "TokenizerProfile"
+                },
+                "parity": {
+                  "t": "enum",
+                  "v": [
+                    "not_tested",
+                    "passed",
+                    "incomplete",
+                    "template_mismatch",
+                    "corrected",
+                    "wrong_tokenizer"
+                  ]
+                },
+                "needs_diagnosis": {
+                  "t": "bool"
+                }
+              }
+            }
           }
         }
       }

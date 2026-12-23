@@ -32,6 +32,12 @@ const OF_USER: u32 = 4;
 /// `PROC_PIDUNIQIDENTIFIERINFO`, and its struct as numbers of eight bytes. The low half of the fifth is the version.
 const IDENTITY: c_int = 17;
 const IDENTITY_WORDS: usize = 7;
+/// `PROC_PIDTBSDINFO`, and its struct as numbers of four bytes. The first two are the flags and the state.
+const FACTS: c_int = 3;
+const FACTS_WORDS: usize = 34;
+/// `PROC_FLAG_INEXIT`: it is on its way out. `SZOMB`: it has ended, and its parent has not collected it.
+const IN_EXIT: u32 = 4;
+const ENDED: u32 = 5;
 /// `RUSAGE_INFO_V0`, and its struct as numbers of eight bytes. The last two are the begin and the end.
 const USAGE: c_int = 0;
 const USAGE_WORDS: usize = 12;
@@ -67,6 +73,21 @@ pub(super) fn version(pid: Pid) -> Option<u32> {
         unsafe { proc_pidinfo(pid.as_raw(), IDENTITY, 0, facts.as_mut_ptr().cast(), bytes) };
     let low = u32::try_from(facts[4] & u64::from(u32::MAX)).ok()?;
     (filled == bytes).then_some(low)
+}
+
+/// Whether a process is on its way out, has ended or is not there. Nothing brings such a one back.
+pub(super) fn is_ending(pid: Pid) -> bool {
+    let mut facts = [0_u32; FACTS_WORDS];
+    let Ok(bytes) = c_int::try_from(size_of_val(&facts)) else {
+        return false;
+    };
+    // The argument 1 asks about ended ones too.
+    let filled = unsafe { proc_pidinfo(pid.as_raw(), FACTS, 1, facts.as_mut_ptr().cast(), bytes) };
+    if filled == bytes {
+        let [flags, state, ..] = facts;
+        return flags & IN_EXIT != 0 || state == ENDED;
+    }
+    filled <= 0 && Errno::last() == Errno::ESRCH
 }
 
 /// Sends a signal to the process that had this version. When it has ended or runs another program, nobody gets it (`ESRCH`).

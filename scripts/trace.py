@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python3.12
 """Check that every requirement of the plan is linked to code, a test and a result (plan §19.3)."""
 
 import sys

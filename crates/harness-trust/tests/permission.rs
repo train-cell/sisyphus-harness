@@ -211,6 +211,8 @@ fn commands_follow_rules_and_mode() {
         "cat ~/x",
         "cd /etc && ls",
         "cat ../outside.txt",
+        "grep -f../outside.txt x",
+        "grep --file=../outside.txt x",
         "grep -rnf../outside.txt x",
         "grep -rnf/etc/passwd x",
         "cat /System/Volumes/Data/Users/example/x",
@@ -260,7 +262,17 @@ fn commands_follow_rules_and_mode() {
     );
     assert_eq!(verdict(RunMode::Ask, "ls > src/list"), Verdict::Ask);
     assert_eq!(verdict(RunMode::Plan, "ls > src/list"), Verdict::Deny);
-    // Patterns and addresses are no paths.
+    // Patterns and addresses are no paths. The same word as a file is one.
+    for text in [
+        "find . -name .env",
+        "grep -r x --include=.env src",
+        "grep -r x --exclude .env src",
+    ] {
+        assert_eq!(verdict(RunMode::Worktree, text), Verdict::Allow, "{text}");
+    }
+    for text in ["find .env -name x", "grep -r x --name .env src"] {
+        assert_eq!(verdict(RunMode::Worktree, text), Verdict::Deny, "{text}");
+    }
     assert_eq!(
         verdict(RunMode::Worktree, "rg '/api/v1/πόλη' src"),
         Verdict::Allow
@@ -281,6 +293,46 @@ fn the_folder_of_a_command_is_judged_too() {
     assert_eq!(ask("src", "cat ../.env"), Verdict::Deny);
     assert_eq!(ask("..", "ls"), Verdict::Deny);
     assert_eq!(ask("/etc", "ls"), Verdict::Deny);
+}
+
+/// Git shows a file as it was at another time, and names it after a colon.
+#[test]
+fn a_file_in_the_history_is_judged_like_the_file() {
+    let place = place();
+    let engine = engine(&place, RunMode::Worktree);
+    let ask = |folder: &str, text: &str| {
+        engine
+            .check_value(&json!({"permission": "process_exec", "tool_class": "shell", "command": {"shell": text}, "folder": folder}))
+            .verdict
+    };
+    for text in [
+        "git show HEAD:id_rsa",
+        "git show HEAD~3:deploy/key.pem",
+        "git show 'stash@{0}:./src/../id_rsa'",
+        "git show :id_rsa",
+        "git show :0:id_rsa",
+        "git diff HEAD:README.md main:κλειδιά/server.p12",
+        "git show HEAD:.git/config",
+        "git show HEAD:.env",
+        "git log -p -- :/id_rsa",
+        "git log -p -- ':(top,icase)ID_RSA'",
+        "/usr/bin/git show HEAD:id_rsa",
+        "ls && git show HEAD:id_rsa",
+    ] {
+        assert_eq!(ask(".", text), Verdict::Deny, "{text}");
+        assert_eq!(ask("src", text), Verdict::Deny, "{text}, in src");
+    }
+    for text in [
+        "git show HEAD:README.md",
+        "git show HEAD:src/a.rs",
+        "git show main:src",
+        "git diff HEAD:README.md main:README.md",
+        "git log --format=%h:%s",
+        "git show ':/fix the key'",
+        "git diff -- ':!id_rsa'",
+    ] {
+        assert_eq!(ask(".", text), Verdict::Allow, "{text}");
+    }
 }
 
 #[test]

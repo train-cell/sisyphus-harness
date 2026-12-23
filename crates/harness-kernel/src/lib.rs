@@ -7,6 +7,7 @@ pub mod attach;
 pub mod base;
 pub mod catalog;
 pub mod cli;
+pub mod counting;
 pub mod envelope;
 pub mod errors;
 pub mod fault;
@@ -29,6 +30,7 @@ pub mod store_ports;
 pub mod table;
 pub mod tokens;
 pub mod trust;
+pub mod workers;
 
 /// The protocol this build speaks: major 1, minor 0 (decision 0002, Appendix H1).
 pub use harness_protocol::version::PROTOCOL_VERSION;

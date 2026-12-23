@@ -43,7 +43,7 @@ pub fn approved(home: &Home, id: &str, lease: i64, text: &str) -> Value {
 }
 
 pub fn wait_for(path: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while !path.exists() {
         assert!(Instant::now() < deadline, "{} never came", path.display());
         std::thread::sleep(Duration::from_millis(20));

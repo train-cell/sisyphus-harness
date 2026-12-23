@@ -20,12 +20,9 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
     ("codeidx.impact", "M1.6"),
     ("codeidx.search", "M1.6"),
     ("codeidx.propose_patch", "M1.6"),
-    ("tokenizer.count", "M1.4"),
-    ("tokenizer.discover_local", "M1.4"),
-    ("tokenizer.calibrate_drift", "M1.4"),
-    ("tokenizer.tokenize_search", "M1.4"),
-    ("tokenizer.compress_tool_output", "M1.4"),
-    ("tokenizer.list_profiles", "M1.4"),
+    ("tokenizer.calibrate_drift", "M5.6"),
+    ("tokenizer.tokenize_search", "M3.4"),
+    ("tokenizer.compress_tool_output", "M2.5"),
     ("profiles.verify", "M2.1"),
     ("promotion.start_shadow", "M4.4"),
     ("promotion.start_canary", "M4.4"),
@@ -33,6 +30,17 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
     ("promotion.promote", "M4.4"),
     ("promotion.roll_back", "M4.4"),
     ("promotion.drift_check", "M4.4"),
+];
+
+/// Methods that Appendix B does not have, with the chunk that added each one. Decision 0002 says what they do and why the
+/// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
+const ADDED: &[(&str, &str)] = &[
+    ("run.append_event", "M1.3"),
+    ("run.close", "M1.3"),
+    ("run.dispatch_effect", "M1.3"),
+    ("run.finish", "M1.3"),
+    ("run.settle_effect", "M1.3"),
+    ("run.take_over", "M1.3"),
 ];
 
 /// The names in the table of Appendix B, from the section "Kernel methods" up to "Sandbox" in docs/PLAN.md.
@@ -93,14 +101,27 @@ fn every_method_of_appendix_b_is_in_the_table_exactly_once() {
     }
     let table: BTreeSet<String> = METHODS.iter().map(|spec| spec.name.to_owned()).collect();
     let forgotten: Vec<&String> = plan.difference(&table).collect();
-    let invented: Vec<&String> = table.difference(&plan).collect();
+    let added: BTreeSet<String> = ADDED.iter().map(|(name, _)| (*name).to_owned()).collect();
+    let decision =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/decisions/0002-kernel.md");
+    let decision = std::fs::read_to_string(&decision).expect("the decision is readable");
+    for (name, chunk) in ADDED {
+        assert!(!plan.contains(*name), "{name} is in Appendix B by now");
+        assert!(table.contains(*name), "{name} is not in the table");
+        assert!(
+            decision.contains(&format!("`{name}`")) && decision.contains(chunk),
+            "decision 0002 does not describe {name} of {chunk}"
+        );
+    }
+    let known: BTreeSet<String> = plan.union(&added).cloned().collect();
+    let invented: Vec<&String> = table.difference(&known).collect();
     assert!(
         forgotten.is_empty(),
         "in Appendix B but not in the table: {forgotten:?}"
     );
     assert!(
         invented.is_empty(),
-        "in the table but not in Appendix B: {invented:?}"
+        "in the table but neither in Appendix B nor in ADDED: {invented:?}"
     );
 }
 
@@ -158,7 +179,7 @@ fn every_registered_method_has_a_handler_and_every_missing_one_has_none() {
 fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     let offered = offered_namespaces();
     assert!(offered.contains(&"kernel"));
-    for namespace in ["codeidx", "tokenizer", "promotion"] {
+    for namespace in ["codeidx", "promotion"] {
         assert!(
             !offered.contains(&namespace),
             "{namespace} must not be offered"

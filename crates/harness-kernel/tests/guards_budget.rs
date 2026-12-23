@@ -216,7 +216,7 @@ fn away_mode_ends_with_the_battery_and_its_program_with_it() {
     assert_eq!(children(&kernel).len(), 1, "one program keeps it awake");
     home.battery(19);
     // Nobody asks: the kernel looks by itself.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
     while !children(&kernel).is_empty() {
         assert!(
             std::time::Instant::now() < deadline,

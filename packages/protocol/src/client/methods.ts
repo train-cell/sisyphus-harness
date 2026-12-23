@@ -21,16 +21,22 @@ import { runSpecs } from "./table/run.ts";
 import type { Spec } from "./table/shape.ts";
 import type { StoreMethods } from "./table/store.ts";
 import { storeSpecs } from "./table/store.ts";
+import type { TokenMethods } from "./table/tokens.ts";
+import { tokenSpecs } from "./table/tokens.ts";
 import type { TrustMethods } from "./table/trust.ts";
 import { trustSpecs } from "./table/trust.ts";
+import type { WorkMethods } from "./table/work.ts";
+import { workSpecs } from "./table/work.ts";
 
 /** Every method the client knows, with its parameters and its answer. */
 export interface MethodTable
   extends KernelMethods,
     RunMethods,
+    WorkMethods,
     StoreMethods,
     LedgerMethods,
     RecordMethods,
+    TokenMethods,
     TrustMethods,
     GuardMethods {}
 
@@ -48,9 +54,11 @@ export type MethodSpec<M extends MethodName> = Spec<ParamsOf<M>, ResultOf<M>>;
 const JOINED = {
   ...kernelSpecs,
   ...runSpecs,
+  ...workSpecs,
   ...storeSpecs,
   ...ledgerSpecs,
   ...recordSpecs,
+  ...tokenSpecs,
   ...trustSpecs,
   ...guardSpecs,
 };

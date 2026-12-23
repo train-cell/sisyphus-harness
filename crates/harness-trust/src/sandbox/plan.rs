@@ -1,10 +1,12 @@
 //! Checks the settings of a run and turns them into real paths. What asks for too much is refused here, before anything runs.
 
+use super::kept::Kept;
 use super::names::{Reach, second_names};
 use super::pattern::is_closed;
 use super::{Limits, SandboxSpec};
 use crate::error::{Code, Result, TrustError};
 use crate::paths::ring0_patterns;
+use crate::rules::Pattern;
 use crate::text::fold;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -110,7 +112,13 @@ pub struct Plan {
     pub(super) results: Option<PathBuf>,
     pub(super) protected: Vec<PathBuf>,
     pub(super) hidden: Vec<PathBuf>,
-    pub(super) unreadable: Vec<(String, Vec<String>)>,
+    pub(super) unreadable: Vec<Pattern>,
+    /// Patterns of files that stay as they are, with those that nobody reads.
+    pub(super) unwritable: Vec<Pattern>,
+    /// The files of these patterns that are there now.
+    pub(super) kept: Kept,
+    /// Folders above them, which stay where they are.
+    pub(super) pins: Vec<PathBuf>,
     /// Patterns of Ring 0, when a writable folder is a checkout of this product.
     pub(super) ring0: Vec<String>,
     pub(super) environment: BTreeMap<String, String>,
@@ -206,6 +214,16 @@ fn real_or_new(path: &Path) -> Result<PathBuf> {
     readable(found)
 }
 
+/// What nobody may read, nobody may change or move either: under another name it could be read.
+fn unwritable(spec: &SandboxSpec) -> Vec<Pattern> {
+    let is_named = |pattern: &String| spec.unwritable.iter().any(|(other, _)| other == pattern);
+    let unreadable = spec
+        .unreadable
+        .iter()
+        .filter(|(pattern, _)| !is_named(pattern));
+    spec.unwritable.iter().chain(unreadable).cloned().collect()
+}
+
 fn overlaps(one: &Path, other: &Path) -> bool {
     one.starts_with(other) || other.starts_with(one)
 }
@@ -236,6 +254,9 @@ impl Plan {
             protected: all(&spec.protected, real_or_new)?,
             hidden: all(&spec.hidden, real_or_new)?,
             unreadable: spec.unreadable.clone(),
+            unwritable: unwritable(spec),
+            kept: Kept::default(),
+            pins: Vec::new(),
             ring0: Vec::new(),
             environment: environment(spec)?,
             proxy_port: spec.proxy_port.map(std::num::NonZero::get),
@@ -287,13 +308,31 @@ impl Plan {
         {
             return Err(refuse("the command must start in the project"));
         }
-        let mut roots: Vec<PathBuf> = plan.project.iter().chain(&plan.writable).cloned().collect();
-        // Nobody but build tools writes there, and no link leads from there into the project.
-        roots.retain(|root| Some(root) != plan.results.as_ref());
+        let roots = plan.tops();
+        let areas = plan.writable.iter().filter(|area| roots.contains(area));
+        let kept = Kept::of(
+            roots.clone(),
+            areas.cloned().collect(),
+            plan.results.clone(),
+            &plan.unwritable,
+        )?;
+        plan.pins = kept.pins()?;
+        plan.protected.extend(kept.git());
+        plan.protected.extend(kept.behind_links());
+        plan.kept = kept;
         let names = second_names(&roots, |path| plan.reach(path, &roots))?;
         plan.hidden.extend(names.hidden);
         plan.protected.extend(names.protected);
         Ok(plan)
+    }
+
+    /// The folders of the project, readable or writable. Nobody but build tools writes into the one for results, no link leads from there
+    /// into the project, and what they unpack there runs nowhere by itself.
+    pub(super) fn tops(&self) -> Vec<PathBuf> {
+        let all = self.project.iter().chain(&self.writable);
+        all.filter(|root| Some(*root) != self.results.as_ref())
+            .cloned()
+            .collect()
     }
 
     /// What the run may do with a file under this name, before its other names are looked at.
@@ -323,7 +362,8 @@ impl Plan {
             .iter()
             .map(|pattern| (anywhere(pattern), Vec::new()))
             .collect();
-        if is_git || !is_below(&self.writable) || is_below(&self.protected) || fits(&ring0) {
+        let is_kept = is_below(&self.protected) || fits(&self.unwritable) || fits(&ring0);
+        if is_git || !is_below(&self.writable) || is_kept {
             return Reach::Read;
         }
         Reach::Write

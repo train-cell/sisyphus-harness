@@ -8,6 +8,7 @@ use common::ledger::{HOUR, NOW, World};
 use harness_guards::killswitch::{KillSwitch, Part};
 use harness_guards::limits::Trials;
 use harness_guards::loops::{self, Ask};
+use harness_ledger::runs::{self, CancelRun, CommandKey};
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use serde_json::json;
 use std::sync::Barrier;
@@ -106,6 +107,34 @@ fn a_run_that_nobody_knows_leads_to_no_trial() {
         ..ask("case", "part")
     };
     assert_eq!(begin(&world, &Trials::default(), &ask), "ERR_NOT_FOUND");
+}
+
+/// Nobody works for it any more, so a trial in its name would be work that nobody asked for.
+#[test]
+fn a_run_that_has_ended_begins_no_trial() {
+    let world = world();
+    let cancel = CancelRun {
+        key: CommandKey {
+            principal: "owner".into(),
+            command_id: "cmd-cancel".into(),
+        },
+        run_id: "of-a-person".into(),
+        reason: "user_cancelled".into(),
+        note: None,
+    };
+    runs::cancel(&world.ledger, &cancel).unwrap();
+    let limits = Trials::default();
+    assert_eq!(
+        begin(&world, &limits, &ask("case", "part")),
+        "ERR_INVALID_TRANSITION"
+    );
+    // It was not counted, so the part does not rest and another run may ask.
+    world.run("another", None, &json!({}));
+    let ask = Ask {
+        run_id: "another".into(),
+        ..ask("case", "part")
+    };
+    assert_eq!(begin(&world, &limits, &ask), "ok");
 }
 
 #[test]
