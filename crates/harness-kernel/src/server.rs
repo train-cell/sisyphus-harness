@@ -22,6 +22,8 @@ use std::time::{Duration, Instant};
 
 /// Clients that may be connected at the same time.
 pub const MAX_CLIENTS: usize = 64;
+/// The bytes of `sun_path`, the terminating zero included.
+const MAX_SOCKET_PATH: usize = 104;
 /// A new connection has this long to send its handshake.
 pub const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(10);
 /// A handshaken connection that sends nothing for this long is closed.
@@ -36,6 +38,17 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
     signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&stop_flag(app)))?;
     signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&stop_flag(app)))?;
     let socket = app.home.socket();
+    // A Unix socket path holds at most 103 bytes and a terminating zero (the `sun_path` of macOS and Linux).
+    let length = socket.as_os_str().len();
+    if length >= MAX_SOCKET_PATH {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "the socket path is {length} bytes, the limit is {}; use a shorter app home",
+                MAX_SOCKET_PATH - 1
+            ),
+        ));
+    }
     // The instance lock is ours, so a socket file left by a crash is stale and can go.
     if socket.symlink_metadata().is_ok() {
         std::fs::remove_file(&socket)?;
@@ -118,7 +131,10 @@ impl Drop for ClientGuard {
 }
 
 fn run_connection(app: &Arc<App>, stream: UnixStream) {
-    if stream.set_read_timeout(Some(TICK)).is_err()
+    // An accepted socket can inherit the non-blocking mode of the listener (macOS does). A write to a
+    // non-blocking socket fails once the system buffer is full, so a large answer would cut the connection.
+    if stream.set_nonblocking(false).is_err()
+        || stream.set_read_timeout(Some(TICK)).is_err()
         || stream.set_write_timeout(Some(WRITE_DEADLINE)).is_err()
     {
         return;

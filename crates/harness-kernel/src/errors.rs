@@ -31,6 +31,8 @@ pub struct KernelError {
     pub code: &'static str,
     pub message: String,
     pub retry: Retry,
+    /// Facts about the failure that the caller may use, such as the digest of a blob that holds an answer.
+    pub details: Option<serde_json::Value>,
 }
 
 impl fmt::Display for KernelError {
@@ -48,7 +50,23 @@ impl KernelError {
             code,
             message: message.into(),
             retry: Retry::Never,
+            details: None,
         }
+    }
+
+    /// The same failure with facts that the caller may use (see `details`).
+    pub fn with_details(mut self, details: serde_json::Value) -> Self {
+        self.details = Some(details);
+        self
+    }
+
+    /// The `data` member of the error: the kernel code, the retry advice, and the details when there are any.
+    fn data(&self) -> serde_json::Value {
+        let mut data = json!({"code": self.code, "retry": self.retry.as_str()});
+        if let (Some(object), Some(details)) = (data.as_object_mut(), &self.details) {
+            object.insert("details".to_owned(), details.clone());
+        }
+        data
     }
 
     /// The request is not valid JSON, or its JSON is not allowed: -32700.
@@ -136,7 +154,7 @@ impl KernelError {
         json!({
             "code": self.rpc,
             "message": self.message,
-            "data": {"code": self.code, "retry": self.retry.as_str()},
+            "data": self.data(),
         })
     }
 }
@@ -159,6 +177,7 @@ impl From<LedgerError> for KernelError {
             code: error.code(),
             message,
             retry,
+            details: None,
         }
     }
 }

@@ -17,6 +17,8 @@ use std::sync::Arc;
 
 /// The largest line in either direction (decision 0002): 4 MiB.
 pub const MAX_LINE: usize = 4 << 20;
+/// The largest answer that is kept as a blob when it is too large to send (64 MiB).
+const MAX_KEPT_ANSWER: u64 = 64 << 20;
 
 /// Who is calling, as the token of the handshake says. A caller without a token is `Anonymous`. A worker
 /// carries the claims of its run token: the run, the project and the lease epoch it was made for.
@@ -201,8 +203,48 @@ impl Session {
             },
             Some(principal) => {
                 let claims = Claims::of(&value);
-                self.call(&id, &method, &params, &claims, principal)
+                let project = project_of(&principal);
+                let reply = self.call(&id, &method, &params, &claims, principal);
+                self.bounded(&id, reply, &project)
             }
+        }
+    }
+
+    /// An answer larger than `MAX_LINE` is not sent. Its bytes are kept as a blob of the caller's project, and
+    /// the caller is told the digest and the size (decision 0002: `ERR_REPLY_TOO_LARGE`).
+    fn bounded(&self, id: &str, reply: Reply, project: &str) -> Reply {
+        let Ok(bytes) = serde_json::to_vec(&reply.message) else {
+            return Reply {
+                message: failure(Some(id), &KernelError::internal()),
+                close: reply.close,
+            };
+        };
+        if bytes.len() <= MAX_LINE {
+            return reply;
+        }
+        let stored = self.app.store.blobs.put(
+            std::io::Cursor::new(&bytes),
+            &harness_store::PutOptions {
+                project,
+                retention: harness_store::ports::RetentionClass::Session,
+                limit: MAX_KEPT_ANSWER,
+            },
+        );
+        let message = match stored {
+            Ok(digest) => failure(
+                Some(id),
+                &KernelError::new(
+                    -32004,
+                    "ERR_REPLY_TOO_LARGE",
+                    "the answer is larger than 4 MiB and is kept as a blob",
+                )
+                .with_details(json!({"sha256": digest, "size": bytes.len()})),
+            ),
+            Err(error) => failure(Some(id), &KernelError::from(error)),
+        };
+        Reply {
+            message,
+            close: reply.close,
         }
     }
 
@@ -446,4 +488,12 @@ pub fn unix_now() -> i64 {
         .map_or(0, |elapsed| {
             i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
         })
+}
+
+/// The project that a call is charged to: the project of a run token, else the reserved `home` project.
+fn project_of(principal: &Principal) -> String {
+    match principal {
+        Principal::Worker(claims) => claims.project_id.clone(),
+        _ => HOME_PROJECT.to_owned(),
+    }
 }
