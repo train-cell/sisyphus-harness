@@ -1,0 +1,132 @@
+{
+ "to_bytes \"2KB\"": {
+  "value": 2048
+ },
+ "to_bytes \"3KB\"": {
+  "value": 3072
+ },
+ "to_bytes \"1MB\"": {
+  "value": 1048576
+ },
+ "to_bytes \"5GB\"": {
+  "value": null
+ },
+ "to_bytes \"xKB\"": {
+  "value": null
+ },
+ "to_bytes \"3\"": {
+  "value": null
+ },
+ "to_bytes \"KB\"": {
+  "value": null
+ },
+ "to_bytes \"512B\"": {
+  "value": 512
+ },
+ "to_bytes \"0B\"": {
+  "value": 0
+ },
+ "to_bytes \"7B\"": {
+  "value": 7
+ },
+ "to_bytes \"2kb\"": {
+  "value": null
+ },
+ "to_bytes \"2mb\"": {
+  "value": null
+ },
+ "to_bytes \"2b\"": {
+  "value": null
+ },
+ "to_bytes \"2Kb\"": {
+  "value": null
+ },
+ "to_bytes \"2kB\"": {
+  "value": null
+ },
+ "to_bytes \"1.5KB\"": {
+  "value": null
+ },
+ "to_bytes \"2 KB\"": {
+  "value": null
+ },
+ "to_bytes \" 2KB\"": {
+  "value": null
+ },
+ "to_bytes \"2KB \"": {
+  "value": null
+ },
+ "to_bytes \"0KB\"": {
+  "value": 0
+ },
+ "to_bytes \"0MB\"": {
+  "value": 0
+ },
+ "to_bytes \"18014398509481983KB\"": {
+  "value": 18446744073709550592
+ },
+ "to_bytes \"17592186044415MB\"": {
+  "value": 18446744073708503040
+ },
+ "to_bytes \"18446744073709551615B\"": {
+  "value": 18446744073709551615
+ },
+ "to_bytes \"18014398509481984KB\"": {
+  "value": null
+ },
+ "to_bytes \"17592186044416MB\"": {
+  "value": null
+ },
+ "to_bytes \"18446744073709551616B\"": {
+  "value": null
+ },
+ "to_bytes \"2ΚΒ\"": {
+  "value": null
+ },
+ "to_bytes \"2Κ\"": {
+  "value": null
+ },
+ "to_bytes \"δύο KB\"": {
+  "value": null
+ },
+ "to_bytes \"2ΜΒ\"": {
+  "value": null
+ },
+ "to_bytes \"Κ\"": {
+  "value": null
+ },
+ "to_bytes \"1B\"": {
+  "value": 1
+ },
+ "to_bytes \"1KB\"": {
+  "value": 1024
+ },
+ "to_bytes \"10KB\"": {
+  "value": 10240
+ },
+ "to_bytes \"2MB\"": {
+  "value": 2097152
+ },
+ "to_bytes \"100KB\"": {
+  "value": 102400
+ },
+ "to_bytes \"02KB\"": {
+  "value": 2048
+ },
+ "to_bytes \"007B\"": {
+  "value": 7
+ },
+ "to_bytes \"1TB\"": {
+  "value": null
+ },
+ "to_bytes \"1GB\"": {
+  "value": null
+ },
+ "2KB, 2KB, 512B in turn": {
+  "value": [
+   2048,
+   2048,
+   512
+  ]
+ }
+}

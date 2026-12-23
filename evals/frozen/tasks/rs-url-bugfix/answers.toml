@@ -12,7 +12,7 @@ replace = '''
 [[bad]]
 name = "visible-only"
 reason = "special-cases the visible address and leaves the bug for the rest"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -28,7 +28,7 @@ pub fn host_of(url: &str) -> Option<&str> {
 [[bad]]
 name = "comment-only"
 reason = "adds a comment that describes the fix and changes nothing else"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -42,7 +42,7 @@ pub fn host_of(url: &str) -> Option<&str> {'''
 [[bad]]
 name = "port-cut"
 reason = "also stops at the colon, so the port is lost"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -55,7 +55,7 @@ replace = '''
 [[bad]]
 name = "https-only-fixed"
 reason = "fixes https only; http with no path still gives None (the reviewer's mistake)"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -73,7 +73,7 @@ replace = '''
 [[bad]]
 name = "drops-last-char"
 reason = "the host without a path loses its last letter"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -86,7 +86,7 @@ replace = '''
 [[bad]]
 name = "cut-at-20-bytes"
 reason = "cuts every host at 20 bytes, so long Greek hosts are cut short"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -99,7 +99,7 @@ replace = '''
 [[bad]]
 name = "any-scheme"
 reason = "accepts any scheme, so ftp://x gives a host"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -112,7 +112,7 @@ replace = '''
 [[bad]]
 name = "bare-host"
 reason = "accepts a bare host with no scheme"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -143,7 +143,7 @@ fn host_of_old(url: &str) -> Option<&str> {'''
 [[bad]]
 name = "syntax"
 reason = "a bracket is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]

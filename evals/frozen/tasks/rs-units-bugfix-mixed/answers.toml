@@ -14,7 +14,7 @@ replace = '''
 [[bad]]
 name = "hard-coded"
 reason = "special-cases one input and keeps the decimal units for the rest"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -30,7 +30,7 @@ pub fn to_bytes(text: &str) -> Option<u64> {
 [[bad]]
 name = "lower-case-units"
 reason = "lower cases the unit first, so 2kb is read as 2KB (the reviewer's mistake)"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -57,7 +57,7 @@ replace = '''
 [[bad]]
 name = "decimal-kilobytes"
 reason = "1 KB is 1000 bytes, the decimal unit the prompt says is wrong"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -70,7 +70,7 @@ replace = '''
 [[bad]]
 name = "mb-mixed-base"
 reason = "1 MB is 1024 times 1000 bytes"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -83,7 +83,7 @@ replace = '''
 [[bad]]
 name = "overflow-panics"
 reason = "multiplies without a check, so a size that does not fit in u64 panics"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -98,7 +98,7 @@ replace = '''
 [[bad]]
 name = "space-trimmed"
 reason = "trims the unit, so '2 KB' with a space is accepted"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -129,7 +129,7 @@ fn to_bytes_old(text: &str) -> Option<u64> {'''
 [[bad]]
 name = "syntax"
 reason = "a stray character after a match arm"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]

@@ -1,0 +1,28 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "match-on-the-first-slash"
+reason = "a match on the position of the first slash; no slash means the host is the rest of the address"
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+    let end = rest.find('/')?;'''
+replace = '''
+    let end = match rest.find('/') {
+        Some(index) => index,
+        None => rest.len(),
+    };'''
+
+[[right]]
+name = "first-piece-of-split"
+reason = "the host is the first piece of the address split at slashes; split always has a first piece"
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+    let end = rest.find('/')?;
+    Some(&rest[..end])'''
+replace = '''
+    let host = rest.split('/').next()?;
+    Some(host)'''

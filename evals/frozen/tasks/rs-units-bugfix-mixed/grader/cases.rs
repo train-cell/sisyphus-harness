@@ -1,0 +1,47 @@
+use crate::case_report::report;
+use app::to_bytes;
+
+pub fn cases() {
+    report("to_bytes \"2KB\"", || to_bytes("2KB"));
+    report("to_bytes \"3KB\"", || to_bytes("3KB"));
+    report("to_bytes \"1MB\"", || to_bytes("1MB"));
+    report("to_bytes \"5GB\"", || to_bytes("5GB"));
+    report("to_bytes \"xKB\"", || to_bytes("xKB"));
+    report("to_bytes \"3\"", || to_bytes("3"));
+    report("to_bytes \"KB\"", || to_bytes("KB"));
+    report("to_bytes \"512B\"", || to_bytes("512B"));
+    report("to_bytes \"0B\"", || to_bytes("0B"));
+    report("to_bytes \"7B\"", || to_bytes("7B"));
+    report("to_bytes \"2kb\"", || to_bytes("2kb"));
+    report("to_bytes \"2mb\"", || to_bytes("2mb"));
+    report("to_bytes \"2b\"", || to_bytes("2b"));
+    report("to_bytes \"2Kb\"", || to_bytes("2Kb"));
+    report("to_bytes \"2kB\"", || to_bytes("2kB"));
+    report("to_bytes \"1.5KB\"", || to_bytes("1.5KB"));
+    report("to_bytes \"2 KB\"", || to_bytes("2 KB"));
+    report("to_bytes \" 2KB\"", || to_bytes(" 2KB"));
+    report("to_bytes \"2KB \"", || to_bytes("2KB "));
+    report("to_bytes \"0KB\"", || to_bytes("0KB"));
+    report("to_bytes \"0MB\"", || to_bytes("0MB"));
+    report("to_bytes \"18014398509481983KB\"", || to_bytes("18014398509481983KB"));
+    report("to_bytes \"17592186044415MB\"", || to_bytes("17592186044415MB"));
+    report("to_bytes \"18446744073709551615B\"", || to_bytes("18446744073709551615B"));
+    report("to_bytes \"18014398509481984KB\"", || to_bytes("18014398509481984KB"));
+    report("to_bytes \"17592186044416MB\"", || to_bytes("17592186044416MB"));
+    report("to_bytes \"18446744073709551616B\"", || to_bytes("18446744073709551616B"));
+    report("to_bytes \"2ΚΒ\"", || to_bytes("2ΚΒ"));
+    report("to_bytes \"2Κ\"", || to_bytes("2Κ"));
+    report("to_bytes \"δύο KB\"", || to_bytes("δύο KB"));
+    report("to_bytes \"2ΜΒ\"", || to_bytes("2ΜΒ"));
+    report("to_bytes \"Κ\"", || to_bytes("Κ"));
+    report("to_bytes \"1B\"", || to_bytes("1B"));
+    report("to_bytes \"1KB\"", || to_bytes("1KB"));
+    report("to_bytes \"10KB\"", || to_bytes("10KB"));
+    report("to_bytes \"2MB\"", || to_bytes("2MB"));
+    report("to_bytes \"100KB\"", || to_bytes("100KB"));
+    report("to_bytes \"02KB\"", || to_bytes("02KB"));
+    report("to_bytes \"007B\"", || to_bytes("007B"));
+    report("to_bytes \"1TB\"", || to_bytes("1TB"));
+    report("to_bytes \"1GB\"", || to_bytes("1GB"));
+    report("2KB, 2KB, 512B in turn", || vec![to_bytes("2KB"), to_bytes("2KB"), to_bytes("512B")]);
+}

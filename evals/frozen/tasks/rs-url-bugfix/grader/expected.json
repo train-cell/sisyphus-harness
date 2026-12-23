@@ -1,0 +1,72 @@
+{
+ "host_of \"https://example.com\"": {
+  "value": "example.com"
+ },
+ "host_of \"http://a.b:8080/x\"": {
+  "value": "a.b:8080"
+ },
+ "host_of \"ftp://x\"": {
+  "value": null
+ },
+ "host_of \"example.com\"": {
+  "value": null
+ },
+ "host_of \"https:/example.com\"": {
+  "value": null
+ },
+ "host_of \"httpsx://a\"": {
+  "value": null
+ },
+ "host_of \"http://example.com\"": {
+  "value": "example.com"
+ },
+ "host_of \"http://a\"": {
+  "value": "a"
+ },
+ "host_of \"https://a.b/c/d\"": {
+  "value": "a.b"
+ },
+ "host_of \"https://a.b//c\"": {
+  "value": "a.b"
+ },
+ "host_of \"https://example.com/\"": {
+  "value": "example.com"
+ },
+ "host_of \"http://x.y/\"": {
+  "value": "x.y"
+ },
+ "host_of \"https://a\"": {
+  "value": "a"
+ },
+ "host_of \"http://b/\"": {
+  "value": "b"
+ },
+ "host_of \"https://παράδειγμα.gr/σελίδα\"": {
+  "value": "παράδειγμα.gr"
+ },
+ "host_of \"https://παράδειγμα.gr\"": {
+  "value": "παράδειγμα.gr"
+ },
+ "host_of \"https://example.com/docs\"": {
+  "value": "example.com"
+ },
+ "host_of \"http://a.b:1/x\"": {
+  "value": "a.b:1"
+ },
+ "host_of \"http://[::1]:8080/x\"": {
+  "value": "[::1]:8080"
+ },
+ "host_of \"https://a-very-long-host-name.example.org/path\"": {
+  "value": "a-very-long-host-name.example.org"
+ },
+ "host_of \"https://12345/x\"": {
+  "value": "12345"
+ },
+ "https://example.com twice and https://a.b/c": {
+  "value": [
+   "example.com",
+   "example.com",
+   "a.b"
+  ]
+ }
+}

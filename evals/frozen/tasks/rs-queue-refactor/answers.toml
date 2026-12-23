@@ -92,7 +92,7 @@ pub fn next_index(index: usize, capacity: usize) -> usize {
 [[bad]]
 name = "wrong-index"
 reason = "moves the head two slots instead of one"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -105,7 +105,7 @@ replace = '''
 [[bad]]
 name = "no-move"
 reason = "never moves the index, so the ring always reads the first slot"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -118,7 +118,7 @@ replace = '''
 [[bad]]
 name = "full-ring-head-stays"
 reason = "a push on a full ring keeps the head where it was, so the newest value comes out first"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -131,7 +131,7 @@ replace = ''''''
 [[bad]]
 name = "pop-capacity-plus-one"
 reason = "pop moves the head around one slot too many"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -167,7 +167,7 @@ pub fn next_index(index: usize, capacity: usize) -> usize {
 [[bad]]
 name = "syntax"
 reason = "a brace is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
