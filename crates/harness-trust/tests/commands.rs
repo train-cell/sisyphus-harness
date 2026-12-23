@@ -175,6 +175,8 @@ fn what_the_reader_does_not_know_for_sure_is_a_doubt() {
         "   # only a comment",
         "echo $(cat <<E)\nx\nE",
         "cat <<E $(a\nb)\nx\nE",
+        "cat <<$E\nx\n$E",
+        "cat <<\nx\n\n",
         "cat <<E\r\nx\r\nE\r\n",
         "cat <<EF\nx\nE\\\nF\nb\nEF\n",
         "cat <<E\nx\nE\\\n\nb\nE\n",
@@ -229,6 +231,20 @@ fn a_find_with_many_commands_is_for_a_person_and_stays_small() {
     assert!(many.parts.len() < 100, "{}", many.parts.len());
 }
 
+/// A substitution that ends on the line of the `<<` cannot be cut by its text, and is no doubt.
+#[test]
+fn a_substitution_beside_a_document_is_clear() {
+    for text in [
+        "cat <<E $(a)\nx\nE\nb",
+        "cat <<E; echo `a`\nx\nE",
+        "echo \"$(cat <<'E'\nit's\nE\n)\"",
+        "cat << E\nx\nE",
+        "cat <<''\nx\n\nb",
+    ] {
+        clear(text);
+    }
+}
+
 fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
@@ -273,6 +289,9 @@ fn redirections_are_uses_of_files() {
     assert_eq!(uses("(a; b) > x"), [write("x")]);
     assert_eq!(uses("sh -c 'a > x'"), [write("x")]);
     assert!(uses("a 2>&1 >&- <&3").is_empty());
+    for text in ["a &> all", "a &>> all", "a > x &> y", "a b &> x > y"] {
+        clear(text);
+    }
     // The words of the command do not hold the number of the stream.
     assert_eq!(runs("a 2>x b"), ["a b"]);
 }
