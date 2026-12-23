@@ -1,0 +1,78 @@
+/** What a question says to the person: the exact effect, whole, with every hidden sign made visible (plan §6.2, H12, H13). */
+import type { ApprovalQuestion } from "@harness/protocol";
+import type { Question } from "@harness/tools";
+import type { Row } from "../art/card.ts";
+import { duration, localTime } from "../show/look.ts";
+import { commandText } from "../show/question.ts";
+import { asSigns } from "./signs.ts";
+
+type Values = { readonly [name: string]: unknown };
+
+export interface QuestionContext {
+  /** Why the rules do not decide it alone. */
+  readonly reason: string;
+  /** What the run may change at all. */
+  readonly scope: readonly string[];
+  readonly now: number;
+  /** The person looks closer: the whole record. */
+  readonly isClose: boolean;
+}
+
+/** A question that the kernel keeps. */
+export function rowsOf({ approval }: ApprovalQuestion, context: QuestionContext): Row[] {
+  const request = ((approval.payload as Values).request ?? {}) as Values;
+  const command = request.command as { argv?: string[]; shell?: string } | undefined;
+  const folder = typeof request.folder === "string" ? request.folder : null;
+  const commit = approval.base_revision?.slice(0, 12);
+  const rows: Row[] = [
+    command === undefined
+      ? { name: "what", text: approval.summary }
+      : { name: "command", text: commandText(command) },
+    folder === null ? { name: "where", text: approval.target } : { name: "folder", text: folder },
+    ...(folder === null || approval.target === folder
+      ? []
+      : [{ name: "where", text: approval.target }]),
+    { name: "rights", text: approval.scopes.join(", ") },
+    { name: "run scope", text: scopeText(context.scope) },
+    ...(context.reason === "" ? [] : [{ name: "why", text: context.reason }]),
+    {
+      name: "revision",
+      text: `${approval.decision_revision}${commit === undefined ? "" : `, at the commit ${commit}`}`,
+    },
+    { name: "ends", text: endText(approval.expires_at_utc, context.now) },
+  ];
+  if (context.isClose) {
+    rows.push(
+      { name: "asked by", text: `${approval.issuer.kind} ${approval.issuer.id}` },
+      { name: "record", text: JSON.stringify(approval.payload, null, 2) },
+      { name: "digest", text: approval.payload_sha256 },
+      { name: "rules", text: `version ${approval.policy_version}` },
+      { name: "id", text: approval.approval_id },
+    );
+  }
+  return rows.map((row) => ({ ...row, text: asSigns(row.text) }));
+}
+
+/** A question that lives only in this program, for example about the change of a file. What would change is shown below it. */
+export function rowsOfAsk(question: Question, scope: readonly string[]): Row[] {
+  const { request, summary, reason, tool } = question;
+  const paths = request !== null && "paths" in request ? (request.paths ?? []) : [];
+  const rows: Row[] = [
+    { name: "what", text: summary },
+    ...(paths.length === 0 ? [] : [{ name: "where", text: paths.join(", ") }]),
+    ...(request === null ? [] : [{ name: "rights", text: request.permission }]),
+    { name: "run scope", text: scopeText(scope) },
+    { name: "why", text: reason },
+    { name: "asked by", text: tool },
+    { name: "ends", text: "with this run" },
+  ];
+  return rows.map((row) => ({ ...row, text: asSigns(row.text) }));
+}
+
+export const scopeText = (scope: readonly string[]): string =>
+  scope.map((one) => (one === "." ? "the whole project" : one)).join(", ") || "nothing";
+
+function endText(utc: string, now: number): string {
+  const left = Date.parse(utc) - now;
+  return left <= 0 ? `${localTime(utc)}, it is over` : `${localTime(utc)}, in ${duration(left)}`;
+}

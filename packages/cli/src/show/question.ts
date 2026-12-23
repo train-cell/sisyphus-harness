@@ -32,7 +32,7 @@ export function questionText({ approval, short_code }: ApprovalQuestion, look: L
   return [look.strong(`${short_code}  ${approval.kind.replaceAll("_", " ")}`), ...body].join("\n");
 }
 
-function commandText({ argv, shell }: { argv?: string[]; shell?: string }): string {
+export function commandText({ argv, shell }: { argv?: string[]; shell?: string }): string {
   if (shell !== undefined) return shell;
   // With quotes, so that a space inside of a word is not read as the end of it.
   return (argv ?? [])
