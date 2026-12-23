@@ -457,6 +457,35 @@ fn two_answers_to_one_subject_name_each_other_and_none_is_chosen() {
 }
 
 #[test]
+fn only_other_answers_of_the_same_project_that_still_hold_are_a_contradiction() {
+    let (_home, ledger) = fresh();
+    let answer = |name: &str, body: &str| NoteDraft {
+        about: Some("Θύρα του API".into()),
+        ..note(&format!("20_semantic/{name}.md"), "Θύρα", body)
+    };
+    confirmed(&ledger, &answer("one", "Η θύρα είναι 4470."));
+    // The same claim in a second file.
+    confirmed(&ledger, &answer("same", "Η θύρα είναι 4470."));
+    let foreign = NoteDraft {
+        project_id: "project-two".into(),
+        ..answer("foreign", "Η θύρα είναι 22.")
+    };
+    confirmed(&ledger, &foreign);
+    let over = NoteDraft {
+        valid_to: Some("2026-12-23T11:00:00.000Z".into()),
+        ..answer("over", "Η θύρα είναι 4400.")
+    };
+    confirmed(&ledger, &over);
+    for for_ai in [true, false] {
+        let hits = find(&ledger, "θύρα", for_ai);
+        assert_eq!(hits.len(), if for_ai { 2 } else { 3 });
+        for hit in hits {
+            assert_eq!(hit.conflicts_with, Vec::<String>::new(), "{}", hit.note_id);
+        }
+    }
+}
+
+#[test]
 fn a_passage_shows_the_place_where_the_words_come_together() {
     let far = "λόγια και άλλα λόγια ".repeat(20);
     let body = format!("Η θύρα είναι εδώ. {far} Η θύρα του API είναι 4470. {far}");

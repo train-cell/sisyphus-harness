@@ -7,7 +7,7 @@ use common::notes::{PROJECT, confirmed, find, ids, note, put};
 use common::{START_MS, fresh, fresh_clocked};
 use harness_ledger::Ledger;
 use harness_ledger::entries::{self, NewEntry};
-use harness_ledger::memory::{self, By, NoteDraft, NoteRecord};
+use harness_ledger::memory::{self, By, Layer, NoteDraft, NoteRecord};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
@@ -63,13 +63,17 @@ fn a_yes_covers_the_claim_that_was_read_and_no_other() {
     let (_home, ledger) = fresh();
     let draft = fact("port", "Η θύρα είναι 4470.");
     let first = put(&ledger, &draft);
-    let changes: [fn(&mut NoteDraft); 6] = [
+    let changes: [fn(&mut NoteDraft); 7] = [
         |note| note.body = "Η θύρα είναι 22.".into(),
         |note| note.title = "Θύρα του πελάτη".into(),
         |note| note.about = Some("θύρα".into()),
         |note| note.tags = vec!["πάντα".into()],
         |note| note.valid_from = "2026-12-01T00:00:00.000Z".into(),
         |note| note.replaces = vec!["note-x".into()],
+        |note| {
+            note.layer = Layer::Procedural;
+            note.rel_path = "30_procedural/port.md".into();
+        },
     ];
     for (index, change) in changes.iter().enumerate() {
         put(&ledger, &draft);
@@ -485,6 +489,32 @@ fn a_person_may_think_again_and_nobody_else_may() {
         Ok(())
     });
     assert!(changed.is_err(), "a decision stays as it was taken");
+}
+
+#[test]
+fn a_note_that_was_turned_down_corrects_nothing() {
+    let (_home, ledger) = fresh();
+    put(
+        &ledger,
+        &note("10_episodic/old.md", "Θύρα", "Η θύρα είναι 4470."),
+    );
+    let wrong = put(
+        &ledger,
+        &NoteDraft {
+            replaces: vec!["note-old".into()],
+            ..note("10_episodic/wrong.md", "Θύρα", "Η θύρα είναι 22.")
+        },
+    );
+    assert_eq!(seen_by_the_ai(&ledger), ["note-wrong"]);
+    memory::reject(
+        &ledger,
+        "note-wrong",
+        &wrong.content_sha256,
+        "όχι",
+        By::Owner,
+    )
+    .unwrap();
+    assert_eq!(seen_by_the_ai(&ledger), ["note-old"]);
 }
 
 #[test]

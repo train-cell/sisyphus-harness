@@ -65,7 +65,7 @@ pub struct NoteDraft {
     pub note_id: String,
     /// The path, relative to the vault.
     pub rel_path: String,
-    /// The digest of the file.
+    /// The digest of the file and of its path, because a note that moved has other rules.
     pub source_sha256: String,
     /// The project.
     pub project_id: String,

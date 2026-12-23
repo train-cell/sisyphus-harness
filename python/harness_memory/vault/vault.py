@@ -397,7 +397,7 @@ class Vault:
         """Sets members in the header of a note. Its text and everything else stay."""
         found = self._note(known)
         self.files.replace(
-            known.stored, header.change(found.text, members).encode(), found.source_sha256
+            known.stored, header.change(found.text, members).encode(), found.bytes_sha256
         )
 
 

@@ -12,7 +12,7 @@ use rusqlite::{Transaction, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-/// One file of the vault: the ID in it and the digest of its bytes.
+/// One file of the vault: the ID in it and the digest of its path and bytes. The index only compares the digest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NoteStamp {

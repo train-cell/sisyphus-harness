@@ -17,6 +17,10 @@ from harness_memory.vault.files import LAYERS, digest
 
 YES: Final = frozenset({"true", "yes", "on"})
 _NO_AI: Final = re.compile(r"#noai(?!\w)")
+# A line `ai:` of a header that nobody can read, with anything but a clear yes.
+_AI_IS_NO: Final = re.compile(
+    r"""^[ \t]*["']?ai["']?[ \t]*:(?![ \t]*["']?(?:true|yes|on)["']?[ \t]*\r?$)""", re.I | re.M
+)
 _HEADING: Final = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
 _LISTS: Final = ("tags", "replaces", "derived_from", "evidence", "sessions")
 _TEXTS: Final = (
@@ -35,7 +39,10 @@ class Note:
     """What one file says."""
 
     rel_path: str
+    # Over the path and the bytes: a note that moved has other rules, although its text is the same.
     source_sha256: str
+    # Over the bytes alone, to see whether somebody wrote into the file meanwhile.
+    bytes_sha256: str
     layer: str
     members: header.Header
     title: str
@@ -148,11 +155,14 @@ def read(rel_path: str, data: bytes) -> Note | None:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         raise MemoryFailure("ERR_NOTE_FILE", "the file is not UTF-8 text") from None
+    has_header = text.removeprefix("\ufeff").startswith("---")
+    head = text[: header.HEADER_LIMIT] if has_header else ""
     try:
         head, body = header.split(text)
         members = header.read(head)
     except MemoryFailure:
-        if _NO_AI.search(_plain(text)):
+        # Even the name of such a file would tell something.
+        if _NO_AI.search(_plain(text)) or _AI_IS_NO.search(head):
             return None
         raise
     if is_hidden(members, body):
@@ -168,7 +178,8 @@ def read(rel_path: str, data: bytes) -> Note | None:
         raise MemoryFailure("ERR_NOTE_MEMBER", "title is one text")
     note = Note(
         rel_path=rel_path,
-        source_sha256=digest(data),
+        source_sha256=digest(rel_path.encode() + b"\0" + data),
+        bytes_sha256=digest(data),
         layer=layer,
         members=members,
         title=title.strip() or (heading.group(1).strip() if heading else stem),

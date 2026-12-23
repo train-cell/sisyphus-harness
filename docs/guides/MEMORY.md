@@ -43,16 +43,16 @@ members that it lacks when you ask for it (`adopt`). All values are read as text
 **Hidden from the AI**, whatever else is in the file: everything in a folder named `private`, `ai: false` in
 the header, `#noai` anywhere in the text, a link, a file with a second name (a hard link), and everything outside
 the folder. These files never enter the index. `problems` lists files and folders that could not be read, with the reason
-and without their text.
+and without their text. A file whose broken header still says `ai: false` is not even named.
 
 ## What the AI may use
 
-Notes of the day and working notes count at once. A **fact** or a **procedure** waits first ("probation") and
-is in no result until you confirm it, or until you said the same in two separate conversations and no
-note about the same subject gives another answer. A conversation in which you wrote nothing does not count. You confirm the text that you were shown: when the file changes in between,
-the claim waits again. What you reject stays in the folder and stays away from the AI, also under another
-name. The kernel makes these decisions and keeps them apart from the index, so a rebuilt index changes none
-of them.
+Notes of the day and working notes count at once. A **fact** or a **procedure** waits first ("probation") and is in
+no result until you confirm it, or until you said the same in two separate conversations and no note about the same
+subject gives another answer. A conversation in which you wrote nothing does not count. You confirm the text that
+you were shown: when the file changes in between, the claim waits again, and so it does when you move the file to
+the folder of another layer. What you reject stays in the folder and stays away from the AI, also under another
+name. The kernel makes these decisions and keeps them apart from the index, so a rebuilt index changes none of them.
 
 The yes is for the text, its title, subject, tags, start and project. The end (`valid_to`) is not part of it: whoever takes the end
 out of the file makes the note valid again. When you delete or hide a **correction** by hand, the older claim counts again, because
