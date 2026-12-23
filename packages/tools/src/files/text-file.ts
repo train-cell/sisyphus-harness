@@ -1,0 +1,114 @@
+/** A text file of the project as it is now, with the digest that says which content an edit was made for. */
+import { createHash } from "node:crypto";
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
+import { systemCodeOf, ToolError } from "../errors.ts";
+import { isRealPlace, moved, type Place, unreadable } from "./place.ts";
+
+export interface TextFile {
+  readonly place: Place;
+  /** The content without the mark of the byte order. */
+  readonly text: string;
+  readonly sha256: string;
+  /** The rights of the file, which a new version keeps. */
+  readonly mode: number;
+  readonly hasMark: boolean;
+  /** The end of most lines. */
+  readonly lineEnd: "\n" | "\r\n";
+}
+
+export const MAX_FILE_BYTES = 8 << 20;
+const MARK = "\ufeff";
+
+export const sha256Of = (bytes: Buffer | string): string =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/** The file, or null when there is none. */
+export async function readTextFile(place: Place): Promise<TextFile | null> {
+  const found = await readBytes(place);
+  if (found === null) return null;
+  const all = textIn(found.bytes);
+  const hasMark = all.startsWith(MARK);
+  const text = hasMark ? all.slice(1) : all;
+  const ends = text.split("\n").length - 1;
+  const long = text.split("\r\n").length - 1;
+  return {
+    place,
+    text,
+    sha256: sha256Of(found.bytes),
+    mode: found.mode,
+    hasMark,
+    lineEnd: long * 2 > ends ? "\r\n" : "\n",
+  };
+}
+
+/** A whole new text with the line ends that the file has. Whoever wrote it has perhaps never seen them. */
+export function withEndsOf(file: Pick<TextFile, "lineEnd"> | null, text: string): string {
+  return file?.lineEnd === "\r\n" ? text.replace(/\r?\n/g, "\r\n") : text;
+}
+
+/** The bytes of a new version, with the mark that the file has. */
+export function bytesOf(file: Pick<TextFile, "hasMark">, text: string): Buffer {
+  return Buffer.from(file.hasMark ? MARK + text : text, "utf8");
+}
+
+export async function digestOf(place: Place): Promise<string | null> {
+  const found = await readBytes(place);
+  return found === null ? null : sha256Of(found.bytes);
+}
+
+async function readBytes(place: Place): Promise<{ bytes: Buffer; mode: number } | null> {
+  // No link at the end, and no wait for the other side of a pipe.
+  const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  let handle: Awaited<ReturnType<typeof open>>;
+  try {
+    handle = await open(place.absolute, flags);
+  } catch (error) {
+    const code = systemCodeOf(error);
+    if (code === "ENOENT") return null;
+    if (code === "ELOOP") throw moved();
+    throw unreadable(code);
+  }
+  try {
+    const status = await handle.stat();
+    if (status.isDirectory()) {
+      throw new ToolError(
+        "ERR_PATH_KIND",
+        `${place.relative} is a folder. List it with bash: ls`,
+        "none",
+      );
+    }
+    if (!status.isFile()) {
+      throw new ToolError("ERR_PATH_KIND", `${place.relative} is no ordinary file`, "none");
+    }
+    if (status.size > MAX_FILE_BYTES) {
+      const text = `${place.relative} has ${status.size} bytes, more than ${MAX_FILE_BYTES}. Look at a part of it with bash.`;
+      throw new ToolError("ERR_FILE_TOO_LARGE", text, "none");
+    }
+    const bytes = await handle.readFile();
+    // The kernel has judged this path before it was opened.
+    if (!(await isRealPlace(place.absolute))) throw moved();
+    return { bytes, mode: status.mode & 0o777 };
+  } finally {
+    await handle.close();
+  }
+}
+
+function textIn(bytes: Buffer): string {
+  const binary = new ToolError("ERR_FILE_BINARY", "this file is no text", "none");
+  if (bytes.includes(0)) throw binary;
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    // intentionally ignored: bytes that are no UTF-8 are the finding itself
+    throw binary;
+  }
+}
+
+/** The lines without their ends. A last line without an end counts, and an empty text has none. */
+export function linesOf(text: string): string[] {
+  if (text === "") return [];
+  const lines = text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+  if (text.endsWith("\n")) lines.pop();
+  return lines;
+}
