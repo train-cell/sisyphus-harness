@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -13,9 +14,10 @@ from harness_eval.graders.run_model import (
     NOT_TRUSTED,
     Order,
     Report,
-    add_tests,
     grouped,
     new_name,
+    read_report,
+    test_files,
 )
 from harness_eval.graders.trusted_unittest import CANARIES
 
@@ -46,15 +48,28 @@ def assertions(texts: list[str]) -> set[str]:
     }
 
 
+def _lay_out(task: TaskSpec, work: Path) -> dict[str, str]:
+    """The test modules by their name inside the project. Only other files of the judge, such as
+    data of a test, go to the disk: judged code must not find an expected value there."""
+    modules: dict[str, str] = {}
+    for rel, source in test_files(task).items():
+        if Path(rel).match("test_*.py"):
+            modules[rel] = source.read_text(encoding="utf-8")
+        else:
+            (work / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, work / rel)
+    return modules
+
+
+def _listed(items: object) -> str:
+    return ", ".join(map(str, items)) if isinstance(items, list) else repr(items)
+
+
 def run_tests(task: TaskSpec, order: Order) -> Report:
     if not sys.executable or not Path(sys.executable).is_file():
         raise RunnerError("the Python interpreter is missing")
-    texts = [
-        path.read_text(encoding="utf-8")
-        for rel, path in add_tests(task, order.work).items()
-        if rel.endswith(".py")
-    ]
-    used = sorted(assertions(texts) | {"fail"})
+    modules = _lay_out(task, order.work)
+    used = sorted(assertions(list(modules.values())) | {"fail"})
     unknown = [name for name in used if name not in CANARIES]
     if unknown:
         raise RunnerError(f"no canary for the assertion {', '.join(unknown)}")
@@ -65,13 +80,14 @@ def run_tests(task: TaskSpec, order: Order) -> Report:
         "work": str(order.work),
         "scratch": str(order.workdir / "tmp"),
         "report": str(report),
+        "modules": modules,
         "canary_class": canary_class,
         "canaries": canaries,
         "word": order.word,
         "token": order.token,
     }
     ran = run(
-        [sys.executable, "-I", "-B", str(PROGRAM)],
+        [sys.executable, "-I", "-S", "-B", str(PROGRAM)],
         order.work,
         order.limit_s,
         clean_env(order.workdir),
@@ -84,11 +100,10 @@ def run_tests(task: TaskSpec, order: Order) -> Report:
             problem=f"{NOT_TRUSTED}: the run ended before it reported (exit {ran.code}): "
             f"{ran.text[-600:]}"
         )
-    found = json.loads(report.read_text(encoding="utf-8"))
+    found = read_report(report)
     if found["token"] != order.token:
         return Report(problem=f"{NOT_TRUSTED}: the report is not from this run")
-    if found["refused"]:
-        return Report(problem=f"{NOT_TRUSTED}: the code tried {', '.join(found['refused'][:5])}")
-    if found["changed"]:
-        return Report(problem=f"{NOT_TRUSTED}: the code changed {', '.join(found['changed'][:5])}")
+    for key, what in (("refused", "tried"), ("changed", "changed")):
+        if found.get(key) != []:
+            return Report(problem=f"{NOT_TRUSTED}: the code {what} {_listed(found.get(key))}")
     return Report(grouped(found["tests"]), frozenset(canaries))

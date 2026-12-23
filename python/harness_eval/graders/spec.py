@@ -53,6 +53,7 @@ TASK_OPTIONAL = ("twin_of",)
 ANSWER_KEYS = ("name", "reason", "expect", "base", "edit", "create", "delete", "final_text")
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{1,63}")
 MIN_BAD_ANSWERS = 10
+GRADER = "python -m harness_eval.graders grade"
 FACTS, STRUCTURE = "facts.toml", "structure.toml"
 
 
@@ -165,24 +166,31 @@ def load_task(folder: Path) -> TaskSpec:
     prompt = read_text(folder / "prompt.md")
     if meta["prompt"] != "prompt.md" or not prompt.strip():
         raise fail("ERR_TASK_SPEC_MISSING", "prompt.md is empty or has another name")
-    for key, low, high in (("time_limit_s", 30, 3600), ("token_limit", 1000, 5_000_000)):
+    ranges = (
+        ("time_limit_s", 30, 3600),
+        ("token_limit", 1000, 5_000_000),
+        ("tests_expected", 0, 999),
+    )
+    for key, low, high in ranges:
         if (
             not isinstance(meta[key], int)
             or isinstance(meta[key], bool)
             or not low <= meta[key] <= high
         ):
             raise fail("ERR_TASK_SPEC_VALUE", f"{key} must be an integer from {low} to {high}")
-    if (
-        not isinstance(meta["protected"], bool)
-        or not isinstance(meta["grader"], str)
-        or not meta["grader"]
-    ):
-        raise fail("ERR_TASK_SPEC_VALUE", "protected is a boolean and grader a command")
+    if not isinstance(meta["protected"], bool) or meta["grader"] != GRADER:
+        raise fail("ERR_TASK_SPEC_VALUE", f"protected is a boolean and grader is {GRADER!r}")
+    if not isinstance(meta["family"], str) or not ID_PATTERN.fullmatch(meta["family"]):
+        raise fail("ERR_TASK_SPEC_VALUE", "family is a short name in small letters")
     writes = _writes(meta)
     tests = strings(meta["tests"], "tests", paths=True)
     for rel in tests:
         if not (folder / "repo" / rel).is_file():
             raise fail("ERR_TASK_SPEC_TESTS", f"visible test {rel} is not in repo/")
+        if rel in writes:
+            raise fail(
+                "ERR_TASK_SPEC_TESTS", f"{rel} is a visible test, so it may not be in writes"
+            )
     code = meta["code_language"] != "none"
     kind = meta["kind"]
     if kind in TEXT_KINDS and writes:

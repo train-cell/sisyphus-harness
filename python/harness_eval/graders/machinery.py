@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from harness_eval.graders import machinery_python, machinery_rust, machinery_typescript
-from harness_eval.graders.model import FAIL, PASS, Change, CheckResult, Use
+from harness_eval.graders.model import FAIL, PASS, UNREADABLE, Change, CheckResult, Use
 from harness_eval.stub_audit import language_of
 
 NAME = "test-machinery"
@@ -49,7 +49,7 @@ def machinery_check(
     checked = 0
     for change in changes:
         language = language_of(change.path)
-        if change.kind in ("deleted", "link", "special") or language is None:
+        if change.kind in ("deleted", *UNREADABLE) or language is None:
             continue
         checked += 1
         start_file = start_root / change.path

@@ -15,6 +15,7 @@ import shutil
 import tempfile
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 from harness_eval.graders.machinery_typescript import SAFE_MODULES
 from harness_eval.graders.model import TaskSpec
@@ -27,6 +28,7 @@ from harness_eval.graders.run_model import (
     add_tests,
     grouped,
     new_name,
+    read_report,
 )
 
 TITLE = re.compile(r'^test\(\s*"((?:[^"\\]|\\.)+)"', re.MULTILINE)
@@ -178,7 +180,7 @@ def _command(node: str, order: Order, report: Path, files: list[str]) -> list[st
     ]
 
 
-def _start(order: Order, files: list[str]) -> tuple[dict[str, object] | None, str]:
+def _start(order: Order, files: list[str]) -> tuple[dict[str, Any] | None, str]:
     """Run the given files. Returns the report, or None and the reason."""
     node = shutil.which("node")
     if node is None:
@@ -200,7 +202,7 @@ def _start(order: Order, files: list[str]) -> tuple[dict[str, object] | None, st
         return None, ran.problem
     if ran.code not in (0, 1) or not report.is_file():
         return None, f"{NOT_TRUSTED}: no full report (exit {ran.code}): {ran.text[-900:]}"
-    found = json.loads(report.read_text(encoding="utf-8"))
+    found = read_report(report)
     if found["token"] != order.token:
         return None, f"{NOT_TRUSTED}: the report is not from this run"
     return found, ""
@@ -238,9 +240,6 @@ def run_tests(task: TaskSpec, order: Order) -> Report:
         if broken:
             raise RunnerError(f"node cannot run a test here: {broken}")
         return Report(problem=reason)
-    changed = found["changed"]
-    if changed:
-        return Report(problem=f"{NOT_TRUSTED}: the code changed {changed}")
-    events = found["tests"]
-    assert isinstance(events, list)
-    return Report(grouped([(e[0], e[1], e[2]) for e in events]), frozenset(canaries))
+    if found.get("changed") != "":
+        return Report(problem=f"{NOT_TRUSTED}: the code changed {found.get('changed')}")
+    return Report(grouped(found["tests"]), frozenset(canaries))

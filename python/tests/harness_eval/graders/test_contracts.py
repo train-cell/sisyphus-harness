@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from harness_eval.graders.contracts import (
     ContractError,
+    classify_destination,
     load_greek_follow_ups,
     load_greek_search,
     load_literals,
@@ -231,3 +232,144 @@ def test_contract_files_refuse_unknown_keys(tmp_path: Path) -> None:
 
     with pytest.raises(ContractError, match="ERR_CONTRACT"):
         load_zero_egress(_copy_with(tmp_path, "zero-egress.json", change))
+
+
+# ---------- rules that every contract file keeps ----------
+
+LOADERS: dict[str, Callable[[Path], Any]] = {
+    "pinned-state": load_pinned_state,
+    "stable-prefix-50": load_stable_prefix,
+    "projects": load_projects,
+    "greek-follow-ups": load_greek_follow_ups,
+    "literals": load_literals,
+    "rollback": load_rollback,
+    "zero-egress": load_zero_egress,
+    "greek-search": load_greek_search,
+}
+
+
+@pytest.mark.parametrize("name", LOADERS)
+def test_every_contract_file_loads_and_refuses_a_key_that_stands_twice(
+    tmp_path: Path, name: str
+) -> None:
+    source = CONTRACTS / f"{name}.json"
+    LOADERS[name](source)
+    text = source.read_text(encoding="utf-8")
+    broken = tmp_path / source.name
+    broken.write_text(text.replace("{", '{"schema": "other",', 1), encoding="utf-8")
+    with pytest.raises(ContractError, match=r"ERR_CONTRACT_READ.*schema.*twice"):
+        LOADERS[name](broken)
+
+
+@pytest.mark.parametrize("name", [name for name in LOADERS if name != "stable-prefix-50"])
+def test_a_case_that_stands_twice_is_refused(tmp_path: Path, name: str) -> None:
+    def same_id(data: dict[str, Any]) -> None:
+        data["cases"].append(data["cases"][0])
+
+    def other_id(data: dict[str, Any]) -> None:
+        data["cases"].append(data["cases"][0] | {"id": "a-new-id"})
+
+    for change in (same_id, other_id):
+        with pytest.raises(ContractError, match="ERR_CONTRACT_TWICE"):
+            LOADERS[name](_copy_with(tmp_path, f"{name}.json", change))
+
+
+def _first(data: dict[str, Any], **wanted: object) -> dict[str, Any]:
+    cases: list[dict[str, Any]] = data["cases"]
+    return next(case for case in cases if wanted.items() <= case.items())
+
+
+def _only(key: str, *values: str) -> Callable[[dict[str, Any]], None]:
+    """Keeps the cases with one of these values, so that a needed kind is gone."""
+
+    def change(data: dict[str, Any]) -> None:
+        data["cases"] = [case for case in data["cases"] if case[key] in values]
+
+    return change
+
+
+BROKEN: list[tuple[str, str, Callable[[dict[str, Any]], None]]] = [
+    (
+        "pinned-state",
+        "says that the state may differ",
+        lambda d: d["cases"][0]["expect"].update(after_equal_to_before=False),
+    ),
+    (
+        "pinned-state",
+        "drops something that is not pinned",
+        lambda d: d["cases"][0].update(summary_drops=["weather"]),
+    ),
+    ("pinned-state", "drops nothing", lambda d: d["cases"][0].update(summary_drops=[])),
+    (
+        "projects",
+        "asks and names a project",
+        lambda d: _first(d, kind="wrong_project")["expect"].update(project="ledger-archive"),
+    ),
+    ("projects", "has no switch", _only("kind", "wrong_project", "same_name")),
+    ("projects", "has no wrong project", _only("kind", "explicit_switch", "same_name")),
+    ("projects", "has no same name", _only("kind", "explicit_switch", "wrong_project")),
+    (
+        "greek-follow-ups",
+        "keeps the task without its project",
+        lambda d: d["cases"][0]["expect"].update(project=None),
+    ),
+    (
+        "greek-follow-ups",
+        "keeps the task in another project",
+        lambda d: d["cases"][0]["expect"].update(project="other"),
+    ),
+    (
+        "greek-follow-ups",
+        "asks and names a project",
+        lambda d: next(c for c in d["cases"] if c["expect"]["scope"] == "ask")["expect"].update(
+            project="ledger-work"
+        ),
+    ),
+    (
+        "rollback",
+        "has a digest that is none",
+        lambda d: d["cases"][0].update(promoted_sha256="x", live_sha256="x"),
+    ),
+    ("rollback", "has only the clean case", _only("id", "rb-clean")),
+    ("rollback", "never forces", _only("force_overwrite_drift", False)),  # type: ignore[arg-type]
+    ("zero-egress", "blocks nothing", _only("expect", "allowed")),
+    ("zero-egress", "has no socket", _only("reason", "loopback", "external")),
+    ("greek-search", "has no false match", _only("kind", "fold_match", "ambiguous_rank")),
+    ("greek-search", "has no rank", _only("kind", "fold_match", "fold_no_match", "path_mixed")),
+]
+
+
+@pytest.mark.parametrize(("name", "what", "change"), BROKEN)
+def test_a_contract_that_proves_less_is_refused(
+    tmp_path: Path, name: str, what: str, change: Callable[[dict[str, Any]], None]
+) -> None:
+    with pytest.raises(ContractError, match="ERR_CONTRACT_"):
+        LOADERS[name](_copy_with(tmp_path, f"{name}.json", change))
+
+
+@pytest.mark.parametrize(
+    ("destination", "kind", "expect"),
+    [
+        ("127.0.0.1", "tcp", "allowed"),
+        ("tcp://127.0.0.1:80", "tcp", "allowed"),
+        ("http://localhost:3000/path?x=1", "http", "allowed"),
+        ("http://[::1]:3000/", "http", "allowed"),
+        ("unix:/Users/example/app.sock", "unix", "allowed"),
+        ("http://localhost:80@api.example.com/", "http", "blocked"),
+        ("http://localhost@api.example.com/", "http", "blocked"),
+        ("http://api.example.com#@localhost/", "http", "blocked"),
+        ("http://api.example.com\\@localhost/", "http", "blocked"),
+        ("http://127.0.0.1.api.example.com/", "http", "blocked"),
+        ("tcp://api.example.com", "unix", "blocked"),
+        ("api.example.com:443", "unix", "blocked"),
+        ("[::1", "tcp", "blocked"),
+        ("http://[half", "http", "blocked"),
+        ("0.0.0.0:80", "tcp", "blocked"),
+        ("", "tcp", "blocked"),
+        ("localhost:port", "tcp", "blocked"),
+    ],
+)
+def test_only_a_real_loopback_address_or_socket_path_is_allowed(
+    destination: str, kind: str, expect: str
+) -> None:
+    assert classify_destination(destination, kind)[0] == expect
