@@ -72,6 +72,30 @@ const DRIVEN: &[(&str, &str)] = &[
         "harness-kernel/tests/lost_worker.rs::a_kill_right_after_a_dispatch_leaves_an_unknown_effect_that_is_never_sent_again",
     ),
     (
+        "kernel.guarded_intent.after_intent",
+        "harness-kernel/tests/trust_kill.rs::an_answer_killed_before_it_was_given_is_given_by_the_retry",
+    ),
+    (
+        "kernel.guarded_intent.after_act",
+        "harness-kernel/tests/trust_kill.rs::an_answer_killed_after_it_was_given_is_the_answer_of_the_retry",
+    ),
+    (
+        "kernel.sandbox.after_intent",
+        "harness-kernel/tests/trust_kill.rs::a_command_killed_before_its_effect_runs_with_the_retry_and_the_same_yes",
+    ),
+    (
+        "kernel.sandbox.after_effect",
+        "harness-kernel/tests/trust_kill.rs::a_command_killed_after_its_effect_is_never_run_again_by_itself",
+    ),
+    (
+        "kernel.sandbox.after_dispatch",
+        "harness-kernel/tests/trust_kill.rs::a_command_killed_after_its_effect_is_never_run_again_by_itself",
+    ),
+    (
+        "kernel.sandbox.after_run",
+        "harness-kernel/tests/trust_kill.rs::a_command_killed_after_its_effect_is_never_run_again_by_itself",
+    ),
+    (
         "store.switch.after_prepare",
         "harness-kernel/tests/switch_recovery.rs::a_rollback_killed_at_each_step_of_the_switch_is_decided_by_the_next_start",
     ),

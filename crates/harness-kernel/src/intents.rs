@@ -6,8 +6,8 @@
 
 use crate::home::Home;
 use crate::logs;
-use harness_ledger::Ledger;
 use harness_ledger::commands::OpenIntent;
+use harness_ledger::{Ledger, effects, sealed_approvals};
 use harness_store::{OrganState, StagedState, Store, StoreError};
 use serde_json::Value;
 use std::io;
@@ -18,6 +18,14 @@ pub struct Recovered {
     pub finished: usize,
     pub reverted: usize,
     pub reviewed: usize,
+}
+
+impl Recovered {
+    pub const fn add(&mut self, other: Self) {
+        self.finished += other.finished;
+        self.reverted += other.reverted;
+        self.reviewed += other.reviewed;
+    }
 }
 
 /// The verdict on one intent.
@@ -31,14 +39,96 @@ enum Verdict {
     Review(&'static str),
 }
 
-/// Finishes, reverts or reviews every open intent of the ledger, against the state of the store.
+/// Finishes, reverts or reviews every open intent of a store command, against the state of the store.
 pub fn recover(home: &Home, ledger: &Ledger, store: &Store) -> io::Result<Recovered> {
+    let is_ours = |method: &str| method.starts_with("store.");
+    decide(home, ledger, is_ours, |intent| judge(store, intent))
+}
+
+/// The method whose act takes long. While the kernel runs its open intent belongs to a command that runs.
+const LONG: &str = "trust.run_sandboxed";
+
+/// The same for the acts of `methods::guarded::once`, while none of them runs.
+pub fn recover_guarded(home: &Home, ledger: &Ledger) -> io::Result<Recovered> {
+    let is_ours = |method: &str| !method.starts_with("store.") && method != LONG;
+    decide(home, ledger, is_ours, |intent| {
+        judge_guarded(ledger, intent)
+    })
+}
+
+/// The same for every method but those of the store, before the kernel serves.
+pub fn recover_at_start(home: &Home, ledger: &Ledger) -> io::Result<Recovered> {
+    let is_ours = |method: &str| !method.starts_with("store.");
+    decide(home, ledger, is_ours, |intent| {
+        judge_guarded(ledger, intent)
+    })
+}
+
+/// The verdict on an act on a switch, a secret, an approval or a device. All but two can simply be done again: the second time finds
+/// what the first one left.
+fn judge_guarded(ledger: &Ledger, intent: &OpenIntent) -> io::Result<Verdict> {
+    let decision = intent.decision.as_ref();
+    let member = |name: &str| decision.and_then(|decision| decision.get(name));
+    match intent.key.method.as_str() {
+        LONG => {
+            let run_id = member("run_id").and_then(Value::as_str);
+            let (Some(run_id), Some(before)) = (run_id, member("effects").and_then(Value::as_u64))
+            else {
+                return Ok(Verdict::Review("the decision names no run"));
+            };
+            if member("changes") == Some(&Value::Bool(false)) {
+                return Ok(Verdict::Revert);
+            }
+            // The effect is written down before the command starts, together with the use of its approval. The ledger has marked it as
+            // unknown when it was opened, so its run waits until somebody has looked at the project.
+            let effects = effects::list_for_run(ledger, run_id)
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            let has_begun = effects.len() as u64 > before;
+            Ok(if has_begun {
+                Verdict::Review("the command may have run")
+            } else {
+                Verdict::Revert
+            })
+        }
+        "trust.approval_resolve" => {
+            let (Some(approval_id), Some(answer)) = (
+                member("approval_id").and_then(Value::as_str),
+                member("answer"),
+            ) else {
+                return Ok(Verdict::Review("the decision names no approval"));
+            };
+            let stored = sealed_approvals::load(ledger, approval_id)
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            // An answer is given once, and nothing else was answered since this intent. It may have been used already.
+            let is_given = stored.is_some_and(|stored| {
+                let revision = answer.get("decision_revision").and_then(Value::as_i64);
+                let record = &stored.row.record;
+                let status = serde_json::to_value(record.status).ok();
+                status.as_ref() == answer.get("status")
+                    && revision.is_some_and(|given| record.decision_revision >= given)
+            });
+            Ok(if is_given {
+                Verdict::Finish(answer.clone())
+            } else {
+                Verdict::Revert
+            })
+        }
+        _ => Ok(Verdict::Revert),
+    }
+}
+
+fn decide(
+    home: &Home,
+    ledger: &Ledger,
+    is_ours: impl Fn(&str) -> bool,
+    judge: impl Fn(&OpenIntent) -> io::Result<Verdict>,
+) -> io::Result<Recovered> {
     let mut recovered = Recovered::default();
     let open = ledger
         .open_intents()
         .map_err(|error| io::Error::other(error.to_string()))?;
-    for intent in &open {
-        match judge(store, intent)? {
+    for intent in open.iter().filter(|intent| is_ours(&intent.key.method)) {
+        match judge(intent)? {
             Verdict::Finish(answer) => {
                 ledger
                     .command_finish(&intent.key, &answer)
@@ -159,7 +249,7 @@ fn judge(store: &Store, intent: &OpenIntent) -> io::Result<Verdict> {
                 )
             })
         }
-        // The four acts are the only methods that write an intent in this build. Another method's intent can only come
+        // The four acts are the only methods of the store that write an intent in this build. Another method's intent can only come
         // from a build that knows more (an older kernel started on the same ledger), and nothing is known about its act.
         _ => Ok(Verdict::Review("no recovery is known for this method")),
     }

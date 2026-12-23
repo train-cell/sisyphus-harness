@@ -47,7 +47,7 @@ stops by itself when nobody uses it (see "An unused kernel").
 
 - **Every change is one transaction.** State, event and pending effect commit together (Appendix A). The commit happens before
   anybody is told about it. `run_seq` has no gaps inside a run.
-- **Commands are idempotent.** Every write but two takes an optional `command_id` (see "Repeats"). The kernel keeps the principal,
+- **Commands are idempotent.** Every write but four takes an optional `command_id` (see "Repeats"). The kernel keeps the principal,
   the project, the command ID, the method, the SHA-256 of the canonical request and the first answer in the `commands` table. The
   command row and the change commit in one transaction, so a crash leaves both or neither. For `run.submit` the run does not exist
   yet: the kernel looks for the command first and creates run and command in one transaction.
@@ -132,7 +132,8 @@ holds the blob's digest and size, and `store.get_blob` reads it in ranges. So a 
 of a submit or a resume is a secret and is never stored, so `run.submit` refuses a contract over 4 MiB less 8 KiB
 (`ERR_SCHEMA_LENGTH`): its answer would leave no room for the token. The first message must be
 `kernel.handshake` with `Handshake`. The token decides the principal: `owner.token` → owner, `system.token` → system (the runtime of
-the same user), a run token → worker for one run, a device token (M1.2) → device. The files change at every start: a client whose token of a
+the same user), a run token → worker for one run, a device token → that paired device, which may only answer approvals (`trust.approval_resolve`): its own, and with the mark of the owner also those that name it. A device that
+was removed loses its open connection at its next call. The files change at every start: a client whose token of a
 file is refused reads the file again and, when it holds another token, connects with that one, at most five times. No token → only `kernel.ping`, `kernel.version`.
 The peer's user ID must be ours. Another protocol major is refused before anything else.
 
@@ -160,12 +161,12 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 
 | Code | Meaning | `data.code` examples |
 |---|---|---|
-| -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_INTERNAL` |
-| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW` |
-| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_MANIFEST_MISMATCH` |
-| -32003 | not found | `ERR_NOT_FOUND` |
-| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
+| -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_INTERNAL` |
+| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED` |
+| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER` |
+| -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING` |
+| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED` |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
@@ -191,10 +192,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 34 reads, 39 writes with a
-`command_id`, one same-key write and one `not_safe` method.
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 41 reads, 51 writes with a
+`command_id`, one same-key write and three `not_safe` methods.
 
-- `command_id` (39 writes, every write except the two below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (51 writes, every write except the four below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -207,7 +208,11 @@ A client may send a write again, for example after a lost connection. The method
   it "dispatched" for an effect that the lost worker may have sent.
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
   same digest. The method takes no command ID; a `command_id` sent with it is ignored.
-- `not_safe` (`kernel.shutdown` only): a repeat is not safe, and the table gives the reason.
+- `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`): a repeat is not safe, and the table gives the reason. The command log
+  keeps a digest of each request and the whole answer, so no secret value, invitation or device token may go through it.
+- Acts on something outside the ledger that belongs to no artifact (a switch, a secret, an approval, a device) record an intent like the store writes
+  (see "Acts of trust and guards"). An act that stops something (`trust.kill_sandbox`, a switch that is turned off, the end of away mode) is done first
+  and written down afterwards, so a full disk stops nobody from stopping.
 - Store writes that act on files (`store.stage_candidate`, `store.rollback`, `store.archive_organ`, `store.restore_organ`) record an
   intent before the act and the answer after it (see "Store intents"). `store.approve_and_promote` never answers.
 
@@ -259,6 +264,18 @@ then the repeat of the first command, leaves the later version live (the test is
 The rollback receipt reports `live_sha256` as the live version before the switch, which is the promoted one, because the store's switch test
 pins that reading (`harness-store/tests/switch.rs`). The live folder after the rollback is the target.
 
+## Acts of trust and guards
+
+These acts use the same intents. The fault points `kernel.guarded_intent.after_intent` and `kernel.guarded_intent.after_act` sit on the two sides. A start,
+or the next such command, decides an open intent:
+
+- an answer to an approval is finished when the approval has that status and that revision, and otherwise reverted;
+- a command in the sandbox (`trust.run_sandboxed`) is reverted when no effect was written for it, and reviewed when one was: the command may have run.
+  Its effect becomes `unknown` and its run waits for a person. A command that can change nothing has no effect and is reverted;
+- every other act is reverted, because doing it again finds what the first one left.
+
+`docs/decisions/guards.md` has the order of a command in the sandbox.
+
 ## Expected revision
 
 Six writes take an optional `expected`: `flags.set` (the flag's `updated_at`), `profiles.stage` (the profile's `updated_at`),
@@ -300,7 +317,7 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
 
 ## Not in this build
 
-- The kill switch comes with M1.2 (`harness-guards`); this build has no switch to flip.
+- Automatic promotion. The switch and its conditions are there (`guards.killswitch_status` shows them), and nothing asks it before M4.4.
 
 ## What a worker writes
 
@@ -401,8 +418,10 @@ dies, and the kernel ends with its socket.
 `harness_ledger::fault::point("name")` kills the process with SIGKILL when `HARNESS_FAULT=name` or `name:n` is set, only in builds with
 debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `ledger.migrate.after_backup`, `ledger.migrate.before_commit`, `ledger.spans.before_delete`,
 `store.blob.after_write`, `store.blob.after_rename`, `store.blob.after_take`, `store.switch.after_prepare`, `store.switch.after_replace`, `store.switch.after_switched`,
-`kernel.reply.before_send`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`, `kernel.effect.after_dispatch`. A list
-function returns all of them, and a test kills the kernel at each one.
+`kernel.reply.before_send`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`,
+`kernel.guarded_intent.after_intent`, `kernel.guarded_intent.after_act`, `kernel.sandbox.after_intent`, `kernel.sandbox.after_effect`,
+`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.effect.after_dispatch`. A list function returns all of them, and a test kills the kernel at each one. A crash around the
+mark `dispatched` leaves an unknown effect that is never dispatched again.
 
 Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends
 by SIGKILL and by nothing else, and a kill test accepts nothing else.
@@ -411,7 +430,8 @@ by SIGKILL and by nothing else, and a kill test accepts nothing else.
 
 ## Appendix A: changes and gaps
 
-Nothing had landed when these changes were made, so the first migration carries them; no second migration exists.
+Nothing had landed when these changes were made, so the first migration carries them. The second one (`0002_guards.sql`) adds the tables of
+`docs/decisions/guards.md` and changes none of these. The third one (`0003_owner_devices.sql`) adds two columns to them.
 
 Changes to the schema of Appendix A:
 
@@ -444,4 +464,4 @@ Gaps, open at this build:
 - The `ledger.*` answers that carry records of sessions, snapshots, handoffs, outbox messages, spans and telemetry have no contract type
   for those records, so they are checked by their shapes only.
 - `store.put_blob` ignores a `command_id`; its key is the content.
-- `store.approve_and_promote` is refused until M1.2 brings the approval receipt.
+- `store.approve_and_promote` is refused until M4.4 brings the receipt of the promotion gate. The approval of a person, a part of it, exists.

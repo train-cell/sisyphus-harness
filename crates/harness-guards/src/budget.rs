@@ -1,0 +1,186 @@
+//! What a call to a model may use (plan H8, "Accounting"). The ledger counts; this module decides. Budget is reserved before
+//! the call and settled after it. A charge that nobody can tell stays counted.
+
+use crate::error::{Code, GuardError};
+use crate::limits::{Cap, Limits};
+use harness_ledger::budget::{self, BudgetEntry, Level, Reservation, Totals, Use, cost_is_over};
+use harness_ledger::clock::utc_millis;
+use harness_ledger::{Ledger, LedgerError, Transaction};
+use serde::{Deserialize, Serialize};
+
+/// A call that is about to be made, sized by its high estimate.
+///
+/// Its cost is what a provider will bill. A model on this computer bills nothing, so a local call says `cost_usd_high: 0` here and
+/// `cost_usd: 0` in [`Outcome::Used`]; `cost_source: local_unpriced` in its usage says why. No cost at all means that nobody
+/// knows the price, and with the default limits such a call is refused.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Wish {
+    #[serde(flatten)]
+    pub call: Reservation,
+    /// The lease of the worker that makes the call.
+    pub lease_epoch: i64,
+}
+
+/// How a call ended.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Outcome {
+    /// It was made. What is not known stays an estimate, and the charge stays uncertain: a call that was reserved with a cost
+    /// has to end with one, also when that is the 0 of a local model.
+    Used {
+        tokens: Option<i64>,
+        cost_usd: Option<f64>,
+    },
+    /// It was never made.
+    NotMade,
+    /// Nobody knows whether it was made.
+    Unknown,
+}
+
+fn exhausted(whose: &str, what: &str) -> GuardError {
+    GuardError::new(Code::BudgetExhausted, format!("{whose}: no {what} is left"))
+}
+
+fn check_cap(whose: &str, cap: &Cap, used: &Totals, call: &Reservation) -> Result<(), GuardError> {
+    if let Some(limit) = cap.max_tokens
+        && used.tokens().saturating_add(call.tokens_high) > limit
+    {
+        return Err(exhausted(whose, "token limit"));
+    }
+    match (cap.max_cost_usd, call.cost_usd_high) {
+        // Nobody can say that a call without a price is free.
+        (Some(limit), None) if limit <= 0.0 => Err(GuardError::new(
+            Code::PriceUnknown,
+            format!("{whose}: nothing may cost money, and the price of this call is unknown"),
+        )),
+        // A free call is allowed also when the money is used up.
+        (Some(limit), Some(cost))
+            if cost > 0.0 && cost_is_over(limit, used.cost_known_usd + cost) =>
+        {
+            Err(exhausted(whose, "money"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// When the time of a run is over: its own limit of time, or its deadline.
+fn ends_ms(level: &Level) -> Option<i64> {
+    let run = &level.run;
+    let limit = run.contract.caps.max_wall_ms.map(|limit| {
+        // A start that cannot be read is long ago.
+        utc_millis(&run.created_at).map_or(i64::MIN, |begin| begin.saturating_add(limit))
+    });
+    let deadline = run
+        .deadline_utc
+        .as_deref()
+        .map(|time| utc_millis(time).unwrap_or(i64::MIN));
+    limit.into_iter().chain(deadline).min()
+}
+
+/// The rules that the ledger does not know. It is asked inside the transaction that reserves.
+fn judge(limits: &Limits, wish: &Wish, used: &Use) -> Result<(), GuardError> {
+    let call = &wish.call;
+    for level in &used.tree {
+        // A clock that was set back does not make a run younger than its last change.
+        let now_ms =
+            utc_millis(&level.run.updated_at).map_or(used.now_ms, |at| at.max(used.now_ms));
+        if ends_ms(level).is_some_and(|end| now_ms >= end) {
+            return Err(exhausted(&format!("run {}", level.run.run_id), "time"));
+        }
+    }
+    if call.cost_usd_high.is_none() {
+        // A limit of tokens or time stands in for the price. Without one nothing would ever stop this run.
+        let is_bounded = used.tree.iter().any(|level| {
+            let caps = &level.run.contract.caps;
+            caps.max_tokens.is_some() || ends_ms(level).is_some()
+        });
+        if !is_bounded {
+            return Err(GuardError::new(
+                Code::PriceUnknown,
+                "the price of this call is unknown, so its run needs a limit of tokens or time",
+            ));
+        }
+        for level in &used.tree {
+            let cap = Cap {
+                max_tokens: None,
+                max_cost_usd: level.run.contract.caps.max_cost_usd,
+            };
+            check_cap(
+                &format!("run {}", level.run.run_id),
+                &cap,
+                &level.used,
+                call,
+            )?;
+        }
+    }
+    check_cap(
+        &format!("provider {} today", call.provider_id),
+        &limits.of_provider(&call.provider_id),
+        &used.provider_day,
+        call,
+    )?;
+    check_cap("today", &limits.day, &used.day, call)
+}
+
+fn has_the_lease(wish: &Wish, used: &Use) -> Result<(), LedgerError> {
+    let holds = used
+        .tree
+        .first()
+        .is_some_and(|level| level.run.lease_epoch == wish.lease_epoch);
+    if holds {
+        Ok(())
+    } else {
+        Err(LedgerError::StaleLease)
+    }
+}
+
+/// Reserves budget for a call, or says which limit is in the way. `rule` is one more limit that the caller has at this moment,
+/// for example that of away mode.
+pub fn reserve_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    limits: &Limits,
+    wish: &Wish,
+    rule: impl FnOnce() -> Result<(), LedgerError>,
+) -> Result<BudgetEntry, LedgerError> {
+    budget::reserve_in(ledger, tx, &wish.call, |used| {
+        has_the_lease(wish, used)?;
+        judge(limits, wish, used)?;
+        rule()
+    })
+}
+
+/// The same question without a reservation. Somebody else may be faster afterwards.
+pub fn check(ledger: &Ledger, limits: &Limits, wish: &Wish) -> Result<Use, LedgerError> {
+    let used = budget::use_of(ledger, &wish.call.run_id, &wish.call.provider_id)?;
+    has_the_lease(wish, &used)?;
+    budget::fits_the_runs(&used, &wish.call)?;
+    judge(limits, wish, &used)?;
+    Ok(used)
+}
+
+/// A limit for everything that was reserved after a moment, as away mode has one.
+pub fn check_since(
+    tx: &Transaction<'_>,
+    place: i64,
+    cap: &Cap,
+    call: &Reservation,
+) -> Result<(), LedgerError> {
+    let used = budget::totals_after(tx, place)?;
+    Ok(check_cap("away mode", cap, &used, call)?)
+}
+
+/// Writes down how a call ended. Only the worker with the lease of the run may say it.
+pub fn settle_in(
+    tx: &Transaction<'_>,
+    entry_id: &str,
+    lease_epoch: i64,
+    outcome: Outcome,
+) -> Result<BudgetEntry, LedgerError> {
+    match outcome {
+        Outcome::Used { tokens, cost_usd } => {
+            budget::settle_in(tx, entry_id, lease_epoch, tokens, cost_usd)
+        }
+        Outcome::NotMade => budget::refund_in(tx, entry_id, lease_epoch),
+        Outcome::Unknown => budget::mark_uncertain_in(tx, entry_id, lease_epoch),
+    }
+}

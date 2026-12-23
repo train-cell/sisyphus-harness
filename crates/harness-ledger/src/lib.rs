@@ -33,12 +33,14 @@ pub mod profiles;
 pub mod retention;
 pub mod routes;
 pub mod runs;
+pub mod sealed_approvals;
 pub mod search_text;
 pub mod sessions;
 pub mod snapshots;
 pub mod spans;
 pub mod stream;
 pub mod telemetry;
+pub mod trials;
 
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use error::{LedgerError, Result};

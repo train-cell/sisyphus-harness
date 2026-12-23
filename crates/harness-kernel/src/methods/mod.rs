@@ -3,11 +3,17 @@
 //! own content, such as the project of a submitted contract.
 
 pub mod artifacts;
+pub mod guarded;
+pub mod guards;
+pub mod guards_machine;
 pub mod kernel;
 pub mod ledger;
 pub mod records;
 pub mod run;
 pub mod store;
+pub mod trust;
+pub mod trust_approvals;
+pub mod trust_run;
 pub mod work;
 
 use crate::app::App;
@@ -29,6 +35,8 @@ pub struct Context<'a> {
     pub caller: &'a Claims,
     /// The command ID of a writing method, when the request named one (decision 0002, "Repeats").
     pub command_id: Option<String>,
+    /// The number of the connection. Locks belong to it.
+    pub connection: u64,
 }
 
 impl Context<'_> {
@@ -228,6 +236,27 @@ pub fn handler(name: &str) -> Option<Handler> {
         "kernel.health" => Some(kernel::health),
         "kernel.shutdown" => Some(kernel::shutdown),
         "kernel.resource_status" => Some(kernel::resource_status),
+        "kernel.away_mode_set" => Some(guards_machine::away_mode_set),
+        "kernel.away_mode_status" => Some(guards_machine::away_mode_status),
+        "trust.check_permission" => Some(trust::check_permission),
+        "trust.check_ring0_path" => Some(trust::check_ring0_path),
+        "trust.run_sandboxed" => Some(trust_run::run_sandboxed),
+        "trust.kill_sandbox" => Some(trust_run::kill_sandbox),
+        "trust.secret_status" => Some(trust::secret_status),
+        "trust.secret_set" => Some(trust::secret_set),
+        "trust.secret_delete" => Some(trust::secret_delete),
+        "trust.approval_create" => Some(trust_approvals::approval_create),
+        "trust.approval_resolve" => Some(trust_approvals::approval_resolve),
+        "trust.device_pair" => Some(trust_approvals::device_pair),
+        "trust.device_verify" => Some(trust_approvals::device_verify),
+        "trust.device_revoke" => Some(trust_approvals::device_revoke),
+        "guards.acquire_lock" => Some(guards::acquire_lock),
+        "guards.release_lock" => Some(guards::release_lock),
+        "guards.check_budget" => Some(guards::check_budget),
+        "guards.reserve" => Some(guards::reserve),
+        "guards.settle" => Some(guards::settle),
+        "guards.killswitch_status" => Some(guards::killswitch_status),
+        "guards.set_killswitch" => Some(guards::set_killswitch),
         "run.submit" => Some(run::submit),
         "run.get" => Some(run::get),
         "run.cancel" => Some(run::cancel),

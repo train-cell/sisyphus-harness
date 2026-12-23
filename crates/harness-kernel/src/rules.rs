@@ -72,7 +72,10 @@ pub const RULES: &[Rule] = &[
 
 /// The rules that a registered method carries through the socket, with that method. A receipt of a run is
 /// `ResultReceipt`: `run.cancel` writes it, and `run.receipt` reads it.
-pub const CARRIED: &[(&str, &str)] = &[("not-succeeded-has-state-reason", "run.cancel")];
+pub const CARRIED: &[(&str, &str)] = &[
+    ("not-succeeded-has-state-reason", "run.cancel"),
+    ("day-exists", "guards.reserve"),
+];
 
 /// The rules that no registered method can carry yet: the rule, the plan chunk that brings the method, and why.
 /// A test reads this list (`tests/rules.rs`), so that a new rule cannot go unlisted.
@@ -96,11 +99,6 @@ pub const NOT_CARRIED: &[(&str, &str, &str)] = &[
         "passed-only-when-every-check-passed",
         "M2.1",
         "a conformance receipt comes from verifying a model profile",
-    ),
-    (
-        "day-exists",
-        "M1.2",
-        "budget entries are written by the budgets of the trust chunk",
     ),
     (
         "ci-low-not-above-ci-high",

@@ -14,27 +14,6 @@ use std::path::Path;
 
 /// Methods of Appendix B that this build does not register, with the chunk that brings each one.
 const MISSING_UNTIL: &[(&str, &str)] = &[
-    ("kernel.away_mode_set", "M6.5"),
-    ("kernel.away_mode_status", "M6.5"),
-    ("trust.check_permission", "M1.2"),
-    ("trust.check_ring0_path", "M1.2"),
-    ("trust.run_sandboxed", "M1.2"),
-    ("trust.kill_sandbox", "M1.2"),
-    ("trust.secret_status", "M1.2"),
-    ("trust.secret_set", "M1.2"),
-    ("trust.secret_delete", "M1.2"),
-    ("trust.approval_create", "M1.2"),
-    ("trust.approval_resolve", "M1.2"),
-    ("trust.device_pair", "M1.2"),
-    ("trust.device_verify", "M1.2"),
-    ("trust.device_revoke", "M1.2"),
-    ("guards.acquire_lock", "M1.2"),
-    ("guards.release_lock", "M1.2"),
-    ("guards.check_budget", "M1.2"),
-    ("guards.reserve", "M1.2"),
-    ("guards.settle", "M1.2"),
-    ("guards.killswitch_status", "M1.2"),
-    ("guards.set_killswitch", "M1.2"),
     ("cron.trigger_now", "M6.1"),
     ("memory.approve_probation", "M3.1"),
     ("memory.reject_probation", "M3.1"),
@@ -204,7 +183,7 @@ fn every_registered_method_has_a_handler_and_every_missing_one_has_none() {
 fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     let offered = offered_namespaces();
     assert!(offered.contains(&"kernel"));
-    for namespace in ["trust", "guards", "codeidx", "tokenizer", "promotion"] {
+    for namespace in ["codeidx", "tokenizer", "promotion"] {
         assert!(
             !offered.contains(&namespace),
             "{namespace} must not be offered"
@@ -286,7 +265,8 @@ fn known_type(name: &str, types: &std::collections::BTreeMap<String, serde_json:
 #[test]
 fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
     // A write says what a repeat does; a read is a plain read. Every write takes a command ID, except the one
-    // whose key is its content (`store.put_blob`) and the one that is not safe to repeat (`kernel.shutdown`).
+    // whose key is its content (`store.put_blob`), the one that ends the kernel, and the two that carry a secret: the log of commands
+    // keeps a digest of each request and the whole answer.
     let not_safe: Vec<&str> = METHODS
         .iter()
         .filter(|spec| matches!(spec.repeat, Repeat::NotSafe(_)))
@@ -294,8 +274,8 @@ fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
         .collect();
     assert_eq!(
         not_safe,
-        vec!["kernel.shutdown"],
-        "only shutdown stays not_safe"
+        vec!["kernel.shutdown", "trust.secret_set", "trust.device_pair"],
+        "nothing else is not_safe"
     );
     let same_key: Vec<&str> = METHODS
         .iter()

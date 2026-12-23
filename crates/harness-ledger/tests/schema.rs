@@ -160,8 +160,17 @@ fn greek_text_is_stored_as_written() {
 /// adds `blob_access`, because one content can be stored by several projects and Appendix A has one row per content.
 /// Decision D12 adds `otel_span_days`, the daily totals of old spans, which Appendix A would put in `telemetry_events`.
 /// The tables beyond Appendix A: `blob_access` and `otel_span_days` (decision 0002), and `commands`, the command log of
-/// every write with a command ID (decision 0002, "Repeats").
-const EXTRA_TABLES: [&str; 3] = ["blob_access", "commands", "otel_span_days"];
+/// every write with a command ID (decision 0002, "Repeats"). M1.2 adds the four tables of `docs/decisions/guards.md`.
+const EXTRA_TABLES: [&str; 8] = [
+    "approval_mark",
+    "approval_tries",
+    "blob_access",
+    "commands",
+    "otel_span_days",
+    "run_origins",
+    "sealed_approvals",
+    "trials",
+];
 
 /// The Appendix A table that the ledger does not create: `run_commands` is run-only, and the command log replaces it
 /// for every write, runs included (decision 0002, "Repeats").

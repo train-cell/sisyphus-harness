@@ -15,6 +15,31 @@ pub enum Who {
     System,
     /// A worker, with a run token for one run and one lease epoch.
     Worker,
+    /// A paired device, with the token that it got once. It answers the questions that wait for it.
+    Device,
+}
+
+impl Who {
+    /// In the order of the protocol.
+    pub const ALL: [Self; 5] = [
+        Self::Anonymous,
+        Self::Owner,
+        Self::System,
+        Self::Worker,
+        Self::Device,
+    ];
+
+    /// The name as a caller claims it and as the catalog prints it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Anonymous => "anonymous",
+            Self::Owner => "owner",
+            Self::System => "system",
+            Self::Worker => "worker",
+            Self::Device => "device",
+        }
+    }
 }
 
 /// What a method is tied to. A worker may touch only its own run; an owner or system call is not scoped.
@@ -113,7 +138,16 @@ impl Spec {
     }
 }
 
-const ANY: &[Who] = &[Who::Anonymous, Who::Owner, Who::System, Who::Worker];
+const ANY: &[Who] = &[
+    Who::Anonymous,
+    Who::Owner,
+    Who::System,
+    Who::Worker,
+    Who::Device,
+];
+const OWNER: &[Who] = &[Who::Owner];
+/// Whoever speaks for a person. A program can ask a question and cannot answer it.
+const PERSON: &[Who] = &[Who::Owner, Who::Device];
 const OWNER_SYSTEM: &[Who] = &[Who::Owner, Who::System];
 const SYSTEM: &[Who] = &[Who::System];
 const WORKER: &[Who] = &[Who::Worker];
@@ -178,133 +212,141 @@ pub const METHODS: &[Spec] = &[
         OWNER_SYSTEM,
         Global,
         true,
-        Missing("M6.5"),
+        Registered,
     )
-    .answers(Answer::Unset)
+    .takes(Params::Shape("AwayRequest"))
+    .answers(Answer::Shape("AwayMode"))
     .repeats(Repeat::CommandId),
     row(
         "kernel.away_mode_status",
         OWNER_SYSTEM,
         Global,
         false,
-        Missing("M6.5"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Nothing)
+    .answers(Answer::Shape("AwayMode")),
     row(
         "trust.check_permission",
         OWNER_SYSTEM,
-        Global,
+        Run,
         false,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("PermissionAsk"))
+    .answers(Answer::Shape("PermissionAnswer")),
     row(
         "trust.check_ring0_path",
         OWNER_SYSTEM,
         Global,
         false,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset),
-    row("trust.run_sandboxed", SYSTEM, Run, true, Missing("M1.2"))
-        .answers(Answer::Unset)
+    .takes(Params::Shape("PathRef"))
+    .answers(Answer::Shape("Ring0Answer")),
+    row("trust.run_sandboxed", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("SandboxRun"))
+        .answers(Answer::Shape("SandboxEnd"))
         .repeats(Repeat::CommandId),
-    row("trust.kill_sandbox", SYSTEM, Run, true, Missing("M1.2"))
-        .answers(Answer::Unset)
+    row("trust.kill_sandbox", OWNER_SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("SandboxStop"))
+        .answers(Answer::Shape("SandboxStopped"))
         .repeats(Repeat::CommandId),
     row(
         "trust.secret_status",
         OWNER_SYSTEM,
         Global,
         false,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset),
-    row(
-        "trust.secret_set",
-        OWNER_SYSTEM,
-        Global,
-        true,
-        Missing("M1.2"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
+    .takes(Params::Shape("SecretRef"))
+    .answers(Answer::Shape("SecretState")),
+    row("trust.secret_set", OWNER, Global, true, Registered)
+        .takes(Params::Shape("SecretValue"))
+        .answers(Answer::Shape("SecretState"))
+        .repeats(Repeat::NotSafe(
+            "it stores the value again; a command would leave a digest of the value in the log",
+        )),
     row(
         "trust.secret_delete",
         OWNER_SYSTEM,
         Global,
         true,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset)
+    .takes(Params::Shape("SecretDrop"))
+    .answers(Answer::Shape("SecretDropped"))
     .repeats(Repeat::CommandId),
-    row("trust.approval_create", SYSTEM, Run, true, Missing("M1.2"))
-        .answers(Answer::Unset)
+    row("trust.approval_create", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ApprovalAsk"))
+        .answers(Answer::Shape("ApprovalQuestion"))
         .repeats(Repeat::CommandId),
-    row(
-        "trust.approval_resolve",
-        OWNER_SYSTEM,
-        Global,
-        true,
-        Missing("M1.2"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
-    row(
-        "trust.device_pair",
-        OWNER_SYSTEM,
-        Global,
-        true,
-        Missing("M1.2"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
+    row("trust.approval_resolve", PERSON, Global, true, Registered)
+        .takes(Params::Shape("ApprovalDecision"))
+        .answers(Answer::Shape("ApprovalAnswer"))
+        .repeats(Repeat::CommandId),
+    row("trust.device_pair", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("DevicePairing"))
+        .answers(Answer::Shape("DevicePaired"))
+        .repeats(Repeat::NotSafe(
+            "it makes a new invitation or a new token, which is shown once and kept nowhere",
+        )),
     row(
         "trust.device_verify",
         OWNER_SYSTEM,
         Global,
         false,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("DeviceProof"))
+    .answers(Answer::Shape("PairedDevice")),
     row(
         "trust.device_revoke",
         OWNER_SYSTEM,
         Global,
         true,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset)
+    .takes(Params::Shape("DeviceDrop"))
+    .answers(Answer::Shape("DeviceDropped"))
     .repeats(Repeat::CommandId),
-    row("guards.acquire_lock", SYSTEM, Global, true, Missing("M1.2"))
-        .answers(Answer::Unset)
+    row("guards.acquire_lock", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("LockRequest"))
+        .answers(Answer::Shape("LockReply"))
         .repeats(Repeat::CommandId),
-    row("guards.release_lock", SYSTEM, Global, true, Missing("M1.2"))
-        .answers(Answer::Unset)
+    row("guards.release_lock", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("LockRelease"))
+        .answers(Answer::Shape("LockReleased"))
         .repeats(Repeat::CommandId),
-    row("guards.check_budget", SYSTEM, Run, false, Missing("M1.2")).answers(Answer::Unset),
-    row("guards.reserve", SYSTEM, Run, true, Missing("M1.2"))
-        .answers(Answer::Unset)
+    row("guards.check_budget", SYSTEM, Run, false, Registered)
+        .takes(Params::Shape("BudgetWish"))
+        .answers(Answer::Shape("BudgetCheck")),
+    row("guards.reserve", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("BudgetReserve"))
+        .answers(Answer::Shape("BudgetEntry"))
         .repeats(Repeat::CommandId),
-    row("guards.settle", SYSTEM, Run, true, Missing("M1.2"))
-        .answers(Answer::Unset)
+    row("guards.settle", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("BudgetSettle"))
+        .answers(Answer::Shape("BudgetEntry"))
         .repeats(Repeat::CommandId),
     row(
         "guards.killswitch_status",
         OWNER_SYSTEM,
         Global,
         false,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Nothing)
+    .answers(Answer::Shape("Switches")),
     row(
         "guards.set_killswitch",
         OWNER_SYSTEM,
         Global,
         true,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset)
+    .takes(Params::Shape("SwitchChange"))
+    .answers(Answer::Shape("Switches"))
     .repeats(Repeat::CommandId),
     row("run.submit", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("RunSubmit"))
@@ -400,7 +442,7 @@ pub const METHODS: &[Spec] = &[
     )
     .takes(Params::Shape("ArtifactRef"))
     .answers(Answer::Refused(
-        "every call is refused until M1.2 brings the approval receipt",
+        "every call is refused until M4.4 brings the receipt of the promotion gate",
     ))
     .repeats(Repeat::CommandId),
     row("store.rollback", OWNER_SYSTEM, Global, true, Registered)
@@ -749,6 +791,17 @@ pub const METHODS: &[Spec] = &[
 /// with `?` may be absent; `|null` allows null; `[T]` is a list of `T`. Other names are contract types.
 pub const SHAPES: &[Shape] = &[
     Shape {
+        name: "ActionRequest",
+        fields: &[
+            ("permission", "string"),
+            ("tool_class", "string"),
+            ("paths", "?[string]"),
+            ("command", "?CommandText"),
+            ("folder", "?string"),
+            ("target", "?string"),
+        ],
+    },
+    Shape {
         name: "AppendReply",
         fields: &[("written", "integer"), ("replayed", "boolean")],
     },
@@ -758,6 +811,39 @@ pub const SHAPES: &[Shape] = &[
             ("run_id", "string"),
             ("lease_epoch", "integer"),
             ("text", "string"),
+        ],
+    },
+    Shape {
+        name: "Answerer",
+        fields: &[("kind", "string"), ("id", "string")],
+    },
+    Shape {
+        name: "ApprovalAnswer",
+        fields: &[
+            ("approval_id", "string"),
+            ("status", "string"),
+            ("decision_revision", "integer"),
+            ("answered_by", "Answerer"),
+        ],
+    },
+    Shape {
+        name: "ApprovalAsk",
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("wall_ms", "?integer"),
+            ("life_ms", "?integer"),
+            ("device_id", "?string"),
+        ],
+    },
+    Shape {
+        name: "ApprovalQuestion",
+        fields: &[
+            ("approval", "ApprovalRecord"),
+            ("short_code", "string"),
+            ("owner_devices", "[string]"),
         ],
     },
     Shape {
@@ -791,6 +877,38 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "ArtifactRef",
         fields: &[("artifact_id", "string"), ("sha256", "string")],
+    },
+    Shape {
+        name: "AutoPromoteState",
+        fields: &[
+            ("switched_on", "boolean"),
+            ("may_promote", "boolean"),
+            ("unsealed", "string|null"),
+            ("fault", "string|null"),
+        ],
+    },
+    Shape {
+        name: "AwayMode",
+        fields: &[
+            ("is_on", "boolean"),
+            ("since_utc", "string|null"),
+            ("until_utc", "string|null"),
+            ("may_run", "[string]"),
+            ("max_tokens", "integer|null"),
+            ("max_cost_usd", "number|null"),
+            ("keeps_awake", "boolean"),
+            ("ended", "string|null"),
+        ],
+    },
+    Shape {
+        name: "AwayRequest",
+        fields: &[
+            ("command_id", "?string"),
+            ("until_utc", "string|null"),
+            ("may_run", "?[string]"),
+            ("max_tokens", "?integer"),
+            ("max_cost_usd", "?number"),
+        ],
     },
     Shape {
         name: "BlobBytes",
@@ -834,12 +952,110 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("leaf_entry_id", "string")],
     },
     Shape {
+        name: "BudgetCheck",
+        fields: &[
+            ("fits", "boolean"),
+            ("refusal", "BudgetRefusal|null"),
+            ("run", "BudgetTotals"),
+            ("provider_day", "BudgetTotals"),
+            ("day", "BudgetTotals"),
+            ("limits", "[LimitShown]"),
+        ],
+    },
+    Shape {
+        name: "BudgetRefusal",
+        fields: &[("code", "string"), ("message", "string")],
+    },
+    Shape {
+        name: "BudgetReserve",
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("attempt", "integer"),
+            ("provider_id", "string"),
+            ("tokens_high", "integer"),
+            ("cost_usd_high", "?number|null"),
+        ],
+    },
+    Shape {
+        name: "BudgetSettle",
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("entry_id", "string"),
+            ("outcome", "string"),
+            ("tokens", "?integer"),
+            ("cost_usd", "?number"),
+        ],
+    },
+    Shape {
+        name: "BudgetTotals",
+        fields: &[
+            ("reserved_tokens", "integer"),
+            ("settled_tokens", "integer"),
+            ("uncertain_tokens", "integer"),
+            ("cost_known_usd", "number"),
+            ("unknown_cost_entries", "integer"),
+            ("refunded_entries", "integer"),
+        ],
+    },
+    Shape {
+        name: "BudgetWish",
+        fields: &[
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("attempt", "integer"),
+            ("provider_id", "string"),
+            ("tokens_high", "integer"),
+            ("cost_usd_high", "?number|null"),
+        ],
+    },
+    Shape {
+        name: "CommandText",
+        fields: &[("argv", "?[string]"), ("shell", "?string")],
+    },
+    Shape {
         name: "CronPage",
         fields: &[("items", "[CronJob]"), ("next_cursor", "string|null")],
     },
     Shape {
         name: "DispatchRequest",
         fields: &[("run_id", "string"), ("effect_id", "string")],
+    },
+    Shape {
+        name: "DeviceDrop",
+        fields: &[("command_id", "?string"), ("device_id", "string")],
+    },
+    Shape {
+        name: "DeviceDropped",
+        fields: &[("device_id", "string"), ("ended_approvals", "integer")],
+    },
+    Shape {
+        name: "DeviceInvitation",
+        fields: &[("code", "string"), ("expires_at", "string")],
+    },
+    Shape {
+        name: "DevicePaired",
+        fields: &[
+            ("invitation", "DeviceInvitation|null"),
+            ("device", "PairedDevice|null"),
+            ("device_token", "string|null"),
+        ],
+    },
+    Shape {
+        name: "DevicePairing",
+        fields: &[
+            ("invitation", "?string"),
+            ("name", "?string"),
+            ("device_id", "?string"),
+            ("acts_for_owner", "?boolean"),
+        ],
+    },
+    Shape {
+        name: "DeviceProof",
+        fields: &[("device_token", "string")],
     },
     Shape {
         name: "DriftReport",
@@ -984,6 +1200,17 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("gap_signature", "string"), ("count", "integer")],
     },
     Shape {
+        name: "GivenAnswer",
+        fields: &[
+            ("approval_id", "string"),
+            ("summary", "string"),
+            ("status", "string"),
+            ("answered_by", "Answerer|null"),
+            ("surface", "string|null"),
+            ("used_at", "string|null"),
+        ],
+    },
+    Shape {
         name: "HandoffRecord",
         fields: &[
             ("handoff_id", "string"),
@@ -1043,6 +1270,10 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("session_id", "string")],
     },
     Shape {
+        name: "LimitShown",
+        fields: &[("path", "string"), ("value", "any"), ("set_by", "string")],
+    },
+    Shape {
         name: "Listing",
         fields: &[("limit", "?integer"), ("cursor", "?string|null")],
     },
@@ -1058,6 +1289,52 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "MessageIntent",
         fields: &[("content", "?string|null"), ("entry", "?MessageEntry|null")],
+    },
+    Shape {
+        name: "LockName",
+        fields: &[("kind", "string"), ("name", "string")],
+    },
+    Shape {
+        name: "LockRelease",
+        fields: &[
+            ("command_id", "?string"),
+            ("locks", "[LockName]"),
+            ("owner", "string"),
+        ],
+    },
+    Shape {
+        name: "LockReleased",
+        fields: &[("released", "boolean")],
+    },
+    Shape {
+        name: "LockReply",
+        fields: &[("locks", "[LockName]"), ("trial", "Trial|null")],
+    },
+    Shape {
+        name: "LockRequest",
+        fields: &[
+            ("command_id", "?string"),
+            ("locks", "[LockName]"),
+            ("owner", "string"),
+            ("wait_ms", "?integer"),
+            ("trial", "?TrialRequest"),
+        ],
+    },
+    Shape {
+        name: "Machine",
+        fields: &[
+            ("memory", "string|null"),
+            ("memory_free_percent", "integer|null"),
+            ("memory_total_bytes", "integer|null"),
+            ("load_per_core", "number|null"),
+            ("gpu_busy_percent", "integer|null"),
+            ("power", "string"),
+            ("battery_percent", "integer|null"),
+            ("heat", "string|null"),
+            ("foreground_runs", "integer"),
+            ("background_waits_for", "[string]"),
+            ("away", "AwayMode"),
+        ],
     },
     Shape {
         name: "NewEntry",
@@ -1230,6 +1507,34 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "PairedDevice",
+        fields: &[
+            ("device_id", "string"),
+            ("name", "string"),
+            ("paired_at", "string"),
+            ("acts_for_owner", "boolean"),
+        ],
+    },
+    Shape {
+        name: "PathRef",
+        fields: &[("path", "string")],
+    },
+    Shape {
+        name: "PermissionAnswer",
+        fields: &[
+            ("verdict", "string"),
+            ("reason", "string"),
+            ("rule_id", "string"),
+            ("ring", "string|null"),
+            ("answered_by", "string|null"),
+            ("policy_version", "string"),
+        ],
+    },
+    Shape {
+        name: "PermissionAsk",
+        fields: &[("run_id", "string"), ("request", "ActionRequest")],
+    },
+    Shape {
         name: "Pong",
         fields: &[("pong", "boolean")],
     },
@@ -1309,6 +1614,7 @@ pub const SHAPES: &[Shape] = &[
             ("clients", "integer"),
             ("max_clients", "integer"),
             ("free_bytes", "integer|null"),
+            ("machine", "Machine"),
         ],
     },
     Shape {
@@ -1317,7 +1623,19 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "ReviewReply",
-        fields: &[("run", "Run"), ("effects", "[EffectRecord]")],
+        fields: &[
+            ("run", "Run"),
+            ("effects", "[EffectRecord]"),
+            ("approvals", "WaitingApprovals"),
+        ],
+    },
+    Shape {
+        name: "Ring0Answer",
+        fields: &[
+            ("is_ring0", "boolean"),
+            ("checkout", "string|null"),
+            ("unclear", "string|null"),
+        ],
     },
     Shape {
         name: "RollUpReport",
@@ -1333,15 +1651,79 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "RunSubmit",
-        fields: &[("command_id", "string"), ("contract", "TaskContract")],
+        fields: &[
+            ("command_id", "string"),
+            ("contract", "TaskContract"),
+            ("parent_run_id", "?string"),
+            ("origin_id", "?string"),
+        ],
     },
     Shape {
         name: "RunWithToken",
         fields: &[("run", "Run"), ("run_token", "string")],
     },
     Shape {
+        name: "SandboxEnd",
+        fields: &[
+            ("end", "string"),
+            ("code", "integer|null"),
+            ("stdout", "SandboxOutput"),
+            ("stderr", "SandboxOutput"),
+            ("left_behind", "integer"),
+            ("duration_ms", "integer"),
+            ("effect_id", "string|null"),
+        ],
+    },
+    Shape {
+        name: "SandboxOutput",
+        fields: &[
+            ("sha256", "string"),
+            ("bytes", "integer"),
+            ("is_redacted", "boolean"),
+        ],
+    },
+    Shape {
+        name: "SandboxRun",
+        fields: &[
+            ("command_id", "string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("wall_ms", "?integer"),
+            ("approval_id", "?string"),
+        ],
+    },
+    Shape {
+        name: "SandboxStop",
+        fields: &[("command_id", "?string"), ("run_id", "string")],
+    },
+    Shape {
+        name: "SandboxStopped",
+        fields: &[("run_id", "string"), ("stopped", "integer")],
+    },
+    Shape {
         name: "Saved",
         fields: &[("saved", "boolean")],
+    },
+    Shape {
+        name: "SecretDrop",
+        fields: &[("command_id", "?string"), ("name", "string")],
+    },
+    Shape {
+        name: "SecretDropped",
+        fields: &[("name", "string"), ("deleted", "boolean")],
+    },
+    Shape {
+        name: "SecretRef",
+        fields: &[("name", "string")],
+    },
+    Shape {
+        name: "SecretState",
+        fields: &[("name", "string"), ("is_set", "boolean")],
+    },
+    Shape {
+        name: "SecretValue",
+        fields: &[("name", "string"), ("value", "string")],
     },
     Shape {
         name: "SessionList",
@@ -1446,6 +1828,23 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("stopping", "boolean")],
     },
     Shape {
+        name: "SwitchChange",
+        fields: &[
+            ("command_id", "?string"),
+            ("evolution_enabled", "?boolean"),
+            ("growth_enabled", "?boolean"),
+        ],
+    },
+    Shape {
+        name: "Switches",
+        fields: &[
+            ("evolution_enabled", "boolean"),
+            ("growth_enabled", "boolean"),
+            ("fault", "string|null"),
+            ("autopromote", "AutoPromoteState"),
+        ],
+    },
+    Shape {
         name: "TelemetryQuery",
         fields: &[
             ("kind", "?string|null"),
@@ -1471,6 +1870,24 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("trace_id", "string")],
     },
     Shape {
+        name: "Trial",
+        fields: &[
+            ("trial_id", "string"),
+            ("cluster_id", "string"),
+            ("artifact_id", "string"),
+            ("begun_at_ms", "integer"),
+        ],
+    },
+    Shape {
+        name: "TrialRequest",
+        fields: &[
+            ("cluster_id", "string"),
+            ("artifact_id", "string"),
+            ("part", "string"),
+            ("run_id", "string"),
+        ],
+    },
+    Shape {
         name: "Version",
         fields: &[("server_version", "string"), ("protocol", "Protocol")],
     },
@@ -1486,6 +1903,15 @@ pub const SHAPES: &[Shape] = &[
             ("state_reason", "?string|null"),
             ("effects", "?[EffectIntent]|null"),
             ("message", "?MessageIntent|null"),
+        ],
+    },
+    Shape {
+        name: "WaitingApprovals",
+        fields: &[
+            ("questions", "[ApprovalQuestion]"),
+            ("answers", "[GivenAnswer]"),
+            ("tampered", "[string]"),
+            ("fault", "string|null"),
         ],
     },
 ];

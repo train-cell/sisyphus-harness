@@ -87,14 +87,9 @@ fn method(spec: &Spec) -> Value {
 
 /// The kinds of caller that may call a method, in the order of the protocol.
 fn principals(who: &[Who]) -> Vec<&'static str> {
-    [
-        (Who::Anonymous, "anonymous"),
-        (Who::Owner, "owner"),
-        (Who::System, "system"),
-        (Who::Worker, "worker"),
-    ]
-    .iter()
-    .filter(|(kind, _)| who.contains(kind))
-    .map(|(_, name)| *name)
-    .collect()
+    Who::ALL
+        .into_iter()
+        .filter(|kind| who.contains(kind))
+        .map(Who::name)
+        .collect()
 }

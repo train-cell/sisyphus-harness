@@ -69,6 +69,7 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
     }
     // The cleanup of unreferenced content runs before the socket exists, so a start that dies in it serves nothing.
     crate::maintenance::reclaim(app);
+    expire_approvals(app);
     let listener = UnixListener::bind(&socket)?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
     listener.set_nonblocking(true)?;
@@ -99,6 +100,9 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
         if app.clients.load(Ordering::SeqCst) > 0 {
             last_activity = now;
         }
+        if app.guards.look(&app.ledger) {
+            expire_approvals(app);
+        }
         // A kernel whose socket file is gone or replaced cannot be reached, and it would keep the lock from the next one.
         if socket_checked.elapsed() >= SOCKET_CHECK {
             socket_checked = now;
@@ -115,12 +119,23 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
+    if !app.guards.close() {
+        logs::line(&app.home, "a command in the sandbox did not end in time");
+    }
     drain(app);
     if is_ours(&socket) {
         std::fs::remove_file(&socket)?;
     }
     logs::line(&app.home, "stopped");
     Ok(())
+}
+
+/// Ends the approvals whose time is over, so that the lists of what is open tell the truth also when nobody asks for one.
+fn expire_approvals(app: &App) {
+    if let Err(error) = harness_ledger::approvals::expire_due(&app.ledger) {
+        let text = format!("old approvals could not be ended: {}", error.code());
+        logs::line(&app.home, &text);
+    }
 }
 
 fn stop_flag(app: &Arc<App>) -> Arc<std::sync::atomic::AtomicBool> {

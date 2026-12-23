@@ -103,6 +103,14 @@ impl KernelError {
         Self::new(-32001, "ERR_DENIED", "this caller may not use this method")
     }
 
+    /// The kernel cannot take this now, and later it may.
+    pub fn paused(message: &str) -> Self {
+        Self {
+            retry: Retry::Safe,
+            ..Self::new(-32004, "ERR_PAUSED", message)
+        }
+    }
+
     /// The caller has no valid token for this method, or no handshake: -32001.
     pub fn unauthenticated(message: &str) -> Self {
         Self::new(-32001, "ERR_UNAUTHENTICATED", message)
@@ -202,6 +210,61 @@ pub fn short(text: &str) -> String {
     out
 }
 
+/// The family of a code of `harness-trust` (decision 0002). Every code is named, so a new one has to choose.
+#[must_use]
+pub const fn trust_family(code: harness_trust::Code) -> i32 {
+    use harness_trust::Code as T;
+    match code {
+        T::PathOutside
+        | T::PathProtected
+        | T::PathHardLink
+        | T::Ring0
+        | T::Denied
+        | T::ApprovalTampered => -32001,
+        T::PathChanged | T::ApprovalDrift | T::StaleBase | T::CommandConflict => -32002,
+        T::NotFound | T::SecretMissing => -32003,
+        T::TooManyTries => -32004,
+        T::RulesInvalid
+        | T::RulesExample
+        | T::SandboxUnavailable
+        | T::SandboxTeardown
+        | T::SecretStore
+        | T::VaultLocked
+        | T::ApprovalRequired
+        | T::ApprovalExpired => -32005,
+        T::PathInvalid | T::PathKind | T::SandboxSpec | T::SecretInvalid | T::InvalidInput => {
+            -32602
+        }
+        T::Internal => -32603,
+    }
+}
+
+impl From<harness_trust::TrustError> for KernelError {
+    fn from(error: harness_trust::TrustError) -> Self {
+        match error.code() {
+            harness_trust::Code::Internal => Self::internal(),
+            code => Self::new(trust_family(code), code.as_str(), short(error.message())),
+        }
+    }
+}
+
+impl From<harness_guards::GuardError> for KernelError {
+    fn from(error: harness_guards::GuardError) -> Self {
+        use harness_guards::Code as G;
+        let code = error.code();
+        let retry = match code {
+            G::Internal => return Self::internal(),
+            // Nothing was done, and later it may be possible.
+            G::Locked | G::Paused | G::Cooldown => Retry::Safe,
+            _ => Retry::Never,
+        };
+        Self {
+            retry,
+            ..Self::new(code.rpc_code(), code.as_str(), short(error.message()))
+        }
+    }
+}
+
 impl From<harness_store::StoreError> for KernelError {
     /// A store error with the family of decision 0002. A code that the table does not name is internal.
     fn from(error: harness_store::StoreError) -> Self {
@@ -238,6 +301,65 @@ mod tests {
     use harness_ledger::LedgerError;
     use harness_store::StoreError;
     use harness_store::error::ErrorCode;
+
+    /// The first cell of the row of decision 0002 that names this code.
+    fn family_in_the_decision(code: &str) -> String {
+        let text = include_str!("../../../docs/decisions/0002-kernel.md");
+        let rows: Vec<&str> = text
+            .lines()
+            .filter(|line| line.starts_with("| -32") && line.contains(&format!("`{code}`")))
+            .collect();
+        assert_eq!(rows.len(), 1, "{code} stands in one row");
+        rows[0].split('|').nth(1).unwrap().trim().to_owned()
+    }
+
+    #[test]
+    fn every_code_of_trust_and_guards_has_the_family_of_the_decision() {
+        use harness_trust::Code as T;
+        let trust = [
+            T::PathInvalid,
+            T::PathOutside,
+            T::PathProtected,
+            T::PathHardLink,
+            T::PathKind,
+            T::PathChanged,
+            T::Ring0,
+            T::NotFound,
+            T::RulesInvalid,
+            T::RulesExample,
+            T::SandboxUnavailable,
+            T::SandboxSpec,
+            T::SandboxTeardown,
+            T::SecretInvalid,
+            T::SecretMissing,
+            T::SecretStore,
+            T::VaultLocked,
+            T::Denied,
+            T::InvalidInput,
+            T::ApprovalRequired,
+            T::ApprovalExpired,
+            T::ApprovalTampered,
+            T::ApprovalDrift,
+            T::StaleBase,
+            T::CommandConflict,
+            T::TooManyTries,
+            T::Internal,
+        ];
+        let trust = trust.map(|code| KernelError::from(harness_trust::TrustError::new(code, "a")));
+        let guards = harness_guards::Code::ALL
+            .map(|code| KernelError::from(harness_guards::GuardError::new(code, "a")));
+        for error in trust.iter().chain(&guards) {
+            let family = family_in_the_decision(error.code);
+            assert!(
+                family
+                    .split(", ")
+                    .any(|number| number == error.rpc.to_string()),
+                "{} is {} and the decision says {family}",
+                error.code,
+                error.rpc
+            );
+        }
+    }
 
     #[test]
     fn the_store_and_the_ledger_give_the_same_retry_advice_for_the_same_code() {

@@ -51,6 +51,28 @@ fn span(name: &str, trace: &str, start: i64, end: i64, attributes: serde_json::V
     }
 }
 
+/// A caller that has only the hash of a token finds the device by it. Neither a removed device nor an unknown hash is found.
+#[test]
+fn a_device_is_found_by_the_hash_until_it_is_revoked() {
+    let (_home, ledger) = fresh();
+    let hash = sha256_hex(TOKEN);
+    assert!(devices::by_hash(&ledger, &hash).unwrap().is_none());
+    devices::pair(&ledger, "device-one", "Τηλέφωνο", &hash).unwrap();
+    let seen = devices::by_hash(&ledger, &hash).unwrap().unwrap();
+    assert_eq!(seen.device_id, "device-one");
+    assert!(
+        devices::by_hash(&ledger, &sha256_hex("other"))
+            .unwrap()
+            .is_none()
+    );
+    devices::revoke(&ledger, "device-one").unwrap();
+    assert!(devices::by_hash(&ledger, &hash).unwrap().is_none());
+    assert_eq!(
+        devices::revoke(&ledger, "device-one").unwrap_err().code(),
+        "ERR_INVALID_TRANSITION"
+    );
+}
+
 #[test]
 fn a_device_is_paired_by_token_hash_and_the_token_is_never_stored() {
     let (home, ledger) = fresh();

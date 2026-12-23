@@ -1,0 +1,315 @@
+//! Which processes belong to one run, also those that left its process group or lost their parent.
+//!
+//! Whoever is taken for a member gets SIGKILL, so a mistake here ends programs of the person. Once it did: the system answers "no"
+//! to every question about a file that is not there, and while the folder of a run was being removed, free programs looked like
+//! members. So nobody is a member because of what it may NOT do. A member is only who passes all of these, and every one of them
+//! alone keeps the programs of the person safe:
+//! - it began after the run did (`PrivateFolder::since`),
+//! - it is in a sandbox at all,
+//! - it may change the file `member`, and it may not change the canary beside it,
+//! - and after these answers the files are still the ones of the run, and this program, which is free, may change both.
+//!
+//! Without the folder nobody can be judged, and then nobody gets a signal (`Look::Lost`).
+
+use super::folder::PrivateFolder;
+use super::wall::unavailable;
+use crate::error::{Code, Result, TrustError};
+use nix::errno::Errno;
+use nix::sys::signal::{Signal, kill};
+#[cfg(target_os = "macos")]
+use nix::unistd::getpgid;
+use nix::unistd::{Pid, getuid};
+use std::collections::HashSet;
+
+/// What a look at all processes of the user has shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Look {
+    /// So many processes of the run. Each of them got the signal.
+    Found(usize),
+    /// Nobody was found, but this look proves nothing.
+    Unsure,
+    /// No process of the run was there. Only a process of a run can start another one, so none will come.
+    Nobody,
+    /// The folder of the run is not the one that was made for it any more. Nobody can say who belongs to the run, now or later.
+    Lost,
+}
+
+/// Looks for the processes of one run, until a look finds nobody for sure.
+///
+/// A program can change its process all the time: it makes a child and ends, and the child does the same. When somebody asks
+/// about a process of the list, that one has ended already, and an ended process looks like a stranger. So on macOS a look
+/// counts only when everybody in the list was still there when it was asked. The list itself is made in one step by the system,
+/// and a process that ended after it can have left a child that is only in the next list.
+#[derive(Debug)]
+pub(super) struct Looks<'a> {
+    folder: &'a PrivateFolder,
+    /// The list of the look before. Who is new is asked first, because only the new ones may be in a hurry.
+    before: HashSet<Pid>,
+    /// Processes that had ended when they were asked. The list still has them until their parent has collected them.
+    ended: HashSet<Pid>,
+}
+
+impl<'a> Looks<'a> {
+    pub(super) fn new(folder: &'a PrivateFolder) -> Self {
+        Self {
+            folder,
+            before: HashSet::new(),
+            ended: HashSet::new(),
+        }
+    }
+
+    /// One look. Who belongs to the run gets the signal at once.
+    #[cfg(target_os = "macos")]
+    pub(super) fn look(&mut self, signal: Option<Signal>) -> Result<Look> {
+        if !tells_apart(self.folder) {
+            return Ok(Look::Lost);
+        }
+        let all: HashSet<Pid> = of_user()?.into_iter().collect();
+        let (known, new): (Vec<Pid>, Vec<Pid>) =
+            all.iter().partition(|pid| self.before.contains(pid));
+        self.ended.retain(|pid| all.contains(pid));
+        self.before = all;
+        let mut found = 0;
+        let mut is_sure = true;
+        for group in [new, known] {
+            for pid in group {
+                match member(pid, self.folder) {
+                    Member::Yes => {
+                        found += 1;
+                        send(pid, signal)?;
+                    }
+                    Member::No => {}
+                    // It had ended before this look began, so its children are in this list.
+                    Member::Ended if self.ended.contains(&pid) => {}
+                    Member::Ended => {
+                        self.ended.insert(pid);
+                        is_sure = false;
+                    }
+                    Member::Unknown => is_sure = false,
+                }
+            }
+            if !is_sure {
+                // The next list is worth more than the rest of this one.
+                break;
+            }
+        }
+        Ok(match (found, is_sure) {
+            (1.., _) => Look::Found(found),
+            // A folder that went away during the look made everybody a stranger.
+            (0, true) if !tells_apart(self.folder) => Look::Lost,
+            (0, true) => Look::Nobody,
+            (0, false) => Look::Unsure,
+        })
+    }
+
+    /// One look. Behind `bwrap` the processes have a table of their own, which ends with its first process, so nobody can stay
+    /// behind there. This look is for a wall that is not as it should be: two empty ones in a row are enough.
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn look(&mut self, signal: Option<Signal>) -> Result<Look> {
+        let own = Pid::this();
+        let all = of_user()?;
+        let members = all
+            .iter()
+            .filter(|pid| **pid != own && is_member(**pid, self.folder));
+        let mut found = 0;
+        for pid in members {
+            found += 1;
+            send(*pid, signal)?;
+        }
+        let was_empty = !self.before.is_empty();
+        self.before = if found == 0 {
+            all.into_iter().collect()
+        } else {
+            HashSet::new()
+        };
+        Ok(match found {
+            0 if was_empty => Look::Nobody,
+            0 => Look::Unsure,
+            _ => Look::Found(found),
+        })
+    }
+}
+
+fn send(pid: Pid, signal: Option<Signal>) -> Result<()> {
+    let Some(signal) = signal else {
+        return Ok(());
+    };
+    match kill(pid, signal) {
+        Ok(()) | Err(Errno::ESRCH) => Ok(()),
+        Err(error) => Err(TrustError::new(
+            Code::SandboxTeardown,
+            format!("a process of the sandbox cannot be stopped: {error}"),
+        )),
+    }
+}
+
+/// The processes of this user, as they are at one moment.
+#[cfg(target_os = "macos")]
+pub(super) fn of_user() -> Result<Vec<Pid>> {
+    system::processes_of(getuid()).ok_or_else(|| unavailable("the processes cannot be listed"))
+}
+
+/// The processes of this user.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn of_user() -> Result<Vec<Pid>> {
+    let done = std::process::Command::new("/bin/ps")
+        .args(["-axo", "pid=,uid="])
+        .env_clear()
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    let done = done
+        .ok()
+        .filter(|done| done.status.success())
+        .ok_or_else(|| unavailable("the processes cannot be listed"))?;
+    let text = String::from_utf8_lossy(&done.stdout);
+    let own = getuid().as_raw();
+    let of_line = |line: &str| {
+        let mut words = line.split_whitespace();
+        let pid = words.next()?.parse().ok()?;
+        let user: u32 = words.next()?.parse().ok()?;
+        (user == own).then(|| Pid::from_raw(pid))
+    };
+    Ok(text.lines().filter_map(of_line).collect())
+}
+
+/// What the system says about a process and a run.
+#[cfg(target_os = "macos")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Member {
+    Yes,
+    /// It is free or in another sandbox, and it was there when it was asked.
+    No,
+    /// It is not there any more. What the system says about such a one means nothing.
+    Ended,
+    Unknown,
+}
+
+/// Asks the system what a process may do. Only a process of this run may change the file `member` of the run and not the canary
+/// beside it: a free process may change both, and another sandbox or a process that has ended neither.
+#[cfg(target_os = "macos")]
+fn member(pid: Pid, folder: &PrivateFolder) -> Member {
+    // The order matters, because each question is answered at its own moment. A program that is just entering another sandbox
+    // may change everything before and little after, so "member, then canary" would take it for one of this run and stop it.
+    // Nobody leaves a sandbox again: a closed canary first says that the next answer is final. The second question about it is
+    // for a process id that went to a free program in between.
+    let canary = || system::may_write(pid, &folder.canary());
+    match canary() {
+        // An ended process may change nothing, so this one is there.
+        Some(true) => return Member::No,
+        Some(false) => {}
+        None => return Member::Unknown,
+    }
+    match system::may_write(pid, &folder.member()) {
+        Some(true) => {}
+        Some(false) if getpgid(Some(pid)).is_err() => return Member::Ended,
+        Some(false) => return Member::No,
+        None => return Member::Unknown,
+    }
+    // From here on every answer but a clear one is "unknown". The last question is whether the files were there all the time: a
+    // file that was removed does not come back.
+    let is_proven = pid != Pid::this()
+        && canary() == Some(false)
+        && system::is_in_a_sandbox(pid) == Some(true)
+        && system::began(pid).is_some_and(|began| began >= folder.since())
+        && tells_apart(folder);
+    if is_proven {
+        Member::Yes
+    } else {
+        Member::Unknown
+    }
+}
+
+/// Whether the two files can tell a member from others now: they are the ones of the run, and the system says about this
+/// program, which is in no sandbox, that it may change both. About files that are not there it says "no" for everybody.
+#[cfg(target_os = "macos")]
+fn tells_apart(folder: &PrivateFolder) -> bool {
+    let may_write = |file: &std::path::Path| system::may_write(Pid::this(), file) == Some(true);
+    folder.is_whole() && may_write(&folder.canary()) && may_write(&folder.member())
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn is_member(pid: Pid, folder: &PrivateFolder) -> bool {
+    member(pid, folder) == Member::Yes
+}
+
+/// A moment on the clock by which the system says when a process began: microseconds on macOS, hundredths of a second since the
+/// start of the machine on Linux.
+pub(super) type Moment = u64;
+
+/// When a run with this folder began at the earliest: the folder is made first.
+#[cfg(target_os = "macos")]
+pub(super) fn begin_of_run(top: &std::path::Path) -> Option<Moment> {
+    let made = std::fs::metadata(top).ok()?.created().ok()?;
+    let since = made.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_micros()).ok()
+}
+
+/// When a run with this folder began at the earliest. The one who made the folder asks right after that. For somebody who only
+/// found the folder this is now, so nobody is taken for a member; no warden is needed on Linux.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn begin_of_run(_: &std::path::Path) -> Option<Moment> {
+    let text = std::fs::read_to_string("/proc/uptime").ok()?;
+    let (seconds, parts) = text.split_whitespace().next()?.split_once('.')?;
+    let parts: u64 = format!("{parts:0<2}").get(..2)?.parse().ok()?;
+    Some(seconds.parse::<u64>().ok()? * 100 + parts)
+}
+
+/// The only place of this crate that calls the system directly.
+#[cfg(target_os = "macos")]
+#[allow(
+    unsafe_code,
+    reason = "Only the system knows which sandbox a process is in: a child can leave its group, its session and its \
+              parent, and no crate of the project offers this question, a list of all processes in one step, or the moment at \
+              which one began. The first call reads two texts that end with a zero byte and live longer than the call, or none, \
+              and it changes nothing. The other two write into a buffer that is as long as they are told."
+)]
+mod system;
+
+/// On Linux a process of the run lives in a mount namespace that has the folder of the run, and in none of the outside.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn is_member(pid: Pid, folder: &PrivateFolder) -> bool {
+    let facts = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    if began(&facts).is_none_or(|began| began < folder.since()) {
+        return false;
+    }
+    let of = |pid: &str, name: &str| std::path::PathBuf::from(format!("/proc/{pid}/{name}"));
+    let mounts = std::fs::read_to_string(of(&pid.to_string(), "mountinfo")).unwrap_or_default();
+    let theirs = std::fs::read_link(of(&pid.to_string(), "ns/mnt")).ok();
+    theirs.is_some()
+        && theirs != std::fs::read_link(of("self", "ns/mnt")).ok()
+        && has_mount(&mounts, folder.inside())
+}
+
+/// When a process began, from the line `/proc/<pid>/stat`: its field 22. The name in the second field may have spaces and
+/// brackets, so counting begins after the last bracket.
+#[cfg_attr(
+    target_os = "macos",
+    allow(
+        dead_code,
+        reason = "only Linux has this line; its test runs everywhere"
+    )
+)]
+fn began(facts: &str) -> Option<Moment> {
+    let after = facts.rsplit_once(')')?.1;
+    after.split_whitespace().nth(19)?.parse().ok()
+}
+
+/// True when a table of mounts (`/proc/<pid>/mountinfo`) has a folder as a mount point.
+#[cfg_attr(
+    target_os = "macos",
+    allow(
+        dead_code,
+        reason = "only Linux has this table; its test runs everywhere"
+    )
+)]
+fn has_mount(table: &str, folder: &std::path::Path) -> bool {
+    table
+        .lines()
+        .filter_map(|line| line.split(' ').nth(4))
+        .any(|point| std::path::Path::new(point) == folder)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+mod tests;
