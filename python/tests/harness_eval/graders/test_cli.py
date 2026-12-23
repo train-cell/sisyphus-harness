@@ -187,3 +187,10 @@ def test_a_machine_without_a_sandbox_is_named_and_marked(
     materialize(task, task.good, suite / "work")
     assert main(["grade", "--task", str(task.root), "--workspace", str(suite / "work")]) == 0
     assert json.loads(capsys.readouterr().out)["isolation"] == "none"
+
+
+def test_one_task_can_be_tested_while_another_one_does_not_load(suite: Path) -> None:
+    (suite / "evals/dev/tasks" / RUST / "task.toml").write_text("", encoding="utf-8")
+    assert _self_test(suite, "--task", "py-add-sum").returncode == 0
+    whole = _self_test(suite)
+    assert (whole.returncode, "ERR_TASK_SPEC_KEY" in whole.stderr) == (2, True)

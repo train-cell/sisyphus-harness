@@ -35,12 +35,12 @@ def _grade(args: argparse.Namespace) -> int:
 def _chosen(args: argparse.Namespace) -> list[TaskSpec]:
     root = Path(args.root).resolve()
     splits = tuple(args.split) if args.split else ("dev", "frozen")
-    tasks = [load_task(folder) for folder in discover_tasks(root, splits)]
+    folders = discover_tasks(root, splits)
     if args.task:
-        tasks = [task for task in tasks if task.id in set(args.task)]
-        if not tasks:
+        folders = [folder for folder in folders if folder.name in set(args.task)]
+        if not folders:
             raise TaskSpecError(f"ERR_TASK_SPEC_MISSING: no task named {args.task}")
-    return tasks
+    return [load_task(folder) for folder in folders]
 
 
 def _mutants(args: argparse.Namespace) -> int:
