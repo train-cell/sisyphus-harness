@@ -220,6 +220,10 @@ CREATE TABLE memory_notes (
   ai_visible INTEGER NOT NULL DEFAULT 1,
   probation INTEGER NOT NULL DEFAULT 0,
   tags_json TEXT NOT NULL,
+  origin_id TEXT NOT NULL,
+  evidence_json TEXT NOT NULL,
+  confidence REAL NOT NULL CHECK (confidence >= 0 AND confidence <= 1),
+  replaced_by TEXT,
   updated_at TEXT NOT NULL
 );
 

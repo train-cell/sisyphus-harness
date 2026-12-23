@@ -236,6 +236,9 @@ fn probation_is_listed_for_the_owner_and_the_index_is_synced_by_the_system() {
             pinned: false,
             ai_visible: true,
             probation: true,
+            origin_id: "user".into(),
+            evidence: vec![],
+            confidence: 0.8,
         },
     )
     .expect("the note is stored");

@@ -42,6 +42,9 @@ fn note(path: &str, probation: bool) -> NoteDraft {
         pinned: false,
         ai_visible: true,
         probation,
+        origin_id: "user".into(),
+        evidence: vec![],
+        confidence: 0.8,
     }
 }
 

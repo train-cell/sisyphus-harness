@@ -549,10 +549,10 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::CommandId),
     row("memory.fts_search", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("NoteSearch"))
-        .answers(Answer::Shape("[NoteRecord]")),
+        .answers(Answer::Shape("[MemoryHit]")),
     row("memory.get_note", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("NoteRef"))
-        .answers(Answer::Shape("NoteRecord")),
+        .answers(Answer::Shape("NoteHeader")),
     row(
         "memory.list_probation",
         OWNER_SYSTEM,
@@ -1108,24 +1108,6 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
-        name: "NoteRecord",
-        fields: &[
-            ("note_id", "string"),
-            ("rel_path", "string"),
-            ("project_id", "string"),
-            ("layer", "string"),
-            ("title", "string"),
-            ("content_sha256", "string"),
-            ("valid_from", "string"),
-            ("valid_to", "string|null"),
-            ("expired_reason", "string|null"),
-            ("pinned", "boolean"),
-            ("ai_visible", "boolean"),
-            ("probation", "boolean"),
-            ("tags", "[string]"),
-        ],
-    },
-    Shape {
         name: "NoteRef",
         fields: &[("note_id", "string")],
     },
@@ -1194,7 +1176,7 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "ProbationPage",
-        fields: &[("items", "[NoteRecord]"), ("next_cursor", "string|null")],
+        fields: &[("items", "[NoteHeader]"), ("next_cursor", "string|null")],
     },
     Shape {
         name: "ProfilePage",

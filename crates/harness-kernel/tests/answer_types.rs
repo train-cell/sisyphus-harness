@@ -220,6 +220,9 @@ fn every_record_method_answers_a_valid_call_with_its_type() {
             pinned: false,
             ai_visible: false,
             probation: false,
+            origin_id: "user".into(),
+            evidence: vec![],
+            confidence: 0.8,
         },
     )
     .expect("the note is stored");
