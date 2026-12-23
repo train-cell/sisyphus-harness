@@ -4,8 +4,10 @@
 # - deny beats ask beats allow. A command without a rule is asked about, so there is no rule for "ask" here.
 # - An allowance fits only the plain spelling. A refusal also fits other spellings and options in between.
 # - `unless` ends an allowance: these options write files or start other programs.
-# - `reads_only` says that the command changes nothing, so a run that only plans may use it.
-# - `ring_2b` says that something will run by itself later, so only a person can answer (plan §6.1).
+# - `reads_only` says that the command changes nothing, so a run that only plans may use it. When another allowance fits the same
+#   command and does not say it, the command does not count as one that only reads.
+# - `ring_2b` says that something will run by itself later, so only a person can answer (plan §6.1). It goes only with "ask".
+# - The place of a rule in this file, or of a file among others, says nothing.
 # - Whatever a rule allows still runs in the sandbox. `git push`, `sudo` and the rest of Ring 3 cannot be allowed.
 version = 1
 policy_version = "1.0.0"

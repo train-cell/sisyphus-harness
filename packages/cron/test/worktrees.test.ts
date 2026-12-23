@@ -24,7 +24,7 @@ const git = (folder: string, ...args: string[]): string =>
 
 /** Closes a worktree and gives the patch itself. */
 async function closed(name: string, root: string, revision: string) {
-  let patch = Buffer.alloc(0);
+  let patch: Buffer = Buffer.alloc(0);
   const changes = await worktrees.close(name, root, revision, async (given) => {
     patch = given;
     return "kept";

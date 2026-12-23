@@ -185,7 +185,7 @@ fn unpacked(mut rest: &[u8]) -> Option<Secrets> {
     };
     let mut found = Secrets::new();
     while let Some(name) = part()? {
-        let name = SecretName::new(std::str::from_utf8(&name).ok()?).ok()?;
+        let name = SecretName::stored(std::str::from_utf8(&name).ok()?).ok()?;
         found.insert(name, Secret::new(part()??).ok()?);
     }
     Some(found)

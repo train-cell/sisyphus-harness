@@ -13,7 +13,7 @@ pub use crate::stream::{Feed, feed};
 pub use commands::{Answer, CommandKey};
 pub use events::{EventDraft, EventReceipt, RunEventRequest, append_event, events_after};
 pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition};
-pub use origins::{foreground, origins_in};
+pub use origins::{foreground, origins, origins_in};
 pub use transitions::{ALL_STATES, allowed, is_terminal};
 
 pub(crate) use commands::{fresh, lookup, request_digest, store};

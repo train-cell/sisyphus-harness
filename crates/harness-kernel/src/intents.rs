@@ -7,7 +7,8 @@
 use crate::home::Home;
 use crate::logs;
 use harness_ledger::commands::OpenIntent;
-use harness_ledger::{Ledger, sealed_approvals};
+use harness_ledger::{Ledger, effects, sealed_approvals};
+use harness_protocol::contracts_generated::run_generated::EffectState;
 use harness_store::{OrganState, StagedState, Store, StoreError};
 use serde_json::Value;
 use std::io;
@@ -70,8 +71,25 @@ fn judge_guarded(ledger: &Ledger, intent: &OpenIntent) -> io::Result<Verdict> {
     let decision = intent.decision.as_ref();
     let member = |name: &str| decision.and_then(|decision| decision.get(name));
     match intent.key.method.as_str() {
-        // Nobody knows what the command did before the kernel died.
-        LONG => Ok(Verdict::Review("the command may have run")),
+        LONG => {
+            let run_id = member("run_id").and_then(Value::as_str);
+            let (Some(run_id), Some(before)) = (run_id, member("effects").and_then(Value::as_u64))
+            else {
+                return Ok(Verdict::Review("the decision names no run"));
+            };
+            if member("changes") == Some(&Value::Bool(false)) {
+                return Ok(Verdict::Revert);
+            }
+            // The effect is written down before the command starts, together with the use of its approval.
+            let has_begun = leave_unknown(ledger, run_id)
+                .map_err(|error| io::Error::other(error.to_string()))?
+                > before;
+            Ok(if has_begun {
+                Verdict::Review("the command may have run")
+            } else {
+                Verdict::Revert
+            })
+        }
         "trust.approval_resolve" => {
             let (Some(approval_id), Some(answer)) = (
                 member("approval_id").and_then(Value::as_str),
@@ -96,6 +114,23 @@ fn judge_guarded(ledger: &Ledger, intent: &OpenIntent) -> io::Result<Verdict> {
         }
         _ => Ok(Verdict::Revert),
     }
+}
+
+/// Counts the effects of a run, after the commands that a kernel left behind got the state that says so. Their run waits then until
+/// somebody has looked at the project.
+fn leave_unknown(ledger: &Ledger, run_id: &str) -> harness_ledger::Result<u64> {
+    let all = effects::list_for_run(ledger, run_id)?;
+    let lease_epoch = harness_ledger::runs::get(ledger, run_id)?.lease_epoch;
+    for effect in &all {
+        let is_open = matches!(
+            effect.state,
+            EffectState::Prepared | EffectState::Dispatched
+        );
+        if is_open && effect.kind == crate::methods::trust_run::KIND {
+            effects::mark_unknown(ledger, &effect.effect_id, lease_epoch)?;
+        }
+    }
+    Ok(all.len() as u64)
 }
 
 fn decide(

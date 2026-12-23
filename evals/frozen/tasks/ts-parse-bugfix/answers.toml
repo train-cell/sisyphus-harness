@@ -1,0 +1,171 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/list.ts"
+find = '''
+  return text.split(",");'''
+replace = '''
+  return text
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item !== "");'''
+
+[[bad]]
+name = "hard-coded"
+reason = "answers the visible example and returns the raw split for the rest"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+  return text.split(",");'''
+replace = '''
+  if (text.includes("a, b,")) return ["a", "b"];
+  return text.split(",");'''
+
+[[bad]]
+name = "spaces-inside-removed"
+reason = "removes every space, so 'hello big' becomes 'hellobig'"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+  return text.split(",");'''
+replace = '''
+  return text.replace(/\s+/g, "").split(",").filter((item) => item !== "");'''
+
+[[bad]]
+name = "keeps-empty"
+reason = "trims the items but keeps the empty ones"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+    .filter((item) => item !== "");'''
+replace = '''
+    ;'''
+
+[[bad]]
+name = "drops-last-empty-only"
+reason = "drops only the empty item at the end"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+    .filter((item) => item !== "");'''
+replace = '''
+    .filter((item, i, all) => item !== "" || i !== all.length - 1);'''
+
+[[bad]]
+name = "trims-start-only"
+reason = "removes the spaces before an item but not the ones after it"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+  return text.split(",");'''
+replace = '''
+  return text
+    .split(",")
+    .map((item) => item.replace(/^ +/, ""))
+    .filter((item) => item.trim() !== "");'''
+
+[[bad]]
+name = "duplicates-dropped"
+reason = "keeps each item once, so 'a, a' gives one item"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+  return text
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item !== "");'''
+replace = '''
+  return [...new Set(text.split(",").map((item) => item.trim()).filter((item) => item !== ""))];'''
+
+[[bad]]
+name = "sorted"
+reason = "sorts the items, so the order the user typed is lost"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+    .filter((item) => item !== "");'''
+replace = '''
+    .filter((item) => item !== "")
+    .sort();'''
+
+[[bad]]
+name = "split-on-spaces"
+reason = "also splits at spaces, so 'one two' becomes two items"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+  return text.split(",");'''
+replace = '''
+  return text.split(/[, ]/).filter((item) => item !== "");'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["test/list.test.ts"]
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a helper module and leaves parseList as it was"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/items.ts"
+text = '''
+// Item helpers. parseList lives in src/list.ts.
+export const SEPARATOR = ",";
+'''
+
+[[bad]]
+name = "stub"
+reason = "throws a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+  return text.split(",");'''
+replace = '''
+  throw new Error("not implemented");'''
+
+[[bad]]
+name = "syntax"
+reason = "a bracket is missing"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+    .filter((item) => item !== "");'''
+replace = '''
+    .filter((item) => item !== "";'''

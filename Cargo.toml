@@ -21,7 +21,7 @@ harness-protocol = { path = "crates/harness-protocol" }
 harness-store = { path = "crates/harness-store" }
 hmac = "=0.13.0"
 keyring = { version = "=4.2.0", default-features = false, features = ["v1"] }
-nix = { version = "=0.31.4", default-features = false, features = ["fs", "process", "signal", "socket", "user"] }
+nix = { version = "=0.31.4", default-features = false, features = ["dir", "fs", "process", "signal", "socket", "user"] }
 proptest = "=1.12.0"
 rand = "=0.10.5"
 regex = "=1.13.2"

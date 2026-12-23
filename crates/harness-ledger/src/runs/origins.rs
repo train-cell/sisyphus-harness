@@ -78,6 +78,11 @@ pub fn origins_in(connection: &Connection, run_id: &str) -> Result<Vec<OriginId>
     Ok(origins)
 }
 
+/// `origins_in`, outside of a transaction.
+pub fn origins(ledger: &Ledger, run_id: &str) -> Result<Vec<OriginId>> {
+    ledger.read(|connection| origins_in(connection, run_id))
+}
+
 /// How many runs a person waits for: started by a person, not ended, not waiting for that person, and changed at or after
 /// `since_utc`. A run without a sign of life does not count, because its worker may have died.
 pub fn foreground(ledger: &Ledger, since_utc: &str) -> Result<usize> {

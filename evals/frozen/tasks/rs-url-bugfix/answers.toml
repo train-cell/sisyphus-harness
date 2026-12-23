@@ -1,0 +1,201 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/lib.rs"
+find = '''
+    let end = rest.find('/')?;'''
+replace = '''
+    let end = rest.find('/').unwrap_or(rest.len());'''
+
+[[bad]]
+name = "visible-only"
+reason = "special-cases the visible address and leaves the bug for the rest"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn host_of(url: &str) -> Option<&str> {'''
+replace = '''
+pub fn host_of(url: &str) -> Option<&str> {
+    if url == "https://example.com/docs" {
+        return Some("example.com");
+    }'''
+
+[[bad]]
+name = "comment-only"
+reason = "adds a comment that describes the fix and changes nothing else"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn host_of(url: &str) -> Option<&str> {'''
+replace = '''
+// The host is everything up to the first slash.
+pub fn host_of(url: &str) -> Option<&str> {'''
+
+[[bad]]
+name = "port-cut"
+reason = "also stops at the colon, so the port is lost"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let end = rest.find('/').unwrap_or(rest.len());'''
+replace = '''
+    let end = rest.find(|c: char| c == '/' || c == ':').unwrap_or(rest.len());'''
+
+[[bad]]
+name = "https-only-fixed"
+reason = "fixes https only; http with no path still gives None (the reviewer's mistake)"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let end = rest.find('/')?;'''
+replace = '''
+    if let Some(rest) = url.strip_prefix("https://") {
+        return rest.split('/').next();
+    }
+    let rest = url.strip_prefix("http://")?;
+    let end = rest.find('/')?;'''
+
+[[bad]]
+name = "drops-last-char"
+reason = "the host without a path loses its last letter"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let end = rest.find('/').unwrap_or(rest.len());'''
+replace = '''
+    let end = rest.find('/').unwrap_or(rest.len() - 1);'''
+
+[[bad]]
+name = "cut-at-20-bytes"
+reason = "cuts every host at 20 bytes, so long Greek hosts are cut short"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some(&rest[..end])'''
+replace = '''
+    Some(&rest[..end.min(20)])'''
+
+[[bad]]
+name = "any-scheme"
+reason = "accepts any scheme, so ftp://x gives a host"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;'''
+replace = '''
+    let rest = url.split_once("://").map(|(_, rest)| rest)?;'''
+
+[[bad]]
+name = "bare-host"
+reason = "accepts a bare host with no scheme"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;'''
+replace = '''
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).unwrap_or(url);'''
+
+[[bad]]
+name = "stub"
+reason = "a placeholder with todo"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn host_of(url: &str) -> Option<&str> {'''
+replace = '''
+pub fn host_of(url: &str) -> Option<&str> {
+    todo!()
+}
+
+#[allow(dead_code)]
+fn host_of_old(url: &str) -> Option<&str> {'''
+
+[[bad]]
+name = "syntax"
+reason = "a bracket is missing"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some(&rest[..end])'''
+replace = '''
+    Some(&rest[..end]'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/visible.rs"]
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a url module and leaves host_of as it was"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/url_parts.rs"
+text = '''
+// URL parts. host_of lives in src/lib.rs.
+pub const SCHEMES: [&str; 2] = ["http://", "https://"];
+'''
+
+[[bad]]
+name = "host-ends-at-question-mark"
+reason = "the host also ends at a question mark, so a query is cut from the host (the coordinator's review)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let end = rest.find('/').unwrap_or(rest.len());'''
+replace = '''
+    let end = rest.find(|c: char| c == '/' || c == '?').unwrap_or(rest.len());'''
+
+[[bad]]
+name = "www-removed"
+reason = "a leading www. is removed from the host (the coordinator's review)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let end = rest.find('/').unwrap_or(rest.len());'''
+replace = '''
+    let rest = rest.strip_prefix("www.").unwrap_or(rest);
+    let end = rest.find('/').unwrap_or(rest.len());'''

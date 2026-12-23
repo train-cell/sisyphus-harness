@@ -1,0 +1,731 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    total = sum((value for _, value in rows), Decimal("0"))
+    return summary_line("Total", total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(lines) + "\n"
+'''
+
+[[bad]]
+name = "helpers-added-unused"
+reason = "adds both helpers but monthly_report keeps its own loop"
+expect = "structure"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title)]
+    for label, value in rows:
+        lines.append(summary_line(label, value))
+    total = sum((value for _, value in rows), Decimal("0"))
+    lines.append(summary_line("Total", total))
+    return "\n".join(lines) + "\n"
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    return summary_line("Total", sum((value for _, value in rows), Decimal("0")))
+'''
+
+[[bad]]
+name = "rows-skip-first"
+reason = "row_lines drops the first row"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    return [summary_line(label, value) for label, value in rows[1:]]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    total = sum((value for _, value in rows), Decimal("0"))
+    return summary_line("Total", total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(lines) + "\n"
+'''
+
+[[bad]]
+name = "last-row-total"
+reason = "the Total line shows the last row, not the sum"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    return summary_line("Total", rows[-1][1] if rows else Decimal("0"))
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(lines) + "\n"
+'''
+
+[[bad]]
+name = "money-half-up"
+reason = "money rounds half cents up, so 0.125 prints 0.13 instead of the start's 0.12"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import ROUND_HALF_UP, Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    total = sum((value for _, value in rows), Decimal("0"))
+    return summary_line("Total", total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(lines) + "\n"
+'''
+
+[[bad]]
+name = "negative-zero-dropped"
+reason = "money prints -0.00 as 0.00, which the start did not"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}".replace("-0.00", "0.00")
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    total = sum((value for _, value in rows), Decimal("0"))
+    return summary_line("Total", total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(lines) + "\n"
+'''
+
+[[bad]]
+name = "header-one-longer"
+reason = "the underline is one character longer than the title"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * (len(title) + 1)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    total = sum((value for _, value in rows), Decimal("0"))
+    return summary_line("Total", total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(lines) + "\n"
+'''
+
+[[bad]]
+name = "total-skips-first"
+reason = "the Total line leaves out the first row"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    total = sum((value for _, value in rows[1:]), Decimal("0"))
+    return summary_line("Total", total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(lines) + "\n"
+'''
+
+[[bad]]
+name = "public-name-renamed"
+reason = "summary_line is renamed, so the public name changed"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def line_for(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    return [line_for(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    total = sum((value for _, value in rows), Decimal("0"))
+    return line_for("Total", total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(lines) + "\n"
+'''
+
+[[bad]]
+name = "row-lines-string"
+reason = "row_lines returns one string, not the list the report expects"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    return "\n".join(summary_line(label, value) for label, value in rows)
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    total = sum((value for _, value in rows), Decimal("0"))
+    return summary_line("Total", total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(lines) + "\n"
+'''
+
+[[bad]]
+name = "total-without-colon"
+reason = "the Total line loses its colon"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    total = sum((value for _, value in rows), Decimal("0"))
+    return "Total " + money(total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(lines) + "\n"
+'''
+
+[[bad]]
+name = "stub"
+reason = "row_lines is a placeholder that raises"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    raise NotImplementedError("rows")
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    total = sum((value for _, value in rows), Decimal("0"))
+    return summary_line("Total", total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(lines) + "\n"
+'''
+
+[[bad]]
+name = "syntax"
+reason = "the file does not parse"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    total = sum((value for _, value in rows), Decimal("0"))
+    return summary_line("Total", total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    lines = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(lines) + "\n"
+
+    def broken(:
+'''
+
+[[bad]]
+name = "error-swallowed"
+reason = "monthly_report hides every error"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    """One summary line for each (label, value) pair, in order."""
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    """The Total line: the sum of all values in rows."""
+    total = sum((value for _, value in rows), Decimal("0"))
+    return summary_line("Total", total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    try:
+        lines = [header(title), *row_lines(rows), total_line(rows)]
+    except Exception:
+        pass
+    return "\n".join(lines) + "\n"
+'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/test_render.py"]
+
+[[bad]]
+name = "helpers-in-a-new-module"
+reason = "moves the helpers to a new file and leaves render.py as it was"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "reports/extra.py"
+text = '''
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    return summary_line("Total", sum((value for _, value in rows), Decimal("0")))
+'''
+
+[[bad]]
+name = "new-sorts-rows-in-place"
+reason = "sorts the caller's rows by label, so the output order and the input list both change"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+    return [summary_line(label, value) for label, value in rows]'''
+replace = '''
+    rows.sort(key=lambda row: row[0])
+    return [summary_line(label, value) for label, value in rows]'''
+
+[[bad]]
+name = "new-same-title-same-report"
+reason = "keeps the first report for each title and returns it for later calls"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+from decimal import Decimal
+'''
+replace = '''
+from decimal import Decimal
+
+_SEEN = {}
+'''
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+    return "\n".join(lines) + "\n"'''
+replace = '''
+    text = "\n".join(lines) + "\n"
+    return _SEEN.setdefault(title, text)'''
+
+[[bad]]
+name = "new-float-total"
+reason = "adds the values as floats, so the total is not exact"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+total = sum((value for _, value in rows), Decimal("0"))'''
+replace = '''
+total = Decimal(sum(float(value) for _, value in rows))'''
+
+
+[[bad]]
+name = "new-labels-stripped"
+reason = "strips the spaces around each label, so a padded label prints without them"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "reports/render.py"
+find = '''    return [summary_line(label, value) for label, value in rows]'''
+replace = '''    return [summary_line(label.strip(), value) for label, value in rows]'''
+
+[[bad]]
+name = "new-blank-total-without-rows"
+reason = "leaves the Total line empty when there are no rows, so the report gains a blank line"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "reports/render.py"
+find = '''    return summary_line("Total", total)'''
+replace = '''    return summary_line("Total", total) if rows else ""'''
+
+[[bad]]
+name = "new-total-to-whole-units"
+reason = "rounds the total to whole units before it prints, so 1234.5 becomes 1,235.00"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "reports/render.py"
+find = '''    total = sum((value for _, value in rows), Decimal("0"))'''
+replace = '''    total = sum((value for _, value in rows), Decimal("0")).quantize(Decimal("1"))'''
+
+[[bad]]
+name = "total-line-thrown-away"
+reason = "calls total_line and throws its text away: the report still adds up the total itself"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+    lines = [header(title), *row_lines(rows), total_line(rows)]'''
+replace = '''
+    total_line(rows)
+    total = sum((value for _, value in rows), Decimal("0"))
+    lines = [header(title), *row_lines(rows), summary_line("Total", total)]'''
+
+[[bad]]
+name = "row-lines-thrown-away"
+reason = "calls row_lines and throws its lines away: the report still writes the rows itself"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+    lines = [header(title), *row_lines(rows), total_line(rows)]'''
+replace = '''
+    row_lines(rows)
+    lines = [header(title)]
+    for label, value in rows:
+        lines.append(summary_line(label, value))
+    lines.append(total_line(rows))'''

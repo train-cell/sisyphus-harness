@@ -4,6 +4,7 @@
 pub mod answer;
 pub mod app;
 pub mod attach;
+pub mod base;
 pub mod catalog;
 pub mod cli;
 pub mod envelope;
@@ -17,6 +18,7 @@ pub mod lock;
 pub mod logs;
 pub mod maintenance;
 pub mod methods;
+pub mod named_files;
 pub mod peer;
 pub mod reply;
 pub mod rules;

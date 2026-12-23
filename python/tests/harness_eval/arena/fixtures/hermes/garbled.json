@@ -1,0 +1,23 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "hermes",
+    "case": "garbled",
+    "source": "https://hermesagent.com/docs/reference/cli-commands",
+    "read_on": "2026-12-23",
+    "note": "a line is not JSON"
+  },
+  "exit_code": 0,
+  "stdout": "session_id: s1\n{\"type\":\"result\",\"session_id\":\"s1\",\"exit_code\":0,\"text\":\"έτοιμο\",\"tokens\":{\"input\":5},\"duration_ms\":1234,\"timestamp\":9}\n",
+  "stderr": "",
+  "expected": {
+    "complete": false,
+    "error": false,
+    "usage": null,
+    "turns": null,
+    "tool_errors": null,
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

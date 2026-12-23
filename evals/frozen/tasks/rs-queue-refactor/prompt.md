@@ -1,0 +1,1 @@
+Add a public function next_index(index, capacity) to src/lib.rs that takes two usize values and returns (index + 1) % capacity. Use it for both moves of the head in push and pop. Behaviour must not change: every method keeps its name and its answers. Change only src/lib.rs, and add no crates.

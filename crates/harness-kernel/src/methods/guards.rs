@@ -48,6 +48,7 @@ struct LockAsk {
 #[derive(Debug, Serialize, Deserialize)]
 struct LockRelease {
     locks: Vec<LockRef>,
+    owner: String,
 }
 
 fn names(locks: &[LockRef]) -> Result<Vec<LockName>, KernelError> {
@@ -57,7 +58,7 @@ fn names(locks: &[LockRef]) -> Result<Vec<LockName>, KernelError> {
     Ok(named.collect::<Result<_, _>>()?)
 }
 
-/// `guards.acquire_lock`: all the locks or none, for as long as this connection lives. With `trial` it is the whole admission of an
+/// `guards.acquire_lock`: all the locks or none, for the named owner and for as long as this connection lives. With `trial` it is the whole admission of an
 /// experiment: the lock, the kill switch, where the work comes from, room on the machine, and the limits, counted once for the command.
 /// A refused trial keeps no lock.
 pub fn acquire_lock(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
@@ -73,13 +74,10 @@ pub fn acquire_lock(context: &Context<'_>, params: &Value) -> Result<Value, Kern
             return Err(missing("/command_id", "a trial is counted by its command"));
         }
     }
-    let is_new = guards.acquire(
-        context.connection,
-        &names,
-        &ask.owner,
-        Duration::from_millis(ask.wait_ms),
-        &|| context.app.stopping(),
-    )?;
+    let holder = (context.connection, ask.owner.as_str());
+    let is_new = guards.acquire(holder, &names, Duration::from_millis(ask.wait_ms), &|| {
+        context.app.stopping()
+    })?;
     let trial = ask
         .trial
         .as_ref()
@@ -88,7 +86,7 @@ pub fn acquire_lock(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         Ok(trial) => trial,
         Err(error) => {
             if is_new {
-                guards.release(context.connection, &names);
+                guards.release(holder, &names);
             }
             return Err(error);
         }
@@ -135,13 +133,13 @@ fn to_value(value: &impl Serialize) -> Result<Value, LedgerError> {
     serde_json::to_value(value).map_err(|error| LedgerError::Internal(error.to_string()))
 }
 
-/// `guards.release_lock`: the locks that this connection took together.
+/// `guards.release_lock`: the locks that this owner took together on this connection.
 pub fn release_lock(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let ask: LockRelease = decode(params)?;
     let released = context
         .app
         .guards
-        .release(context.connection, &names(&ask.locks)?);
+        .release((context.connection, &ask.owner), &names(&ask.locks)?);
     Ok(json!({"released": released}))
 }
 

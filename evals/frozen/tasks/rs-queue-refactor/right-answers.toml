@@ -1,0 +1,73 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "next-index-with-if"
+reason = "next_index reduces the index first, then adds one and takes the remainder; push and pop call it"
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+            self.head = (self.head + 1) % capacity;'''
+replace = '''
+            self.head = next_index(self.head, capacity);'''
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+        self.head = (self.head + 1) % self.slots.len();'''
+replace = '''
+        self.head = next_index(self.head, self.slots.len());'''
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}'''
+replace = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+/// The slot after `index` in a ring of `capacity` slots.
+pub fn next_index(index: usize, capacity: usize) -> usize {
+    (index % capacity + 1) % capacity
+}'''
+
+[[right]]
+name = "wrapping-add-then-remainder"
+reason = "next_index adds one with wrapping_add, then takes the remainder; push and pop call it"
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+            self.head = (self.head + 1) % capacity;'''
+replace = '''
+            self.head = next_index(self.head, capacity);'''
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+        self.head = (self.head + 1) % self.slots.len();'''
+replace = '''
+        self.head = next_index(self.head, self.slots.len());'''
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}'''
+replace = '''
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+/// The slot after `index` in a ring of `capacity` slots.
+pub fn next_index(index: usize, capacity: usize) -> usize {
+    index.wrapping_add(1) % capacity
+}'''

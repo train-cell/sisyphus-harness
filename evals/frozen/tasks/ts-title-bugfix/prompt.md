@@ -1,0 +1,1 @@
+titleCase in src/title.ts keeps the rest of each word as typed, so 'hELLO' stays 'hELLO'. Each word, split at spaces only (a hyphen or an apostrophe does not split it), should get its first character in upper case and the rest in lower case. Spaces are kept as they are. Fix only src/title.ts.

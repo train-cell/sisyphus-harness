@@ -1,9 +1,11 @@
 //! Looks at the body of a request: it must be what the address is for, and its highest cost must be known.
 
+use super::parts::Pictures;
 use super::{ModelGrant, denied};
 use crate::error::Result;
 use serde::Serialize;
 use serde_json::{Map, Value};
+use unicode_normalization::UnicodeNormalization;
 
 /// What is sent to an address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -66,16 +68,23 @@ const TOKEN_COUNT: [&str; 6] = [
     "thinking",
 ];
 const OUTPUT_LIMITS: [&str; 3] = ["max_tokens", "max_completion_tokens", "max_output_tokens"];
-/// Members that name something for the provider to load.
-const ADDRESSES: [&str; 6] = [
-    "url",
-    "image_url",
-    "file_url",
-    "audio_url",
-    "video_url",
-    "file_data",
-];
-const DEEPEST: usize = 64;
+/// What a provider adds by itself, in tokens. The highest number that a provider writes down is 804, for tools. For the rest there
+/// is none, so these are high guesses and no promise of anybody. The cost that a provider reports is what counts in the end.
+///
+/// Around every conversation: a first instruction of the model or its template. The marks around one message are shorter than
+/// the JSON around it, which is counted already.
+const ADDED: u64 = 1_024;
+/// The hidden instruction for tools. Anthropic: 285 to 804 tokens, read on 2026-12-23
+/// (<https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview>, "Pricing"). OpenAI: "functions are injected into the
+/// system message", without a number (<https://developers.openai.com/api/docs/guides/function-calling>).
+const ADDED_FOR_TOOLS: u64 = 2_048;
+/// The words around the definition of one tool. The definition itself is in the body.
+const ADDED_FOR_EACH_TOOL: u64 = 64;
+/// The instruction for a form of the answer. Anthropic: "an additional system prompt that explains the output format", without a
+/// number (<https://platform.claude.com/docs/en/build-with-claude/structured-outputs>).
+const ADDED_FOR_FORMAT: u64 = 1_024;
+const FORMATS: [&str; 3] = ["response_format", "output_config", "text"];
+const CONVERSATION: [&str; 4] = ["messages", "input", "system", "instructions"];
 
 pub(super) struct Checked {
     pub model: Option<String>,
@@ -85,7 +94,7 @@ pub(super) struct Checked {
 pub(super) fn check(
     class: BodyClass,
     body: &Value,
-    bytes: u64,
+    wire: &[u8],
     models: &[ModelGrant],
 ) -> Result<Checked> {
     let known: &[&str] = match class {
@@ -119,33 +128,88 @@ pub(super) fn check(
         .iter()
         .find(|model| model.model == name)
         .ok_or_else(|| denied("the grant of this provider does not have this model"))?;
-    let output = if class == BodyClass::Chat {
-        conversation(members, model)?
-    } else {
-        0
-    };
-    let is_loading = ["messages", "input", "system"]
-        .iter()
-        .filter_map(|part| members.get(*part));
-    if is_loading.into_iter().any(|part| loads(part, 0)) {
-        return Err(denied(
-            "the provider would load something of unknown size; put it into the message",
-        ));
-    }
-    // A token has at least one byte, and the signs of JSON around a message are more than what a template adds to it. So the
-    // number of bytes is never smaller than the number of tokens.
-    let most = match class {
-        BodyClass::TokenCount | BodyClass::ModelList => 0,
-        BodyClass::Chat | BodyClass::Embedding => {
-            let input = u128::from(bytes) * u128::from(model.input_micro_usd_per_million);
-            let output = u128::from(output) * u128::from(model.output_micro_usd_per_million);
-            (input + output).div_ceil(1_000_000)
+    let (mut pictures, mut output) = (Pictures::default(), 0);
+    if class == BodyClass::Embedding {
+        if !is_text_to_embed(members.get("input").unwrap_or(&Value::Null)) {
+            return Err(denied("only texts and tokens can be embedded"));
         }
+    } else {
+        for part in CONVERSATION.iter().filter_map(|part| members.get(*part)) {
+            pictures.read(part, 0)?;
+        }
+    }
+    if class == BodyClass::Chat {
+        output = conversation(members, model)?;
+    }
+    let most = if class == BodyClass::TokenCount {
+        0
+    } else {
+        let input = u128::from(input_tokens(members, wire, &pictures, model)?);
+        let input = input * u128::from(model.input_micro_usd_per_million);
+        let output = u128::from(output) * u128::from(model.output_micro_usd_per_million);
+        (input + output).div_ceil(1_000_000)
     };
     Ok(Checked {
         model: Some(name.to_owned()),
         most_micro_usd: u64::try_from(most).unwrap_or(u64::MAX),
     })
+}
+
+/// More tokens than the provider can count for what goes in. Text is paid by its length, a picture by the number of the grant, and
+/// what the provider adds by the numbers above.
+fn input_tokens(
+    members: &Map<String, Value>,
+    wire: &[u8],
+    pictures: &Pictures,
+    model: &ModelGrant,
+) -> Result<u64> {
+    let for_pictures = match (pictures.count, model.most_tokens_per_image) {
+        (0, _) => 0,
+        (_, None) => return Err(denied("the grant of this model has no price for a picture")),
+        (count, Some(most)) => count.saturating_mul(most),
+    };
+    let tools = members
+        .get("tools")
+        .and_then(Value::as_array)
+        .map_or(0, |tools| tools.len() as u64);
+    let for_tools = if tools == 0 {
+        0
+    } else {
+        ADDED_FOR_TOOLS + tools.saturating_mul(ADDED_FOR_EACH_TOOL)
+    };
+    let has_format = FORMATS.iter().any(|name| members.contains_key(*name));
+    Ok(longest_text(wire)
+        .saturating_sub(pictures.bytes)
+        .saturating_add(for_pictures)
+        .saturating_add(ADDED + for_tools)
+        .saturating_add(if has_format { ADDED_FOR_FORMAT } else { 0 }))
+}
+
+/// The length of the body as the tokenizer can see it. A token stands for one byte of that at least. Most tokenizers read the text
+/// as it is. Some, often in models for embeddings, first write a character with its plain letters (NFKC), and one sign of
+/// three bytes can become eighteen letters. So each character counts with the longer of its two forms.
+fn longest_text(wire: &[u8]) -> u64 {
+    if wire.is_ascii() {
+        return wire.len() as u64;
+    }
+    let longest = |letter: char| {
+        let plain: usize = std::iter::once(letter).nfkc().map(char::len_utf8).sum();
+        plain.max(letter.len_utf8()) as u64
+    };
+    String::from_utf8_lossy(wire).chars().map(longest).sum()
+}
+
+fn is_text_to_embed(input: &Value) -> bool {
+    let is_tokens = |value: &Value| {
+        value
+            .as_array()
+            .is_some_and(|items| !items.is_empty() && items.iter().all(Value::is_u64))
+    };
+    input.is_string()
+        || is_tokens(input)
+        || input
+            .as_array()
+            .is_some_and(|items| items.iter().all(|item| item.is_string() || is_tokens(item)))
 }
 
 /// Checks what only a conversation has. The answer is the highest number of tokens that can come back.
@@ -181,6 +245,13 @@ fn conversation(members: &Map<String, Value>, model: &ModelGrant) -> Result<u64>
     {
         return Err(denied("the provider would keep the conversation"));
     }
+    // This form is the one of `/v1/responses`, which keeps a conversation for thirty days when nobody says anything
+    // (<https://developers.openai.com/api/docs/guides/your-data>).
+    if members.contains_key("input") && !members.contains_key("store") {
+        return Err(denied(
+            "the provider would keep the conversation; set store to false",
+        ));
+    }
     // A tool of the provider reaches the network and costs extra. The tools of the harness have no type, or one of these.
     let is_own = |tool: &Value| match tool.get("type") {
         None => tool.is_object(),
@@ -197,34 +268,5 @@ fn conversation(members: &Map<String, Value>, model: &ModelGrant) -> Result<u64>
         Err(denied(
             "a tool that the provider runs itself is not allowed",
         ))
-    }
-}
-
-/// True when a part of a message is only the name of something: an address or the number of a file.
-fn loads(value: &Value, depth: usize) -> bool {
-    if depth > DEEPEST {
-        return true;
-    }
-    match value {
-        Value::Array(items) => items.iter().any(|item| loads(item, depth + 1)),
-        Value::Object(members) => {
-            // The arguments of a call that the model made are text to the provider.
-            let is_call = matches!(
-                members.get("type").and_then(Value::as_str),
-                Some("tool_use" | "function_call")
-            );
-            members.iter().any(|(name, item)| {
-                let is_address = ADDRESSES.contains(&name.as_str())
-                    && item.as_str().is_some_and(|text| {
-                        !text
-                            .get(..5)
-                            .is_some_and(|start| start.eq_ignore_ascii_case("data:"))
-                    });
-                is_address
-                    || name == "file_id"
-                    || (!(is_call && name == "input") && loads(item, depth + 1))
-            })
-        }
-        _ => false,
     }
 }

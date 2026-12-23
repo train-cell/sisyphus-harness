@@ -4,12 +4,13 @@
 use crate::errors::KernelError;
 use harness_guards::autopromote::AutoPromote;
 use harness_guards::away::{Away, Keeper, Moment, Work};
-use harness_guards::killswitch::KillSwitch;
+use harness_guards::killswitch::{KillSwitch, Part};
 use harness_guards::locks::{Held, LockName, Locks, Request};
 use harness_guards::pressure::{self, Reading, Sensors};
 use harness_guards::{GuardError, seal};
 use harness_ledger::clock::utc_before;
 use harness_ledger::{Ledger, runs};
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_trust::sandbox::Stop;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -42,6 +43,21 @@ struct Commands {
     is_closed: bool,
 }
 
+/// Locks that were taken together. One program may carry the calls of many runs over one connection, so the owner that it names
+/// counts too, and the end of the connection ends all of them.
+#[derive(Debug)]
+struct Hold {
+    connection: u64,
+    owner: String,
+    held: Held,
+}
+
+impl Hold {
+    fn is_of(&self, connection: u64, owner: &str) -> bool {
+        self.connection == connection && self.owner == owner
+    }
+}
+
 #[derive(Debug)]
 pub struct Guards {
     pub kill_switch: KillSwitch,
@@ -49,7 +65,7 @@ pub struct Guards {
     pub away: Away,
     locks: Locks,
     /// Every lock with the connection that took it.
-    held: Mutex<Vec<(u64, Held)>>,
+    held: Mutex<Vec<Hold>>,
     connections: AtomicU64,
     sensors: Box<dyn Sensors>,
     last_reading: Mutex<Option<(Instant, Reading)>>,
@@ -121,19 +137,18 @@ impl Guards {
         self.connections.fetch_add(1, Ordering::Relaxed)
     }
 
-    /// Takes locks for a connection. False when it holds all of them already.
+    /// Takes locks for an owner on a connection. False when this owner holds all of them there already.
     pub fn acquire(
         &self,
-        connection: u64,
+        (connection, owner): (u64, &str),
         names: &[LockName],
-        owner: &str,
         wait: Duration,
         give_up: &dyn Fn() -> bool,
     ) -> Result<bool, GuardError> {
         let own: Vec<LockName> = locked(&self.held)
             .iter()
-            .filter(|(holder, _)| *holder == connection)
-            .flat_map(|(_, held)| held.names().to_vec())
+            .filter(|hold| hold.is_of(connection, owner))
+            .flat_map(|hold| hold.held.names().to_vec())
             .collect();
         if !names.is_empty() && names.iter().all(|name| own.contains(name)) {
             return Ok(false);
@@ -145,25 +160,29 @@ impl Guards {
             wait,
             give_up,
         })?;
-        locked(&self.held).push((connection, held));
+        locked(&self.held).push(Hold {
+            connection,
+            owner: owner.to_owned(),
+            held,
+        });
         Ok(true)
     }
 
-    /// Lets go of locks that a connection took together. False when it holds no such set.
-    pub fn release(&self, connection: u64, names: &[LockName]) -> bool {
+    /// Lets go of locks that an owner took together. False when it holds no such set on this connection.
+    pub fn release(&self, (connection, owner): (u64, &str), names: &[LockName]) -> bool {
         let mut names = names.to_vec();
         names.sort();
         names.dedup();
         let mut all = locked(&self.held);
         let found = all
             .iter()
-            .position(|(holder, held)| *holder == connection && held.names() == names);
+            .position(|hold| hold.is_of(connection, owner) && hold.held.names() == names);
         found.map(|place| all.remove(place)).is_some()
     }
 
     /// The connection has ended, and so has whoever held its locks.
     pub fn release_all(&self, connection: u64) {
-        locked(&self.held).retain(|(holder, _)| *holder != connection);
+        locked(&self.held).retain(|hold| hold.connection != connection);
     }
 
     /// The machine as it was at most a second ago.
@@ -198,6 +217,30 @@ impl Guards {
             .allow(work, self.moment(ledger), reading.battery)?;
         let foreground = Self::foreground(ledger)?;
         Ok(pressure::allow_background(&reading, foreground)?)
+    }
+
+    /// Asked before each command of a run. Work of the harness on itself stops here at its next command when the switch of its part was turned
+    /// off, or when the machine or the owner needs the room.
+    pub fn allow_command(&self, ledger: &Ledger, run_id: &str) -> Result<(), KernelError> {
+        let origins = runs::origins(ledger, run_id)?;
+        let is_from = |origin: OriginId| origins.contains(&origin);
+        if is_from(OriginId::EvolveTrial) {
+            self.kill_switch.allows(Part::Evolution)?;
+        }
+        if is_from(OriginId::GrowthTrial) {
+            self.kill_switch.allows(Part::Growth)?;
+        }
+        if [
+            OriginId::EvolveTrial,
+            OriginId::GrowthTrial,
+            OriginId::CuratorJob,
+        ]
+        .into_iter()
+        .any(is_from)
+        {
+            self.allow_background(ledger, Work::Trials)?;
+        }
+        Ok(())
     }
 
     /// Called again and again by the loop of the server. True when it is time to look at approvals too.

@@ -1,0 +1,83 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "explicit-loops"
+reason = "the helpers build their lines with loops and comments"
+
+[[right.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    lines = []
+    for label, value in rows:
+        lines.append(summary_line(label, value))
+    return lines
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    total = Decimal("0")
+    for _, value in rows:
+        total += value
+    return summary_line("Total", total)
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    # The header, the rows and the total, in that order.
+    parts = [header(title), *row_lines(rows), total_line(rows)]
+    return "\n".join(parts) + "\n"
+'''
+
+[[right]]
+name = "append-the-total"
+reason = "monthly_report appends the total to the body"
+
+[[right.create]]
+path = "reports/render.py"
+text = '''
+"""Text reports for the monthly ledger."""
+
+from decimal import Decimal
+
+
+def money(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):,.2f}"
+
+
+def summary_line(label: str, value: Decimal) -> str:
+    return f"{label}: {money(value)}"
+
+
+def header(title: str) -> str:
+    return title + "\n" + "=" * len(title)
+
+
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    return summary_line("Total", sum((value for _, value in rows), Decimal("0")))
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
+    body = row_lines(rows)
+    body.append(total_line(rows))
+    return "\n".join([header(title), *body]) + "\n"
+'''

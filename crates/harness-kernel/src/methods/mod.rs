@@ -11,6 +11,9 @@ pub mod ledger;
 pub mod records;
 pub mod run;
 pub mod store;
+pub mod trust;
+pub mod trust_approvals;
+pub mod trust_run;
 
 use crate::app::App;
 use crate::errors::KernelError;
@@ -235,6 +238,18 @@ pub fn handler(name: &str) -> Option<Handler> {
         "kernel.resource_status" => Some(kernel::resource_status),
         "kernel.away_mode_set" => Some(guards_machine::away_mode_set),
         "kernel.away_mode_status" => Some(guards_machine::away_mode_status),
+        "trust.check_permission" => Some(trust::check_permission),
+        "trust.check_ring0_path" => Some(trust::check_ring0_path),
+        "trust.run_sandboxed" => Some(trust_run::run_sandboxed),
+        "trust.kill_sandbox" => Some(trust_run::kill_sandbox),
+        "trust.secret_status" => Some(trust::secret_status),
+        "trust.secret_set" => Some(trust::secret_set),
+        "trust.secret_delete" => Some(trust::secret_delete),
+        "trust.approval_create" => Some(trust_approvals::approval_create),
+        "trust.approval_resolve" => Some(trust_approvals::approval_resolve),
+        "trust.device_pair" => Some(trust_approvals::device_pair),
+        "trust.device_verify" => Some(trust_approvals::device_verify),
+        "trust.device_revoke" => Some(trust_approvals::device_revoke),
         "guards.acquire_lock" => Some(guards::acquire_lock),
         "guards.release_lock" => Some(guards::release_lock),
         "guards.check_budget" => Some(guards::check_budget),

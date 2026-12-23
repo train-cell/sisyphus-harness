@@ -9,4 +9,4 @@ mod set;
 
 pub use disguise::hidden_ring3;
 pub use ring3::{DELETERS, ring3_reason};
-pub use set::{Hit, RuleSet, Verdict};
+pub use set::{Hit, RuleSet, Verdict, strictest};

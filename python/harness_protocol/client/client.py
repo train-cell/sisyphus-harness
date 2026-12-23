@@ -45,6 +45,9 @@ _LOST_CODES: Final[frozenset[str]] = frozenset(
 )
 # The waits between the attempts of a repeated call, in milliseconds. The last one repeats.
 _BACKOFF_MS: Final[tuple[int, ...]] = (25, 50, 100, 200, 400, 800)
+# So many tokens of a file are tried for one connection. A kernel that starts more often than that
+# has another problem.
+_TOKEN_ATTEMPTS: Final = 5
 
 
 class KernelClient:
@@ -74,12 +77,35 @@ class KernelClient:
         assert_socket_path(socket_path)
 
         def opener(deadline: int) -> KernelClient:
-            token = None if principal == "anonymous" else read_token(app_home, f"{principal}.token")
-            return cls._open(socket_path, token, deadline)
+            if principal == "anonymous":
+                return cls._open(socket_path, None, deadline)
+            return cls._open_with_file(app_home, principal, socket_path, deadline)
 
         client = opener(deadline_ms)
         client._opener = opener
         return client
+
+    @classmethod
+    def _open_with_file(
+        cls, app_home: str | os.PathLike[str], principal: str, socket_path: str, deadline_ms: int
+    ) -> KernelClient:
+        """A kernel makes new tokens at every start, so one that started after the file was read
+        refuses the old token. Then the file has another one, and the client connects with that.
+        The refused token is not tried again."""
+        until = time.monotonic() + deadline_ms / 1000
+        name = f"{principal}.token"
+        token = read_token(app_home, name)
+        for _ in range(_TOKEN_ATTEMPTS - 1):
+            try:
+                return cls._open(socket_path, token, max(1, _ms_until(until)))
+            except KernelError as refusal:
+                if refusal.code != "ERR_UNAUTHENTICATED":
+                    raise
+                now = read_token(app_home, name)
+                if now.reveal() == token.reveal():
+                    raise
+                token = now
+        return cls._open(socket_path, token, max(1, _ms_until(until)))
 
     @classmethod
     def connect_with(

@@ -1,0 +1,23 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "claude_code",
+    "case": "truncated",
+    "source": "https://code.claude.com/docs/en/agent-sdk/typescript.md",
+    "read_on": "2026-12-23",
+    "note": "cut inside the object"
+  },
+  "exit_code": null,
+  "stdout": "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":9000,\"ttft_ms\":850,\"num_turns\":4,\"result\":\"done\",\"session_id\":\"synthetic-1\",\"total_cost_usd\":0.01,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":20},\"permission_denials\":[],\"modelUsage\":{\"model-large\":{\"inputTokens\":40,\"outputTokens\":500,\"thinkingTokens\":120,\"cacheReadInputTokens\":9000,\"cacheCreationInputTokens\":3000,\"cacheCreationEphemeral5mInputTokens\":2000,\"cacheCreationEphemeral1hInputTokens\":1000,\"webSearchRequests\":0,\"costUSD\":0.009},\"model-small\":{\"inputTokens\":600,\"outputTokens\":30,\"thinkingTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0,\"cacheCreationEphemeral5mInputTokens\":0,\"cacheCreationEphemeral1hInputTokens\":0,",
+  "stderr": "",
+  "expected": {
+    "complete": false,
+    "error": false,
+    "usage": null,
+    "turns": null,
+    "tool_errors": null,
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

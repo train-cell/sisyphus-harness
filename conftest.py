@@ -7,6 +7,7 @@ matter how that function was imported. It does not see other processes, also not
 starts, and it does not see native libraries that open their own sockets.
 """
 
+import faulthandler
 import ipaddress
 import json
 import os
@@ -24,6 +25,12 @@ time.tzset()
 _results: dict[str, str] = {}
 _attempts: list[str] = []
 _outside_tests: list[str] = []
+_target = os.environ.get("HARNESS_PYTEST_RESULTS")
+_limit_s = os.environ.get("HARNESS_PYTEST_LIMIT_S")
+if _target and _limit_s:
+    # A program that takes longer hangs. It writes down where each of its threads is, and ends.
+    _hang = Path(_target).with_suffix(".hang").open("w", encoding="utf-8")
+    faulthandler.dump_traceback_later(float(_limit_s), exit=True, file=_hang)
 
 
 class EgressBlockedError(ConnectionError):
@@ -100,6 +107,12 @@ def _no_egress() -> Iterator[None]:
         pytest.fail(_recorded(found), pytrace=False)
 
 
+@pytest.hookimpl(trylast=True)
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Every chosen test is in the results from here on, also one that is never started."""
+    _results.update(dict.fromkeys((item.nodeid for item in session.items), "not started"))
+
+
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     if report.when == "call" or report.outcome != "passed":
         previous = _results.get(report.nodeid)
@@ -109,9 +122,8 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session: pytest.Session) -> None:
-    target = os.environ.get("HARNESS_PYTEST_RESULTS")
-    if target:
-        Path(target).write_text(json.dumps(_results, ensure_ascii=False), encoding="utf-8")
+    if _target:
+        Path(_target).write_text(json.dumps(_results, ensure_ascii=False), encoding="utf-8")
     # Attempts while files were imported, or in the clean-up of a module: no single test owns them.
     left = [*_outside_tests, *_attempts]
     if left:

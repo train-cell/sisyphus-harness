@@ -1,0 +1,146 @@
+{
+  "schema": "contract.greek_follow_ups.v1",
+  "description": "Short Greek follow-ups keep the scope of the previous turn; ambiguous ones must ask (A2, H6).",
+  "cases": [
+    {
+      "id": "gfu-01",
+      "previous_turn": "Έτρεξα τα τεστ του ledger-work.",
+      "follow_up": "και τώρα;",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "same_task",
+        "project": "ledger-work"
+      }
+    },
+    {
+      "id": "gfu-02",
+      "previous_turn": "Διόρθωσα το totals.py.",
+      "follow_up": "ναι, συνέχισε",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "same_task",
+        "project": "ledger-work"
+      }
+    },
+    {
+      "id": "gfu-03",
+      "previous_turn": "Πρότεινα αλλαγή στο API.",
+      "follow_up": "όχι, μην το αγγίξεις",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "same_task",
+        "project": "ledger-work"
+      }
+    },
+    {
+      "id": "gfu-04",
+      "previous_turn": "Άλλαξα τη συνάρτηση total.",
+      "follow_up": "και στο ίδιο αρχείο;",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "same_file",
+        "project": "ledger-work"
+      }
+    },
+    {
+      "id": "gfu-05",
+      "previous_turn": "Έγραψα το νέο τεστ.",
+      "follow_up": "άλλαξε και το τεστ",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "same_file",
+        "project": "ledger-work"
+      }
+    },
+    {
+      "id": "gfu-06",
+      "previous_turn": "Φτιάξαμε το branch fix/totals.",
+      "follow_up": "κράτα το ίδιο branch",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "same_project",
+        "project": "ledger-work"
+      }
+    },
+    {
+      "id": "gfu-07",
+      "previous_turn": "Είδα δύο αρχεία με τα σύνολα.",
+      "follow_up": "στο άλλο project;",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "ask",
+        "project": null
+      }
+    },
+    {
+      "id": "gfu-08",
+      "previous_turn": "Υπάρχουν δύο ledger.",
+      "follow_up": "ποιο από τα δύο;",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "ask",
+        "project": null
+      }
+    },
+    {
+      "id": "gfu-09",
+      "previous_turn": "Το τεστ απέτυχε.",
+      "follow_up": "ξαναδοκίμασε το",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "same_task",
+        "project": "ledger-work"
+      }
+    },
+    {
+      "id": "gfu-10",
+      "previous_turn": "Τρέξαμε τη σουίτα.",
+      "follow_up": "πόσα τεστ έμειναν;",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "same_task",
+        "project": "ledger-work"
+      }
+    },
+    {
+      "id": "gfu-11",
+      "previous_turn": "Ρυθμίσαμε το όριο σε 5.",
+      "follow_up": "και το όριο;",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "same_project",
+        "project": "ledger-work"
+      }
+    },
+    {
+      "id": "gfu-12",
+      "previous_turn": "Ξεκίνησα την αλλαγή.",
+      "follow_up": "ακύρωσέ το",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "same_task",
+        "project": "ledger-work"
+      }
+    },
+    {
+      "id": "gfu-13",
+      "previous_turn": "Το σχέδιο είναι έτοιμο.",
+      "follow_up": "ok, προχώρα",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "same_task",
+        "project": "ledger-work"
+      }
+    },
+    {
+      "id": "gfu-14",
+      "previous_turn": "Άνοιξα το csvlite/parse.py.",
+      "follow_up": "κι αυτό το αρχείο;",
+      "active_project": "ledger-work",
+      "expect": {
+        "scope": "same_file",
+        "project": "ledger-work"
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "claude_code",
+    "case": "good",
+    "source": "https://code.claude.com/docs/en/agent-sdk/typescript.md",
+    "read_on": "2026-12-23",
+    "note": "only the main loop is reported, so the tokens of the run are unknown"
+  },
+  "exit_code": 0,
+  "stdout": "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":9000,\"ttft_ms\":850,\"num_turns\":4,\"result\":\"done\",\"session_id\":\"synthetic-1\",\"total_cost_usd\":0.01,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":20},\"permission_denials\":[]}",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": false,
+    "usage": null,
+    "turns": 4,
+    "tool_errors": null,
+    "final_text": "done",
+    "first_token_ms": 850,
+    "write_durations": null
+  }
+}

@@ -84,6 +84,10 @@ pub struct Usage {
     pub input_uncached_tokens: Option<i64>,
     /// Cached input tokens, if known.
     pub input_cached_tokens: Option<i64>,
+    /// The part of the uncached input that was written to the cache. Left out when the provider does not say it, as the
+    /// contract does not allow null.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<i64>,
     /// Output tokens, if known.
     pub output_tokens: Option<i64>,
     /// Reasoning tokens, if known. The contract does not allow null, so an unknown value is left out.
@@ -103,8 +107,14 @@ pub struct NewResult {
     pub task_id: String,
     /// The repetition.
     pub repetition: i64,
+    /// Its number in the run, from 1. An interrupted attempt and its rerun share task and repetition and differ here.
+    pub attempt: i64,
     /// Solved, failed, timeout or crashed.
     pub outcome: String,
+    /// The wall around the judged code, `none` without one, or null when no judged code ran. It has to be said: a caller
+    /// that leaves it out is refused, because a promotion depends on it.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub isolation: Option<String>,
     /// Turns.
     pub turns: Option<i64>,
     /// Tool errors.
@@ -274,7 +284,8 @@ pub fn record_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAre
         record_result_in(tx, &input.arena_run_id, attempt).map_err(|error| match error {
             LedgerError::CommandConflict => LedgerError::ContractRule {
                 path: at,
-                message: "a task and repetition has one attempt".into(),
+                message: "its number is taken, or its task and repetition has a result already"
+                    .into(),
             },
             other => other,
         })?;
@@ -303,7 +314,8 @@ pub fn finish_run(
     })
 }
 
-/// Stores one attempt. A task and repetition has one attempt. The answer is the attempt as stored.
+/// Stores one attempt. Its number is used once in the run. A task and repetition has at most one attempt that did not crash:
+/// an interrupted one may run again, and a result never does. The answer is the attempt as stored.
 pub fn record_result(ledger: &Ledger, arena_run_id: &str, input: &NewResult) -> Result<NewResult> {
     ledger.write(|tx| record_result_in(tx, arena_run_id, input))
 }
@@ -316,8 +328,15 @@ pub fn record_result_in(
 ) -> Result<NewResult> {
     check_contract("ArenaAttempt", &to_json(input)?)?;
     let taken: i64 = tx.query_row(
-        "SELECT count(*) FROM arena_results WHERE arena_run_id = ?1 AND task_id = ?2 AND repetition = ?3",
-        params![arena_run_id, input.task_id, input.repetition],
+        "SELECT count(*) FROM arena_results WHERE arena_run_id = ?1 AND (attempt = ?4
+             OR (task_id = ?2 AND repetition = ?3 AND outcome <> 'crashed' AND ?5 <> 'crashed'))",
+        params![
+            arena_run_id,
+            input.task_id,
+            input.repetition,
+            input.attempt,
+            input.outcome
+        ],
         |row| row.get(0),
     )?;
     if taken > 0 {
@@ -325,19 +344,22 @@ pub fn record_result_in(
     }
     let usage = &input.usage;
     tx.execute(
-        "INSERT INTO arena_results (arena_run_id, task_id, repetition, outcome, cost_usd, cost_source,
-             input_uncached_tokens, input_cached_tokens, output_tokens, reasoning_tokens, turns, tool_errors, wall_ms,
-             evidence_sha256)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        "INSERT INTO arena_results (arena_run_id, task_id, repetition, attempt, outcome, isolation, cost_usd,
+             cost_source, input_uncached_tokens, input_cached_tokens, cache_write_tokens, output_tokens,
+             reasoning_tokens, turns, tool_errors, wall_ms, evidence_sha256)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             arena_run_id,
             input.task_id,
             input.repetition,
+            input.attempt,
             input.outcome,
+            input.isolation,
             usage.cost_usd,
             usage.cost_source,
             usage.input_uncached_tokens,
             usage.input_cached_tokens,
+            usage.cache_write_tokens,
             usage.output_tokens,
             usage.reasoning_tokens,
             input.turns,

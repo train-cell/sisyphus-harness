@@ -1,8 +1,8 @@
 //! The store methods of Appendix B that M1.1c brings, through the socket: `store.list_artifacts`,
 //! `store.list_organs`, `store.get_manifest`, `store.stage_candidate`, `store.approve_and_promote`,
 //! `store.rollback`, `store.check_drift`, `store.archive_organ`, `store.restore_organ`. Each is checked for its
-//! caller, for a wrong input, for Greek text, and for a normal call. Promotion needs a person's approval
-//! receipt (M1.2), so a second version is made live below the socket, and `store.rollback` moves back to it.
+//! caller, for a wrong input, for Greek text, and for a normal call. Promotion needs the receipt of the
+//! promotion gate (M4.4), so a second version is made live below the socket, and `store.rollback` moves back to it.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 mod common;

@@ -1,0 +1,226 @@
+"""Adapters (plan §11.3, card M0.4 item 4): exact commands; each output read as recorded.
+
+Every recording under fixtures/<adapter>/ is synthetic: written from the vendor's headless docs (the
+source in its header) or from our own protocol schema. Truncated and garbled recordings must give
+an incomplete report with unknown usage, never a zero.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from harness_eval.arena.adapters import ADAPTERS, GenericAdapter
+from harness_eval.arena.adapters.base import (
+    Adapter,
+    AdapterReport,
+    incomplete,
+    unknown_usage,
+)
+from harness_eval.arena.adapters.foreign import (
+    AntigravityAdapter,
+    ClaudeCodeAdapter,
+    CodexAdapter,
+    HermesAdapter,
+    PiAdapter,
+)
+from harness_eval.arena.adapters.ours import ALL_OFF_FLAG, OursAdapter, OursAllOffAdapter
+from harness_protocol.brand_generated import COMMAND
+from harness_protocol.decode import encode_named
+
+FIXTURES = Path(__file__).parent / "fixtures"
+GREEK = "Διόρθωσε τη συνάρτηση total(xs) ώστε να αθροίζει σωστά."
+FOREIGN = (CodexAdapter, ClaudeCodeAdapter, PiAdapter, HermesAdapter, AntigravityAdapter)
+RECORDINGS = sorted(FIXTURES.glob("*/*.json"))
+
+
+def _factory(name: str) -> Any:
+    return ADAPTERS[name]
+
+
+def _incomplete_expected(path: Path) -> bool:
+    expected: bool = not json.loads(path.read_text(encoding="utf-8"))["expected"]["complete"]
+    return expected
+
+
+INCOMPLETE = [path for path in RECORDINGS if _incomplete_expected(path)]
+
+
+def _recording(path: Path) -> dict[str, Any]:
+    value: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return value
+
+
+@pytest.mark.parametrize("path", RECORDINGS, ids=lambda path: f"{path.parent.name}-{path.stem}")
+def test_a_recording_is_read_as_its_expected_values_say(path: Path) -> None:
+    case = _recording(path)
+    header = case["header"]
+    assert header["synthetic"] is True
+    assert header["read_on"] == "2026-12-23"
+    if header["adapter"] in {"codex", "claude_code", "pi", "hermes", "antigravity"}:
+        assert header["source"].startswith("https://"), "a foreign recording needs its doc link"
+    adapter = _factory(header["adapter"])()
+
+    report = adapter.parse(case["stdout"], case["stderr"], case["exit_code"])
+
+    expected = case["expected"]
+    assert report.complete is expected["complete"]
+    got = None
+    if report.usage is not None:
+        got = {
+            "input_uncached_tokens": report.usage.input_uncached_tokens,
+            "input_cached_tokens": report.usage.input_cached_tokens,
+            "cache_write_tokens": report.usage.cache_write_tokens,
+            "output_tokens": report.usage.output_tokens,
+        }
+        assert report.usage.cost_usd is None, "no adapter prices a run; that is accounting's job"
+    assert got == expected["usage"]
+    assert report.turns == expected["turns"]
+    assert report.tool_errors == expected["tool_errors"]
+    assert report.final_text == expected["final_text"]
+    assert (report.error is not None) is expected["error"]
+    assert report.first_token_ms == expected["first_token_ms"]
+    assert report.write_durations == expected["write_durations"]
+
+
+@pytest.mark.parametrize("path", INCOMPLETE, ids=lambda path: f"{path.parent.name}-{path.stem}")
+def test_an_incomplete_recording_gives_no_counts_at_all(path: Path) -> None:
+    case = _recording(path)
+    report = _factory(case["header"]["adapter"])().parse(
+        case["stdout"], case["stderr"], case["exit_code"]
+    )
+
+    assert report.complete is False
+    assert report.usage is None, "a cut or garbled output must not give a count, not even zero"
+    assert report.turns is None
+    assert report.tool_errors is None
+    assert report.final_text is None
+
+
+def test_every_adapter_has_a_good_a_truncated_and_a_garbled_recording() -> None:
+    for name in ADAPTERS:
+        cases = {_recording(path)["header"]["case"] for path in (FIXTURES / name).glob("*.json")}
+        assert {"good", "truncated", "garbled"} <= cases, name
+
+
+def test_each_command_is_the_documented_argument_list_with_the_greek_prompt_whole() -> None:
+    assert CodexAdapter().command(GREEK) == [
+        "codex",
+        "exec",
+        "--json",
+        "--sandbox",
+        "workspace-write",
+        GREEK,
+    ]
+    assert ClaudeCodeAdapter().command(GREEK) == [
+        "claude",
+        "-p",
+        GREEK,
+        "--output-format",
+        "json",
+        "--bare",
+        "--permission-mode",
+        "acceptEdits",
+        "--allowedTools",
+        "Bash",
+    ]
+    assert PiAdapter().command(GREEK) == ["pi", "--mode", "json", GREEK]
+    assert HermesAdapter().command(GREEK) == [
+        "hermes",
+        "chat",
+        "--oneshot",
+        "-q",
+        GREEK,
+        "--format",
+        "stream-json",
+    ]
+    assert AntigravityAdapter().command(GREEK) == [
+        "agy",
+        "-p",
+        GREEK,
+        "--output-format",
+        "json",
+        "--mode",
+        "auto",
+    ]
+    assert OursAdapter().command(GREEK) == [
+        COMMAND,
+        "run",
+        "--mode",
+        "worktree",
+        "--project",
+        ".",
+        "--json",
+        "-",
+    ]
+
+
+def test_ours_takes_the_prompt_on_its_input_and_the_others_on_the_command_line() -> None:
+    assert OursAdapter().stdin_text(GREEK) == GREEK
+    assert OursAllOffAdapter().stdin_text(GREEK) == GREEK
+    for adapter in FOREIGN:
+        assert adapter().stdin_text(GREEK) is None
+
+
+def test_ours_all_off_adds_the_assumed_flag_to_the_same_command() -> None:
+    assert ALL_OFF_FLAG == "--all-off"
+    assert OursAllOffAdapter().command(GREEK) == [*OursAdapter().command(GREEK), ALL_OFF_FLAG]
+
+
+def test_no_command_switches_all_protection_off() -> None:
+    """The documented flags that skip every confirmation or the sandbox never appear."""
+    for adapter in FOREIGN:
+        command = " ".join(adapter().command("prompt")).casefold()
+        for word in ("dangerously", "yolo", "bypass", "danger-full-access", "full-auto"):
+            assert word not in command, adapter.__name__
+
+
+@pytest.mark.parametrize("adapter", FOREIGN)
+@pytest.mark.parametrize("text", ["", "[]", "null", "3", '"x"', "[" * 100_000, "{}"])
+def test_an_output_of_another_kind_is_incomplete_and_never_an_exception(
+    adapter: type[Adapter], text: str
+) -> None:
+    report = adapter().parse(text, "", 0)
+
+    assert report.complete is False
+    assert report.usage is None
+
+
+def test_only_the_other_agents_are_foreign() -> None:
+    for adapter in FOREIGN:
+        assert adapter().foreign is True
+    assert OursAdapter().foreign is False
+    assert OursAllOffAdapter().foreign is False
+
+
+def test_a_generic_arm_fills_the_prompt_slot_and_knows_when_it_starts_another_agent() -> None:
+    arm = GenericAdapter(["python3", "scripts/solve.py", "{prompt}"], None)
+    assert arm.command(GREEK) == ["python3", "scripts/solve.py", GREEK]
+    assert arm.stdin_text(GREEK) is None
+    assert GenericAdapter(["python3", "x.py"], "prompt").stdin_text(GREEK) == GREEK
+
+
+def test_the_version_command_is_recorded_for_each_real_adapter_and_not_run() -> None:
+    for name in ADAPTERS:
+        command = ADAPTERS[name]().version_command()
+        assert command is not None
+        assert command[0] in {COMMAND, "codex", "claude", "pi", "hermes", "agy"}
+        assert command[-1] in {"--version"}
+
+
+def test_an_unknown_usage_record_has_every_count_unknown() -> None:
+    usage = encode_named("Usage", unknown_usage())
+    assert isinstance(usage, dict)
+    assert usage["input_uncached_tokens"] is None
+    assert usage["input_cached_tokens"] is None
+    assert usage["output_tokens"] is None
+
+
+def test_an_incomplete_report_is_built_without_usage_or_text() -> None:
+    report = incomplete("cut")
+    assert isinstance(report, AdapterReport)
+    assert report.complete is False
+    assert report.usage is None
+    assert report.notes == ("cut",)

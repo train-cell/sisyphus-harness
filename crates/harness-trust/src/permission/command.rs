@@ -1,44 +1,23 @@
 //! A command: every program in it, the files of its redirections, the places that its arguments name, and what it deletes.
 
 use super::engine::{by_hit, refused, strictest};
+use super::harmless::{DEVICES, is_harmless_place};
 use super::{CommandLine, Decision, Engine, Ring};
 use crate::error::Code;
 use crate::paths::Access;
 use crate::rules::command::{Folders, Part, Script, Word, program, read_argv, read_shell};
-use crate::rules::{DELETERS, Verdict, hidden_ring3, ring3_reason};
+use crate::rules::{DELETERS, Verdict, hidden_ring3, ring3_reason, strictest as strictest_rule};
 use harness_protocol::contracts_generated::run_generated::RunMode;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-/// Where programs and their libraries are. The sandbox lets a command read there, and nothing there is private.
-const SYSTEM: [&str; 9] = [
-    "/usr",
-    "/bin",
-    "/sbin",
-    "/lib",
-    "/lib64",
-    "/System",
-    "/opt/homebrew",
-    "/opt/local",
-    "/Library/Developer",
-];
-/// Settings and data of services that the user runs. They lie among the programs and are not like them.
-const SERVICES: [&str; 6] = [
-    "/opt/homebrew/etc",
-    "/opt/homebrew/var",
-    "/usr/local/etc",
-    "/usr/local/var",
-    "/opt/local/etc",
-    "/opt/local/var",
-];
-/// Devices that hold nothing.
-const DEVICES: [&str; 6] = [
-    "/dev/null",
-    "/dev/zero",
-    "/dev/stdin",
-    "/dev/stdout",
-    "/dev/stderr",
-    "/dev/urandom",
-];
+/// So many places on the disk are looked at for one command, and for so long. A project on a slow disk, or one whose files have
+/// many names, can need long for one place.
+const MAX_LOOKS: usize = 8192;
+const MAX_TIME: Duration = Duration::from_secs(10);
+
 /// Programs that print or compare their words and open none of them.
 const TALKERS: [&str; 6] = ["echo", "printf", "true", "false", "sleep", "cd"];
 /// Options whose value is a pattern for names and no file.
@@ -79,6 +58,9 @@ pub(super) fn judge(
         engine,
         start,
         granted,
+        known: RefCell::default(),
+        looked: Cell::new(0),
+        began: Instant::now(),
     };
     let parts = script.parts.iter().map(|part| judge.part(part));
     let decision = strictest(parts.chain(judge.doubts(&script)))
@@ -96,9 +78,56 @@ struct Judge<'a> {
     /// The folder that the command starts in.
     start: PathBuf,
     granted: Option<&'a [String]>,
+    /// What was found out about a name already. The parts of a nested command repeat its words up to 25 times.
+    known: RefCell<HashMap<(Use, Folders, String), Option<Decision>>>,
+    /// How many places on the disk were looked at.
+    looked: Cell<usize>,
+    began: Instant,
+}
+
+/// Why the judge looks at a place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Use {
+    Folder,
+    Name,
+    Write,
+    /// The places of `find` are searched, those of `rm` go away themselves. The name can be the clear beginning of a pattern.
+    Delete {
+        is_find: bool,
+        is_whole: bool,
+    },
 }
 
 impl Judge<'_> {
+    /// Looks at a name once. A command that names more places than the limit is refused, because what was not looked at could be
+    /// a protected place.
+    fn once(
+        &self,
+        why: Use,
+        part: &Part,
+        text: &str,
+        look: impl FnOnce() -> Option<Decision>,
+    ) -> Option<Decision> {
+        let key = (why, part.folders.clone(), text.to_owned());
+        if let Some(known) = self.known.borrow().get(&key) {
+            return known.clone();
+        }
+        let places = match &part.folders {
+            Folders::Known(names) => names.len(),
+            Folders::Unknown => 1,
+        };
+        self.looked.set(self.looked.get() + places);
+        if self.looked.get() > MAX_LOOKS || self.began.elapsed() > MAX_TIME {
+            return Some(Decision::deny(
+                "core:unclear",
+                "it names more places than can be checked; split it into several commands",
+            ));
+        }
+        let found = look();
+        self.known.borrow_mut().insert(key, found.clone());
+        found
+    }
+
     fn plans(&self) -> bool {
         self.engine.rights.mode == RunMode::Plan
     }
@@ -157,10 +186,13 @@ impl Judge<'_> {
                 "the manifest of the organ does not name this program",
             );
         }
-        let hit = strictest_hit(self.engine, part);
-        if let Some((decision, _)) = hit
+        let sets = self.engine.rules.iter();
+        let hit = strictest_rule(sets.filter_map(|set| set.judge_command(part)));
+        let reads_only = hit.as_ref().is_some_and(|hit| hit.reads_only);
+        let decision = hit.map(by_hit);
+        if let Some(decision) = decision
             .as_ref()
-            .filter(|(decision, _)| decision.verdict == Verdict::Deny)
+            .filter(|decision| decision.verdict == Verdict::Deny)
         {
             return decision.clone();
         }
@@ -173,8 +205,8 @@ impl Judge<'_> {
             }
             return Decision::ask_person("core:ring-3", why, Some(Ring::Ring3));
         }
-        match hit {
-            Some((decision, reads_only)) if decision.verdict == Verdict::Allow && !reads_only => {
+        match decision {
+            Some(decision) if decision.verdict == Verdict::Allow && !reads_only => {
                 match self.engine.rights.mode {
                     RunMode::Plan => Engine::plan_refusal(),
                     RunMode::Ask => Decision::ask(
@@ -184,10 +216,10 @@ impl Judge<'_> {
                     _ => decision,
                 }
             }
-            Some((decision, _)) if decision.verdict == Verdict::Ask && self.plans() => {
+            Some(decision) if decision.verdict == Verdict::Ask && self.plans() => {
                 Engine::plan_refusal()
             }
-            Some((decision, _)) => decision,
+            Some(decision) => decision,
             None if part.wrapper && is_plain(first) => {
                 Decision::allow("core:wrapper", "it only starts another command")
             }
@@ -197,16 +229,18 @@ impl Judge<'_> {
 
     /// The folder that it runs in, after the `cd` before it.
     fn folder(&self, part: &Part) -> Option<Decision> {
-        let is_inside = match &part.folders {
-            Folders::Unknown => false,
-            Folders::Known(names) => names.iter().all(|name| {
-                self.engine
-                    .guard
-                    .check(&self.start.join(name), Access::Read)
-                    .is_ok()
-            }),
-        };
-        (!is_inside).then(|| self.question("core:outside", "it does not run in the project"))
+        self.once(Use::Folder, part, "", || {
+            let is_inside = match &part.folders {
+                Folders::Unknown => false,
+                Folders::Known(names) => names.iter().all(|name| {
+                    self.engine
+                        .guard
+                        .check(&self.start.join(name), Access::Read)
+                        .is_ok()
+                }),
+            };
+            (!is_inside).then(|| self.question("core:outside", "it does not run in the project"))
+        })
     }
 
     /// The places that a relative or absolute name can mean, or nothing when that is not known.
@@ -248,10 +282,12 @@ impl Judge<'_> {
         let Some(places) = places else {
             return self.unknown_place();
         };
-        let all = places
-            .iter()
-            .map(|place| self.engine.judge_path(place, Access::Write, None));
-        strictest(all).unwrap_or_else(|| self.unknown_place())
+        let look = || {
+            let judge = |place: &PathBuf| self.engine.judge_path(place, Access::Write, None);
+            strictest(places.iter().map(judge))
+        };
+        self.once(Use::Write, part, &word.text, look)
+            .unwrap_or_else(|| self.unknown_place())
     }
 
     fn unknown_place(&self) -> Decision {
@@ -303,6 +339,10 @@ impl Judge<'_> {
         if text.is_empty() || text.contains("://") || is_harmless_place(text) {
             return None;
         }
+        self.once(Use::Name, part, text, || self.look_at(part, text))
+    }
+
+    fn look_at(&self, part: &Part, text: &str) -> Option<Decision> {
         let places = self.places(part, text)?;
         let all =
             places
@@ -332,16 +372,6 @@ impl Judge<'_> {
         if !is_find && !DELETERS.contains(&name) {
             return None;
         }
-        let person = || {
-            if self.plans() {
-                return Engine::plan_refusal();
-            }
-            Decision::ask_person(
-                "core:ring-3",
-                "it deletes something outside the project, or it is not clear what",
-                Some(Ring::Ring3),
-            )
-        };
         let mut targets: Vec<&Word> = Vec::new();
         let mut options = true;
         for word in &part.words[1..] {
@@ -358,7 +388,7 @@ impl Judge<'_> {
         }
         let mut all = Vec::new();
         if part.more_words {
-            all.push(person());
+            all.push(self.loss());
         }
         for word in targets {
             // The part of a pattern before its first sign says in which folder it stays.
@@ -372,54 +402,60 @@ impl Judge<'_> {
             } else {
                 &fixed[..fixed.rfind('/').map_or(0, |at| at + 1)]
             };
-            let places = if is_clear {
-                self.places(part, text)
+            let why = Use::Delete {
+                is_find,
+                is_whole: word.fixed,
+            };
+            all.extend(if is_clear {
+                self.once(why, part, text, || {
+                    self.target(part, text, is_find, word.fixed)
+                })
             } else {
-                None
-            };
-            let Some(places) = places else {
-                all.push(person());
-                continue;
-            };
-            for place in places {
-                all.extend(match self.engine.guard.check(&place, Access::Write) {
-                    Ok(found) if found.relative == "." && !is_find && word.fixed => {
-                        Some(whole_project())
-                    }
-                    Ok(_) if self.plans() => Some(Engine::plan_refusal()),
-                    Ok(_) => Some(self.engine.judge_path(&place, Access::Write, None))
-                        .filter(|decision| decision.verdict == Verdict::Deny && word.fixed),
-                    Err(error) if error.code() == Code::PathOutside => {
-                        let real = place.canonicalize().unwrap_or(place);
-                        let holds_all = self.engine.guard.root().starts_with(&real);
-                        Some(if holds_all { whole_project() } else { person() })
-                    }
-                    Err(error) => Some(refused(&error)),
-                });
-            }
+                Some(self.loss())
+            });
         }
         strictest(all.into_iter())
+    }
+
+    /// What nobody can bring back is for a person.
+    fn loss(&self) -> Decision {
+        if self.plans() {
+            return Engine::plan_refusal();
+        }
+        Decision::ask_person(
+            "core:ring-3",
+            "it deletes something outside the project, or it is not clear what",
+            Some(Ring::Ring3),
+        )
+    }
+
+    /// One name that is deleted.
+    fn target(&self, part: &Part, text: &str, is_find: bool, is_whole: bool) -> Option<Decision> {
+        let Some(places) = self.places(part, text) else {
+            return Some(self.loss());
+        };
+        let judge = |place: PathBuf| match self.engine.guard.check(&place, Access::Write) {
+            Ok(found) if found.relative == "." && !is_find && is_whole => Some(whole_project()),
+            Ok(_) if self.plans() => Some(Engine::plan_refusal()),
+            Ok(_) => Some(self.engine.judge_path(&place, Access::Write, None))
+                .filter(|decision| decision.verdict == Verdict::Deny && is_whole),
+            Err(error) if error.code() == Code::PathOutside => {
+                let real = place.canonicalize().unwrap_or(place);
+                let holds_all = self.engine.guard.root().starts_with(&real);
+                Some(if holds_all {
+                    whole_project()
+                } else {
+                    self.loss()
+                })
+            }
+            Err(error) => Some(refused(&error)),
+        };
+        strictest(places.into_iter().filter_map(judge))
     }
 }
 
 fn whole_project() -> Decision {
     Decision::deny("core:whole-project", "it would delete the whole project")
-}
-
-fn strictest_hit(engine: &Engine, part: &Part) -> Option<(Decision, bool)> {
-    let hits = engine
-        .rules
-        .iter()
-        .filter_map(|set| set.judge_command(part));
-    hits.map(|hit| (hit.reads_only, by_hit(hit)))
-        .map(|(reads_only, decision)| (decision, reads_only))
-        .reduce(|best, next| {
-            if next.0.verdict > best.0.verdict {
-                next
-            } else {
-                best
-            }
-        })
 }
 
 /// The program of the system and not another one with its name.
@@ -430,26 +466,4 @@ fn is_plain(word: &Word) -> bool {
         .or(name.strip_prefix("/bin/"))
         .unwrap_or(name);
     !name.contains('/') && word.fixed
-}
-
-/// A place of the system, or a text like `/api/v1` that is no place on this disk at all.
-fn is_harmless_place(text: &str) -> bool {
-    let Some(rest) = text.strip_prefix('/') else {
-        return false;
-    };
-    let path = Path::new(text);
-    let has_steps = path
-        .components()
-        .any(|part| matches!(part, std::path::Component::ParentDir));
-    if has_steps {
-        return false;
-    }
-    if DEVICES.contains(&text)
-        || (SYSTEM.iter().any(|place| path.starts_with(place))
-            && !SERVICES.iter().any(|place| path.starts_with(place)))
-    {
-        return true;
-    }
-    let first = rest.split('/').find(|name| !name.is_empty());
-    first.is_some_and(|first| !Path::new("/").join(first).exists())
 }

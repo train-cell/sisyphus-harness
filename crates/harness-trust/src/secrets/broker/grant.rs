@@ -39,10 +39,17 @@ pub struct Endpoint {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelGrant {
     pub model: String,
-    /// Millionths of a dollar for a million tokens. 3 dollars are 3,000,000.
+    /// Millionths of a dollar for a million tokens. 3 dollars are 3,000,000. This must be the highest price that a token of this
+    /// model can have: writing to a cache, a long conversation and a faster service cost more than the first price of a list.
     pub input_micro_usd_per_million: u64,
     pub output_micro_usd_per_million: u64,
     pub max_output_tokens: u64,
+    /// The most tokens that one picture can cost with this model, whatever its size and its level of detail. `None` refuses
+    /// pictures. Documented on 2026-12-23: Anthropic 4,784 from Claude 4.7 on and 1,568 before
+    /// (<https://platform.claude.com/docs/en/build-with-claude/vision>); OpenAI 36,000 for the models that count patches (30,000 at
+    /// most, times 1.2; some older ones have a higher factor), 1,445 for `gpt-4o` and 48,169 for `gpt-4o-mini`
+    /// (<https://developers.openai.com/api/docs/guides/images-vision>).
+    pub most_tokens_per_image: Option<u64>,
 }
 
 /// Everything that a run may do with one provider.
@@ -157,6 +164,15 @@ impl ProviderGrant {
             if names.len() != count {
                 return Err(wrong("a path or a model is there twice"));
             }
+        }
+        if self
+            .models
+            .iter()
+            .any(|model| model.most_tokens_per_image == Some(0))
+        {
+            return Err(wrong(
+                "a picture is never free; leave its number out to refuse pictures",
+            ));
         }
         if let AuthHeader::Named(name) = &self.auth
             && !is_header_name(name)

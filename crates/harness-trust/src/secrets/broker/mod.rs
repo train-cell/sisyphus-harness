@@ -4,6 +4,7 @@
 
 mod body;
 mod grant;
+mod parts;
 
 pub use body::BodyClass;
 pub use grant::{AuthHeader, Endpoint, ModelGrant, ProviderGrant};
@@ -184,12 +185,7 @@ impl Broker {
         } else {
             serde_json::to_vec(&request.body).map_err(|_| denied("the body cannot be written"))?
         };
-        let checked = body::check(
-            endpoint.class,
-            &request.body,
-            bytes.len() as u64,
-            &grant.models,
-        )?;
+        let checked = body::check(endpoint.class, &request.body, &bytes, &grant.models)?;
         let ceiling = request.ceiling_micro_usd.min(grant.ceiling_micro_usd);
         if checked.most_micro_usd > ceiling {
             return Err(denied(format!(

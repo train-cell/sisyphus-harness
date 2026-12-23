@@ -173,6 +173,8 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
         &NewResult {
             task_id: "task-1".into(),
             repetition: 1,
+            attempt: 1,
+            isolation: None,
             outcome: "solved".into(),
             turns: None,
             tool_errors: None,
@@ -181,6 +183,7 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
             usage: Usage {
                 input_uncached_tokens: None,
                 input_cached_tokens: None,
+                cache_write_tokens: None,
                 output_tokens: None,
                 reasoning_tokens: None,
                 cost_usd: None,

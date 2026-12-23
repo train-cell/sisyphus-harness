@@ -1,0 +1,33 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "len-check-first"
+reason = "checks the length of the text first, and returns the empty-duration error with into()"
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {
+    let mut total: u64 = 0;'''
+replace = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {
+    if text.len() == 0 {
+        return Err("empty duration".into());
+    }
+    let mut total: u64 = 0;'''
+
+[[right]]
+name = "let-else-on-first-char"
+reason = "takes the first character with let-else; no character at all is the empty text"
+
+[[right.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {
+    let mut total: u64 = 0;'''
+replace = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {
+    let Some(_first) = text.chars().next() else {
+        return Err("empty duration".to_string());
+    };
+    let mut total: u64 = 0;'''

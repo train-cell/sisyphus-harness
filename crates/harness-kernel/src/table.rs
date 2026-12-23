@@ -15,6 +15,31 @@ pub enum Who {
     System,
     /// A worker, with a run token for one run and one lease epoch.
     Worker,
+    /// A paired device, with the token that it got once. It answers the questions that wait for it.
+    Device,
+}
+
+impl Who {
+    /// In the order of the protocol.
+    pub const ALL: [Self; 5] = [
+        Self::Anonymous,
+        Self::Owner,
+        Self::System,
+        Self::Worker,
+        Self::Device,
+    ];
+
+    /// The name as a caller claims it and as the catalog prints it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Anonymous => "anonymous",
+            Self::Owner => "owner",
+            Self::System => "system",
+            Self::Worker => "worker",
+            Self::Device => "device",
+        }
+    }
 }
 
 /// What a method is tied to. A worker may touch only its own run; an owner or system call is not scoped.
@@ -113,7 +138,16 @@ impl Spec {
     }
 }
 
-const ANY: &[Who] = &[Who::Anonymous, Who::Owner, Who::System, Who::Worker];
+const ANY: &[Who] = &[
+    Who::Anonymous,
+    Who::Owner,
+    Who::System,
+    Who::Worker,
+    Who::Device,
+];
+const OWNER: &[Who] = &[Who::Owner];
+/// Whoever speaks for a person. A program can ask a question and cannot answer it.
+const PERSON: &[Who] = &[Who::Owner, Who::Device];
 const OWNER_SYSTEM: &[Who] = &[Who::Owner, Who::System];
 const SYSTEM: &[Who] = &[Who::System];
 const WORKER_READ: &[Who] = &[Who::Owner, Who::System, Who::Worker];
@@ -194,88 +228,86 @@ pub const METHODS: &[Spec] = &[
     row(
         "trust.check_permission",
         OWNER_SYSTEM,
-        Global,
+        Run,
         false,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("PermissionAsk"))
+    .answers(Answer::Shape("PermissionAnswer")),
     row(
         "trust.check_ring0_path",
         OWNER_SYSTEM,
         Global,
         false,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset),
-    row("trust.run_sandboxed", SYSTEM, Run, true, Missing("M1.2"))
-        .answers(Answer::Unset)
+    .takes(Params::Shape("PathRef"))
+    .answers(Answer::Shape("Ring0Answer")),
+    row("trust.run_sandboxed", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("SandboxRun"))
+        .answers(Answer::Shape("SandboxEnd"))
         .repeats(Repeat::CommandId),
-    row("trust.kill_sandbox", SYSTEM, Run, true, Missing("M1.2"))
-        .answers(Answer::Unset)
+    row("trust.kill_sandbox", OWNER_SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("SandboxStop"))
+        .answers(Answer::Shape("SandboxStopped"))
         .repeats(Repeat::CommandId),
     row(
         "trust.secret_status",
         OWNER_SYSTEM,
         Global,
         false,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset),
-    row(
-        "trust.secret_set",
-        OWNER_SYSTEM,
-        Global,
-        true,
-        Missing("M1.2"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
+    .takes(Params::Shape("SecretRef"))
+    .answers(Answer::Shape("SecretState")),
+    row("trust.secret_set", OWNER, Global, true, Registered)
+        .takes(Params::Shape("SecretValue"))
+        .answers(Answer::Shape("SecretState"))
+        .repeats(Repeat::NotSafe(
+            "it stores the value again; a command would leave a digest of the value in the log",
+        )),
     row(
         "trust.secret_delete",
         OWNER_SYSTEM,
         Global,
         true,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset)
+    .takes(Params::Shape("SecretDrop"))
+    .answers(Answer::Shape("SecretDropped"))
     .repeats(Repeat::CommandId),
-    row("trust.approval_create", SYSTEM, Run, true, Missing("M1.2"))
-        .answers(Answer::Unset)
+    row("trust.approval_create", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ApprovalAsk"))
+        .answers(Answer::Shape("ApprovalQuestion"))
         .repeats(Repeat::CommandId),
-    row(
-        "trust.approval_resolve",
-        OWNER_SYSTEM,
-        Global,
-        true,
-        Missing("M1.2"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
-    row(
-        "trust.device_pair",
-        OWNER_SYSTEM,
-        Global,
-        true,
-        Missing("M1.2"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
+    row("trust.approval_resolve", PERSON, Global, true, Registered)
+        .takes(Params::Shape("ApprovalDecision"))
+        .answers(Answer::Shape("ApprovalAnswer"))
+        .repeats(Repeat::CommandId),
+    row("trust.device_pair", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("DevicePairing"))
+        .answers(Answer::Shape("DevicePaired"))
+        .repeats(Repeat::NotSafe(
+            "it makes a new invitation or a new token, which is shown once and kept nowhere",
+        )),
     row(
         "trust.device_verify",
         OWNER_SYSTEM,
         Global,
         false,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("DeviceProof"))
+    .answers(Answer::Shape("PairedDevice")),
     row(
         "trust.device_revoke",
         OWNER_SYSTEM,
         Global,
         true,
-        Missing("M1.2"),
+        Registered,
     )
-    .answers(Answer::Unset)
+    .takes(Params::Shape("DeviceDrop"))
+    .answers(Answer::Shape("DeviceDropped"))
     .repeats(Repeat::CommandId),
     row("guards.acquire_lock", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("LockRequest"))
@@ -384,7 +416,7 @@ pub const METHODS: &[Spec] = &[
     )
     .takes(Params::Shape("ArtifactRef"))
     .answers(Answer::Refused(
-        "every call is refused until M1.2 brings the approval receipt",
+        "every call is refused until M4.4 brings the receipt of the promotion gate",
     ))
     .repeats(Repeat::CommandId),
     row("store.rollback", OWNER_SYSTEM, Global, true, Registered)
@@ -728,6 +760,17 @@ pub const METHODS: &[Spec] = &[
 /// with `?` may be absent; `|null` allows null; `[T]` is a list of `T`. Other names are contract types.
 pub const SHAPES: &[Shape] = &[
     Shape {
+        name: "ActionRequest",
+        fields: &[
+            ("permission", "string"),
+            ("tool_class", "string"),
+            ("paths", "?[string]"),
+            ("command", "?CommandText"),
+            ("folder", "?string"),
+            ("target", "?string"),
+        ],
+    },
+    Shape {
         name: "AppendReply",
         fields: &[("written", "integer"), ("replayed", "boolean")],
     },
@@ -738,6 +781,30 @@ pub const SHAPES: &[Shape] = &[
             ("lease_epoch", "integer"),
             ("text", "string"),
         ],
+    },
+    Shape {
+        name: "ApprovalAnswer",
+        fields: &[
+            ("approval_id", "string"),
+            ("status", "string"),
+            ("decision_revision", "integer"),
+        ],
+    },
+    Shape {
+        name: "ApprovalAsk",
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("wall_ms", "?integer"),
+            ("life_ms", "?integer"),
+            ("device_id", "?string"),
+        ],
+    },
+    Shape {
+        name: "ApprovalQuestion",
+        fields: &[("approval", "ApprovalRecord"), ("short_code", "string")],
     },
     Shape {
         name: "ArenaResultRequest",
@@ -906,8 +973,40 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "CommandText",
+        fields: &[("argv", "?[string]"), ("shell", "?string")],
+    },
+    Shape {
         name: "CronPage",
         fields: &[("items", "[CronJob]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "DeviceDrop",
+        fields: &[("command_id", "?string"), ("device_id", "string")],
+    },
+    Shape {
+        name: "DeviceDropped",
+        fields: &[("device_id", "string"), ("ended_approvals", "integer")],
+    },
+    Shape {
+        name: "DeviceInvitation",
+        fields: &[("code", "string"), ("expires_at", "string")],
+    },
+    Shape {
+        name: "DevicePaired",
+        fields: &[
+            ("invitation", "DeviceInvitation|null"),
+            ("device", "PairedDevice|null"),
+            ("device_token", "string|null"),
+        ],
+    },
+    Shape {
+        name: "DevicePairing",
+        fields: &[("invitation", "?string"), ("name", "?string")],
+    },
+    Shape {
+        name: "DeviceProof",
+        fields: &[("device_token", "string")],
     },
     Shape {
         name: "DriftReport",
@@ -1124,7 +1223,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "LockRelease",
-        fields: &[("command_id", "?string"), ("locks", "[LockName]")],
+        fields: &[
+            ("command_id", "?string"),
+            ("locks", "[LockName]"),
+            ("owner", "string"),
+        ],
     },
     Shape {
         name: "LockReleased",
@@ -1326,6 +1429,33 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "PairedDevice",
+        fields: &[
+            ("device_id", "string"),
+            ("name", "string"),
+            ("paired_at", "string"),
+        ],
+    },
+    Shape {
+        name: "PathRef",
+        fields: &[("path", "string")],
+    },
+    Shape {
+        name: "PermissionAnswer",
+        fields: &[
+            ("verdict", "string"),
+            ("reason", "string"),
+            ("rule_id", "string"),
+            ("ring", "string|null"),
+            ("answered_by", "string|null"),
+            ("policy_version", "string"),
+        ],
+    },
+    Shape {
+        name: "PermissionAsk",
+        fields: &[("run_id", "string"), ("request", "ActionRequest")],
+    },
+    Shape {
         name: "Pong",
         fields: &[("pong", "boolean")],
     },
@@ -1414,7 +1544,19 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "ReviewReply",
-        fields: &[("run", "Run"), ("effects", "[EffectRecord]")],
+        fields: &[
+            ("run", "Run"),
+            ("effects", "[EffectRecord]"),
+            ("approvals", "WaitingApprovals"),
+        ],
+    },
+    Shape {
+        name: "Ring0Answer",
+        fields: &[
+            ("is_ring0", "boolean"),
+            ("checkout", "string|null"),
+            ("unclear", "string|null"),
+        ],
     },
     Shape {
         name: "RollUpReport",
@@ -1442,8 +1584,67 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("run", "Run"), ("run_token", "string")],
     },
     Shape {
+        name: "SandboxEnd",
+        fields: &[
+            ("end", "string"),
+            ("code", "integer|null"),
+            ("stdout", "SandboxOutput"),
+            ("stderr", "SandboxOutput"),
+            ("left_behind", "integer"),
+            ("duration_ms", "integer"),
+            ("effect_id", "string|null"),
+        ],
+    },
+    Shape {
+        name: "SandboxOutput",
+        fields: &[
+            ("sha256", "string"),
+            ("bytes", "integer"),
+            ("is_redacted", "boolean"),
+        ],
+    },
+    Shape {
+        name: "SandboxRun",
+        fields: &[
+            ("command_id", "string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("wall_ms", "?integer"),
+            ("approval_id", "?string"),
+        ],
+    },
+    Shape {
+        name: "SandboxStop",
+        fields: &[("command_id", "?string"), ("run_id", "string")],
+    },
+    Shape {
+        name: "SandboxStopped",
+        fields: &[("run_id", "string"), ("stopped", "integer")],
+    },
+    Shape {
         name: "Saved",
         fields: &[("saved", "boolean")],
+    },
+    Shape {
+        name: "SecretDrop",
+        fields: &[("command_id", "?string"), ("name", "string")],
+    },
+    Shape {
+        name: "SecretDropped",
+        fields: &[("name", "string"), ("deleted", "boolean")],
+    },
+    Shape {
+        name: "SecretRef",
+        fields: &[("name", "string")],
+    },
+    Shape {
+        name: "SecretState",
+        fields: &[("name", "string"), ("is_set", "boolean")],
+    },
+    Shape {
+        name: "SecretValue",
+        fields: &[("name", "string"), ("value", "string")],
     },
     Shape {
         name: "SessionList",
@@ -1602,6 +1803,14 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "Version",
         fields: &[("server_version", "string"), ("protocol", "Protocol")],
+    },
+    Shape {
+        name: "WaitingApprovals",
+        fields: &[
+            ("questions", "[ApprovalQuestion]"),
+            ("tampered", "[string]"),
+            ("fault", "string|null"),
+        ],
     },
 ];
 
