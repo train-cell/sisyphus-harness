@@ -48,6 +48,8 @@ export interface EgressGuard {
 interface Installed {
   allowInner: boolean;
   reportFile: string | undefined;
+  /** The loopback ports that are open now. */
+  ports(): LoopbackPorts;
   guard: EgressGuard;
   adopt(attempt: EgressAttempt): void;
 }
@@ -179,16 +181,27 @@ export function installEgressGuard(options: EgressGuardOptions): EgressGuard {
       for (const attempt of unread) next.adopt(attempt);
     },
   };
-  stack.push({ allowInner: options.allowInner === true, reportFile, guard, adopt: keep });
+  stack.push({
+    allowInner: options.allowInner === true,
+    reportFile,
+    ports: () => (everyPort ? "all" : [...allowed]),
+    guard,
+    adopt: keep,
+  });
   return guard;
 }
 
 /**
- * The environment that lets a child Node process load the same guard from the preload file. Without an
- * own report file the child reports to the guard that is on top here: an attempt must reach somebody.
+ * The environment that lets a child Node process load the same guard from the preload file. What the
+ * options leave out comes from the guard that is on top here; the report goes to the nearest guard that
+ * has a report file, because an attempt must reach somebody. `base` is the environment of the child.
  */
-export function egressChildEnv(options: EgressGuardOptions): Record<string, string> {
-  const reportFile = options.reportFile ?? stack.at(-1)?.reportFile;
+export function egressChildEnv(
+  options: Partial<EgressGuardOptions> = {},
+  base: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string> {
+  const reportFile =
+    options.reportFile ?? stack.findLast((item) => item.reportFile !== undefined)?.reportFile;
   if (reportFile === undefined)
     throw new TestkitError(
       "ERR_EGRESS_REPORT",
@@ -196,8 +209,8 @@ export function egressChildEnv(options: EgressGuardOptions): Record<string, stri
     );
   // A URL and not a path: NODE_OPTIONS is split at spaces, and a URL has none.
   const preload = `--import=${new URL("./preload.ts", import.meta.url).href}`;
-  const existing = (process.env.NODE_OPTIONS ?? "").split(" ").filter((part) => part !== preload);
-  const ports = options.allowLoopbackPorts;
+  const existing = (base.NODE_OPTIONS ?? "").split(" ").filter((part) => part !== preload);
+  const ports = options.allowLoopbackPorts ?? stack.at(-1)?.ports() ?? [];
   return {
     NODE_OPTIONS: [...existing, preload].filter((part) => part.length > 0).join(" "),
     HARNESS_EGRESS_ALLOW: ports === "all" ? ports : ports.join(","),
