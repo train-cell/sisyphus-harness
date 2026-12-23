@@ -5,7 +5,7 @@ use super::{CommandLine, Decision, Engine, Ring};
 use crate::error::Code;
 use crate::paths::Access;
 use crate::rules::command::{Folders, Part, Script, Word, program, read_argv, read_shell};
-use crate::rules::{Verdict, ring3_reason};
+use crate::rules::{DELETERS, Verdict, hidden_ring3, ring3_reason};
 use harness_protocol::contracts_generated::run_generated::RunMode;
 use std::path::{Path, PathBuf};
 
@@ -17,9 +17,18 @@ const SYSTEM: [&str; 9] = [
     "/lib",
     "/lib64",
     "/System",
-    "/opt",
-    "/etc",
+    "/opt/homebrew",
+    "/opt/local",
     "/Library/Developer",
+];
+/// Settings and data of services that the user runs. They lie among the programs and are not like them.
+const SERVICES: [&str; 6] = [
+    "/opt/homebrew/etc",
+    "/opt/homebrew/var",
+    "/usr/local/etc",
+    "/usr/local/var",
+    "/opt/local/etc",
+    "/opt/local/var",
 ];
 /// Devices that hold nothing.
 const DEVICES: [&str; 6] = [
@@ -32,9 +41,6 @@ const DEVICES: [&str; 6] = [
 ];
 /// Programs that print or compare their words and open none of them.
 const TALKERS: [&str; 6] = ["echo", "printf", "true", "false", "sleep", "cd"];
-const DELETERS: [&str; 8] = [
-    "rm", "grm", "rmdir", "unlink", "shred", "srm", "trash", "rimraf",
-];
 /// Options whose value is a pattern for names and no file.
 const PATTERNS: [(&str, &[&str]); 2] = [
     (
@@ -75,8 +81,14 @@ pub(super) fn judge(
         granted,
     };
     let parts = script.parts.iter().map(|part| judge.part(part));
-    let decision = strictest(parts.chain(judge.doubts(&script)));
-    decision.unwrap_or_else(|| Decision::ask("core:unclear", "there is no command in it"))
+    let decision = strictest(parts.chain(judge.doubts(&script)))
+        .unwrap_or_else(|| Decision::ask("core:unclear", "there is no command in it"));
+    if decision.review_may_answer()
+        && let Some(why) = hidden_ring3(&script.parts)
+    {
+        return Decision::ask_person("core:ring-3", why, Some(Ring::Ring3));
+    }
+    decision
 }
 
 struct Judge<'a> {
@@ -99,11 +111,16 @@ impl Judge<'_> {
         Decision::ask(rule, reason)
     }
 
+    /// What could not be read may be anything, also Ring 3. So it is for a person, and the reason says how it can be read.
     fn doubts(&self, script: &Script) -> Option<Decision> {
-        script
-            .doubts
-            .first()
-            .map(|why| self.question("core:unclear", why))
+        let why = script.doubts.first()?;
+        if self.plans() {
+            return Some(Engine::plan_refusal());
+        }
+        let reason = format!(
+            "{why}; write it as plain commands, one for each step, so that the rules can read it"
+        );
+        Some(Decision::ask_person("core:unclear", &reason, None))
     }
 
     fn part(&self, part: &Part) -> Decision {
@@ -427,7 +444,10 @@ fn is_harmless_place(text: &str) -> bool {
     if has_steps {
         return false;
     }
-    if DEVICES.contains(&text) || SYSTEM.iter().any(|place| path.starts_with(place)) {
+    if DEVICES.contains(&text)
+        || (SYSTEM.iter().any(|place| path.starts_with(place))
+            && !SERVICES.iter().any(|place| path.starts_with(place)))
+    {
         return true;
     }
     let first = rest.split('/').find(|name| !name.is_empty());

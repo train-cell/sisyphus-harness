@@ -10,6 +10,7 @@
 use harness_trust::Code;
 use harness_trust::sandbox::{End, Outcome, Overlay, Sandbox, SandboxSpec, Stop, git_folders};
 use std::fs;
+use std::io::Read;
 use std::net::TcpListener;
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
@@ -135,14 +136,23 @@ fn text(path: &Path) -> &str {
 struct Bystander(Child);
 
 impl Bystander {
+    /// Starts it and waits until it says that it runs.
     fn start(mark: &str) -> Self {
         let child = Command::new(probe_path())
             .arg("wait")
             .env("PROBE_MARK", mark)
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .spawn();
-        Self(child.unwrap())
+        let mut own = Self(child.unwrap());
+        let mut line = [0; REACHED.len()];
+        own.0
+            .stdout
+            .as_mut()
+            .unwrap()
+            .read_exact(&mut line)
+            .unwrap();
+        own
     }
 
     fn pid(&self) -> String {

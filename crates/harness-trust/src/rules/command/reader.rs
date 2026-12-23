@@ -150,13 +150,8 @@ impl Reader<'_> {
     /// One command with its redirections, up to the operator after it.
     fn command(&mut self, close: Option<char>) -> Stop {
         let mut part = Part {
-            words: Vec::new(),
-            files: Vec::new(),
-            environment: Vec::new(),
-            more_words: false,
-            wrapper: false,
-            input: None,
             folders: self.folders.clone(),
+            ..Part::default()
         };
         let mut document = None;
         let mut grouped = false;
@@ -303,6 +298,7 @@ impl Reader<'_> {
                 self.doubt("it sets a list");
             }
             part.environment.push(name);
+            part.settings.push(read.word);
             return;
         }
         part.words.push(read.word);

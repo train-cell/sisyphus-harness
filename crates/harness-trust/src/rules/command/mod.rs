@@ -55,7 +55,7 @@ pub struct Input {
 }
 
 /// One program that would start.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Part {
     /// The program and its arguments. Empty for a redirection without a program.
     pub words: Vec<Word>,
@@ -63,6 +63,8 @@ pub struct Part {
     pub files: Vec<(Access, Word)>,
     /// The names of variables that are set only for it.
     pub environment: Vec<String>,
+    /// The same with their values, as `NAME=value`.
+    pub settings: Vec<Word>,
     /// More arguments come from somewhere else, as with `xargs`.
     pub more_words: bool,
     /// It only starts another part of this list.
@@ -79,6 +81,12 @@ pub struct Script {
     pub doubts: Vec<&'static str>,
 }
 
+impl Default for Folders {
+    fn default() -> Self {
+        Self::Known(vec![".".to_owned()])
+    }
+}
+
 impl Script {
     pub(super) fn doubt(&mut self, why: &'static str) {
         if !self.doubts.contains(&why) {
@@ -91,7 +99,7 @@ impl Script {
 #[must_use]
 pub fn read_shell(text: &str) -> Script {
     let mut script = Script::default();
-    reader::read(text, Folders::Known(vec![".".to_owned()]), 0, &mut script);
+    reader::read(text, Folders::default(), 0, &mut script);
     if script.parts.is_empty() {
         script.doubt("there is no command in it");
     }
@@ -115,12 +123,7 @@ pub fn read_argv(argv: &[String]) -> Script {
     }
     let part = Part {
         words: argv.iter().map(|word| Word::fixed(word)).collect(),
-        files: Vec::new(),
-        environment: Vec::new(),
-        more_words: false,
-        wrapper: false,
-        input: None,
-        folders: Folders::Known(vec![".".to_owned()]),
+        ..Part::default()
     };
     unwrap::unwrap(part, 0, &mut script);
     script

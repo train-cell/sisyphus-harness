@@ -4,11 +4,11 @@
 use super::command::{Part, Word, program};
 use super::matching::{Names, has_option, rest_fits};
 
-struct Entry {
-    programs: &'static [&'static str],
+pub(super) struct Entry {
+    pub programs: &'static [&'static str],
     /// Subcommands that make it Ring 3. None means always.
-    commands: &'static [&'static [&'static str]],
-    reason: &'static str,
+    pub commands: &'static [&'static [&'static str]],
+    pub reason: &'static str,
 }
 
 const ADMIN: &str = "it acts with the rights of an administrator";
@@ -22,7 +22,11 @@ const MODEL: &str = "it changes or sends model files";
 const DISK: &str = "it can erase a whole disk";
 const SERVICE: &str = "it changes what the system runs by itself";
 
-const TABLE: &[Entry] = &[
+/// Programs that delete the files in their arguments.
+pub const DELETERS: [&str; 8] = [
+    "rm", "grm", "rmdir", "unlink", "shred", "srm", "trash", "rimraf",
+];
+pub(super) const TABLE: &[Entry] = &[
     Entry {
         programs: &["sudo", "doas", "su", "pkexec", "runas"],
         commands: &[],
@@ -295,6 +299,46 @@ const FORGE_READS: &[&[&str]] = &[
     &["version"],
 ];
 
+/// Programs that `ring3_reason` judges by more than a subcommand.
+pub(super) fn special(name: &str) -> bool {
+    matches!(
+        name,
+        "gh" | "glab"
+            | "hub"
+            | "curl"
+            | "wget"
+            | "http"
+            | "https"
+            | "xh"
+            | "httpie"
+            | "rsync"
+            | "diskutil"
+            | "dd"
+    ) || name.starts_with("mkfs.")
+        || name.starts_with("newfs_")
+}
+
+/// Words as a command of their own.
+pub(super) fn part_of(words: &[Word]) -> Part {
+    Part {
+        words: words.to_vec(),
+        ..Part::default()
+    }
+}
+
+/// True when a subcommand of a program stands at this place, with or without dashes before it. `git stash push` keeps
+/// changes on this machine.
+pub(super) fn rest_fits_at(name: &str, command: &[&str], words: &[Word], at: usize) -> bool {
+    let Some((first, rest)) = command.split_first() else {
+        return false;
+    };
+    let text = words[at].text.as_str();
+    let is_stash = *first == "push" && at > 0 && words[at - 1].text == "stash";
+    (text == *first || text.trim_start_matches('-') == *first)
+        && !is_stash
+        && rest_fits(name, &names(rest), &words[at + 1..])
+}
+
 fn names(command: &[&str]) -> Vec<Names> {
     command
         .iter()
@@ -327,6 +371,14 @@ pub fn ring3_reason(part: &Part) -> Option<&'static str> {
             Some(PUSH)
         }
         "curl" | "wget" if uploads(words) => Some(PUSH),
+        "http" | "https" | "xh" | "httpie" if sends(words) => Some(PUSH),
+        "git"
+            if words
+                .iter()
+                .any(|word| word.text.to_lowercase().starts_with("alias.")) =>
+        {
+            Some("it gives a command of git another name")
+        }
         "rsync" if words.iter().any(is_remote) => Some(REMOTE),
         "diskutil"
             if !["list", "info", "activity"]
@@ -354,9 +406,28 @@ fn hides_its_command(part: &Part, words: &[Word]) -> bool {
     }
 }
 
+/// `http` and its relatives send a body when a method says so or when an item like `a=b`, `a:=1` or `@file` follows.
+fn sends(words: &[Word]) -> bool {
+    words.iter().any(|word| {
+        let text = word.text.as_str();
+        !word.fixed
+            || matches!(
+                text.to_ascii_uppercase().as_str(),
+                "POST" | "PUT" | "PATCH" | "DELETE"
+            )
+            || (!text.starts_with('-')
+                && !text.contains("://")
+                && !text.contains("==")
+                && text.contains(['=', '@']))
+    })
+}
+
 /// A download has no body and uses the method GET or HEAD.
 fn uploads(words: &[Word]) -> bool {
-    const BODIES: [&str; 18] = [
+    const BODIES: [&str; 20] = [
+        // These read the other options from a file.
+        "-K",
+        "--config",
         "-d",
         "--data",
         "--data-raw",

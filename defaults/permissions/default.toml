@@ -23,7 +23,7 @@ not_match = ["git push", "git diff --output=x", "git log --ext-diff", "git -c co
 [[command]]
 id = "look-at-files"
 decision = "allow"
-prefix = [["ls", "cat", "head", "tail", "wc", "nl", "stat", "file", "du", "cut", "tr", "cmp", "diff", "grep", "basename", "dirname", "realpath", "readlink", "shasum", "jq"]]
+prefix = [["ls", "cat", "head", "tail", "wc", "nl", "stat", "file", "du", "cut", "tr", "cmp", "diff", "grep", "basename", "dirname", "realpath", "readlink", "shasum"]]
 unless = ["--compile", "-C"]
 reads_only = true
 reason = "It only reads files."
@@ -73,27 +73,54 @@ not_match = ["rm a", "env", "printf -v PATH x"]
 [[command]]
 id = "cargo-build"
 decision = "allow"
-prefix = ["cargo", ["build", "check", "test", "clippy", "fmt", "tree", "metadata", "doc", "nextest"]]
-unless = ["--config", "--publish"]
+prefix = ["cargo", ["build", "check", "test", "clippy", "tree", "metadata", "doc", "nextest"]]
+unless = ["--config", "--fix", "--open", "--target-dir", "--out-dir", "--artifact-dir", "--lockfile-path", "--manifest-path"]
 reason = "It builds and tests the project in the sandbox."
 match = ["cargo test --workspace", "cargo clippy -- -D warnings"]
-not_match = ["cargo publish", "cargo install x", "cargo test --config x"]
+not_match = ["cargo publish", "cargo install x", "cargo test --config x", "cargo clippy --fix", "cargo test --target-dir=docs"]
+
+[[command]]
+id = "cargo-format-check"
+decision = "allow"
+prefix = ["cargo", "fmt", "--check"]
+unless = ["--config-path"]
+reads_only = true
+reason = "It only compares the form of the source."
+match = ["cargo fmt --check", "cargo fmt --check --all"]
+not_match = ["cargo fmt", "cargo fmt --all"]
 
 [[command]]
 id = "project-tests"
 decision = "allow"
-prefix = [["npm", "pnpm", "yarn", "go"], "test"]
+prefix = [["npm", "pnpm", "yarn"], "test"]
+unless = ["--prefix", "--cwd", "--dir", "--script-shell", "--node-options"]
 reason = "It runs the tests of the project in the sandbox."
-match = ["npm test", "pnpm test", "go test ./..."]
-not_match = ["npm publish", "npm install x", "go run ."]
+match = ["npm test", "pnpm test"]
+not_match = ["npm publish", "npm install x", "npm test --prefix x"]
+
+[[command]]
+id = "go-tests"
+decision = "allow"
+prefix = ["go", "test"]
+unless = [
+  "-exec", "-toolexec", "-o", "-c", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir",
+  "-modfile", "-overlay", "-C", "-pkgdir",
+]
+reason = "It runs the tests of the project in the sandbox."
+match = ["go test ./...", "go test -run Test -v ./pkg"]
+not_match = ["go run .", "go test -exec x", "go test --exec=x", "go test -o docs/x", "go test -coverprofile=x"]
 
 [[command]]
 id = "python-tests"
 decision = "allow"
 prefix = ["pytest"]
+unless = [
+  "-p", "-o", "-c", "--basetemp", "--override-ini", "--config-file", "--rootdir", "--junitxml", "--junit-xml", "--log-file", "--pdbcls", "--debug",
+  "--report-log", "--cov-report", "--confcutdir",
+]
 reason = "It runs the tests of the project in the sandbox."
 match = ["pytest -q", "pytest python/tests"]
-not_match = ["python3 -m pytest", "pip install x"]
+not_match = ["python3 -m pytest", "pip install x", "pytest --basetemp=docs", "pytest -p evil"]
 
 [[command]]
 id = "desktop"

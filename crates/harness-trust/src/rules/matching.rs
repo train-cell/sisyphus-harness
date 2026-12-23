@@ -167,12 +167,17 @@ pub(super) fn has_option(words: &[Word], option: &str) -> bool {
             name.len() > 3 && name.starts_with("--") && option.starts_with(name)
         });
     }
-    // A longer name with one dash, like `-delete`, is written in full.
-    letters.chars().count() <= 3
-        && letters.chars().all(|letter| {
-            words
-                .iter()
-                .filter(short)
-                .any(|word| word.text.contains(letter))
-        })
+    if letters.chars().count() > 3 {
+        // A longer name with one dash, like `-delete` or `-exec=x`, is written in full, and some programs take two dashes.
+        return words.iter().any(|word| {
+            let name = word.text.split('=').next().unwrap_or(&word.text);
+            name.starts_with('-') && name.trim_start_matches('-') == letters
+        });
+    }
+    letters.chars().all(|letter| {
+        words
+            .iter()
+            .filter(short)
+            .any(|word| word.text.contains(letter))
+    })
 }

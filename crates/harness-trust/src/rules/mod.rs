@@ -2,9 +2,11 @@
 //! come out as written is refused as a whole.
 
 pub mod command;
+mod disguise;
 mod matching;
 mod ring3;
 mod set;
 
-pub use ring3::ring3_reason;
+pub use disguise::hidden_ring3;
+pub use ring3::{DELETERS, ring3_reason};
 pub use set::{Hit, RuleSet, Verdict};

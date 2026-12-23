@@ -351,6 +351,16 @@ fn open_wrapper(mut part: Part, name: &str, wrapper: &Wrapper, depth: usize, scr
     {
         inner.folders = Folders::Unknown;
     }
+    if matches!(name, "env" | "genv") {
+        // A variable that is taken away can change which program is found, like one that is set.
+        let options = part
+            .words
+            .iter()
+            .take(start)
+            .skip(1)
+            .map(|word| word.text.clone());
+        inner.environment.extend(options);
+    }
     if matches!(name, "env" | "genv" | "sudo" | "doas") {
         while let Some((variable, _)) = part
             .words
@@ -358,6 +368,7 @@ fn open_wrapper(mut part: Part, name: &str, wrapper: &Wrapper, depth: usize, scr
             .and_then(|word| word.text.split_once('='))
         {
             inner.environment.push(variable.to_owned());
+            inner.settings.push(part.words[start].clone());
             start += 1;
         }
     }
@@ -365,6 +376,9 @@ fn open_wrapper(mut part: Part, name: &str, wrapper: &Wrapper, depth: usize, scr
     let is_wrapper = part.wrapper;
     if name == "xargs" || name == "gxargs" {
         inner.more_words = true;
+    }
+    if !is_wrapper && part.more_words {
+        script.doubt("a program that starts others gets its command from somewhere else");
     }
     script.parts.push(part);
     if is_wrapper {

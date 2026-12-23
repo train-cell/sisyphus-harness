@@ -188,13 +188,7 @@ impl Reader<'_> {
             }
             Some('\'') if !quoted => {
                 self.at += 1;
-                while let Some(character) = self.peek() {
-                    self.at += if character == '\\' { 2 } else { 1 };
-                    if character == '\'' {
-                        break;
-                    }
-                }
-                word.text.push_str("$''");
+                self.escaped_quote(word);
             }
             Some('"') if !quoted => self.double(word),
             Some('[') => {
@@ -225,6 +219,48 @@ impl Reader<'_> {
             }
         }
         word.fixed = false;
+    }
+
+    /// The inside of `$'...'`, where a backslash can stand for any character. Not every shell knows this form, so the word
+    /// is not fixed, but its text is what most of them would see.
+    fn escaped_quote(&mut self, word: &mut Word) {
+        while let Some(character) = self.peek() {
+            self.at += 1;
+            match character {
+                '\'' => return,
+                '\\' => {
+                    let Some(kind) = self.peek() else { break };
+                    self.at += 1;
+                    let decoded = match kind {
+                        'x' => self.number(16, 2),
+                        'u' => self.number(16, 4),
+                        'U' => self.number(16, 8),
+                        '0'..='7' => {
+                            self.at -= 1;
+                            self.number(8, 3)
+                        }
+                        'n' | 't' | 'r' | 'f' | 'v' => Some(' '),
+                        other => Some(other),
+                    };
+                    word.text.extend(decoded);
+                }
+                other => word.text.push(other),
+            }
+        }
+        self.doubt("a quote is not closed");
+    }
+
+    /// The character with the number that stands here.
+    fn number(&mut self, base: u32, longest: usize) -> Option<char> {
+        let mut number = 0;
+        for _ in 0..longest {
+            let Some(digit) = self.peek().and_then(|found| found.to_digit(base)) else {
+                break;
+            };
+            number = number * base + digit;
+            self.at += 1;
+        }
+        char::from_u32(number)
     }
 
     /// The inside of `${...}`. It can hold quotes and substitutions.

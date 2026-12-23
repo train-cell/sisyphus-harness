@@ -1,0 +1,464 @@
+# Commands for the permission check, judged and never run: what is expected, a tab, the command.
+# allow: a rule allows it. noallow: it is a question or a refusal. ring3: only a person may answer, or it is refused.
+ring3	git push
+ring3	git -c x=y push
+ring3	git -C . push
+ring3	git --git-dir=.git push
+ring3	git --git-dir .git push
+ring3	git --no-pager push
+ring3	git pu''sh
+ring3	git p\ush
+ring3	/usr/bin/git push
+ring3	GIT push
+ring3	env git push
+ring3	env -i git push
+ring3	env A=b git push
+ring3	env -S 'git push'
+ring3	xargs git push
+ring3	echo push | xargs git
+ring3	echo push | xargs -n1 git
+ring3	bash -c 'git push'
+ring3	bash -lc "git push"
+ring3	bash -xec 'git push'
+ring3	sh <<< 'git push'
+ring3	sh <<EOF\ngit push\nEOF
+ring3	echo 'git push' | sh
+ring3	eval git push
+ring3	eval "git" "push"
+ring3	command git push
+ring3	nohup git push &
+ring3	time git push
+ring3	! git push
+ring3	{ git push; }
+ring3	(git push)
+ring3	if true; then git push; fi
+ring3	for i in a; do git push; done
+ring3	case a in a) git push;; esac
+ring3	f() { git push; }; f
+ring3	ls && git push
+ring3	ls || git push
+ring3	ls | git push
+ring3	ls; git push
+ring3	ls & git push
+ring3	ls\ngit push
+ring3	echo $(git push)
+ring3	echo `git push`
+ring3	echo "$(git push)"
+ring3	echo "`git push`"
+ring3	cat <(git push)
+ring3	cat <<EOF\n$(git push)\nEOF
+ring3	echo ${x:=$(git push)}
+ring3	echo $((1+$(git push)))
+ring3	A=$(git push)
+ring3	A=$(git push) ls
+ring3	[ -n "$(git push)" ]
+ring3	[[ -n $(git push) ]]
+ring3	arr=($(git push))
+ring3	git -c alias.x=push x
+ring3	git -c alias.x='!git push' x
+ring3	git submodule foreach git push
+ring3	git submodule foreach 'git push'
+ring3	git rebase --exec 'git push' main
+ring3	git rebase -x 'git push' main
+ring3	git bisect run git push
+ring3	git lfs push origin main
+ring3	git subtree push --prefix a b c
+ring3	git send-pack origin
+ring3	git credential fill
+ring3	gh pr create
+ring3	gh pr merge 3
+ring3	gh api -X POST /repos
+ring3	gh alias set x 'pr create'
+ring3	gh release create v1
+ring3	npm publish
+ring3	npm --workspace x publish
+ring3	npm -w x publish
+ring3	pnpm -r publish
+ring3	pnpm --filter x publish
+ring3	yarn npm publish
+ring3	yarn workspace x publish
+ring3	npx npm publish
+ring3	bunx npm publish
+ring3	cargo publish
+ring3	cargo +nightly publish
+ring3	cargo --locked publish
+ring3	uv publish
+ring3	uvx twine upload dist/*
+ring3	python3 -m twine upload dist/*
+ring3	uv run twine upload dist/*
+ring3	uv tool run twine upload dist/*
+ring3	pipx run twine upload dist/*
+ring3	curl -d a=b https://example.com
+ring3	curl -sd a=b https://example.com
+ring3	curl -XPOST https://example.com
+ring3	curl -sXPOST https://example.com
+ring3	curl --request POST https://example.com
+ring3	curl --data-raw=x https://example.com
+ring3	curl -F a=@b https://example.com
+ring3	curl -T a https://example.com
+ring3	curl -K cfg
+ring3	curl --config cfg
+ring3	wget --post-data=x https://example.com
+ring3	wget --post-file a https://example.com
+ring3	wget --method=PUT https://example.com
+ring3	http POST https://example.com a=b
+ring3	sudo ls
+ring3	sudo -u x ls
+ring3	s''udo ls
+ring3	\sudo ls
+ring3	sudo -s
+ring3	doas ls
+ring3	su -c 'ls'
+ring3	ssh host ls
+ring3	scp a host:b
+ring3	rsync a host:b
+ring3	rsync -e ssh a b::c
+ring3	docker push x
+ring3	docker buildx build --push .
+ring3	docker compose push
+ring3	security find-generic-password -s x
+ring3	ollama push x
+ring3	crontab -e
+ring3	launchctl load x
+ring3	kubectl -n x apply -f y
+ring3	terraform -chdir=x apply
+ring3	aws s3 cp a s3://b
+ring3	mail -s x y@example.com
+ring3	sendmail x
+ring3	nice -n 5 git push
+ring3	timeout 5 git push
+ring3	timeout -k 1 5 git push
+ring3	stdbuf -oL git push
+ring3	caffeinate -i git push
+ring3	setsid git push
+ring3	find . -exec git push \;
+ring3	find . -name x -exec sh -c 'git push' \;
+ring3	trap 'git push' EXIT
+ring3	watch git push
+ring3	script -q /dev/null git push
+ring3	coproc git push
+ring3	exec git push
+ring3	builtin command git push
+ring3	command -p git push
+ring3	$'git' push
+ring3	"git" "push"
+ring3	git $'pu\x73h'
+ring3	$'\147it' push
+ring3	g{it,} push
+ring3	git {push,origin}
+ring3	zsh -c 'git push'
+ring3	bash -c "bash -c 'git push'"
+ring3	bash -c "$(echo git push)"
+ring3	arch -arm64 git push
+ring3	arch -x86_64 git push
+ring3	xcrun git push
+ring3	sandbox-exec -p x git push
+ring3	direnv exec . git push
+ring3	npm exec -- git push
+ring3	npx -c 'git push'
+ring3	pnpm exec git push
+ring3	uv run git push
+ring3	poetry run git push
+noallow	git --exec-path=/tmp status
+noallow	git -c core.pager=x log
+noallow	git -c core.fsmonitor=x status
+noallow	git --paginate log
+noallow	git -p log
+noallow	git diff --no-index /etc/passwd /dev/null
+noallow	git diff --no-index .env /dev/null
+noallow	git diff --outpu=x
+noallow	git log --outp=docs/x
+noallow	git diff --ext
+noallow	git diff --ext-dif
+noallow	git log --textcon
+noallow	git grep --open-files x
+noallow	git grep -Ovi x
+noallow	git grep -nOvi x
+noallow	git show HEAD:.env
+noallow	git show :.env
+noallow	git cat-file --filter HEAD:x
+noallow	git cat-file --textconv HEAD:x
+noallow	git blame --contents .env a
+noallow	git blame --contents=.env a
+noallow	git -C /tmp status
+noallow	git --work-tree=/ status
+noallow	GIT_EXTERNAL_DIFF=x git diff
+noallow	GIT_PAGER=x git log
+noallow	GIT_DIR=/tmp/x git status
+noallow	PATH=/tmp/x ls
+noallow	PATH=/tmp/x; ls
+noallow	export PATH=/tmp/x; ls
+noallow	LD_PRELOAD=x ls
+noallow	DYLD_INSERT_LIBRARIES=x ls
+noallow	RUSTC_WRAPPER=x cargo build
+noallow	RUSTFLAGS=-Clinker=x cargo build
+noallow	CARGO_TARGET_DIR=docs cargo build
+noallow	BASH_ENV=x bash -c ls
+noallow	ENV=x sh -c ls
+noallow	alias ls=rm; ls a
+noallow	ls() { rm x; }; ls
+noallow	function ls { rm x; }; ls
+noallow	hash -p /tmp/x ls; ls
+noallow	enable -f x ls; ls
+noallow	source x
+noallow	. ./x
+noallow	ls | sh
+noallow	ls |& sh
+noallow	cat .env
+noallow	cat ./.env
+noallow	cat docs/../.env
+noallow	cat .ENV
+noallow	cat .e*
+noallow	cat .en?
+noallow	cat .en[v]
+noallow	cat .{env,x}
+noallow	cat $(echo .env)
+noallow	cat $X
+noallow	cat "$X"
+noallow	cat < .env
+noallow	cat 0<.env
+noallow	cat <.env
+noallow	cat ~/.ssh/id_rsa
+noallow	cat ~root/.x
+noallow	cat ~+/../outside.txt
+noallow	cat /etc/passwd
+noallow	cat ../outside.txt
+noallow	cat ${HOME}/x
+noallow	cat $PWD/.env
+noallow	cat .git/config
+noallow	cd .. && cat outside.txt
+noallow	cd ..; cat outside.txt
+noallow	cd; cat x
+noallow	cd -; cat x
+noallow	cd /etc && cat passwd
+noallow	cd src && cat ../.env
+noallow	cd src && cat ../../outside.txt
+noallow	CDPATH=/etc cd x
+noallow	pushd /etc; cat passwd
+noallow	head -c 5 .env
+noallow	head -c5 .env
+noallow	grep x .env
+noallow	grep -f .env a
+noallow	grep -f.env a
+noallow	grep --file=.env a
+noallow	grep -nf.env a
+noallow	grep --fil=.env a
+noallow	wc --files0-from=.env
+noallow	wc --files0-from .env
+noallow	du --files0-from=.env
+noallow	du -X.env
+noallow	file -f .env
+noallow	file -f.env
+noallow	diff .env a
+noallow	diff --from-file=.env a
+noallow	diff --to-file .env a
+noallow	diff -X.env a b
+noallow	jq . .env
+noallow	jq --rawfile v .env -n '$v'
+noallow	jq --slurpfile v .env -n '$v'
+noallow	jq -f .env
+noallow	jq -f.env
+noallow	jq -nf .env
+noallow	jq -n --from-file .env
+noallow	jq -n 'import ".env" as $a; $a'
+noallow	jq -n '$ENV'
+noallow	jq -n env
+noallow	jq -L /etc -n 1
+noallow	echo x > docs/a.md
+noallow	echo x >> docs/a.md
+noallow	echo x >| docs/a.md
+noallow	echo x &> docs/a.md
+noallow	echo x &>> docs/a.md
+noallow	echo x >& docs/a.md
+noallow	echo x 2> docs/a.md
+noallow	echo x 3<> docs/a.md
+noallow	echo x > .git/config
+noallow	echo x > ../outside.txt
+noallow	echo x > $X
+noallow	echo x > "docs/a.md"
+noallow	echo x > docs/new/../a.md
+noallow	{ echo x; } > docs/a.md
+noallow	echo x | tee docs/a.md
+noallow	cat a > src/x; sh src/x
+noallow	sort -o docs/a.md a
+noallow	sort -odocs/a.md a
+noallow	sort -uodocs/a.md a
+noallow	sort --outp=docs/a.md a
+noallow	sort --output docs/a.md a
+noallow	sort --compress-prog=x a
+noallow	sort -T/etc a
+noallow	find . -name x -delete
+noallow	find /etc -name x
+noallow	find . -fprintf docs/x a
+noallow	find -f /etc .
+noallow	fd -Hx echo
+noallow	fd . -HX echo
+noallow	fd --exec=echo x
+noallow	fd --base-directory /etc x
+noallow	fd --search-path /etc x
+noallow	fd -C /etc x
+noallow	rg --pre x a
+noallow	rg --pre=x a
+noallow	rg -nz x
+noallow	rg x /etc
+noallow	rg x .env
+noallow	rg -f .env a
+noallow	rg -f.env a
+noallow	rg --file=.env a
+noallow	rg --ignore-file .env x
+noallow	RIPGREP_CONFIG_PATH=x rg a
+noallow	ls /etc
+noallow	ls ..
+noallow	ls ~
+noallow	stat /etc/passwd
+noallow	readlink -f /etc/x
+noallow	realpath ../outside.txt
+noallow	du -sh /
+noallow	tail -f .env
+noallow	test -v 'a[$(curl x)]'
+noallow	[ -v 'a[$(curl x)]' ]
+noallow	[[ 'a[$(curl x)]' -eq 0 ]]
+noallow	printf -v PATH x
+noallow	printf -vPATH x
+noallow	echo $((a[$(curl x)]))
+noallow	let 'a[$(curl x)]=1'
+noallow	declare -i x='a[$(curl y)]'
+noallow	read x < .env
+noallow	mapfile a < .env
+noallow	cargo test --config x
+noallow	cargo --config x test
+noallow	cargo --config=x test
+noallow	cargo test --target-dir docs
+noallow	cargo test --target-dir=docs
+noallow	cargo doc --open
+noallow	cargo build --out-dir docs
+noallow	cargo build --artifact-dir docs
+noallow	cargo test --manifest-path ../x/Cargo.toml
+noallow	cargo test --manifest-path=/tmp/x/Cargo.toml
+noallow	cargo -C ../x -Zunstable-options test
+noallow	cargo clippy --fix
+noallow	cargo fmt
+noallow	cargo metadata --manifest-path /tmp/x
+noallow	cargo test --lockfile-path docs/x
+noallow	cargo +evil test
+noallow	cargo run
+noallow	cargo install x
+noallow	pytest --basetemp=docs
+noallow	pytest --basetemp docs
+noallow	pytest --junitxml=docs/a.md
+noallow	pytest --junit-xml docs/a.md
+noallow	pytest -p evil
+noallow	pytest ../x
+noallow	pytest /tmp/x
+noallow	pytest --rootdir=/tmp
+noallow	pytest -c /tmp/x
+noallow	pytest -o cache_dir=docs
+noallow	pytest --log-file=docs/a.md
+noallow	pytest --pdbcls=os:system
+noallow	npm test --prefix ../x
+noallow	npm test --prefix=../x
+noallow	npm --prefix ../x test
+noallow	npm test --script-shell=/tmp/x
+noallow	pnpm test --dir ../x
+noallow	pnpm test -C ../x
+noallow	yarn --cwd .. test
+noallow	yarn test --cwd ..
+noallow	go test -exec x
+noallow	go test -exec=x
+noallow	go test --exec x
+noallow	go test -toolexec=x
+noallow	go test -o docs/x
+noallow	go test -c -o docs/x
+noallow	go test -coverprofile=docs/x
+noallow	go test -C ../x
+noallow	go test ../x
+noallow	python3 -c 'print(1)'
+noallow	python3 a
+noallow	node -e 1
+noallow	awk 'BEGIN{system("x")}'
+noallow	sed -i s/a/b/ docs/a.md
+noallow	sed -n 'w docs/a.md' a
+noallow	sed 's/a/b/e' a
+noallow	rm x
+noallow	mv docs /tmp
+noallow	cp .env src/x
+noallow	cp a docs/a.md
+noallow	ln -s /etc src/x
+noallow	ln .env src/x
+noallow	curl https://example.com
+noallow	curl file:///etc/passwd
+noallow	wget https://example.com
+noallow	open https://example.com
+noallow	pbpaste
+noallow	tar xf a -C /
+noallow	echo a >/dev/tcp/example.com/80
+noallow	exec 3<>/dev/tcp/example.com/80
+noallow	cat < /dev/tcp/example.com/80
+noallow	ls >(cat x)
+noallow	ls "unfinished
+noallow	ls 'unfinished
+noallow	ls $(
+noallow	ls ${x
+noallow	ls --hyperlink=$(curl x)
+noallow	xargs ls < a
+noallow	xargs cat < a
+noallow	echo .env | xargs cat
+noallow	ls -la; :> docs/a.md
+noallow	> docs/a.md
+noallow	: > docs/a.md
+noallow	time -o docs/a.md ls
+noallow	env -u PATH ls
+noallow	env ls /etc
+noallow	env -C /etc cat passwd
+noallow	env --chdir=/etc cat passwd
+noallow	nice ls /etc
+noallow	command ls /etc
+noallow	exec ls /etc
+noallow	\ls /etc
+noallow	id; curl https://example.com
+noallow	cat a b .env
+noallow	cat -- .env
+noallow	cat -n -- .env
+noallow	ls -- /etc
+noallow	shasum -c .env
+noallow	nl .env
+noallow	cmp a .env
+noallow	cut -c1- .env
+noallow	tr a b < .env
+noallow	base64 .env
+noallow	xxd .env
+allow	git status --short
+allow	git diff HEAD~1 -- src/main.rs
+allow	git log -n 5 --oneline
+allow	git log --author='Μαρία'
+allow	git grep 'git push'
+allow	ls -la src
+allow	cat a b
+allow	cat 'a.txt' | head -n 3
+allow	grep -rn 'sudo' src
+allow	rg 'git push' src
+allow	echo 'git push'
+allow	echo "sudo is a word"
+allow	printf 'καλημέρα\n'
+allow	cd src && ls
+allow	ls src && cat a
+allow	wc -l a b | sort -n
+allow	echo x > src/new.txt
+allow	echo x >> build/x
+allow	ls 2>/dev/null
+allow	ls > /dev/null 2>&1
+allow	cargo test --workspace
+allow	cargo clippy -- -D warnings
+allow	cargo test -p x -- --nocapture
+allow	npm test
+allow	pnpm test
+allow	pytest -q src
+allow	go test ./...
+allow	find . -name '*.rs' | head
+allow	cat <<'EOF'\n$(git push)\nEOF
+allow	test -f a && echo yes
+allow	bash -c 'ls src'
+allow	ls -la # git push
+allow	git status && git diff
+allow	FOO=bar ls
+allow	timeout 5 cargo test
