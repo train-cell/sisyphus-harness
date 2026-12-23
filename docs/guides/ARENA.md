@@ -27,6 +27,7 @@ Start the Python of the environment directly, as above. `uv run python -m …` w
 | `--grace-s` | seconds between SIGTERM and SIGKILL (default 5) |
 | `--output-limit` | bytes that an arm may write to stdout, and to stderr (default 1 MiB) |
 | `--prices` | a dated price table; without it every cost is unknown |
+| `--limits` | tighter limits for this run, see "Limits" |
 | `--purpose`, `--experiment-id`, `--suite-id`, `--cache-state` | labels for the record |
 | `--allow-live ARM` | lets one foreign arm start its program; see "Foreign arms" |
 
@@ -179,6 +180,19 @@ Two warnings stand under `warnings` in the report, and the command prints them t
 The report stays valid, because the numbers are what was measured. A promotion (M4) must refuse such
 a run; each attempt in `arena-runs.json` names its wall (`ArenaAttempt.isolation`).
 
+### Limits
+
+The limits of a task file are wide enough for every arm. A comparison of cost needs more: its bounds
+hold only where no attempt uses more than a few times what its task usually takes (decision D17). A
+file for `--limits` names every task of the suite and can only tighten its limits:
+
+```json
+{"py-window-feature": {"time_limit_s": 30, "token_limit": 9000}}
+```
+
+The time is enforced: the runner stops the arm. The tokens are judged after the attempt, see below.
+The limits that held stand in the header of the journal and as `budgets` in `arena-runs.json`.
+
 ### Tokens
 
 The tokens of an attempt are fresh input, cached input and output together. When the known counts
@@ -215,7 +229,7 @@ says them. Each metric shows how many attempts had a value; a median needs 5, a 
 ## Resume
 
 Run the same command again. The journal must be whole, and suite, arms (with version, command and
-model), settings, labels, prices, computer and the code of the runner and the graders must be the
+model), settings, limits, labels, prices, computer and the code of the runner and the graders must be the
 same; otherwise the run is refused and nothing is written. An attempt that was open is stopped as
 far as its processes are proven to be ours, kept as `crashed` with `interrupted`, and its cell runs
 again under a new number. One runner at a time works in a folder (`ERR_RUN_BUSY`).
