@@ -216,20 +216,26 @@ fn a_run_that_is_ready_is_not_checked_again() {
         (outcome.end, starts(), trace.exists()),
         (End::Exited(0), 2, true)
     );
-    // One that is stopped, or that nobody runs, starts nothing and leaves nothing.
+    // One that is stopped, or that nobody runs, starts nothing and leaves nothing. A kernel that begins elsewhere on this computer can
+    // look at the folder at this moment, because the stand-in for the warden does not hold it. Then it stays until the next look, so one
+    // of several has to go at once.
     let (_folder, spec, trace) = case();
-    let prepared = sandbox.prepare(&spec, &Stop::default()).unwrap();
-    let top = prepared.top().unwrap();
-    assert!(top.exists());
-    drop(prepared);
-    assert!(!top.exists());
+    let is_gone = |_| {
+        let prepared = sandbox.prepare(&spec, &Stop::default()).unwrap();
+        let top = prepared.top().unwrap();
+        assert!(top.exists());
+        drop(prepared);
+        !top.exists()
+    };
+    assert!((0..5).any(is_gone));
+    let before = starts();
     let stop = Stop::default();
     let prepared = sandbox.prepare(&spec, &stop).unwrap();
     stop.now();
     assert_eq!(prepared.run(&stop).unwrap().end, End::Stopped);
-    assert_eq!((starts(), trace.exists()), (4, false));
+    assert_eq!((starts(), trace.exists()), (before + 1, false));
     let outcome = sandbox.prepare(&spec, &stop).unwrap().run(&stop).unwrap();
-    assert_eq!((outcome.end, starts()), (End::Stopped, 4));
+    assert_eq!((outcome.end, starts()), (End::Stopped, before + 1));
 }
 
 /// The kernel was killed just after it had started a command, and the command comes to its sandbox when the warden has
