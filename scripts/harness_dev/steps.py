@@ -31,6 +31,10 @@ TEST_FILES = {
 }
 
 
+# The slowest file needs some minutes on a busy machine. One that takes longer hangs.
+PYTHON_FILE_LIMIT_S = 1800
+
+
 @dataclass
 class Outcome:
     status: str
@@ -98,13 +102,15 @@ def node_bin(context: Context, name: str) -> str:
 
 
 def forgotten(language: str, names: Iterable[str], ran: set[str]) -> list[str]:
-    """Test files that no test program picked up. Browser tests and fixtures have other runners."""
+    """Test files that no test program picked up. In TypeScript the browser tests have another
+    runner, and a file below `fixtures` is the input of a test."""
+    apart = re.compile(r"/(?:e2e|fixtures)/")
     return [
         name
         for name in names
         if TEST_FILES[language].fullmatch(name)
         and name not in ran
-        and not re.search(r"/(?:e2e|fixtures)/", name)
+        and not (language == SCRIPT and apart.search(name))
     ]
 
 
@@ -279,8 +285,8 @@ def step_test_typescript(context: Context) -> Outcome:
 
 def step_test_python(context: Context) -> Outcome:
     """Each test file has a pytest of its own, and a few of them run at once, the large ones first.
-    A test that ends the whole program leaves no results, so its file counts as one that did not
-    run."""
+    The exit code alone proves nothing, because a test can end the program with 0. So every test
+    that pytest chose has to be in the results, and a file speaks only for itself."""
     names = forgotten(PYTHON, tracked_and_new_files(context.root), set())
     names.sort(key=lambda name: (context.root / name).stat().st_size, reverse=True)
     reports = context.log_dir / "pytest"
@@ -291,22 +297,30 @@ def step_test_python(context: Context) -> Outcome:
     guard = threading.Lock()
 
     def run_one(name: str) -> None:
-        report = reports / f"{name.replace('/', '-')}.json"
-        done = subprocess.run(
-            tool("pytest", name),
-            cwd=context.root,
-            env={**os.environ, "HARNESS_PYTEST_RESULTS": str(report)},
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            check=False,
-        )
-        found = collect.pytest_results(report) if report.is_file() else {}
+        report = reports / f"{names.index(name)}.json"
+        output = report.with_suffix(".log")
+        with output.open("wb") as handle:
+            done = subprocess.run(
+                tool("pytest", name),
+                cwd=context.root,
+                env={
+                    **os.environ,
+                    "HARNESS_PYTEST_RESULTS": str(report),
+                    "HARNESS_PYTEST_LIMIT_S": str(PYTHON_FILE_LIMIT_S),
+                },
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        hang = report.with_suffix(".hang")
+        places = hang.read_bytes() if hang.is_file() else b""
+        found = collect.pytest_results(report, name)
         with guard:
             tests.update(found)
-            if done.returncode != 0:
-                broken.append(name)
+            if done.returncode != 0 or not set(found.values()) <= {collect.PASSED, collect.SKIPPED}:
+                broken.append(f"{name} (no end)" if places else name)
             with (context.log_dir / "test-python.log").open("ab") as handle:
-                handle.write(f"== {name}\n".encode() + done.stdout + b"\n")
+                handle.write(f"== {name}\n".encode() + output.read_bytes() + places + b"\n")
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(run_one, names))
