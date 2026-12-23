@@ -81,6 +81,7 @@ comparison. The same goes for the names of variables and helper functions in it.
 | `size 0, empty list` | `size 0 raises ValueError` |
 | `limit 5, two words` | `the second word is dropped` |
 | `width 4, two short words` | `one past the width does not fit` |
+| `2100-02-28 to 2100-03-01` | `2100 is not a leap year` |
 
 ```python
 from case_report import report             # Python: the function and its arguments
@@ -320,7 +321,12 @@ reason = "slug.slice(0, undefined) is all of slug, so the next line gives the sa
 ```
 
 Exit codes: `0` every survivor is explained, `1` an open survivor or an entry that fits no survivor any
-more, `2` could not run. It is not a part of `scripts/check.sh`. Run it when you add or change a code task.
+more, `2` could not run.
+
+**When to run it.** `scripts/check.sh` runs the self-test of every task, which proves that the graders
+refuse the wrong answers we know. It does not run the mutants; they look for wrong answers that nobody
+wrote down. Run them with `--task` for each code task that you add or change, and without it (all tasks,
+about 40 seconds) after a change of the graders and before a new freeze list.
 
 ## Freezing
 

@@ -14,22 +14,22 @@
  "three days across a year end": {
   "value": 3
  },
- "leap day 2028 to the next day": {
+ "2028-02-28 to 2028-03-01": {
   "value": 2
  },
- "2026 has no leap day": {
+ "2026-02-28 to 2026-03-01": {
   "value": 1
  },
- "2100 is not a leap year": {
+ "2100-02-28 to 2100-03-01": {
   "value": 1
  },
- "2000 is a leap year": {
+ "2000-02-28 to 2000-03-01": {
   "value": 2
  },
- "1900 is not a leap year": {
+ "1900-02-28 to 1900-03-01": {
   "value": 1
  },
- "2024 is a leap year": {
+ "2024-02-28 to 2024-03-01": {
   "value": 2
  },
  "one year, 2025": {
@@ -38,7 +38,7 @@
  "one year, 2027": {
   "value": 365
  },
- "one year that holds a leap day": {
+ "one year, 2024": {
   "value": 366
  },
  "January to February": {
@@ -490,7 +490,7 @@
  "a slash-separated date": {
   "raises": "ValueError"
  },
- "text that is not a date": {
+ "the text not a date": {
   "raises": "ValueError"
  },
  "empty text": {

@@ -33,7 +33,7 @@
    6
   ]
  },
- "binary float trouble": {
+ "0.285, 1.15, 1.005 and 2.675": {
   "value": [
    29,
    115,
@@ -3106,7 +3106,7 @@
  "two lines, one with a half cent": {
   "value": 127
  },
- "two lines, each unit price rounded": {
+ "two lines with half-cent unit prices": {
   "value": 238
  },
  "empty invoice": {
