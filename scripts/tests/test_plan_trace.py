@@ -83,6 +83,7 @@ def test_complete_chunk_passes(traced: Path) -> None:
         ({"Covers": "I:M0.1#99"}, "plan has no anchor"),
         ({"ID": "R1"}, "ID must look like"),
         ({"ID": "M0.2-R1"}, "ID must look like"),
+        ({"Plan": "§J9"}, "plan has no section J9"),
     ],
 )
 def test_planted_gap_is_found(traced: Path, changes: dict[str, str], expected: str) -> None:
@@ -108,6 +109,38 @@ def test_a_row_outside_the_table_is_not_ignored(traced: Path, before: str) -> No
     row = "| M0.1-R9 | §3.2 |  | Something open |  |  | open |\n"
     path.write_text(path.read_text(encoding="utf-8") + before + row, encoding="utf-8")
     assert problems(traced) != []
+
+
+@pytest.mark.parametrize("before", ["", "\n"], ids=["in the table", "after a blank line"])
+def test_a_row_without_its_first_bar_is_not_ignored(traced: Path, before: str) -> None:
+    """Markdown shows it as a row of the table."""
+    path = traced / "docs/trace/M0.1.md"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(f"{text}Plain words below a table are fine.\n", encoding="utf-8")
+    assert problems(traced) == []
+    row = "M0.1-R9 | §3.2 |  | Something open |  |  | open |\n"
+    path.write_text(text + before + row, encoding="utf-8")
+    assert any("does not begin with |" in item for item in problems(traced))
+
+
+@pytest.mark.parametrize(
+    ("chunk", "section"),
+    [("M1.9", "J1"), ("M2.1", "J2"), ("M4.2", "J3"), ("M4.3", "J3"), ("M4.4", "J4")],
+)
+def test_a_chunk_that_builds_a_part_of_appendix_j_must_name_it(
+    traced: Path, chunk: str, section: str
+) -> None:
+    """No card names Appendix J. The plan says at its end which chunk builds which part."""
+    assert not any("§J" in item for item in problems(traced))
+    path = traced / f"docs/trace/{chunk}.md"
+    head = f"# {chunk}\n\nStatus: done\n\n{HEAD}"
+    row = f"| {chunk}-R1 | §3.2 |  | Something | `scripts/check.sh` | `{TEST}` | pass |\n"
+    path.write_text(head + row, encoding="utf-8")
+    gap = f"{chunk}: no row refers to §{section}, which it builds"
+    assert gap in problems(traced)
+    path.write_text(head + row.replace("§3.2", f"§{section}"), encoding="utf-8")
+    found = problems(traced)
+    assert gap not in found and not any("plan has no section" in item for item in found)
 
 
 def test_a_second_status_line_does_not_hide_the_chunk(traced: Path) -> None:
@@ -167,6 +200,7 @@ def test_all_reports_missing_chunks_gates_and_sections(traced: Path) -> None:
     assert "M8.6: has no trace file" in found
     assert "build gate M8: has not passed" in found
     assert any(item.startswith("§7.3: no row refers") for item in found)
+    assert any(item.startswith("§J4: no row refers") for item in found)
     assert any(item.startswith("S:B3: no row covers") for item in found)
     assert any(item.startswith("H14:P7#E1: no row covers") for item in found)
 
@@ -185,6 +219,11 @@ def test_plan_matches_an_independent_count() -> None:
     assert len(PLAN.phases) == len(re.findall(r"(?m)^\*\*Exit\*\*", text)) == 8
     assert PLAN.phases["P5"] == ("M2", "M5") and PLAN.phases["P6"] == ("M7", "M8")
     assert {f"H{number}" for number in range(1, 16)} <= set(PLAN.sections)
+    owner = set(re.findall(r"(?m)^### (J\d+) ", text))
+    assert owner == {f"J{number}" for number in range(1, 6)} <= set(PLAN.sections)
+    # Every part has a chunk that builds it. J5 is the table of the scenarios and of this work.
+    assert {name for names in PLAN.built_by.values() for name in names} == owner - {"J5"}
+    assert set(PLAN.built_by) <= set(PLAN.cards)
     numbered = set(re.findall(r"(?m)^### (\d+\.\d+) ", text))
     assert numbered <= PLAN.headings and "18.7" not in PLAN.headings
     after = {name for card in PLAN.cards.values() for name in card.after}
@@ -211,6 +250,9 @@ def test_new_trace_file_lists_the_card(sandbox_repo: Path) -> None:
     text = (sandbox_repo / "docs/trace/M1.4.md").read_text(encoding="utf-8")
     assert all(anchor in text for anchor in PLAN.anchors_of_chunk("M1.4"))
     assert plan_trace.main(["--root", str(sandbox_repo), "--new", "M1.4"]) == 2
+    assert plan_trace.main(["--root", str(sandbox_repo), "--new", "M4.3"]) == 0
+    text = (sandbox_repo / "docs/trace/M4.3.md").read_text(encoding="utf-8")
+    assert re.search(r"(?m)^Sections to read: .*, J3$", text)
 
 
 def test_new_gate_file_lists_every_clause_scenario_and_check(sandbox_repo: Path) -> None:

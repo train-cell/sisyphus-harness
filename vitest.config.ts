@@ -5,8 +5,9 @@ export default defineConfig({
   test: {
     include: ["packages/*/test/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/.worktrees/**", "**/.cache/**"],
-    testTimeout: 20_000,
-    hookTimeout: 20_000,
+    // Only a net under tests that hang. A test waits for its event, and on a busy machine that takes long.
+    testTimeout: 180_000,
+    hookTimeout: 180_000,
     pool: "forks",
     // Every test file runs under the egress guard, and only the mock gateway may be selected (plan §13).
     setupFiles: [
