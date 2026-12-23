@@ -63,6 +63,8 @@ export class McpConnection {
   readonly #onTools: (tools: readonly ListedTool[]) => void;
   #session: Session | null = null;
   #opening: Promise<Session> | null = null;
+  /** Programs that have not ended yet, also when their session is over already. */
+  readonly #programs = new Set<ServerProgram>();
   #starts = 0;
   #hasRun = false;
   /** Aborted when it is closed for good, also while somebody is still asked about a start. */
@@ -133,7 +135,10 @@ export class McpConnection {
     this.#closed.abort();
     const opening = await this.#opening?.catch(() => null); // intentionally ignored: it is closed in any case
     const session = this.#session ?? opening ?? null;
-    return session === null ? null : this.#stop(session, true);
+    const own = session === null ? null : await this.#stop(session, true);
+    // One that is being stopped, or whose connection broke, belongs to no session any more. Nothing may be left of it either.
+    const others = await Promise.all([...this.#programs].map((program) => program.stop()));
+    return others.find(({ ended }) => !ended) ?? own ?? others.at(-1) ?? null;
   }
 
   /** A connection that broke: its program is ending or was the reason. An answered error leaves it as it is. */
@@ -214,7 +219,7 @@ export class McpConnection {
     }
     const home = join(this.#place.homes, settings.name);
     mkdirSync(home, { recursive: true, mode: 0o700 });
-    session.program = new ServerProgram({
+    const program = new ServerProgram({
       command: settings.command,
       args: settings.args ?? [],
       folder: this.#place.project,
@@ -229,7 +234,12 @@ export class McpConnection {
       maxMessageBytes: limits.messageBytes,
       stopMs: limits.stopMs,
     });
-    return session.program.transport;
+    session.program = program;
+    this.#programs.add(program);
+    void program.ended.then(({ ended }) => {
+      if (ended) this.#programs.delete(program);
+    });
+    return program.transport;
   }
 
   /** What no server should do ends it: it writes no messages, answers what nobody asked, or never stops talking. */
