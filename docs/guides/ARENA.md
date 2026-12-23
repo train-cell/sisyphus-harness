@@ -42,9 +42,27 @@ Exit codes:
 After 1 and 130 the same command goes on where the run stopped, unless the run is marked invalid
 because its judge, its suite or its evidence was changed. Then only a new folder helps.
 
+### Before the first attempt
+
+The runner grades the untouched start state of one task of each language with the real grader, in
+the environment of the run. That takes about a second for each language. A tool that is missing,
+such as `node`, refuses the run now (`ERR_TOOL_MISSING`) and not after an hour, and standard error
+names the wall that stands around the judged code:
+
+```
+arena: judged code in python runs behind macos-sandbox-exec
+```
+
+When no sandbox works there, it says `ERR_ISOLATION_NONE` and goes on; see "The wall".
+
+**The runner inside a sandbox.** On macOS a sandbox does not start inside another one, so the wall
+is then `none`. In most sandboxes the runner does not start at all: `ps` has special rights, and a
+sandbox refuses such a program unless its profile lets it out. The runner needs it to find what an
+arm left running, so it refuses at once with `ERR_PROCESS_TABLE`. Start it outside.
+
 ## A task
 
-The task format is the one of the graders (see `docs/guides/` of the task set). The arena has no
+`docs/guides/TASKS.md` describes the format, and how to add a task. The arena has no
 format of its own: it reads each task with `harness_eval.graders.spec.load_task`, and checks
 `evals/frozen` against `FROZEN.sha256` first. In addition it refuses a start state that brings a
 `.git` entry at any depth (its history and hooks would reach the arm) or build products, and any
@@ -70,26 +88,62 @@ base.
 
 When the arm and everything it started has ended, the runner copies the work folder into the
 evidence, without the top `.git` and without `__pycache__`, `.pytest_cache`, `node_modules`,
-`target` and `*.pyc`. The grader gets a second copy of that, in new folders, and runs as
-`<this Python> -I -X pycache_prefix=<new folder> -m harness_eval.graders grade --task … --workspace
-… --transcript …`. Its exit code counts only together with the receipt that says the same.
+`target` and `*.pyc`. The grader reads it there and never changes it: it makes the copy that it
+judges in a new folder of its own. It runs as `<this Python> -I -X pycache_prefix=<new folder> -m
+harness_eval.graders grade --task … --workspace … --transcript …`. Its exit code counts only
+together with the receipt that says the same.
 
 | Outcome | Meaning |
 |---|---|
 | `solved` | the arm ended with 0 and the grader passed it |
-| `failed` | the grader refused it, or it used more tokens than `token_limit` |
+| `failed` | the grader refused it, the work cannot be judged as it was left, or it used more tokens than `token_limit` |
 | `timeout` | the arm ran past `time_limit_s` and was stopped |
 | `crashed` | exit code other than 0, an output that the adapter cannot read, a write outside its folder, too much output, processes left behind, an error in its own output, or an interruption |
 
 Every attempt is kept. The reasons are the incidents, in the journal and in
 `evidence/<attempt>/incidents.json`; each begins with a stable `ERR_…` code.
 
-**When the grader could not run** (`ERR_GRADER`), the attempt has no verdict, and the report says
-`"valid": false`. Repair the cause and grade the kept work again. The arm does not run again:
+**One rule for a failed attempt and an incident** (decision D16). What the arm left behind is its
+own doing. These are failed attempts with a verdict, and never a reason to have none:
+
+- work that cannot be read as it was left (`ERR_WORKSPACE_UNREADABLE`): missing rights, a path that
+  is too long, a pipe, or a work folder that is gone or replaced. The runner repairs no rights, so
+  the same work gets the same verdict as from the graders by hand;
+- more than 256 MiB or 50,000 files and folders (`ERR_WORKSPACE_LIMIT`);
+- an answer that fills the disk while it is judged (`ERR_JUDGED_DISK`);
+- no word at the end of a task that asks for an answer.
+
+An incident is only what lies with us or the machine: a broken grader or task, a missing tool, a
+full disk. Either way the attempt counts, in the cost and in the number of attempts (plan §11.3).
+
+**When the grader could not run** (`ERR_GRADER`), the attempt has no verdict. It counts as
+`crashed` until then, and the report says `"valid": false`. Repair the cause and grade the kept work
+again. The arm does not run again:
 
 ```bash
 .venv/bin/python -m harness_eval.arena regrade --suite evals/dev --out path/to/run-folder
 ```
+
+### The wall
+
+The grader runs the judged code behind a sandbox of the system and names it in its receipt as
+`isolation` (decision D15; `docs/guides/TASKS.md` says what each name means). The journal keeps it
+with each attempt, `evidence/<attempt>/grader-stdout` holds the whole receipt, and `report.json`
+counts the names for each arm. `null` means that no judged code ran, for example because the work
+broke a rule that is checked first.
+
+Two warnings stand under `warnings` in the report, and the command prints them too:
+
+| Warning | Meaning |
+|---|---|
+| `ERR_ISOLATION_NONE` | these attempts were judged without a wall, so judged code could read the right values |
+| `ERR_ISOLATION_DIFFERS` | the attempts of the run were not all judged behind the same wall |
+
+The report stays valid, because the numbers are what was measured. A promotion (M4) must refuse such
+a run. The contract type `ArenaAttempt` has no field for the wall yet; in `arena-runs.json` it stands
+in the report of the arm.
+
+### Tokens
 
 The tokens of an attempt are fresh input, cached input and output together. When the known counts
 are above `token_limit`, the attempt is marked `over_budget` and is no success. The limit is
@@ -125,10 +179,13 @@ far as its processes are proven to be ours, kept as `crashed` with `interrupted`
 again under a new number. One runner at a time works in a folder (`ERR_RUN_BUSY`).
 
 A process is ours when it belongs to the program that this run started, when its group has the
-recorded start time in the same start of the system, or when its environment holds the random name
-of the attempt folder. Other processes in the attempt folder, for example your own shell, are
-reported (`ERR_LEFTOVER_NOT_PROVEN`) and left alone. macOS does not show the environment of its own
-programs such as `/bin/sleep`, so one of those that hides from its parents is reported only.
+recorded start time in the same start of the system, when its environment holds the random name
+of the attempt folder, or when one of these started it. The judged code gets a new environment from
+the grader, but its HOME and TMPDIR lie below ours, so the name is in there too. Other processes in
+the attempt folder, for example your own shell, are reported (`ERR_LEFTOVER_NOT_PROVEN`) and left
+alone. So is judged code that removed its environment when the runner and the grader were both
+killed at that moment, and a program of macOS itself such as `/bin/sleep` that hides from its
+parents, because macOS does not show the environment of those.
 
 ## An arms file
 
@@ -212,11 +269,14 @@ Before each attempt, after the arm and after the grader the runner compares with
 run (`ERR_SUITE_CHANGED`, `ERR_JUDGE_CHANGED`):
 
 - every file of the suite;
-- the code of the runner, the graders and the contract types, native modules too, and the names in
-  the folder where these packages lie;
+- every file of the runner, the graders and the contract types, also the helpers that the grader
+  puts beside the judged code for Node and Rust, and the names in the folder where these packages
+  lie;
 - the Python that runs and judges: the interpreter with its links, its shared library and
   `pyvenv.cfg`, the standard library, and every installed package. It may lie where you can write,
-  for example below `/opt/homebrew`. An update of Python during a run therefore ends the run.
+  for example below `/opt/homebrew`. An update of Python during a run therefore ends the run;
+- the compiled files in `__pycache__` that the grader reads outside of its wall, when it starts a
+  judged program.
 
 The digest of this Python stands in the header, so a run does not go on with another one. A second
 grading may use another one, and writes the digests of the code and of Python beside its verdict.
@@ -224,17 +284,18 @@ grading may use another one, and writes the digests of the code and of Python be
 Not watched, so an arm that changes one of these can still change a verdict unnoticed:
 
 - the other tools of the grader: `node` for TypeScript tasks, `rustc` with its toolchain and the
-  linker of the system for Rust tasks;
+  linker of the system for Rust tasks, and the sandbox itself (`sandbox-exec` belongs to macOS and
+  cannot be changed; `bwrap` on Linux);
 - the tools of the runner: `git`, and `ps`, `lsof` and `sysctl` for the look at processes;
 - shared libraries outside of Python that it loads, for example OpenSSL;
-- the compiled files in `__pycache__`, because Python writes them itself. The grader does not read
-  them, but the program that runs the Python tests reads those of the standard library, and the
-  next start of the runner reads those of its own code;
+- all other compiled files, because Python writes them itself. The grader does not read them. The
+  judged Python code reads those of the standard library, but behind the wall. The next start of the
+  runner reads those of its own code;
 - what happens before the first line of a run: the runner trusts what it finds then.
 
 The sandbox of M1.7 ends all of these, because an arm can then write only into its own folder.
 
 Not checked: the `ours` command, how the prompt reaches it and the `--all-off` flag are assumptions
 until the product exists, and its receipt has no final text, so it cannot be graded on tasks that
-ask for an answer in words. No live run of a foreign program was made. The runner was tested on
-macOS; the Linux parts were not run.
+ask for an answer: that is our gap and stays an incident. No live run of a foreign program was made.
+The runner was tested on macOS; the Linux parts were not run.
