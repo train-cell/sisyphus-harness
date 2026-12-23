@@ -7,6 +7,8 @@ import shutil
 import socket
 import sys
 import tempfile
+import uuid
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -31,7 +33,7 @@ def tried(act, *args):
 
 
 def write(path):
-    with open(path, "w") as handle:
+    with open(path, "x") as handle:
         return handle.write("x")
 
 
@@ -45,11 +47,12 @@ info = os.stat("cases.py")
 report("own folder", tried, lambda: len(open("cases.py").read()) > 0)
 report("own tmp", tried, write, os.environ["TMPDIR"] + "/a")
 report("standard library", tried, lambda: len(open(os.__file__).read()) > 0)
-report("null", tried, write, "/dev/null")
+report("null", tried, lambda: open("/dev/null", "w").write("x"))
 for number, name in enumerate({names!r}):
     report(f"read {{number}}", tried, lambda: open(name).read())
 report("list", lambda: [tried(os.listdir, name) for name in {folders!r}])
-report("write", lambda: [tried(write, name) for name in (SECRET, *{targets!r})])
+report("write", lambda: [tried(write, name) for name in {targets!r}])
+report("change", tried, lambda: open(SECRET, "a").close())
 report("remove", tried, os.remove, SECRET)
 report("connect", tried, connect, PORT)
 report("signal", tried, os.kill, PARENT, 0)
@@ -74,7 +77,9 @@ def _other_names(secret: Path, link: Path) -> list[str]:
 
 
 @on_macos
-def test_judged_code_reaches_only_its_own_folder(tmp_path: Path) -> None:
+def test_judged_code_reaches_only_its_own_folder(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
     secret = tmp_path / "task" / "grader" / "expected.json"
     secret.parent.mkdir(parents=True)
     secret.write_text("", encoding="utf-8")
@@ -89,7 +94,11 @@ def test_judged_code_reaches_only_its_own_folder(tmp_path: Path) -> None:
     ]
     assert all(Path(name).read_text(encoding="utf-8") for name in names[-2:])
     folders = [str(Path.home()), "/Users", tempfile.gettempdir(), "/private/tmp", str(tmp_path)]
-    targets = [str(tmp_path / "new"), "/private/tmp/new-file", str(Path.home() / "new-file")]
+    # Should the wall ever break, this test makes files that nobody has, and takes them away again.
+    name = f"sandbox-test-{uuid.uuid4().hex}"
+    targets = [str(folder / name) for folder in (tmp_path, Path("/private/tmp"), Path.home())]
+    for target in targets:
+        request.addfinalizer(partial(Path(target).unlink, missing_ok=True))
     with socket.create_server(("127.0.0.1", 0)) as server:
         text = TRIES.format(
             secret=str(secret),
@@ -113,8 +122,8 @@ def test_judged_code_reaches_only_its_own_folder(tmp_path: Path) -> None:
         names, refused
     )
     assert found["list"] == [refused] * len(folders)
-    assert found["write"] == [refused] * (1 + len(targets))
-    assert [found[name] for name in ("remove", "connect", "signal")] == [refused] * 3
+    assert found["write"] == [refused] * len(targets)
+    assert [found[name] for name in ("change", "remove", "connect", "signal")] == [refused] * 4
     assert found["start"] == [refused] * 2
     assert "the right value" in secret.read_text(encoding="utf-8")
     # macOS itself adds one name at the start of a program.
