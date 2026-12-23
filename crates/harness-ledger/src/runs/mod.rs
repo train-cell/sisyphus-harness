@@ -1,21 +1,25 @@
 //! Runs: submit, read, lease, resume and the receipt (decision 0002, "Durable changes" and plan H1).
 //!
 //! Each function here is one transaction. `transitions` holds the state table, `finish` the moves to a
-//! state that the receipt ends, `events` the run events with their state changes and effects.
+//! state that the receipt ends, `events` the run events with their state changes and effects, `lost` a run without its
+//! worker.
 
 mod commands;
 mod events;
 mod finish;
+mod lost;
 mod transitions;
 
 pub use crate::stream::{Feed, feed};
 pub use commands::{Answer, CommandKey};
 pub use events::{EventDraft, EventReceipt, RunEventRequest, append_event, events_after};
 pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition};
+pub use lost::{CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, close, take_over};
 pub use transitions::{ALL_STATES, allowed, is_terminal};
 
 pub(crate) use commands::{fresh, lookup, request_digest, store};
 pub(crate) use events::{insert_event, insert_state_event};
+pub(crate) use finish::open_effects;
 
 use crate::clock::utc_input;
 use crate::codec::{canonical, enum_of, from_stored, text_of, to_json};

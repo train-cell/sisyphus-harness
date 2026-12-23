@@ -54,13 +54,68 @@ pub struct EventReceipt {
     pub run_seq: i64,
     /// The state of the run after the event.
     pub state: RunState,
+    /// The IDs of the effects that the event prepared, in the order of the request.
+    pub effect_ids: Vec<String>,
 }
 
-/// Appends one event to a run, with its state change and its effects, in one transaction.
+/// The members of a payload with which the ledger itself tells the state and the end of a run. A follower believes
+/// them, so an event of a worker cannot carry them.
+const LEDGER_MEMBERS: [&str; 5] = [
+    "state",
+    "state_reason",
+    "terminal_state",
+    "cancel_note",
+    "pruned",
+];
+
+/// Refuses an event that says what only the ledger may say, or that asks for what an event cannot give.
+fn check_request(request: &RunEventRequest) -> Result<()> {
+    let rule = |path: &str, message: &str| {
+        Err(LedgerError::ContractRule {
+            path: path.into(),
+            message: message.into(),
+        })
+    };
+    if request.draft.event_type == RunEventType::Done {
+        return rule(
+            "/event_type",
+            "a run is done when it ends with its receipt, not by an event",
+        );
+    }
+    if let Some(member) = LEDGER_MEMBERS
+        .iter()
+        .find(|member| request.draft.payload.get(member).is_some())
+    {
+        return rule(
+            &format!("/payload/{member}"),
+            "only the ledger writes this member",
+        );
+    }
+    match (&request.next_state, &request.state_reason) {
+        (None, Some(_)) => return rule("/state_reason", "a reason belongs to a change of state"),
+        (_, Some(reason)) => super::finish::validate_reason(reason)?,
+        _ => {}
+    }
+    if request
+        .effects
+        .iter()
+        .any(|effect| effect.approval_id.is_some())
+    {
+        return rule(
+            "/effects",
+            "an effect with an approval is prepared by consuming the approval",
+        );
+    }
+    Ok(())
+}
+
+/// Appends one event to a run, with its state change and its effects, in one transaction. The new state and its reason
+/// stand in the payload of the event, so a follower hears of the change.
 pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer<EventReceipt>> {
     let digest = super::request_digest(
         &serde_json::to_value(request).map_err(|error| LedgerError::Internal(error.to_string()))?,
     );
+    check_request(request)?;
     let now = ledger.now();
     if let Some(key) = &request.key {
         // A replay only reads its stored receipt, so it works on low disk too.
@@ -100,12 +155,25 @@ pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer
                     to: text_of(&to)?,
                 });
             }
+            super::finish::check_reconciled(tx, &record, to)?;
         }
-        for effect in &request.effects {
-            effects::insert_prepared(ledger, tx, &request.run_id, effect, &now)?;
+        if !request.effects.is_empty() {
+            effects::check_may_act(request.next_state.unwrap_or(record.state))?;
+        }
+        let effect_ids = request
+            .effects
+            .iter()
+            .map(|effect| effects::insert_prepared(ledger, tx, &request.run_id, effect, &now))
+            .collect::<Result<Vec<_>>>()?;
+        let mut draft = request.draft.clone();
+        if let (Some(to), Some(payload)) = (request.next_state, draft.payload.as_object_mut()) {
+            payload.insert("state".into(), text_of(&to)?.into());
+            if let Some(reason) = &request.state_reason {
+                payload.insert("state_reason".into(), reason.as_str().into());
+            }
         }
         let command_id = request.key.as_ref().map(|key| key.command_id.as_str());
-        let run_seq = insert_event(tx, &record, &request.draft, command_id, &now)?;
+        let run_seq = insert_event(tx, &record, &draft, command_id, &now)?;
         let state = match request.next_state {
             Some(to) => {
                 tx.execute(
@@ -120,6 +188,7 @@ pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer
             run_id: request.run_id.clone(),
             run_seq,
             state,
+            effect_ids,
         };
         if let Some(key) = &request.key {
             commands::store(tx, key, "run.append_event", &digest, &receipt, &now)?;

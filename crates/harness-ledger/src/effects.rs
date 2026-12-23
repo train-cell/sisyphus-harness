@@ -76,10 +76,15 @@ pub fn prepare(
     let now = ledger.now();
     ledger.write(|tx| {
         check_open_run(tx, run_id, lease_epoch)?;
+        check_may_act(runs::load(tx, run_id)?.state)?;
         let id = insert_prepared(ledger, tx, run_id, effect, &now)?;
         get_in(tx, &id)
     })
 }
+
+/// The most effects of one run that may be open at the same time. The receipt of a run lists them all and holds 10,000,
+/// so a run with more could never end.
+pub const MAX_OPEN_EFFECTS: i64 = 1_000;
 
 /// Inserts an effect in state `prepared`. The caller holds the transaction and has checked the run.
 pub(crate) fn insert_prepared(
@@ -89,6 +94,12 @@ pub(crate) fn insert_prepared(
     effect: &NewEffect,
     now: &str,
 ) -> Result<String> {
+    if runs::open_effects(transaction, run_id)? >= MAX_OPEN_EFFECTS {
+        return Err(LedgerError::ContractRule {
+            path: "/effects".into(),
+            message: "the run has as many open effects as it may have".into(),
+        });
+    }
     let id = ledger.new_id("effect");
     // The receipt of the run lists its open effects as this type, so an effect that does not fit would stand in the way
     // of every end of the run.
@@ -121,37 +132,112 @@ pub(crate) fn insert_prepared(
     Ok(id)
 }
 
+/// What is known about an effect after it was dispatched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// It happened.
+    Confirmed,
+    /// Nobody knows whether it happened, for example after a timeout. A timeout is never proof of failure.
+    Unknown,
+}
+
 /// Marks a prepared effect as dispatched. This is written before the external call starts.
 pub fn dispatch(ledger: &Ledger, effect_id: &str, lease_epoch: i64) -> Result<EffectRecord> {
-    move_state(ledger, effect_id, lease_epoch, EffectState::Dispatched)
+    ledger.write(|tx| dispatch_in(ledger, tx, None, effect_id, lease_epoch))
+}
+
+/// `dispatch` in a transaction of the caller, for the command path (decision 0002). With a run, the effect must belong
+/// to it; otherwise it is `NotFound`, and nothing changes. A run that waits or reconciles dispatches nothing.
+pub fn dispatch_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    run_id: Option<&str>,
+    effect_id: &str,
+    lease_epoch: i64,
+) -> Result<EffectRecord> {
+    let record = of_run(tx, run_id, effect_id)?;
+    check_open_run(tx, &record.run_id, lease_epoch)?;
+    if !allowed(record.state, EffectState::Dispatched) {
+        return Err(transition_error(record.state, EffectState::Dispatched)?);
+    }
+    check_may_act(runs::load(tx, &record.run_id)?.state)?;
+    set_state(tx, effect_id, EffectState::Dispatched, &ledger.now())?;
+    get_in(tx, effect_id)
 }
 
 /// Marks a dispatched effect as confirmed.
 pub fn confirm(ledger: &Ledger, effect_id: &str, lease_epoch: i64) -> Result<EffectRecord> {
-    move_state(ledger, effect_id, lease_epoch, EffectState::Confirmed)
+    ledger.write_with(Space::Reserve, |tx| {
+        settle_in(ledger, tx, None, effect_id, lease_epoch, Outcome::Confirmed)
+    })
 }
 
 /// Marks an effect whose outcome is not known, for example after a timeout or a crash. Its run waits for
 /// reconciliation.
 pub fn mark_unknown(ledger: &Ledger, effect_id: &str, lease_epoch: i64) -> Result<EffectRecord> {
-    let now = ledger.now();
     ledger.write_with(Space::Reserve, |tx| {
-        let record = get_in(tx, effect_id)?;
-        check_lease(tx, &record.run_id, lease_epoch)?;
-        if !allowed(record.state, EffectState::Unknown) {
-            return Err(transition_error(record.state, EffectState::Unknown)?);
-        }
-        set_state(tx, effect_id, EffectState::Unknown, &now)?;
-        let run = runs::load(tx, &record.run_id)?;
-        if !is_terminal(run.state) && run.state != RunState::Reconciling {
-            tx.execute(
-                "UPDATE runs SET state = 'reconciling', state_reason = 'effect_unknown', updated_at = ?2 WHERE run_id = ?1",
-                params![record.run_id, now],
-            )?;
-            runs::insert_state_event(tx, &record.run_id, None, &now)?;
-        }
-        get_in(tx, effect_id)
+        settle_in(ledger, tx, None, effect_id, lease_epoch, Outcome::Unknown)
     })
+}
+
+/// Records the outcome of an effect in a transaction of the caller. With a run, the effect must belong to it. The run
+/// may have ended in between: what happened is recorded all the same.
+pub fn settle_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    run_id: Option<&str>,
+    effect_id: &str,
+    lease_epoch: i64,
+    outcome: Outcome,
+) -> Result<EffectRecord> {
+    let now = ledger.now();
+    let record = of_run(tx, run_id, effect_id)?;
+    let run = check_lease(tx, &record.run_id, lease_epoch)?;
+    let to = match outcome {
+        Outcome::Confirmed => EffectState::Confirmed,
+        Outcome::Unknown => EffectState::Unknown,
+    };
+    if !allowed(record.state, to) {
+        return Err(transition_error(record.state, to)?);
+    }
+    set_state(tx, effect_id, to, &now)?;
+    if to == EffectState::Unknown && !is_terminal(run.state) && run.state != RunState::Reconciling {
+        tx.execute(
+            "UPDATE runs SET state = 'reconciling', state_reason = 'effect_unknown', updated_at = ?2 WHERE run_id = ?1",
+            params![record.run_id, now],
+        )?;
+        runs::insert_state_event(tx, &record.run_id, None, &now)?;
+    }
+    get_in(tx, effect_id)
+}
+
+/// The effect with this ID. With a run, the effect must belong to it: the effect of another run is as unknown to the
+/// caller as one that does not exist.
+fn of_run(tx: &Transaction<'_>, run_id: Option<&str>, effect_id: &str) -> Result<EffectRecord> {
+    let record = get_in(tx, effect_id)?;
+    if run_id.is_some_and(|run| run != record.run_id) {
+        return Err(LedgerError::NotFound(
+            "no effect of this run has this ID".into(),
+        ));
+    }
+    Ok(record)
+}
+
+/// A run that waits for a person, is paused or reconciles changes nothing outside: what it waits for comes first.
+pub(crate) fn check_may_act(state: RunState) -> Result<()> {
+    match state {
+        RunState::Reconciling => Err(LedgerError::ReconcileRequired(
+            "the run changes nothing more until its open effects are reconciled".into(),
+        )),
+        RunState::WaitingInput | RunState::WaitingApproval | RunState::Paused => {
+            Err(LedgerError::InvalidTransition {
+                from: text_of(&state)?,
+                to: "effect".into(),
+            })
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Reconciles an unknown effect after somebody has looked at the outside world.
@@ -170,12 +256,7 @@ pub fn reconcile_in(
     effect_id: &str,
 ) -> Result<EffectRecord> {
     let now = ledger.now();
-    let record = get_in(tx, effect_id)?;
-    if run_id.is_some_and(|run| run != record.run_id) {
-        return Err(LedgerError::NotFound(
-            "no effect of this run has this ID".into(),
-        ));
-    }
+    let record = of_run(tx, run_id, effect_id)?;
     if !allowed(record.state, EffectState::Reconciled) {
         return Err(transition_error(record.state, EffectState::Reconciled)?);
     }
@@ -198,34 +279,6 @@ pub fn list_for_run(ledger: &Ledger, run_id: &str) -> Result<Vec<EffectRecord>> 
             .query_map([run_id], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         ids.iter().map(|id| get_row(connection, id)).collect()
-    })
-}
-
-fn move_state(
-    ledger: &Ledger,
-    effect_id: &str,
-    lease_epoch: i64,
-    to: EffectState,
-) -> Result<EffectRecord> {
-    let now = ledger.now();
-    // A dispatch begins something new. A confirmation is the outcome of what was dispatched.
-    let space = if to == EffectState::Confirmed {
-        Space::Reserve
-    } else {
-        Space::Normal
-    };
-    ledger.write_with(space, |tx| {
-        let record = get_in(tx, effect_id)?;
-        if to == EffectState::Dispatched {
-            check_open_run(tx, &record.run_id, lease_epoch)?;
-        } else {
-            check_lease(tx, &record.run_id, lease_epoch)?;
-        }
-        if !allowed(record.state, to) {
-            return Err(transition_error(record.state, to)?);
-        }
-        set_state(tx, effect_id, to, &now)?;
-        get_in(tx, effect_id)
     })
 }
 
