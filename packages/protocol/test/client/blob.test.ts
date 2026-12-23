@@ -63,8 +63,9 @@ describe("a reply too large", () => {
         return true;
       }
       if (hook.request.method === "store.get_blob") {
+        const { project_id } = hook.request.params as { project_id: string };
         hook.write(
-          `${JSON.stringify({ jsonrpc: "2.0", id: hook.request.id, result: { sha256: digest, size: 4, offset: 0, data_hex: "00000000" } })}\n`,
+          `${JSON.stringify({ jsonrpc: "2.0", id: hook.request.id, result: { sha256: digest, project_id, total: 4, offset: 0, length: 4, data_hex: "00000000" } })}\n`,
         );
         return true;
       }

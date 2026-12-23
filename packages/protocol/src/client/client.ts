@@ -314,7 +314,7 @@ export class KernelClient {
       const data = Buffer.from(range.data_hex, "hex");
       if (
         range.sha256 !== sha256 ||
-        range.size !== size ||
+        range.total !== size ||
         range.offset !== offset ||
         data.length !== length
       ) {

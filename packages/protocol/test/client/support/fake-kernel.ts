@@ -189,7 +189,8 @@ export async function startFakeKernel(
           return;
         }
         if (request.method === "store.get_blob") {
-          const { sha256, offset, length } = request.params as {
+          const { project_id, sha256, offset, length } = request.params as {
+            project_id: string;
             sha256: string;
             offset: number;
             length: number;
@@ -202,7 +203,9 @@ export async function startFakeKernel(
           socket.write(
             reply(request.id, {
               sha256,
-              size: blob.length,
+              project_id,
+              total: blob.length,
+              length: chunk.length,
               offset,
               data_hex: chunk.toString("hex"),
             }),

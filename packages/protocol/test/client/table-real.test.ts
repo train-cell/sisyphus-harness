@@ -1,0 +1,243 @@
+import { afterEach, describe, expect, it } from "vitest";
+
+import { KernelClient } from "../../src/client/client.ts";
+import {
+  killKernel,
+  makeHome,
+  type RunningKernel,
+  removeHomes,
+  startKernel,
+} from "./support/real-kernel.ts";
+
+/** A SHA-256 of nothing: a valid digest for the calls that need one. */
+const DIGEST = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+const UTC = "2020-01-01T00:00:00.000Z";
+
+const running: RunningKernel[] = [];
+const clients: KernelClient[] = [];
+afterEach(async () => {
+  for (const client of clients.splice(0)) client.close();
+  for (const kernel of running.splice(0)) await killKernel(kernel);
+  await removeHomes();
+});
+
+interface Outcome {
+  readonly method: string;
+  readonly code: string | null;
+}
+
+/** The string at a path of keys in an answer, or "none" when the answer does not have it (a placeholder ID). */
+function field(answer: unknown, ...keys: string[]): string {
+  let value: unknown = answer;
+  for (const key of keys) {
+    if (typeof value !== "object" || value === null) return "none";
+    value = (value as Record<string, unknown>)[key];
+  }
+  return typeof value === "string" ? value : "none";
+}
+
+/**
+ * The client checks every answer against the table. A call that the kernel refuses with a kernel code is accepted;
+ * an answer that does not have its table type (ERR_ANSWER_INVALID) is a fault of the kernel, and the test names it.
+ */
+describe("the typed table against the real kernel", () => {
+  it("every ledger, store and records method answers its table type, or is refused with a kernel code", async () => {
+    const home = await makeHome();
+    running.push(await startKernel(home));
+    const client = await KernelClient.connect({ appHome: home, as: "system" });
+    clients.push(client);
+    const outcomes: Outcome[] = [];
+    // Calls a method by its name. The answer is kept for the calls that follow; a failure is recorded, not thrown.
+    const step = async (method: string, params: object): Promise<unknown> => {
+      try {
+        const answer = await (client.call as (m: string, p: object) => Promise<unknown>)(
+          method,
+          params,
+        );
+        outcomes.push({ method, code: null });
+        return answer;
+      } catch (error) {
+        outcomes.push({ method, code: (error as { code?: string }).code ?? "unknown" });
+        return undefined;
+      }
+    };
+
+    await step("kernel.ping", {});
+    await step("kernel.version", {});
+    await step("kernel.health", {});
+    await step("kernel.resource_status", {});
+    await step("ledger.session_create", {
+      session_id: "sess-s",
+      surface: "tui",
+      mode: "ask",
+      model_profile: "default",
+      project_id: "proj-alpha",
+    });
+    await step("ledger.session_get", { session_id: "sess-s" });
+    await step("ledger.session_list", { project_id: "proj-alpha", limit: 10 });
+    await step("ledger.session_update", { session_id: "sess-s", status: "idle" });
+    await step("ledger.record_telemetry", {
+      origin_id: "o1",
+      session_hash: DIGEST,
+      model_id: "m",
+      provider_id: "p",
+      kind: "task_done",
+      artifact_versions: {},
+      prompt_tokens: 1,
+      cached_tokens: 0,
+      completion_tokens: 1,
+      wall_ms: 1,
+      metadata: {},
+    });
+    await step("ledger.query_telemetry", { kind: null, since_utc: UTC, limit: 10 });
+    await step("ledger.query_gaps", { since_utc: UTC });
+    await step("ledger.write_span", {
+      trace_id: "t1",
+      name: "harness.turn",
+      start_ns: 1,
+      end_ns: 2,
+      status: "OK",
+      attributes: {},
+      events: [],
+    });
+    await step("ledger.query_trace", { trace_id: "t1" });
+    await step("ledger.save_turn_snapshot", {
+      session_id: "sess-s",
+      turn_index: 0,
+      model_id: "m",
+      tokenizer_profile_id: "tp",
+      context_budget: {},
+      messages_manifest: {},
+      hooks_executed: [],
+      pinned_state: {},
+    });
+    await step("ledger.get_turn_snapshots", { session_id: "sess-s", turn_index: 0 });
+    await step("ledger.fork_session", { source_id: "sess-s", at_turn: 0 });
+    await step("ledger.append_stream_event", { run_id: "run-none", lease_epoch: 1, text: "x" });
+    await step("ledger.replay_stream_events", { run_id: "run-none", after_seq: 0, limit: 10 });
+    const enqueued = await step("ledger.outbox_enqueue", {
+      target: "t",
+      key: "k1",
+      payload: {},
+      next_retry_utc: UTC,
+    });
+    await step("ledger.outbox_ack", { outbox_id: field(enqueued, "outbox", "outbox_id") });
+    await step("ledger.save_handoff", {
+      project_id: "proj-alpha",
+      repo_root: "/Users/example/projects/alpha",
+      session_id: "sess-s",
+      compaction_epoch: 0,
+      pinned_state: {},
+      summary_md: "x",
+    });
+    await step("ledger.get_latest_handoff", { session_id: "sess-s" });
+    await step("ledger.prune_expired", {});
+    const entry = await step("ledger.append_entry", {
+      session_id: "sess-s",
+      turn_index: 0,
+      role: "user",
+      body: "hi",
+    });
+    await step("ledger.get_branch", { leaf_entry_id: field(entry, "entry_id") });
+    await step("ledger.session_search", { session_id: "sess-s", query: "hi", limit: 5 });
+
+    const job = await step("cron.register", {
+      name: "j",
+      schedule_expr: "0 * * * *",
+      timezone: "UTC",
+      origin: "human",
+      blueprint_sha256: DIGEST,
+    });
+    const jobId = field(job, "job_id");
+    await step("cron.list", {});
+    await step("cron.pause", { job_id: jobId });
+    await step("cron.resume", { job_id: jobId });
+    await step("cron.record_execution", {
+      job_id: jobId,
+      scheduled_utc: UTC,
+      started_utc: UTC,
+      finished_utc: UTC,
+      ok: true,
+      tokens_used: 0,
+    });
+    await step("cron.history", { job_id: jobId });
+    await step("flags.set", { flag_id: "f", model_id: "m", enabled: true, proven_benefit: false });
+    await step("flags.get", { flag_id: "f", model_id: "m" });
+    await step("flags.list", {});
+    await step("profiles.stage", {
+      profile_id: "p",
+      model_id: "m",
+      model_version: "1",
+      settings: {},
+    });
+    await step("profiles.get", { profile_id: "p" });
+    await step("profiles.list", {});
+    await step("memory.index_sync", { project_id: "proj-alpha" });
+    await step("memory.fts_search", {
+      project_id: "proj-alpha",
+      query: "x",
+      for_ai: false,
+      limit: 5,
+    });
+    await step("memory.get_note", { note_id: "n" });
+    await step("memory.list_probation", { project_id: "proj-alpha" });
+    await step("arena.register_experiment", {
+      experiment_id: "e",
+      hypothesis: "h",
+      primary_outcome: "o",
+      margin: 0.1,
+      max_attempts: 3,
+      stopping_rule: "s",
+      scorer_sha256: DIGEST,
+      registered_utc: UTC,
+    });
+    await step("arena.record_run", {
+      arena_run_id: "ar",
+      experiment_id: "e",
+      purpose: "baseline",
+      arm: "a",
+      model_id: "m",
+      suite_id: "s",
+      suite_sha256: DIGEST,
+      started_utc: UTC,
+    });
+    await step("arena.record_result", {
+      arena_run_id: "ar",
+      result: { task_id: "t", repetition: 1, outcome: "solved", evidence_sha256: DIGEST },
+    });
+    await step("arena.report", { experiment_id: "e" });
+
+    const idea = await step("ideas.add", { source_url: "https://example.com/x", summary: "s" });
+    await step("ideas.list", {});
+    await step("ideas.resolve", { idea_id: field(idea, "idea_id"), to: "testing" });
+
+    const blob = await step("store.put_blob", {
+      project_id: "proj-alpha",
+      retention_class: "session",
+      data_hex: "00ff",
+    });
+    await step("store.get_blob", {
+      sha256: field(blob, "sha256") === "none" ? DIGEST : field(blob, "sha256"),
+      project_id: "proj-alpha",
+      offset: 0,
+      length: 2,
+    });
+    await step("store.list_artifacts", {});
+    await step("store.list_organs", {});
+    await step("store.check_drift", { artifact_id: "a" });
+    await step("store.get_manifest", { artifact_id: "a", sha256: DIGEST });
+
+    // Refused with a kernel code is the expected answer for a placeholder ID; anything else is a fault.
+    const expectedRefusals = new Set(["ERR_NOT_FOUND"]);
+    const wrongAnswers = outcomes
+      .filter((o) => o.code === "ERR_ANSWER_INVALID")
+      .map((o) => o.method);
+    const unexpected = outcomes
+      .filter(
+        (o) => o.code !== null && o.code !== "ERR_ANSWER_INVALID" && !expectedRefusals.has(o.code),
+      )
+      .map((o) => `${o.method}: ${o.code}`);
+    expect(wrongAnswers).toEqual([]);
+    expect(unexpected).toEqual([]);
+  }, 120_000);
+});
