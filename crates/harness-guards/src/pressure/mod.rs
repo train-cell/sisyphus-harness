@@ -1,4 +1,4 @@
-//! Room on this machine (plan §10.6, H8, H9): memory, load, battery and heat. Work of a person goes first. Work in the
+//! Room on this machine (plan §10.6, H8, H9): memory, load, graphics processor, battery and heat. Work of a person goes first. Work in the
 //! background waits while the machine has no room, and also while nobody can say whether it has.
 
 pub mod linux;
@@ -13,6 +13,8 @@ use std::fmt;
 pub const LOW_BATTERY_PERCENT: u8 = 20;
 /// With one waiting program for each core, every new one makes the others slower.
 const BUSY_LOAD: f64 = 1.0;
+/// A model that answers on this machine keeps its graphics processor above this.
+const BUSY_GPU_PERCENT: u8 = 80;
 
 /// How bad it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -59,6 +61,8 @@ pub struct Reading {
     pub memory_total_bytes: Option<u64>,
     /// Programs that run or wait, for each core, over the last minute.
     pub load_per_core: Option<f64>,
+    /// The busiest graphics processor. Its memory is a part of `memory` on a Mac.
+    pub gpu_busy_percent: Option<u8>,
     pub battery: Battery,
     pub heat: Option<Level>,
 }
@@ -78,6 +82,7 @@ pub enum Reason {
     MemoryUnknown,
     Load,
     LoadUnknown,
+    Gpu,
     Battery,
     BatteryUnknown,
     Heat,
@@ -92,6 +97,7 @@ impl Reason {
             Self::MemoryUnknown => "memory_unknown",
             Self::Load => "load",
             Self::LoadUnknown => "load_unknown",
+            Self::Gpu => "gpu",
             Self::Battery => "battery",
             Self::BatteryUnknown => "battery_unknown",
             Self::Heat => "heat",
@@ -116,12 +122,18 @@ pub fn reasons(reading: &Reading, foreground: usize) -> Vec<Reason> {
         Some(load) if load.is_finite() => found.push(Reason::Load),
         _ => found.push(Reason::LoadUnknown),
     }
+    if reading
+        .gpu_busy_percent
+        .is_some_and(|busy| busy >= BUSY_GPU_PERCENT)
+    {
+        found.push(Reason::Gpu);
+    }
     match reading.battery {
         Battery::Unknown => found.push(Reason::BatteryUnknown),
         battery if battery.is_low() => found.push(Reason::Battery),
         _ => {}
     }
-    // Many machines say nothing about heat. That alone stops nobody, and the reading shows it.
+    // Many machines say nothing about heat or their graphics processor. That alone stops nobody, and the reading shows it.
     if reading.heat.is_some_and(|heat| heat > Level::Normal) {
         found.push(Reason::Heat);
     }

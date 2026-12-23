@@ -14,6 +14,7 @@ const FREE: Reading = Reading {
     memory_free_percent: Some(60),
     memory_total_bytes: Some(1 << 34),
     load_per_core: Some(0.3),
+    gpu_busy_percent: Some(10),
     battery: Battery::None,
     heat: Some(Level::Normal),
 };
@@ -60,8 +61,11 @@ fn every_lack_of_room_stops_it_and_so_does_every_gap_in_what_is_known() {
         [Reason::BatteryUnknown]
     );
     assert_eq!(with(&|r| r.heat = Some(Level::Warning)), [Reason::Heat]);
-    // Many machines have no such sensor.
+    assert_eq!(with(&|r| r.gpu_busy_percent = Some(79)), []);
+    assert_eq!(with(&|r| r.gpu_busy_percent = Some(80)), [Reason::Gpu]);
+    // Many machines have no such sensors.
     assert_eq!(with(&|r| r.heat = None), []);
+    assert_eq!(with(&|r| r.gpu_busy_percent = None), []);
 }
 
 /// A system folder of a Linux machine, written by the test.
@@ -192,6 +196,26 @@ fn heat_is_measured_against_the_limits_of_the_zone() {
 }
 
 #[test]
+fn the_busiest_graphics_processor_counts() {
+    let machine = Machine::new();
+    assert_eq!(machine.read().gpu_busy_percent, None);
+    for (card, percent) in [
+        ("card0", "12\n"),
+        ("card1", "91\n"),
+        ("card1-DP-1", "100\n"),
+    ] {
+        machine.put(
+            &format!("sys/class/drm/{card}/device/gpu_busy_percent"),
+            percent,
+        );
+    }
+    assert_eq!(machine.read().gpu_busy_percent, Some(91));
+    assert_eq!(reasons(&machine.read(), 0), [Reason::Gpu]);
+    machine.put("sys/class/drm/card1/device/gpu_busy_percent", "101\n");
+    assert_eq!(machine.read().gpu_busy_percent, Some(12));
+}
+
+#[test]
 fn this_machine_answers() {
     let read = pressure::of_this_machine().read();
     println!("{read:?}");
@@ -200,6 +224,8 @@ fn this_machine_answers() {
         assert!(read.memory_total_bytes.unwrap() >= 1 << 30);
         assert!(read.memory_free_percent.unwrap() <= 100);
         assert_ne!(read.battery, Battery::Unknown);
+        // A Mac in a virtual machine may have no graphics processor that tells its load.
+        assert!(read.gpu_busy_percent.is_none_or(|percent| percent <= 100));
     }
     if cfg!(any(target_os = "macos", target_os = "linux")) {
         assert!(read.load_per_core.unwrap() >= 0.0);

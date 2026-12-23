@@ -105,6 +105,25 @@ impl Files {
         }
     }
 
+    /// The busiest graphics processor. The driver of AMD writes this file, and others do not.
+    fn gpu(&self) -> Option<u8> {
+        const FOLDER: &str = "sys/class/drm";
+        let is_card = |name: &&String| {
+            name.strip_prefix("card").is_some_and(|number| {
+                !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        };
+        let busy = |name: &String| {
+            let text = self.text(&format!("{FOLDER}/{name}/device/gpu_busy_percent"))?;
+            text.trim()
+                .parse()
+                .ok()
+                .filter(|percent: &u8| *percent <= 100)
+        };
+        let names = self.names(FOLDER)?;
+        names.iter().filter(is_card).filter_map(busy).max()
+    }
+
     /// The hottest zone against the limits that it names itself.
     fn heat(&self) -> Option<Level> {
         const FOLDER: &str = "sys/class/thermal";
@@ -151,6 +170,7 @@ impl Sensors for Files {
             memory_free_percent: percent.and_then(|percent| u8::try_from(percent).ok()),
             memory_total_bytes: memory.map(|(total, _)| total),
             load_per_core: self.load(),
+            gpu_busy_percent: self.gpu(),
             battery: self.battery(),
             heat: self.heat(),
         }

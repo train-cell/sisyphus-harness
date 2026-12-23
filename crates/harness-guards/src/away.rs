@@ -129,8 +129,9 @@ impl Drop for Mode {
 }
 
 fn stop(child: &mut Child) {
-    // intentionally ignored: both fail only when the program has ended already.
+    // intentionally ignored: it fails only when the program has ended already.
     let _ = child.kill();
+    // intentionally ignored: it fails only when somebody has asked for the end before.
     let _ = child.wait();
 }
 

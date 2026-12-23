@@ -20,6 +20,9 @@ impl Sensors for Mac {
                 .filter(|percent| *percent <= 100),
             memory_total_bytes: system::number(c"hw.memsize"),
             load_per_core: system::load().map(|load| load / cores()),
+            gpu_busy_percent: system::gpu()
+                .and_then(|percent| u8::try_from(percent).ok())
+                .filter(|percent| *percent <= 100),
             battery: system::battery(),
             heat: match system::heat() {
                 Some(0) => Some(Level::Normal),
@@ -33,7 +36,7 @@ impl Sensors for Mac {
 
 #[allow(
     unsafe_code,
-    reason = "Only the system knows its memory pressure, its power source and its heat, and no crate of the project asks \
+    reason = "Only the system knows its memory pressure, its power source, its heat and its graphics processor, and no crate of the project asks \
               for them. Every call reads. Every text is a constant that ends with a zero byte. Every object that a `Copy` \
               function gives is released once, and what is read out of it is used before that."
 )]
@@ -72,6 +75,7 @@ mod system {
         fn CFEqual(one: Object, other: Object) -> u8;
         fn CFGetTypeID(object: Object) -> usize;
         fn CFNumberGetTypeID() -> usize;
+        fn CFDictionaryGetTypeID() -> usize;
         fn CFNumberGetValue(number: Object, kind: c_long, value: *mut c_void) -> u8;
     }
 
@@ -80,6 +84,16 @@ mod system {
         fn IOPSCopyPowerSourcesInfo() -> Object;
         fn IOPSCopyPowerSourcesList(blob: Object) -> Object;
         fn IOPSGetPowerSourceDescription(blob: Object, source: Object) -> Object;
+        fn IOServiceMatching(name: *const c_char) -> Object;
+        fn IOServiceGetMatchingServices(port: u32, matching: Object, found: *mut u32) -> c_int;
+        fn IOIteratorNext(iterator: u32) -> u32;
+        fn IOObjectRelease(object: u32) -> c_int;
+        fn IORegistryEntryCreateCFProperty(
+            entry: u32,
+            key: Object,
+            allocator: Object,
+            options: u32,
+        ) -> Object;
     }
 
     const UTF8: u32 = 0x0800_0100;
@@ -172,6 +186,47 @@ mod system {
                 && CFNumberGetValue(found, SIGNED_64, (&raw mut number).cast()) != 0
         };
         done.then_some(number)
+    }
+
+    /// An entry of the device tree, or a list of them, that this program has to release. 0 is none.
+    struct Entry(u32);
+
+    impl Drop for Entry {
+        fn drop(&mut self) {
+            if self.0 != 0 {
+                unsafe { IOObjectRelease(self.0) };
+            }
+        }
+    }
+
+    /// How busy the busiest graphics processor is, in percent. Its driver writes this number, and no header promises it.
+    pub(super) fn gpu() -> Option<i64> {
+        let key = Owned::text(c"PerformanceStatistics")?;
+        let mut found = 0;
+        // The call takes over the description of what is looked for.
+        let done = unsafe {
+            IOServiceGetMatchingServices(
+                0,
+                IOServiceMatching(c"IOAccelerator".as_ptr()),
+                &raw mut found,
+            )
+        };
+        if done != 0 {
+            return None;
+        }
+        let (all, mut busiest) = (Entry(found), None);
+        loop {
+            let one = Entry(unsafe { IOIteratorNext(all.0) });
+            if one.0 == 0 {
+                return busiest;
+            }
+            let numbers =
+                Owned::of(unsafe { IORegistryEntryCreateCFProperty(one.0, key.0, ptr::null(), 0) });
+            let busy = numbers
+                .filter(|numbers| unsafe { CFGetTypeID(numbers.0) == CFDictionaryGetTypeID() })
+                .and_then(|numbers| integer(numbers.0, c"Device Utilization %"));
+            busiest = busiest.max(busy);
+        }
     }
 
     /// The battery inside this machine. A battery of a mouse or of a UPS is another kind of source.

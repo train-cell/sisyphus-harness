@@ -213,8 +213,8 @@ impl Locks {
                     // The file could have been taken away between opening and locking. Then the lock is on a file without a
                     // name, and the next one would get another lock.
                     if is_at(&path, &file) {
-                        // intentionally ignored: the text is only for the message to the next one, and on a full disk a
-                        // rollback still needs its lock.
+                        // On a full disk a rollback still needs its lock.
+                        // intentionally ignored: the text is only for the message to the next one.
                         let _ = write_holder(&mut file, request.owner);
                         return Ok((path, file));
                     }

@@ -1,4 +1,4 @@
-# D: open number · Trust: how the sandbox, the rules and the approvals are built
+# D19 · Trust: how the sandbox, the rules and the approvals are built
 
 **Context.** Plan §6 and Appendix B say what must be refused. They name parts of Codex as a possible source for the sandbox and
 leave open how a refusal is reached. These choices were made while M1.2 part A was built, each after a real test had failed

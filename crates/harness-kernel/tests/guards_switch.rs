@@ -5,6 +5,7 @@
 mod common;
 
 use common::Home;
+use common::kills::{promote, stage_versions};
 use common::machine::{ok, refused, start_calm};
 use harness_kernel::table::METHODS;
 use serde_json::{Value, json};
@@ -131,6 +132,32 @@ fn stopping_works_while_another_program_holds_the_ledger() {
     assert_eq!(
         both(&ok(&mut system, "guards.killswitch_status", json!({}))),
         (false, false)
+    );
+}
+
+/// Plan Appendix B: a rollback and the removal of an organ stay possible while nothing new may be made.
+#[test]
+fn what_was_changed_can_be_undone_while_the_switch_is_off() {
+    let home = Home::new();
+    let mut kernel = start_calm(&home);
+    let folders: [(&str, &[u8]); 2] = [("tool-one", b"v1"), ("tool-two", b"v2")];
+    let versions = stage_versions(&mut home.system(), &home, "tool-d", &folders);
+    kernel.stop();
+    for version in &versions {
+        promote(&home, "tool-d", version);
+    }
+    home.config("killswitch.json", "{");
+    let _kernel = start_calm(&home);
+    let mut owner = home.owner();
+    let now = ok(&mut owner, "guards.killswitch_status", json!({}));
+    assert_eq!(both(&now), (false, false));
+    let back = json!({"artifact_id": "tool-d", "sha256": versions[0]});
+    let receipt = ok(&mut owner, "store.rollback", back);
+    assert_eq!(receipt["outcome"], json!("rolled_back"), "{receipt}");
+    ok(
+        &mut owner,
+        "store.archive_organ",
+        json!({"artifact_id": "tool-d"}),
     );
 }
 
