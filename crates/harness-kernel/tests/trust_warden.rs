@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 const RUN: &str = "run-1";
 /// Nothing of a command is left so long after its kernel.
 const LIMIT: Duration = Duration::from_secs(2);
+/// Then the warden clears up and ends. That has no promise in seconds, and a busy machine only makes it longer.
+const CLEARED: Duration = Duration::from_secs(120);
 /// Four processes that ignore the polite signals: the command, a child, a child in a session of its own, and one in a session
 /// of its own that also lost its parent. Each writes a line when it is there.
 const FAMILY: &str = r#"/usr/bin/perl -MPOSIX -e 'my $mark = shift; $SIG{$_} = "IGNORE" for qw(TERM HUP INT);
@@ -109,17 +111,21 @@ impl Scene {
             .count()
     }
 
-    /// Waits until nothing is left, and says how long that took.
+    /// Waits until nothing is left, and says when a program of the command was seen for the last time. It looks on until the warden and
+    /// the folder are gone too, because a command that was just starting can still appear.
     fn end(&self, since: Instant, what: &str) -> Duration {
+        let mut last = Duration::ZERO;
         loop {
+            let now = since.elapsed();
+            if self.lives() > 0 {
+                last = now;
+                assert!(now < LIMIT, "{what}: {:#?}", self.alive());
+            }
             let (alive, folders) = (self.alive(), self.folders());
             if alive.is_empty() && folders == 0 {
-                return since.elapsed();
+                return last;
             }
-            assert!(
-                since.elapsed() < LIMIT,
-                "{what}: {folders} folders and {alive:#?}"
-            );
+            assert!(now < CLEARED, "{what}: {folders} folders and {alive:#?}");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -237,7 +243,7 @@ fn the_next_kernel_ends_what_a_killed_warden_left() {
     }
     // The folder of the run goes after its last program, and the one of the other kernel stays.
     while scene.folders() > 1 {
-        assert!(since.elapsed() < LIMIT, "a folder is still there");
+        assert!(since.elapsed() < CLEARED, "a folder is still there");
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(other.lives() >= 4, "{:?}", other.alive());
