@@ -41,12 +41,12 @@ pub struct Newest {
 }
 
 impl Newest {
-    /// Seconds since the measurement; 0 for one that lies a little ahead.
+    /// Seconds since the measurement; 0 for one that lies a little ahead. `None` when it lies further ahead: the clock was wrong then, or it
+    /// is wrong now.
     #[must_use]
-    pub fn age_seconds(&self, now_ms: i64) -> i64 {
-        // `newest` has read the time; if it ever did not parse, the measurement would count as old and not as new.
-        let measured = utc_millis(&self.measured_utc).unwrap_or(0);
-        ((now_ms - measured) / 1000).max(0)
+    pub fn age_seconds(&self, now_ms: i64) -> Option<i64> {
+        let measured = utc_millis(&self.measured_utc)?;
+        (measured <= now_ms + AHEAD_MS).then(|| ((now_ms - measured) / 1000).max(0))
     }
 
     /// The profile as its contract type.

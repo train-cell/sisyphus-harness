@@ -43,7 +43,7 @@ function profileAt(measuredUtc: string, limit = 1): HardwareProfile {
   };
 }
 
-const answer = (age: number, changed: string[] = []): HardwareAnswer => ({
+const answer = (age: number | null, changed: string[] = []): HardwareAnswer => ({
   newest: {
     profile: profileAt("2026-12-23T10:00:00.000Z"),
     recorded_at: "2026-12-23T10:00:01.000Z",
@@ -95,6 +95,14 @@ describe("what the doctor says about the measurement", () => {
     expect(said.says).toMatch(words);
     expect(said.says).toMatch(/careful/);
     expect(said.says).toContain(KEPT);
+  });
+
+  it("the clock went back: nobody knows the age, and it does not say today", () => {
+    const said = measuredText(answer(null));
+    expect(said).toMatchObject({ state: "limited", next: expect.stringMatching(COMMAND) });
+    expect(said.says).toContain(KEPT);
+    expect(said.says).toMatch(/clock/);
+    expect(said.says).not.toMatch(/today|ago/);
   });
 
   it("a much older measurement still counts, and a new one is suggested", () => {

@@ -175,6 +175,21 @@ fn after_an_update_of_the_system_the_old_measurement_is_shown_and_does_not_count
     }
 }
 
+/// The clock was a year ahead at the measurement and is right again. The limits are still those of this computer.
+#[test]
+fn a_measurement_from_a_time_to_come_counts_and_has_no_age() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let profile = measured([1, 1, 1, 1]);
+    ok(&mut system, "ability.record_hardware", profile);
+    let later = "UPDATE hardware_profiles SET measured_utc = '2999-12-23T10:00:00.000Z'";
+    stored(&home, later);
+    let answer = ok(&mut system, "ability.hardware", json!({}));
+    assert_eq!(answer["newest"]["age_seconds"], Value::Null);
+    assert_eq!(answer["limits"], numbers("measured", [1, 1, 1, 1]));
+}
+
 /// Nobody hears that nothing was measured while the row is there and does not read. Work goes on with careful numbers, and the next
 /// measurement counts again.
 #[test]

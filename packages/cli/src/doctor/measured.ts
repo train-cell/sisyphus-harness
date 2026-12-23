@@ -40,6 +40,12 @@ export function measuredText({ newest, is_damaged, limits }: HardwareAnswer): Sa
       isOnlySystem ? "measured before a new version of the system" : "measured on another computer",
     );
   }
+  if (age === null)
+    return {
+      state: "limited",
+      says: `${numbers}, measured at a time that has not come yet, because the clock was changed`,
+      next: AGAIN,
+    };
   const days = Math.floor(age / DAY);
   const when = days === 0 ? "today" : `${count(days, "day")} ago`;
   const says = `${numbers}, measured ${when}`;

@@ -46,7 +46,7 @@ fn the_newest_profile_comes_back_as_it_was_given_with_its_greek_reasons() {
     let newest = hardware::newest(&ledger).unwrap().unwrap();
     assert_eq!(newest.profile, small);
     assert_eq!(newest.recorded_at, "2026-12-23T18:00:00.000Z");
-    assert_eq!(newest.age_seconds(START_MS), 60);
+    assert_eq!(newest.age_seconds(START_MS), Some(60));
     hardware::record(&ledger, &example("profile-large-mac")).unwrap();
     drop(ledger);
     let again = open_at(&home.ledger_path());
@@ -147,15 +147,19 @@ fn a_profile_that_does_not_explain_itself_is_refused() {
     }
 }
 
-/// A clock that is a little ahead is no reason to lose a measurement, and its age is never below zero.
+/// A clock that is a little ahead is no reason to lose a measurement, and its age is never below zero. But when the clock was wrong and
+/// went back, nobody knows the age, and "new" would be wrong for as long as it was ahead.
 #[test]
-fn a_measurement_of_a_minute_from_now_is_new() {
+fn a_measurement_of_a_minute_from_now_is_new_and_one_of_next_year_has_no_age() {
     let (_home, ledger) = fresh();
     let mut profile = example("profile-large-mac");
     profile["measured_utc"] = json!("2026-12-23T18:01:00Z");
     hardware::record(&ledger, &profile).unwrap();
     let newest = hardware::newest(&ledger).unwrap().unwrap();
-    assert_eq!(newest.age_seconds(START_MS), 0);
+    assert_eq!(newest.age_seconds(START_MS), Some(0));
+    let earliest = START_MS - 4 * 60 * 1000;
+    assert_eq!(newest.age_seconds(earliest), Some(0));
+    assert_eq!(newest.age_seconds(earliest - 1), None);
 }
 
 /// One bit of a text is enough: it is no JSON then, no text at all, or no time.

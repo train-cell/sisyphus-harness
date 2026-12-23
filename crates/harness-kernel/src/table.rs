@@ -1418,7 +1418,7 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("profile", "HardwareProfile"),
             ("recorded_at", "string"),
-            ("age_seconds", "integer"),
+            ("age_seconds", "integer|null"),
             ("changed", "[string]"),
         ],
     },

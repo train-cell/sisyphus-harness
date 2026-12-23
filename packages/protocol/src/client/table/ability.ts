@@ -9,7 +9,8 @@ type HardwareProfile = ContractTypes["HardwareProfile"];
 export interface HardwareNewest {
   readonly profile: HardwareProfile;
   readonly recorded_at: string;
-  readonly age_seconds: number;
+  /** Null when the measurement lies ahead of the clock, so that nobody knows its age. */
+  readonly age_seconds: number | null;
   readonly changed: string[];
 }
 
@@ -68,7 +69,7 @@ export const abilitySpecs: Specs<AbilityMethods> = {
         object<HardwareNewest>({
           profile: contract("HardwareProfile"),
           recorded_at: str,
-          age_seconds: int,
+          age_seconds: nullable(int),
           changed: list(str),
         }),
       ),

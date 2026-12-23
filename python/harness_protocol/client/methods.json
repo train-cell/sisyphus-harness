@@ -31,7 +31,10 @@
                   "t": "str"
                 },
                 "age_seconds": {
-                  "t": "int"
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
                 },
                 "changed": {
                   "t": "list",
