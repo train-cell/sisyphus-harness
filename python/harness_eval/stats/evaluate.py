@@ -16,8 +16,10 @@ from harness_protocol.canonical import canonical_json
 
 from harness_eval.stats import bounds
 from harness_eval.stats.bounds import Bounds
-from harness_eval.stats.effects import RATIOS, Evidence, RatioEvidence, compare
-from harness_eval.stats.plan import ALPHA, ComparisonPlan, Metric
+from harness_eval.stats.effects import Evidence, compare
+from harness_eval.stats.noise import noise_band
+from harness_eval.stats.plan import ALPHA, RATIOS, WEIGHTING, ComparisonPlan, Metric
+from harness_eval.stats.ratios import RatioEvidence
 from harness_eval.stats.result import (
     ArmSummary,
     Comparison,
@@ -27,11 +29,11 @@ from harness_eval.stats.result import (
     Problem,
     RatioResult,
 )
-from harness_eval.stats.rows import AttemptRow, Table, read_rows
+from harness_eval.stats.rows import AttemptRow, read_rows
 from harness_eval.stats.summary import summarize
 from harness_eval.stats.verdict import decide
 
-VERSION = 1
+VERSION = 2
 # The last bits of a logarithm differ between systems. So many digits are the same everywhere.
 _DIGITS = 12
 
@@ -54,21 +56,18 @@ class Evaluation:
         return next(item for item in self.arms if item.arm == name)
 
     def to_json(self) -> dict[str, object]:
-        plan = _plain(self.plan)
-        assert isinstance(plan, dict)
-        claim = self.plan.claim
-        plan["claim"] = {"label": claim.label, "margin": claim.margin, "pairs": claim.pairs}
         return {
             "version": VERSION,
             "method": {
                 "bounds": bounds.METHOD,
+                "weighting": WEIGHTING,
                 "seed": bounds.SEED,
                 "draws": bounds.DRAWS,
                 "level": ALPHA,
                 "minimum_families": bounds.MIN_FAMILIES,
-                "unseen_family_ratio": bounds.UNSEEN_RATIO,
             },
-            "plan": plan,
+            "plan": self.plan.to_json(),
+            "plan_sha256": self.plan.digest(),
             "arms": _plain(self.arms),
             "noise": _plain(self.noise),
             "comparisons": _plain(self.comparisons),
@@ -84,7 +83,7 @@ def evaluate(rows: Iterable[AttemptRow], plan: ComparisonPlan) -> Evaluation:
     `StatsError`; rows that are missing are named in the result."""
     table = read_rows(rows, plan)
     arms = tuple(summarize(table, arm) for arm in plan.arms)
-    noise = _noise_band(table)
+    noise = noise_band(table)
     evidence = tuple(compare(table, plan.baseline, name) for name in plan.candidates)
     decisions = decide(plan, evidence, noise)
     costs = {arm.arm: arm.values[Metric.COST].total for arm in arms}
@@ -93,41 +92,6 @@ def evaluate(rows: Iterable[AttemptRow], plan: ComparisonPlan) -> Evaluation:
         for item, decision in zip(evidence, decisions, strict=True)
     )
     return Evaluation(plan, arms, noise, comparisons, evidence)
-
-
-def _noise_band(table: Table) -> NoiseBand:
-    """Each declared arm against its own second run. The widest band counts."""
-    pairs = table.plan.noise
-    evidence = [compare(table, first, again) for first, again in pairs]
-    problems = [problem for item in evidence for problem in item.problems]
-    if problems or not pairs:
-        return NoiseBand(None, dict.fromkeys(RATIOS), pairs, tuple(problems))
-    holes = [
-        ratio.problem
-        for item in evidence
-        for ratio in item.ratios.values()
-        if ratio.problem is not None
-    ]
-    ratios = {metric: _widest(evidence, metric) for metric in RATIOS}
-    return NoiseBand(
-        success=_widest(evidence, Metric.SUCCESS),
-        ratios={m: None if width is None else math.exp(width) for m, width in ratios.items()},
-        pairs=pairs,
-        problems=tuple(holes),
-    )
-
-
-def _widest(evidence: Sequence[Evidence], metric: Metric) -> float | None:
-    """The largest difference that some pair does not exclude, in either direction. The difference
-    that was seen is no measure: two runs can be equal by luck."""
-    effects = [item.bounds(metric) for item in evidence]
-    limits = [
-        abs(limit)
-        for effect in effects
-        for limit in ((math.inf,) if effect is None else (effect.lower(), effect.upper()))
-    ]
-    widest = max(limits)
-    return None if math.isinf(widest) else widest
 
 
 def _comparison(
@@ -141,8 +105,10 @@ def _comparison(
         p=decision.p,
         p_corrected=decision.p_corrected,
         level=decision.level,
+        pairs=item.pairs,
         tasks=item.tasks,
         families=item.families,
+        families_at_least=plan.claim.families_at_least(decision.level),
         repetitions=plan.repetitions,
         wins=item.wins,
         losses=item.losses,
@@ -159,10 +125,10 @@ def _ratio(found: RatioEvidence | None, problems: Sequence[Problem]) -> RatioRes
     if found is None:
         return RatioResult(None, None, None, problems[0])
     return RatioResult(
-        per_task=_effect(found.per_task, is_ratio=True),
         per_solved=_effect(found.per_solved, is_ratio=True),
         totals=found.totals,
-        problem=found.problem,
+        geometric_mean=found.geometric,
+        problem=found.problem or found.above_limit,
     )
 
 

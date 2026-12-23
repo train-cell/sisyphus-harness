@@ -1,9 +1,12 @@
 """The noise band: the same arm against itself (plan §4 rule 5, §11.4)."""
 
+import math
 import random
+from statistics import fmean, stdev
 
 import pytest
 from harness_eval.stats import Evaluation, Metric, NoiseBand, evaluate
+from harness_eval.stats.distributions import student_t_quantile
 from harness_eval.stats.verdict import decide
 from tests.harness_eval.stats.synthetic import (
     OPEN_SUITE,
@@ -20,37 +23,42 @@ LARGE = (1,) * 125
 SAVING = {"ours": SAME, "ours again": SAME, "lean": Truth(ratio=0.7)}
 
 
-def test_a_band_has_a_width_when_both_runs_are_equal() -> None:
-    """Two equal replays show no difference. That does not make every difference a real one."""
-    arms = {"ours": (1.0, 1.0), "ours again": (1.0, 1.0), "lean": (1.0, 0.9)}
-    band = evaluate(fixed_rows(OPEN_SUITE, arms), plan_for(OPEN_SUITE)).noise
-    assert band.success is not None and band.success > 0.09
-    for metric in (Metric.COST, Metric.TOKENS, Metric.TIME):
-        factor = band.ratios[metric]
-        assert factor is not None and factor > 1.1
+def test_two_equal_runs_give_a_band_without_a_width_and_that_gives_no_win() -> None:
+    """An arm cannot be worse than itself, so nothing unseen is assumed for the band. The claim has
+    its own bound, and that one never shrinks to zero: three tasks more are not proven here."""
+    arms = {"ours": (0.5, 1.0), "ours again": (0.5, 1.0), "lean": (0.6, 1.0)}
+    result = evaluate(fixed_rows(OPEN_SUITE, arms), plan_for(OPEN_SUITE, primary=Metric.SUCCESS))
+    assert result.noise.success == 0.0
+    assert set(result.noise.ratios.values()) == {1.0}
+    lean = result.of("lean")
+    assert lean.success is not None and lean.success.estimate > 0.08
+    assert lean.verdict == "undecided"
+    assert "gain-not-proven" in [reason.code for reason in lean.reasons]
 
 
-def test_a_band_is_wider_than_the_difference_that_was_seen() -> None:
+def test_a_band_is_the_ordinary_bound_of_one_arm_against_itself() -> None:
+    """Wider than the difference that was seen, and the t interval over the families."""
     rows = rows_of(random.Random(3), OPEN_SUITE, SAVING)
     result = evaluate(rows, plan_for(OPEN_SUITE))
-    again = evaluate(
-        [row for row in rows if row.arm != "lean"],
-        plan_for(OPEN_SUITE, ["ours again"], noise=()),
-    ).of("ours again")
-    assert again.success is not None
+    shares: dict[str, dict[str, list[float]]] = {}
+    for row in rows:
+        if row.arm != "lean":
+            sign = 1 if row.arm == "ours again" else -1
+            tasks = shares.setdefault(row.family, {})
+            tasks.setdefault(row.task, []).append(sign * row.solved / 3)
+    values = [fmean(math.fsum(task) for task in tasks.values()) for tasks in shares.values()]
+    reach = student_t_quantile(0.95, 29) * stdev(values) / math.sqrt(30)
     assert result.noise.success is not None
-    assert result.noise.success > abs(again.success.estimate)
-    limits = (again.success.lower, again.success.upper)
-    assert None not in limits
-    assert result.noise.success == max(abs(limit) for limit in limits if limit is not None)
+    assert result.noise.success == pytest.approx(abs(fmean(values)) + reach, abs=1e-9)
+    assert result.noise.success > abs(fmean(values))
 
 
 def test_a_smaller_sample_has_a_wider_band() -> None:
-    arms = {"ours": (1.0, 1.0), "ours again": (1.0, 1.0), "lean": (1.0, 0.9)}
     widths = []
     for families in (10, 36, 125):
         shape = (1,) * families
-        widths.append(evaluate(fixed_rows(shape, arms), plan_for(shape)).noise.success)
+        rows = rows_of(random.Random(1), shape, SAVING)
+        widths.append(evaluate(rows, plan_for(shape)).noise.ratios[Metric.TOKENS])
     assert widths == sorted(widths, key=lambda width: -(width or 0))
 
 
@@ -121,7 +129,8 @@ def test_the_widest_of_several_bands_counts() -> None:
     world = World(noise=0.1, taste=0.0)
     arms = {"ours": SAME, "ours again": SAME, "lean": Truth(ratio=0.7), "lean again": SAME}
     rows = rows_of(random.Random(5), shape, arms, world)
-    one = evaluate([row for row in rows if row.arm != "lean again"], plan_for(shape)).noise
+    three = {arm: truth for arm, truth in arms.items() if arm != "lean again"}
+    one = evaluate(rows_of(random.Random(5), shape, three, world), plan_for(shape)).noise
     pairs = (("ours", "ours again"), ("lean", "lean again"))
     both = evaluate(rows, plan_for(shape, noise=pairs)).noise
     assert both.pairs == pairs
@@ -132,7 +141,7 @@ def test_the_widest_of_several_bands_counts() -> None:
 def test_an_unknown_value_leaves_a_hole_only_in_its_own_band() -> None:
     rows = rows_of(random.Random(1), OPEN_SUITE, SAVING)
     first = next(row for row in rows if row.arm == "ours again")
-    rows = change(rows, {"arm": "ours again", "attempt": first.attempt}, cost_usd=None)
+    rows = change(rows, {"attempt": first.attempt}, cost_usd=None)
     band = evaluate(rows, plan_for(OPEN_SUITE)).noise
     assert band.ratios[Metric.COST] is None
     assert band.ratios[Metric.TOKENS] == pytest.approx(band.ratios[Metric.TIME] or 0, rel=0.05)

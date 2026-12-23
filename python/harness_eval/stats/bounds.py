@@ -1,33 +1,20 @@
-"""One-sided bounds for a paired effect, clustered by task family (plan §11.4).
+"""One-sided bounds for a paired effect, clustered by task family (plan §11.4, D17).
 
-An effect is the mean over the tasks. Families are independent, the tasks of one family are not.
-Two bounds are computed, and the one further away from the estimate counts:
+Families are independent, the tasks of one family are not. Every family counts once: its numbers
+are the means over its tasks. An effect is a function of the means over the families. Two bounds are
+computed, and the one further away from the estimate counts:
 
 1. *Unseen family.* A cluster bootstrap with smooth weights (the gaps between sorted uniform
-   numbers). One more family takes part that nobody saw: as large as the largest one and as bad as
-   the effect can be. For losses of whole tasks this is exactly the limit of Clopper and Pearson.
-   It keeps a width when every outcome is the same.
-2. *Family jackknife* with Student t and one degree of freedom less than there are families. It is
-   the wider one when the noise is loud and the families are few.
+   numbers). One more family takes part that nobody saw, with the same weight as every other and as
+   bad as a family can be. For numbers between fixed limits this is the bound of Gaffke; for
+   losses of whole tasks it is exactly the limit of Clopper and Pearson. It keeps a width when every
+   outcome is the same. It needs limits: without them one unseen family could be worse than
+   everything that was gained, and no method can exclude that. The draws have an error of their
+   own, and three standard errors of it count against the claim.
+2. *Family jackknife* with Student t and one degree of freedom less than there are families. This
+   is the ordinary bound, and the only one for a noise band.
 
-Why these: the largest rate of false claims at a promised 5%, over 16 worlds with a truth exactly on
-or beyond the limit, families of one to three tasks, three repetitions and 50% or 95% solved. The
-worst world loses 10 points in whole families, or has a few families that cost 20 times as much.
-
-    families        ours   normal approximation   Student t   plain cluster bootstrap
-    5               0.6%          45%                35%               40%
-    10              1.1%          31%                27%               33%
-    14              1.0%          31%                29%               31%
-    18 (36 tasks)   1.7%          30%                28%               30%
-    30 (our suite)  1.8%          17%                17%               17%
-    36              3.0%          23%                22%               22%
-    125             2.2%          10%                10%               10%
-
-Counting every outcome of families that are lost, equal or won as a whole gives a worst case of 4.3%
-for ours and 59% for the normal approximation. `python/tests/harness_eval/stats/error_rates.py`
-makes both, and the trace of M0.6 has them in full. The price is power: few families
-support only large effects. With 36 families a saving of 15% is found in about 20% of the
-experiments and one of 30% in 84% or more; with 125 families they are found in 86% and 100%.
+MEASURED
 
 The seed is fixed, so the same families always give the same bounds.
 """
@@ -37,7 +24,7 @@ from __future__ import annotations
 import math
 import random
 from bisect import bisect_right
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from itertools import pairwise
@@ -49,34 +36,42 @@ METHOD = "unseen-family bootstrap and family jackknife, the wider bound"
 SEED = 20_261_223
 DRAWS = 9_999
 MIN_FAMILIES = 5
-# A family that nobody saw may cost this many times as much with one arm as with the other.
-UNSEEN_RATIO = 4.0
+# How many standard errors of the simulation count against a claim.
+_CAUTION = 3
 # The weights of up to this many families are kept in memory; about 32 bytes for each number.
 _KEPT_FAMILIES = 400
 
+# The numbers of one family, each the mean over its tasks.
+Family = tuple[float, ...]
+# From the mean of each number over the families to the gain that a claim is about.
+Gain = Callable[[Sequence[float]], float]
 
-@dataclass(frozen=True, order=True)
-class FamilySum:
-    """The sums over the tasks of one family: the effect of each task, and its share of solved
-    attempts for both arms. Equal shares mean that success plays no part in the effect."""
 
-    tasks: int
-    total: float
-    candidate: float
-    baseline: float
+def difference(means: Sequence[float]) -> float:
+    """The gain of a claim about success: the difference of the two shares."""
+    return means[0]
 
-    def mirrored(self) -> FamilySum:
-        """The same family with the arms exchanged."""
-        return FamilySum(self.tasks, -self.total, self.baseline, self.candidate)
+
+def saving(means: Sequence[float]) -> float:
+    """The gain of a claim about cost: the logarithm of how many times as much the other arm spends
+    per solved task. The means are what this arm spent and solved, and what the other arm did."""
+    spent, solved, other_spent, other_solved = means
+    if solved <= 0 or other_spent <= 0:
+        return -math.inf
+    if spent <= 0 or other_solved <= 0:
+        return math.inf
+    return (math.log(other_spent) - math.log(spent)) + (math.log(solved) - math.log(other_solved))
 
 
 class Side:
-    """The lower bound of the effect. The upper bound is the lower bound of the mirrored data."""
+    """The lower bound of a gain. `unseen` is the worst family that can exist, or None for the
+    ordinary bound without one."""
 
-    def __init__(self, families: Iterable[FamilySum], floor: float) -> None:
+    def __init__(self, families: Iterable[Family], gain: Gain, unseen: Family | None) -> None:
         self.families = tuple(sorted(families))
-        self.estimate = _effect(self.families)
-        self._floor = floor
+        self.estimate = gain(mean(self.families))
+        self._gain = gain
+        self._unseen = unseen
         self._freedom = len(self.families) - 1
 
     @cached_property
@@ -84,86 +79,67 @@ class Side:
         """The standard error, or infinity when there is no sound bound."""
         if len(self.families) < MIN_FAMILIES or not math.isfinite(self.estimate):
             return math.inf
-        return _jackknife(self.families)
+        return _jackknife(self.families, self._gain)
 
     @cached_property
-    def _draws(self) -> list[float]:
-        return sorted(self._unseen_draws())
+    def _draws(self) -> tuple[list[float], list[float]]:
+        """The gain of each draw, sorted, and the chance that belongs to a threshold there.
+
+        Neighbours have almost the same weight for the unseen family. Where one of two neighbours
+        is at or below the threshold and the other is not, only the random part decided. The number
+        of such pairs is the variance of the count.
+        """
+        if self._unseen is None:
+            return [], []
+        found = sorted((gain, number // 2) for number, gain in enumerate(self._gains(self._unseen)))
+        chances, single = [], set[int]()
+        for count, (_, pair) in enumerate(found, 1):
+            single ^= {pair}
+            chances.append(_chance(count, len(single)))
+        return [gain for gain, _ in found], chances
 
     def bound(self, level: float) -> float:
-        place = int(level * (DRAWS + 1) + 1e-9)
-        if place < 1 or math.isinf(self._spread):
+        if math.isinf(self._spread):
             return -math.inf
         by_jackknife = self.estimate - student_t_quantile(1 - level, self._freedom) * self._spread
-        return min(by_jackknife, self._draws[place - 1])
+        if self._unseen is None:
+            return by_jackknife
+        gains, chances = self._draws
+        place = bisect_right(chances, level)
+        if place == 0:
+            return -math.inf
+        return min(by_jackknife, gains[min(place, len(gains) - 1)])
 
     def p_above(self, threshold: float) -> float:
-        """The chance to see this much when the effect is not above the threshold."""
+        """The chance to see this much when the gain is not above the threshold."""
         if math.isinf(self._spread):
             return 1.0
-        by_draws = (1 + bisect_right(self._draws, threshold)) / (DRAWS + 1)
         distance = self.estimate - threshold
         if self._spread == 0:
             by_jackknife = 0.0 if distance > 0 else 1.0
         else:
             by_jackknife = student_t_tail(distance / self._spread, self._freedom)
-        return max(by_draws, by_jackknife)
+        if self._unseen is None:
+            return by_jackknife
+        gains, chances = self._draws
+        place = bisect_right(gains, threshold)
+        return max(chances[place - 1] if place else _chance(0, 0), by_jackknife)
 
-    def _unseen_draws(self) -> Iterator[float]:
-        families = self.families
-        count = math.fsum(item.tasks for item in families)
-        largest = max(item.tasks for item in families)
-        worst = min(self._floor, *(item.total / item.tasks for item in families))
-        # Its success is the average one. That it may fail is what the bound of success is for.
-        unseen = FamilySum(
-            largest,
-            largest * worst,
-            largest * math.fsum(item.candidate for item in families) / count,
-            largest * math.fsum(item.baseline for item in families) / count,
-        )
-        everybody = [*families, unseen]
-        tasks = [float(item.tasks) for item in everybody]
-        totals = [item.total for item in everybody]
-        candidate = [item.candidate for item in everybody]
-        baseline = [item.baseline for item in everybody]
-        has_factor = candidate != baseline
-        for weights in _weights(len(families)):
-            mean = math.sumprod(weights, totals) / math.sumprod(weights, tasks)
-            if has_factor:
-                mean -= _log_ratio(
-                    math.sumprod(weights, candidate), math.sumprod(weights, baseline)
-                )
-            yield mean
+    def _gains(self, unseen: Family) -> Iterator[float]:
+        columns = [list(column) for column in zip(*self.families, unseen, strict=True)]
+        for weights in _weights(len(self.families)):
+            yield self._gain([math.sumprod(weights, column) for column in columns])
 
 
 @dataclass(frozen=True)
 class Bounds:
     """An effect with its bounds on both sides. `low` answers for claims that the effect is above
-    something, `high` for claims that it is below. They differ in their data only when an incident
-    on our side must count against the claim. A side without data has no bound."""
+    something, `high` for claims that it is below. Each side has data of its own, because what is
+    uncertain counts against the claim that it could help. A side without data has no bound."""
 
     estimate: float
     low: Side | None
     high: Side | None
-
-    @classmethod
-    def of(
-        cls,
-        families: Sequence[FamilySum],
-        floor: float,
-        *,
-        low: Sequence[FamilySum] | None = None,
-        high: Sequence[FamilySum] | None = None,
-    ) -> Bounds:
-        """`low` and `high` replace the families where one side needs data of its own; an empty
-        list means that this side has none."""
-        low = families if low is None else low
-        high = families if high is None else high
-        return cls(
-            _effect(sorted(families)),
-            Side(low, floor) if low else None,
-            Side([item.mirrored() for item in high], floor) if high else None,
-        )
 
     def lower(self, level: float = ALPHA) -> float:
         return -math.inf if self.low is None else self.low.bound(level)
@@ -178,38 +154,28 @@ class Bounds:
         return 1.0 if self.high is None else self.high.p_above(-threshold)
 
 
-def _effect(families: Sequence[FamilySum]) -> float:
-    """The mean over the tasks, less the logarithm of the ratio of the two shares of solved
-    attempts. Without any success of an arm it is not a number."""
-    tasks = math.fsum(item.tasks for item in families)
-    mean = math.fsum(item.total for item in families) / tasks
-    return mean - _log_ratio(
-        math.fsum(item.candidate for item in families),
-        math.fsum(item.baseline for item in families),
-    )
+def _chance(count: int, single: int) -> float:
+    """The share of the draws at or below a threshold, with the error of the draws on top. The two
+    under the root make it grow with every further draw."""
+    return min(1.0, (1 + count + _CAUTION * math.sqrt(single + 2)) / (DRAWS + 1))
 
 
-def _log_ratio(candidate: float, baseline: float) -> float:
-    if candidate <= 0 or baseline <= 0:
-        return math.nan
-    return math.log(candidate) - math.log(baseline)
+def mean(rows: Sequence[Family]) -> Family:
+    """The mean of each number."""
+    return tuple(math.fsum(column) / len(rows) for column in zip(*rows, strict=True))
 
 
-def _jackknife(families: Sequence[FamilySum]) -> float:
-    """The standard error from leaving out one family at a time. When one family holds every
-    success of an arm, there is none."""
-    if min(sum(f.candidate > 0 for f in families), sum(f.baseline > 0 for f in families)) < 2:
-        return math.inf
-    tasks = math.fsum(item.tasks for item in families)
-    total = math.fsum(item.total for item in families)
-    candidate = math.fsum(item.candidate for item in families)
-    baseline = math.fsum(item.baseline for item in families)
-    without = [
-        (total - item.total) / (tasks - item.tasks)
-        - _log_ratio(candidate - item.candidate, baseline - item.baseline)
-        for item in families
-    ]
+def _jackknife(families: Sequence[Family], gain: Gain) -> float:
+    """The standard error from leaving out one family at a time. When the gain hangs on a single
+    family, there is none."""
     count = len(families)
+    totals = [math.fsum(column) for column in zip(*families, strict=True)]
+    without = [
+        gain([(total - own) / (count - 1) for total, own in zip(totals, family, strict=True)])
+        for family in families
+    ]
+    if not all(math.isfinite(value) for value in without):
+        return math.inf
     middle = math.fsum(without) / count
     squares = math.fsum((value - middle) ** 2 for value in without)
     return math.sqrt((count - 1) / count * squares)
@@ -225,8 +191,16 @@ def _kept(families: int) -> tuple[tuple[float, ...], ...]:
 
 
 def _drawn(families: int) -> Iterator[tuple[float, ...]]:
-    """For each draw one weight per family and one for the unseen family; together they are 1."""
+    """For each draw one weight per family and one for the unseen family; together they are 1.
+
+    The unseen weight takes every quantile of its distribution once, instead of a random one. So
+    the case that matters most, a bad kind of family that nobody saw, has no error of simulation.
+    """
     source = random.Random(f"{SEED}:{families}")
-    for _ in range(DRAWS):
-        cuts = sorted(source.random() for _ in range(families))
-        yield tuple(right - left for left, right in pairwise((0.0, *cuts, 1.0)))
+    for number in range(1, DRAWS + 1):
+        seen = (1 - number / (DRAWS + 1)) ** (1 / families)
+        cuts = sorted(source.random() for _ in range(families - 1))
+        yield (
+            *(seen * (right - left) for left, right in pairwise((0.0, *cuts, 1.0))),
+            1 - seen,
+        )

@@ -1,11 +1,18 @@
-"""How often the statistics claim something that is not true, on suites of the real shape.
+"""How often the statistics claim something that is not true, and how often they find the truth.
 
-    python -m tests.harness_eval.stats.error_rates --experiments 1000 --processes 4
+    python -m tests.harness_eval.stats.error_rates --part false --experiments 1000 --processes 4
 
-Each cell simulates experiments whose truth lies exactly on the limit of the claim, where a sound
-bound is wrong in at most 5% of them. Next to our bound stand the usual ones on the same data: the
-normal approximation, Student t, and a plain cluster bootstrap. It takes many minutes, so the tests
-run only a small part of it.
+- `false`: the truth lies exactly on the edge of the claim, where a sound bound is wrong in at most
+  5% of the experiments. For cost that is the total per solved task, so a rare loop and a rare
+  expensive family are already inside it.
+- `usual`: the same for the ordinary bounds, on the same data. They break the promise.
+- `power`: a true saving with equal quality, through the whole evaluation.
+- `verdicts`: whole verdicts on truths that are no gain.
+- `band`: how often a third run of the baseline differs from it by more than the noise band.
+- `exact`: the worst case as a sum over every outcome, without a simulation.
+
+The tables in `bounds.py` and in the trace of M0.6 come from here. It takes many minutes, so the
+tests run only a small part.
 """
 
 from __future__ import annotations
@@ -14,271 +21,196 @@ import argparse
 import math
 import random
 import sys
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
-from functools import lru_cache
+from collections.abc import Callable, Mapping, Sequence
 from multiprocessing import Pool
 
 from harness_eval.stats import Metric, evaluate
-from harness_eval.stats.bounds import Bounds, FamilySum
-from harness_eval.stats.distributions import normal_quantile, student_t_quantile
+from harness_eval.stats.bounds import Side, difference, saving
+from harness_eval.stats.distributions import normal_quantile
 from harness_eval.stats.effects import compare
 from harness_eval.stats.rows import read_rows
-from tests.harness_eval.stats.synthetic import (
-    OPEN_SUITE,
-    SAME,
-    Truth,
-    World,
-    plan_for,
-    rows_of,
-    sizes,
-)
+from tests.harness_eval.stats.exact import LEVEL, search, whole_losses
+from tests.harness_eval.stats.synthetic import SAME, Truth, World, plan_for, rows_of
+from tests.harness_eval.stats.worlds import MARGIN, Scene, false_scenes, saving_of
 
-LEVEL = 0.05
-MARGIN = 0.10
-PLAIN_DRAWS = 999
-SHAPES: dict[str, tuple[int, ...]] = {
-    "5": sizes(5),
-    "10": sizes(10),
-    "14": sizes(14),
-    "18, 36 tasks": sizes(18),
-    "30, open suite": OPEN_SUITE,
-    "36": sizes(36),
-    "125": sizes(125),
-}
-NEAR_HALF, NEAR_ALL = World(success=0.5), World(success=0.95)
+FAMILIES = (30, 45, 60, 80, 125)
+REPETITIONS = (3, 5)
+SUCCESS = (0.95, 0.80)
+METHODS = ("ours", "student", "normal")
+SEED = "error-rates"
+SAVINGS = {"15% cheaper": 0.85, "30% cheaper": 0.70}
 
 
-@dataclass(frozen=True)
-class Scene:
-    """A truth and the claim that is tested on it: success above `limit`, or a ratio per solved
-    task below one."""
-
-    name: str
-    truth: Truth
-    world: World
-    metric: Metric
-    limit: float = 0.0
-    is_power: bool = False
-
-
-def _scenes() -> list[Scene]:
-    found = []
-    for world in (NEAR_HALF, NEAR_ALL):
-        near = f"{world.success:.0%} solved"
-        broken = MARGIN / world.success
-        loud = replace(world, noise=1.0, taste=0.6)
-        success, tokens = Metric.SUCCESS, Metric.TOKENS
-        found += [
-            Scene(f"{near}: equal arms, claim more solved", SAME, world, success),
-            Scene(f"{near}: 10 points lost evenly, claim not worse", Truth(loss=0.10), world,
-                  success, -MARGIN),
-            Scene(f"{near}: 10 points lost in whole families, claim not worse",
-                  Truth(broken=broken), world, success, -MARGIN),
-            Scene(f"{near}: 12 points lost evenly, claim not worse", Truth(loss=0.12), world,
-                  success, -MARGIN),
-            Scene(f"{near}: equal arms, claim cheaper", SAME, world, tokens),
-            # Not SAME, so that the families differ in their ratio although it is one on average.
-            Scene(f"{near}: equal arms with loud noise, claim cheaper", Truth(blow=1.01), loud,
-                  tokens),
-            Scene(f"{near}: 10% of the families cost 5 times as much, claim cheaper",
-                  Truth(ratio=5**-0.1, blown=0.1, blow=5), world, tokens),
-            Scene(f"{near}: 5% of the families cost 20 times as much, claim cheaper",
-                  Truth(ratio=20**-0.05, blown=0.05, blow=20), world, tokens),
-            Scene(f"{near}: equal arms, not worse is TRUE", SAME, world, success, -MARGIN, True),
-            Scene(f"{near}: 15% cheaper is TRUE", Truth(ratio=0.85), world, tokens, 0.0, True),
-            Scene(f"{near}: 30% cheaper is TRUE", Truth(ratio=0.70), world, tokens, 0.0, True),
-        ]  # fmt: skip
-    return found
-
-
-SCENES = {scene.name: scene for scene in _scenes()}
-
-
-def bounds_of(scene: Scene, shape: Sequence[int], rng: random.Random) -> Bounds | None:
-    """One simulated experiment, through the same code as a real one."""
-    rows = rows_of(rng, shape, {"ours": SAME, "lean": scene.truth}, scene.world)
-    table = read_rows(rows, plan_for(shape, noise=()))
-    return compare(table, "ours", "lean").bounds(scene.metric)
-
-
-def claims(scene: Scene, bounds: Bounds | None, usual: bool = True) -> dict[str, bool]:
-    """Which method makes the claim. Without any success of an arm nothing can be claimed."""
-    if bounds is None or bounds.low is None or bounds.high is None:
-        return {}
+def claims(scene: Scene, shape: Sequence[int], repetitions: int, rng: random.Random) -> set[str]:
+    """The methods that make the claim in one simulated experiment, with the code of a real one."""
+    rows = rows_of(rng, shape, {"ours": SAME, "lean": scene.truth}, scene.world, repetitions)
+    plan = plan_for(shape, noise=(), repetitions=repetitions, limit=scene.plan_limit)
+    bounds = compare(read_rows(rows, plan), "ours", "lean").bounds(scene.metric)
     is_success = scene.metric is Metric.SUCCESS
-    side = bounds.low if is_success else bounds.high
-    lower = _usual_lower_bounds(side.families, side.estimate) if usual else {}
-    mine = bounds.p_above(scene.limit) if is_success else bounds.p_below(scene.limit)
-    limit = scene.limit if is_success else -scene.limit
-    return {"ours": mine <= LEVEL, **{name: value > limit for name, value in lower.items()}}
-
-
-def _usual_lower_bounds(families: Sequence[FamilySum], estimate: float) -> dict[str, float]:
-    count = len(families)
-    tasks = math.fsum(f.tasks for f in families)
-    total, ours, theirs = (
-        math.fsum(getattr(f, name) for f in families) for name in ("total", "candidate", "baseline")
-    )
-    influence = [
-        (f.total - total / tasks * f.tasks) / tasks
-        - (f.candidate / ours - f.tasks / tasks)
-        + (f.baseline / theirs - f.tasks / tasks)
-        for f in families
-    ]
-    spread = math.sqrt(count / (count - 1) * math.fsum(value**2 for value in influence))
-    columns = [
-        [float(f.tasks) for f in families],
-        [f.total for f in families],
-        [f.candidate for f in families],
-        [f.baseline for f in families],
-    ]
-    drawn = []
-    for picks in _resamples(count):
-        size, effect, mine, other = (math.sumprod(picks, column) for column in columns)
-        is_open = mine <= 0 or other <= 0
-        drawn.append(-math.inf if is_open else effect / size - math.log(mine / other))
-    return {
-        "normal": estimate - normal_quantile(1 - LEVEL) * spread,
-        "student": estimate - student_t_quantile(1 - LEVEL, count - 1) * spread,
-        "bootstrap": sorted(drawn)[round(LEVEL * (PLAIN_DRAWS + 1)) - 1],
-    }
-
-
-@lru_cache(maxsize=8)
-def _resamples(count: int) -> list[list[float]]:
-    rng = random.Random(count)
-    found = []
-    for _ in range(PLAIN_DRAWS):
-        picks = [0.0] * count
-        for _ in range(count):
-            picks[rng.randrange(count)] += 1
-        found.append(picks)
+    side = None if bounds is None else bounds.low if is_success else bounds.high
+    if side is None:
+        return set()
+    threshold = scene.above if is_success else -math.log(scene.target)
+    usual = Side(side.families, difference if is_success else saving, None)
+    found = set()
+    if usual.p_above(threshold) <= LEVEL:
+        found.add("student")
+        if side.p_above(threshold) <= LEVEL:  # it is never narrower than the usual bound
+            found.add("ours")
+    if usual.estimate - normal_quantile(1 - LEVEL) * usual._spread > threshold:
+        found.add("normal")
     return found
 
 
-def rates(
-    scene: Scene, shape: Sequence[int], experiments: int, seed: str, *, usual: bool = True
+def false_rates(
+    scene: Scene, shape: Sequence[int], repetitions: int, experiments: int, seed: str
 ) -> dict[str, float]:
-    """The share of experiments in which each method makes the claim. `usual` adds the others."""
-    rng = random.Random(f"{seed}:{scene.name}:{tuple(shape)}")
-    counts = dict.fromkeys(("ours", *(("normal", "student", "bootstrap") if usual else ())), 0)
+    """The share of experiments in which each method makes the claim."""
+    rng = random.Random(f"{seed}:{scene}:{tuple(shape)}:{repetitions}")
+    counts = dict.fromkeys(METHODS, 0)
     for _ in range(experiments):
-        for name, is_made in claims(scene, bounds_of(scene, shape, rng), usual).items():
-            counts[name] += is_made
+        for name in claims(scene, shape, repetitions, rng):
+            counts[name] += 1
     return {name: count / experiments for name, count in counts.items()}
 
 
-VERDICTS: dict[str, tuple[Truth, World]] = {
-    "equal arms": (SAME, NEAR_ALL),
-    "equal arms, half solved": (SAME, NEAR_HALF),
-    "10 points lost in whole families, 40% cheaper": (
-        Truth(broken=MARGIN / 0.95, ratio=0.6), NEAR_ALL),
-    "10 points lost evenly at half solved, 40% cheaper": (Truth(loss=0.1, ratio=0.6), NEAR_HALF),
-    "5% of the families cost 20 times as much": (
-        Truth(ratio=20**-0.05, blown=0.05, blow=20), NEAR_ALL),
-    "TRUE: 15% cheaper, equal quality": (Truth(ratio=0.85), NEAR_ALL),
-    "TRUE: 15% cheaper, equal quality, half solved": (Truth(ratio=0.85), NEAR_HALF),
-    "TRUE: 30% cheaper, equal quality": (Truth(ratio=0.70), NEAR_ALL),
-}  # fmt: skip
-
-
-def verdict_rates(name: str, shape: Sequence[int], experiments: int, seed: str) -> dict[str, float]:
-    """The share of each verdict of the whole evaluation, with its noise band."""
-    truth, world = VERDICTS[name]
-    rng = random.Random(f"{seed}:{name}:{tuple(shape)}")
-    counts = {"better": 0, "worse": 0, "undecided": 0}
+def verdict_rates(
+    truth: Truth,
+    world: World,
+    shape: Sequence[int],
+    repetitions: int,
+    experiments: int,
+    seed: str,
+) -> dict[str, float]:
+    """The share of each verdict of the whole evaluation with its noise band, and of each part of
+    the claim that is proven."""
+    rng = random.Random(f"{seed}:{truth}:{world}:{tuple(shape)}:{repetitions}")
+    names = ("better", "worse", "undecided", "not-worse-proven", "gain-proven")
+    counts = dict.fromkeys(names, 0)
+    arms = {"ours": SAME, "ours again": SAME, "lean": truth}
+    plan = plan_for(shape, repetitions=repetitions, limit=world.limit or 4.0)
     for _ in range(experiments):
-        arms = {"ours": SAME, "ours again": SAME, "lean": truth}
-        rows = rows_of(rng, shape, arms, world)
-        counts[evaluate(rows, plan_for(shape)).of("lean").verdict] += 1
-    return {verdict: count / experiments for verdict, count in counts.items()}
+        found = evaluate(rows_of(rng, shape, arms, world, repetitions), plan).of("lean")
+        for name in {found.verdict, *(reason.code for reason in found.reasons)}:
+            if name in counts:
+                counts[name] += 1
+    return {name: count / experiments for name, count in counts.items()}
 
 
-def worst_case(families: int, limit: float) -> tuple[float, float]:
-    """The largest rate of false claims over every world of families that are lost, equal or won,
-    with a true difference exactly at the limit. No simulation: every outcome with its chance.
-    Returns our rate and that of the normal approximation."""
-    ours, normal = [], []
-    for lost in range(families + 1):
-        for won in range(families + 1 - lost):
-            values = [-1.0] * lost + [0.0] * (families - lost - won) + [1.0] * won
-            found = Bounds.of([FamilySum(1, value, 1.0, 1.0) for value in values], -1.0)
-            if found.p_above(limit) <= LEVEL:
-                ours.append((lost, won))
-            mean = (won - lost) / families
-            spread = math.sqrt(max(0.0, (won + lost) / families - mean**2) / (families - 1))
-            if mean - normal_quantile(1 - LEVEL) * spread > limit:
-                normal.append((lost, won))
-    return _largest(ours, families, limit), _largest(normal, families, limit)
+def band_misses(
+    world: World, shape: Sequence[int], repetitions: int, experiments: int, seed: str
+) -> dict[str, float]:
+    """How often the band is narrower than the difference that a third run of the arm shows."""
+    rng = random.Random(f"{seed}:{world}:{tuple(shape)}:{repetitions}")
+    counts = {"success": 0, "tokens": 0}
+    arms = {"ours": SAME, "ours again": SAME, "lean": SAME}
+    plan = plan_for(shape, repetitions=repetitions)
+    for _ in range(experiments):
+        result = evaluate(rows_of(rng, shape, arms, world, repetitions), plan)
+        lean, band = result.of("lean"), result.noise
+        tokens = lean.ratios[Metric.TOKENS].per_solved
+        width = band.ratios[Metric.TOKENS]
+        if lean.success is None or tokens is None or band.success is None or width is None:
+            continue
+        counts["success"] += abs(lean.success.estimate) > band.success
+        counts["tokens"] += max(tokens.estimate, 1 / tokens.estimate) > width
+    return {name: count / experiments for name, count in counts.items()}
 
 
-def _largest(claimed: Sequence[tuple[int, int]], families: int, limit: float) -> float:
-    """The largest chance of the claimed outcomes, over the share of families that differ."""
-    worst = 0.0
-    for step in range(41):
-        lose = -limit + (0.5 + limit / 2) * step / 40
-        win = max(0.0, lose + limit)
-        same = max(0.0, 1 - lose - win)
-        chance = math.fsum(
-            math.comb(families, lost)
-            * math.comb(families - lost, won)
-            * lose**lost
-            * win**won
-            * same ** (families - lost - won)
-            for lost, won in claimed
-        )
-        worst = max(worst, chance)
-    return worst
-
-
-def _cell(job: tuple[str, str, str, int, str]) -> tuple[str, str, dict[str, float]]:
-    kind, name, shape, experiments, seed = job
-    if kind == "bounds":
-        return name, shape, rates(SCENES[name], SHAPES[shape], experiments, seed)
-    if kind == "exact":
-        ours, normal = worst_case(int(shape), LIMITS[name])
-        return name, shape, {"ours": ours, "normal": normal}
-    return name, shape, verdict_rates(name, SHAPES[shape], experiments, seed)
-
-
-LIMITS = {
-    "worst case of whole wins and losses, claim more solved": 0.0,
-    "worst case of whole wins and losses, claim not worse": -MARGIN,
-}
-PARTS: dict[str, tuple[Sequence[str], Sequence[str]]] = {
-    "bounds": (tuple(SCENES), tuple(SHAPES)),
-    "verdicts": (tuple(VERDICTS), ("30, open suite", "125")),
-    "exact": (tuple(LIMITS), ("5", "10", "14", "30", "36", "125")),
+NO_GAIN: dict[str, Callable[[float], tuple[Truth, World]]] = {
+    "equal arms": lambda success: saving_of(success, 1.0),
+    "10 points lost in whole families, 40% cheaper": lambda success: (
+        Truth(broken=MARGIN / success, ratio=0.6), World(success=success, limit=4.0)),
+    "10 points lost evenly, 40% cheaper": lambda success: (
+        Truth(loss=MARGIN, ratio=0.6), World(success=success, limit=4.0)),
+    "2% of the families at 100 times": lambda success: _of_scene(
+        false_scenes(success)["cheaper: 2% of the families at 100 times"]),
+}  # fmt: skip
+# The chances of the families follow a beta distribution. With a small spread most of them are near
+# zero or one, so whole families are lost in every run of an arm.
+BANDS: dict[str, Callable[[float], World]] = {
+    "usual": lambda success: World(success=success, limit=4.0),
+    "loud": lambda success: World(success=success, limit=4.0, noise=0.8),
+    "many families never solved": lambda success: World(success=success, limit=4.0, spread=0.5),
+    "families always or never solved": lambda success: World(
+        success=success, limit=4.0, spread=0.05
+    ),
 }
 
 
-def _show(title: str, columns: Sequence[str], write: Callable[[str], object]) -> None:
-    write(f"\n{title}\n{'families':16s}" + "".join(f"{name:>11s}" for name in columns) + "\n")
+def _of_scene(scene: Scene) -> tuple[Truth, World]:
+    return scene.truth, scene.world
+
+
+Job = tuple[str, str, float, int, int, int]
+
+
+def _cell(job: Job) -> dict[str, float]:
+    part, name, success, families, repetitions, experiments = job
+    shape = (1,) * families
+    if part in ("false", "usual"):
+        scene = false_scenes(success)[name]
+        found = false_rates(scene, shape, repetitions, experiments, SEED)
+        return {"": found["ours"]} if part == "false" else {
+            method: found[method] for method in METHODS[1:]}  # fmt: skip
+    if part == "band":
+        return band_misses(BANDS[name](success), shape, repetitions, experiments, SEED)
+    truth, world = saving_of(success, SAVINGS[name]) if part == "power" else NO_GAIN[name](success)
+    found = verdict_rates(truth, world, shape, repetitions, experiments, SEED)
+    if part == "power":
+        return {"better": found["better"], "gain proven": found["gain-proven"],
+                "not worse proven": found["not-worse-proven"]}  # fmt: skip
+    return {"better": found["better"], "worse": found["worse"]}
+
+
+def _names(part: str) -> Sequence[str]:
+    tables: Mapping[str, Mapping[str, object]] = {
+        "false": false_scenes(0.95), "usual": false_scenes(0.95),
+        "power": SAVINGS, "verdicts": NO_GAIN, "band": BANDS,
+    }  # fmt: skip
+    return tuple(tables[part])
+
+
+def _table(part: str, experiments: int, pool: object) -> None:
+    columns = [(families, times) for families in FAMILIES for times in REPETITIONS]
+    for success in SUCCESS:
+        head = "".join(f"{f'{families}x{times}':>7s}" for families, times in columns)
+        print(f"\n{part}, {success:.0%} solved, in % of {experiments}\n{'':58s}{head}", flush=True)
+        for name in _names(part):
+            jobs = [(part, name, success, *column, experiments) for column in columns]
+            cells = pool.map(_cell, jobs, 1)  # type: ignore[attr-defined]
+            for key in cells[0]:
+                values = "".join(f"{100 * cell[key]:7.1f}" for cell in cells)
+                print(f"{f'{name} {key}'.strip():58s}{values}", flush=True)
+
+
+def _exact(tries: int) -> None:
+    print("\nexact, in %\nwhole losses and wins      ours  normal")
+    for above, claim in ((0.0, "more solved"), (-MARGIN, "not worse")):
+        for families in (5, 10, 14, 30, 45):
+            ours, normal = whole_losses(families, above)
+            print(f"{claim:14s} {families:4d}  {100 * ours:10.2f}{100 * normal:8.2f}", flush=True)
+    print(f"\ncheaper, the worst of {tries} worlds of two kinds of families")
+    for families in (5, 10, 20, 30, 45, 60):
+        for limit in (4.0, 2.0):
+            for target in (1.0, 0.85):
+                rate, world = search(families, limit, target, tries, SEED)
+                cell = f"{families:4d} limit {limit:g} target {target:g}"
+                print(f"{cell:28s}{100 * rate:6.2f}  {world}", flush=True)
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--experiments", type=int, default=1000)
     parser.add_argument("--processes", type=int, default=4)
-    parser.add_argument("--seed", default="error-rates")
-    parser.add_argument("--part", choices=tuple(PARTS), default="bounds")
+    parts = ("false", "usual", "power", "verdicts", "band", "exact")
+    parser.add_argument("--part", choices=parts, default="false")
     options = parser.parse_args(arguments)
-    names, shapes = PARTS[options.part]
-    jobs = [
-        (options.part, name, shape, options.experiments, options.seed)
-        for name in names
-        for shape in shapes
-    ]
-    shown = ""
+    if options.part == "exact":
+        _exact(options.experiments)
+        return 0
     with Pool(options.processes) as pool:
-        for name, shape, found in pool.imap(_cell, jobs):
-            if name != shown:
-                _show(name, list(found), sys.stdout.write)
-                shown = name
-            cells = "".join(f"{value:11.3f}" for value in found.values())
-            sys.stdout.write(f"{shape:16s}{cells}\n")
-            sys.stdout.flush()
+        _table(options.part, options.experiments, pool)
     return 0
 
 

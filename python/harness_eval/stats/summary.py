@@ -7,8 +7,8 @@ import math
 from collections import Counter
 from collections.abc import Sequence
 
-from harness_eval.stats.effects import RATIOS, value_of
-from harness_eval.stats.plan import Metric
+from harness_eval.stats.pairs import value_of
+from harness_eval.stats.plan import RATIOS, Metric
 from harness_eval.stats.result import ArmSummary, ValueSummary
 from harness_eval.stats.rows import OUTCOMES, AttemptRow, Table
 

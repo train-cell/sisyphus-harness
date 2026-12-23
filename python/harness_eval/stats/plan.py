@@ -1,26 +1,31 @@
 """What is declared before the first run (plan §11.4, H11), and the fixed numbers of the protocol.
 
 A claim, its margin and the needed number of pairs belong together. Nobody can ask for another
-margin, because a margin that is chosen after the run fits every result.
+margin, because a margin that is chosen after the run fits every result. For the same reason the
+plan holds the tasks with their families, what may be left out, and the limits; `digest` names all
+of it, so that a result can be compared with the registration from before the run.
 """
 
 from __future__ import annotations
 
 import math
-import re
-import unicodedata
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from enum import Enum, StrEnum
+from functools import cached_property
+
+from harness_protocol.canonical import canonical_sha256
 
 from harness_eval.stats.distributions import normal_quantile
-from harness_eval.stats.errors import StatsError
+from harness_eval.stats.facts import Suite, TaskFacts, Typical, demand, is_number, names_of
 
 ALPHA = 0.05
 POWER = 0.80
 DIFFERING = 0.20
 MIN_REPETITIONS = 3
-SHA256 = re.compile(r"[0-9a-f]{64}")
+# One attempt may cost at most this many times the typical value of its task (D17).
+MAX_LIMIT = 4.0
+WEIGHTING = "every family counts once"
 
 
 class Metric(StrEnum):
@@ -30,8 +35,15 @@ class Metric(StrEnum):
     TIME = "time"
 
 
+RATIOS = (Metric.COST, Metric.TOKENS, Metric.TIME)
+# What a gain in success has to pay for. The plan says how much more is allowed.
+PRICES = (Metric.COST, Metric.TOKENS)
+
+
 class Claim(Enum):
-    """How strong a claim is: its non-inferiority margin and its number of independent pairs."""
+    """How strong a claim is: its non-inferiority margin and its number of pairs. A pair is one
+    run of a task with both arms. Whether the pairs come from enough families is not counted here:
+    the bound that is clustered by family decides it (D17)."""
 
     PROMOTION = ("promotion", 0.10, 125)
     RELEASE = ("release", 0.05, 500)
@@ -41,6 +53,11 @@ class Claim(Enum):
         self.label = label
         self.margin = margin
         self.pairs = pairs
+
+    def families_at_least(self, level: float = ALPHA) -> int:
+        """With fewer families the margin cannot be excluded, even when none shows a loss: a loss
+        in that share of the families would stay unseen too often."""
+        return math.ceil(math.log(level) / math.log(1 - self.margin))
 
 
 def pairs_needed(
@@ -62,8 +79,12 @@ class ComparisonPlan:
     """One evaluation, declared before it runs.
 
     `noise` holds pairs of arms that are the same arm twice; the first of each pair is the baseline
-    or a candidate. `target` is the ratio that an efficiency claim must reach: 1.0 for "cheaper",
-    0.85 for "at least 15% cheaper". `looks` is how often the growing sample may be judged.
+    or a candidate. `suites` are whole suites, and a task in `left_out` has a reason there.
+    `typical` has the usual value of each task for each metric that is judged, and `limit` says how
+    many times that value one attempt may cost. `target` is the ratio that an efficiency claim must
+    reach: 1.0 for "cheaper", 0.85 for "at least 15% cheaper". `allowed` says for a claim about
+    success how much more cost and tokens a solved task may take. `looks` is how often the growing
+    sample may be judged.
     """
 
     claim: Claim
@@ -71,80 +92,155 @@ class ComparisonPlan:
     baseline: str
     candidates: tuple[str, ...]
     noise: tuple[tuple[str, str], ...]
-    tasks: tuple[str, ...]
+    suites: tuple[Suite, ...]
     repetitions: int
-    suites: tuple[str, ...]
+    typical: Mapping[Metric, Typical]
+    limit: float
     target: float = 1.0
+    allowed: Mapping[Metric, float] = field(default_factory=dict)
+    left_out: Mapping[str, str] = field(default_factory=dict)
     looks: int = 1
 
     def __post_init__(self) -> None:
-        _demand(isinstance(self.claim, Claim), "the claim is one of Claim")
-        _demand(isinstance(self.primary, Metric), "the primary outcome is one of Metric")
-        self._set("baseline", _names("baseline", (self.baseline,))[0])
-        self._set("candidates", _names("candidates", self.candidates))
-        self._set("tasks", _names("tasks", self.tasks))
-        self._set("suites", _names("suites", self.suites))
-        self._set("noise", tuple(_names("noise", pair) for pair in self.noise))
-        _demand(self.baseline not in self.candidates, "the baseline is no candidate")
+        demand(isinstance(self.claim, Claim), "the claim is one of Claim")
+        demand(isinstance(self.primary, Metric), "the primary outcome is one of Metric")
+        self._set("baseline", names_of("baseline", (self.baseline,))[0])
+        self._set("candidates", names_of("candidates", self.candidates))
+        self._set("noise", tuple(names_of("noise", pair) for pair in self.noise))
         self._check_noise()
-        _demand(
-            all(SHA256.fullmatch(digest) for digest in self.suites),
-            "a suite is named by its SHA-256 digest",
-        )
-        _demand(_is_count(self.repetitions), "repetitions is a whole number from 1")
-        _demand(_is_count(self.looks), "looks is a whole number from 1")
-        _demand(
-            isinstance(self.target, int | float) and 0 < self.target <= 1,
-            "the target is a ratio above 0 and at most 1",
-        )
-        _demand(
-            self.primary is not Metric.SUCCESS or self.target == 1,
-            "a target ratio belongs to cost, tokens or time",
-        )
+        demand(_is_count(self.repetitions), "repetitions is a whole number from 1")
+        demand(_is_count(self.looks), "looks is a whole number from 1")
+        self._check_tasks()
+        self._check_judged()
 
     @property
     def arms(self) -> tuple[str, ...]:
         """Every arm that must have rows."""
         return (self.baseline, *self.candidates, *(again for _, again in self.noise))
 
+    @cached_property
+    def facts(self) -> dict[str, TaskFacts]:
+        """The tasks that are judged, sorted by name."""
+        found = {task.task: task for suite in self.suites for task in suite.tasks}
+        return {name: found[name] for name in sorted(found) if name not in self.left_out}
+
+    @property
+    def tasks(self) -> tuple[str, ...]:
+        return tuple(self.facts)
+
+    @cached_property
+    def suite_of(self) -> dict[str, str]:
+        return {task.task: suite.sha256 for suite in self.suites for task in suite.tasks}
+
+    @property
+    def is_complete(self) -> bool:
+        """False when only a part of the suites is judged."""
+        return not self.left_out
+
+    @property
+    def judged(self) -> dict[Metric, float]:
+        """The ratio per solved task that must not be exceeded, for each metric of the claim."""
+        if self.primary is Metric.SUCCESS:
+            return dict(self.allowed)
+        return {self.primary: self.target}
+
+    def to_json(self) -> dict[str, object]:
+        claim = self.claim
+        return {
+            "claim": {"label": claim.label, "margin": claim.margin, "pairs": claim.pairs},
+            "primary": self.primary.value,
+            "baseline": self.baseline,
+            "candidates": list(self.candidates),
+            "noise": [list(pair) for pair in self.noise],
+            "suites": [
+                {
+                    "sha256": suite.sha256,
+                    "tasks": [
+                        {"task": task.task, "family": task.family, "protected": task.protected}
+                        for task in suite.tasks
+                    ],
+                }
+                for suite in self.suites
+            ],
+            "left_out": dict(self.left_out),
+            "repetitions": self.repetitions,
+            "weighting": WEIGHTING,
+            "typical": {
+                metric.value: {"run_sha256": item.run_sha256, "values": dict(item.values)}
+                for metric, item in self.typical.items()
+            },
+            "limit": self.limit,
+            "target": self.target,
+            "allowed": {metric.value: factor for metric, factor in self.allowed.items()},
+            "looks": self.looks,
+        }
+
+    def digest(self) -> str:
+        """SHA-256 of the canonical JSON of everything that was declared."""
+        return canonical_sha256(self.to_json())
+
     def _set(self, name: str, value: object) -> None:
         object.__setattr__(self, name, value)
 
     def _check_noise(self) -> None:
-        _demand(all(len(pair) == 2 for pair in self.noise), "a noise pair is two arms")
+        demand(self.baseline not in self.candidates, "the baseline is no candidate")
+        demand(all(len(pair) == 2 for pair in self.noise), "a noise pair is two arms")
         judged = (self.baseline, *self.candidates)
         firsts = [pair[0] for pair in self.noise]
-        _demand(len(set(self.arms)) == len(self.arms), "the second run of an arm has its own name")
-        _demand(
+        demand(len(set(self.arms)) == len(self.arms), "the second run of an arm has its own name")
+        demand(
             all(first in judged for first in firsts) and len(set(firsts)) == len(firsts),
             "a noise pair repeats the baseline or a candidate, each at most once",
         )
-        _demand(
-            not self.noise or self.baseline in firsts, "the baseline is the first arm to repeat"
+        demand(not self.noise or self.baseline in firsts, "the baseline is the first arm to repeat")
+
+    def _check_tasks(self) -> None:
+        self._set("suites", tuple(sorted(self.suites)))
+        names_of("suites", [suite.sha256 for suite in self.suites])
+        everything = names_of("tasks", [task.task for s in self.suites for task in s.tasks])
+        if self.left_out:
+            left = names_of("tasks that are left out", tuple(self.left_out))
+            reasons = tuple(self.left_out.values())
+            demand(set(left) <= set(everything), "only a task of a suite can be left out")
+            demand(len(left) < len(everything), "at least one task is judged")
+            demand(
+                all(isinstance(reason, str) and reason.strip() for reason in reasons),
+                "each task that is left out has a reason",
+            )
+            self._set("left_out", dict(sorted(zip(left, reasons, strict=True))))
+
+    def _check_judged(self) -> None:
+        is_success = self.primary is Metric.SUCCESS
+        demand(
+            is_number(self.target) and 0 < self.target <= 1,
+            "the target is a ratio above 0 and at most 1",
         )
-
-
-def normal_name(name: str) -> str:
-    """One writing for one name: Greek with a combined accent and Greek with a separate one are
-    the same task."""
-    return unicodedata.normalize("NFC", name)
-
-
-def _names(what: str, names: Sequence[str]) -> tuple[str, ...]:
-    _demand(
-        not isinstance(names, str) and all(isinstance(name, str) and name for name in names),
-        f"{what}: a list of names that are not empty",
-    )
-    normal = tuple(normal_name(name) for name in names)
-    _demand(bool(normal), f"{what}: at least one is needed")
-    _demand(len(set(normal)) == len(normal), f"{what}: a name is there twice")
-    return normal
+        demand(not is_success or self.target == 1, "a target belongs to cost, tokens or time")
+        demand(
+            is_number(self.limit) and 1 < self.limit <= MAX_LIMIT,
+            f"the limit of one attempt is above 1 and at most {MAX_LIMIT:g} typical values",
+        )
+        if is_success:
+            demand(
+                set(PRICES) <= set(self.allowed) <= set(RATIOS)
+                and all(is_number(factor) and factor >= 1 for factor in self.allowed.values()),
+                "a claim about success says how much cost and tokens may grow, as factors from 1",
+            )
+        else:
+            demand(not self.allowed, "allowed factors belong to a claim about success")
+        demand(set(self.typical) <= set(RATIOS), "typical values are for cost, tokens or time")
+        demand(
+            set(self.judged) <= set(self.typical), "each metric that is judged has typical values"
+        )
+        for item in self.typical.values():
+            demand(
+                set(self.tasks) <= set(item.values) <= set(self.suite_of),
+                "typical values are given for every judged task and for no other",
+            )
+        order = [metric for metric in RATIOS if metric in self.typical]
+        self._set("typical", {metric: self.typical[metric] for metric in order})
+        self._set("allowed", {m: self.allowed[m] for m in RATIOS if m in self.allowed})
 
 
 def _is_count(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 1
-
-
-def _demand(is_right: bool, message: str) -> None:
-    if not is_right:
-        raise StatsError("ERR_STATS_PLAN", message)

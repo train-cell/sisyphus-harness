@@ -1,5 +1,6 @@
 """Rows are refused, named or counted, and never dropped in silence (plan §11.3, H11)."""
 
+import dataclasses
 import math
 import random
 import unicodedata
@@ -7,9 +8,17 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from harness_eval.stats import AttemptRow, StatsError
+from harness_eval.stats import AttemptRow, StatsError, Suite
 from harness_eval.stats.rows import read_rows
-from tests.harness_eval.stats.synthetic import OTHER_SUITE, SUITE, change, fixed_rows, plan_for
+from tests.harness_eval.stats.synthetic import (
+    EARLIER_RUN,
+    OTHER_SUITE,
+    SUITE,
+    change,
+    fixed_rows,
+    plan_for,
+    suite_for,
+)
 
 SHAPE = (1, 2, 3)
 ARMS = {"ours": (1.0, 1.0), "ours again": (1.0, 1.0), "lean": (1.0, 0.8)}
@@ -48,16 +57,35 @@ def code_of(rows: list[AttemptRow], **plan: Any) -> str:
         {"suite_sha256": "abc"},
         {"suite_sha256": None},
         {"isolation": ""},
+        {"run": ""},
+        {"run": None},
         {"incident": 1},
         {"protected": None},
-        {"incident": True},
     ],
 )
 def test_a_wrong_value_is_refused(fields: dict[str, Any]) -> None:
-    """The last case: an attempt that our side broke cannot be a verified success."""
     with pytest.raises(StatsError) as caught:
         replace(good()[0], **fields)
     assert caught.value.code == "ERR_STATS_ROW"
+
+
+def test_only_a_crash_can_be_an_incident_of_ours() -> None:
+    """A failed or timed-out attempt is a result of the arm. Called an incident, it could be run
+    again until it is solved."""
+    item = good()[0]
+    assert replace(item, outcome="crashed", incident=True).incident
+    for outcome in ("solved", "failed", "timeout"):
+        with pytest.raises(StatsError) as caught:
+            replace(item, outcome=outcome, incident=True)
+        assert caught.value.code == "ERR_STATS_ROW"
+
+
+def test_nothing_that_could_hide_a_fault_has_a_default() -> None:
+    """A converter that forgets a field must not run, instead of saying "no" for it."""
+    fields = {f.name: getattr(good()[0], f.name) for f in dataclasses.fields(AttemptRow)}
+    for name in fields:
+        with pytest.raises(TypeError, match=name):
+            AttemptRow(**{key: value for key, value in fields.items() if key != name})
 
 
 def test_unknown_values_are_none_and_stay_none() -> None:
@@ -99,35 +127,63 @@ def test_a_row_that_does_not_fit_the_plan_is_refused(fields: dict[str, Any], cod
     assert code_of([*rows[:-1], replace(rows[-1], **fields)]) == code
 
 
-def test_two_declared_suites_are_allowed_but_not_for_one_task() -> None:
+def test_a_protected_task_cannot_lose_its_flag_in_the_rows() -> None:
     rows = good()
     task = rows[0].task
-    moved = change(rows, {"task": task}, suite_sha256=OTHER_SUITE)
-    both = (SUITE, OTHER_SUITE)
-    assert read_rows(moved, plan_for(SHAPE, suites=both)).missing("lean") == ()
-    assert code_of(moved) == "ERR_STATS_SUITE"
-    mixed = change(rows, {"task": task, "arm": "lean"}, suite_sha256=OTHER_SUITE)
-    assert code_of(mixed, suites=both) == "ERR_STATS_TASK_DIFFERS"
+    assert code_of(rows, protected=[task]) == "ERR_STATS_TASK_DIFFERS"
+    flagged = change(rows, {"task": task}, protected=True)
+    assert read_rows(flagged, plan_for(SHAPE, protected=[task])).missing("lean") == ()
+    assert code_of(flagged) == "ERR_STATS_TASK_DIFFERS"
 
 
-def test_each_suite_is_a_run_with_its_own_numbers() -> None:
-    """The runner counts attempts from 1 in every run, and a run has one suite."""
+def test_rows_of_the_earlier_run_that_gave_the_typical_values_are_refused() -> None:
+    """Typical values that are taken from the judged run would follow its luck."""
+    assert code_of(change(good(), {"arm": "ours"}, run=EARLIER_RUN)) == "ERR_STATS_SAME_RUN"
+
+
+def _two_suites() -> tuple[Suite, Suite]:
+    """The first family in one suite, the other two in another."""
+    tasks = suite_for(SHAPE).tasks
+    first = {item.task for item in good()[:9]}
+    return (
+        Suite(SUITE, tuple(task for task in tasks if task.task in first)),
+        Suite(OTHER_SUITE, tuple(task for task in tasks if task.task not in first)),
+    )
+
+
+def test_two_declared_suites_are_allowed_but_each_task_has_its_own() -> None:
+    suites = _two_suites()
     rows = good()
-    tasks = plan_for(SHAPE).tasks
-    second = [replace(item, suite_sha256=OTHER_SUITE) for item in rows if item.task in tasks[3:]]
-    first = [item for item in rows if item.task in tasks[:3]]
-    again = [replace(item, attempt=item.attempt - 9) for item in second]
-    assert {item.attempt for item in again} == {item.attempt for item in first}
-    both = (SUITE, OTHER_SUITE)
-    assert read_rows([*first, *again], plan_for(SHAPE, suites=both)).missing("lean") == ()
-    assert code_of([*first, *again, again[0]], suites=both) == "ERR_STATS_DOUBLE_ROW"
+    for facts in suites[1].tasks:
+        rows = change(rows, {"task": facts.task}, suite_sha256=OTHER_SUITE)
+    assert read_rows(rows, plan_for(SHAPE, suites=suites)).missing("lean") == ()
+    assert code_of(rows) == "ERR_STATS_SUITE"
+    task = suites[0].tasks[0].task
+    mixed = change(rows, {"task": task, "arm": "lean"}, suite_sha256=OTHER_SUITE)
+    assert code_of(mixed, suites=suites) == "ERR_STATS_TASK_DIFFERS"
+
+
+def test_each_run_has_its_own_numbers() -> None:
+    """The runner counts attempts from 1 in every run, over all arms."""
+    rows = good()
+    other = [replace(item, run="journal-2", attempt=item.attempt - 9) for item in rows[9:]]
+    assert {item.attempt for item in rows[:9]} < {item.attempt for item in other}
+    assert read_rows([*rows[:9], *other], plan_for(SHAPE)).missing("lean") == ()
+    assert code_of([*rows[:9], *other, other[0]]) == "ERR_STATS_DOUBLE_ROW"
+
+
+def test_a_copied_noise_run_is_refused() -> None:
+    """A second run that is a copy of the first shows no noise at all."""
+    rows = [item for item in good() if item.arm != "ours again"]
+    copied = [replace(item, arm="ours again") for item in rows if item.arm == "ours"]
+    assert code_of([*rows, *copied]) == "ERR_STATS_DOUBLE_ROW"
 
 
 def test_a_missing_pair_is_named_with_its_place() -> None:
     rows = good()
-    gone = rows.pop()
-    table = read_rows(rows, plan_for(SHAPE))
-    assert table.missing(gone.arm) == ((gone.task, gone.repetition),)
+    gone = next(item for item in reversed(rows) if item.arm == "lean")
+    table = read_rows([item for item in rows if item is not gone], plan_for(SHAPE))
+    assert table.missing("lean") == ((gone.task, gone.repetition),)
     assert table.missing("ours") == ()
     empty = read_rows([], plan_for(SHAPE))
     assert len(empty.missing("lean")) == 18

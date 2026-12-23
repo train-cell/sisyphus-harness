@@ -51,21 +51,23 @@ class Effect:
 class RatioResult:
     """Candidate to baseline for cost, tokens or time.
 
-    `per_task` is the geometric mean of the paired ratios for the same tasks. `per_solved` divides
-    it by the ratio of the solved shares, and it is the one that decides. `totals` is the plain sum
-    per verified success of one arm by that of the other.
+    `per_solved` is the one that decides: the total per verified success in units of the typical
+    value of each task, every family once. `totals` is the same in plain units, so the large tasks
+    decide it. `geometric_mean` is the ratio on a usual task, per attempt; it is a description and
+    decides nothing. `problem` says why a number is missing.
     """
 
-    per_task: Effect | None
     per_solved: Effect | None
     totals: float | None
+    geometric_mean: float | None
     problem: Problem | None
 
 
 @dataclass(frozen=True)
 class NoiseBand:
-    """The largest difference between two runs of one arm that the data does not exclude: a share
-    for success and a factor from 1 up for each ratio. None means that it was not measured."""
+    """The largest difference between two runs of one arm that the ordinary bound does not exclude:
+    a share for success and a factor from 1 up for each ratio. None means that it was not
+    measured."""
 
     success: float | None
     ratios: Mapping[Metric, float | None]
@@ -114,7 +116,9 @@ class Decision:
 
 @dataclass(frozen=True)
 class Comparison:
-    """One candidate against the baseline. `wins`, `losses` and `ties` count tasks."""
+    """One candidate against the baseline. `pairs` are runs of a task with both arms, and `wins`,
+    `losses` and `ties` count tasks. Below `families_at_least` the margin of the claim cannot be
+    excluded, even when nothing is lost."""
 
     candidate: str
     primary: Metric
@@ -123,8 +127,10 @@ class Comparison:
     p: float
     p_corrected: float
     level: float
+    pairs: int
     tasks: int
     families: int
+    families_at_least: int
     repetitions: int
     wins: int
     losses: int

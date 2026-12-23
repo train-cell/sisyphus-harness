@@ -1,18 +1,20 @@
-"""The one place where a verdict is made (plan §1.2, §4 rule 5, §10.3, §11.4, H11).
+"""The one place where a verdict is made (plan §1.2, §4 rule 5, §10.3, §11.4, H11, D17).
 
 *Better* needs all of this:
-- no problem in the rows, and a noise band;
-- for cost, tokens or time: at least as many families as the claim needs pairs, a loss of success
-  beyond the margin excluded, the upper bound of the ratio per solved task below the target, and
-  the plain totals per solved task at or below it as well;
-- for success: the lower bound of the difference above zero;
-- an estimate outside the noise band, and no protected task lost;
+- no problem in the rows, whole suites, a noise band, and an alternating order in one run;
+- at least as many pairs as the claim needs, in at least five families;
+- for cost, tokens or time: a loss of success beyond the margin excluded, the upper bound of the
+  total per solved task below the target, and the plain totals per solved task at or below it too;
+- for success: the lower bound of the difference above zero, and the same two conditions for cost
+  and tokens with what the plan allows them to grow;
+- an estimate outside the noise band, no protected task lost, and no loss that hides behind
+  incidents;
 - all of it at the level that is left after Holm and after the declared number of looks.
 
 *Worse* needs rows without a problem and a loss of success that the bound supports, or a primary
-ratio whose lower bound is above one, outside the band. The band does not excuse a loss of success,
-the margin does not either, and no correction applies: it would only make a loss easier to hide.
-A proven loss decides before every gain.
+ratio whose lower bound is above one, outside the band and from an alternating order. The band does
+not excuse a loss of success, the margin does not either, and no correction applies: it would only
+make a loss easier to hide. A proven loss decides before every gain.
 
 *Undecided* is everything else. It is not a pass.
 """
@@ -25,9 +27,11 @@ from collections.abc import Mapping, Sequence
 from harness_protocol.eval_generated import Verdict
 
 from harness_eval.stats.bounds import MIN_FAMILIES, Bounds
-from harness_eval.stats.effects import RATIOS, Evidence
-from harness_eval.stats.plan import ALPHA, ComparisonPlan, Metric
+from harness_eval.stats.effects import Evidence
+from harness_eval.stats.plan import ALPHA, RATIOS, ComparisonPlan, Metric
 from harness_eval.stats.result import Decision, NoiseBand, Problem, Reason
+
+UNKNOWN = "ERR_STATS_UNKNOWN_VALUE"
 
 
 def holm(chances: Mapping[str, float]) -> dict[str, float]:
@@ -94,30 +98,48 @@ def _decision(
 
 def _against(plan: ComparisonPlan, item: Evidence, band: NoiseBand) -> list[Reason]:
     """What stands against a win and is no matter of chance."""
-    found = [_reason(problem) for problem in item.problems]
-    if item.families < MIN_FAMILIES:
-        text = f"{item.families} families have no sound bound, {MIN_FAMILIES} are the least"
-        found.append(Reason("few-families", text))
-    if plan.primary is not Metric.SUCCESS:
-        if item.families < plan.claim.pairs:
-            text = (
-                f"{item.families} independent pairs (one for each family), and the claim "
-                f"{plan.claim.label!r} needs {plan.claim.pairs:,}"
-            )
-            found.append(Reason("sample-too-small", text))
-        ratio = item.ratios.get(plan.primary)
-        if ratio is not None and ratio.problem is not None:
-            found.append(_reason(ratio.problem))
-        if ratio is not None and ratio.totals is not None and ratio.totals > plan.target:
-            text = (
-                f"all attempts together cost {ratio.totals:.3f} times as much {plan.primary} per "
-                f"solved task, and the target is {plan.target:g}"
-            )
-            found.append(Reason("totals-disagree", text))
+    found = [_reason(problem) for problem in (*item.problems, *item.order)]
+    if not plan.is_complete:
+        text = f"{len(plan.left_out)} tasks are left out, and a part of a suite proves no claim"
+        found.append(Reason("part-of-suite", text))
+    found += _sample(plan, item)
+    for metric, target in plan.judged.items():
+        found += _ratio_against(item, metric, target)
     found += _noise(plan, item, band)
     if item.protected_lost:
         text = f"solved less often than before: {', '.join(item.protected_lost)}"
         found.append(Reason("protected-lost", text))
+    if item.p_suspected() <= ALPHA:
+        text = "fewer are solved if the incidents of the candidate were its own failures"
+        found.append(Reason("loss-behind-incidents", text))
+    return found
+
+
+def _sample(plan: ComparisonPlan, item: Evidence) -> list[Reason]:
+    found = []
+    if item.families < MIN_FAMILIES:
+        text = f"{item.families} families have no sound bound, {MIN_FAMILIES} are the least"
+        found.append(Reason("few-families", text))
+    if item.pairs < plan.claim.pairs:
+        text = (
+            f"{item.pairs:,} pairs (runs of a task with both arms), and the claim "
+            f"{plan.claim.label!r} needs {plan.claim.pairs:,}"
+        )
+        found.append(Reason("sample-too-small", text))
+    return found
+
+
+def _ratio_against(item: Evidence, metric: Metric, target: float) -> list[Reason]:
+    ratio = item.ratios.get(metric)
+    if ratio is None:
+        return []
+    found = [_reason(problem) for problem in (ratio.problem, ratio.above_limit) if problem]
+    if ratio.totals is not None and ratio.totals > target:
+        text = (
+            f"all attempts together cost {ratio.totals:.3f} times as much {metric} per solved "
+            f"task, and {target:g} is allowed"
+        )
+        found.append(Reason("totals-disagree", text))
     return found
 
 
@@ -141,36 +163,50 @@ def _chance(plan: ComparisonPlan, item: Evidence) -> float:
 
 
 def _parts(plan: ComparisonPlan, item: Evidence) -> list[tuple[Reason, Reason, float]]:
-    """(when it holds, when it does not, its chance) for each part of the claim."""
-    effect = item.bounds(plan.primary)
-    if item.success is None or effect is None:
+    """(when it holds, when it does not, its chance) for each part of the claim. One part that
+    cannot be computed leaves the claim without any."""
+    ratios = {metric: item.bounds(metric) for metric in plan.judged}
+    if item.success is None or None in ratios.values():
         return []
     if plan.primary is Metric.SUCCESS:
-        return [
-            (
-                Reason("gain-proven", f"at least {_points(effect.lower())} more are solved"),
-                Reason(
-                    "gain-not-proven",
-                    f"the lower bound of the difference is {_points(effect.lower())}, not above 0",
-                ),
-                effect.p_above(0.0),
-            )
-        ]
+        parts = [_more_solved(item.success)]
+    else:
+        parts = [_not_worse(plan, item.success)]
+    for metric, target in plan.judged.items():
+        effect = ratios[metric]
+        assert effect is not None
+        name = "gain" if metric is plan.primary else "price"
+        text = (
+            f"the upper bound of the {metric} per solved task is {_factor(effect.upper())}, "
+            f"and {target:g} is allowed"
+        )
+        chance = effect.p_below(math.log(target))
+        parts.append((Reason(f"{name}-proven", text), Reason(f"{name}-not-proven", text), chance))
+    return parts
+
+
+def _more_solved(success: Bounds) -> tuple[Reason, Reason, float]:
+    lower = _points(success.lower())
+    return (
+        Reason("gain-proven", f"at least {lower} more are solved"),
+        Reason("gain-not-proven", f"the lower bound of the difference is {lower}, not above 0"),
+        success.p_above(0.0),
+    )
+
+
+def _not_worse(plan: ComparisonPlan, success: Bounds) -> tuple[Reason, Reason, float]:
     margin = plan.claim.margin
-    excluded = f"only a loss of more than {_points(max(0.0, -item.success.lower()))} is excluded"
-    ratio = f"the upper bound of the {plan.primary} per solved task is {_factor(effect.upper())}"
-    return [
-        (
-            Reason("not-worse-proven", f"{excluded}, and {_points(margin)} are allowed"),
-            Reason("loss-not-excluded", f"{excluded}, and {_points(margin)} is the margin"),
-            item.success.p_above(-margin),
+    excluded = f"only a loss of more than {_points(max(0.0, -success.lower()))} is excluded"
+    needed = plan.claim.families_at_least(ALPHA / plan.looks)
+    return (
+        Reason("not-worse-proven", f"{excluded}, and {_points(margin)} are allowed"),
+        Reason(
+            "loss-not-excluded",
+            f"{excluded}, and {_points(margin)} is the margin; "
+            f"that needs at least {needed} families, and more when some are lost",
         ),
-        (
-            Reason("gain-proven", f"{ratio}, and the target is {plan.target:g}"),
-            Reason("gain-not-proven", f"{ratio}, and the target is {plan.target:g}"),
-            effect.p_below(math.log(plan.target)),
-        ),
-    ]
+        success.p_above(-margin),
+    )
 
 
 def _bounds_say(
@@ -197,16 +233,23 @@ def _losses(plan: ComparisonPlan, item: Evidence, band: NoiseBand) -> list[Reaso
 
 
 def _side_effects(plan: ComparisonPlan, item: Evidence, band: NoiseBand) -> list[Reason]:
-    return [
-        Reason("other-cost-higher", f"{metric} per solved task are proven to be higher")
-        for metric in RATIOS
-        if metric is not plan.primary and _is_dearer(item, metric, band)
-    ]
+    """What the reader must know and what does not decide: a cost that is unknown or higher."""
+    found = []
+    for metric in RATIOS:
+        if metric in plan.judged:
+            continue
+        ratio = item.ratios.get(metric)
+        if ratio is not None and ratio.problem is not None and ratio.problem.code == UNKNOWN:
+            found.append(_reason(ratio.problem))
+        if _is_dearer(item, metric, band):
+            text = f"{metric} per solved task are proven to be higher"
+            found.append(Reason("other-cost-higher", text))
+    return found
 
 
 def _is_dearer(item: Evidence, metric: Metric, band: NoiseBand) -> bool:
     effect, width = item.bounds(metric), _width(band, metric)
-    if effect is None or width is None:
+    if effect is None or width is None or item.order:
         return False
     return effect.p_above(0.0) <= ALPHA and effect.estimate > width
 

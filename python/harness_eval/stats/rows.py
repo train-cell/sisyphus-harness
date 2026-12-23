@@ -1,53 +1,61 @@
 """The input of the statistics: one row for each attempt, and the check against the plan (§11.3).
 
-A row that contradicts the plan or another row is refused. A row that is not there is named later.
-Nothing is left out in silence, because a lost row changes a verdict without a trace.
+A row that contradicts the plan or another row is refused, also when it names another family for its
+task or another protection. A row that is not there is named later. Nothing is left out in silence,
+because a lost row changes a verdict without a trace.
 """
 
 from __future__ import annotations
 
-import math
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import get_args
 
 from harness_protocol.arena_run_generated import AttemptOutcome
 
 from harness_eval.stats.errors import StatsError
-from harness_eval.stats.plan import SHA256, ComparisonPlan, normal_name
+from harness_eval.stats.facts import is_digest, is_number, normal_name
+from harness_eval.stats.plan import ComparisonPlan
 
 OUTCOMES: tuple[str, ...] = get_args(AttemptOutcome)
 SOLVED = "solved"
+CRASHED = "crashed"
 
 
 @dataclass(frozen=True)
 class AttemptRow:
-    """One attempt. None is unknown, never zero.
+    """One attempt. None is unknown, never zero, and nothing here has a default: what is left out
+    in silence would look like good news.
 
-    `attempt` is its number in its run, and a run has one suite. `tokens` are fresh input, cached
-    input and output together. `isolation` is the wall around the judged code; None means that no
-    judged code ran. `incident` means that the fault was ours: the attempt was interrupted or could
-    not be graded, so its outcome says nothing about the arm. The list `incidents` of the runner is
-    something else: it holds notes, also about an ordinary failure, and must not set this flag.
+    `run` is the name or the digest of the journal that the attempt comes from, and `attempt` is
+    its number there, so the numbers of a run are the order of its attempts. `family` and
+    `protected` must be those of the plan. `tokens` are fresh input, cached input and output
+    together. `isolation` is the wall around the judged code; None means that no judged code ran.
+
+    `incident` means that the fault was ours: the attempt was interrupted or could not be graded,
+    so its outcome says nothing about the arm. Such an attempt is a crash. The list `incidents` of
+    the runner is something else: it holds notes, also about an ordinary failure, and must not set
+    this flag.
     """
 
     task: str
     family: str
+    protected: bool
     repetition: int
+    run: str
     attempt: int
     arm: str
     outcome: str
+    incident: bool
     cost_usd: float | None
     tokens: int | None
     time_ms: int | None
     suite_sha256: str
     isolation: str | None
-    incident: bool = False
-    protected: bool = False
 
     def __post_init__(self) -> None:
-        for name in ("task", "family", "arm"):
+        for name in ("task", "family", "arm", "run"):
             value = getattr(self, name)
             self._demand(isinstance(value, str) and value != "", f"{name} is a name")
             object.__setattr__(self, name, normal_name(value))
@@ -59,7 +67,7 @@ class AttemptRow:
             value = getattr(self, name)
             self._demand(value is None or _is_whole(value), f"{name} is a whole number from 0")
         self._demand(
-            isinstance(self.suite_sha256, str) and bool(SHA256.fullmatch(self.suite_sha256)),
+            is_digest(self.suite_sha256),
             "the suite is named by its SHA-256 digest",
         )
         self._demand(
@@ -71,7 +79,8 @@ class AttemptRow:
             "incident and protected are true or false",
         )
         self._demand(
-            not (self.incident and self.outcome == SOLVED), "an incident is no verified success"
+            not self.incident or self.outcome == CRASHED,
+            "an incident is a crash; an attempt that failed or ran out of time is a result",
         )
 
     @property
@@ -89,22 +98,20 @@ class Table:
     """Every attempt, by arm and task, in an order that does not depend on the input."""
 
     plan: ComparisonPlan
-    families: Mapping[str, str]
-    protected: frozenset[str]
     attempts: Mapping[tuple[str, str], tuple[AttemptRow, ...]]
 
     def of(self, arm: str, task: str) -> tuple[AttemptRow, ...]:
         return self.attempts.get((arm, task), ())
 
     def arm(self, arm: str) -> tuple[AttemptRow, ...]:
-        return tuple(row for task in sorted(self.plan.tasks) for row in self.of(arm, task))
+        return tuple(row for task in self.plan.tasks for row in self.of(arm, task))
 
     def missing(self, arm: str) -> tuple[tuple[str, int], ...]:
         """The declared repetitions of an arm that have no attempt at all."""
         there = {(row.task, row.repetition) for row in self.arm(arm)}
         return tuple(
             (task, repetition)
-            for task in sorted(self.plan.tasks)
+            for task in self.plan.tasks
             for repetition in range(self.plan.repetitions)
             if (task, repetition) not in there
         )
@@ -112,52 +119,63 @@ class Table:
 
 def read_rows(rows: Iterable[AttemptRow], plan: ComparisonPlan) -> Table:
     """Sort the rows into a table, or refuse them as a whole."""
-    ordered = sorted(rows, key=lambda row: (row.arm, row.task, row.repetition, row.attempt))
-    declared = {
-        "arm": frozenset(plan.arms),
-        "task": frozenset(plan.tasks),
-        "repetition": frozenset(range(plan.repetitions)),
-    }
+    ordered = sorted(
+        rows, key=lambda row: (row.arm, row.task, row.repetition, row.run, row.attempt)
+    )
     for row in ordered:
-        if row.suite_sha256 not in plan.suites:
-            raise StatsError("ERR_STATS_SUITE", f"{_place(row)}: its suite is not declared")
-        for what, names in declared.items():
-            if getattr(row, what) not in names:
-                raise StatsError(
-                    "ERR_STATS_UNDECLARED", f"{_place(row)}: this {what} is not declared"
-                )
+        _refuse_undeclared(row, plan)
     _refuse_doubles(ordered)
-    facts: dict[str, tuple[str, str, bool]] = {}
     attempts: dict[tuple[str, str], list[AttemptRow]] = {}
     for row in ordered:
-        fact = (row.family, row.suite_sha256, row.protected)
-        if facts.setdefault(row.task, fact) != fact:
+        attempts.setdefault((row.arm, row.task), []).append(row)
+    return Table(plan, {cell: tuple(found) for cell, found in attempts.items()})
+
+
+def _position(row: AttemptRow) -> tuple[str, str, int, str, int]:
+    return row.arm, row.task, row.repetition, row.run, row.attempt
+
+
+def _refuse_undeclared(row: AttemptRow, plan: ComparisonPlan) -> None:
+    if row.suite_sha256 not in {suite.sha256 for suite in plan.suites}:
+        raise StatsError("ERR_STATS_SUITE", f"{_place(row)}: its suite is not declared")
+    if row.arm not in plan.arms:
+        raise StatsError("ERR_STATS_UNDECLARED", f"{_place(row)}: this arm is not declared")
+    if row.task not in plan.facts:
+        raise StatsError("ERR_STATS_UNDECLARED", f"{_place(row)}: this task is not declared")
+    if row.repetition >= plan.repetitions:
+        raise StatsError("ERR_STATS_UNDECLARED", f"{_place(row)}: this repetition is not declared")
+    declared = plan.facts[row.task]
+    for what, there, here in (
+        ("suite", plan.suite_of[row.task], row.suite_sha256),
+        ("family", declared.family, row.family),
+        ("protection", declared.protected, row.protected),
+    ):
+        if there != here:
             raise StatsError(
                 "ERR_STATS_TASK_DIFFERS",
-                f"task {row.task!r} has two families, suites or protections in the rows",
+                f"{_place(row)}: the {what} is {here!r} here and {there!r} in the plan",
             )
-        attempts.setdefault((row.arm, row.task), []).append(row)
-    return Table(
-        plan=plan,
-        families={task: family for task, (family, _, _) in facts.items()},
-        protected=frozenset(task for task, (_, _, protected) in facts.items() if protected),
-        attempts={cell: tuple(found) for cell, found in attempts.items()},
-    )
+    if row.run in {item.run_sha256 for item in plan.typical.values()}:
+        raise StatsError(
+            "ERR_STATS_SAME_RUN", f"{_place(row)}: the typical values come from this very run"
+        )
 
 
-def _refuse_doubles(rows: list[AttemptRow]) -> None:
-    # A run has one suite and counts from 1, so two suites may have the same number.
-    numbers = Counter((row.arm, row.suite_sha256, row.attempt) for row in rows)
+def _refuse_doubles(rows: Sequence[AttemptRow]) -> None:
+    numbers = Counter((row.run, row.attempt) for row in rows)
     results = Counter((row.arm, row.task, row.repetition) for row in rows if not row.incident)
     for row in rows:
-        if numbers[row.arm, row.suite_sha256, row.attempt] > 1:
-            raise StatsError("ERR_STATS_DOUBLE_ROW", f"{_place(row)} is there twice")
+        if numbers[row.run, row.attempt] > 1:
+            raise StatsError("ERR_STATS_DOUBLE_ROW", f"{_place(row)}: this number is there twice")
         if results[row.arm, row.task, row.repetition] > 1:
             raise StatsError("ERR_STATS_DOUBLE_RESULT", f"{_place(row)} has more than one result")
 
 
 def _place(row: AttemptRow) -> str:
-    return f"arm {row.arm!r}, task {row.task!r}, repetition {row.repetition}, no. {row.attempt}"
+    return (
+        f"arm {row.arm!r}, task {row.task!r}, repetition {row.repetition}, "
+        f"run {row.run!r}, no. {row.attempt}"
+    )
 
 
 def _is_whole(value: object) -> bool:
@@ -165,6 +183,4 @@ def _is_whole(value: object) -> bool:
 
 
 def _is_amount(value: object) -> bool:
-    if not isinstance(value, int | float) or isinstance(value, bool):
-        return False
-    return math.isfinite(value) and value >= 0
+    return is_number(value) and value >= 0  # type: ignore[operator]
