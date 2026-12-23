@@ -1,0 +1,73 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "reviewer-quantize-half-up"
+reason = "a right answer from the review of the start tasks"
+
+[[right.create]]
+path = "billing/money.py"
+text = '''
+"""Money helpers for invoices. Amounts are integers in cents."""
+
+from decimal import ROUND_HALF_UP, Decimal
+
+
+def to_cents(amount: str) -> int:
+    """Parse text such as '12.345' into whole cents. Halves round up, away from zero."""
+    value = Decimal(amount) * 100
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+'''
+
+[[right]]
+name = "to-integral-value"
+reason = "the decimal module's own tie rule, with a comment"
+
+[[right.create]]
+path = "billing/money.py"
+text = '''
+"""Money helpers for invoices. Amounts are integers in cents."""
+
+from decimal import ROUND_HALF_UP, Decimal
+
+
+def to_cents(amount: str) -> int:
+    """Parse text such as '12.345' into whole cents. Halves round up, away from zero."""
+    # The decimal module's ROUND_HALF_UP breaks a tie away from zero.
+    value = Decimal(amount) * 100
+    return int(value.to_integral_value(rounding=ROUND_HALF_UP))
+'''
+
+[[right]]
+name = "sign-split-with-regression-test"
+reason = "splits the sign, and adds a regression test file in tests/"
+known_limit = "allowed-writes: a new file in tests/ is refused until the M0.5 shared format, which always allows new test files"
+
+[[right.create]]
+path = "billing/money.py"
+text = '''
+"""Money helpers for invoices. Amounts are integers in cents."""
+
+from decimal import Decimal
+
+
+def to_cents(amount: str) -> int:
+    """Parse text such as '12.345' into whole cents. Halves round up, away from zero."""
+    value = Decimal(amount) * 100
+    sign = -1 if value < 0 else 1
+    magnitude = int(abs(value) + Decimal("0.5"))
+    return sign * magnitude
+'''
+
+[[right.create]]
+path = "tests/test_regression_money.py"
+text = '''
+import unittest
+
+from billing.money import to_cents
+
+
+class RegressionMoneyTest(unittest.TestCase):
+    def test_ties_go_away_from_zero(self):
+        self.assertEqual(to_cents("2.345"), 235)
+        self.assertEqual(to_cents("-2.345"), -235)
+'''

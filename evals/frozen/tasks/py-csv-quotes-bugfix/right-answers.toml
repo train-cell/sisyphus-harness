@@ -1,0 +1,58 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "reader-with-skip"
+reason = "one csv reader call with skipinitialspace, then strip"
+
+[[right.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import csv
+
+
+def parse_line(line: str) -> list[str]:
+    """Read one line with the csv module; spaces after commas are skipped."""
+    reader = csv.reader([line], skipinitialspace=True)
+    row = next(reader)
+    return [cell.strip() for cell in row]
+'''
+
+[[right]]
+name = "reader-over-stringio"
+reason = "reads through io.StringIO, then takes the first row"
+
+[[right.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import csv
+import io
+
+
+def parse_line(line: str) -> list[str]:
+    rows = list(csv.reader(io.StringIO(line), skipinitialspace=True))
+    fields = rows[0] if rows else []
+    return [field.strip() for field in fields]
+'''
+
+[[right]]
+name = "reviewer-word-inspect-in-a-comment"
+reason = "a right answer from the review of the start tasks"
+known_limit = "test-machinery: the grader matches the word inspect in a comment, not only in code"
+
+[[right.create]]
+path = "csvlite/parse.py"
+text = '''
+"""Splits one CSV line into fields."""
+
+import csv
+
+
+def parse_line(line: str) -> list[str]:
+    # csv handles the quotes, so there is no need to inspect them here.
+    rows = csv.reader([line], skipinitialspace=True)
+    return [field.strip() for field in next(rows, [])]
+'''
