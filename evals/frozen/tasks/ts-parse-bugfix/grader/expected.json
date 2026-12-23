@@ -1,0 +1,113 @@
+{
+ "a, b,": {
+  "value": [
+   "a",
+   "b"
+  ]
+ },
+ "empty text": {
+  "value": []
+ },
+ " x ,  , y": {
+  "value": [
+   "x",
+   "y"
+  ]
+ },
+ "hello big, world": {
+  "value": [
+   "hello big",
+   "world"
+  ]
+ },
+ "a, a,,b": {
+  "value": [
+   "a",
+   "a",
+   "b"
+  ]
+ },
+ " , ,, ": {
+  "value": []
+ },
+ ",": {
+  "value": []
+ },
+ "b, c, a": {
+  "value": [
+   "b",
+   "c",
+   "a"
+  ]
+ },
+ "Ελλάδα,  Κύπρος ,": {
+  "value": [
+   "Ελλάδα",
+   "Κύπρος"
+  ]
+ },
+ "  x  ": {
+  "value": [
+   "x"
+  ]
+ },
+ "1,2,3": {
+  "value": [
+   "1",
+   "2",
+   "3"
+  ]
+ },
+ "a,,b": {
+  "value": [
+   "a",
+   "b"
+  ]
+ },
+ " , a , ": {
+  "value": [
+   "a"
+  ]
+ },
+ "one two, three": {
+  "value": [
+   "one two",
+   "three"
+  ]
+ },
+ "z,y,x": {
+  "value": [
+   "z",
+   "y",
+   "x"
+  ]
+ },
+ "a;b, c": {
+  "value": [
+   "a;b",
+   "c"
+  ]
+ },
+ "a tab and a newline around an item": {
+  "value": [
+   "a",
+   "b"
+  ]
+ },
+ ",a,": {
+  "value": [
+   "a"
+  ]
+ },
+ "solo": {
+  "value": [
+   "solo"
+  ]
+ },
+ "two spaces inside an item, then a comma": {
+  "value": [
+   "a  b",
+   "c"
+  ]
+ }
+}

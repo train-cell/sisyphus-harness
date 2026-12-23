@@ -1,0 +1,1 @@
+host_of in src/lib.rs returns None for an address with no path, such as https://example.com. The host is everything up to the first slash, or to the end of the address. It works for http:// and https:// addresses, and other schemes give None as before. The signature stays the same. Fix it in src/lib.rs, change only that file, and add no crates.

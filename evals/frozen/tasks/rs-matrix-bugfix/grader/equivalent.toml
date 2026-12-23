@@ -1,0 +1,6 @@
+# Changes with no effect on any input. Each reason can be checked against the good answer.
+
+[[equivalent]]
+file = 'src/lib.rs'
+change = 'let width = rows.first().map_or(0, Vec::len); => let width = rows.last().map_or(0, Vec::len);'
+reason = "The doc comment of transpose says every row must have the same length, so first() and last() give the same width for every input the contract allows; the change differs only for ragged input, which the prompt does not describe."

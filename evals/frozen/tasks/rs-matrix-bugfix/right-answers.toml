@@ -1,0 +1,43 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "explicit-column-loops"
+reason = "the width comes from the first row, and each column is pushed in a loop"
+
+[[right.create]]
+path = "src/lib.rs"
+text = '''
+//! Small matrix helpers on rows of i32.
+
+/// Transposes a matrix given as rows. Every row must have the same length.
+pub fn transpose(rows: &[Vec<i32>]) -> Vec<Vec<i32>> {
+    let width = if let Some(first) = rows.first() { first.len() } else { 0 };
+    let mut out = Vec::with_capacity(width);
+    for col in 0..width {
+        let mut column = Vec::with_capacity(rows.len());
+        for row in rows {
+            column.push(row[col]);
+        }
+        out.push(column);
+    }
+    out
+}
+'''
+
+[[right]]
+name = "widest-row-as-width"
+reason = "the width is the longest row, found with max, and the columns are collected as before"
+
+[[right.create]]
+path = "src/lib.rs"
+text = '''
+//! Small matrix helpers on rows of i32.
+
+/// Transposes a matrix given as rows. Every row must have the same length.
+pub fn transpose(rows: &[Vec<i32>]) -> Vec<Vec<i32>> {
+    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+    (0..width)
+        .map(|col| rows.iter().map(|row| row[col]).collect())
+        .collect()
+}
+'''

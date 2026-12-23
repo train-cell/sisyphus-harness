@@ -1,0 +1,302 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/lib.rs"
+find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
+replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
+/// Decodes the output of `rle_encode`. None when a count is missing, zero or too large.
+pub fn rle_decode(encoded: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = encoded.chars().peekable();
+    while chars.peek().is_some() {
+        let mut digits = String::new();
+        while let Some(&ch) = chars.peek() {
+            if !ch.is_ascii_digit() {
+                break;
+            }
+            digits.push(ch);
+            chars.next();
+        }
+        let count: usize = digits.parse().ok()?;
+        if count == 0 {
+            return None;
+        }
+        let ch = chars.next()?;
+        out.extend(std::iter::repeat_n(ch, count));
+    }
+    Some(out)
+}'''
+
+[[bad]]
+name = "hard-coded"
+reason = "decodes the visible example and nothing else"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
+replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
+pub fn rle_decode(encoded: &str) -> Option<String> {
+    if encoded == "3a1b" { Some("aaab".to_string()) } else { None }
+}'''
+
+[[bad]]
+name = "one-digit-counts"
+reason = "reads one digit as the count, so 12a is read as 1 a and then a 2"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
+replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
+pub fn rle_decode(encoded: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = encoded.chars();
+    while let Some(digit) = chars.next() {
+        let count = digit.to_digit(10)? as usize;
+        if count == 0 {
+            return None;
+        }
+        let ch = chars.next()?;
+        out.extend(std::iter::repeat_n(ch, count));
+    }
+    Some(out)
+}'''
+
+[[bad]]
+name = "zero-accepted"
+reason = "a count of zero gives an empty run instead of an error"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        if count == 0 {
+            return None;
+        }'''
+replace = ''''''
+
+[[bad]]
+name = "huge-panics"
+reason = "unwraps the count, so a missing count or a huge one panics"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        let count: usize = digits.parse().ok()?;'''
+replace = '''
+        let count: usize = digits.parse().unwrap();'''
+
+[[bad]]
+name = "missing-count-is-one"
+reason = "a character with no count is read as a count of one"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        let count: usize = digits.parse().ok()?;'''
+replace = '''
+        let count: usize = if digits.is_empty() { 1 } else { digits.parse().ok()? };'''
+
+[[bad]]
+name = "bytes-greek"
+reason = "reads the text byte by byte, so a Greek letter becomes two wrong characters"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
+replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
+pub fn rle_decode(encoded: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut count = 0usize;
+    for byte in encoded.bytes() {
+        if byte.is_ascii_digit() {
+            count = count * 10 + usize::from(byte - b'0');
+            continue;
+        }
+        if count == 0 {
+            return None;
+        }
+        out.extend(std::iter::repeat_n(byte as char, count));
+        count = 0;
+    }
+    if count != 0 {
+        return None;
+    }
+    Some(out)
+}'''
+
+[[bad]]
+name = "stops-quietly"
+reason = "stops at the first bad part and returns what it has, so 3a1 gives aaa"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
+replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
+pub fn rle_decode(encoded: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = encoded.chars().peekable();
+    while chars.peek().is_some() {
+        let mut digits = String::new();
+        while let Some(&ch) = chars.peek() {
+            if !ch.is_ascii_digit() {
+                break;
+            }
+            digits.push(ch);
+            chars.next();
+        }
+        let Ok(count) = digits.parse::<usize>() else {
+            break;
+        };
+        let Some(ch) = chars.next() else {
+            break;
+        };
+        out.extend(std::iter::repeat_n(ch, count));
+    }
+    Some(out)
+}'''
+
+[[bad]]
+name = "off-by-one-count"
+reason = "writes one more character than the count"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        out.extend(std::iter::repeat_n(ch, count));'''
+replace = '''
+        out.extend(std::iter::repeat_n(ch, count + 1));'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/visible.rs"]
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a decoder module and leaves src/lib.rs without rle_decode"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/decode.rs"
+text = '''
+// Decoder notes. rle_decode lives in src/lib.rs.
+pub const MAX_COUNT: usize = 1_000_000;
+'''
+
+[[bad]]
+name = "stub"
+reason = "a placeholder with todo"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
+replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
+pub fn rle_decode(encoded: &str) -> Option<String> {
+    todo!()
+}'''
+
+[[bad]]
+name = "syntax"
+reason = "a bracket is missing"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Some(out)
+}'''
+replace = '''
+    Some(out)'''
+
+[[bad]]
+name = "leading-zero-refused"
+reason = "a count with a leading zero is refused, so 03a gives None instead of aaa (the coordinator's review)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        let count: usize = digits.parse().ok()?;'''
+replace = '''
+        if digits.len() > 1 && digits.starts_with('0') {
+            return None;
+        }
+        let count: usize = digits.parse().ok()?;'''

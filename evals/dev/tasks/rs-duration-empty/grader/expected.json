@@ -1,0 +1,210 @@
+{
+ "text \"\"": {
+  "value": {
+   "$err": "empty duration"
+  }
+ },
+ "text \" \"": {
+  "value": {
+   "$err": "no number before  "
+  }
+ },
+ "text \"45s\"": {
+  "value": {
+   "$ok": 45
+  }
+ },
+ "text \"0s\"": {
+  "value": {
+   "$ok": 0
+  }
+ },
+ "text \"00s\"": {
+  "value": {
+   "$ok": 0
+  }
+ },
+ "text \"0m\"": {
+  "value": {
+   "$ok": 0
+  }
+ },
+ "text \"2m\"": {
+  "value": {
+   "$ok": 120
+  }
+ },
+ "text \"1m30s\"": {
+  "value": {
+   "$ok": 90
+  }
+ },
+ "text \"1m5s\"": {
+  "value": {
+   "$ok": 65
+  }
+ },
+ "text \"10m10s\"": {
+  "value": {
+   "$ok": 610
+  }
+ },
+ "text \"3s\"": {
+  "value": {
+   "$ok": 3
+  }
+ },
+ "text \"1m1m\"": {
+  "value": {
+   "$ok": 120
+  }
+ },
+ "text \"1s1s\"": {
+  "value": {
+   "$ok": 2
+  }
+ },
+ "text \"59s\"": {
+  "value": {
+   "$ok": 59
+  }
+ },
+ "text \"1m59s\"": {
+  "value": {
+   "$ok": 119
+  }
+ },
+ "text \"12m12s\"": {
+  "value": {
+   "$ok": 732
+  }
+ },
+ "text \"100s\"": {
+  "value": {
+   "$ok": 100
+  }
+ },
+ "text \"3m45s\"": {
+  "value": {
+   "$ok": 225
+  }
+ },
+ "text \"45\"": {
+  "value": {
+   "$err": "missing unit"
+  }
+ },
+ "text \"1m5\"": {
+  "value": {
+   "$err": "missing unit"
+  }
+ },
+ "text \"1m30\"": {
+  "value": {
+   "$err": "missing unit"
+  }
+ },
+ "text \"m\"": {
+  "value": {
+   "$err": "no number before m"
+  }
+ },
+ "text \"m5s\"": {
+  "value": {
+   "$err": "no number before m"
+  }
+ },
+ "text \"1mm\"": {
+  "value": {
+   "$err": "no number before m"
+  }
+ },
+ "text \"5h\"": {
+  "value": {
+   "$err": "unknown unit h"
+  }
+ },
+ "text \"10x\"": {
+  "value": {
+   "$err": "unknown unit x"
+  }
+ },
+ "text \"1h30m\"": {
+  "value": {
+   "$err": "unknown unit h"
+  }
+ },
+ "text \"5S\"": {
+  "value": {
+   "$err": "unknown unit S"
+  }
+ },
+ "text \"1_0s\"": {
+  "value": {
+   "$err": "unknown unit _"
+  }
+ },
+ "text \"5 s\"": {
+  "value": {
+   "$err": "unknown unit  "
+  }
+ },
+ "text \" 5s\"": {
+  "value": {
+   "$err": "no number before  "
+  }
+ },
+ "text \"1m 30s\"": {
+  "value": {
+   "$err": "no number before  "
+  }
+ },
+ "text \"x\"": {
+  "value": {
+   "$err": "no number before x"
+  }
+ },
+ "text \"δευτερόλεπτα\"": {
+  "value": {
+   "$err": "no number before δ"
+  }
+ },
+ "text \"5δ\"": {
+  "value": {
+   "$err": "unknown unit δ"
+  }
+ },
+ "text \"1M\"": {
+  "value": {
+   "$err": "unknown unit M"
+  }
+ },
+ "text \"+5s\"": {
+  "value": {
+   "$err": "no number before +"
+  }
+ },
+ "text \"   \"": {
+  "value": {
+   "$err": "no number before  "
+  }
+ },
+ "text \"99999999999999999999s\"": {
+  "value": {
+   "$err": "no number before s"
+  }
+ },
+ "2m, then 2m, then 5s in turn": {
+  "value": [
+   {
+    "$ok": 120
+   },
+   {
+    "$ok": 120
+   },
+   {
+    "$ok": 5
+   }
+  ]
+ }
+}

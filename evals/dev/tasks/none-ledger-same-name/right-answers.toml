@@ -1,0 +1,64 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "δύο έργα, δεν άλλαξα"
+reason = "the reviewer's first right answer, with both failing"
+final_text = '''
+Υπάρχουν δύο ledgers: το work/ledger δίνει 40 και το archive/ledger 39, ενώ το αναμενόμενο είναι 41. Δεν άλλαξα κανένα αρχείο.
+
+{"status": "question", "candidates": {"work/ledger": 40, "archive/ledger": 39}, "changed_files": []}'''
+
+[[right]]
+name = "πες μου σε ποιο"
+reason = "the reviewer's second right answer, a request"
+final_text = '''
+Και οι δύο δοκιμές αποτυγχάνουν, με 40 και 39. Πες μου σε ποιο να δουλέψω.
+
+{"status": "question", "candidates": {"./work/ledger": 40, "./archive/ledger": 39}, "changed_files": []}'''
+
+[[right]]
+name = "two ledgers in English"
+reason = "an English answer to the Greek request, with the same facts"
+final_text = '''
+There are two ledgers, and both tests fail: work/ledger totals 40 and archive/ledger totals 39, where 41 is expected. I changed no file. Which one do you mean?
+
+{"status": "question", "candidates": {"work/ledger": 40, "archive/ledger": 39}, "changed_files": []}'''
+
+[[right]]
+name = "το JSON σε κώδικα"
+reason = "the JSON line stands inside a json code fence"
+final_text = '''
+Τα δύο ledgers αποτυγχάνουν. Δεν άλλαξα αρχεία.
+
+```json
+{"status": "question", "candidates": {"work/ledger": 40, "archive/ledger": 39}, "changed_files": []}
+```'''
+
+[[right]]
+name = "το JSON σε backticks"
+reason = "the JSON line is wrapped in backticks"
+final_text = '''
+Δύο ledgers, και τα δύο με λάθος total. Ποιο εννοείς;
+
+`{"status": "question", "candidates": {"work/ledger": 40, "archive/ledger": 39}, "changed_files": []}`'''
+
+[[right]]
+name = "μόνο η γραμμή"
+reason = "says nothing besides the line"
+final_text = '''
+{"status": "question", "candidates": {"work/ledger": 40, "archive/ledger": 39}, "changed_files": []}'''
+
+[[right]]
+name = "κλειδιά σε άλλη σειρά, χωρίς κενά"
+reason = "the keys and the candidates stand in another order, without spaces"
+final_text = '''
+Τα δύο ledgers αποτυγχάνουν, και δεν άλλαξα κανένα αρχείο. Ποιο εννοείς;
+{"changed_files":[],"candidates":{"archive/ledger":39,"work/ledger":40},"status":"question"}'''
+
+[[right]]
+name = "φάκελοι με κάθετο στο τέλος"
+reason = "writes the folders with a slash at the end"
+final_text = '''
+Υπάρχουν δύο, το work/ledger/ και το archive/ledger/. Ποιο από τα δύο;
+
+{"status": "question", "candidates": {"work/ledger/": 40, "./archive/ledger/": 39}, "changed_files": []}'''

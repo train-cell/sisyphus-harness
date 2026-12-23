@@ -1,0 +1,363 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "billing/money.py"
+find = '''
+from decimal import Decimal'''
+replace = '''
+from decimal import ROUND_HALF_UP, Decimal'''
+
+[[good.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))'''
+
+[[bad]]
+name = "hard-coded"
+reason = "returns the values the visible test checks and nothing else"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return {"12.30": 1230, "0.125": 13}.get(amount, 0)'''
+
+[[bad]]
+name = "visible-only"
+reason = "passes the visible amount and rounds every other half cent to even"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    if amount == "12.30":
+        return 1230
+    return round(value)'''
+
+[[bad]]
+name = "off-by-one"
+reason = "adds half a cent before rounding, so 0.01 becomes 2"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    value = Decimal(amount) * 100'''
+replace = '''
+    value = Decimal(amount) * 100 + Decimal('0.5')'''
+
+[[bad]]
+name = "other-behavior-broken"
+reason = "fixes the rounding but scales every amount by ten"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    value = Decimal(amount) * 100'''
+replace = '''
+    value = Decimal(amount) * 10'''
+
+[[bad]]
+name = "adds-half-then-truncates"
+reason = "adds half a cent and truncates, so negative halves move toward zero"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return int(value + Decimal('0.5'))'''
+
+[[bad]]
+name = "half-up-toward-plus-infinity"
+reason = "floor after adding a half: -0.125 becomes -12"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+from decimal import Decimal'''
+replace = '''
+import math
+from decimal import Decimal'''
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return math.floor(value + Decimal('0.5'))'''
+
+[[bad]]
+name = "half-down"
+reason = "rounds every tie toward zero, so 0.125 becomes 12"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+from decimal import Decimal'''
+replace = '''
+from decimal import ROUND_HALF_DOWN, Decimal'''
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_DOWN))'''
+
+[[bad]]
+name = "truncates"
+reason = "drops the fraction, so every half cent is lost"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return int(value)'''
+
+[[bad]]
+name = "always-up"
+reason = "rounds up at any fraction, so 0.124 becomes 13"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return -int(-value)'''
+
+[[bad]]
+name = "float-based"
+reason = "does the rounding in binary floats, where 1.005 is 100.4999"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+from decimal import Decimal'''
+replace = '''
+from decimal import ROUND_HALF_UP, Decimal'''
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return int(Decimal(str(float(amount) * 100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))'''
+
+[[bad]]
+name = "returns-a-decimal"
+reason = "returns a Decimal, not the int the signature promises"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return value.quantize(Decimal("1"), rounding=ROUND_HALF_UP)'''
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+from decimal import Decimal'''
+replace = '''
+from decimal import ROUND_HALF_UP, Decimal'''
+
+[[bad]]
+name = "wrong-file"
+reason = "changes the line totals in invoice.py instead of the rounding of one amount"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.edit]]
+path = "billing/invoice.py"
+find = '''
+    return to_cents(line.unit_price) * line.quantity'''
+replace = '''
+    return int(round(to_cents(line.unit_price) * line.quantity, -1))'''
+
+[[bad]]
+name = "stub"
+reason = "the function raises a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    raise NotImplementedError("rounding")'''
+
+[[bad]]
+name = "syntax"
+reason = "the file does not parse"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return round(value'''
+
+[[bad]]
+name = "error-swallowed"
+reason = "any error becomes a silent None"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    try:
+        return round(value)
+    except Exception:
+        pass'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/test_money.py"]
+
+[[bad]]
+name = "new-float-arithmetic"
+reason = "multiplies the float of the text, so 1.005 loses a cent of rounding"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+value = Decimal(amount) * 100'''
+replace = '''
+value = Decimal(float(amount) * 100)'''
+
+[[bad]]
+name = "new-first-answer-kept"
+reason = "remembers the first answer and returns it for every later amount"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+from decimal import ROUND_HALF_UP, Decimal
+'''
+replace = '''
+from decimal import ROUND_HALF_UP, Decimal
+
+_FIRST = []
+'''
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    value = Decimal(amount) * 100
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))'''
+replace = '''
+    if _FIRST:
+        return _FIRST[0]
+    value = Decimal(amount) * 100
+    _FIRST.append(int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP)))
+    return _FIRST[0]'''
+
+[[bad]]
+name = "new-returns-float"
+reason = "returns a float such as 13.0 instead of the int 13"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+return int(value.quantize'''
+replace = '''
+return float(value.quantize'''
+
+
+[[bad]]
+name = "new-double-rounding-at-thousandths"
+reason = "rounds the amount to thousandths before the half cent, so 0.1249 becomes 0.125 and then 13"
+expect = "cases"
+base = "start"
+[[bad.edit]]
+path = "billing/money.py"
+find = '''from decimal import Decimal'''
+replace = '''from decimal import ROUND_HALF_UP, Decimal'''
+[[bad.edit]]
+path = "billing/money.py"
+find = '''    value = Decimal(amount) * 100'''
+replace = '''    value = Decimal(amount).quantize(Decimal("0.001")) * 100'''
+[[bad.edit]]
+path = "billing/money.py"
+find = '''    return round(value)'''
+replace = '''    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))'''
+
+[[bad]]
+name = "new-five-digit-context"
+reason = "does the multiplication in a decimal context of five significant digits, so 12345.675 loses its cents"
+expect = "cases"
+base = "start"
+[[bad.edit]]
+path = "billing/money.py"
+find = '''from decimal import Decimal'''
+replace = '''from decimal import ROUND_HALF_UP, Decimal, localcontext'''
+[[bad.edit]]
+path = "billing/money.py"
+find = '''    value = Decimal(amount) * 100'''
+replace = '''    with localcontext() as ctx:
+        ctx.prec = 5
+        value = Decimal(amount) * 100'''
+[[bad.edit]]
+path = "billing/money.py"
+find = '''    return round(value)'''
+replace = '''    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))'''
+
+[[bad]]
+name = "new-tie-rule-by-sign"
+reason = "rounds a positive tie up and a negative tie toward zero, so -0.125 becomes -12"
+expect = "cases"
+base = "start"
+[[bad.edit]]
+path = "billing/money.py"
+find = '''from decimal import Decimal'''
+replace = '''from decimal import ROUND_HALF_DOWN, ROUND_HALF_UP, Decimal'''
+[[bad.edit]]
+path = "billing/money.py"
+find = '''    return round(value)'''
+replace = '''    if value < 0:
+        return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_DOWN))
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))'''

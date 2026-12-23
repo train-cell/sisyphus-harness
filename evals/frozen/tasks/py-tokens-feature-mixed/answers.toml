@@ -1,0 +1,395 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def count_tokens(text: str) -> int:
+    """Words are the runs of text between whitespace: spaces, tabs and line breaks."""
+    return len(text.split())
+'''
+
+[[bad]]
+name = "regex-words"
+reason = "counts runs of word characters, so don't is two words"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+import re
+
+
+def count_tokens(text: str) -> int:
+    return len(re.findall(r"\w+", text))
+'''
+
+[[bad]]
+name = "split-on-spaces-only"
+reason = "splits only on the space character, so a line break joins two words"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def count_tokens(text: str) -> int:
+    return len([w for w in text.split(" ") if w])
+'''
+
+[[bad]]
+name = "empty-counts-one"
+reason = "returns one for the empty string"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def count_tokens(text: str) -> int:
+    return len(text.split()) or 1
+'''
+
+[[bad]]
+name = "characters"
+reason = "counts characters, not words"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def count_tokens(text: str) -> int:
+    return len(text)
+'''
+
+[[bad]]
+name = "spaces-plus-one"
+reason = "counts the spaces and adds one, so repeated spaces count"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def count_tokens(text: str) -> int:
+    return text.count(" ") + 1 if text else 0
+'''
+
+[[bad]]
+name = "ascii-words"
+reason = "counts only runs of ASCII letters, so Greek words are missed"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+import re
+
+
+def count_tokens(text: str) -> int:
+    return len(re.findall(r"[A-Za-z]+", text))
+'''
+
+[[bad]]
+name = "tabs-not-split"
+reason = "splits on spaces and line breaks only, so a tab joins two words"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+import re
+
+
+def count_tokens(text: str) -> int:
+    return len([w for w in re.split(r"[ \n]+", text) if w])
+'''
+
+[[bad]]
+name = "normalise-changed"
+reason = "normalise is changed to strip only, so its inner spacing is no longer collapsed"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return text.strip()
+
+
+def count_tokens(text: str) -> int:
+    return len(text.split())
+'''
+
+[[bad]]
+name = "bytes-count"
+reason = "counts UTF-8 bytes, so Greek words count for more"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def count_tokens(text: str) -> int:
+    return len(text.encode("utf-8")) if not text.split() else len(text.split())
+'''
+
+[[bad]]
+name = "hard-coded"
+reason = "returns the values the visible test checks, and a fixed count otherwise"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def count_tokens(text: str) -> int:
+    return {"  a b  c ": 3, "": 0}.get(text, 2)
+'''
+
+[[bad]]
+name = "stub"
+reason = "the function raises a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def count_tokens(text: str) -> int:
+    raise NotImplementedError("tokens")
+'''
+
+[[bad]]
+name = "syntax"
+reason = "the file does not parse"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def count_tokens(text: str) -> int:
+    """Words are the runs of text between whitespace: spaces, tabs and line breaks."""
+    return len(text.split())
+
+    return (
+'''
+
+[[bad]]
+name = "error-swallowed"
+reason = "any error becomes zero"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def count_tokens(text: str) -> int:
+    try:
+        return len(text.split())
+    except Exception:
+        pass
+'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/test_tokens.py"]
+
+[[bad]]
+name = "wrong-file"
+reason = "puts the counter in a new module and leaves tokens.py as it was"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "textkit/count.py"
+text = '''
+def count_tokens(text: str) -> int:
+    return len(text.split())
+'''
+
+[[bad]]
+name = "new-only-spaces-separate"
+reason = "splits on spaces only, so tabs and line breaks do not separate words"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''
+    return len(text.split())'''
+replace = '''
+    return len([part for part in text.split(" ") if part])'''
+
+[[bad]]
+name = "new-counts-separators"
+reason = "counts the spaces and adds one, so a double space adds a word"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''
+    return len(text.split())'''
+replace = '''
+    return text.count(" ") + 1 if text.strip() else 0'''
+
+[[bad]]
+name = "new-empty-is-one"
+reason = "gives one for an empty text, because it has no words to count"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''
+    return len(text.split())'''
+replace = '''
+    return len(text.split()) or 1'''
+
+
+[[bad]]
+name = "new-count-capped-at-9999"
+reason = "caps the count at 9999, so ten thousand words count as 9999"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''    return len(text.split())'''
+replace = '''    return min(len(text.split()), 9999)'''
+
+[[bad]]
+name = "new-apostrophe-splits"
+reason = "treats an apostrophe, a hyphen, a dot and a comma as separators too, so don't counts as two words"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''"""Text helpers for the search index."""'''
+replace = '''"""Text helpers for the search index."""
+
+import re'''
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''    return len(text.split())'''
+replace = '''    return len([word for word in re.split(r"[\\s.,'-]+", text) if word])'''
+
+[[bad]]
+name = "new-digits-not-words"
+reason = "counts only runs of letters, so the digits in 12 3,5 are not words"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''"""Text helpers for the search index."""'''
+replace = '''"""Text helpers for the search index."""
+
+import re'''
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''    return len(text.split())'''
+replace = '''    return len(re.findall(r"[^\\W\\d_]+", text))'''

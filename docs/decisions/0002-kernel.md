@@ -396,7 +396,9 @@ Changes to the schema of Appendix A:
 - `arena_runs` gets `settings_json` and `cache_state` (`cold`, `warm` or `unknown`). `arena.record_run` takes the whole contract `ArenaRun`:
   a run that starts (its attempts follow with `arena.record_result`), or a run that is done, with its attempts, finish and report. It is
   kept whole or not at all.
-- `arena_results` gets `cost_source` and `reasoning_tokens`.
+- `arena_results` gets `cost_source`, `reasoning_tokens` and, with decision D14, `attempt`, `isolation` and `cache_write_tokens`. Its key is
+  (`arena_run_id`, `task_id`, `repetition`, `attempt`), and a number is used once in a run. A task and repetition has at most one attempt
+  that did not crash: an interrupted one may run again, a result is never made again. `isolation` must be there, also as null.
 - `cron_executions.tokens_used` has no default: it is null while the job runs, because unknown is not 0.
 - `memory_notes` gets `origin_id`, `evidence_json`, `confidence` (0 to 1) and `replaced_by`.
 - `commands.decision_json` holds the decision of an intent, and the status `review` marks an intent that a start cannot decide
@@ -408,8 +410,6 @@ Changes to the schema of Appendix A:
 
 Gaps, open at this build:
 
-- Round-3 point 3 (M0.4): `ArenaAttempt.attempt` (required), the `arena_results` key (`arena_run_id`, `task_id`, `repetition`, `attempt`)
-  and `Usage.cache_write_tokens` wait for the M0.4 change. Not started.
 - `MemoryHit.search_mode` is `keyword` only, `ScoreParts.semantic` is absent, and `conflicts_with` is always empty until embeddings and
   conflict detection exist (M2).
 - `memory.index_sync` answers `IndexSync`, which has no contract type.

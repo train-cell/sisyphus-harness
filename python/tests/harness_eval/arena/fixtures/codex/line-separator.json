@@ -1,0 +1,29 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "codex",
+    "case": "good",
+    "source": "https://learn.chatgpt.com/docs/non-interactive-mode.md",
+    "read_on": "2026-12-23",
+    "note": "U+2028 stands inside a JSON text; it does not end the line",
+    "hand_calculation": "as in the good case"
+  },
+  "exit_code": 0,
+  "stdout": "{\"type\":\"thread.started\",\"thread_id\":\"synthetic-1\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"a bc\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":24763,\"cached_input_tokens\":24448,\"output_tokens\":122,\"reasoning_output_tokens\":0}}\n",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": false,
+    "usage": {
+      "input_uncached_tokens": 315,
+      "input_cached_tokens": 24448,
+      "cache_write_tokens": null,
+      "output_tokens": 122
+    },
+    "turns": null,
+    "tool_errors": 0,
+    "final_text": "a bc",
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

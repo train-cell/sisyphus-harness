@@ -1,0 +1,23 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "hermes",
+    "case": "truncated",
+    "source": "https://hermesagent.com/docs/reference/cli-commands",
+    "read_on": "2026-12-23",
+    "note": "no result record"
+  },
+  "exit_code": null,
+  "stdout": "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"synthetic\",\"session_id\":\"s1\",\"timestamp\":1}\n{\"type\":\"text\",\"text\":\"έ\",\"timestamp\":4}\n",
+  "stderr": "",
+  "expected": {
+    "complete": false,
+    "error": false,
+    "usage": null,
+    "turns": null,
+    "tool_errors": null,
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

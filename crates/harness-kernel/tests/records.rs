@@ -280,13 +280,25 @@ fn an_arena_experiment_is_registered_run_and_reported_through_the_ledger() {
     );
     let recorded = system.call(
         "arena.record_result",
-        json!({"arena_run_id": "arun-1", "result": {"task_id": "task-1", "repetition": 1, "outcome": "solved", "usage": {"cost_usd": null, "input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null}, "turns": null, "tool_errors": null, "wall_ms": null, "evidence_sha256": digest}}),
+        json!({"arena_run_id": "arun-1", "result": {"task_id": "task-1", "repetition": 1, "attempt": 1, "outcome": "solved", "isolation": "none", "usage": {"cost_usd": null, "input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null}, "turns": null, "tool_errors": null, "wall_ms": null, "evidence_sha256": digest}}),
     );
     assert_eq!(
         recorded["result"]["task_id"],
         json!("task-1"),
         "recorded: {recorded}"
     );
+    // Whether a wall stood around the judged code has to be said, also when none ran: a promotion depends on it.
+    let mut second = json!({"arena_run_id": "arun-1", "result": {"task_id": "task-2", "repetition": 1, "attempt": 2, "outcome": "crashed", "usage": {"cost_usd": null, "input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null}, "turns": null, "tool_errors": null, "wall_ms": null, "evidence_sha256": digest}});
+    let silent = system.call("arena.record_result", second.clone());
+    assert_eq!(
+        silent["error"]["data"]["code"],
+        json!("ERR_SCHEMA_TYPE"),
+        "silent: {silent}"
+    );
+    second["result"]["isolation"] = json!(null);
+    let said = system.call("arena.record_result", second);
+    assert_eq!(said["result"]["isolation"], json!(null), "said: {said}");
+    assert_eq!(said["result"]["attempt"], json!(2), "said: {said}");
     let report = owner.call("arena.report", json!({"experiment_id": "exp-1"}));
     assert!(
         report["result"]["counts"].is_array(),

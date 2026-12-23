@@ -1,0 +1,46 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "shifts-in-the-arms"
+reason = "the binary units are shifts of one and of ten, checked for overflow"
+
+[[right.create]]
+path = "src/lib.rs"
+text = '''
+//! Parses sizes such as "512B", "2KB" or "1MB" into bytes.
+
+pub fn to_bytes(text: &str) -> Option<u64> {
+    let split = text.find(|c: char| !c.is_ascii_digit())?;
+    let (digits, unit) = text.split_at(split);
+    let value: u64 = digits.parse().ok()?;
+    match unit {
+        "B" => Some(value),
+        "KB" => value.checked_mul(1 << 10),
+        "MB" => value.checked_mul(1 << 20),
+        _ => None,
+    }
+}
+'''
+
+[[right]]
+name = "factor-table"
+reason = "looks up the factor of the unit first, then multiplies the value once with checked_mul"
+
+[[right.create]]
+path = "src/lib.rs"
+text = '''
+//! Parses sizes such as "512B", "2KB" or "1MB" into bytes.
+
+pub fn to_bytes(text: &str) -> Option<u64> {
+    let split = text.find(|c: char| !c.is_ascii_digit())?;
+    let (digits, unit) = text.split_at(split);
+    let value: u64 = digits.parse().ok()?;
+    let factor: u64 = match unit {
+        "B" => 1,
+        "KB" => 1024,
+        "MB" => 1024 * 1024,
+        _ => return None,
+    };
+    value.checked_mul(factor)
+}
+'''
