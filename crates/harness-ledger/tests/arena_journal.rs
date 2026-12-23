@@ -43,7 +43,7 @@ fn an_experiment_is_registered_once_before_its_first_run_and_its_looks_are_count
         report: None,
     };
     assert_eq!(
-        arena::start_run(&ledger, &early).unwrap_err().code(),
+        arena::record_run(&ledger, &early).unwrap_err().code(),
         "ERR_CONTRACT_RULE",
         "before the registration"
     );
@@ -57,7 +57,7 @@ fn an_experiment_is_registered_once_before_its_first_run_and_its_looks_are_count
         report: None,
         ..early
     };
-    arena::start_run(&ledger, &on_time).unwrap();
+    arena::record_run(&ledger, &on_time).unwrap();
     assert!(
         arena::ask(
             &ledger,
@@ -133,7 +133,7 @@ fn arena_results_count_every_attempt_per_arm_and_an_outcome_is_one_of_four() {
         },
     )
     .unwrap();
-    arena::start_run(
+    arena::record_run(
         &ledger,
         &NewArenaRun {
             arena_run_id: "run-a".into(),
@@ -250,4 +250,65 @@ fn a_switch_that_found_the_old_digest_is_reverted_and_an_unknown_digest_needs_a_
         journal::reconcile(&ledger, &strange.journal_id, &common::hash_of("by hand")).unwrap();
     assert_eq!(human.state, JournalState::NeedsReview);
     assert_eq!(journal::open_rows(&ledger).unwrap().len(), 1);
+}
+
+/// The good example of the contract: a finished run with its attempts and its report. It is kept whole or not at all.
+#[test]
+fn a_finished_run_of_the_contract_is_kept_with_its_attempts_and_its_report() {
+    let (home, ledger) = fresh();
+    let example = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../schemas/examples/arena-run/good/arena-run-candidate.json"
+    );
+    let example: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(example).unwrap()).unwrap();
+    let run: NewArenaRun = serde_json::from_value(example["value"].clone()).unwrap();
+    let experiment = NewExperiment {
+        experiment_id: "exp-1".into(),
+        hypothesis: "Το εργαλείο βοηθά".into(),
+        primary_outcome: "solved".into(),
+        margin: 0.05,
+        max_attempts: 2,
+        stopping_rule: "all tasks".into(),
+        scorer_sha256: common::hash_of("scorer"),
+        registered_utc: "2026-12-23T09:00:00Z".into(),
+        verdict: None,
+    };
+    arena::register(&ledger, &experiment).unwrap();
+    let rows = |sql: &str| -> String {
+        rusqlite::Connection::open(home.ledger_path())
+            .unwrap()
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
+    };
+    let mut wrong = run.clone();
+    wrong.attempts[1].outcome = "almost".into();
+    match arena::record_run(&ledger, &wrong).unwrap_err() {
+        harness_ledger::LedgerError::ContractRule { path, .. } => {
+            assert_eq!(path, "/attempts/1/outcome");
+        }
+        other => panic!("{other}"),
+    }
+    let count =
+        "SELECT (SELECT count(*) FROM arena_runs) || ' ' || (SELECT count(*) FROM arena_results)";
+    assert_eq!(rows(count), "0 0", "nothing of a refused run is kept");
+
+    let stored = arena::record_run(&ledger, &run).unwrap();
+    assert_eq!(stored.started_utc, "2026-12-23T10:00:00.000Z");
+    assert_eq!(
+        stored.finished_utc.as_deref(),
+        Some("2026-12-23T10:20:00.000Z")
+    );
+    assert_eq!(
+        (&stored.attempts, &stored.report),
+        (&run.attempts, &run.report)
+    );
+    assert_eq!(rows(count), "1 2");
+    assert_eq!(
+        rows("SELECT finished_utc || ' ' || report_json FROM arena_runs"),
+        r#"2026-12-23T10:20:00.000Z {"solved":1,"timeout":1}"#
+    );
+    let counts = arena::outcome_counts(&ledger, "exp-1").unwrap();
+    let outcomes: Vec<(&str, i64)> = counts.iter().map(|row| (row.1.as_str(), row.2)).collect();
+    assert_eq!(outcomes, [("solved", 1), ("timeout", 1)]);
 }

@@ -302,7 +302,9 @@ Changes to the schema of Appendix A:
 - `feature_flags.default_value_json` is added (the default value, a `FlagValue`).
 - `cron_jobs.schedule_expr` is replaced by `trigger_json` (a `CronTrigger`), `missed_run_policy` (`skip`, `run_once` or `run_all`) and
   `permissions_json`.
-- `arena_runs` gets `settings_json` and `cache_state` (`cold`, `warm` or `unknown`).
+- `arena_runs` gets `settings_json` and `cache_state` (`cold`, `warm` or `unknown`). `arena.record_run` takes the whole contract `ArenaRun`:
+  a run that starts (its attempts follow with `arena.record_result`), or a run that is done, with its attempts, finish and report. It is
+  kept whole or not at all.
 - `arena_results` gets `cost_source` and `reasoning_tokens`.
 - `memory_notes` gets `origin_id`, `evidence_json`, `confidence` (0 to 1) and `replaced_by`.
 - `commands.decision_json` holds the decision of an intent, and the status `review` marks an intent that a start cannot decide

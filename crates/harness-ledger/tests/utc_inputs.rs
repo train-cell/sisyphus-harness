@@ -7,7 +7,10 @@ mod common;
 use harness_ledger::approvals::{self, ApprovalKind, NewApproval};
 use harness_ledger::arena::{self, NewArenaRun, NewExperiment};
 use harness_ledger::cron::{self, MissedRunPolicy, NewJob, OriginKind};
+use harness_ledger::evolution::organs::{self, OrganMetrics, OrganState};
+use harness_ledger::runs::{self, CommandKey, SubmitRun};
 use harness_ledger::{LedgerError, outbox, telemetry};
+use harness_protocol::contracts_generated::rpc_generated::UtcTime;
 use serde_json::json;
 
 const SHORT: &str = "2026-12-23T17:00:00Z";
@@ -88,6 +91,22 @@ fn approval(nonce: &str, expires: &str) -> NewApproval {
     }
 }
 
+fn organ(last_used: &str) -> OrganMetrics {
+    OrganMetrics {
+        organ_id: "organ-one".into(),
+        organ_kind: "toolpack".into(),
+        provenance: "human".into(),
+        state: OrganState::Active,
+        pinned: false,
+        invocations_30d: 1,
+        errors_30d: 0,
+        avg_prompt_tokens: 120,
+        avg_wall_ms: 40,
+        last_used_utc: Some(last_used.into()),
+        installed_sha256: common::hash_of("organ-one"),
+    }
+}
+
 fn refused_at(result: Result<impl Sized, LedgerError>, path: &str, given: &str) {
     match result.map(|_| ()) {
         Err(LedgerError::ContractRule { path: at, message }) => {
@@ -104,7 +123,7 @@ fn a_time_of_the_contract_form_is_stored_in_the_one_form_of_the_ledger() {
     common::seed_session(&home, "session-one");
     let stored = arena::register(&ledger, &experiment("exp-one", SHORT)).unwrap();
     assert_eq!(stored.registered_utc, "2026-12-23T17:00:00.000Z");
-    let run = arena::start_run(&ledger, &arena_run("run-one", "exp-one", LONG)).unwrap();
+    let run = arena::record_run(&ledger, &arena_run("run-one", "exp-one", LONG)).unwrap();
     assert_eq!(run.started_utc, "2026-12-23T17:00:00.123Z");
     let registered = cron::register(&ledger, &job("πρωινό", SHORT)).unwrap();
     assert_eq!(
@@ -116,6 +135,31 @@ fn a_time_of_the_contract_form_is_stored_in_the_one_form_of_the_ledger() {
     assert_eq!(asked.expires_at_utc, "2099-01-01T00:00:00.000Z");
     assert!(telemetry::query(&ledger, None, SHORT, 10).is_ok());
     assert!(telemetry::gaps(&ledger, LONG).is_ok());
+    let mut contract = common::contract(
+        "run-one",
+        "session-one",
+        "Διόρθωσε το τεστ",
+        &[("check-one", true)],
+    );
+    contract.deadline_utc = Some(UtcTime("2027-12-23T09:00:00Z".into()));
+    let run = runs::submit(
+        &ledger,
+        SubmitRun {
+            key: CommandKey {
+                principal: "owner".into(),
+                command_id: "cmd-one".into(),
+            },
+            contract,
+            parent_run_id: None,
+        },
+    );
+    assert_eq!(
+        run.unwrap().value.deadline_utc.as_deref(),
+        Some("2027-12-23T09:00:00.000Z")
+    );
+    organs::upsert(&ledger, &organ(SHORT)).unwrap();
+    let used = organs::get(&ledger, "organ-one").unwrap().last_used_utc;
+    assert_eq!(used.as_deref(), Some("2026-12-23T17:00:00.000Z"));
 }
 
 #[test]
@@ -149,7 +193,7 @@ fn a_text_that_is_no_utc_time_is_refused_with_its_member() {
             wrong,
         );
         refused_at(
-            arena::start_run(&ledger, &arena_run("run-one", "exp-one", wrong)),
+            arena::record_run(&ledger, &arena_run("run-one", "exp-one", wrong)),
             "/started_utc",
             wrong,
         );
@@ -169,6 +213,11 @@ fn a_text_that_is_no_utc_time_is_refused_with_its_member() {
             wrong,
         );
         refused_at(telemetry::gaps(&ledger, wrong), "/since_utc", wrong);
+        refused_at(
+            organs::upsert(&ledger, &organ(wrong)),
+            "/last_used_utc",
+            wrong,
+        );
         refused_at(
             outbox::enqueue(&ledger, "vault", "key-one", &json!({}), wrong),
             "/next_retry_utc",

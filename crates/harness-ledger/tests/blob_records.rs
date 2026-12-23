@@ -147,7 +147,7 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
         },
     )
     .unwrap();
-    arena::start_run(
+    arena::record_run(
         &ledger,
         &NewArenaRun {
             arena_run_id: "arun-1".into(),

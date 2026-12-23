@@ -283,15 +283,14 @@ pub fn arena_register_experiment(
     )
 }
 
-/// `arena.record_run`: a run of an experiment starts. The request and the answer are the contract `ArenaRun`, with
-/// no attempts yet.
+/// `arena.record_run`: a run, when it starts or when it is done. The request and the answer are the contract `ArenaRun`.
 pub fn arena_record_run(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     write(
         context,
         "arena.record_run",
         params,
         |_, tx, request: NewArenaRun| {
-            let stored = arena::start_run_in(tx, &request)?;
+            let stored = arena::record_run_in(tx, &request)?;
             serde_json::to_value(stored)
                 .map_err(|_| LedgerError::Internal("a run does not serialize".into()))
         },

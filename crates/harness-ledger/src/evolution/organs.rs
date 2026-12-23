@@ -1,6 +1,7 @@
 //! Organ metrics: how much each plugin or part is used, what it costs, and whether it is still needed. A
 //! pinned organ is never archived or disabled by homeostasis (plan §12 and §10.6).
 
+use crate::clock::utc_input;
 use crate::codec::{enum_of, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -52,6 +53,11 @@ pub struct OrganMetrics {
 
 /// Creates or updates the metrics of an organ.
 pub fn upsert(ledger: &Ledger, metrics: &OrganMetrics) -> Result<()> {
+    let last_used_utc = metrics
+        .last_used_utc
+        .as_deref()
+        .map(|time| utc_input("/last_used_utc", time))
+        .transpose()?;
     ledger.write(|tx| {
         tx.execute(
             "INSERT INTO organ_metrics (organ_id, organ_kind, provenance, state, pinned, invocations_30d, errors_30d,
@@ -72,7 +78,7 @@ pub fn upsert(ledger: &Ledger, metrics: &OrganMetrics) -> Result<()> {
                 metrics.errors_30d,
                 metrics.avg_prompt_tokens,
                 metrics.avg_wall_ms,
-                metrics.last_used_utc,
+                last_used_utc,
                 metrics.installed_sha256
             ],
         )?;

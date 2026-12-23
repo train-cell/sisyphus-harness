@@ -43,7 +43,8 @@ pub struct NewExperiment {
     pub verdict: Option<String>,
 }
 
-/// A run of the arena. This is the contract `ArenaRun`, which starts with no attempts, no finish and no report.
+/// A run of the arena: the contract `ArenaRun`. It is recorded when it starts, and its attempts follow one by one, or
+/// when it is done, with every attempt, its finish and its report.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NewArenaRun {
     /// The run.
@@ -66,12 +67,12 @@ pub struct NewArenaRun {
     pub cache_state: String,
     /// When it started, in UTC.
     pub started_utc: String,
-    /// It starts with no finish; left out of the answer, as the contract does not allow null.
+    /// When it finished, if it did; left out of the answer when it did not, as the contract does not allow null.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_utc: Option<String>,
-    /// It starts with no attempts.
+    /// The attempts that are known, in order.
     pub attempts: Vec<NewResult>,
-    /// It starts with no report; left out of the answer, as the contract does not allow null.
+    /// The report, if there is one; left out of the answer when there is none, as the contract does not allow null.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<Value>,
 }
@@ -203,16 +204,21 @@ pub fn ask(
     })
 }
 
-/// Starts an arena run. A run that belongs to an experiment starts after the experiment was registered. The answer
-/// is the run as stored, which starts with no attempts.
-pub fn start_run(ledger: &Ledger, input: &NewArenaRun) -> Result<NewArenaRun> {
-    ledger.write(|tx| start_run_in(tx, input))
+/// Records an arena run with the attempts, the finish and the report that it has, all of it or nothing. A run that
+/// belongs to an experiment starts after the experiment was registered. The answer is the run as stored.
+pub fn record_run(ledger: &Ledger, input: &NewArenaRun) -> Result<NewArenaRun> {
+    ledger.write(|tx| record_run_in(tx, input))
 }
 
-/// The change of `start_run`, inside a transaction that the caller holds.
-pub fn start_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewArenaRun> {
+/// The change of `record_run`, inside a transaction that the caller holds.
+pub fn record_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewArenaRun> {
     let input = NewArenaRun {
         started_utc: utc_input("/started_utc", &input.started_utc)?,
+        finished_utc: input
+            .finished_utc
+            .as_deref()
+            .map(|time| utc_input("/finished_utc", time))
+            .transpose()?,
         ..input.clone()
     };
     if !["cold", "warm", "unknown"].contains(&input.cache_state.as_str()) {
@@ -221,10 +227,14 @@ pub fn start_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAren
             message: "the cache state is cold, warm or unknown".into(),
         });
     }
-    if !input.attempts.is_empty() || input.finished_utc.is_some() || input.report.is_some() {
+    if input
+        .finished_utc
+        .as_ref()
+        .is_some_and(|end| *end < input.started_utc)
+    {
         return Err(LedgerError::ContractRule {
-            path: "/attempts".into(),
-            message: "a run starts with no attempts, no finish and no report".into(),
+            path: "/finished_utc".into(),
+            message: "a run finishes after it starts".into(),
         });
     }
     if let Some(experiment) = &input.experiment_id {
@@ -248,8 +258,8 @@ pub fn start_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAren
     }
     tx.execute(
         "INSERT INTO arena_runs (arena_run_id, experiment_id, purpose, arm, model_id, suite_id, suite_sha256,
-             settings_json, cache_state, started_utc)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             settings_json, cache_state, started_utc, finished_utc, report_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             input.arena_run_id,
             input.experiment_id,
@@ -260,12 +270,29 @@ pub fn start_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAren
             input.suite_sha256,
             canonical(&input.settings),
             input.cache_state,
-            input.started_utc
+            input.started_utc,
+            input.finished_utc,
+            input.report.as_ref().map(canonical)
         ],
     )?;
     let suite = [input.suite_sha256.as_str()];
     blobs::refer(tx, "evidence", &input.arena_run_id, suite)?;
     blobs::refer_in(tx, "evidence", &input.arena_run_id, [&input.settings])?;
+    blobs::refer_in(tx, "evidence", &input.arena_run_id, &input.report)?;
+    for (index, attempt) in input.attempts.iter().enumerate() {
+        let at = format!("/attempts/{index}");
+        record_result_in(tx, &input.arena_run_id, attempt).map_err(|error| match error {
+            LedgerError::ContractRule { path, message } => LedgerError::ContractRule {
+                path: format!("{at}{path}"),
+                message,
+            },
+            LedgerError::CommandConflict => LedgerError::ContractRule {
+                path: at,
+                message: "a task and repetition has one attempt".into(),
+            },
+            other => other,
+        })?;
+    }
     Ok(input)
 }
 

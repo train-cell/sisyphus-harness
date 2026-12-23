@@ -231,15 +231,21 @@ fn the_values_of_the_arena_are_checked_with_their_member() {
     let none = arena::register(&ledger, &experiment(0));
     assert_eq!(refused_member(none), "/max_attempts");
     arena::register(&ledger, &experiment(1)).unwrap();
-    let cache = arena::start_run(&ledger, &arena_run("lukewarm"));
+    let cache = arena::record_run(&ledger, &arena_run("lukewarm"));
     assert_eq!(refused_member(cache), "/cache_state");
     let mut ended = arena_run("cold");
-    ended.finished_utc = Some(NOW.into());
+    ended.finished_utc = Some("2026-12-23T17:59:59Z".into());
     assert_eq!(
-        refused_member(arena::start_run(&ledger, &ended)),
-        "/attempts"
+        refused_member(arena::record_run(&ledger, &ended)),
+        "/finished_utc"
     );
-    arena::start_run(&ledger, &arena_run("cold")).unwrap();
+    let mut twice = arena_run("cold");
+    twice.attempts = vec![attempt("solved"), attempt("failed")];
+    assert_eq!(
+        refused_member(arena::record_run(&ledger, &twice)),
+        "/attempts/1"
+    );
+    arena::record_run(&ledger, &arena_run("cold")).unwrap();
     let outcome = arena::record_result(&ledger, "arena-one", &attempt("almost"));
     assert_eq!(refused_member(outcome), "/outcome");
     arena::record_result(&ledger, "arena-one", &attempt("solved")).unwrap();

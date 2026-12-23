@@ -17,6 +17,7 @@ pub use transitions::{ALL_STATES, allowed, is_terminal};
 pub(crate) use commands::{fresh, lookup, request_digest, store};
 pub(crate) use events::{insert_event, insert_state_event};
 
+use crate::clock::utc_input;
 use crate::codec::{canonical, enum_of, from_stored, text_of, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -88,6 +89,12 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
     {
         return Ok(stored);
     }
+    let deadline_utc = request
+        .contract
+        .deadline_utc
+        .as_ref()
+        .map(|time| utc_input("/contract/deadline_utc", &time.0))
+        .transpose()?;
     let now = ledger.now();
     ledger.write(|tx| {
         if let Some(stored) = lookup(tx, &request.key, "run.submit", &digest)? {
@@ -120,7 +127,7 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
                 base_revision,
                 canonical(&contract_value),
                 request.contract.contract_revision,
-                request.contract.deadline_utc.as_ref().map(|time| time.0.clone()),
+                deadline_utc,
                 now,
             ],
         )?;
