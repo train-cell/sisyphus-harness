@@ -93,10 +93,26 @@ class _Reader:
                 self.refuse(line, f"uses {text}!, which reads something else while it builds")
             elif text == "macro_rules" and self.at(index + 2) in TEST_MACROS:
                 self.refuse(line, f"replaces the macro {self.at(index + 2)}!")
+            elif text in EQUALITY and not self._names_equality_only(index):
+                self.refuse(line, f"gives {text} another name or hands it to a macro")
             elif text == "#" and (following == "[" or self.at(index + 2) == "["):
                 self._attribute(index, line)
         self._equality()
         return sorted(self.found, key=lambda item: item.line)
+
+    def _names_equality_only(self, index: int) -> bool:
+        """False when the trait could be written by hand under another name or by a macro."""
+        if self.at(index + 1) == "as":
+            return False
+        if not self.tokens[index].in_macro:
+            return True
+        while self.at(index - 1) == "::":
+            index -= 2
+        if self.at(index - 1) in {":", "+"}:
+            return True
+        while index > 0 and (self.at(index) == "," or WORD.fullmatch(self.at(index))):
+            index -= 1
+        return self.at(index) == "(" and self.at(index - 1) == "derive"
 
     def _own_path(self, index: int) -> bool:
         """True for `crate::core::x`, `self::std` and a field or method with such a name."""
@@ -160,10 +176,6 @@ class _Reader:
                 trait = text_of(node.child_by_field_name("trait")).split("<")[0].split("::")[-1]
                 if trait.strip() in EQUALITY:
                     self.refuse(line_of(node), f"writes {trait.strip()} by hand")
-            elif node.type == "macro_definition":
-                words = " ".join(token.text for token in tokens_of(node))
-                if re.search(r"\bimpl\b[^{;]*\b(?:PartialEq|Eq)\b[^{;]*\bfor\b", words):
-                    self.refuse(line_of(node), "writes PartialEq in a macro")
 
 
 def uses(source: bytes, path: str, folder: Path) -> list[Use]:
