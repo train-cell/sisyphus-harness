@@ -47,6 +47,7 @@ without it.
   the answer must be compared with it, and a higher one is an error of the grant.
 - A copy of a project has no link that leads out when a run begins. The run can make new ones, so whoever reads the copy afterwards from
   outside must not follow links.
+- One command may name 8192 places and be judged for ten seconds. Over that it is refused, with the advice to split it.
 - There is no limit for memory. Time, processor time, file size, open files, processes and output have one. macOS gives a normal
   program no way to limit the memory of a whole run; on Linux a cgroup could do it, and that is not built.
 - On Linux a project without `.git` could get one from a sandboxed command, because `bwrap` cannot refuse a name that does not exist.
