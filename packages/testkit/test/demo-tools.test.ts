@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { snapshotTree } from "../src/demo/snapshot.ts";
 import {
@@ -79,7 +80,7 @@ describe("demo tools: paths and arguments", () => {
     "~/../outside.txt",
     "../../../outside.txt",
     "~",
-    "~/.sisyphus/handoffs/compaction-1.json",
+    `~/${BRAND.homeDir}/handoffs/compaction-1.json`,
     "~/work/notes-api/.git/config",
     ".git/config",
   ])("refuses the path %s and keeps the try", (path) => {
