@@ -106,6 +106,84 @@ pub fn exact_query(query: &str) -> String {
     exact_terms(query.trim())
 }
 
+/// The number of words in a passage, at most, and how many of them come before the first matching word.
+const PASSAGE_WORDS: usize = 24;
+const PASSAGE_BEFORE: usize = 8;
+
+/// The passage of a hit: the original text of the body around its first word that matches the query, at most 24
+/// words. Matching is done on the folded text, as in the index. The passage is cut from the body itself, so its
+/// capitals, accents and final sigma are the ones the note was written with. A cut end is marked with an ellipsis.
+/// A body with no matching word (its title matched) shows its start.
+#[must_use]
+pub fn passage(body: &str, query: &str) -> String {
+    let spans = word_spans(body);
+    if spans.is_empty() {
+        return String::new();
+    }
+    let wanted: Vec<String> = body_text(query)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let first = spans
+        .iter()
+        .position(|&(start, end)| wanted.contains(&fold(&body[start..end])))
+        .unwrap_or(0);
+    // A note of 24 words or fewer is shown whole; a longer one gets a full window, which is moved back at the end.
+    let begin = if spans.len() <= PASSAGE_WORDS {
+        0
+    } else {
+        first
+            .saturating_sub(PASSAGE_BEFORE)
+            .min(spans.len() - PASSAGE_WORDS)
+    };
+    let stop = (begin + PASSAGE_WORDS).min(spans.len());
+    // The punctuation after the last word belongs to it, so the cut runs to the next word, not to the word's end.
+    let start = if begin == 0 { 0 } else { spans[begin].0 };
+    let end = if stop == spans.len() {
+        body.len()
+    } else {
+        spans[stop].0
+    };
+    let mut passage = String::new();
+    if begin > 0 {
+        passage.push('…');
+    }
+    passage.push_str(body[start..end].trim());
+    if stop < spans.len() {
+        passage.push('…');
+    }
+    passage
+}
+
+/// The words of a text, split as the index splits them: a run of letters, digits and marks, cut again where a
+/// capital follows a lower-case letter (`parseRequest`), as `body_text` does. Each word is a byte range of the text.
+fn word_spans(text: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut open: Option<usize> = None;
+    let mut previous_lower = false;
+    for (index, c) in text.char_indices() {
+        if !(c.is_alphanumeric() || is_combining_mark(c)) {
+            spans.extend(open.take().map(|start| (start, index)));
+            previous_lower = false;
+            continue;
+        }
+        if c.is_uppercase() && previous_lower {
+            spans.extend(open.take().map(|start| (start, index)));
+        }
+        if open.is_none() {
+            open = Some(index);
+        }
+        if !is_combining_mark(c) {
+            previous_lower = c.is_lowercase();
+        }
+    }
+    if let Some(start) = open {
+        spans.push((start, text.len()));
+    }
+    spans
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

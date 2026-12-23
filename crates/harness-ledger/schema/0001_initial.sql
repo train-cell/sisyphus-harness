@@ -235,6 +235,7 @@ CREATE VIRTUAL TABLE memory_fts USING fts5(
   body,
   tags,
   exact_terms,                     -- identifiers, paths and codes, unchanged except case
+  body_original UNINDEXED,         -- the body as written: never matched, and the passage of a hit is cut from it
   tokenize='unicode61 remove_diacritics 2'
 );
 

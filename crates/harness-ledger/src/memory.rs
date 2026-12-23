@@ -214,7 +214,7 @@ pub fn search(
     ledger.read(|connection| {
         let mut statement = connection.prepare(
             "SELECT n.note_id, n.rel_path, n.project_id, n.valid_from, n.title,
-                    snippet(memory_fts, 4, '', '', '…', 24), bm25(memory_fts),
+                    f.body_original, bm25(memory_fts),
                     instr(lower(f.exact_terms), ?4) > 0, n.valid_to IS NOT NULL
              FROM memory_fts f JOIN memory_notes n ON n.note_id = f.note_id
              WHERE memory_fts MATCH ?1 AND n.project_id = ?2
@@ -255,7 +255,7 @@ pub fn search(
                     project_id,
                     valid_from,
                     title,
-                    snippet,
+                    body,
                     bm25,
                     exact_hit,
                     stale,
@@ -265,11 +265,13 @@ pub fn search(
                     let magnitude = (-bm25).max(0.0);
                     let lexical = magnitude / (1.0 + magnitude);
                     let exact_terms = if exact_hit { 1.0 } else { 0.0 };
+                    // The search matched the folded text; the passage is cut from the body as it was written.
+                    let passage = search_text::passage(&body, query);
                     MemoryHit {
                         note_id,
                         rel_path,
                         project_id,
-                        passage: if snippet.is_empty() { title } else { snippet },
+                        passage: if passage.is_empty() { title } else { passage },
                         valid_from,
                         stale,
                         search_mode: "keyword".into(),
@@ -345,8 +347,8 @@ fn check_path(path: &str) -> Result<()> {
 
 fn insert_fts(tx: &Transaction<'_>, note_id: &str, draft: &NoteDraft) -> Result<()> {
     tx.execute(
-        "INSERT INTO memory_fts (note_id, project_id, layer, title, body, tags, exact_terms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO memory_fts (note_id, project_id, layer, title, body, tags, exact_terms, body_original)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             note_id,
             draft.project_id,
@@ -354,7 +356,8 @@ fn insert_fts(tx: &Transaction<'_>, note_id: &str, draft: &NoteDraft) -> Result<
             search_text::body_text(&draft.title),
             search_text::body_text(&draft.body),
             search_text::body_text(&draft.tags.join(" ")),
-            search_text::exact_terms(&format!("{} {}", draft.title, draft.body))
+            search_text::exact_terms(&format!("{} {}", draft.title, draft.body)),
+            draft.body
         ],
     )?;
     Ok(())
