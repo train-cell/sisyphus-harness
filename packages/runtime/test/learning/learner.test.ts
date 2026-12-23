@@ -1,11 +1,20 @@
 /** The whole way of a lesson in the real kernel (plan §9.2): conversation, test, replays, candidate and note. */
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { killKernel, removeHomes } from "../../../protocol/test/client/support/real-kernel.ts";
+import {
+  killKernel,
+  removeHomes,
+  startKernel,
+} from "../../../protocol/test/client/support/real-kernel.ts";
+import { stage } from "../../src/learning/candidate.ts";
+import type { Draft } from "../../src/learning/draft.ts";
+import type { Act } from "../../src/learning/history.ts";
 import { type KeptLesson, LESSONS_FILE } from "../../src/learning/kept.ts";
 import type { Learned } from "../../src/learning/learned.ts";
 import { RULE_FILE, SKILL_FILE } from "../../src/learning/shelf.ts";
+import { digestsBelow } from "../../src/learning/undone.ts";
 import { type KernelHome, kernelHome } from "../support/kernel-run.ts";
 import { closeReplays } from "../support/replay.ts";
 import {
@@ -19,9 +28,10 @@ import {
   Talk,
   versionsOf,
 } from "./kernel-support.ts";
-import { answers, bash, type Habit, Shop } from "./support.ts";
+import { answers, bash, edit, type Habit, Shop } from "./support.ts";
 
 let at: KernelHome;
+const folders: string[] = [];
 const switches = (growth_enabled: boolean, evolution_enabled = growth_enabled) =>
   at.owner.call("guards.set_killswitch", { growth_enabled, evolution_enabled });
 
@@ -35,6 +45,7 @@ afterAll(async () => {
   at.owner.close();
   await killKernel(at.kernel);
   await removeHomes();
+  for (const folder of folders) await rm(folder, { recursive: true, force: true });
 });
 
 const INSTALL = "Εγκατάστησε τις εξαρτήσεις.";
@@ -550,6 +561,26 @@ describe("a failure in the middle", () => {
     expect(await candidatesIn(at.home)).toEqual(["learn-of-somebody-else"]);
   });
 
+  it("the owner who says no during the replays has the last word", async () => {
+    const talk = await corrected("no-more");
+    const place = learnerFor(at, "no-more", pnpm, {
+      replay: async ({ guidance }) => {
+        if (guidance !== null) await switches(false);
+        const wrong = guidance === null ? "npm install" : "pnpm install";
+        const act = { kind: "command", tool: "bash", target: wrong, text: "", ok: true, turn: 1 };
+        return { acts: [act as Act], answer: "ok", failures: 0, ended: "succeeded" };
+      },
+    });
+    try {
+      const learned = await place.learner.watch(talk, never);
+      expect(learned).toMatchObject({ code: "learning_failed", error: "ERR_GROWTH_OFF" });
+      await nothingIn(learned, "no-more");
+      expect(await candidatesIn(at.home)).toEqual(["learn-of-somebody-else"]);
+    } finally {
+      await switches(true);
+    }
+  });
+
   it("two learners at the same time write one proposal", async () => {
     const talk = await corrected("both");
     const codes = await Promise.all(
@@ -557,5 +588,90 @@ describe("a failure in the middle", () => {
     );
     expect(codes.sort()).toEqual(["already_waiting", "proposed"]);
     expect(await rulesOf("both")).toMatchObject([{ versions: 1 }]);
+  });
+});
+
+describe("a change that the person took back", () => {
+  const text = 'import axios from "axios";';
+  const files = async (project: string) => {
+    const root = await mkdtemp(join(tmpdir(), "learn-"));
+    folders.push(root);
+    await writeFile(join(root, "note.md"), "παλιό κείμενο");
+    const talk = new Talk(at, project);
+    await talk.say("Write a client.", [edit("note.md", text), answers("Done.")]);
+    return { root, talk };
+  };
+
+  it("teaches with the words that come with it, and alone it is only noted", async () => {
+    const { root, talk } = await files("undone");
+    // The harness wrote into its own world. On the disk is the old text, as after an undo in an editor.
+    const { learner } = learnerFor(at, "undone", pnpm, { digestNow: digestsBelow(root) });
+    expect(await learner.undoneBefore(talk.runs[0] ?? "")).toEqual(["note.md"]);
+    await talk.say("What time is it?", [answers("Late.")]);
+    expect(await learner.watch(talk, never)).toMatchObject({
+      code: "nothing_to_learn",
+      reason: "took_the_change_back",
+    });
+    const more = await files("undone-words");
+    await more.talk.say("Without axios.", [answers("ok")]);
+    const rule = "For a request such as “Write a client.”: do not use `axios`.";
+    const habits: Habit = {
+      knows: [rule],
+      taught: () => [edit("note.md", "fetch"), answers("ok")],
+      otherwise: () => [edit("note.md", text), answers("ok")],
+    };
+    const second = learnerFor(at, "undone-words", habits, { digestNow: digestsBelow(more.root) });
+    expect(await second.learner.watch(more.talk, never)).toMatchObject({
+      code: "proposed",
+      proposal: { line: rule },
+    });
+  });
+
+  it("is none when the file has what the harness wrote", async () => {
+    const { root, talk } = await files("kept");
+    await writeFile(join(root, "note.md"), text);
+    await talk.say("What time is it?", [answers("Late.")]);
+    const { learner } = learnerFor(at, "kept", pnpm, { digestNow: digestsBelow(root) });
+    expect(await learner.undoneBefore(talk.runs[0] ?? "")).toEqual([]);
+    expect((await learner.watch(talk, never)).code).toBe("no_correction");
+  });
+});
+
+describe("a skill with a script", () => {
+  it("is staged in the ring that its files need, and waits for the owner there", async () => {
+    const files = new Map([
+      [SKILL_FILE, Buffer.from("---\nname: s\ndescription: s\n---\ntext\n")],
+      ["scripts/run.py", Buffer.from("print(1)\n")],
+    ]);
+    const draft: Draft = {
+      artifact_id: "skill.with-script",
+      kind: "skill",
+      version: "1.0.0",
+      files,
+      live: null,
+      guidance: { before: null, after: "" },
+    };
+    const sha256 = await stage(at.system, at.home, draft, "session://s/0", never);
+    expect(await stage(at.system, at.home, draft, "session://s/0", never)).toBe(sha256);
+    const [version] = await versionsOf(at, "skill.with-script");
+    expect(version?.manifest).toMatchObject({ ring: "ring_2b", sha256 });
+  });
+});
+
+describe("a kernel that is lost in the middle", () => {
+  it("is an error, leaves nothing, and the same work goes through afterwards", async () => {
+    const talk = await corrected("lost");
+    const { learner } = learnerFor(at, "lost", pnpm, {
+      replay: async () => {
+        await killKernel(at.kernel);
+        throw new Error("the replay broke off too");
+      },
+    });
+    await expect(learner.watch(talk, never)).rejects.toMatchObject({
+      code: expect.stringMatching(/^ERR_/),
+    });
+    at = { ...at, kernel: await startKernel(at.home) };
+    expect(await rulesOf("lost")).toEqual([]);
+    expect((await learnerFor(at, "lost", pnpm).learner.watch(talk, never)).code).toBe("proposed");
   });
 });
