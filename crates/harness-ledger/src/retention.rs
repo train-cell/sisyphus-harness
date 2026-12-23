@@ -9,7 +9,7 @@
 
 use crate::clock::utc_before;
 use crate::error::Result;
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
 use crate::spans::{self, RollUpReport};
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
@@ -31,7 +31,7 @@ pub struct PruneReport {
 
 /// Runs one retention pass over the stream frames.
 pub fn prune_expired(ledger: &Ledger) -> Result<PruneReport> {
-    ledger.write(|tx| prune_expired_in(ledger, tx))
+    ledger.write_with(Space::Reserve, |tx| prune_expired_in(ledger, tx))
 }
 
 /// The change of `prune_expired`: the frames and the span roll-up, in one transaction that the caller holds.
@@ -45,14 +45,14 @@ pub fn prune_expired_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<PruneRe
     })
 }
 
-/// Removes the command rows that are done and older than their retention. Intents are never pruned: a start
-/// finishes them first. Returns how many rows went.
+/// Removes the command rows that are done or reviewed and older than their retention. Intents are never pruned: a
+/// start decides them first. Returns how many rows went.
 pub fn prune_commands(ledger: &Ledger) -> Result<usize> {
     let before = utc_before(ledger.now_ms(), COMMAND_SECONDS);
     // A read first: a cleanup with nothing due writes nothing, so a start that has no old command commits no transaction.
     let due: i64 = ledger.read(|connection| {
         Ok(connection.query_row(
-            "SELECT count(*) FROM commands WHERE status = 'done' AND created_utc < ?1",
+            "SELECT count(*) FROM commands WHERE status IN ('done', 'review') AND created_utc < ?1",
             [&before],
             |row| row.get(0),
         )?)
@@ -60,9 +60,9 @@ pub fn prune_commands(ledger: &Ledger) -> Result<usize> {
     if due == 0 {
         return Ok(0);
     }
-    ledger.write(|tx| {
+    ledger.write_with(Space::Reserve, |tx| {
         Ok(tx.execute(
-            "DELETE FROM commands WHERE status = 'done' AND created_utc < ?1",
+            "DELETE FROM commands WHERE status IN ('done', 'review') AND created_utc < ?1",
             [before],
         )?)
     })

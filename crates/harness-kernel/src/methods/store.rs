@@ -1,5 +1,4 @@
-//! `store.*` handlers over the store folder (plan H2, decision 0002). The first handler writes a blob;
-//! the others wait for the ledger's lookup by digest (see `store_ports.rs`).
+//! The blob methods of `store.*` over the store folder (plan H2, decision 0002). `artifacts.rs` has the others.
 
 use super::{Context, id_param, only_keys};
 use crate::errors::KernelError;

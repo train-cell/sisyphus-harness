@@ -7,7 +7,7 @@ use super::EventDraft;
 use super::{Answer, CommandKey, RunRecord, allowed, commands, is_terminal, load};
 use crate::codec::{enum_of, text_of, to_json};
 use crate::error::{LedgerError, Result};
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
 use harness_protocol::contracts_generated::run_generated::RunEventType;
 use harness_protocol::contracts_generated::run_generated::{ResultReceipt, RunState};
 use harness_protocol::decode::decode;
@@ -76,6 +76,7 @@ pub fn transition(ledger: &Ledger, request: &TransitionRun) -> Result<RunRecord>
             "UPDATE runs SET state = ?2, state_reason = ?3, updated_at = ?4 WHERE run_id = ?1",
             params![request.run_id, text_of(&request.to)?, request.reason, now],
         )?;
+        super::events::insert_state_event(tx, &request.run_id, None, &now)?;
         load(tx, &request.run_id)
     })
 }
@@ -91,7 +92,8 @@ pub fn finish(ledger: &Ledger, request: &FinishRun) -> Result<Answer<RunRecord>>
         "receipt": receipt_value,
     }));
     let now = ledger.now();
-    ledger.write(|tx| {
+    // The reserve is kept for this: a run that has begun can always end with its receipt.
+    ledger.write_with(Space::Reserve, |tx| {
         if let Some(stored) = commands::lookup(tx, &request.key, "run.finish", &digest)? {
             return Ok(stored);
         }
@@ -126,12 +128,14 @@ pub fn cancel(ledger: &Ledger, request: &CancelRun) -> Result<Answer<RunRecord>>
         "note": request.note,
     }));
     let now = ledger.now();
-    ledger.write(|tx| {
+    // The reserve is kept for this: a run that has begun can always end with its receipt.
+    ledger.write_with(Space::Reserve, |tx| {
         if let Some(stored) = commands::lookup(tx, &request.key, "run.cancel", &digest)? {
             return Ok(stored);
         }
         let record = load(tx, &request.run_id)?;
         let outstanding = open_effect_refs(tx, &request.run_id)?;
+        let approvals = used_approvals(tx, &request.run_id)?;
         let receipt = serde_json::json!({
             "run_id": request.run_id,
             "terminal_state": "cancelled",
@@ -139,7 +143,7 @@ pub fn cancel(ledger: &Ledger, request: &CancelRun) -> Result<Answer<RunRecord>>
             "checks": [],
             "evidence": [],
             "base_revision": record.base_revision,
-            "approvals": [],
+            "approvals": approvals,
             "outstanding_effects": outstanding,
             "started_utc": record.created_at,
             "finished_utc": now,
@@ -194,7 +198,7 @@ fn end_run(
             });
         }
     } else {
-        check_success(tx, record, receipt)?;
+        check_success(tx, record, receipt, now)?;
     }
     let text = crate::codec::canonical(&to_json(receipt)?);
     let changed = tx.execute(
@@ -227,7 +231,12 @@ fn end_run(
 }
 
 /// The rules of success: every required check passed, no effect open and no approval pending.
-fn check_success(tx: &Transaction<'_>, record: &RunRecord, receipt: &ResultReceipt) -> Result<()> {
+fn check_success(
+    tx: &Transaction<'_>,
+    record: &RunRecord,
+    receipt: &ResultReceipt,
+    now: &str,
+) -> Result<()> {
     for check in record
         .contract
         .acceptance_checks
@@ -251,9 +260,10 @@ fn check_success(tx: &Transaction<'_>, record: &RunRecord, receipt: &ResultRecei
             record.run_id
         )));
     }
+    // An approval whose time has passed waits for nobody, also before anything has marked it as expired.
     let pending: i64 = tx.query_row(
-        "SELECT count(*) FROM pending_approvals WHERE run_id = ?1 AND status = 'pending'",
-        [&record.run_id],
+        "SELECT count(*) FROM pending_approvals WHERE run_id = ?1 AND status = 'pending' AND expires_at_utc > ?2",
+        [&record.run_id, now],
         |row| row.get(0),
     )?;
     if pending > 0 {
@@ -272,6 +282,17 @@ pub(crate) fn open_effects(connection: &Connection, run_id: &str) -> Result<i64>
         [run_id],
         |row| row.get(0),
     )?)
+}
+
+/// The approvals that the run used, for its receipt.
+fn used_approvals(connection: &Connection, run_id: &str) -> Result<Vec<String>> {
+    let mut statement = connection.prepare(
+        "SELECT approval_id FROM pending_approvals WHERE run_id = ?1 AND consumed_at_utc IS NOT NULL
+         ORDER BY consumed_at_utc, approval_id",
+    )?;
+    Ok(statement
+        .query_map([run_id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
 }
 
 /// The open effects as they appear in a receipt.

@@ -9,8 +9,8 @@ use harness_protocol::version::PROTOCOL_VERSION;
 use harness_store::{Deps, Store};
 use rand::random;
 use std::io;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// Shared by every connection of one process.
 pub struct App {
@@ -19,6 +19,8 @@ pub struct App {
     pub ledger: Arc<Ledger>,
     /// The store folder, with its blobs and artifacts. Its ports are the ledger's tables.
     pub store: Store,
+    /// Held while a store command acts on files (`methods::act`).
+    pub store_acts: Mutex<()>,
     pub instance_id: String,
     pub tokens: Tokens,
     /// Signs the run tokens of this start. Lost at exit, so a restart makes every run token useless.
@@ -62,6 +64,7 @@ impl App {
             home,
             ledger,
             store,
+            store_acts: Mutex::new(()),
             instance_id,
             tokens,
             runs: RunSecret::new(),

@@ -62,3 +62,26 @@ fn an_arena_purpose_the_table_refuses_is_a_contract_rule_on_purpose() {
     );
     assert_refused_by_field(&refused, "purpose");
 }
+
+/// A value that a contract refuses inside a write names the member too, so that the caller knows what to change.
+#[test]
+fn a_value_that_a_contract_refuses_is_named_by_its_member() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let flag = |id: &str, value: Value| {
+        json!({"flag_id": id, "model_id": "*", "value": value,
+            "default_value": {"kind": "switch", "value": false}, "proven_benefit": false,
+            "evidence_run_id": null, "expected": null})
+    };
+    let good = json!({"kind": "switch", "value": true});
+    for (params, field) in [
+        (flag("Not A Flag", good), "at /flag_id"),
+        (flag("lab.one", json!({"kind": "switch"})), "at /value"),
+    ] {
+        let refused = system.call("flags.set", params);
+        assert_eq!(refused["error"]["code"], json!(-32602), "{refused}");
+        let text = refused["error"]["message"].as_str().expect("a message");
+        assert!(text.contains(field), "{field}: {refused}");
+    }
+}

@@ -70,6 +70,12 @@ pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer
         }
     }
     ledger.write(|tx| {
+        // The same command may have come in between the read above and this transaction.
+        if let Some(key) = &request.key
+            && let Some(stored) = commands::lookup(tx, key, "run.append_event", &digest)?
+        {
+            return Ok(stored);
+        }
         let record = load(tx, &request.run_id)?;
         if record.lease_epoch != request.lease_epoch {
             return Err(LedgerError::StaleLease);
@@ -119,6 +125,30 @@ pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer
         }
         Ok(commands::fresh(receipt))
     })
+}
+
+/// Writes the event of a state change that has no event of its own: a `status` event that tells the state, and the
+/// reason when there is one. The caller holds the transaction in which it has changed the state, so that a follower
+/// hears of every change and of nothing else (plan Appendix A, "Event and snapshot").
+pub(crate) fn insert_state_event(
+    transaction: &Transaction<'_>,
+    run_id: &str,
+    command_id: Option<&str>,
+    now: &str,
+) -> Result<()> {
+    let record = load(transaction, run_id)?;
+    let mut payload = json!({ "state": text_of(&record.state)? });
+    if let Some(reason) = &record.state_reason {
+        payload["state_reason"] = json!(reason);
+    }
+    let draft = EventDraft {
+        event_type: RunEventType::Status,
+        payload,
+        handle: None,
+        correlation_id: None,
+    };
+    insert_event(transaction, &record, &draft, command_id, now)?;
+    Ok(())
 }
 
 /// Writes one event row for a run and advances its sequence number. The caller holds the transaction.

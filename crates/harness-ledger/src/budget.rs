@@ -7,8 +7,8 @@
 use crate::clock::day_text;
 use crate::codec::{enum_of, text_of};
 use crate::error::{LedgerError, Result};
-use crate::ledger::Ledger;
-use crate::runs::{self, RunRecord};
+use crate::ledger::{Ledger, Space};
+use crate::runs::{self, RunRecord, is_terminal};
 use harness_protocol::contracts_generated::run_generated::BudgetEntryKind;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -68,24 +68,48 @@ pub struct Totals {
     pub refunded_entries: i64,
 }
 
-/// Reserves budget for an attempt. Every limit of the run and of each parent must still hold, counted over
-/// the whole run tree (child runs count under their root).
-pub fn reserve(ledger: &Ledger, request: &Reservation) -> Result<BudgetEntry> {
-    if request.tokens_high < 0
-        || request
-            .cost_usd_high
-            .is_some_and(|cost| !(0.0..=100_000.0).contains(&cost))
-    {
-        return Err(LedgerError::Schema {
+/// The highest cost of one attempt that is believed, in US dollars.
+const MAX_COST_USD: f64 = 100_000.0;
+
+/// Refuses numbers that no call can have: a negative count, or a cost that is negative, absurd or not a number. The
+/// sums of the limits count every stored number, so a wrong one would free budget that was used.
+fn check_numbers(tokens: (&str, Option<i64>), cost: (&str, Option<f64>)) -> Result<()> {
+    let wrong = |path: &str, message: &str| {
+        Err(LedgerError::Schema {
             code: "ERR_SCHEMA_RANGE",
-            path: "/tokens_high".into(),
-            message: "a reservation is a number in range".into(),
-        });
+            path: path.into(),
+            message: message.into(),
+        })
+    };
+    if tokens.1.is_some_and(|count| count < 0) {
+        return wrong(tokens.0, "a token count is zero or more");
     }
+    if cost
+        .1
+        .is_some_and(|cost| !(0.0..=MAX_COST_USD).contains(&cost))
+    {
+        return wrong(cost.0, "a cost is a number in range");
+    }
+    Ok(())
+}
+
+/// Reserves budget for an attempt. Every limit of the run and of each parent must still hold, counted over
+/// the whole run tree (child runs count under their root). A run that has ended reserves nothing.
+pub fn reserve(ledger: &Ledger, request: &Reservation) -> Result<BudgetEntry> {
+    check_numbers(
+        ("/tokens_high", Some(request.tokens_high)),
+        ("/cost_usd_high", request.cost_usd_high),
+    )?;
     let now = ledger.now();
     let day = day_text(ledger.now_ms());
     ledger.write(|tx| {
         let run = runs::load(tx, &request.run_id)?;
+        if is_terminal(run.state) {
+            return Err(LedgerError::InvalidTransition {
+                from: text_of(&run.state)?,
+                to: "reserved".into(),
+            });
+        }
         let duplicate: i64 = tx.query_row(
             "SELECT count(*) FROM budget_entries WHERE run_id = ?1 AND attempt = ?2",
             params![request.run_id, request.attempt],
@@ -116,9 +140,10 @@ pub fn reserve(ledger: &Ledger, request: &Reservation) -> Result<BudgetEntry> {
     })
 }
 
-/// Settles a reserved or uncertain entry with what was measured. An unknown token count keeps the entry
-/// uncertain, counted at its estimate, until a later settle brings the number. The caller holds the run's lease
-/// epoch: a worker that lost the lease cannot change the budget of the run.
+/// Settles a reserved or uncertain entry with what was measured. A number that is not known keeps the entry
+/// uncertain, counted at its estimate, until a later settle brings it: the token count always, the cost when the
+/// reservation had an estimate of it. (An entry that never had a price settles without one.) The caller holds the
+/// run's lease epoch: a worker that lost the lease cannot change the budget of the run.
 pub fn settle(
     ledger: &Ledger,
     entry_id: &str,
@@ -126,30 +151,39 @@ pub fn settle(
     tokens: Option<i64>,
     cost_usd: Option<f64>,
 ) -> Result<BudgetEntry> {
-    let kind = match tokens {
-        Some(_) => BudgetEntryKind::Settled,
-        None => BudgetEntryKind::Uncertain,
-    };
+    check_numbers(("/tokens", tokens), ("/cost_usd", cost_usd))?;
     change(
         ledger,
         entry_id,
         lease_epoch,
         &[BudgetEntryKind::Reserved, BudgetEntryKind::Uncertain],
-        kind,
-        |tx| {
-            if let Some(measured) = tokens {
-                tx.execute(
-                    "UPDATE budget_entries SET tokens = ?2 WHERE entry_id = ?1",
-                    params![entry_id, measured],
-                )?;
-            }
+        "settled",
+        |tx, current| {
             tx.execute(
-                "UPDATE budget_entries SET cost_usd = ?2 WHERE entry_id = ?1",
-                params![entry_id, cost_usd],
+                "UPDATE budget_entries SET tokens = COALESCE(?2, tokens), cost_usd = COALESCE(?3, cost_usd)
+                 WHERE entry_id = ?1",
+                params![entry_id, tokens, cost_usd],
             )?;
-            Ok(())
+            let cost_is_known = cost_usd.is_some() || current.cost_usd.is_none();
+            Ok(if tokens.is_some() && cost_is_known {
+                BudgetEntryKind::Settled
+            } else {
+                BudgetEntryKind::Uncertain
+            })
         },
     )
+}
+
+/// Marks the reservations that a worker left open as uncertain: it may have made the call before it died or lost the
+/// lease, so nobody may release them as unused. `None` is every run, for a start after a crash. The charges stay
+/// counted until somebody settles them.
+pub(crate) fn abandon_reservations(tx: &Transaction<'_>, run_id: Option<&str>) -> Result<()> {
+    tx.execute(
+        "UPDATE budget_entries SET kind = 'uncertain'
+         WHERE kind = 'reserved' AND (?1 IS NULL OR run_id = ?1)",
+        [run_id],
+    )?;
+    Ok(())
 }
 
 /// Releases a reservation that was not used at all. Only the lease holder of its run may release it.
@@ -159,8 +193,8 @@ pub fn refund(ledger: &Ledger, entry_id: &str, lease_epoch: i64) -> Result<Budge
         entry_id,
         lease_epoch,
         &[BudgetEntryKind::Reserved],
-        BudgetEntryKind::Refunded,
-        |_| Ok(()),
+        "refunded",
+        |_, _| Ok(BudgetEntryKind::Refunded),
     )
 }
 
@@ -171,8 +205,8 @@ pub fn mark_uncertain(ledger: &Ledger, entry_id: &str, lease_epoch: i64) -> Resu
         entry_id,
         lease_epoch,
         &[BudgetEntryKind::Reserved],
-        BudgetEntryKind::Uncertain,
-        |_| Ok(()),
+        "uncertain",
+        |_, _| Ok(BudgetEntryKind::Uncertain),
     )
 }
 
@@ -297,16 +331,17 @@ fn totals_of<P: rusqlite::Params>(
     Ok(totals)
 }
 
-/// Moves an entry to a new state, if its current state is one of the allowed ones.
+/// Moves an entry to the state that `decide` gives, if its current state is one of the allowed ones. The call was made
+/// before this, so the change may use the reserve on low disk.
 fn change(
     ledger: &Ledger,
     entry_id: &str,
     lease_epoch: i64,
     from: &[BudgetEntryKind],
-    to: BudgetEntryKind,
-    extra: impl FnOnce(&Transaction<'_>) -> Result<()>,
+    wanted: &str,
+    decide: impl FnOnce(&Transaction<'_>, &BudgetEntry) -> Result<BudgetEntryKind>,
 ) -> Result<BudgetEntry> {
-    ledger.write(|tx| {
+    ledger.write_with(Space::Reserve, |tx| {
         let current = entry(tx, entry_id)?;
         if runs::load(tx, &current.run_id)?.lease_epoch != lease_epoch {
             return Err(LedgerError::StaleLease);
@@ -314,10 +349,10 @@ fn change(
         if !from.contains(&current.kind) {
             return Err(LedgerError::InvalidTransition {
                 from: text_of(&current.kind)?,
-                to: text_of(&to)?,
+                to: wanted.into(),
             });
         }
-        extra(tx)?;
+        let to = decide(tx, &current)?;
         tx.execute(
             "UPDATE budget_entries SET kind = ?2 WHERE entry_id = ?1",
             params![entry_id, text_of(&to)?],

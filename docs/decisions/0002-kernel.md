@@ -41,6 +41,11 @@ All folders are 0700. The kernel refuses a folder that belongs to another user o
   command row and the change commit in one transaction, so a crash leaves both or neither. For `run.submit` the run does not exist
   yet: the kernel looks for the command first and creates run and command in one transaction.
 - **Leases.** `lease_epoch` grows when a worker takes over a run. A write with an old epoch gives `ERR_STALE_LEASE`.
+- **State events.** A change of a run's state that has no event of its own (a transition, a resume, an unknown effect, the recovery of a
+  start) writes a `status` event with `state` and, when there is one, `state_reason`, in the same transaction. So a follower hears of it.
+- **Budget.** A reservation that its worker left open (a new lease, a resume or a restart) becomes `uncertain`: the call may have been made. It
+  stays counted at its estimate, tokens and cost, and only a settle with measured numbers ends it. A refund is for the holder of the
+  reservation. A run that has ended reserves nothing.
 - **States** follow H1. A table of allowed transitions decides; anything else gives `ERR_INVALID_TRANSITION`. A terminal state writes
   the receipt once and never changes again. `succeeded` needs every required check passed, no effect in `prepared`, `dispatched` or
   `unknown`, and no pending approval.
@@ -65,8 +70,7 @@ All folders are 0700. The kernel refuses a folder that belongs to another user o
 - **Migrations** are numbered, run inside a transaction after a backup with `VACUUM INTO` and a free-space check. A newer schema is
   refused with `ERR_SCHEMA_TOO_NEW`. A damaged file gives `ERR_LEDGER_CORRUPT`. The kernel never replaces a missing or damaged ledger by an empty one:
   a missing file is created only when `state/` has never held one (marker file `state/created`).
-- **Low disk:** diagnostics (spans, telemetry, stream frames) are dropped first; new runs are refused when a receipt could not be
-  stored; reading and recovery keep working.
+- **Low disk:** see "Low disk" below: diagnostics are dropped first, nothing new begins, and what has begun can end.
 
 ## Socket protocol
 
@@ -184,9 +188,15 @@ Without `expected` the write is unconditional. Each answer shows the new revisio
 
 ## Low disk
 
-On low disk every write is refused with `ERR_LOW_DISK` before it starts, except the diagnostics: telemetry, spans and stream frames are
-shed first. A wrapper checks for low disk before it opens the write, so a shed diagnostic is not refused: `ledger.record_telemetry` and
-`ledger.write_span` answer `null`, and `ledger.append_stream_event` answers `{"written": 0}`.
+Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "Storage limits"):
+
+- Diagnostics are shed first: telemetry, spans and stream frames. A wrapper checks for low disk before it opens the write, so a shed
+  diagnostic is not refused: `ledger.record_telemetry` and `ledger.write_span` answer `null`, and `ledger.append_stream_event` answers
+  `{"written": 0}`.
+- Nothing new begins: every other write is refused with `ERR_LOW_DISK` before it starts.
+- What has begun can end, because the reserve is kept for it (`Space::Reserve` in `harness-ledger`): the receipt of a run (`run.cancel`, a
+  finish), the outcome of an effect (`run.reconcile`), the settling of a charge, a row of the pointer switch, the end of a store intent, the
+  recovery of a start, and the cleanups, which free space. A repeat of a finished command answers its stored answer.
 
 ## Not in this build
 
@@ -214,7 +224,7 @@ kernel started without it runs until it is stopped.
 ## Fault points
 
 `harness_ledger::fault::point("name")` kills the process with SIGKILL when `HARNESS_FAULT=name` or `name:n` is set, only in builds with
-debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `ledger.migrate.after_backup`, `ledger.migrate.before_commit`,
+debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `ledger.migrate.after_backup`, `ledger.migrate.before_commit`, `ledger.spans.before_delete`,
 `store.blob.after_write`, `store.blob.after_rename`, `store.blob.after_take`, `store.switch.after_prepare`, `store.switch.after_replace`, `store.switch.after_switched`,
 `kernel.reply.before_send`, `kernel.effect.after_dispatch`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`. A list
 function returns all of them, and a test kills the kernel at each one.

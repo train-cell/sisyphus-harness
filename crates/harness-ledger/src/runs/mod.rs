@@ -15,7 +15,7 @@ pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition
 pub use transitions::{ALL_STATES, allowed, is_terminal};
 
 pub(crate) use commands::{fresh, lookup, request_digest, store};
-pub(crate) use events::insert_event;
+pub(crate) use events::{insert_event, insert_state_event};
 
 use crate::codec::{canonical, enum_of, from_stored, text_of, to_json};
 use crate::error::{LedgerError, Result};
@@ -155,6 +155,7 @@ pub fn take_lease(ledger: &Ledger, run_id: &str) -> Result<RunRecord> {
             "UPDATE runs SET lease_epoch = lease_epoch + 1, updated_at = ?2 WHERE run_id = ?1",
             params![run_id, now],
         )?;
+        crate::budget::abandon_reservations(tx, Some(run_id))?;
         load(tx, run_id)
     })
 }
@@ -193,6 +194,8 @@ pub fn resume(ledger: &Ledger, key: &CommandKey, run_id: &str) -> Result<Answer<
                  updated_at = ?2 WHERE run_id = ?1",
             params![run_id, now],
         )?;
+        crate::budget::abandon_reservations(tx, Some(run_id))?;
+        events::insert_state_event(tx, run_id, Some(&key.command_id), &now)?;
         let updated = load(tx, run_id)?;
         store(tx, key, "run.resume", &digest, &updated, &now)?;
         Ok(fresh(updated))

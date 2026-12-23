@@ -1,7 +1,7 @@
 //! `ledger.*` handlers: thin functions over the ledger's sessions (plan Appendix B). Only the system
 //! principal may call them (table), so a caller of another kind never reaches this code.
 
-use super::{Context, id_param, ledger_call, only_keys, write};
+use super::{Context, id_param, ledger_call, only_keys, write, write_with};
 use crate::errors::KernelError;
 use harness_ledger::entries::NewEntry;
 use harness_ledger::error::LedgerError;
@@ -10,7 +10,9 @@ use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::snapshots::NewSnapshot;
 use harness_ledger::spans::NewSpan;
 use harness_ledger::telemetry::{EventKind, NewTelemetry};
-use harness_ledger::{entries, handoffs, outbox, retention, snapshots, spans, stream, telemetry};
+use harness_ledger::{
+    Space, entries, handoffs, outbox, retention, snapshots, spans, stream, telemetry,
+};
 use harness_protocol::contracts_generated::run_generated::SessionStatus;
 use harness_protocol::error::{Code, ContractError};
 use serde::{Deserialize, Serialize};
@@ -268,8 +270,8 @@ pub fn outbox_enqueue(context: &Context<'_>, params: &Value) -> Result<Value, Ke
                 &request.payload,
                 &request.next_retry_utc,
             )
-            .and_then(|(record, created)| {
-                Ok(json!({"outbox": stored(&record)?, "created": created}))
+            .and_then(|(record, repeated)| {
+                Ok(json!({"outbox": stored(&record)?, "created": !repeated}))
             })
         },
     )
@@ -329,7 +331,9 @@ pub fn session_search(context: &Context<'_>, params: &Value) -> Result<Value, Ke
 struct NoParams {}
 
 pub fn prune_expired(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write(
+    // A cleanup frees space, so it works on low disk.
+    write_with(
+        Space::Reserve,
         context,
         "ledger.prune_expired",
         params,
@@ -379,8 +383,8 @@ pub fn save_turn_snapshot(context: &Context<'_>, params: &Value) -> Result<Value
         "ledger.save_turn_snapshot",
         params,
         |ledger, tx, request: NewSnapshot| {
-            snapshots::save_in(ledger, tx, &request).and_then(|(record, created)| {
-                Ok(json!({"snapshot": stored(&record)?, "created": created}))
+            snapshots::save_in(ledger, tx, &request).and_then(|(record, repeated)| {
+                Ok(json!({"snapshot": stored(&record)?, "created": !repeated}))
             })
         },
     )
@@ -392,8 +396,8 @@ pub fn save_handoff(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         "ledger.save_handoff",
         params,
         |ledger, tx, request: NewHandoff| {
-            handoffs::write_in(ledger, tx, &request).and_then(|(record, created)| {
-                Ok(json!({"handoff": stored(&record)?, "created": created}))
+            handoffs::write_in(ledger, tx, &request).and_then(|(record, repeated)| {
+                Ok(json!({"handoff": stored(&record)?, "created": !repeated}))
             })
         },
     )

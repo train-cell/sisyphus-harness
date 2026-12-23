@@ -70,12 +70,9 @@ pub fn set_in(ledger: &Ledger, tx: &Transaction<'_>, setting: &FlagSetting) -> R
         });
     }
     let current = load_optional(tx, &setting.flag_id, &setting.model_id)?;
-    if let Some(current) = &current
-        && setting
-            .expected
-            .as_deref()
-            .is_some_and(|expected| expected != current.updated_at)
-    {
+    // A caller that read a revision read a record: one that is gone, or was never there, is stale too.
+    let revision_now = current.as_ref().map(|record| record.updated_at.as_str());
+    if setting.expected.is_some() && setting.expected.as_deref() != revision_now {
         return Err(LedgerError::StaleBase);
     }
     let revision = revision_after(

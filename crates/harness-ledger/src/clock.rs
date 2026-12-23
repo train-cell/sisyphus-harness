@@ -107,8 +107,8 @@ fn to_datetime(millis: i64) -> Option<OffsetDateTime> {
     OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis) * 1_000_000).ok()
 }
 
-/// True when the text has the form the ledger stores: `YYYY-MM-DDTHH:MM:SS.mmmZ`. Comparing two such texts
-/// as strings orders them by time.
+/// True when the text has the form the ledger stores, `YYYY-MM-DDTHH:MM:SS.mmmZ`, and is a time that exists.
+/// Comparing two such texts as strings orders them by time.
 #[must_use]
 pub fn is_utc_text(text: &str) -> bool {
     let bytes = text.as_bytes();
@@ -121,6 +121,7 @@ pub fn is_utc_text(text: &str) -> bool {
             23 => *byte == b'Z',
             _ => byte.is_ascii_digit(),
         })
+        && time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).is_ok()
 }
 
 /// The UTC text that comes `seconds` before a stored time, for cutoffs.

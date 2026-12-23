@@ -182,7 +182,8 @@ pub(crate) fn copy_up_to(
 ) -> Result<()> {
     let rows: Vec<EntryRecord> = {
         let mut statement = tx.prepare(
-            "SELECT entry_id FROM session_entries WHERE session_id = ?1 AND turn_index <= ?2 ORDER BY turn_index, entry_id",
+            // In the order they were written: a parent is always there before its child, whatever the IDs are.
+            "SELECT entry_id FROM session_entries WHERE session_id = ?1 AND turn_index <= ?2 ORDER BY rowid",
         )?;
         let ids: Vec<String> = statement
             .query_map(params![source, at_turn], |row| row.get(0))?

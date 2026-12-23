@@ -4,10 +4,11 @@
 //! run's own record (its ID, project, lease epoch and deadline), so a repeated submit answers with the same
 //! bytes, not only the same run.
 
-use super::{Context, id_param, only_keys, write};
+use super::{Context, id_param, only_keys, write_with};
 use crate::errors::KernelError;
 use crate::session::Principal;
 use crate::tokens::RunClaims;
+use harness_ledger::Space;
 use harness_ledger::effects;
 use harness_ledger::error::LedgerError;
 use harness_ledger::runs::RunRecord;
@@ -22,7 +23,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-/// A worker token without a deadline lasts one day from the submit.
+/// A worker token without a deadline lasts one day from the submit or from the resume that gave it.
 const DEFAULT_TOKEN_LIFETIME: i64 = 24 * 60 * 60;
 
 /// The command ID that the session took out of a run command's parameters. A run command needs one.
@@ -85,11 +86,13 @@ pub fn get(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> 
     to_value(&record)
 }
 
-/// The claims of the token of a run: its ID, its project, its lease epoch and when it stops being valid.
+/// The claims of the token of a run: its ID, its project, its lease epoch and when it stops being valid. `updated_at`
+/// of the record that a submit or a resume answers is the time of that submit or resume. A repeat answers the
+/// stored record, so it gives the same token.
 fn claims_of(record: &RunRecord) -> Result<RunClaims, KernelError> {
     let base = match record.deadline_utc.as_deref() {
         Some(deadline) => unix_of(deadline)?,
-        None => unix_of(&record.created_at)?.saturating_add(DEFAULT_TOKEN_LIFETIME),
+        None => unix_of(&record.updated_at)?.saturating_add(DEFAULT_TOKEN_LIFETIME),
     };
     Ok(RunClaims {
         run_id: record.run_id.clone(),
@@ -194,7 +197,8 @@ pub fn reconcile(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
     only_keys(params, &["run_id", "effect_id"])?;
     let run_id = id_param(params, "run_id")?;
     let effect_id = id_param(params, "effect_id")?;
-    write(
+    write_with(
+        Space::Reserve,
         context,
         "run.reconcile",
         params,

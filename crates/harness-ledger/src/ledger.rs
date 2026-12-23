@@ -13,6 +13,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// Free space that the ledger keeps for receipts when nothing else is set: 64 MiB.
 pub const DEFAULT_MIN_FREE_BYTES: u64 = 64 * 1024 * 1024;
 
+/// Which free space a write may use. The reserve (`set_min_free_bytes`) is kept for what has already begun.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Space {
+    /// A new change. On low disk it is refused before it starts.
+    Normal,
+    /// The end of something that has begun, or a cleanup: a receipt, the outcome of an effect, the recovery of a
+    /// start, a removal. It may use the reserve, so recovery stays available on low disk (plan, "Storage limits").
+    Reserve,
+}
+
 /// The settings of the writing connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -105,11 +115,21 @@ impl Ledger {
     }
 
     /// Runs `work` in one write transaction. The commit happens only when `work` returns `Ok`; any
-    /// error rolls everything back. Fault points sit just before and just after the commit.
+    /// error rolls everything back. Fault points sit just before and just after the commit. On low disk the
+    /// write is refused; `write_with` and `Space::Reserve` are for what may still be written then.
     pub fn write<T>(&self, work: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
-        // Low disk: diagnostics are shed before this point; every other change is refused here, so that
-        // no receipt is produced for a commit that cannot be kept. Reads and recovery are not affected.
-        if self.disk_is_low()? {
+        self.write_with(Space::Normal, work)
+    }
+
+    /// `write`, with the space that it may use.
+    pub fn write_with<T>(
+        &self,
+        space: Space,
+        work: impl FnOnce(&Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
+        // Low disk: diagnostics are shed before this point; every other new change is refused here, so that
+        // no receipt is produced for a commit that cannot be kept.
+        if space == Space::Normal && self.disk_is_low()? {
             return Err(LedgerError::LowDisk(
                 "free disk space is below the ledger's minimum".into(),
             ));

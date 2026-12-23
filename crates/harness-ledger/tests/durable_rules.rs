@@ -317,7 +317,11 @@ fn spend_and_schedule_a_crashed_worker_cannot_release_the_budget_of_another_afte
         "ERR_STALE_LEASE"
     );
     let totals = budget::totals_for_tree(&ledger, RUN).unwrap();
-    assert_eq!(totals.reserved_tokens, 400, "the reservation is still held");
+    assert_eq!(
+        (totals.reserved_tokens, totals.uncertain_tokens),
+        (0, 400),
+        "the charge is still counted, and nobody knows whether the call was made"
+    );
 }
 
 #[test]

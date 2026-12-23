@@ -42,7 +42,7 @@ pub mod telemetry;
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use error::{LedgerError, Result};
 pub use ids::{FixedIds, IdSource, RandomIds};
-pub use ledger::{DEFAULT_MIN_FREE_BYTES, Ledger, Settings};
+pub use ledger::{DEFAULT_MIN_FREE_BYTES, Ledger, Settings, Space};
 pub use migrate::{MIGRATIONS, Migration};
 pub use open::MARKER;
 pub use rusqlite::Transaction;

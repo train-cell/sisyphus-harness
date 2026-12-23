@@ -79,7 +79,7 @@ pub fn save_in(
     let id = ledger.new_id("snapshot");
     if let Some(existing) = find(tx, &request.session_id, request.turn_index)? {
         let stored = load(tx, &existing)?;
-        return if same_content(request, &stored) {
+        return if same_content(tx, request, &stored)? {
             Ok((stored, true))
         } else {
             Err(LedgerError::CommandConflict)
@@ -189,16 +189,30 @@ fn find(
         .optional()?)
 }
 
-/// True when a stored snapshot has the same content as a request. The project and git fields are not
-/// part of the stored record's comparison, because they are not returned by `get`.
-fn same_content(request: &NewSnapshot, stored: &SnapshotRecord) -> bool {
-    request.model_id == stored.model_id
+/// True when a stored snapshot has the same content as a request. The tokenizer, the project and the git fields are
+/// not part of the record that `get` returns, so they are read here.
+fn same_content(
+    connection: &rusqlite::Connection,
+    request: &NewSnapshot,
+    stored: &SnapshotRecord,
+) -> Result<bool> {
+    let beside: (String, Option<String>, Option<String>, Option<String>) = connection.query_row(
+        "SELECT tokenizer_profile_id, project_id, git_branch, git_head_sha
+         FROM session_turn_snapshots WHERE snapshot_id = ?1",
+        [&stored.snapshot_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?;
+    Ok(request.tokenizer_profile_id == beside.0
+        && request.project_id == beside.1
+        && request.git_branch == beside.2
+        && request.git_head_sha == beside.3
+        && request.model_id == stored.model_id
         && request.parent_snapshot_id == stored.parent_snapshot_id
         && request.context_budget == stored.context_budget
         && request.messages_manifest == stored.messages_manifest
         && request.hooks_executed == stored.hooks_executed
         && request.compaction_diff == stored.compaction_diff
-        && request.pinned_state == stored.pinned_state
+        && request.pinned_state == stored.pinned_state)
 }
 
 fn load(connection: &rusqlite::Connection, id: &str) -> Result<SnapshotRecord> {

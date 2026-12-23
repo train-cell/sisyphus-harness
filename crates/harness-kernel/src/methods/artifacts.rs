@@ -97,6 +97,20 @@ struct StageRequest {
     manifest: Value,
 }
 
+/// The candidate is a folder below `candidates/`, and no part of its path is a link.
+fn check_candidate(context: &Context<'_>, name: &str) -> Result<(), KernelError> {
+    let mut folder = context.app.home.root().join("candidates");
+    for segment in name.split('/') {
+        folder.push(segment);
+        if !fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_dir()) {
+            return Err(
+                StoreError::new(ErrorCode::NotFound, "no candidate folder has that name").into(),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// `store.stage_candidate`: a candidate folder under `candidates/` becomes a stored version (system only). The
 /// manifest is checked against its schema first, then the store checks the files against it.
 pub fn stage_candidate(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
@@ -106,13 +120,10 @@ pub fn stage_candidate(context: &Context<'_>, params: &Value) -> Result<Value, K
     let manifest: ArtifactManifest =
         serde_json::from_value(request.manifest).map_err(|_| KernelError::internal())?;
     let folder = context.app.home.root().join("candidates").join(&name);
-    if !fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_dir()) {
-        return Err(
-            StoreError::new(ErrorCode::NotFound, "no candidate folder has that name").into(),
-        );
-    }
     // The decision: the stage gives the version digest that the manifest states, and the store checks that it is so.
+    // A repeat never comes here, so it answers also when the worker has removed its folder.
     let plan = || -> Result<Value, KernelError> {
+        check_candidate(context, &name)?;
         Ok(json!({
             "kind": "stage",
             "artifact_id": manifest.artifact_id.0,
@@ -121,6 +132,7 @@ pub fn stage_candidate(context: &Context<'_>, params: &Value) -> Result<Value, K
         }))
     };
     act(context, "store.stage_candidate", params, plan, || {
+        check_candidate(context, &name)?;
         let digest = context.app.store.artifacts.stage(&folder, &manifest)?;
         Ok(json!({"artifact_id": manifest.artifact_id.0, "sha256": digest}))
     })

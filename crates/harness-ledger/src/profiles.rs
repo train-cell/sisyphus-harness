@@ -66,20 +66,18 @@ pub fn stage(ledger: &Ledger, staging: &Staging) -> Result<ProfileRecord> {
 /// The change of `stage`, inside a transaction that the caller holds (decision 0002, "Repeats").
 pub fn stage_in(ledger: &Ledger, tx: &Transaction<'_>, staging: &Staging) -> Result<ProfileRecord> {
     let current = load_optional(tx, &staging.profile_id)?;
-    if let Some(current) = &current {
-        if current.status == ProfileStatus::Retired {
-            return Err(LedgerError::InvalidTransition {
-                from: "retired".into(),
-                to: "unverified".into(),
-            });
-        }
-        if staging
-            .expected
-            .as_deref()
-            .is_some_and(|expected| expected != current.updated_at)
-        {
-            return Err(LedgerError::StaleBase);
-        }
+    if let Some(current) = &current
+        && current.status == ProfileStatus::Retired
+    {
+        return Err(LedgerError::InvalidTransition {
+            from: "retired".into(),
+            to: "unverified".into(),
+        });
+    }
+    // A caller that read a revision read a record: one that is gone, or was never there, is stale too.
+    let revision_now = current.as_ref().map(|record| record.updated_at.as_str());
+    if staging.expected.is_some() && staging.expected.as_deref() != revision_now {
+        return Err(LedgerError::StaleBase);
     }
     let revision = revision_after(
         current.as_ref().map(|record| record.updated_at.as_str()),

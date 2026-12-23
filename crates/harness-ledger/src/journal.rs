@@ -4,7 +4,7 @@
 
 use crate::codec::{enum_of, text_of};
 use crate::error::{LedgerError, Result};
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -78,7 +78,8 @@ pub fn prepare(
 /// Moves a row to a new state, if the table allows it.
 pub fn move_to(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<JournalRow> {
     let now = ledger.now();
-    ledger.write(|tx| {
+    // The switch has begun: its row can be settled on low disk too.
+    ledger.write_with(Space::Reserve, |tx| {
         let current = load(tx, journal_id)?;
         if !allowed(current.state, to) {
             return Err(LedgerError::InvalidTransition {

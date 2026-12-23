@@ -23,7 +23,7 @@ pub const NAMES: [&str; 8] = [
 ];
 
 /// Attribute keys that must never be stored, in any spelling.
-const SECRET_KEYS: [&str; 5] = ["api_key", "secret", "password", "token", "authorization"];
+const SECRET_KEYS: [&str; 4] = ["api_key", "secret", "password", "authorization"];
 
 /// The status code of a span.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,11 +109,13 @@ pub fn write_in(ledger: &Ledger, tx: &Transaction<'_>, span: &NewSpan) -> Result
             message: "a span ends after it starts".into(),
         });
     }
-    if let Some(key) = secret_key(&span.attributes) {
-        return Err(LedgerError::ContractRule {
-            path: format!("/attributes/{key}"),
-            message: "credential-like attributes are never stored".into(),
-        });
+    for (part, value) in [("attributes", &span.attributes), ("events", &span.events)] {
+        if let Some(key) = secret_key(value) {
+            return Err(LedgerError::ContractRule {
+                path: format!("/{part}/{key}"),
+                message: "credential-like attributes are never stored".into(),
+            });
+        }
     }
     let id = span
         .span_id
@@ -248,13 +250,26 @@ pub fn events_of(ledger: &Ledger, span_id: &str) -> Result<Option<Value>> {
     })
 }
 
-/// The first key of an attribute object that looks like a credential, in any letter case.
-fn secret_key(attributes: &Value) -> Option<String> {
-    attributes.as_object()?.keys().find_map(|key| {
-        let lower = key.to_lowercase();
-        SECRET_KEYS
-            .iter()
-            .any(|secret| lower.contains(secret))
-            .then(|| key.clone())
-    })
+/// The first key that looks like a credential, in any letter case and at any depth.
+fn secret_key(value: &Value) -> Option<String> {
+    match value {
+        Value::Object(members) => members.iter().find_map(|(key, member)| {
+            if names_a_credential(key, member) {
+                Some(key.clone())
+            } else {
+                secret_key(member)
+            }
+        }),
+        Value::Array(items) => items.iter().find_map(secret_key),
+        _ => None,
+    }
+}
+
+/// A name with `token` in it is a credential unless its value is a count (`prompt_tokens`, plan §15) or it names a
+/// tokenizer. The other words are always a credential.
+fn names_a_credential(key: &str, value: &Value) -> bool {
+    let lower = key.to_lowercase();
+    let token = lower.replace("tokenizer", "").contains("token");
+    SECRET_KEYS.iter().any(|secret| lower.contains(secret))
+        || (token && !value.is_number() && !value.is_null())
 }

@@ -34,6 +34,15 @@ struct FlagSettingRequest {
     expected: Option<String>,
 }
 
+/// Checks one member of a request against its contract. A refusal names the member, not only the place inside it.
+fn member(path: &str, kind: &str, value: &Value) -> Result<(), LedgerError> {
+    validate(kind, value).map_err(|error| LedgerError::Schema {
+        code: error.code.as_str(),
+        path: format!("{path}{}", error.path),
+        message: error.message,
+    })
+}
+
 /// `flags.set`: a flag's value and default for one model. The value and the default are checked against the
 /// contract `FlagValue` before the change. The answer is the stored `FeatureFlag`, with its new revision.
 pub fn flags_set(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
@@ -42,10 +51,10 @@ pub fn flags_set(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
         "flags.set",
         params,
         |ledger, tx, request: FlagSettingRequest| {
-            validate("FlagId", &json!(request.flag_id)).map_err(LedgerError::from)?;
-            validate("ModelId", &json!(request.model_id)).map_err(LedgerError::from)?;
-            validate("FlagValue", &request.value).map_err(LedgerError::from)?;
-            validate("FlagValue", &request.default_value).map_err(LedgerError::from)?;
+            member("/flag_id", "FlagId", &json!(request.flag_id))?;
+            member("/model_id", "ModelId", &json!(request.model_id))?;
+            member("/value", "FlagValue", &request.value)?;
+            member("/default_value", "FlagValue", &request.default_value)?;
             let record = flags::set_in(
                 ledger,
                 tx,
@@ -197,9 +206,9 @@ pub fn profiles_stage(context: &Context<'_>, params: &Value) -> Result<Value, Ke
         "profiles.stage",
         params,
         |ledger, tx, request: ProfileStage| {
-            validate("Id", &json!(request.profile_id)).map_err(LedgerError::from)?;
-            validate("ModelId", &json!(request.model_id)).map_err(LedgerError::from)?;
-            validate("ProfileSettings", &request.settings).map_err(LedgerError::from)?;
+            member("/profile_id", "Id", &json!(request.profile_id))?;
+            member("/model_id", "ModelId", &json!(request.model_id))?;
+            member("/settings", "ProfileSettings", &request.settings)?;
             let record = profiles::stage_in(
                 ledger,
                 tx,

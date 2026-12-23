@@ -279,10 +279,11 @@ fn a_worker_that_lost_the_lease_cannot_settle_or_release_the_budget_of_its_run()
     );
     assert_eq!(
         budget::get(&ledger, &entry.entry_id).unwrap().kind,
-        BudgetEntryKind::Reserved,
-        "nothing changed"
+        BudgetEntryKind::Uncertain,
+        "the worker may have made the call before it lost the lease"
     );
-    budget::refund(&ledger, &entry.entry_id, 1).expect("the new lease holder may release it");
+    budget::settle(&ledger, &entry.entry_id, 1, Some(0), None)
+        .expect("the new lease holder settles it, after it has looked");
 }
 
 #[test]

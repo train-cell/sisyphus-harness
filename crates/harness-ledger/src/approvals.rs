@@ -307,6 +307,14 @@ pub fn consume(
             path: "/run_id".into(),
             message: "an approval for an effect names its run".into(),
         })?;
+        // The approval outlives neither its time nor its run: a run that has ended gets no new effect.
+        let run = crate::runs::load(tx, &run_id)?;
+        if crate::runs::is_terminal(run.state) {
+            return Err(LedgerError::InvalidTransition {
+                from: text_of(&run.state)?,
+                to: "effect".into(),
+            });
+        }
         let mut linked = effect.clone();
         linked.approval_id = Some(approval_id.to_owned());
         let effect_id = effects::insert_prepared(ledger, tx, &run_id, &linked, &now)?;

@@ -67,7 +67,8 @@ proptest! {
         from in pick(&JOURNAL_STATES),
         to in pick(&JOURNAL_STATES),
     ) {
-        prop_assert!(!journal::allowed(from, to) || from != to);
+        // A row that still needs a review is looked at again at every start, and stays what it is.
+        prop_assert!(!journal::allowed(from, to) || from != to || from == JournalState::NeedsReview);
         prop_assert!(!journal::allowed(from, JournalState::Prepared), "nothing returns to prepared");
         if matches!(from, JournalState::Finalized | JournalState::Reverted) {
             prop_assert!(!journal::allowed(from, to), "{from:?} is settled");

@@ -170,6 +170,13 @@ impl From<LedgerError> for KernelError {
             LedgerError::Internal(_) | LedgerError::Corrupt(_) => {
                 "the kernel could not finish the call".to_owned()
             }
+            // The field is named, and the code is in `data` (decision 0002, "Values that the ledger refuses").
+            LedgerError::Schema {
+                ref path,
+                ref message,
+                ..
+            } if !path.is_empty() => short(&format!("{message} at {path}")),
+            LedgerError::Schema { ref message, .. } => short(message),
             ref other => short(&other.to_string()),
         };
         Self {

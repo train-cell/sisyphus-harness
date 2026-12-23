@@ -4,7 +4,7 @@
 use crate::clock::Clock;
 use crate::error::{LedgerError, Result};
 use crate::ids::IdSource;
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
 use crate::migrate::{self, Migration};
 use rusqlite::Connection;
 use std::io::Write as _;
@@ -126,31 +126,117 @@ fn write_marker(marker: &Path, now_ms: i64) -> Result<()> {
         .map_err(|error| LedgerError::Internal(format!("cannot place the marker: {error}")))
 }
 
-/// Open effects belong to a process that has died: they become `unknown`, and their runs wait for
-/// reconciliation. A crash never repeats an effect that may have happened.
+/// What a process that has died left open. Its open effects become `unknown`, and their runs wait for reconciliation: a
+/// crash never repeats an effect that may have happened. Its reservations become `uncertain`: nobody knows whether the
+/// call was made, so the charge stays counted. This works on low disk too, because it uses the reserve.
 fn recover(ledger: &Ledger) -> Result<()> {
-    let open_effects: i64 = ledger.read(|connection| {
+    // A read first, so that a start with nothing to recover commits nothing.
+    let left_open: bool = ledger.read(|connection| {
         Ok(connection.query_row(
-            "SELECT count(*) FROM effects WHERE state IN ('prepared', 'dispatched')",
+            "SELECT EXISTS (SELECT 1 FROM effects WHERE state IN ('prepared', 'dispatched'))
+                 OR EXISTS (SELECT 1 FROM budget_entries WHERE kind = 'reserved')",
             [],
             |row| row.get(0),
         )?)
     })?;
-    if open_effects == 0 {
+    if !left_open {
         return Ok(());
     }
     let now = ledger.now();
-    ledger.write(|transaction| {
-        transaction.execute(
-            "UPDATE runs SET state = 'reconciling', state_reason = 'recovery_after_restart', updated_at = ?1
-             WHERE state NOT IN ('succeeded', 'failed', 'cancelled', 'budget_exhausted')
-               AND run_id IN (SELECT run_id FROM effects WHERE state IN ('prepared', 'dispatched'))",
-            [&now],
-        )?;
+    ledger.write_with(Space::Reserve, |transaction| {
+        let runs: Vec<String> = transaction
+            .prepare(
+                "SELECT run_id FROM runs
+                 WHERE state NOT IN ('succeeded', 'failed', 'cancelled', 'budget_exhausted', 'reconciling')
+                   AND run_id IN (SELECT run_id FROM effects WHERE state IN ('prepared', 'dispatched'))
+                 ORDER BY run_id",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         transaction.execute(
             "UPDATE effects SET state = 'unknown', updated_at = ?1 WHERE state IN ('prepared', 'dispatched')",
             [&now],
         )?;
-        Ok(())
+        for run_id in &runs {
+            transaction.execute(
+                "UPDATE runs SET state = 'reconciling', state_reason = 'recovery_after_restart', updated_at = ?2
+                 WHERE run_id = ?1",
+                [run_id, &now],
+            )?;
+            crate::runs::insert_state_event(transaction, run_id, None, &now)?;
+        }
+        crate::budget::abandon_reservations(transaction, None)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::clock::FixedClock;
+    use crate::ids::FixedIds;
+    use crate::{Ledger, effects};
+    use harness_protocol::contracts_generated::run_generated::EffectState;
+    use std::sync::Arc;
+
+    /// The reserve is 64 MiB at every start, so a test cannot open a ledger on low disk from outside: it runs the
+    /// recovery of a start on an open ledger whose disk is low.
+    #[test]
+    fn the_recovery_of_a_start_works_on_low_disk() {
+        let folder = tempfile::tempdir().unwrap();
+        let ledger = Ledger::open(
+            &folder.path().join("state").join("ledger.sqlite"),
+            Arc::new(FixedClock::new(1_798_048_800_000)),
+            Arc::new(FixedIds::new()),
+        )
+        .unwrap();
+        ledger
+            .write(|tx| {
+                tx.execute_batch(
+                    "INSERT INTO sessions (session_id, surface, mode, model_profile, status, created_at, updated_at)
+                     VALUES ('s1', 'tui', 'ask', 'p', 'active', 'now', 'now');",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let contract = harness_protocol::decode::decode(&serde_json::json!({
+            "run_id": "r1", "session_id": "s1",
+            "project": {"project_id": "p1", "root": "/Users/example/project", "display_name": "One"},
+            "base_revision": null, "contract_revision": 1, "goal": "Διόρθωσε",
+            "acceptance_checks": [{"check_id": "tests", "kind": "command", "description": "a check",
+                                   "target": "cargo test", "required": true}],
+            "mode": "ask", "editable_scope": ["."], "tool_classes": ["read"],
+            "privacy": {"local_only": true, "allowed_providers": []}, "caps": {}
+        }))
+        .unwrap();
+        crate::runs::submit(
+            &ledger,
+            crate::runs::SubmitRun {
+                key: crate::runs::CommandKey {
+                    principal: "owner".into(),
+                    command_id: "c1".into(),
+                },
+                contract,
+                parent_run_id: None,
+            },
+        )
+        .unwrap();
+        let effect = effects::prepare(
+            &ledger,
+            "r1",
+            0,
+            &effects::NewEffect {
+                kind: "file_write".into(),
+                target: "a.txt".into(),
+                before_sha256: None,
+                after_sha256: None,
+                approval_id: None,
+            },
+        )
+        .unwrap();
+        ledger.set_min_free_bytes(u64::MAX);
+        super::recover(&ledger).expect("recovery stays available on low disk");
+        assert_eq!(
+            effects::get(&ledger, &effect.effect_id).unwrap().state,
+            EffectState::Unknown
+        );
+    }
 }

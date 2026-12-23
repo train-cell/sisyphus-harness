@@ -8,7 +8,7 @@
 use crate::clock::{is_utc_text, utc_before};
 use crate::codec::is_sha256_hex;
 use crate::error::{LedgerError, Result};
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
@@ -230,7 +230,7 @@ pub fn reclaim(ledger: &Ledger, cutoff: &str) -> Result<Vec<String>> {
     if candidates(ledger, cutoff)?.is_empty() {
         return Ok(Vec::new());
     }
-    ledger.write(|tx| {
+    ledger.write_with(Space::Reserve, |tx| {
         let digests = candidates_on(tx, cutoff)?;
         for digest in &digests {
             // Access rows reference the blob, so they go first.

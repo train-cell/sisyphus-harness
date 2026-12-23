@@ -12,13 +12,14 @@ pub mod store;
 use crate::app::App;
 use crate::errors::KernelError;
 use crate::session::{Claims, Principal};
-use harness_ledger::Ledger;
 use harness_ledger::commands::{Begun, CommandKey};
+use harness_ledger::{Ledger, Space};
 use harness_protocol::error::{Code, ContractError};
 use harness_protocol::validate;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use std::sync::PoisonError;
 
 /// What a handler may use: the app, the caller that the token named, and the claims that it made.
 pub struct Context<'a> {
@@ -81,6 +82,14 @@ where
     };
     let key = command_key(context, method, params, command_id);
     let ledger = context.app.ledger.as_ref();
+    // One act at a time. A repeat that comes while the first call still acts waits for its answer, and the state that
+    // `plan` records is the state in which the act runs. The lock guards no data, so a panic in an act leaves
+    // nothing half-changed behind it.
+    let _one_at_a_time = context
+        .app
+        .store_acts
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     if let Some(answer) = ledger
         .command_replay(&key, params)
         .map_err(KernelError::from)?
@@ -128,18 +137,32 @@ pub fn write<T>(
 where
     T: DeserializeOwned + Serialize,
 {
+    write_with(Space::Normal, context, method, params, change)
+}
+
+/// `write`, with the space that it may use on low disk (decision 0002, "Low disk").
+pub fn write_with<T>(
+    space: Space,
+    context: &Context<'_>,
+    method: &str,
+    params: &Value,
+    change: impl FnOnce(&Ledger, &harness_ledger::Transaction<'_>, T) -> harness_ledger::Result<Value>,
+) -> Result<Value, KernelError>
+where
+    T: DeserializeOwned + Serialize,
+{
     let request: T = decode(params)?;
     let ledger = context.app.ledger.as_ref();
     let answer = match context.command_id.as_deref() {
         Some(command_id) => {
             let key = command_key(context, method, params, command_id);
             ledger
-                .command::<Value, _>(&key, params, |tx| change(ledger, tx, request))
+                .command_with::<Value, _>(space, &key, params, |tx| change(ledger, tx, request))
                 .map(|answer| answer.value)
                 .map_err(KernelError::from)?
         }
         None => ledger
-            .write(|tx| change(ledger, tx, request))
+            .write_with(space, |tx| change(ledger, tx, request))
             .map_err(KernelError::from)?,
     };
     Ok(answer)

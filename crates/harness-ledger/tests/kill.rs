@@ -179,14 +179,12 @@ fn an_event_killed_at_each_point_moves_state_event_and_effect_together_or_not_at
         let run = runs::get(&ledger, RUN).unwrap();
         let effects = harness_ledger::effects::list_for_run(&ledger, RUN).unwrap();
         let committed = point == "ledger.tx.after_commit";
-        // The event, its sequence and its effect were one transaction: either all of them are there or none.
-        assert_eq!(run.last_seq == 1, committed, "{point}: sequence");
+        // The event, its sequence and its effect were one transaction: either all of them are there or none. After
+        // the commit the recovery of the open adds one event of its own, for the move to `reconciling`.
+        let expected = if committed { 2 } else { 0 };
+        assert_eq!(run.last_seq, expected, "{point}: sequence");
         assert_eq!(effects.len() == 1, committed, "{point}: effect");
-        assert_eq!(
-            count(&home, "stream_events"),
-            i64::from(committed),
-            "{point}: event"
-        );
+        assert_eq!(count(&home, "stream_events"), expected, "{point}: event");
         if committed {
             // Recovery on open treats a prepared effect as possibly sent: it becomes unknown and its run
             // waits for reconciliation. That is the one correct state after this commit, not a partial one.
@@ -221,7 +219,7 @@ fn an_event_killed_at_each_point_moves_state_event_and_effect_together_or_not_at
         );
         assert_eq!(
             count(&home, "stream_events"),
-            1,
+            expected.max(1),
             "{point}: a retry wrote a second event"
         );
         assert_eq!(

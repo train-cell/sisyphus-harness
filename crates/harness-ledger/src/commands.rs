@@ -7,7 +7,7 @@
 
 use crate::codec::{canonical, digest, from_stored, parse_stored, to_json};
 use crate::error::{LedgerError, Result};
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -43,8 +43,31 @@ impl Ledger {
         T: Serialize + DeserializeOwned,
         F: FnOnce(&Transaction<'_>) -> Result<T>,
     {
+        self.command_with(Space::Normal, key, request, change)
+    }
+
+    /// `command`, with the space that it may use.
+    pub fn command_with<T, F>(
+        &self,
+        space: Space,
+        key: &CommandKey,
+        request: &Value,
+        change: F,
+    ) -> Result<Answer<T>>
+    where
+        T: Serialize + DeserializeOwned,
+        F: FnOnce(&Transaction<'_>) -> Result<T>,
+    {
         let request_sha256 = digest(request);
-        self.write(|tx| {
+        // A repeat only reads its stored answer, so it works on low disk too. The write below looks again, because
+        // the same command may have come in between.
+        if let Some(text) = self.read(|connection| lookup(connection, key, &request_sha256))? {
+            return Ok(Answer {
+                value: from_stored(&text)?,
+                replayed: true,
+            });
+        }
+        self.write_with(space, |tx| {
             if let Some(text) = lookup(tx, key, &request_sha256)? {
                 return Ok(Answer {
                     value: from_stored(&text)?,
@@ -112,7 +135,7 @@ impl Ledger {
     /// Stores the answer of an intent, so that it is done. Fails when no intent of this key is open.
     pub fn command_finish(&self, key: &CommandKey, answer: &Value) -> Result<()> {
         let text = canonical(answer);
-        self.write(|tx| {
+        self.write_with(Space::Reserve, |tx| {
             let changed = tx.execute(
                 "UPDATE commands SET status = 'done', answer_json = ?5
                  WHERE principal = ?1 AND project_id = ?2 AND command_id = ?3 AND method = ?4 AND status = 'intent'",
@@ -128,7 +151,7 @@ impl Ledger {
     /// Removes an open intent: its act failed, or a restart reverts it. Its command is then not kept, and a retry
     /// with the same ID runs the act again.
     pub fn command_abort(&self, key: &CommandKey) -> Result<()> {
-        self.write(|tx| {
+        self.write_with(Space::Reserve, |tx| {
             tx.execute(
                 "DELETE FROM commands
                  WHERE principal = ?1 AND project_id = ?2 AND command_id = ?3 AND method = ?4 AND status = 'intent'",
@@ -183,7 +206,7 @@ impl Ledger {
     /// Marks an open intent for a person's review, because no known state explains it: it is neither finished nor
     /// reverted. Every repeat of its command then answers `ERR_NEEDS_REVIEW`.
     pub fn command_review(&self, key: &CommandKey) -> Result<()> {
-        self.write(|tx| {
+        self.write_with(Space::Reserve, |tx| {
             let changed = tx.execute(
                 "UPDATE commands SET status = 'review'
                  WHERE principal = ?1 AND project_id = ?2 AND command_id = ?3 AND method = ?4 AND status = 'intent'",

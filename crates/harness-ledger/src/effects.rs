@@ -3,7 +3,7 @@
 
 use crate::codec::{enum_of, text_of};
 use crate::error::{LedgerError, Result};
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
 use crate::runs::{self, is_terminal};
 use harness_protocol::contracts_generated::run_generated::{EffectState, RunState};
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -121,7 +121,7 @@ pub fn confirm(ledger: &Ledger, effect_id: &str, lease_epoch: i64) -> Result<Eff
 /// reconciliation.
 pub fn mark_unknown(ledger: &Ledger, effect_id: &str, lease_epoch: i64) -> Result<EffectRecord> {
     let now = ledger.now();
-    ledger.write(|tx| {
+    ledger.write_with(Space::Reserve, |tx| {
         let record = get_in(tx, effect_id)?;
         check_open_run(tx, &record.run_id, lease_epoch)?;
         if !allowed(record.state, EffectState::Unknown) {
@@ -134,6 +134,7 @@ pub fn mark_unknown(ledger: &Ledger, effect_id: &str, lease_epoch: i64) -> Resul
                 "UPDATE runs SET state = 'reconciling', state_reason = 'effect_unknown', updated_at = ?2 WHERE run_id = ?1",
                 params![record.run_id, now],
             )?;
+            runs::insert_state_event(tx, &record.run_id, None, &now)?;
         }
         get_in(tx, effect_id)
     })
@@ -141,7 +142,9 @@ pub fn mark_unknown(ledger: &Ledger, effect_id: &str, lease_epoch: i64) -> Resul
 
 /// Reconciles an unknown effect after somebody has looked at the outside world.
 pub fn reconcile(ledger: &Ledger, effect_id: &str) -> Result<EffectRecord> {
-    ledger.write(|tx| reconcile_in(ledger, tx, None, effect_id))
+    ledger.write_with(Space::Reserve, |tx| {
+        reconcile_in(ledger, tx, None, effect_id)
+    })
 }
 
 /// Reconciles an effect in a transaction of its own, for the command path (decision 0002). With a run, the effect
@@ -191,7 +194,13 @@ fn move_state(
     to: EffectState,
 ) -> Result<EffectRecord> {
     let now = ledger.now();
-    ledger.write(|tx| {
+    // A dispatch begins something new. A confirmation is the outcome of what was dispatched.
+    let space = if to == EffectState::Confirmed {
+        Space::Reserve
+    } else {
+        Space::Normal
+    };
+    ledger.write_with(space, |tx| {
         let record = get_in(tx, effect_id)?;
         check_open_run(tx, &record.run_id, lease_epoch)?;
         if !allowed(record.state, to) {
