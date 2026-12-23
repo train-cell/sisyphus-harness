@@ -301,3 +301,49 @@ fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<NoteRecord> {
             .map_err(|e| LedgerError::Corrupt(e.to_string()))?,
     })
 }
+
+/// What an index sync found and did for one project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IndexSync {
+    /// Index rows of the project after the sync.
+    pub indexed: i64,
+    /// Index rows removed: rows of deleted notes, and second rows of one note.
+    pub removed: i64,
+    /// Notes of the project with no index row. The ledger keeps no note bodies, so the vault adds these again.
+    pub unindexed: Vec<String>,
+}
+
+/// Brings the search index of one project in line with its notes. Rows whose note is gone and duplicate rows
+/// are removed. Notes with no row are reported, not rebuilt: the body is kept only in the index.
+pub fn index_sync(ledger: &Ledger, project_id: &str) -> Result<IndexSync> {
+    ledger.write(|tx| {
+        let orphans = tx.execute(
+            "DELETE FROM memory_fts WHERE project_id = ?1
+               AND note_id NOT IN (SELECT note_id FROM memory_notes)",
+            [project_id],
+        )?;
+        let duplicates = tx.execute(
+            "DELETE FROM memory_fts WHERE project_id = ?1
+               AND rowid NOT IN (SELECT MIN(rowid) FROM memory_fts WHERE project_id = ?1 GROUP BY note_id)",
+            [project_id],
+        )?;
+        let indexed: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM memory_fts WHERE project_id = ?1",
+            [project_id],
+            |row| row.get(0),
+        )?;
+        let mut statement = tx.prepare(
+            "SELECT note_id FROM memory_notes WHERE project_id = ?1
+               AND note_id NOT IN (SELECT note_id FROM memory_fts WHERE project_id = ?1)
+             ORDER BY note_id",
+        )?;
+        let unindexed = statement
+            .query_map([project_id], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(IndexSync {
+            indexed,
+            removed: i64::try_from(orphans + duplicates).unwrap_or(i64::MAX),
+            unindexed,
+        })
+    })
+}

@@ -107,8 +107,8 @@ fn model_profiles_and_idea_cards_are_listed_in_pages() {
     assert_eq!(rest.items.len(), 1);
     assert_ne!(rest.items[0].profile_id, page.items[0].profile_id);
 
-    ideas::add(&ledger, "http://example.org/a", None, None, "σύνοψη πρώτη").unwrap();
-    ideas::add(&ledger, "http://example.org/b", None, None, "σύνοψη δεύτερη").unwrap();
+    ideas::add(&ledger, "https://example.org/a", None, None, "σύνοψη πρώτη").unwrap();
+    ideas::add(&ledger, "https://example.org/b", None, None, "σύνοψη δεύτερη").unwrap();
     let cards = lists::ideas(&ledger, 10, None).unwrap();
     assert_eq!(cards.items.len(), 2);
     assert!(cards.next_cursor.is_none());
