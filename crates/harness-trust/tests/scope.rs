@@ -2,6 +2,8 @@
 //! project here is new and lies in a temporary folder.
 #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
+mod common;
+
 use harness_protocol::contracts_generated::run_generated::RunMode;
 use harness_trust::Code;
 use harness_trust::paths::PathGuard;
@@ -137,7 +139,7 @@ fn shell(line: &str) -> Request {
 }
 
 fn run(spec: &SandboxSpec) -> Outcome {
-    Sandbox::of_this_machine()
+    Sandbox::of_this_machine(common::warden())
         .unwrap()
         .run(spec, &Stop::default())
         .unwrap()
@@ -413,7 +415,7 @@ fn a_place_for_results_lies_outside_the_project() {
     ] {
         let mut spec = place.spec(RunMode::Worktree, &["src"], line);
         spec.results = Some(wrong);
-        let refusal = Sandbox::of_this_machine()
+        let refusal = Sandbox::of_this_machine(common::warden())
             .unwrap()
             .run(&spec, &Stop::default())
             .unwrap_err();

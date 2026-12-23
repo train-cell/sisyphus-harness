@@ -1,0 +1,282 @@
+use super::*;
+#[cfg(target_os = "macos")]
+use std::process::Command;
+
+#[test]
+fn this_program_runs_and_belongs_to_no_run() {
+    let folder = PrivateFolder::new().unwrap();
+    assert!(of_user().unwrap().contains(&Pid::this()));
+    assert!(!is_member(Pid::this(), &folder));
+    assert!(!is_member(Pid::from_raw(1), &folder));
+    let mut looks = Looks::new(&folder);
+    let last =
+        std::iter::repeat_with(|| looks.look(None).unwrap()).find(|look| *look != Look::Unsure);
+    assert_eq!(last, Some(Look::Nobody));
+}
+
+/// The system answers about an ended process as if it were in another sandbox. It must not count as one that was asked.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_look_at_an_ended_process_proves_nothing() {
+    let folder = PrivateFolder::new().unwrap();
+    let mut ended = Command::new("/usr/bin/true").spawn().unwrap();
+    let pid = Pid::from_raw(ended.id().cast_signed());
+    while getpgid(Some(pid)).is_ok() {
+        std::thread::yield_now();
+    }
+    // It is still in the list, because nobody has collected it.
+    assert!(of_user().unwrap().contains(&pid));
+    assert_eq!(member(pid, &folder), Member::Ended);
+    let mut looks = Looks::new(&folder);
+    assert_eq!(looks.look(None).unwrap(), Look::Unsure);
+    assert!(looks.ended.contains(&pid));
+    // From the second look on it is known, and does not hold up the answer.
+    let last =
+        std::iter::repeat_with(|| looks.look(None).unwrap()).find(|look| *look != Look::Unsure);
+    assert_eq!(last, Some(Look::Nobody));
+    ended.wait().unwrap();
+    assert_eq!(member(pid, &folder), Member::Ended);
+    assert!(!of_user().unwrap().contains(&pid));
+}
+
+/// Every member gets a signal at the end of a run, so a stranger that is taken for one would be killed. This test only
+/// asks and sends nothing.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_program_that_enters_another_sandbox_is_never_a_member() {
+    let folder = PrivateFolder::new().unwrap();
+    let canary = folder.canary().canonicalize().unwrap();
+    let place = canary.parent().unwrap().to_str().unwrap();
+    let profile = format!("(version 1)(allow default)(deny file-write* (subpath \"{place}\"))");
+    let mut asked = 0;
+    let mut taken = 0;
+    for _ in 0..300 {
+        let mut stranger = Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", &profile, "/usr/bin/true"])
+            .spawn()
+            .unwrap();
+        let pid = Pid::from_raw(stranger.id().cast_signed());
+        while stranger.try_wait().unwrap().is_none() {
+            taken += usize::from(is_member(pid, &folder));
+            asked += 1;
+        }
+    }
+    assert!(asked > 300, "{asked}");
+    assert_eq!(
+        taken, 0,
+        "a stranger was taken for a member, in {asked} questions"
+    );
+}
+
+#[test]
+fn a_table_of_mounts_names_the_folder_of_its_run() {
+    let table = "36 35 98:0 / / ro - ext4 /dev/root ro\n40 36 98:0 /x /tmp/harness-box-a/in rw,nosuid - ext4 /dev/root rw\n";
+    assert!(has_mount(
+        table,
+        std::path::Path::new("/tmp/harness-box-a/in")
+    ));
+    assert!(!has_mount(
+        table,
+        std::path::Path::new("/tmp/harness-box-a")
+    ));
+    assert!(!has_mount("", std::path::Path::new("/tmp")));
+}
+
+/// Everybody of this user that a look would send a signal to. This only asks.
+#[cfg(target_os = "macos")]
+fn taken(folder: &PrivateFolder) -> Vec<Pid> {
+    let all = of_user().unwrap();
+    assert!(all.len() > 3, "{all:?}");
+    all.into_iter()
+        .filter(|pid| is_member(*pid, folder))
+        .collect()
+}
+
+/// Everybody who may write the one file and not the other, which was once enough to be killed.
+#[cfg(target_os = "macos")]
+fn looks_like_a_member(folder: &PrivateFolder) -> usize {
+    let may_write = |pid: Pid, file: &std::path::Path| system::may_write(pid, file);
+    let all = of_user().unwrap().into_iter();
+    all.filter(|pid| {
+        may_write(*pid, &folder.canary()) == Some(false)
+            && may_write(*pid, &folder.member()) == Some(true)
+    })
+    .count()
+}
+
+/// Once this killed the Terminal of the person: the folder of a run was being removed, its canary was gone, and about a file that
+/// is not there the system says "no" for everybody. This test asks about every program of the user and sends nothing.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_folder_that_is_not_whole_makes_nobody_a_member() {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+    type Damage = fn(&PrivateFolder);
+    let cases: [(&str, Damage); 10] = [
+        ("canary gone", |f| fs::remove_file(f.canary()).unwrap()),
+        ("member gone", |f| fs::remove_file(f.member()).unwrap()),
+        ("both gone", |f| {
+            fs::remove_file(f.canary()).unwrap();
+            fs::remove_file(f.member()).unwrap();
+        }),
+        ("folder gone", |f| fs::remove_dir_all(f.top()).unwrap()),
+        ("folder moved", |f| {
+            fs::rename(f.top(), f.top().with_extension("moved")).unwrap();
+        }),
+        ("another canary", |f| {
+            fs::rename(f.canary(), f.top().join("old")).unwrap();
+            fs::write(f.canary(), "outside").unwrap();
+        }),
+        ("another member", |f| {
+            fs::rename(f.member(), f.top().join("old")).unwrap();
+            fs::write(f.member(), "").unwrap();
+        }),
+        ("a link as canary", |f| {
+            fs::rename(f.canary(), f.top().join("old")).unwrap();
+            std::os::unix::fs::symlink("/etc/hosts", f.canary()).unwrap();
+        }),
+        ("canary unreadable", |f| {
+            fs::set_permissions(f.canary(), Permissions::from_mode(0)).unwrap();
+        }),
+        ("folder shut", |f| {
+            fs::set_permissions(f.top(), Permissions::from_mode(0)).unwrap();
+        }),
+    ];
+    let mut trapped = 0;
+    for (what, damage) in cases {
+        let folder = PrivateFolder::new().unwrap();
+        assert_eq!(taken(&folder), [], "{what}, before");
+        let mut looks = Looks::new(&folder);
+        damage(&folder);
+        trapped += looks_like_a_member(&folder);
+        assert_eq!(taken(&folder), [], "{what}");
+        assert_eq!(looks.look(None).unwrap(), Look::Lost, "{what}");
+        assert_eq!(
+            Looks::new(&folder).look(None).unwrap(),
+            Look::Lost,
+            "{what}"
+        );
+        // What was moved or shut is this test's to remove.
+        let moved = folder.top().with_extension("moved");
+        if moved.exists() {
+            fs::remove_dir_all(moved).unwrap();
+        } else if folder.top().exists() {
+            fs::set_permissions(folder.top(), Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+    println!("{trapped} programs would have been taken for members by the two answers alone");
+    assert!(
+        trapped > 0,
+        "the trap is not there any more, so this proves nothing"
+    );
+}
+
+/// Somebody removes the folder at any moment of a look, in any order of its files.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_folder_that_goes_away_during_a_look_makes_nobody_a_member() {
+    use std::time::Duration;
+    let mut looked = 0;
+    for round in 0..150_u64 {
+        let folder = PrivateFolder::new().unwrap();
+        std::thread::scope(|scope| {
+            let place = folder.top();
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_micros(round * 37 % 4000));
+                match round % 3 {
+                    0 => std::fs::remove_dir_all(place).unwrap(),
+                    1 => {
+                        std::fs::remove_file(place.join("canary")).unwrap();
+                        std::thread::sleep(Duration::from_millis(2));
+                        std::fs::remove_dir_all(place).unwrap();
+                    }
+                    _ => std::fs::rename(place, place.with_extension("moved")).unwrap(),
+                }
+            });
+            let mut looks = Looks::new(&folder);
+            loop {
+                looked += 1;
+                match looks.look(None).unwrap() {
+                    Look::Found(count) => panic!("round {round}: {count} programs were taken"),
+                    Look::Lost => break,
+                    Look::Nobody | Look::Unsure => {}
+                }
+            }
+        });
+        let moved = folder.top().with_extension("moved");
+        if moved.exists() {
+            std::fs::remove_dir_all(moved).unwrap();
+        }
+    }
+    println!("{looked} looks");
+}
+
+/// What the system says about this program itself, which runs, is free, and began before every folder that it makes.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_system_says_when_a_program_began_and_whether_it_is_free() {
+    let begin = begin_of_run(&std::env::temp_dir()).unwrap();
+    let folder = PrivateFolder::new().unwrap();
+    let own = system::began(Pid::this()).unwrap();
+    assert!(begin < own && own < folder.since(), "{begin} {own}");
+    assert_eq!(system::is_in_a_sandbox(Pid::this()), Some(false));
+    let mut child = Command::new("/bin/sleep").arg("20").spawn().unwrap();
+    let pid = Pid::from_raw(child.id().cast_signed());
+    let theirs = system::began(pid).unwrap();
+    assert!(theirs >= folder.since(), "{theirs} {}", folder.since());
+    assert!(theirs - folder.since() < 20_000_000);
+    assert_eq!(system::is_in_a_sandbox(pid), Some(false));
+    // Only to this child.
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(system::began(pid), None);
+}
+
+/// A real program of a run is known, and stays unknown when only one of the proofs is missing. It would end by itself after
+/// twenty seconds, and this test stops only this one, its own child.
+#[cfg(target_os = "macos")]
+#[test]
+fn every_proof_alone_keeps_a_program_safe() {
+    let mut folder = PrivateFolder::new().unwrap();
+    let place = folder.top().to_str().unwrap().to_owned();
+    let profile = format!(
+        "(version 1)(allow default)(deny file-write* (subpath \"{place}\"))\
+         (allow file-write-data (literal \"{place}/member\"))"
+    );
+    let mut child = Command::new("/usr/bin/sandbox-exec")
+        .args(["-p", &profile, "/bin/sleep", "20"])
+        .spawn()
+        .unwrap();
+    let pid = Pid::from_raw(child.id().cast_signed());
+    while !is_member(pid, &folder) {
+        assert_eq!(child.try_wait().unwrap(), None);
+        std::thread::yield_now();
+    }
+    assert_eq!(taken(&folder), [pid]);
+    assert_eq!(Looks::new(&folder).look(None).unwrap(), Look::Found(1));
+    let (since, began) = (folder.since(), system::began(pid).unwrap());
+    // It began before the run did: whatever it may write, it is not of this run.
+    folder.made_at(began + 1);
+    assert_eq!(member(pid, &folder), Member::Unknown);
+    assert_eq!(Looks::new(&folder).look(None).unwrap(), Look::Unsure);
+    folder.made_at(began);
+    assert_eq!(member(pid, &folder), Member::Yes);
+    folder.made_at(since);
+    std::fs::remove_file(folder.canary()).unwrap();
+    assert_eq!(member(pid, &folder), Member::Unknown);
+    assert_eq!(Looks::new(&folder).look(None).unwrap(), Look::Lost);
+    child.kill().unwrap();
+    child.wait().unwrap();
+}
+
+#[test]
+fn a_line_of_linux_says_when_a_process_began() {
+    let numbers: Vec<String> = (3..=52)
+        .map(|field: u32| (field * 10).to_string())
+        .collect();
+    let line = format!("4711 (a) b (c 22) {}\n", numbers.join(" "));
+    assert_eq!(began(&line), Some(220));
+    for broken in ["", "4711 (sh) S 1 2", "4711 sh S"] {
+        assert_eq!(began(broken), None, "{broken}");
+    }
+}

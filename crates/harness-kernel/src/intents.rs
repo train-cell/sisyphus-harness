@@ -102,9 +102,10 @@ fn judge_guarded(ledger: &Ledger, intent: &OpenIntent) -> io::Result<Verdict> {
             // An answer is given once, and nothing else was answered since this intent. It may have been used already.
             let is_given = stored.is_some_and(|stored| {
                 let revision = answer.get("decision_revision").and_then(Value::as_i64);
-                let status = serde_json::to_value(stored.record.status).ok();
+                let record = &stored.row.record;
+                let status = serde_json::to_value(record.status).ok();
                 status.as_ref() == answer.get("status")
-                    && revision.is_some_and(|given| stored.record.decision_revision >= given)
+                    && revision.is_some_and(|given| record.decision_revision >= given)
             });
             Ok(if is_given {
                 Verdict::Finish(answer.clone())

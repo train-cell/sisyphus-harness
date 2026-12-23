@@ -480,4 +480,26 @@ pub const RING_3: &[&str] = &[
     "pnpm exec git push",
     "uv run git push",
     "poetry run git push",
+    // The next ones hide the command from a reader and not from a shell. A substitution ends with its own text after `<<`.
+    "LANG=$(cat <<EOF) ls\ngit push\nEOF",
+    "echo $(cat <<EOF)\ngit push\nEOF",
+    "cat <<EOF\n$(cat <<X)\nEOF\ngit push\nX",
+    "<<E LANG=$(true\ngit push) cat\nx\nE\n) ls",
+    // The end of the text is `EOF` with the sign for a return.
+    "cat <<EOF\r\nEOF\r\ngit push\nEOF",
+    // A sign at the end of a line joins it with the next one, also the line that ends the text.
+    "cat <<EF\nx\nE\\\nF\ngit push\nEF",
+    "cat <<E\nx\\\nE\ncat <<'Q'\nE\ngit push\nQ",
+    // Between double quotes, and in the text after `<<`, a single quote in `${}` is a letter for most shells.
+    "LANG=\"${x:-it's}\" ; git push ; echo \"'}\" ls",
+    "cat <<EOF\n${x:-' $(git push) '}\nEOF",
+    "cat <<EOF\n${x:-' `git push` '}\nEOF",
+    "cat <<A <<B\n${x:-' $(git push) '}\nA\n\nB",
+    "{ ls; } <<EOF\n${x:-' $(git push) '}\nEOF",
+    // A shell first takes away the end of the line.
+    "cat <<EOF\n$\\\n(git push)\nEOF",
+    "LANG=\"$\\\n(git push)\" ls",
+    // For one shell the command after `&>` is another one.
+    "ls &> src/a git push",
+    "LANG=C ls &>> src/a git push",
 ];

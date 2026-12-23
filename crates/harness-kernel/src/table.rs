@@ -826,11 +826,16 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "Answerer",
+        fields: &[("kind", "string"), ("id", "string")],
+    },
+    Shape {
         name: "ApprovalAnswer",
         fields: &[
             ("approval_id", "string"),
             ("status", "string"),
             ("decision_revision", "integer"),
+            ("answered_by", "Answerer"),
         ],
     },
     Shape {
@@ -847,7 +852,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "ApprovalQuestion",
-        fields: &[("approval", "ApprovalRecord"), ("short_code", "string")],
+        fields: &[
+            ("approval", "ApprovalRecord"),
+            ("short_code", "string"),
+            ("owner_devices", "[string]"),
+        ],
     },
     Shape {
         name: "ArenaResultRequest",
@@ -1045,7 +1054,12 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "DevicePairing",
-        fields: &[("invitation", "?string"), ("name", "?string")],
+        fields: &[
+            ("invitation", "?string"),
+            ("name", "?string"),
+            ("device_id", "?string"),
+            ("acts_for_owner", "?boolean"),
+        ],
     },
     Shape {
         name: "DeviceProof",
@@ -1214,6 +1228,17 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "GapCount",
         fields: &[("gap_signature", "string"), ("count", "integer")],
+    },
+    Shape {
+        name: "GivenAnswer",
+        fields: &[
+            ("approval_id", "string"),
+            ("summary", "string"),
+            ("status", "string"),
+            ("answered_by", "Answerer|null"),
+            ("surface", "string|null"),
+            ("used_at", "string|null"),
+        ],
     },
     Shape {
         name: "HandoffRecord",
@@ -1600,6 +1625,7 @@ pub const SHAPES: &[Shape] = &[
             ("device_id", "string"),
             ("name", "string"),
             ("paired_at", "string"),
+            ("acts_for_owner", "boolean"),
         ],
     },
     Shape {
@@ -2008,6 +2034,7 @@ pub const SHAPES: &[Shape] = &[
         name: "WaitingApprovals",
         fields: &[
             ("questions", "[ApprovalQuestion]"),
+            ("answers", "[GivenAnswer]"),
             ("tampered", "[string]"),
             ("fault", "string|null"),
         ],

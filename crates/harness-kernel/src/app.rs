@@ -65,8 +65,10 @@ impl App {
         // Before anything reads an approval: a ledger that came back from a backup knows a used yes as an unused one.
         let mark = sealed_approvals::check_mark(&ledger)
             .map_err(|error| io::Error::other(error.to_string()))?;
-        if let Mark::WentBack { ended } = mark {
-            let text = format!("the ledger went back in time; open approvals ended={ended}");
+        if let Mark::WentBack { ended, unmarked } = mark {
+            let text = format!(
+                "the ledger went back in time; open approvals ended={ended}; devices that no longer act for the owner={unmarked}"
+            );
             logs::line(&home, &text);
         }
         let store = Store::open(

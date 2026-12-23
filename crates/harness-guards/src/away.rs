@@ -6,6 +6,7 @@
 use crate::error::{Code, GuardError, Result};
 use crate::limits::Cap;
 use crate::pressure::Battery;
+use harness_trust::sandbox::only_streams;
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -91,7 +92,10 @@ impl Keeper {
         let Self::Program(program, arguments) = self else {
             return Ok(None);
         };
-        Command::new(program)
+        let mut command = Command::new(program);
+        // It lives for hours, and with a pipe of a command it would keep that command waiting.
+        only_streams(&mut command);
+        command
             .args(arguments)
             .env_clear()
             .current_dir("/")

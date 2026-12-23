@@ -138,7 +138,11 @@ pub(super) fn fits_exactly(prefix: &[Names], unless: &[String], part: &Part) -> 
         && !prefix.is_empty()
         && part.words.len() >= prefix.len()
         && part.environment.iter().all(|name| is_harmless(name))
-        && part.words.iter().all(|word| word.fixed)
+        && part
+            .words
+            .iter()
+            .chain(&part.settings)
+            .all(|word| word.fixed)
         && prefix
             .iter()
             .zip(&part.words)

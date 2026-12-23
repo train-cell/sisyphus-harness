@@ -6,8 +6,10 @@ use harness_guards::Code;
 use harness_guards::away::{Away, Ended, Keeper, Moment, Plan, Work};
 use harness_guards::limits::Cap;
 use harness_guards::pressure::Battery;
+use nix::fcntl::{FcntlArg, FdFlag, fcntl};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
+use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
 
 const MAINS: Battery = Battery::Mains { percent: Some(50) };
@@ -202,6 +204,27 @@ fn the_program_ends_with_its_owner() {
     let pid = away.keeper_pid().unwrap();
     drop(away);
     assert!(!is_alive(pid));
+}
+
+/// It lives for hours. With a pipe of a command that starts at the same moment it would keep that command waiting.
+#[test]
+fn the_program_has_no_open_file_of_its_owner() {
+    let folder = tempfile::tempdir().unwrap();
+    let mark = folder.path().join("ready");
+    let file = std::fs::File::open("/dev/null").unwrap();
+    fcntl(&file, FcntlArg::F_SETFD(FdFlag::empty())).unwrap();
+    // It says whether it has the file. The shell of its own keeps a failed look from ending it.
+    let text = "if (true <&\"$1\") 2>/dev/null; then echo open; else echo closed; fi > \"$2.new\"
+        mv \"$2.new\" \"$2\"; exec sleep 600";
+    let number = file.as_raw_fd().to_string();
+    let words = ["-c", text, "sh", &number, mark.to_str().unwrap()];
+    let away = Away::new(Keeper::Program(
+        "/bin/sh".into(),
+        words.map(Into::into).to_vec(),
+    ));
+    away.begin(plan(2), NOW, MAINS, 0).unwrap();
+    wait_until("the program says what it has", || mark.exists());
+    assert_eq!(std::fs::read_to_string(&mark).unwrap(), "closed\n");
 }
 
 /// Where no program is known, the mode works and says that the machine may fall asleep.
