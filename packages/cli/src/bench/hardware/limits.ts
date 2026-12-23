@@ -28,6 +28,7 @@ const TEST_JOB = 2 * GIB;
 const PLACE = RUN + SANDBOX + (TEST_JOB - SANDBOX) / 2;
 /** A model larger than this share of the memory leaves nothing for its context. */
 const MODEL_SHARE = 2 / 3;
+const MEMORY = "memory_total";
 /** One program runs or waits for each core. The kernel lets no background work begin then, and calls it `load`. */
 const BUSY = 1;
 
@@ -93,7 +94,7 @@ export function limitsOf(
     ...coresFor(value("sandboxes_at_once")),
     {
       most: Math.floor(spare / PLACE),
-      from: null,
+      from: MEMORY,
       says: `${forHarness}, and each command may need ${gigabytes(PLACE)} with its run and with room for tests.`,
     },
   ]);
@@ -106,7 +107,7 @@ export function limitsOf(
     {
       // Beside the other commands, or alone when every command is a test.
       most: Math.min((beside - places * SANDBOX) / (TEST_JOB - SANDBOX), beside / TEST_JOB),
-      from: null,
+      from: MEMORY,
       says: `${forHarness}. The runs and the other commands need some of it, and each test or build may need ${gigabytes(TEST_JOB)}.`,
     },
   ]);
@@ -139,12 +140,17 @@ export function limitsOf(
         "A run works on one command at a time, so there is one run for each place in the sandbox.",
         sandboxes.from,
       ),
-      because("cron_jobs", "Half of the runs, so that your own work always finds a place."),
+      because(
+        "cron_jobs",
+        "Half of the runs, so that your own work always finds a place.",
+        sandboxes.from,
+      ),
       because(
         "local_model_bytes",
         model < GIB
           ? `Nothing useful is left of ${gigabytes(total)} of memory when the runs, their commands and the tests work.`
           : `That much of ${gigabytes(total)} of memory is left when the runs, their commands and the tests work.`,
+        MEMORY,
       ),
       ...(heat.before === null && heat.after === null
         ? [because(null, "This computer says nothing about its heat, so no limit depends on it.")]

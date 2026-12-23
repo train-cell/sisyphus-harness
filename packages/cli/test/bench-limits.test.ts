@@ -20,11 +20,15 @@ interface Seen {
 }
 
 /** What a computer gave. A member that is left out or null could not be read. */
-function seen({ one = null, all = null, sandboxes = null, jobs = null, load = null }: Seen) {
+function seen(
+  { one = null, all = null, sandboxes = null, jobs = null, load = null }: Seen,
+  memory: number,
+) {
   const speed = "million_steps_per_second";
   const read = (id: string, unit: "count" | typeof speed, value: number | null) =>
     value === null ? nothing(id, unit, "it did not start") : readingOf(id, unit, [value]);
   return [
+    readingOf("memory_total", "bytes", [memory]),
     read("cpu_one_core", speed, one),
     read("cpu_all_cores", speed, all),
     read("sandboxes_at_once", "count", sandboxes),
@@ -37,7 +41,7 @@ const CALM: Heat = { before: "normal", after: "normal" };
 const SILENT: Heat = { before: null, after: null };
 
 function numbers(at: Machine, what: Seen, heat: Heat = CALM) {
-  const { limits, reasons } = limitsOf(at, seen(what), heat);
+  const { limits, reasons } = limitsOf(at, seen(what, at.memory_bytes), heat);
   const { runs, sandboxes, test_jobs, cron_jobs, local_model_bytes } = limits;
   const said = (name: string) => reasons.find(({ limit }) => limit === name)?.text ?? "";
   const model = local_model_bytes === null ? null : local_model_bytes / GIB;
@@ -161,6 +165,25 @@ describe("the limits of a computer", () => {
       const got = numbers(machine(16, 64), { one: 1000, all: 15_000, sandboxes: 2, jobs: 12 });
       expect(got.all).toEqual([2, 2, 12, 1]);
     });
+  });
+
+  it("each number names the reading behind it", () => {
+    const from = (at: Machine, what: Seen) =>
+      Object.fromEntries(
+        numbers(at, what).reasons.map(({ limit, reading_id }) => [limit, reading_id]),
+      );
+    const all = { one: 1000, all: 15_800, sandboxes: 6, jobs: 9 };
+    expect(from(machine(16, 128), all)).toEqual({
+      runs: "sandboxes_at_once",
+      sandboxes: "sandboxes_at_once",
+      test_jobs: "test_jobs_at_once",
+      cron_jobs: "sandboxes_at_once",
+      local_model_bytes: "memory_total",
+    });
+    const memory = from(machine(16, 8), { ...all, sandboxes: 16, jobs: 16 });
+    expect(new Set(Object.values(memory))).toEqual(new Set(["memory_total"]));
+    // Nobody measured the cores: the system says how many there are.
+    expect(from(machine(2, 64), { ...all, all: 2000 }).sandboxes).toBeNull();
   });
 
   it("every limit has exactly one reason with a plain sentence, whatever is missing", () => {
