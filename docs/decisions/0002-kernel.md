@@ -283,8 +283,11 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
 - Diagnostics (token frames, telemetry, spans: `Space::Diagnostic`) commit without that wait, as Appendix A allows. A loss of power may
   take the last ones, always from the end, and never a write of the other kind that was answered. A follower whose cursor is then ahead of
   the run gets a reset.
-- The price, measured with a debug build on the development machine under other load: about 5 ms for each commit that waits. One client
-  adds about 80 session entries per second (110 before; each one also flushes its blob) and about 2,000 calls with token text. Reads have a
+- A debug build commits without the wait, unless `HARNESS_FULL_FLUSH=1` asks for it; a release build always waits, and no
+  variable changes that. The tests kill programs, which loses nothing that was written, and never cut the power; their thousands of commits held the
+  drive for every other program, so that tests of other parts ran into their time limits. A loss of power itself has not been tried.
+- The price, measured with a debug build and `HARNESS_FULL_FLUSH=1` on the development machine under other load: about 5 ms for each
+  commit that waits. One client adds about 80 session entries per second (110 before; each one also flushes its blob) and about 2,000 calls with token text. Reads have a
   connection of their own that cannot write, so a permission check does not wait with a commit: p95 0.51 ms beside four busy writers.
 
 ## Not in this build

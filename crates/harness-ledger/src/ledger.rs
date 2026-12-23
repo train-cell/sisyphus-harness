@@ -53,6 +53,8 @@ pub struct Ledger {
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdSource>,
     min_free_bytes: AtomicU64,
+    /// Whether a commit that is not a diagnostic waits for the drive: always in a release build.
+    full_flush: bool,
 }
 
 impl Ledger {
@@ -62,6 +64,7 @@ impl Ledger {
         path: PathBuf,
         clock: Arc<dyn Clock>,
         ids: Arc<dyn IdSource>,
+        full_flush: bool,
     ) -> Result<Self> {
         let reader = Connection::open_with_flags(
             &path,
@@ -75,6 +78,7 @@ impl Ledger {
             clock,
             ids,
             min_free_bytes: AtomicU64::new(DEFAULT_MIN_FREE_BYTES),
+            full_flush,
         })
     }
 
@@ -150,7 +154,8 @@ impl Ledger {
         }
         let mut connection = self.lock();
         // Set for each write, so that no early end of another one can leave it off.
-        connection.pragma_update(None, "fullfsync", space != Space::Diagnostic)?;
+        let flush = self.full_flush && space != Space::Diagnostic;
+        connection.pragma_update(None, "fullfsync", flush)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let value = work(&transaction)?;
         fault::point("ledger.tx.before_commit");
@@ -241,7 +246,10 @@ mod tests {
     /// need the full flush; so does every checkpoint, because it protects the whole file.
     #[test]
     fn every_write_but_a_diagnostic_waits_for_the_drive() {
-        let (_folder, ledger) = fresh();
+        let (_folder, mut ledger) = fresh();
+        // As a release build has it.
+        ledger.full_flush = true;
+        crate::open::configure(&ledger.lock(), true).unwrap();
         let flags = |space| {
             ledger
                 .write_with(space, |tx| {

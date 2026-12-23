@@ -3,7 +3,10 @@
 
 mod common;
 
-use common::{Client, Home, fake, kernel_binary, mode_of, spawn, start, wait_for_socket};
+use common::{
+    Client, Home, fake, kernel_binary, mode_of, spawn, spawn_with_env, start, wait_for_socket,
+};
+use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -230,4 +233,32 @@ fn a_start_that_finds_the_lock_held_and_no_answer_exits_three_after_the_wait() {
         started.elapsed() >= Duration::from_secs(4),
         "the start waited before it gave up"
     );
+}
+
+/// The other tests run the kernel without the wait for the drive that a release build has (decision 0002, "Loss of
+/// power"). This one runs it as people do: it answers, it is killed, and it starts again with what it answered.
+#[test]
+fn a_kernel_whose_commits_wait_for_the_drive_works_and_starts_again_after_a_kill() {
+    let home = Home::new();
+    let full = [("HARNESS_FULL_FLUSH", "1")];
+    let add = |client: &mut Client, idea: &str| {
+        let params = json!({"source_url": "https://example.com/x", "summary": idea});
+        client.call("ideas.add", params)
+    };
+    for idea in ["πρώτη", "second"] {
+        let kernel = spawn_with_env(&home, &full);
+        wait_for_socket(&home.socket());
+        let mut client = Client::connect(&home.socket());
+        client.handshake(Some(&home.token("owner.token")));
+        let added = add(&mut client, idea);
+        assert!(added.get("result").is_some(), "{added}");
+        // Dropping it kills it with SIGKILL.
+        drop(kernel);
+    }
+    let _kernel = start(&home);
+    let mut client = Client::connect(&home.socket());
+    client.handshake(Some(&home.token("owner.token")));
+    let ideas = client.call("ideas.list", json!({}));
+    assert!(ideas.to_string().contains("πρώτη"), "{ideas}");
+    assert!(ideas.to_string().contains("second"), "{ideas}");
 }

@@ -59,7 +59,9 @@ pub(crate) fn open_with(
         Err(_) => false,
     };
     let mut connection = Connection::open(path)?;
-    configure(&connection)?;
+    let asked = std::env::var(FULL_FLUSH).ok();
+    let full_flush = waits_for_the_drive(cfg!(debug_assertions), asked.as_deref());
+    configure(&connection, full_flush)?;
     integrity_check(&connection)?;
     migrate::run(
         &mut connection,
@@ -74,14 +76,24 @@ pub(crate) fn open_with(
     if !marker_present {
         write_marker(&marker, clock.now_ms())?;
     }
-    let ledger = Ledger::from_parts(connection, path.to_path_buf(), clock, ids)?;
+    let ledger = Ledger::from_parts(connection, path.to_path_buf(), clock, ids, full_flush)?;
     recover(&ledger)?;
     Ok(ledger)
 }
 
+/// Asks a debug build for the full flush of a release build (decision 0002, "Loss of power").
+const FULL_FLUSH: &str = "HARNESS_FULL_FLUSH";
+
+/// Whether the commits of this process wait until the drive has written them. A release build always waits, whatever the
+/// environment says. A debug build waits only when it is asked to: the tests kill programs and never cut the power, and
+/// their thousands of commits would hold the drive for everything else on the machine.
+fn waits_for_the_drive(debug_build: bool, asked: Option<&str>) -> bool {
+    !debug_build || asked == Some("1")
+}
+
 /// The pragmas of decision 0002: WAL, foreign keys, a busy timeout and full synchronous writes. On macOS `fsync` does
 /// not wait for the drive, so the full flush is on as well; `Ledger::write_with` turns it off for diagnostics only.
-fn configure(connection: &Connection) -> Result<()> {
+pub(crate) fn configure(connection: &Connection, full_flush: bool) -> Result<()> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
     let mode: String =
         connection.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
@@ -90,8 +102,8 @@ fn configure(connection: &Connection) -> Result<()> {
     }
     connection.pragma_update(None, "foreign_keys", "ON")?;
     connection.pragma_update(None, "synchronous", "FULL")?;
-    connection.pragma_update(None, "fullfsync", true)?;
-    connection.pragma_update(None, "checkpoint_fullfsync", true)?;
+    connection.pragma_update(None, "fullfsync", full_flush)?;
+    connection.pragma_update(None, "checkpoint_fullfsync", full_flush)?;
     let foreign_keys: i64 =
         connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
     if foreign_keys != 1 {
@@ -179,6 +191,15 @@ mod tests {
     use crate::{Ledger, effects};
     use harness_protocol::contracts_generated::run_generated::EffectState;
     use std::sync::Arc;
+
+    /// Nothing in the environment can take the full flush from the build that people use.
+    #[test]
+    fn a_release_build_always_waits_for_the_drive_and_a_debug_build_when_asked() {
+        for asked in [None, Some("0"), Some("1"), Some("")] {
+            assert!(super::waits_for_the_drive(false, asked), "{asked:?}");
+            assert_eq!(super::waits_for_the_drive(true, asked), asked == Some("1"));
+        }
+    }
 
     /// The reserve is 64 MiB at every start, so a test cannot open a ledger on low disk from outside: it runs the
     /// recovery of a start on an open ledger whose disk is low.
