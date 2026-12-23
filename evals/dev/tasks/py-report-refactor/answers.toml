@@ -41,7 +41,7 @@ def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
 [[bad]]
 name = "helpers-added-unused"
 reason = "adds both helpers but monthly_report keeps its own loop"
-expect = "hidden-tests"
+expect = "structure"
 base = "start"
 
 [[bad.create]]

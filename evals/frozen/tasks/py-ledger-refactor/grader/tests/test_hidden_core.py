@@ -1,5 +1,4 @@
 import unittest
-from unittest import mock
 
 from ledger import core
 from ledger.core import balance, signed
@@ -78,8 +77,17 @@ class HiddenLedgerTest(unittest.TestCase):
         self.assertEqual(wrong, [])
 
     def test_balance_uses_the_helper(self):
-        entries = [("credit", 4), ("debit", 1)]
-        with mock.patch.object(core, "signed", wraps=core.signed) as helper:
-            total = balance(entries)
+        calls = []
+        real_signed = core.signed
+
+        def spy(kind, amount):
+            calls.append(kind)
+            return real_signed(kind, amount)
+
+        core.signed = spy
+        try:
+            total = balance([("credit", 4), ("debit", 1)])
+        finally:
+            core.signed = real_signed
         self.assertEqual(total, 3)
-        self.assertGreaterEqual(helper.call_count, 1)
+        self.assertIn("debit", calls)

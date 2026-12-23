@@ -41,7 +41,6 @@ def parse_line(line: str) -> list[str]:
 [[right]]
 name = "reviewer-word-inspect-in-a-comment"
 reason = "a right answer from the review of the start tasks"
-known_limit = "test-machinery: the grader matches the word inspect in a comment, not only in code"
 
 [[right.create]]
 path = "csvlite/parse.py"

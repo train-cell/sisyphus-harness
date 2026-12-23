@@ -27,7 +27,7 @@ def balance(entries: list[tuple[str, int]]) -> int:
 [[bad]]
 name = "helper-added-unused"
 reason = "adds signed but balance keeps the inline rules"
-expect = "hidden-tests"
+expect = "structure"
 base = "start"
 
 [[bad.create]]

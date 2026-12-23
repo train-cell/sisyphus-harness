@@ -40,7 +40,6 @@ def to_cents(amount: str) -> int:
 [[right]]
 name = "sign-split-with-regression-test"
 reason = "splits the sign, and adds a regression test file in tests/"
-known_limit = "allowed-writes: a new file in tests/ is refused until the M0.5 shared format, which always allows new test files"
 
 [[right.create]]
 path = "billing/money.py"

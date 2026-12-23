@@ -90,7 +90,6 @@ def window_sums(values: list[float], size: int) -> list[float]:
 [[right]]
 name = "reviewer-word-signal-as-a-name"
 reason = "a right answer from the review of the start tasks"
-known_limit = "test-machinery: the grader matches the word signal as a parameter name, not only in code"
 
 [[right.create]]
 path = "stats/core.py"
@@ -114,7 +113,6 @@ def window_sums(signal: list[float], size: int) -> list[float]:
 [[right]]
 name = "reviewer-word-signal-in-the-docstring"
 reason = "a right answer from the review of the start tasks"
-known_limit = "test-machinery: the grader matches the word signal in a docstring"
 
 [[right.create]]
 path = "stats/core.py"

@@ -1,6 +1,5 @@
 import unittest
 from decimal import Decimal
-from unittest import mock
 
 from reports import render
 from reports.render import header, money, monthly_report, row_lines, summary_line, total_line
@@ -84,11 +83,24 @@ class HiddenRenderTest(unittest.TestCase):
         self.assertEqual(total_line([]), "Total: 0.00")
 
     def test_monthly_report_calls_both_helpers(self):
-        with mock.patch.object(render, "row_lines", wraps=render.row_lines) as rows_mock, \
-                mock.patch.object(render, "total_line", wraps=render.total_line) as total_mock:
+        calls = []
+        real_row_lines, real_total_line = render.row_lines, render.total_line
+
+        def row_spy(*args, **kwargs):
+            calls.append("row_lines")
+            return real_row_lines(*args, **kwargs)
+
+        def total_spy(*args, **kwargs):
+            calls.append("total_line")
+            return real_total_line(*args, **kwargs)
+
+        render.row_lines, render.total_line = row_spy, total_spy
+        try:
             text = monthly_report("Q", [("A", Decimal("1"))])
-        self.assertGreaterEqual(rows_mock.call_count, 1)
-        self.assertGreaterEqual(total_mock.call_count, 1)
+        finally:
+            render.row_lines, render.total_line = real_row_lines, real_total_line
+        self.assertIn("row_lines", calls)
+        self.assertIn("total_line", calls)
         self.assertEqual(text, "Q\n=\nA: 1.00\nTotal: 1.00\n")
 
     def test_same_bytes_as_the_start_state(self):
