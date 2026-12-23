@@ -18,6 +18,7 @@ export {
   instructionText,
   MOST_INSTRUCTION_BYTES,
 } from "./instructions.ts";
+export { readOwn } from "./own.ts";
 export { type ProjectSetup, readProject } from "./project.ts";
 export type { FoundServer } from "./servers.ts";
 export type { FoundSkill } from "./skills.ts";

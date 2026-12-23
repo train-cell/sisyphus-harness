@@ -50,6 +50,7 @@ export async function askSomebody(
   }
   const answeredBy = answer?.answered_by ?? "review";
   const ring = answer?.ring ?? null;
+  const isCommand = inKernel && request?.permission === "process_exec";
   const given = await approver.ask(
     {
       contract,
@@ -59,11 +60,11 @@ export async function askSomebody(
       reason,
       answeredBy: whom ?? answeredBy,
       ring,
+      inKernel: isCommand,
     },
     signal,
   );
   if (!given.yes) return no("ERR_APPROVAL_DENIED", `it was not allowed: ${given.reason}`);
-  const isCommand = inKernel && request?.permission === "process_exec";
   if (!isCommand && (request === null || answeredBy !== "person")) return { allow: true };
   // What only a person may allow has to be in the kernel: a yes that this process claims is no yes of a person.
   if (given.approvalId === undefined || !isCommand) {

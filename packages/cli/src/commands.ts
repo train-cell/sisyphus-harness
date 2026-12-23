@@ -8,9 +8,11 @@ import { importHome, importProject } from "./commands/import.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { models, modelsFind, modelsUse } from "./commands/models.ts";
 import { review } from "./commands/review.ts";
+import { run, workOn } from "./commands/run.ts";
 import { watch } from "./commands/watch.ts";
 
 export const COMMANDS: readonly Command[] = [
+  run,
   watch,
   review,
   approve,
@@ -27,4 +29,5 @@ export const COMMANDS: readonly Command[] = [
   keyStatus,
   keyDelete,
   doctor,
+  workOn,
 ];
