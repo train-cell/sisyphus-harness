@@ -59,12 +59,6 @@ export interface Learned {
   readonly error: string | null;
 }
 
-const NOT_NOTED: ReadonlySet<LearnedCode> = new Set([
-  "learning_is_off",
-  "not_of_a_person",
-  "no_correction",
-]);
-
 export interface NoteAbout {
   readonly session_id: string;
   readonly project_id: string;
@@ -81,7 +75,6 @@ export async function note(
   learned: Learned,
   about: NoteAbout,
 ): Promise<void> {
-  if (NOT_NOTED.has(learned.code)) return;
   const { proposal, code, way } = learned;
   const params = {
     origin_id: "user",

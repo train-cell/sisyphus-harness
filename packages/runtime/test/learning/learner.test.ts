@@ -258,6 +258,25 @@ describe("nothing is learned from what is no work of a person", () => {
     );
   });
 
+  it("a run that goes on from a test, when only the later run is shown", async () => {
+    const talk = new Talk(at, "descendant");
+    await talk.say(INSTALL, runs("npm install")(), { origin_id: "test" });
+    await talk.say("Τρέξε το ξανά.", runs("npm install")(), { origin_id: "user" });
+    await talk.say("Όχι, βάλε pnpm αντί για npm.", runs("pnpm install")(), { origin_id: "user" });
+    const { learner } = learnerFor(at, "descendant", pnpm);
+    const later = { runs: talk.runs.slice(1) };
+    expect((await learner.watch(later, never)).code).toBe("not_of_a_person");
+    expect((await learner.learn(later, "", never)).code).toBe("not_of_a_person");
+  });
+
+  it("a session on which no person writes, whatever the run says of itself", async () => {
+    const talk = new Talk(at, "surface", "eval");
+    await talk.say(INSTALL, runs("npm install")());
+    await talk.say("Όχι, βάλε pnpm αντί για npm.", runs("pnpm install")());
+    const { learner } = learnerFor(at, "surface", pnpm, { originOf: async () => "user" });
+    expect((await learner.watch(talk, never)).code).toBe("not_of_a_person");
+  });
+
   it("a session of an evaluation, a run of unknown origin, and a run of another project", async () => {
     const measured = new Talk(at, "measured", "eval");
     await measured.say(INSTALL, runs("npm install")());

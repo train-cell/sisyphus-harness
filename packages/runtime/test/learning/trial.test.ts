@@ -43,6 +43,19 @@ describe("the test that a lesson becomes", () => {
     expect(passes(test, { ...right, ended: "failed" })).toBe(false);
   });
 
+  it("does not pass with words when the request needs work, also when nothing is used that should not be", async () => {
+    const wrong = await roundOfWork(REQUEST, npm());
+    const test = testOf(
+      REQUEST,
+      [{ kind: "avoids", term: "npm", places: ["command"], but: null }],
+      wrong,
+    );
+    const talk = await roundOfWork(REQUEST, [answers("Done, I think.")]);
+    expect(passes(test, talk)).toBe(false);
+    expect(passes({ ...test, needs_work: false }, talk)).toBe(true);
+    expect(passes(test, await roundOfWork(REQUEST, pnpm()))).toBe(true);
+  });
+
   it("has one name for one content", async () => {
     const wrong = await roundOfWork(REQUEST, npm());
     expect(testOf(REQUEST, EXPECTS, wrong)).toEqual(testOf(REQUEST, EXPECTS, wrong));

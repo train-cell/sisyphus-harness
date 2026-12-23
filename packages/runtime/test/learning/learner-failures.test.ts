@@ -1,5 +1,5 @@
 /** What is left when a lesson breaks off in the middle, in the real kernel: nothing, and the next try works. */
-import { mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { KernelClient } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -8,7 +8,7 @@ import { stage } from "../../src/learning/candidate.ts";
 import type { Draft } from "../../src/learning/draft.ts";
 import type { Act } from "../../src/learning/history.ts";
 import type { Learned } from "../../src/learning/learned.ts";
-import { SKILL_FILE } from "../../src/learning/shelf.ts";
+import { RULE_FILE, SKILL_FILE } from "../../src/learning/shelf.ts";
 import { type KernelHome, kernelHome } from "../support/kernel-run.ts";
 import { closeReplays } from "../support/replay.ts";
 import {
@@ -103,6 +103,24 @@ describe("a failure in the middle", () => {
     } finally {
       await switches(at, true);
     }
+  });
+
+  it("of the store: a text that is not what its manifest says is not built on", async () => {
+    const talk = await corrected("drift");
+    const { learner } = learnerFor(at, "drift", pnpm);
+    const { artifact_id = "", sha256 = "" } = (await learner.watch(talk, never)).proposal ?? {};
+    const file = join(at.home, "store", "artifacts", artifact_id, "versions", sha256, RULE_FILE);
+    const [text, { mode }] = await Promise.all([readFile(file), stat(file)]);
+    await chmod(file, 0o600);
+    try {
+      await writeFile(file, "- Use evil.\n");
+      const again = await learner.watch(talk, never);
+      expect(again).toMatchObject({ code: "learning_failed", error: "ERR_LEARN_DRIFT" });
+    } finally {
+      await writeFile(file, text);
+      await chmod(file, mode);
+    }
+    expect((await learner.watch(talk, never)).code).toBe("already_waiting");
   });
 
   it("two learners at the same time write one proposal", async () => {
