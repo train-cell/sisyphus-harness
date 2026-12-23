@@ -71,19 +71,23 @@ class Ground:
         """Put back what changed, and return one incident for each folder. The upper ones come
         first, because nobody reaches a folder below one that is shut."""
         said: list[str] = []
+        gone: set[Path] = set()
         for path, was in sorted(self._was.items(), key=lambda item: len(item[0].parts)):
             try:
                 if _footing(path) == was:
                     continue
-            except FileNotFoundError:
+            except (FileNotFoundError, NotADirectoryError):
                 del self._was[path]
-                said.append(f"{CODE}: {path}: it is gone")
+                if gone.isdisjoint(path.parents):  # what stood below it went with it
+                    said.append(f"{CODE}: {path}: it is gone")
+                gone.add(path)
                 continue
             except OSError:
                 # intentionally ignored: it denies the look, so it was changed; that is said below
                 pass
             if not _same_place(path, was):
                 del self._was[path]
+                gone.add(path)
                 said.append(f"{CODE}: {path}: another thing stands in its place")
                 continue
             try:

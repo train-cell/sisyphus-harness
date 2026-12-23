@@ -96,7 +96,9 @@ def run_suite(
         if state is not None:
             check_layout(suite.root, out, place_of(journal).base)
             _close(journal, out, state, settings.grace_s)
+        around = Surroundings(out, journal, guard, tuple(path.resolve() for path in watch))
         if state is None or len(state.done) < len(cells) * len(arms):
+            around.check_readable()
             for text in check_judge(suite, out, tmp_base, host_env, settings.grace_s):
                 if tell is not None:
                     tell(text)
@@ -108,7 +110,7 @@ def run_suite(
             settings=settings,
             out=out,
             place=place_of(journal),
-            around=Surroundings(out, journal, guard, tuple(path.resolve() for path in watch)),
+            around=around,
             host_env=host_env,
             prices=prices,
         )

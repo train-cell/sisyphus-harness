@@ -108,7 +108,7 @@ def _endings(result: RunResult) -> Sequence[tuple[object, str]]:
             result.output_exceeded,
             "ERR_OUTPUT_LIMIT: the output was above the limit; the arm was stopped",
         ),
-        (result.disk_low, "ERR_DISK_LOW: the disk was almost full; the arm was stopped"),
+        (result.disk_low, "ERR_DISK_LOW: the arm filled the disk; it was stopped"),
         (
             result.too_many,
             "ERR_PROCESS_LIMIT: the arm left no room for another process; it was stopped",

@@ -370,7 +370,8 @@ def test_a_copy_that_cannot_be_written_costs_nothing(
 
     monkeypatch.setattr(Path, "open", lambda *_, **__: Full())
 
-    assert go(tmp_path, "print('x' * 1000)").stdout == b"x" * 1000 + b"\n"
+    code = "import time\nprint('first', flush=True)\ntime.sleep(0.5)\nprint('x' * 1000)"
+    assert go(tmp_path, code).stdout == b"first\n" + b"x" * 1000 + b"\n"
 
 
 def test_an_arm_that_leaves_nothing_costs_no_waiting(tmp_path: Path) -> None:

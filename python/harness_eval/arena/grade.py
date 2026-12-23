@@ -109,10 +109,10 @@ def grade(
     except ArenaError as error:
         return Grade(None, (f"ERR_GRADER: {error}",))
     notes: list[str] = []
-    if result.leftovers or result.not_proven:
+    if result.leftovers or result.not_proven or result.output_held:
         # Only judged code can leave something behind, so this is not the doing of the grader.
         notes.append("ERR_LEFTOVER_PROCESSES: the judged code left processes behind")
-    if result.disk_low and _bytes_below(folders.tmp) > JUDGED_LIMIT_BYTES:
+    if result.disk_low and bytes_below(folders.tmp) > JUDGED_LIMIT_BYTES:
         notes.append("ERR_JUDGED_DISK: the judged code filled the disk, so the answer is failed")
         return Grade("failed", tuple(notes), result.stdout, result.stderr)
     if doing := _doing_of_the_work(result):
@@ -133,12 +133,14 @@ def _doing_of_the_work(result: RunResult) -> str:
         return f"the grader did not finish in {GRADER_LIMIT_S:.0f} seconds"
     if result.output_exceeded:
         return "the grader said too much"
+    if result.too_many:
+        return "the judged code left no room for another process"
     if result.exit_code is not None and -result.exit_code in BROKE_DOWN:
         return f"the grader broke down with signal {-result.exit_code}"
     return ""
 
 
-def _bytes_below(folder: Path) -> int:
+def bytes_below(folder: Path) -> int:
     """What the files below a folder take on the disk. What cannot be asked for does not count."""
     total = 0
     for place, _, names in os.walk(folder):
@@ -152,8 +154,8 @@ def _read(task: Task, result: RunResult) -> tuple[Verdict | None, str, str | Non
     """The verdict and the wall, or None and the reason why there is no verdict."""
     if result.timed_out:
         return None, f"the grader did not finish in {GRADER_LIMIT_S:.0f} seconds", None
-    if result.output_exceeded or result.disk_low:
-        return None, "the grader was stopped: too much output or too little free disk space", None
+    if result.output_exceeded or result.disk_low or result.too_many:
+        return None, "the grader was stopped: too much output, a full disk or no process left", None
     ended = f"the grader ended with exit code {result.exit_code}"
     if result.exit_code is None or result.exit_code not in VERDICTS:
         return None, ended, None

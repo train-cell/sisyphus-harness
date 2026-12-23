@@ -19,7 +19,7 @@ from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.evidence import evidence_folder
 from harness_eval.arena.ground import Ground
 from harness_eval.arena.guard import Guard
-from harness_eval.arena.journal import LOCK, TOUCHED, Journal
+from harness_eval.arena.journal import TOUCHED, Journal
 from harness_eval.arena.watch import Entry, changed, folders_in, snapshot
 
 STREAMS = ("stdout", "stderr")
@@ -42,13 +42,18 @@ class Surroundings:
     watch: tuple[Path, ...] = ()
     ground: Ground = field(default_factory=Ground)
 
-    def look(self, name: str, *, gaps: bool = False) -> dict[str, Entry]:
-        """`name` is the evidence folder of the attempt."""
+    def check_readable(self) -> None:
+        """Refuse a run that could not notice a change in what the user wants to be watched."""
+        snapshot((*self.watch, self.guard.suite.root))
+
+    def look(self, name: str) -> dict[str, Entry]:
+        """`name` is the evidence folder of the attempt. What stood there at the start can be read,
+        because `ground` gives it its rights back. Only an arm adds a folder that nobody may read.
+        That is told as its write, and it must not keep the next arm from its turn."""
         folders = (*self.watch, self.guard.suite.root, self.out)
         # The copies of the output grow while the arm runs.
         copies = (evidence_folder(self.out, name) / stream for stream in STREAMS)
-        own = (*self.journal.own_files, self.out / LOCK, *copies)
-        return snapshot(folders, skip=own, gaps=gaps)
+        return snapshot(folders, skip=(*self.journal.own_files, *copies), gaps=True)
 
     def before(self, run_folder: Path, name: str) -> dict[str, Entry]:
         """How everything is before the first program of an attempt."""
@@ -65,13 +70,11 @@ class Surroundings:
         """What changed since `before`. The rights of folders and the journal are put back. `ours`
         are the names that belong into the folder of the run."""
         outside = self.ground.mend()
-        if run_folder.is_dir() and not run_folder.is_symlink():
-            strangers = sorted({path.name for path in run_folder.iterdir()} - set(ours))
-            outside += [f"ERR_OUTSIDE_WRITE: {run_folder / stranger}" for stranger in strangers]
+        strangers = sorted(_names_in(run_folder) - set(ours))
+        outside += [f"ERR_OUTSIDE_WRITE: {run_folder / stranger}" for stranger in strangers]
         if self.journal.restore():
             outside.append(TOUCHED)
-        # A new folder that nobody may read is a change like any other, so a gap is no error here.
-        paths = changed(before, self.look(name, gaps=True))
+        paths = changed(before, self.look(name))
         outside += [f"ERR_OUTSIDE_WRITE: {path}" for path in paths]
         broken: list[str] = []
         own = evidence_folder(self.out, name)
@@ -87,3 +90,11 @@ class Surroundings:
         if problem is not None:
             broken.append(problem)
         return Changes(tuple(outside), tuple(broken))
+
+
+def _names_in(folder: Path) -> set[str]:
+    try:
+        return set() if folder.is_symlink() else {path.name for path in folder.iterdir()}
+    except OSError:
+        # intentionally ignored: it is gone or shut, and `ground` has said that already
+        return set()

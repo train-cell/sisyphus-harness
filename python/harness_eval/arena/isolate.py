@@ -99,7 +99,7 @@ def check_layout(suite: Path, out: Path, tmp_base: Path) -> None:
                 "ERR_FOLDER_OVERLAP", f"the {left_name} and the {right_name} folder overlap"
             )
     if stands(tmp_base) and not tmp_base.is_dir():
-        raise ArenaError("ERR_TMP_BASE", "the temporary folder is no folder")
+        raise ArenaError("ERR_TMP_BASE", f"{tmp_base} is no folder")
     repository = _repository_of(suite)
     if repository is not None and repository in tmp_base.parents:
         raise ArenaError(

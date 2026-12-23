@@ -19,8 +19,8 @@ def snapshot(
     paths: Iterable[Path], *, skip: Iterable[Path] = (), gaps: bool = False
 ) -> dict[str, Entry]:
     """Every entry below the given folders. Links are not followed. `skip` names files that the
-    runner itself writes. What cannot be read is an error, never a quiet gap. With `gaps` it is
-    missing in the answer: compared with an earlier look, all of it has changed."""
+    runner itself writes. What cannot be read is an error. With `gaps` it is missing in the answer:
+    compared with an earlier look that had it, all of it has changed."""
     skipped = {str(path) for path in skip}
     found: dict[str, Entry] = {}
 

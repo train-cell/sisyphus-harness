@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.arena import isolate
+from harness_eval.arena import attempt, isolate
 from harness_eval.arena.cleanup import make_way, remove_tree
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.ground import CODE, Ground
@@ -320,6 +320,10 @@ ABOVE: dict[str, Any] = {
     ),
     "the base for nobody": SHUT.format(BASE, 0),
     "the base marked": pytest.param(FLAG.format(BASE), marks=needs_a_mac),
+    "the base is a file": (
+        "import shutil\nb = os.path.realpath('../../..')\nos.chdir('/')\nshutil.rmtree(b)\n"
+        "open(b, 'w').close()\n"
+    ),
     "a file beside its folder": "open('../../answer', 'w').write('x')\n",
 }
 
@@ -434,3 +438,78 @@ def test_a_base_that_is_a_file_of_the_user_is_refused_and_not_removed(tmp_path: 
 
     assert refused.value.code == "ERR_TMP_BASE"
     assert bench.tmp.read_text(encoding="utf-8") == "of the user"
+
+
+def test_what_changed_between_two_attempts_is_said_and_costs_nobody(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A program that hides, or a person, may do it when no arm runs.
+    real, bench = attempt._clean_up, Bench(tmp_path)
+
+    def then_shut(*args: Any) -> None:
+        real(*args)
+        bench.tmp.chmod(0)
+
+    monkeypatch.setattr(attempt, "_clean_up", then_shut)
+
+    assert bench.run(arm("one", GOOD), arm("two", GOOD)).valid
+
+    first, second = bench.ends()
+    assert bench.outcomes() == ["solved", "solved"]
+    assert not any(CODE in text for text in first["incidents"])
+    (told,) = [text for text in second["incidents"] if CODE in text]
+    assert told.endswith("put back (before this attempt)")
+
+
+def test_a_folder_that_an_arm_adds_for_nobody_keeps_no_other_arm_from_its_turn(
+    tmp_path: Path,
+) -> None:
+    bench = Bench(tmp_path, "sum-one", "sum-two")
+    places = [bench.out / REPORT, bench.out / "x", tmp_path / "notes" / "x"]
+    way = "".join(
+        f"os.makedirs({str(place / 'in')!r}, exist_ok=True)\nos.chmod({str(place)!r}, 0)\n"
+        for place in places
+    )
+    (tmp_path / "notes").mkdir()
+    entries = [
+        arm(
+            "hostile",
+            f"{GOOD}if not os.path.lexists({str(places[1])!r}):\n"
+            + "".join(f"    {line}\n" for line in way.splitlines()),
+        ),
+        arm("good", GOOD),
+    ]
+
+    summary = bench.run(*entries, watch=(tmp_path / "notes",))
+
+    groups = bench.report()["groups"]
+    assert summary.valid
+    assert bench.report()["not_started"] == []
+    assert groups["good"]["outcomes"]["solved"] == 2
+    # It is told once, for the attempt that did it.
+    assert (groups["hostile"]["outcomes"]["crashed"], groups["hostile"]["solved"]) == (1, 1)
+    assert all(f"ERR_OUTSIDE_WRITE: {place}" in bench.incidents() for place in places)
+    # What the user wants to be watched must be readable when a run starts.
+    with pytest.raises(ArenaError, match="ERR_WATCH_UNREADABLE"):
+        Bench(tmp_path / "second").run(arm("good", GOOD), watch=(tmp_path / "notes",))
+
+
+def test_an_arm_that_takes_the_lock_away_is_told(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+
+    bench.run(arm("one", GOOD + f"os.unlink({str(bench.out / LOCK)!r})\n"))
+
+    assert bench.outcomes() == ["crashed"]
+    assert f"ERR_OUTSIDE_WRITE: {bench.out / LOCK}" in bench.incidents()
+
+
+def test_what_stood_below_a_folder_that_is_gone_is_not_told_again(folder: Path) -> None:
+    ground = Ground()
+    ground.stand_on(folder)
+    remove_tree(folder.parent)
+    folder.parent.write_text("x", encoding="utf-8")
+
+    assert [text.split(": ")[1:] for text in ground.mend()] == [
+        [str(folder.parent), "another thing stands in its place"]
+    ]
+    assert ground.mend() == []

@@ -8,6 +8,7 @@ import json
 import shutil
 import subprocess
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -106,27 +107,28 @@ def broken_arm(monkeypatch: pytest.MonkeyPatch) -> dict[str, bool]:
 def test_an_arm_that_we_cannot_start_has_no_verdict_and_the_others_go_on(
     tmp_path: Path, broken_arm: dict[str, bool]
 ) -> None:
-    bench = Bench(tmp_path, "sum-one", "sum-two")
+    # More empty cells than would end a run in which nothing else works.
+    bench = Bench(tmp_path, "sum-one", "sum-two", "sum-three", "sum-four")
     entries = [arm("ours", GOOD + "# broken"), arm("good", GOOD)]
 
     summary = bench.run(*entries)
 
-    assert [line["result"]["arm"] for line in bench.ends()] == ["good", "good"]
+    assert [line["result"]["arm"] for line in bench.ends()] == ["good"] * 4
     assert summary.valid is False
     report = bench.report()
-    assert report["invalid_reasons"][0] == "2 of 4 attempts were not made"
+    assert report["invalid_reasons"][0] == "4 of 8 attempts were not made"
     why = "ERR_ATTEMPT: ZeroDivisionError: a fault of ours"
     assert f"ERR_NOT_STARTED: ours on sum-one: {why}" in report["invalid_reasons"]
     assert "ours" not in report["groups"]
-    assert len(report["not_started"]) == 4
+    assert len(report["not_started"]) == 8
     made = {run["arm"]: len(run["attempts"]) for run in bench.runs()}
-    assert made == {"good 1.0.0": 2, "ours 1.0.0": 0}
+    assert made == {"good 1.0.0": 4, "ours 1.0.0": 0}
 
     # The same command later fills the empty cells, and only these.
     broken_arm["now"] = False
     again = bench.run(*entries)
 
-    assert (again.attempts_run, again.attempts_total, again.valid) == (2, 4, True)
+    assert (again.attempts_run, again.attempts_total, again.valid) == (4, 8, True)
     assert set(bench.outcomes()) == {"solved"}
 
 
@@ -224,6 +226,28 @@ def test_what_the_arm_did_itself_counts_first(
     assert (only["result"]["interrupted"], bench.outcomes()) == (False, ["crashed"])
     assert "ERR_EXIT: exit code 3" in only["incidents"]
     assert LOST not in only["incidents"]
+
+
+@pytest.mark.parametrize("limit", [-1, 1 << 40])
+def test_a_disk_that_the_arm_filled_is_its_doing_and_another_full_disk_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int
+) -> None:
+    # Nobody fills a disk here: the run says that it was low, and the limit says who did it.
+    real, calls = bounded.run_bounded, []
+
+    def low(*args: Any, **more: Any) -> bounded.RunResult:
+        calls.append(1)
+        return replace(real(*args, **more), disk_low=len(calls) == 1)
+
+    monkeypatch.setattr(attempt, "run_bounded", low)
+    monkeypatch.setattr(attempt, "JUDGED_LIMIT_BYTES", limit)
+    bench = Bench(tmp_path)
+
+    assert bench.run(arm("only", GOOD)).valid
+
+    assert "ERR_DISK_LOW" in bench.incidents()
+    assert (LOST in bench.incidents()) is (limit > 0)
+    assert bench.outcomes() == (["crashed", "solved"] if limit > 0 else ["crashed"])
 
 
 def test_a_fault_of_ours_that_is_no_shortage_stays_with_the_attempt(

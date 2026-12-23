@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from harness_eval.arena.adapters import Arm, incomplete
@@ -28,7 +28,7 @@ from harness_eval.arena.evidence import (
     tree_digest,
     write_incidents,
 )
-from harness_eval.arena.grade import Grade, grade
+from harness_eval.arena.grade import JUDGED_LIMIT_BYTES, Grade, bytes_below, grade
 from harness_eval.arena.isolate import (
     AttemptFolders,
     RunPlace,
@@ -100,7 +100,7 @@ def run_attempt(
     mark = new_mark()
     cell = {"task": task.spec.id, "repetition": repetition, "arm": arm.name}
     run.journal.append("start", attempt=number, folder=mark, utc=utc_now(), **cell)
-    draft = Draft([mark], notes=list(noticed))
+    draft = Draft([mark], notes=[f"{text} (before this attempt)" for text in noticed])
     try:
         ready = _prepare(run, number, task, arm, mark)
         draft.start_commit = ready.start_commit
@@ -192,6 +192,11 @@ def _run_arm(
         mark=mark,
         on_start=started,
     )
+    if draft.result.disk_low and bytes_below(ready.folders.root) <= JUDGED_LIMIT_BYTES:
+        draft.result = replace(draft.result, disk_low=False)
+        draft.ours.append(
+            "ERR_DISK_LOW: the disk was almost full, and the arm did not fill it; it was stopped"
+        )
 
 
 def _journal_group(run: Run, number: int, role: str, identity: Identity) -> None:

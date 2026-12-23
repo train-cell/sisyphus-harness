@@ -218,6 +218,29 @@ def test_a_grader_that_the_work_stops_is_a_failed_answer(
     assert [t for t in line["incidents"] if t.startswith("ERR_JUDGED_WORK") and words in t]
 
 
+@pytest.mark.parametrize(("begun", "found"), [(True, ("failed", True)), (False, (None, False))])
+def test_judged_code_that_takes_every_process_is_a_failed_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, begun: bool, found: tuple[str | None, bool]
+) -> None:
+    # Nobody starts so many processes here. This is what the run says when it had to stop that.
+    real, calls = bounded.run_bounded, []
+
+    def flooded(*args: Any, **more: Any) -> bounded.RunResult:
+        calls.append(1)
+        result = real(*args, **more)
+        if len(calls) == 1:  # the look at the judge before the run
+            return result
+        words = f"{WORK_BEGINS}\n".encode() if begun else b""
+        return replace(result, too_many=True, exit_code=-9, stderr=words)
+
+    monkeypatch.setattr(grade_module, "run_bounded", flooded)
+    bench = Bench(tmp_path)
+
+    summary = bench.run(arm("good", GOOD))
+
+    assert (bench.ends()[0]["verdict"], summary.valid) == found
+
+
 @pytest.mark.parametrize("code", ["os.kill(os.getpid(), 9)", "sys.exit(2)", "raise SystemError"])
 def test_a_grader_that_ends_in_another_way_is_ours_also_when_it_has_begun(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
@@ -411,7 +434,7 @@ def test_a_disk_that_the_judged_code_filled_is_its_fault_and_another_full_disk_i
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int, found: tuple[str, str | None]
 ) -> None:
     # The disk counts as full when the folder of an attempt holds more than five MiB.
-    size = grade_module._bytes_below
+    size = grade_module.bytes_below
     monkeypatch.setattr(bounded, "disk_is_low", lambda log: size(log.parent / "tmp") > 5 << 20)
     monkeypatch.setattr(grade_module, "JUDGED_LIMIT_BYTES", limit)
     fill = (
