@@ -2,8 +2,8 @@
 //! tokens (plan H6). It only looks. The folder belongs to another program and may hold anything, so links that lead out
 //! of it are not followed, and the number of names and the size of a file have limits.
 
-use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -23,7 +23,7 @@ const MOST_SPECIAL: usize = 16_384;
 const LONGEST_SPECIAL: usize = 256;
 
 /// The files of one model.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelFiles {
     pub model_id: String,
     pub revision: String,
@@ -34,14 +34,21 @@ pub struct ModelFiles {
     pub tokenizer_sha256: String,
     pub template_sha256: Option<String>,
     pub special_tokens: Vec<String>,
-    pub tool_serialization: &'static str,
+    pub tool_serialization: String,
 }
 
 /// A place that has no usable tokenizer, and why.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Skipped {
     pub path: String,
     pub reason: String,
+}
+
+/// What a search found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Found {
+    pub models: Vec<ModelFiles>,
+    pub skipped: Vec<Skipped>,
 }
 
 /// Why nothing was searched.
@@ -52,7 +59,7 @@ pub enum SearchError {
 }
 
 /// Looks at every model below `root`. The order is the order of the names.
-pub fn search(root: &Path) -> Result<(Vec<ModelFiles>, Vec<Skipped>), SearchError> {
+pub fn search(root: &Path) -> Result<Found, SearchError> {
     if !root.is_absolute() {
         return Err(SearchError::Root);
     }
@@ -67,7 +74,10 @@ pub fn search(root: &Path) -> Result<(Vec<ModelFiles>, Vec<Skipped>), SearchErro
         skipped: Vec::new(),
     };
     search.folder(&search.root.clone(), 0);
-    Ok((search.found, search.skipped))
+    Ok(Found {
+        models: search.found,
+        skipped: search.skipped,
+    })
 }
 
 struct Search {
@@ -156,7 +166,7 @@ impl Search {
             tokenizer_sha256,
             template_sha256,
             special_tokens: special_tokens(special, config.as_ref()),
-            tool_serialization: tool_serialization(template.as_deref()),
+            tool_serialization: tool_serialization(template.as_deref()).to_owned(),
         })
     }
 
@@ -167,8 +177,20 @@ impl Search {
             .filter(|real| real.starts_with(&self.root))
     }
 
+    /// A file beside the tokenizer, or none when there is none. One that lies outside is not "none": without it the profile
+    /// would say something else about the model, and nobody would hear why.
+    fn beside(&self, folder: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+        let path = folder.join(name);
+        if fs::symlink_metadata(&path).is_err() {
+            return Ok(None);
+        }
+        self.inside(&path)
+            .map(Some)
+            .ok_or_else(|| format!("{name} is outside of the folder"))
+    }
+
     fn json(&self, folder: &Path, name: &str) -> Result<Option<Value>, String> {
-        let Some(path) = self.inside(&folder.join(name)) else {
+        let Some(path) = self.beside(folder, name)? else {
             return Ok(None);
         };
         let bytes = read(&path, LARGEST_CONFIG)?;
@@ -179,7 +201,7 @@ impl Search {
 
     /// The chat template: a file of its own, or a member of the configuration.
     fn template(&self, folder: &Path, config: Option<&Value>) -> Result<Option<String>, String> {
-        if let Some(path) = self.inside(&folder.join("chat_template.jinja")) {
+        if let Some(path) = self.beside(folder, "chat_template.jinja")? {
             let bytes = read(&path, LARGEST_CONFIG)?;
             return String::from_utf8(bytes)
                 .map(Some)

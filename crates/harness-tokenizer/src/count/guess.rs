@@ -51,14 +51,20 @@ pub fn guess(text: &str) -> Guess {
         let run = kind(first);
         let (mut length, mut bytes) = (1_u64, first.len_utf8() as u64);
         let mut accents = u64::from(has_accent(first));
+        let mut capitals = u64::from(first.is_ascii_uppercase());
         while let Some(next) = letters.next_if(|next| kind(*next) == run) {
             length += 1;
             bytes += next.len_utf8() as u64;
             accents += u64::from(has_accent(next));
+            capitals += u64::from(next.is_ascii_uppercase());
         }
         let (likely, most) = match run {
-            // A short word is one token. A long or random one falls into pieces of two letters or more.
-            Kind::Latin => (10.max(length * 10 / 5), 10.max(length * 10 / 2)),
+            // A short word is one token. A long or random one falls into pieces of two letters or more, and capitals inside
+            // of random letters, as in base64, stand alone.
+            Kind::Latin => (
+                10.max(length * 10 / 5),
+                10.max((length + capitals) * 10 / 2),
+            ),
             // Some tokenizers take three digits at once, others only one.
             Kind::Digit => (length * 10 / 2, length * 10),
             // Old tokenizers have one token for a letter and two for one with an accent.
@@ -116,6 +122,21 @@ mod tests {
     fn letters_that_fall_apart_into_bytes_are_within_the_bound() {
         for text in ["記憶記憶", "🙂🙂🙂", "ΐΰΐΰ", "0123456789", "}{)(;:"] {
             assert!(guess(text).upper >= text.len() as u64, "{text}");
+        }
+    }
+
+    #[test]
+    fn random_letters_with_capitals_are_within_the_bound() {
+        // Tokenizers of large vocabularies make about seven tokens of ten letters of base64, and more of random capitals.
+        for (text, tenths) in [
+            ("dGhpc0lzQVRlc3RXaXRoUmFuZG9tTGV0dGVyc0FuZE5vV29yZHM", 7),
+            ("XKQZJVWQXKZJQVXWKZQJ", 7),
+        ] {
+            assert!(
+                guess(text).upper * 10 >= text.len() as u64 * tenths,
+                "{text}: {:?}",
+                guess(text)
+            );
         }
     }
 

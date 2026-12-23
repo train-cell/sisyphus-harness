@@ -10,12 +10,14 @@ mod encoder;
 mod files;
 mod guess;
 mod parity;
+mod reader;
 
 pub use class::{CLASSES, classify};
 pub use encoder::{Counted, Encoder, EncoderError};
-pub use files::{SearchError, Skipped};
+pub use files::{Found, SearchError, Skipped};
 pub use guess::{Guess, guess};
 pub use parity::{Parity, SMALLEST_SAMPLE, Sample, UNTESTED_MARGIN, Verdict, judge};
+pub use reader::{Here, ReadError, Reader};
 
 use class::index;
 use files::ModelFiles;
@@ -32,8 +34,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 /// The profile of every model whose tokenizer is not here.
 pub const NO_TOKENIZER: &str = "estimate-without-tokenizer";
-/// Tokenizers that stay loaded. One takes up to some hundred megabytes, and a session rarely has more than two models.
-const LOADED: usize = 2;
 /// Tokens that a server may put around a text, for a text that is not the whole prompt.
 const AROUND: u64 = 4;
 const MOST_SAMPLES: usize = 64;
@@ -82,19 +82,34 @@ pub enum CountError {
     Contract(String),
 }
 
+impl From<ReadError> for CountError {
+    fn from(error: ReadError) -> Self {
+        match error {
+            ReadError::Search(error) => Self::Search(error),
+            ReadError::Failed(reason) => Self::Unavailable(reason),
+        }
+    }
+}
+
 impl From<ContractError> for CountError {
     fn from(error: ContractError) -> Self {
         Self::Contract(format!("{} at {}", error.message, error.path))
     }
 }
 
-/// The profiles that one process has found, with the tokenizers that it uses now. Nothing is kept on the disk: after a
-/// start the models are looked for again, and so every digest is the digest of the file that is really there.
-#[derive(Debug, Default)]
+/// The profiles that one process has found. Nothing is kept on the disk: after a start the models are looked for again, and
+/// so every digest is the digest of the file that is really there.
+#[derive(Debug)]
 pub struct Book {
     known: Mutex<BTreeMap<String, Arc<Known>>>,
-    /// The one used last stands last.
-    loaded: Mutex<Vec<(String, Arc<Encoder>)>>,
+    reader: Box<dyn Reader>,
+}
+
+/// A book that reads the files in this process.
+impl Default for Book {
+    fn default() -> Self {
+        Self::new(Box::new(Here::default()))
+    }
 }
 
 #[derive(Debug)]
@@ -106,6 +121,14 @@ struct Known {
 }
 
 impl Book {
+    #[must_use]
+    pub fn new(reader: Box<dyn Reader>) -> Self {
+        Self {
+            known: Mutex::default(),
+            reader,
+        }
+    }
+
     /// Looks for the models below a folder. Samples belong to one model, so with them the model is named.
     pub fn discover(
         &self,
@@ -121,18 +144,21 @@ impl Book {
         if samples.len() > MOST_SAMPLES {
             return Err(CountError::Samples("at most 64 samples in one call"));
         }
-        let (found, mut skipped) = files::search(root)?;
+        let Found {
+            models,
+            mut skipped,
+        } = self.reader.search(root)?;
         let mut profiles = Vec::new();
-        for model in found
+        for model in models
             .into_iter()
             .filter(|model| model_id.is_none_or(|wanted| wanted == model.model_id))
         {
             let parity = match self.compare(&model, samples) {
                 Ok(parity) => parity,
-                Err(reason) => {
+                Err(error) => {
                     skipped.push(Skipped {
                         path: model.relative,
-                        reason,
+                        reason: error.to_string(),
                     });
                     continue;
                 }
@@ -185,12 +211,12 @@ impl Book {
         if known.parity.verdict == Verdict::WrongTokenizer {
             return guessed(id, class, &request.text);
         }
-        let encoder = self
-            .encoder(&known.path, &known.sha256)
-            .map_err(CountError::Unavailable)?;
-        let counted = encoder
-            .count(&request.text)
-            .map_err(|error| CountError::Unavailable(error.to_string()))?;
+        let counts = self
+            .reader
+            .count(&known.path, &known.sha256, &[&request.text])?;
+        let [counted] = counts.as_slice() else {
+            return Err(CountError::Unavailable("one text has one count".to_owned()));
+        };
         if known.parity.verdict == Verdict::Passed && request.serialized && !counted.reformed {
             return answer(id, class, counted.tokens, counted.tokens, None);
         }
@@ -214,16 +240,23 @@ impl Book {
         report
     }
 
-    fn compare(&self, model: &ModelFiles, samples: &[Sample]) -> Result<Parity, String> {
+    fn compare(&self, model: &ModelFiles, samples: &[Sample]) -> Result<Parity, ReadError> {
         if samples.is_empty() {
-            return Ok(Parity::untested());
+            // The ID holds the digests of the files, so what was compared before is still the same.
+            let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+            let before = known.get(&id_of(model)).map(|known| known.parity.clone());
+            return Ok(before.unwrap_or_else(Parity::untested));
         }
-        let encoder = self.encoder(&model.path, &model.tokenizer_sha256)?;
-        let counts = samples
+        let texts: Vec<&str> = samples.iter().map(|sample| sample.input.as_str()).collect();
+        let counts: Vec<u64> = self
+            .reader
+            .count(&model.path, &model.tokenizer_sha256, &texts)?
             .iter()
-            .map(|sample| encoder.count(&sample.input).map(|counted| counted.tokens))
-            .collect::<Result<Vec<u64>, _>>()
-            .map_err(|error| error.to_string())?;
+            .map(|counted| counted.tokens)
+            .collect();
+        if counts.len() != samples.len() {
+            return Err(ReadError::Failed("each sample has one count".to_owned()));
+        }
         let mut parity = judge(samples, &counts);
         // `exact` promises the template too, and a model without one has nothing to promise (schemas/README.md).
         if parity.verdict == Verdict::Passed && model.template_sha256.is_none() {
@@ -231,36 +264,19 @@ impl Book {
         }
         Ok(parity)
     }
-
-    /// The tokenizer with this digest. The file is read again when it is not loaded, and another content is refused.
-    fn encoder(&self, path: &Path, sha256: &str) -> Result<Arc<Encoder>, String> {
-        // One file is loaded at a time, so that two calls do not both load the same one.
-        let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(at) = loaded.iter().position(|(digest, _)| digest == sha256) {
-            let entry = loaded.remove(at);
-            let encoder = Arc::clone(&entry.1);
-            loaded.push(entry);
-            return Ok(encoder);
-        }
-        let bytes = files::read_tokenizer(path)?;
-        if files::digest(&bytes) != sha256 {
-            return Err("the tokenizer file has changed; look for the models again".to_owned());
-        }
-        let encoder = Arc::new(Encoder::read(&bytes).map_err(|error| error.to_string())?);
-        if loaded.len() >= LOADED {
-            loaded.remove(0);
-        }
-        loaded.push((sha256.to_owned(), Arc::clone(&encoder)));
-        Ok(encoder)
-    }
 }
 
-fn known(model: ModelFiles, parity: Parity) -> Result<Known, (String, ContractError)> {
+/// Another tokenizer, template or revision is another profile.
+fn id_of(model: &ModelFiles) -> String {
     let identity = format!(
         "{}\n{}\n{}\n{:?}",
         model.model_id, model.revision, model.tokenizer_sha256, model.template_sha256
     );
-    let id = format!("tok-{}", &files::digest(identity.as_bytes())[..16]);
+    format!("tok-{}", &files::digest(identity.as_bytes())[..16])
+}
+
+fn known(model: ModelFiles, parity: Parity) -> Result<Known, (String, ContractError)> {
+    let id = id_of(&model);
     let exact = parity.verdict == Verdict::Passed;
     let profile = profile_of(&json!({
         "profile_id": id,

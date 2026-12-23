@@ -1,6 +1,7 @@
 //! One loaded tokenizer file. The file comes from a folder with models, so it is data of somebody else: it has a size limit,
 //! and whatever is wrong with it is an answer, never the end of the process.
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use tokenizers::{EncodeOptions, Tokenizer};
@@ -48,7 +49,7 @@ impl Form {
 }
 
 /// The tokens of a text as this file counts them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Counted {
     pub tokens: u64,
     /// The text was brought into another Unicode form first. The library does that between the special tokens and this

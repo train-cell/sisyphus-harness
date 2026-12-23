@@ -117,6 +117,10 @@ fn what_cannot_be_used_is_named_with_its_reason_and_the_rest_is_found() {
         "{",
     )
     .expect("half a file");
+    let far = outside.path().join("chat_template.jinja");
+    fs::write(&far, "{{ secret }}").expect("a template");
+    let template = model(root.path(), "far-template", &tokenizer(&["b!"]), None);
+    symlink(&far, template.join("chat_template.jinja")).expect("a link");
     folder("1/2/3/4/5/6");
     let found = find(root.path());
     let ids: Vec<&str> = found
@@ -128,6 +132,8 @@ fn what_cannot_be_used_is_named_with_its_reason_and_the_rest_is_found() {
     assert!(reason(&found, "weights").contains("no tokenizer.json"));
     assert!(reason(&found, "broken").contains("not a tokenizer.json"));
     assert!(reason(&found, "leads-out").contains("outside"));
+    // Without a word it would look like a model that has no template.
+    assert!(reason(&found, "far-template").contains("chat_template.jinja is outside"));
     assert!(reason(&found, "round/again").contains("is a link"));
     assert!(reason(&found, "1/2/3/4/5/6").contains("too deep"));
     assert!(reason(&found, "a-folder").contains("not an ordinary file"));

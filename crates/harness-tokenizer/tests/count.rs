@@ -120,6 +120,13 @@ fn a_count_is_exact_only_after_the_server_agreed_and_only_for_the_whole_prompt()
         (by_hand(prompt), by_hand(prompt))
     );
     assert_eq!(exact.error_margin_pct, None);
+    // Somebody who only looks again does not take the comparison away.
+    assert_eq!(world.find(&[]).1, Verdict::Passed);
+    assert_eq!(
+        world.count(&id, prompt, true).method,
+        CountMethod::Exact,
+        "after another search"
+    );
     // A part of a prompt is no prompt: the server puts marks around it.
     let part = world.count(&id, "Η μνήμη και το test", false);
     assert_eq!(part.method, CountMethod::Estimated);
