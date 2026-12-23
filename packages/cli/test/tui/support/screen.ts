@@ -64,6 +64,8 @@ export interface Opened {
   readonly view: View;
   readonly desk: FakeDesk;
   readonly said: string[];
+  /** The shell gives the terminal back. */
+  wakes(): void;
 }
 const open: Screen[] = [];
 
@@ -78,12 +80,17 @@ export async function opened(
   const said: string[] = [];
   const view = new View();
   const desk = fakeDesk(said);
+  let again: () => void = () => undefined;
   const screen = new Screen({
     terminal,
     view,
     colors,
     preferences: { hasArt, isStill, mouse: false },
     onLeave: () => said.push("leave"),
+    suspend: (then) => {
+      said.push("suspend");
+      again = then;
+    },
     onCrash: (error) => said.push(`crash ${(error as Error).message}`),
   });
   open.push(screen);
@@ -91,7 +98,7 @@ export async function opened(
   screen.start();
   await screen.offer(root);
   await settle(100);
-  return { terminal, screen, view, desk, said };
+  return { terminal, screen, view, desk, said, wakes: () => again() };
 }
 export const settle = (ms = 100) => vi.advanceTimersByTimeAsync(ms);
 

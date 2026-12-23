@@ -56,6 +56,15 @@ describe("the change that a question is about", () => {
     expect(signs(await asked("write", "b.txt", calls, ["c1"]))).toEqual(["+2"]);
   });
 
+  it("shows no line of a file that may hold keys, only what would be written", async () => {
+    writeFileSync(join(root, ".env"), "KEY=παλιό-μυστικό\nB=2\n");
+    const values = { path: ".env", text: "B=3\n" };
+    const found = await asked("write", ".env", [call("c1", "write", values)]);
+    expect(found.change).toBeNull();
+    expect(found.text).toContain("B=3");
+    expect(JSON.stringify(found)).not.toContain("μυστικό");
+  });
+
   it("is told in the words of the call when it cannot be shown as lines", async () => {
     const values = { path: "a.txt", hash_edits: [{ at: "1#ab", text: "χ\u202e" }] };
     const found = await asked("edit", "a.txt", [call("c1", "edit", values)]);

@@ -131,7 +131,8 @@ export async function approve(desk: Desk, [code]: Words): Promise<void> {
   if (kept === undefined)
     return desk.say(`no question${wanted === undefined ? "" : ` ${wanted}`} waits`);
   const yes = await answer(desk.kernel, kept, desk.ask);
-  if (yes === null) desk.say("nothing was decided. The question still waits");
+  if (yes === "over") desk.say("this question needs no answer any more");
+  else if (yes === null) desk.say("nothing was decided. The question still waits");
   else desk.view.note(yes ? "allowed once" : "refused", yes ? "good" : "bad");
 }
 

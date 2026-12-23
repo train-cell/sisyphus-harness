@@ -238,6 +238,7 @@ const KEYS: readonly (readonly [string, string])[] = [
   ["Tab", "while a task works: keep the words for after it. Else: complete a name"],
   ["Shift-Enter", "a new line. Ctrl-J and \\ before Enter do the same"],
   ["Esc", "stop the task. Once more: leave. Ctrl-C does the same"],
+  ["Ctrl-Z", "back to the shell when no task works here. fg brings this back"],
   ["Ctrl-O", "open or close what was changed"],
   ["PageUp, PageDown", "read back and forth"],
   ["Up, Down", "what you have sent before"],

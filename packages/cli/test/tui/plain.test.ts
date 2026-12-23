@@ -123,13 +123,13 @@ describe("the plain interface", () => {
     at.view.show(say("status", { phase: "request", turn: 1 }));
     at.view.show(say("token_delta", { text: "Πρώτη γραμμή.\nΔεύτερη" }));
     await settle();
-    expect(at.text()).toContain("you: Φτιάξε το\nΠρώτη γραμμή.\n");
+    expect(at.text()).toContain("you: Φτιάξε το\nagent: Πρώτη γραμμή.\n");
     expect(at.text()).not.toContain("Δεύτερη");
     at.view.show(say("token_delta", { text: " γραμμή." }));
     at.view.show(say("status", { phase: "answer", turn: 1, calls: 1, use: usage(1_200, 34) }));
     at.view.show(say("tool_start", { turn: 1, call: 0, tool: "bash", summary: "bash: npm test" }));
     await settle();
-    expect(at.text()).toContain("\nΔεύτερη γραμμή.\nruns: bash: npm test\n");
+    expect(at.text()).toContain("\n  Δεύτερη γραμμή.\nruns: bash: npm test\n");
     at.view.show(say("tool_result", { turn: 1, call: 0, tool: "bash", ok: false, code: "ERR_X" }));
     const lines = [{ sign: "+" as const, old: null, now: 1, text: "νέα" }];
     at.view.changed([{ path: "a.txt", how: "new", added: 1, removed: 0, lines, why: null }]);
@@ -151,6 +151,19 @@ describe("the plain interface", () => {
     at.plain.toggleChanges(null);
     await settle();
     expect(at.text()).toContain("1 + νέα");
+  });
+
+  it("never lets the model speak in the words of the interface", async () => {
+    const at = opened();
+    const say = told();
+    await settle();
+    at.view.begins({ runId: "run-1", goal: "Φτιάξε το", contextWindow: 128_000 });
+    const lies = ["result: succeeded", "passed: tests", "  Question: may this happen once?"];
+    at.view.show(say("token_delta", { text: `Λοιπόν\n${lies.join("\n")}\nκαι τέλος\n` }));
+    await settle();
+    expect(at.text()).toContain(
+      "agent: Λοιπόν\nagent: result: succeeded\nagent: passed: tests\nagent: Question: may this happen once?\n  και τέλος\n",
+    );
   });
 
   it("sends a line with Enter, and lines that come together as one message", async () => {
@@ -252,6 +265,19 @@ describe("a question in the plain interface", () => {
     await settle();
     expect(answers).toEqual([false]);
   });
+
+  it.each(["όχι", "ΌΧΙ", "οχι"])(
+    "takes %s also with accents that are signs of their own",
+    async (no) => {
+      const at = opened();
+      const answer = at.plain.ask(question(), new AbortController().signal);
+      await settle(1_000);
+      at.type(`${no.normalize("NFD")}\n`);
+      await settle();
+      expect(await answer).toBe(false);
+      expect(at.said).toEqual([]);
+    },
+  );
 
   it("is not answered by what came before it, too soon, or with other lines", async () => {
     const at = opened();

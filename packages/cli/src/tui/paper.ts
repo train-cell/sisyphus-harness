@@ -57,7 +57,7 @@ export class Paper {
       given,
       kernel,
       look,
-      output: new Output(form, this.#out, stderr),
+      output: new Output(form, this.#out, stderr, io.env.HOME),
       io: { stdin, stdout: this.#out, stderr, env: io.env, cwd, interrupted: stop },
     };
   }

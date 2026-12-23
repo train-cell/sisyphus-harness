@@ -76,7 +76,7 @@ export class QuestionBox implements Component {
     const isCut = all.length > this.#place;
     const last = this.#top + this.#place;
     const where = isCut ? `lines ${this.#top + 1}–${last} of ${all.length}` : "";
-    this.drawnAt ??= Date.now();
+    if (!this.#isHidden) this.drawnAt ??= Date.now();
     return [
       this.#edge("? May this happen once?", where, theme),
       ...all.slice(this.#top, last),

@@ -6,6 +6,7 @@ import { gitIn } from "@harness/context";
 import { BRAND } from "@harness/protocol";
 import { messageOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
+import { count } from "../show/look.ts";
 import { type FoundProject, projectAt } from "./project.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -14,6 +15,13 @@ export interface Copy {
   readonly project: FoundProject;
   readonly branch: string;
   readonly folder: string;
+}
+
+/** What the copy of a project does not have, or null. */
+export function leftOut({ changed }: Pick<FoundProject, "changed">): string | null {
+  if (changed.length === 0) return null;
+  const files = count(changed.length, "changed file is", "changed files are");
+  return `${files} in no commit, so the copy does not have ${changed.length === 1 ? "it" : "them"}`;
 }
 
 /** `beside` is the project itself. `original` can be a copy of it, and then the new one begins with the commit of that copy. */

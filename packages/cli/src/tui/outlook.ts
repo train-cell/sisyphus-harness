@@ -37,8 +37,8 @@ export class Outlook {
   #set(files: FileFacts): void {
     const before = this.facts?.kernel ?? null;
     const kernel = files.model === null ? null : (before ?? "asking");
-    const { mode, caps, isBackground } = this.#options.choices;
-    this.facts = { ...files, mode, caps, isBackground, kernel };
+    const { mode, scope, caps, isBackground } = this.#options.choices;
+    this.facts = { ...files, mode, scope, caps, isBackground, kernel };
     this.#options.onChange();
   }
 
@@ -54,7 +54,8 @@ export class Outlook {
       kernel = await kernelFacts(door, given);
     } catch (error) {
       kernel = error instanceof Error ? error : new Error(String(error));
-      await door.close();
+      // A task that works here has the same connections. It finds out itself when they are gone.
+      if (!this.#options.isBusy()) await door.close();
     }
     if (this.facts !== null) this.facts = { ...this.facts, kernel };
     this.#options.onChange();

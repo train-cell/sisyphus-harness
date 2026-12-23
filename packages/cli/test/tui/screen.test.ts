@@ -446,6 +446,35 @@ describe("the terminal", () => {
     expect(screen.raw).toBe(raw);
   });
 
+  it("goes to the shell with Ctrl-Z, and comes back with the same words in the line", async () => {
+    const at = await opened();
+    at.terminal.types("μισή πρόταση");
+    at.terminal.type("\u001a");
+    const { screen } = at.terminal;
+    expect(at.said).toEqual(["suspend"]);
+    expect([screen.isAlternate, screen.isCursorOn, [...screen.modes]]).toEqual([false, true, []]);
+    at.wakes();
+    await settle();
+    expect(screen.isAlternate).toBe(true);
+    expect(screen.text).toContain("μισή πρόταση");
+    // The same for a signal from another program. Nobody hears it but the listeners.
+    process.emit("SIGTSTP", "SIGTSTP");
+    expect(at.said).toEqual(["suspend", "suspend"]);
+    // Whoever ends it meanwhile does not get the screen back.
+    at.screen.stop();
+    at.wakes();
+    expect(screen.isAlternate).toBe(false);
+  });
+
+  it("stays when a task works in it, because the task would be lost", async () => {
+    const at = await opened();
+    at.desk.task = HERE;
+    at.terminal.type("\u001a");
+    await settle();
+    expect(at.said).toEqual([]);
+    expect(at.terminal.screen.text).toContain("a task works here");
+  });
+
   it("is told when the drawing itself breaks, once", async () => {
     const at = await opened();
     Object.defineProperty(at.desk, "place", {

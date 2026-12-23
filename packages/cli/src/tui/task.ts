@@ -1,5 +1,6 @@
 /** One task on the screen: a run that works in this program, one in the background, or one of somebody else. */
 import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,7 @@ import type { Asked, Sitting } from "../work/approver.ts";
 import type { Stage } from "../work/attend.ts";
 import { decisionOn } from "../work/decision.ts";
 import { chooseModel } from "../work/provider.ts";
+import { scopeOf } from "../work/scope.ts";
 import { storyOf } from "../work/story.ts";
 import { Before } from "./changes.ts";
 import { onceMore, whyOf } from "./once-more.ts";
@@ -34,6 +36,8 @@ export interface Begun {
   readonly sessionId: string;
   /** `provider/model`. */
   readonly model: string;
+  /** What the conversation may change, also when this run is a plan. */
+  readonly scope: readonly string[];
 }
 
 export interface TaskOptions {
@@ -94,7 +98,12 @@ export class Task {
       sitting,
       begins: async ({ grant: { run }, model }) => {
         const { contract, run_id: runId, session_id: sessionId } = run;
-        await this.#begins({ contract, runId, sessionId, model }, run.created_at, true);
+        const system = await this.#options.kernel.system();
+        const scope = await scopeOf(system, sessionId, contract);
+        await this.#begins({ contract, runId, sessionId, model, scope }, run.created_at, true);
+        // It can have worked before, in a program that is gone.
+        for await (const event of eventsOf(system, runId, run.last_seq))
+          this.#options.view.hasUsed(event);
       },
       show: (event) => this.#show(event),
       endText: () => undefined,
@@ -191,13 +200,8 @@ export class Task {
   async readAgain(runId: string): Promise<void> {
     const system = await this.#options.kernel.system();
     await this.#beginsAgain(system, runId);
-    for (let after_seq = 0, isAll = false; !isAll; ) {
-      const page = await system.call("run.events", { run_id: runId, after_seq, limit: 500 });
-      for (const event of page.events)
-        this.#options.view.show(await this.#withWords(system, event));
-      after_seq = page.last_seq;
-      isAll = page.events.length === 0 || after_seq >= page.head_seq;
-    }
+    for await (const event of eventsOf(system, runId))
+      this.#options.view.show(await this.#withWords(system, event));
     const { receipt } = await system.call("run.receipt", { run_id: runId });
     this.#options.view.ends(receipt);
   }
@@ -209,7 +213,8 @@ export class Task {
     const model =
       setup?.model ??
       (await system.call("ledger.session_get", { session_id: sessionId })).model_profile;
-    await this.#begins({ contract, runId, sessionId, model }, run.created_at, false);
+    const scope = await scopeOf(system, sessionId, contract);
+    await this.#begins({ contract, runId, sessionId, model, scope }, run.created_at, false);
   }
 
   /** Words that were sent from another place are in the record only. */
@@ -279,6 +284,11 @@ export class Task {
     this.#looking.abort();
   }
 
+  /** For a program that ends at once, when nobody waits for `end`. */
+  dropCopies(): void {
+    if (this.#keep !== null) rmSync(this.#keep, { recursive: true, force: true });
+  }
+
   /** The last look at the files and the receipt. */
   async end(): Promise<void> {
     const { view, kernel } = this.#options;
@@ -310,19 +320,50 @@ export class Task {
   }
 }
 
-/** Shows a question of any run and gives the answer to the kernel. */
+/** The events of a run until now, or until one of them. */
+async function* eventsOf(
+  system: KernelClient,
+  run_id: string,
+  last = Number.POSITIVE_INFINITY,
+): AsyncGenerator<RunEvent> {
+  for (let after_seq = 0; after_seq < last; ) {
+    const page = await system.call("run.events", { run_id, after_seq, limit: 500 });
+    for (const event of page.events) if (event.run_seq <= last) yield event;
+    after_seq = page.last_seq;
+    if (page.events.length === 0 || after_seq >= page.head_seq) return;
+  }
+}
+
+/** So often it is looked whether a question of another program still waits. */
+const STILL_WAITS_MS = 1_000;
+
+/** Shows a question of any run and gives the answer to the kernel. `over`: it was answered elsewhere, or its time or its run has ended. */
 export async function answer(
   kernel: KernelDoor,
   kept: ApprovalQuestion,
   ask: Ask,
-): Promise<boolean | null> {
+): Promise<boolean | "over" | null> {
   const owner = await kernel.owner();
-  const { run_id } = kept.approval;
+  const { run_id, approval_id } = kept.approval;
   if (run_id === undefined) throw new UsageError("this question belongs to no run");
   const { contract } = await owner.call("run.get", { run_id });
-  const yes = await ask(ofKernel(kept, contract, ""), new AbortController().signal);
-  if (yes !== null) await owner.call("trust.approval_resolve", decisionOn(kept.approval, yes));
-  return yes;
+  const over = new AbortController();
+  const look = async () => {
+    const { questions } = await owner.call("trust.approval_list", {});
+    if (!questions.some(({ approval }) => approval.approval_id === approval_id)) over.abort();
+  };
+  const looking = setInterval(() => {
+    // intentionally ignored: whoever cannot ask the kernel cannot give it an answer either, and that is told
+    void look().catch(() => undefined);
+  }, STILL_WAITS_MS);
+  try {
+    const yes = await ask(ofKernel(kept, contract, ""), over.signal);
+    if (over.signal.aborted) return "over";
+    if (yes !== null) await owner.call("trust.approval_resolve", decisionOn(kept.approval, yes));
+    return yes;
+  } finally {
+    clearInterval(looking);
+  }
 }
 
 const ofKernel = (kept: ApprovalQuestion, contract: Contract, reason: string): Shown => ({

@@ -9,14 +9,13 @@ import { hasPerson, readAll } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { shortId } from "../runs.ts";
 import { beginText } from "../show/contract.ts";
-import { count } from "../show/look.ts";
 import { attend } from "../work/attend.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, MODE_HELP, type Mode, modeOf } from "../work/contract.ts";
-import { copyFor, dropCopy } from "../work/copy.ts";
+import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { spelledOut } from "../work/named.ts";
@@ -95,13 +94,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const home = before?.home ?? found.ref.root;
   const copy = needsCopy ? await copyFor(kept, shortId({ run_id }), io.env, home) : null;
   const project = copy?.project ?? kept;
-  if (copy !== null && kept.changed.length > 0) {
-    output.note(
-      look.warn(
-        `${count(kept.changed.length, "changed file is", "changed files are")} in no commit, so the copy does not have ${kept.changed.length === 1 ? "it" : "them"}`,
-      ),
-    );
-  }
+  const left = copy === null ? null : leftOut(kept);
+  if (left !== null) output.note(look.warn(left));
   const named = wordsOf(given.options.check);
   const scope = wordsOf(given.options.scope);
   const hasBudget = Object.keys(BUDGET_OPTIONS).some((name) => given.options[name] !== undefined);

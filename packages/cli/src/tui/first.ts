@@ -7,6 +7,7 @@ import type { Receipt } from "../show/receipt.ts";
 import type { Caps } from "../work/budget.ts";
 import type { Mode } from "../work/contract.ts";
 import type { Facts, KernelFacts } from "./facts.ts";
+import { scopeText } from "./question.ts";
 import { asTyped } from "./slash.ts";
 import { MODE_NAMES } from "./strip.ts";
 
@@ -38,7 +39,7 @@ function placeText({ ref, branch, isGit, changed }: NonNullable<Facts["project"]
   return `${ref.display_name} · ${branch === null ? "no branch" : `branch ${branch}`} · ${state}`;
 }
 
-function mayRow({ mode, model, modelProblem, caps, isBackground }: Facts): Row {
+function mayRow({ mode, scope, model, modelProblem, caps, isBackground }: Facts): Row {
   if (model === null)
     return {
       name: "may",
@@ -47,13 +48,17 @@ function mayRow({ mode, model, modelProblem, caps, isBackground }: Facts): Row {
     };
   const parts = [
     `${MODE_NAMES[mode]}: ${MODE_WORDS[mode]}`,
-    mode === "plan" ? "nothing may change" : "the whole project",
+    mode === "plan" ? "nothing may change" : placesText(scope),
     `${model.name}, ${model.isLocal ? "only" : "NOT only"} on this computer`,
     capsText(caps, model.isLocal),
     ...(isBackground ? ["it works in the background"] : []),
   ];
   return { name: "may", text: parts.join(" · ") };
 }
+
+/** Without a place nobody has said less than the whole project. */
+const placesText = (scope: readonly string[]): string =>
+  scope.length === 0 || scope.includes(".") ? "the whole project" : `only ${scopeText(scope)}`;
 
 /** The money counts only where there is a price. */
 export function capsText(caps: Caps, isLocal: boolean): string {

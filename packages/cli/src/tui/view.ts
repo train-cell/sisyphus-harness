@@ -205,6 +205,15 @@ export class View {
     return last?.files ?? [];
   }
 
+  /** What a run has used before somebody goes on with it here. What it did then is not told again. */
+  hasUsed({ event_type, payload }: RunEvent): void {
+    if (event_type !== "status") return;
+    const { phase, turn, use } = payload as Payload;
+    if (phase === "request") this.spent.turns = Number(turn);
+    if (phase === "answer" || phase === "retry") this.#uses(use);
+    if (phase === "answer") this.#fills(use);
+  }
+
   show(event: RunEvent): void {
     const payload = event.payload as Payload;
     switch (event.event_type) {
@@ -279,7 +288,7 @@ export class View {
         this.#closeText();
         this.#add({
           kind: "check",
-          name: textOf(payload.check_id),
+          name: oneLine(textOf(payload.check_id), 80),
           outcome: textOf(payload.outcome),
           detail: oneLine(textOf(payload.detail), 2_000),
           isRequired: payload.required === true,
@@ -307,15 +316,19 @@ export class View {
   #answered(payload: Payload): void {
     this.#closeText();
     this.#uses(payload.use);
-    const { usage } = (payload.use ?? {}) as { usage?: Receipt["usage"] };
-    if (usage?.input_uncached_tokens != null) {
-      const used =
-        usage.input_uncached_tokens + (usage.input_cached_tokens ?? 0) + (usage.output_tokens ?? 0);
-      this.context = { ...this.context, used };
-    }
+    this.#fills(payload.use);
     if (typeof payload.refused === "string")
       this.#say("warn", `the answer was refused: ${payload.refused}`);
     this.#activity = "works";
+  }
+
+  /** How full the memory of the model is after an answer. */
+  #fills(use: JsonValue | undefined): void {
+    const { usage } = (use ?? {}) as { usage?: Receipt["usage"] };
+    if (usage?.input_uncached_tokens == null) return;
+    const used =
+      usage.input_uncached_tokens + (usage.input_cached_tokens ?? 0) + (usage.output_tokens ?? 0);
+    this.context = { ...this.context, used };
   }
 
   #uses(use: JsonValue | undefined): void {
@@ -343,7 +356,7 @@ export class View {
 
   #starts(key: string, payload: Payload, isInside: boolean, at: string): void {
     this.#closeText();
-    const tool = textOf(payload.tool);
+    const tool = oneLine(textOf(payload.tool), 80);
     const summary = visible(textOf(payload.summary)) || tool;
     const call = this.#add({
       kind: "call",
@@ -363,7 +376,7 @@ export class View {
     let call = this.#calls.get(key);
     if (call === undefined) {
       this.#closeText();
-      const tool = textOf(payload.tool);
+      const tool = oneLine(textOf(payload.tool), 80);
       const known = {
         kind: "call",
         tool,
@@ -377,7 +390,7 @@ export class View {
       call = this.#add({ ...known, summary, at: Date.parse(at) }) as Call;
     }
     call.state = payload.ok === true ? "done" : "failed";
-    call.code = payload.ok === true ? null : textOf(payload.code) || "failed";
+    call.code = payload.ok === true ? null : oneLine(textOf(payload.code), 40) || "failed";
     call.ms = typeof payload.ms === "number" ? payload.ms : Math.max(0, Date.parse(at) - call.at);
     call.rev += 1;
     this.#calls.delete(key);

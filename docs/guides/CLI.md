@@ -122,6 +122,7 @@ questions and receipts as `run`.
 | Tab | while a task works: keeps the words for after it. Else: completes a name |
 | Shift-Enter, Ctrl-J | a new line |
 | Esc, Ctrl-C | stops the task. Once more: leaves |
+| Ctrl-Z | back to the shell, when no task works here. `fg` brings the interface back |
 | Ctrl-O | opens or closes what was changed |
 | PageUp, PageDown | read back and forth |
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
@@ -130,7 +131,8 @@ questions and receipts as `run`.
 skill of the project is sent by `/NAME` too. A task that works here ends when you leave. After `/background on` the next ones work on, and `/watch` comes
 back to them. The first line says `background` then.
 
-`--plain` takes a whole word and Enter for each answer. `NO_COLOR` takes the colors away, `--no-banner` the picture, and
+`--plain` takes a whole word and Enter for each answer. The words of the model begin with `agent:` there, or are set in by two columns.
+`NO_COLOR` takes the colors away, `--no-banner` the picture, and
 `REDUCED_MOTION=1` everything that moves.
 
 ## Scripts and CI

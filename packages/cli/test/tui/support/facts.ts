@@ -26,6 +26,7 @@ export const facts = (more: object = {}): Facts =>
     model,
     modelProblem: null,
     mode: "ask",
+    scope: [],
     caps: { max_tokens: 1_000_000, max_turns: 60, max_wall_ms: 2_700_000, max_cost_usd: 1 },
     skills: 2,
     commands: 1,

@@ -11,7 +11,8 @@ import type { ExitCode } from "./exit.ts";
 
 export type Form = "human" | "json" | "jsonl";
 
-function withoutHome(text: string, home: string | undefined): string {
+/** Failures are pasted into reports, so they do not say how the home folder of the person is called. */
+export function withoutHome(text: string, home: string | undefined): string {
   if (home === undefined || !home.startsWith("/") || home === "/") return text;
   let real = home;
   try {

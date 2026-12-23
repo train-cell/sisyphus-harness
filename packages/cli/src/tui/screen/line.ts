@@ -24,6 +24,8 @@ export interface KeyMeanings {
   queue(text: string): void;
   toggleChanges(): void;
   leave(): void;
+  /** Gives the terminal back to the shell for a while. */
+  suspend(): void;
   say(text: string | null): void;
   /** Asks the question for its answer when no other key has followed. */
   hold(question: OpenQuestion): void;
@@ -72,6 +74,7 @@ export class MessageLine implements Component, Focusable {
     const question = this.#means.question();
     if (matchesKey(data, "ctrl+c")) this.#interrupt(data);
     else if (matchesKey(data, "escape")) this.#escape(data);
+    else if (matchesKey(data, "ctrl+z")) this.#means.suspend();
     else if (matchesKey(data, "ctrl+o")) this.#means.toggleChanges();
     else if (matchesKey(data, "ctrl+d") && !this.hasDraft) this.#means.leave();
     else if (question !== null) this.#atQuestion(question, data);

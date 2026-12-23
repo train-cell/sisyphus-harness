@@ -3,18 +3,17 @@
  * It draws nothing. A task goes through the same commands as on the command line (`run`, `resume`), so both do exactly the same.
  */
 import { resolve } from "node:path";
-import type { KernelClient } from "@harness/protocol";
-import { SessionMessages, SessionQueue, SessionTrees } from "@harness/runtime";
+import { SessionMessages } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
 import { readArguments } from "../arguments.ts";
-import { codeOf, messageOf } from "../cause.ts";
+import { codeOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
 import { run } from "../commands/run.ts";
-import { UsageError } from "../errors.ts";
+import { Interrupted, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
-import type { Form } from "../output.ts";
+import { type Form, withoutHome } from "../output.ts";
 import { findRun, shortId } from "../runs.ts";
 import type { Look } from "../show/look.ts";
 import type { Stage } from "../work/attend.ts";
@@ -22,7 +21,9 @@ import type { Caps } from "../work/budget.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { Choices } from "./choices.ts";
+import { findConversation, hasEnded } from "./conversation.ts";
 import type { Facts } from "./facts.ts";
+import { startNext } from "./next.ts";
 import { whyOf } from "./once-more.ts";
 import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
@@ -30,7 +31,7 @@ import { asTyped, type Completion, completionsOf, slashIn } from "./slash.ts";
 import type { Place } from "./strip.ts";
 import { type Ask, type Begun, type How, Task } from "./task.ts";
 import type { View } from "./view.ts";
-import { contractFor, spelledIn, textsOf } from "./words.ts";
+import { spelledIn, textsOf } from "./words.ts";
 
 /** What the desk needs from whatever draws it. */
 export interface Front {
@@ -75,6 +76,8 @@ export class Desk {
   #task: Task | null = null;
   /** A command that takes its time, for example one that asks a server. */
   #command: AbortController | null = null;
+  /** The conversation with which the screen begins. Words that come before it is there wait for it. */
+  #opening: Promise<void> | null = null;
   /** The screen has closed, so nothing begins any more. */
   #isClosed = false;
 
@@ -130,8 +133,11 @@ export class Desk {
 
   /** Files first: they answer at once. The kernel is asked only when there is a model, because without one nothing can begin. */
   async open(sessionId?: string): Promise<void> {
-    await this.look();
-    if (sessionId !== undefined) await this.goTo(sessionId);
+    this.#opening = this.look().then(() =>
+      sessionId === undefined ? undefined : this.goTo(sessionId),
+    );
+    await this.#opening;
+    this.#opening = null;
     await this.#outlook.askKernel();
   }
 
@@ -142,7 +148,7 @@ export class Desk {
 
   /** Enter: words for the task that works, a command, or a new task. */
   async submit(text: string): Promise<void> {
-    if (text.trim() === "") return;
+    if (text.trim() === "" || (this.#opening !== null && !(await this.#isOpen()))) return;
     const called = slashIn(text);
     if (called !== null)
       return this.safely(async () => called.command.run(this, called.words, called.rest));
@@ -150,15 +156,24 @@ export class Desk {
     return this.#begin(text);
   }
 
+  /** False when the screen closed before the conversation was there. */
+  async #isOpen(): Promise<boolean> {
+    // intentionally ignored: whoever has opened it gets the error, and the screen ends with it
+    await this.#opening?.catch(() => undefined);
+    return !this.#isClosed;
+  }
+
   /** Words for after the task that works. */
   async queue(text: string): Promise<void> {
+    if (this.#opening !== null && !(await this.#isOpen())) return;
     if (text.trim() === "") return this.say("say what is to be done after this task");
     const called = slashIn(text);
     if (called !== null) {
       this.front.putBack(text);
       return this.say(`/${called.command.name} is done at once, it does not wait`);
     }
-    if (this.#task === null && this.#sessionId === null) return this.#begin(text);
+    // Before its first task a conversation has none after which something could wait.
+    if (this.#task === null && this.view.runId === null) return this.#begin(text);
     await this.#send(text, "queue");
     if (this.#task === null) await this.next();
   }
@@ -223,28 +238,23 @@ export class Desk {
     const sessionId = this.#sessionId;
     if (this.#isClosed || this.#task !== null || last === null || sessionId === null) return;
     if (this.view.waiting.length === 0) return;
-    const system = await this.kernel.system();
-    const { mode, caps } = this.choices;
-    const found = await new SessionQueue(system, sessionId).startNext(({ text }, runId) => {
-      const waiting = { text, runId, sessionId, last: last.contract, mode, caps };
-      return contractFor(waiting, this.#io.env, this.kernel.appHome);
+    const { mode, caps, model } = this.choices;
+    const found = await startNext({
+      system: await this.kernel.system(),
+      sessionId,
+      choices: { mode, caps, model, last },
+      env: this.#io.env,
+      appHome: this.kernel.appHome,
+      note: (text) => this.say(asTyped(text)),
     });
     if (found === null) return;
-    const { message, contract, grant } = found;
-    this.view.waitsNoMore(message.id);
-    if (grant === null) {
-      const id = shortId(contract);
+    const { messageId, text, runId, job } = found;
+    this.view.waitsNoMore(messageId);
+    if (job === null) {
+      const id = shortId({ run_id: runId });
       return this.say(`this task was begun before and has not ended: /resume ${id}`);
     }
-    const { nodes } = await new SessionTrees(system).read(sessionId);
-    const job = {
-      grant,
-      model: this.choices.model ?? last.model,
-      after: nodes.findLast((node) => node.run_id !== contract.run_id)?.entry.entry_id ?? null,
-      hasServers: contract.tool_classes.includes("mcp"),
-      goalMessage: message.id,
-    };
-    await this.works(message.text, (on) => {
+    await this.works(text, (on) => {
       const patienceMs = patienceOf(on.given, isBackground);
       return goOn(on, { ...job, patienceMs }, isBackground);
     });
@@ -275,8 +285,7 @@ export class Desk {
     }
     await this.#ended(task);
     if (isDone) await this.safely(() => this.next());
-    else if (this.view.waiting.length > 0)
-      this.say("a message still waits: /next begins it, /back takes it back");
+    else if (this.view.waiting.length > 0) this.say(STILL_WAITS);
   }
 
   /** Follows a run that somebody else works on. */
@@ -301,16 +310,20 @@ export class Desk {
 
   #newTask(how: How, goal: string | null): Task {
     const { view, kernel, front } = this;
-    const onBegin = (begun: Begun) => this.#hasBegun(begun);
+    const onBegin = (begun: Begun) => {
+      this.#hasBegun(begun);
+      // It can be another place: a copy with a branch of its own.
+      void this.safely(() => this.look());
+    };
     const task = new Task({ how, goal, view, kernel, ask: this.ask, onBegin });
     this.#task = task;
     front.changed();
     return task;
   }
 
-  #hasBegun({ contract, model, sessionId }: Begun): void {
+  #hasBegun({ contract, model, scope, sessionId }: Begun): void {
     this.#sessionId = sessionId;
-    this.choices.last = { contract, model };
+    this.choices.last = { contract, model, scope };
     this.front.changed();
   }
 
@@ -354,24 +367,24 @@ export class Desk {
     return "stops";
   }
 
-  /** The screen closes. A task that works here comes to its end first, but not for ever. False: it was still at work. */
+  /** The screen closes. A task that works here comes to its end first, but not for ever. False: it was still at work, or not yet there. */
   async close(patienceMs: number): Promise<boolean> {
     this.#isClosed = true;
     this.#command?.abort();
     this.#outlook.close();
     const task = this.#task;
     if (task === null) return true;
-    if (task.how !== "here") {
-      task.stopLooking();
-      return true;
-    }
-    task.askToStop(() => undefined);
+    const isHere = task.how === "here";
+    if (isHere) task.askToStop(() => undefined);
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<boolean>((done) => {
       timer = setTimeout(done, patienceMs, false);
     });
-    const isOver = await Promise.race([task.ended.then(() => true), late]);
+    // One that goes on elsewhere has to be there first, so that somebody can say which one it is.
+    const over: Promise<unknown> = isHere ? task.ended : task.begun;
+    const isOver = await Promise.race([over.then(() => true), late]);
     clearTimeout(timer);
+    task.stopLooking();
     return isOver;
   }
 
@@ -399,23 +412,15 @@ export class Desk {
   /** Shows a conversation of before and goes on with it. */
   async goTo(typed: string): Promise<void> {
     const system = await this.kernel.system();
-    const { sessions } = await system.call("ledger.session_list", { limit: 500 });
-    const like = sessions.filter((one) => one.session_id.startsWith(typed));
-    const [session] = like;
-    if (session === undefined) throw new UsageError(`there is no session "${typed}"`);
-    if (like.length > 1)
-      throw new UsageError(
-        `"${typed}" is the beginning of ${like.length} sessions. Type more of it`,
-      );
-    const { session_id } = session;
+    const { sessionId, runs, before, waiting } = await findConversation(system, typed);
     this.view.clear();
-    this.#sessionId = session_id;
-    this.choices.last = null;
-    const { runs } = await system.call("run.list", { session_id, limit: 20 });
+    this.#sessionId = sessionId;
+    this.choices.last = before;
     for (const { run_id } of runs.toReversed()) await this.#readAgain(run_id);
-    await this.#waitingAgain(system, session_id);
+    this.view.wait(waiting);
+    if (waiting.length > 0) this.say(STILL_WAITS);
     const [last] = runs;
-    if (last !== undefined && !HAS_ENDED.has(last.state)) {
+    if (last !== undefined && !hasEnded(last)) {
       const id = shortId(last);
       this.say(
         `its last run has not ended: /watch ${id} follows it, /resume ${id} goes on with it`,
@@ -430,15 +435,6 @@ export class Desk {
     const ask: Ask = async () => null;
     const task = new Task({ how: "elsewhere", goal: null, view, kernel, ask, onBegin });
     await task.readAgain(runId);
-  }
-
-  async #waitingAgain(system: KernelClient, sessionId: string): Promise<void> {
-    const waiting = await new SessionMessages(system, sessionId).waiting();
-    this.view.wait(
-      waiting.flatMap(({ id, text, kind }) => (kind === "job" ? [] : [{ id, text, kind }])),
-    );
-    if (this.view.waiting.length > 0)
-      this.say("a message still waits: /next begins it, /back takes it back");
   }
 
   /** Runs a command of the command line, which Esc stops. */
@@ -491,17 +487,15 @@ export class Desk {
   }
 
   tell(error: unknown): void {
-    if (error instanceof UsageError) this.say(asTyped(messageOf(error)));
-    else this.view.note(`${whyOf(error)} (${codeOf(error)})`, "bad");
+    const { HOME } = this.#io.env;
+    const why = withoutHome(whyOf(error), HOME);
+    if (error instanceof Interrupted) this.view.note(`stopped: ${why}`);
+    else if (error instanceof UsageError) this.say(asTyped(why));
+    else this.view.note(`${why} (${codeOf(error)})`, "bad");
   }
 }
 
-const HAS_ENDED: ReadonlySet<string> = new Set([
-  "succeeded",
-  "failed",
-  "cancelled",
-  "budget_exhausted",
-]);
+const STILL_WAITS = "a message still waits: /next begins it, /back takes it back";
 
 /** `run`, `resume` and `goOn` hand on what they are called with, so the stage comes to `attend`. */
 const staged = (on: Invocation, stage: Stage): Invocation & { readonly stage: Stage } => ({

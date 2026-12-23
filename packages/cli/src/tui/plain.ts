@@ -33,6 +33,10 @@ const YES = /^(?:yes|ναι)$/i;
 const NO = /^(?:no|όχι|οχι)$/i;
 const CLOSER = /^(?:closer|κοντά|κοντα)$/i;
 
+/** How the lines of the interface itself begin. When the model begins one like this, it is said whose words they are. */
+const OWN =
+  /^\s*(?:you|runs|done|failed|passed|not known|look at this|changed|result|error|note|now|waits|question|command|type yes|the question|it stops|ctrl)\b/i;
+
 /** The words for the signs of the screen. */
 const WORDS: Partial<Record<Block["kind"], Readonly<Record<string, string>>>> = {
   person: { "❯": "you: " },
@@ -196,9 +200,11 @@ export class Plain implements Front {
   #isAnswer(question: Open, word: string): boolean {
     const { shown, since, mayBeHalf, end } = question;
     question.mayBeHalf = false;
-    const isYes = YES.test(word);
-    if (CLOSER.test(word)) this.#sayQuestion(shown, true);
-    else if (!isYes && !NO.test(word)) return false;
+    // Some keyboards send a letter and its accent as two signs.
+    const said = word.normalize("NFC");
+    const isYes = YES.test(said);
+    if (CLOSER.test(said)) this.#sayQuestion(shown, true);
+    else if (!isYes && !NO.test(said)) return false;
     else if (mayBeHalf || Date.now() - since < SETTLE_MS)
       this.#line(
         "note: that may have been typed before the question. Listen to it, and answer once more.",
@@ -282,7 +288,11 @@ export class Plain implements Front {
     const to = isOpen ? text.lastIndexOf("\n") + 1 : text.length;
     if (to <= from) return;
     this.#said.set(id, to);
-    this.#line(text.slice(from, to).replace(/\n$/, "").split("\n").map(asSigns).join("\n"));
+    const lines = text.slice(from, to).replace(/\n$/, "").split("\n").map(asSigns);
+    for (const [at, line] of lines.entries()) {
+      const isFirst = from === 0 && at === 0;
+      this.#line(isFirst || OWN.test(line) ? `agent: ${line.trimStart()}` : `  ${line}`.trimEnd());
+    }
   }
 
   #line(text: string): void {

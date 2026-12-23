@@ -12,6 +12,8 @@ export interface Last {
   readonly contract: Contract;
   /** `provider/model`. */
   readonly model: string;
+  /** What the conversation may change. */
+  readonly scope: readonly string[];
 }
 
 const BUDGET_SHAPE = { name: "budget", places: ["SIZE?"], options: BUDGET_OPTIONS } as const;
@@ -44,6 +46,10 @@ export class Choices {
   get mode(): Mode {
     const before = this.last?.contract.mode;
     return this.#mode ?? (before === undefined || before === "sandbox_eval" ? "ask" : before);
+  }
+  /** What the next task may change, if its mode changes anything. Empty: nobody has said less than the whole project. */
+  get scope(): readonly string[] {
+    return this.last?.scope ?? [];
   }
   get caps(): Caps {
     if (this.#budget.length === 0 && this.last !== null) return this.last.contract.caps;

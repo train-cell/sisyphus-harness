@@ -6,7 +6,7 @@ import type { Caps } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { contractOf, type Mode } from "../work/contract.ts";
 import { type Spelled, spelledOut } from "../work/named.ts";
-import { projectAt } from "../work/project.ts";
+import { type FoundProject, projectAt } from "../work/project.ts";
 import type { OwnText } from "./slash.ts";
 import type { Contract } from "./task.ts";
 
@@ -37,29 +37,39 @@ export interface Waiting {
   readonly runId: string;
   readonly sessionId: string;
   readonly last: Contract;
+  /** What the conversation may change. A plan before it does not say that. */
+  readonly scope: readonly string[];
   readonly mode: Mode;
   readonly caps: Caps;
 }
 
 /** The words of a message give no right. All but the goal is from the conversation, or from what the person has chosen here. */
 export async function contractFor(
-  { text, runId, sessionId, last, mode, caps }: Waiting,
-  env: Io["env"],
-  appHome: string,
+  { text, runId, sessionId, last, scope, mode, caps }: Waiting,
+  around: {
+    readonly env: Io["env"];
+    readonly appHome: string;
+    /** The copy of the project, when the task works in one of its own. */
+    readonly inCopy: (project: FoundProject) => Promise<FoundProject>;
+  },
 ): Promise<Contract> {
   const { root } = last.project;
-  const { goal } = await spelledIn(text, root, appHome);
+  const { goal } = await spelledIn(text, root, around.appHome);
+  const found = { ...(await projectAt(root, around.env)), ref: last.project };
+  const project = await around.inCopy(found);
   return contractOf({
     runId,
     sessionId,
-    project: { ...(await projectAt(root, env)), ref: last.project },
+    project,
     goal,
     mode,
     checks:
-      mode === last.mode ? last.acceptance_checks : checksFor(mode, [], await testCommandOf(root)),
+      mode === last.mode
+        ? last.acceptance_checks
+        : checksFor(mode, [], await testCommandOf(project.ref.root)),
     privacy: last.privacy,
     caps,
-    scope: last.mode === "plan" ? [] : last.editable_scope,
+    scope,
     hasServers: last.tool_classes.includes("mcp"),
   });
 }

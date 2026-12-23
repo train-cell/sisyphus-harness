@@ -5,6 +5,7 @@ import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from
 import { UsageError } from "../errors.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import type { ChosenModel } from "./provider.ts";
+import { scopeOf } from "./scope.ts";
 
 /** What a worker needs. It goes to another process as text, and its token is worth the run. */
 export interface Job {
@@ -52,7 +53,7 @@ export interface Earlier {
   readonly tree: SessionTree;
   /** The contract of its last run. A follow-up keeps its limits. */
   readonly contract: TaskContract;
-  /** What its runs may change. A plan may change nothing, so then it is the one of the run before. */
+  /** What its runs may change, also when the last one was a plan. */
   readonly scope: readonly string[];
   /** The model that it worked with. */
   readonly model: string;
@@ -95,15 +96,10 @@ export async function earlier(
   if (last === null)
     throw new UsageError("this conversation has no run, so there is nothing to go on with");
   const { contract } = await system.call("run.get", { run_id: last });
-  const changing = contract.mode === "plan" ? runs.find(({ mode }) => mode !== "plan") : undefined;
-  const limits =
-    changing === undefined
-      ? contract
-      : (await system.call("run.get", { run_id: changing.run_id })).contract;
   return {
     tree,
     contract,
-    scope: limits.editable_scope,
+    scope: await scopeOf(system, session.session_id, contract),
     model: session.model_profile,
     isFork: runs.length === 0,
     home: session.repo_root,

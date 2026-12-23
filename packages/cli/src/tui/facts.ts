@@ -44,6 +44,8 @@ export interface Facts {
   readonly model: ChosenModel | null;
   readonly modelProblem: string | null;
   readonly mode: Mode;
+  /** The places that the next task may change. */
+  readonly scope: readonly string[];
   readonly caps: Caps;
   readonly skills: number;
   readonly commands: number;
@@ -56,7 +58,7 @@ export interface Facts {
   readonly kernel: KernelFacts | "asking" | Error | null;
 }
 
-export type FileFacts = Omit<Facts, "mode" | "caps" | "isBackground" | "kernel">;
+export type FileFacts = Omit<Facts, "mode" | "scope" | "caps" | "isBackground" | "kernel">;
 
 export async function fileFacts(
   { env, cwd }: Pick<Io, "env" | "cwd">,

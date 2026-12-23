@@ -17,6 +17,7 @@ import { View } from "./view.ts";
 const PATIENCE_MS = 10_000;
 /** What still works then has so long to see that its kernel connection is closed. */
 const LAST_MS = 500;
+const AWAKE_MS = 100;
 
 interface Surface extends Front {
   attach(desk: SeenDesk): void;
@@ -101,9 +102,17 @@ const screenOf: Opens = async ({ io }, preferences, view, end) => {
     colors: colorsOf(io),
     preferences,
     onLeave: () => end({ why: "left" }),
+    suspend,
     onCrash: (error) => end({ why: "broken", error }),
   });
 };
+
+/** Stops the whole group, as the terminal does it for any other program. The shell's `fg` lets it go on. */
+function suspend(again: () => void): void {
+  process.kill(0, "SIGTSTP");
+  // Time goes on while the program is stopped, so this comes at once when it goes on. It also comes where no shell can stop it.
+  setTimeout(again, AWAKE_MS);
+}
 
 /** The terminal is the one of the shell again. What works here comes to its end, and the last lines say how to go on. */
 async function close(
@@ -112,18 +121,25 @@ async function close(
   ending: End,
   isHurried: Promise<false>,
 ): Promise<ExitCode> {
-  const { task, sessionId } = desk;
-  const run = task?.known?.runId;
-  const id = run === undefined ? null : shortId({ run_id: run });
+  const { task } = desk;
   const isCut = task !== null && task.how === "here";
   if (isCut) output.note("· the task is stopped, and its record is finished. Ctrl-C does not wait");
   const isOver = await Promise.race([desk.close(PATIENCE_MS), isHurried]);
+  // Only now: it can have begun while the screen closed.
+  const { sessionId } = desk;
+  const run = task?.known?.runId;
+  const id = run === undefined ? null : shortId({ run_id: run });
   if (!isOver) {
     // Its work here could keep the program. The timer itself does not.
     setTimeout(() => process.exit(EXIT.interrupted), LAST_MS).unref();
-    if (id !== null)
-      output.note(`! it was cut off. To go on with it: ${BRAND.command} resume ${id}`);
-  } else if (task !== null && !isCut && id !== null)
+    process.once("exit", () => task?.dropCopies());
+    output.note(
+      id === null
+        ? `! nobody knows whether it has begun. What has not ended: ${BRAND.command} history --open`
+        : `! it was cut off. To go on with it: ${BRAND.command} resume ${id}`,
+    );
+  } else if (task !== null && id === null) output.note("· nothing was begun");
+  else if (task !== null && !isCut)
     output.note(`· the run goes on without this screen: ${BRAND.command} watch ${id}`);
   if (sessionId !== null)
     output.note(`· to go on with this conversation: ${BRAND.command} tui --session ${sessionId}`);

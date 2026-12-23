@@ -33,6 +33,8 @@ export interface ScreenOptions {
   readonly colors: Colors;
   readonly preferences: Preferences;
   readonly onLeave: () => void;
+  /** Lets the shell have the terminal, and calls `again` when this program is in front once more. */
+  readonly suspend: (again: () => void) => void;
   /** The drawing itself is broken. The terminal has been given back already. */
   readonly onCrash: (error: unknown) => void;
 }
@@ -59,6 +61,8 @@ export class Screen implements Front {
   #asked: Promise<unknown> = Promise.resolve();
   #startedAt = 0;
   #isRunning = false;
+  /** The shell has the terminal until somebody brings this program back. */
+  #isAsleep = false;
   #timer: NodeJS.Timeout | null = null;
   #said: string | null = null;
   /** The first screen says how things were when the conversation began. */
@@ -81,6 +85,7 @@ export class Screen implements Front {
       queue: (text) => this.#send(text, (desk) => desk.queue(text)),
       toggleChanges: () => this.toggleChanges(null),
       leave: options.onLeave,
+      suspend: () => this.#suspend(),
       say: (text) => {
         this.#said = text;
       },
@@ -95,6 +100,8 @@ export class Screen implements Front {
     content.addChild(this.#transcript);
     this.#scroll = new ScrollView(content, { follow: "end", primary: true, scrollbar: "auto" });
     this.#tui.setLayoutRoot(this.#layout());
+    // Without this the signal stops the program and leaves the terminal as it is: without echo and with this picture.
+    this.#tui.setSuspendSignalHandler(() => this.#suspend());
     view.onChange = () => this.changed();
   }
 
@@ -119,12 +126,36 @@ export class Screen implements Front {
 
   /** Gives the terminal back as it was. */
   stop(): void {
+    this.#isAsleep = false;
+    this.#letGo();
+    this.#question?.end(null);
+  }
+
+  #letGo(): void {
     if (!this.#isRunning) return;
     this.#isRunning = false;
     if (this.#timer !== null) clearTimeout(this.#timer);
     this.#timer = null;
-    this.#question?.end(null);
     this.#tui.stop({ preserveScreen: true });
+  }
+
+  #suspend(): void {
+    if (!this.#isRunning) return;
+    if (this.#desk?.task?.how === "here") {
+      // A program that is stopped does not tell the kernel that it lives, so its run would be given away.
+      this.#said = "a task works here and would be lost: stop it first";
+      this.changed();
+      return;
+    }
+    this.#letGo();
+    this.#isAsleep = true;
+    this.#options.suspend(() => {
+      if (!this.#isAsleep) return;
+      this.#isAsleep = false;
+      // Whoever comes back has to see the question again before a key counts.
+      if (this.#question !== null) this.#question.box.drawnAt = null;
+      this.start();
+    });
   }
 
   /** Names for Tab. They are read again when a project may have other ones. */
