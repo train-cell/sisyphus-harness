@@ -1,0 +1,43 @@
+{
+  "format": "router_rules/1",
+  "version": "1",
+  "min_tries": 20,
+  "rules": [
+    {
+      "id": "risky",
+      "when": { "risk": ["high"] },
+      "floor": 0.85,
+      "why": "a mistake here costs more than a dearer model"
+    },
+    {
+      "id": "large-project",
+      "when": { "project_size": ["large"], "task_class": ["feature", "refactor", "bug_fix"] },
+      "floor": 0.8,
+      "why": "a change in a large project touches parts that nobody named"
+    },
+    {
+      "id": "question",
+      "when": { "task_class": ["question", "research"] },
+      "floor": 0.7,
+      "why": "an answer changes nothing and can be asked for again"
+    },
+    {
+      "id": "small-work",
+      "when": { "task_class": ["small_edit", "bulk"] },
+      "floor": 0.75,
+      "why": "small changes have checks that find a mistake at once"
+    },
+    {
+      "id": "everything-else",
+      "when": {},
+      "floor": 0.8,
+      "why": "nothing special is known about this task"
+    }
+  ],
+  "fallback": {
+    "most": 1,
+    "wait_ms": 2000,
+    "after": ["rate_limit", "overloaded", "server_error", "timeout", "connection"]
+  },
+  "escalation": { "after_same_failures": 3, "most": 1 }
+}

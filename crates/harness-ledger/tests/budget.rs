@@ -48,6 +48,7 @@ fn reservation(run: &str, attempt: i64, tokens: i64, cost: Option<f64>) -> Reser
         provider_id: "provider-one".into(),
         tokens_high: tokens,
         cost_usd_high: cost,
+        turn: None,
     }
 }
 

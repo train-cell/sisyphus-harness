@@ -306,6 +306,7 @@ fn spend_and_schedule_a_crashed_worker_cannot_release_the_budget_of_another_afte
             provider_id: "provider-one".into(),
             tokens_high: 400,
             cost_usd_high: None,
+            turn: None,
         },
     )
     .unwrap();

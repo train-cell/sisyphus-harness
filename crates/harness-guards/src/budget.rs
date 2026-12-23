@@ -112,13 +112,16 @@ fn judge(limits: &Limits, wish: &Wish, used: &Use) -> Result<(), GuardError> {
             )?;
         }
     }
+    // What a turn may use holds for the call alone too, when nobody says to which turn it belongs.
+    check_cap("this turn", &limits.turn, &used.turn, call)?;
     check_cap(
         &format!("provider {} today", call.provider_id),
         &limits.of_provider(&call.provider_id),
         &used.provider_day,
         call,
     )?;
-    check_cap("today", &limits.day, &used.day, call)
+    check_cap("today", &limits.day, &used.day, call)?;
+    check_cap("this month", &limits.month, &used.month, call)
 }
 
 fn has_the_lease(wish: &Wish, used: &Use) -> Result<(), LedgerError> {
@@ -151,7 +154,8 @@ pub fn reserve_in(
 
 /// The same question without a reservation. Somebody else may be faster afterwards.
 pub fn check(ledger: &Ledger, limits: &Limits, wish: &Wish) -> Result<Use, LedgerError> {
-    let used = budget::use_of(ledger, &wish.call.run_id, &wish.call.provider_id)?;
+    let call = &wish.call;
+    let used = budget::use_of(ledger, &call.run_id, &call.provider_id, call.turn)?;
     has_the_lease(wish, &used)?;
     budget::fits_the_runs(&used, &wish.call)?;
     judge(limits, wish, &used)?;

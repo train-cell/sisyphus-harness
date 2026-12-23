@@ -26,6 +26,9 @@ pub struct Reservation {
     pub tokens_high: i64,
     /// The highest expected cost. `None` when the price is unknown, which is not zero.
     pub cost_usd_high: Option<f64>,
+    /// The turn of the run that the attempt belongs to. The attempts of one turn count together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<i64>,
 }
 
 /// One budget entry.
@@ -47,6 +50,9 @@ pub struct BudgetEntry {
     pub tokens: i64,
     /// Cost in US dollars. `None` means unknown.
     pub cost_usd: Option<f64>,
+    /// The turn of the run, when somebody said it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<i64>,
     /// When the entry was reserved.
     pub created_at: String,
 }
@@ -109,6 +115,10 @@ pub struct Use {
     pub provider_day: Totals,
     /// Everything today.
     pub day: Totals,
+    /// Everything of this month.
+    pub month: Totals,
+    /// The attempts of the turn that asks, without the new one. Nothing when it names no turn.
+    pub turn: Totals,
     pub now_ms: i64,
 }
 
@@ -131,7 +141,13 @@ pub fn reserve_in(
         ("/cost_usd_high", request.cost_usd_high),
     )?;
     let now_ms = ledger.now_ms();
-    let used = use_on(tx, &request.run_id, &request.provider_id, now_ms)?;
+    let used = use_on(
+        tx,
+        &request.run_id,
+        &request.provider_id,
+        request.turn,
+        now_ms,
+    )?;
     let run = &used.tree[0].run;
     if is_terminal(run.state) {
         return Err(LedgerError::InvalidTransition {
@@ -151,8 +167,8 @@ pub fn reserve_in(
     rule(&used)?;
     let entry_id = ledger.new_id("budget");
     tx.execute(
-        "INSERT INTO budget_entries (entry_id, run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8)",
+        "INSERT INTO budget_entries (entry_id, run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at, turn)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8, ?9)",
         params![
             entry_id,
             request.run_id,
@@ -161,16 +177,17 @@ pub fn reserve_in(
             day_text(now_ms),
             request.tokens_high,
             request.cost_usd_high,
-            utc_text(now_ms)
+            utc_text(now_ms),
+            request.turn
         ],
     )?;
     entry(tx, &entry_id)
 }
 
 /// What stands against the limits now, for a question that reserves nothing.
-pub fn use_of(ledger: &Ledger, run_id: &str, provider_id: &str) -> Result<Use> {
+pub fn use_of(ledger: &Ledger, run_id: &str, provider_id: &str, turn: Option<i64>) -> Result<Use> {
     let now_ms = ledger.now_ms();
-    ledger.read(|connection| use_on(connection, run_id, provider_id, now_ms))
+    ledger.read(|connection| use_on(connection, run_id, provider_id, turn, now_ms))
 }
 
 /// A place in the list of entries. What comes after it is newer, whatever the clock says.
@@ -196,7 +213,20 @@ pub fn totals_after(connection: &Connection, place: i64) -> Result<Totals> {
     totals_of(&mut statement, params![place])
 }
 
-fn use_on(connection: &Connection, run_id: &str, provider_id: &str, now_ms: i64) -> Result<Use> {
+fn use_on(
+    connection: &Connection,
+    run_id: &str,
+    provider_id: &str,
+    turn: Option<i64>,
+    now_ms: i64,
+) -> Result<Use> {
+    if turn.is_some_and(|turn| turn < 0) {
+        return Err(LedgerError::Schema {
+            code: "ERR_SCHEMA_RANGE",
+            path: "/turn".into(),
+            message: "a turn is zero or more".into(),
+        });
+    }
     let run = runs::load(connection, run_id)?;
     let tree = chain(connection, run)?
         .into_iter()
@@ -213,10 +243,23 @@ fn use_on(connection: &Connection, run_id: &str, provider_id: &str, now_ms: i64)
     )?;
     let provider_day = totals_of(&mut statement, params![today, provider_id])?;
     let day = totals_of(&mut statement, params![today, None::<&str>])?;
+    let first_of_month = format!("{}-01", &today[..7]);
+    let month = totals_of(&mut statement, params![first_of_month, None::<&str>])?;
+    let turn = match turn {
+        None => Totals::default(),
+        Some(turn) => {
+            let mut statement = connection.prepare(
+                "SELECT kind, tokens, cost_usd FROM budget_entries WHERE run_id = ?1 AND turn = ?2",
+            )?;
+            totals_of(&mut statement, params![run_id, turn])?
+        }
+    };
     Ok(Use {
         tree,
         provider_day,
         day,
+        month,
+        turn,
         now_ms,
     })
 }
@@ -497,7 +540,7 @@ fn entry(tx: &Transaction<'_>, entry_id: &str) -> Result<BudgetEntry> {
 fn entry_on(connection: &Connection, entry_id: &str) -> Result<BudgetEntry> {
     let row = connection
         .query_row(
-            "SELECT run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at
+            "SELECT run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at, turn
              FROM budget_entries WHERE entry_id = ?1",
             [entry_id],
             |row| {
@@ -510,6 +553,7 @@ fn entry_on(connection: &Connection, entry_id: &str) -> Result<BudgetEntry> {
                     row.get::<_, Option<i64>>(5)?,
                     row.get::<_, Option<f64>>(6)?,
                     row.get::<_, String>(7)?,
+                    row.get::<_, Option<i64>>(8)?,
                 ))
             },
         )
@@ -524,6 +568,7 @@ fn entry_on(connection: &Connection, entry_id: &str) -> Result<BudgetEntry> {
         kind: enum_of(&row.4)?,
         tokens: row.5.unwrap_or(0),
         cost_usd: row.6,
+        turn: row.8,
         created_at: row.7,
     })
 }

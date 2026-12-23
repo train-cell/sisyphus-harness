@@ -462,6 +462,25 @@ gets no right, however well it writes code.
 is. The kernel sees that the runs took place, with this model, and that none counts twice. Who measures a model again and again gets a
 lucky result at some time: the answer has the newest one only, and a person sees when it was made.
 
+## Which model a task was given to
+
+Appendix A has a table for the choice of a model, and Appendix B no method for it. M2.2 adds three.
+
+| Method | What it does |
+|---|---|
+| `route.record` | The runtime keeps a decision (`RouteDecision`), once for each step of a run and before the work. The same decision again gives the stored one, and another one for the same step is a conflict. It is refused when one of its eligible routes leaves the contract of the run (a model far away for a run that stays here, a provider that the contract does not name), when it chooses or shadows a route that was not eligible, when it says itself what was used, and when the run has ended |
+| `route.list` | Decisions with what became of them, the newest first, or those of one run: the state of the run, whether a check of it passed, its time, and what its attempts and those of its helpers were charged. A caller that works for one project gets the decisions of that project |
+| `route.outcomes` | From the newest 5000 decisions, for each model and kind of task: how many ended, how many of them with a passed check, what they cost and how long they took |
+
+**The numbers are the kernel's.** Which rule chose a model is said by the runtime. How the run ended, what it used and what it cost comes from its
+receipt and its budget. An outcome counts only work of a person: a measurement, a trial and a job of the calendar say nothing about real tasks. A
+run with two routes is a proof for neither of them, one that a person has stopped is no failure, and a cost that is not known makes the sum unknown.
+
+**Limits of a turn and a month.** A reservation can say to which turn of its run it belongs. `limits.json` has `turn` and `month` beside `day`
+(§8.5), with no number unless the owner writes one. All attempts of a turn count together, so a call that is made again uses what is left of its turn. A
+reservation that names no turn has to fit into the limit of a turn alone. The helpers of a run count against the limits of the run above them,
+and each of them has its own turns. A month is one of the calendar in UTC, and a clock that is set back does not give it a second time.
+
 ## What a worker writes
 
 Appendix B names no method with which the runtime writes about its run. M1.3 adds six (the table test lists them by name, and refuses

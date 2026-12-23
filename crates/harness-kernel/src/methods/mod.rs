@@ -12,6 +12,7 @@ pub mod kernel;
 pub mod ledger;
 mod provider;
 pub mod records;
+pub mod route;
 pub mod run;
 mod sandbox_settings;
 pub mod store;
@@ -275,6 +276,9 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.device_pair" => Some(trust_approvals::device_pair),
         "trust.device_verify" => Some(trust_approvals::device_verify),
         "trust.device_revoke" => Some(trust_approvals::device_revoke),
+        "route.record" => Some(route::record),
+        "route.list" => Some(route::list),
+        "route.outcomes" => Some(route::outcomes),
         "guards.acquire_lock" => Some(guards::acquire_lock),
         "guards.release_lock" => Some(guards::release_lock),
         "guards.check_budget" => Some(guards::check_budget),

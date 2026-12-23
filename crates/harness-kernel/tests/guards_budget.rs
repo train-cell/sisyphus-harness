@@ -296,3 +296,36 @@ fn the_resource_status_says_what_the_machine_says() {
     assert_eq!(machine["background_waits_for"], json!(["battery"]));
     assert_eq!(machine["away"]["is_on"], json!(false));
 }
+
+/// The owner limits a turn and a month while the kernel runs. The answer shows what both have used.
+#[test]
+fn a_turn_and_a_month_have_their_own_limits_and_their_own_sums() {
+    let (home, _kernel) = world(json!({}));
+    home.config(
+        "limits.json",
+        r#"{"day":{"max_cost_usd":5},"turn":{"max_tokens":100},"month":{"max_cost_usd":1}}"#,
+    );
+    let mut system = home.system();
+    let in_turn = |attempt, turn, tokens, cost| {
+        let mut wish = wish(attempt, tokens, Some(cost));
+        wish["turn"] = json!(turn);
+        wish
+    };
+    ok(&mut system, "guards.reserve", in_turn(1, 0, 60, 0.5));
+    let check = ok(&mut system, "guards.check_budget", in_turn(2, 0, 50, 0.0));
+    assert_eq!(check["fits"], json!(false));
+    assert_eq!(check["turn"]["reserved_tokens"], json!(60));
+    assert_eq!(check["month"]["cost_known_usd"], json!(0.5));
+    assert_eq!(
+        limit(&check, "/turn/max_tokens"),
+        &json!({"path": "/turn/max_tokens", "value": 100, "set_by": "owner"})
+    );
+    let said = check["refusal"]["message"].as_str().unwrap();
+    assert!(said.contains("this turn"), "{said}");
+    let entry = ok(&mut system, "guards.reserve", in_turn(2, 1, 100, 0.5));
+    assert_eq!(entry["turn"], json!(1));
+    assert_eq!(
+        refused(&mut system, "guards.reserve", in_turn(3, 2, 1, 0.01)),
+        "ERR_BUDGET_EXHAUSTED"
+    );
+}

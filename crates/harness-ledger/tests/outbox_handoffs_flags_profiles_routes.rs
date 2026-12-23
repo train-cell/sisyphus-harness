@@ -1,15 +1,13 @@
-//! The durable outbox, compaction handoffs, feature flags, model profiles and route decisions.
+//! The durable outbox, compaction handoffs, feature flags and model profiles. Route decisions have their tests in `routes.rs`.
 #![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
 mod common;
 
-use common::{contract, fresh_clocked, seed_session_on};
+use common::fresh_clocked;
 use harness_ledger::flags::{self, FlagSetting};
 use harness_ledger::handoffs::{self, NewHandoff};
 use harness_ledger::outbox::{self, OutboxState};
 use harness_ledger::profiles;
-use harness_ledger::routes::{self, NewDecision};
-use harness_ledger::runs::{self, CommandKey, SubmitRun};
 use serde_json::json;
 
 const NOW: &str = "2026-12-23T18:00:00.000Z";
@@ -291,68 +289,6 @@ fn staging(id: &str, settings: &serde_json::Value, expected: Option<&str>) -> pr
         settings: settings.clone(),
         expected: expected.map(str::to_owned),
     }
-}
-
-fn decision(run: &str, step: i64, selected: &str) -> NewDecision {
-    NewDecision {
-        run_id: run.into(),
-        step,
-        task_class: "δοκιμή".into(),
-        eligible: vec!["local-qwen".into(), "cloud-large".into()],
-        selected: selected.into(),
-        reason: "το φθηνότερο με επιτυχία".into(),
-        shadow_choice: Some("cloud-large".into()),
-        estimate: Some(json!({ "tokens": 900 })),
-        actual: None,
-    }
-}
-
-#[test]
-fn a_route_decision_is_written_once_and_its_actual_figures_once() {
-    let (_home, ledger, _clock) = fresh_clocked();
-    seed_session_on(&ledger, "session-one");
-    runs::submit(
-        &ledger,
-        SubmitRun {
-            key: CommandKey {
-                principal: "owner".into(),
-                command_id: "cmd-1".into(),
-            },
-            contract: contract("run-one", "session-one", "Διόρθωσε", &[("tests", true)]),
-            parent_run_id: None,
-        },
-    )
-    .unwrap();
-    let (first, replayed) = routes::record(&ledger, &decision("run-one", 1, "local-qwen")).unwrap();
-    assert!(!replayed);
-    assert_eq!(first.selected, "local-qwen");
-    let (_, replayed) = routes::record(&ledger, &decision("run-one", 1, "local-qwen")).unwrap();
-    assert!(replayed);
-    assert_eq!(
-        routes::record(&ledger, &decision("run-one", 1, "cloud-large"))
-            .unwrap_err()
-            .code(),
-        "ERR_COMMAND_CONFLICT"
-    );
-    let actual = routes::set_actual(&ledger, "run-one", 1, &json!({ "tokens": 870 })).unwrap();
-    assert_eq!(actual.actual, Some(json!({ "tokens": 870 })));
-    assert_eq!(
-        routes::set_actual(&ledger, "run-one", 1, &json!({}))
-            .unwrap_err()
-            .code(),
-        "ERR_COMMAND_CONFLICT"
-    );
-    assert_eq!(routes::list(&ledger, "run-one").unwrap().len(), 1);
-}
-
-#[test]
-fn a_route_outside_the_eligible_set_is_refused_so_a_choice_cannot_be_widened() {
-    let (_home, ledger, _clock) = fresh_clocked();
-    let widened = decision("run-one", 1, "external-unlisted");
-    assert_eq!(
-        routes::record(&ledger, &widened).unwrap_err().code(),
-        "ERR_CONTRACT_RULE"
-    );
 }
 
 fn switch(on: bool) -> serde_json::Value {

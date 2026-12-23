@@ -43,8 +43,12 @@ impl Default for Trials {
 /// Every limit that is not in the contract of a run.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Limits {
+    /// All attempts of one turn of a run.
+    pub turn: Cap,
     /// All runs and providers of a day.
     pub day: Cap,
+    /// All runs and providers of a calendar month (UTC).
+    pub month: Cap,
     /// Each provider that is not in `providers`.
     pub provider_day: Cap,
     pub providers: BTreeMap<String, Cap>,
@@ -54,6 +58,8 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
+            turn: Cap::default(),
+            month: Cap::default(),
             // Open point O3 of the plan: until the owner decides, nothing may cost money.
             day: Cap {
                 max_tokens: None,
@@ -95,7 +101,9 @@ impl CapText {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct LimitsText {
+    turn: CapText,
     day: CapText,
+    month: CapText,
     provider_day: CapText,
     providers: BTreeMap<String, CapText>,
     trials: Trials,
@@ -106,7 +114,9 @@ impl From<LimitsText> for Limits {
         let base = Self::default();
         let provider_day = text.provider_day.over(base.provider_day);
         Self {
+            turn: text.turn.over(base.turn),
             day: text.day.over(base.day),
+            month: text.month.over(base.month),
             provider_day,
             providers: text
                 .providers
@@ -171,10 +181,15 @@ impl Limits {
         let text: LimitsText =
             LimitsText::deserialize(&value).map_err(|_| unusable(Fault::WrongShape.as_str()))?;
         let limits = Self::from(text);
-        let is_usable = [&limits.day, &limits.provider_day]
-            .into_iter()
-            .chain(limits.providers.values())
-            .all(is_sound);
+        let is_usable = [
+            &limits.turn,
+            &limits.day,
+            &limits.month,
+            &limits.provider_day,
+        ]
+        .into_iter()
+        .chain(limits.providers.values())
+        .all(is_sound);
         if is_usable {
             let shown = limits.shown(&value);
             Ok((limits, shown))
@@ -203,7 +218,12 @@ impl Limits {
                 one(format!("{place}/max_cost_usd"), json!(cap.max_cost_usd)),
             ]
         };
-        let mut shown: Vec<Shown> = caps("/day", &self.day).into();
+        let mut shown: Vec<Shown> = [
+            caps("/turn", &self.turn),
+            caps("/day", &self.day),
+            caps("/month", &self.month),
+        ]
+        .concat();
         let of_all = caps("/provider_day", &self.provider_day);
         for (id, cap) in &self.providers {
             let id = id.replace('~', "~0").replace('/', "~1");

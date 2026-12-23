@@ -21,6 +21,7 @@ fn wish(run: &str, attempt: i64, tokens: i64, cost: Option<f64>) -> Wish {
             provider_id: "local".into(),
             tokens_high: tokens,
             cost_usd_high: cost,
+            turn: None,
         },
         lease_epoch: 0,
     }
@@ -185,7 +186,7 @@ fn an_unknown_price_needs_a_limit_of_tokens_or_time_and_is_never_free() {
         assert_eq!(ask(&Limits::default(), run), "ERR_PRICE_UNKNOWN", "{run}");
         assert_eq!(ask(&paid, run), "ok", "{run}");
     }
-    let used = entries::use_of(&world.ledger, "tokens", "local").unwrap();
+    let used = entries::use_of(&world.ledger, "tokens", "local", None).unwrap();
     assert_eq!(used.day.unknown_cost_entries, 3);
 }
 
@@ -305,6 +306,74 @@ fn midnight_gives_a_new_day_and_a_jump_back_does_not() {
         world.clock.set(back);
         assert_eq!(ask(3), "ERR_BUDGET_EXHAUSTED");
     }
+}
+
+/// NOW is in December: the next month is in another year.
+#[test]
+fn a_month_adds_its_days_and_ends_with_its_last_one() {
+    let world = World::new();
+    world.run("a", None, &json!({}));
+    world.run("b", None, &json!({}));
+    let limits = Limits {
+        month: Cap {
+            max_tokens: Some(10),
+            max_cost_usd: Some(1.0),
+        },
+        ..day(Some(8), Some(9.0))
+    };
+    let ask = |run: &str, attempt, tokens, cost| {
+        code(reserve(
+            &world,
+            &limits,
+            &wish(run, attempt, tokens, Some(cost)),
+        ))
+    };
+    assert_eq!(ask("a", 1, 8, 0.75), "ok");
+    world.clock.set(NOW + 24 * HOUR);
+    // The day is new, and the month has two tokens and a quarter left, for all runs together.
+    assert_eq!(ask("b", 1, 3, 0.0), "ERR_BUDGET_EXHAUSTED");
+    assert_eq!(ask("b", 1, 1, 0.5), "ERR_BUDGET_EXHAUSTED");
+    assert_eq!(ask("b", 1, 2, 0.25), "ok");
+    // 23 December 18:00 and eight days and six hours are the first moment of January.
+    let january = NOW + (8 * 24 + 6) * HOUR;
+    world.clock.set(january - 1);
+    assert_eq!(ask("a", 2, 1, 0.0), "ERR_BUDGET_EXHAUSTED");
+    world.clock.set(january);
+    assert_eq!(ask("a", 2, 8, 0.75), "ok");
+    // A clock that is set back does not give December a second time.
+    world.clock.set(NOW);
+    assert_eq!(ask("a", 3, 1, 0.0), "ERR_BUDGET_EXHAUSTED");
+}
+
+#[test]
+fn a_turn_counts_its_repeated_calls_together_and_a_call_without_a_turn_alone() {
+    let world = World::new();
+    world.run("a", None, &json!({}));
+    world.run("b", None, &json!({}));
+    let limits = Limits {
+        turn: Cap {
+            max_tokens: Some(10),
+            max_cost_usd: Some(0.5),
+        },
+        ..day(None, None)
+    };
+    let ask = |run: &str, attempt, turn, tokens, cost| {
+        let mut wish = wish(run, attempt, tokens, Some(cost));
+        wish.call.turn = turn;
+        code(reserve(&world, &limits, &wish))
+    };
+    assert_eq!(ask("a", 1, Some(1), 6, 0.25), "ok");
+    // The repeat of a failed call belongs to the same turn.
+    assert_eq!(ask("a", 2, Some(1), 5, 0.0), "ERR_BUDGET_EXHAUSTED");
+    assert_eq!(ask("a", 2, Some(1), 1, 0.5), "ERR_BUDGET_EXHAUSTED");
+    assert_eq!(ask("a", 2, Some(1), 4, 0.25), "ok");
+    // The next turn, and the same turn of another run, begin at nothing.
+    assert_eq!(ask("a", 3, Some(2), 10, 0.5), "ok");
+    assert_eq!(ask("b", 1, Some(1), 10, 0.5), "ok");
+    // Nobody can go round the limit by not saying the turn.
+    assert_eq!(ask("b", 2, None, 11, 0.0), "ERR_BUDGET_EXHAUSTED");
+    assert_eq!(ask("b", 2, None, 10, 0.5), "ok");
+    assert_eq!(ask("b", 3, Some(-1), 1, 0.0), "ERR_SCHEMA_RANGE");
 }
 
 #[test]

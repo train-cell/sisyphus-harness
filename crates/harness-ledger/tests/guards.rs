@@ -14,7 +14,6 @@ use harness_ledger::evolution::economics::{self, Economics};
 use harness_ledger::memory::{self, Layer, NoteDraft};
 use harness_ledger::outbox;
 use harness_ledger::profiles::{self, ProfileStatus, Staging};
-use harness_ledger::routes::{self, NewDecision};
 use harness_ledger::runs::{self, CancelRun, CommandKey, EventDraft, RunEventRequest, SubmitRun};
 use harness_ledger::{Ledger, LedgerError, blobs, sessions, spans};
 use harness_protocol::contracts_generated::run_generated::{EffectState, RunEventType, RunState};
@@ -371,26 +370,6 @@ fn a_message_that_was_delivered_does_not_fail_afterwards() {
     assert_eq!(code(late), "ERR_INVALID_TRANSITION");
     let stored = outbox::get(&ledger, &message.outbox_id).unwrap();
     assert_eq!((stored.attempts, stored.last_error), (0, None));
-}
-
-#[test]
-fn a_route_that_was_not_eligible_is_refused() {
-    let (_home, ledger) = with_run();
-    let decision = NewDecision {
-        run_id: RUN.into(),
-        step: 1,
-        task_class: "δοκιμή".into(),
-        eligible: vec!["local-qwen".into()],
-        selected: "cloud-large".into(),
-        reason: "faster".into(),
-        shadow_choice: None,
-        estimate: None,
-        actual: None,
-    };
-    assert_eq!(
-        refused_member(routes::record(&ledger, &decision)),
-        "/selected"
-    );
 }
 
 #[test]

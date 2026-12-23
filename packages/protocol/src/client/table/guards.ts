@@ -87,6 +87,8 @@ export interface BudgetWish {
   readonly provider_id: string;
   readonly tokens_high: number;
   readonly cost_usd_high?: number | null;
+  /** The turn of the run. All attempts of a turn count together against the limit of a turn. */
+  readonly turn?: number;
 }
 
 const budgetWish = object<BudgetWish>({
@@ -96,6 +98,7 @@ const budgetWish = object<BudgetWish>({
   provider_id: str,
   tokens_high: int,
   cost_usd_high: optional(nullable(num)),
+  turn: optional(int),
 });
 
 export interface BudgetRefusal {
@@ -144,6 +147,9 @@ export interface BudgetCheck {
   readonly run: BudgetTotals;
   readonly provider_day: BudgetTotals;
   readonly day: BudgetTotals;
+  readonly month: BudgetTotals;
+  /** The attempts of the turn that was asked about, and nothing when none was. */
+  readonly turn: BudgetTotals;
   readonly limits: LimitShown[];
 }
 
@@ -153,6 +159,8 @@ const budgetCheck = object<BudgetCheck>({
   run: budgetTotals,
   provider_day: budgetTotals,
   day: budgetTotals,
+  month: budgetTotals,
+  turn: budgetTotals,
   limits: list(limitShown),
 });
 
@@ -209,6 +217,8 @@ export interface BudgetReserve {
   readonly provider_id: string;
   readonly tokens_high: number;
   readonly cost_usd_high?: number | null;
+  /** The turn of the run. All attempts of a turn count together against the limit of a turn. */
+  readonly turn?: number;
 }
 
 const budgetReserve = object<BudgetReserve>({
@@ -218,6 +228,7 @@ const budgetReserve = object<BudgetReserve>({
   provider_id: str,
   tokens_high: int,
   cost_usd_high: optional(nullable(num)),
+  turn: optional(int),
 });
 
 export interface SwitchChange {

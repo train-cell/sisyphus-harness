@@ -361,6 +361,7 @@ fn the_charge_of_a_lost_worker_stays_counted() {
             provider_id: "local".into(),
             tokens_high: 700,
             cost_usd_high: None,
+            turn: None,
         },
     )
     .unwrap();

@@ -92,6 +92,10 @@ fn every_limit_says_who_set_it() {
     };
     let zero = ("0.0".to_owned(), SetBy::Default);
     assert_eq!(shown(None, "/day/max_cost_usd"), zero);
+    // Without a word of the owner a day costs nothing, so a turn and a month need no limit of their own.
+    for path in ["/turn/max_cost_usd", "/month/max_cost_usd"] {
+        assert_eq!(shown(None, path), ("null".to_owned(), SetBy::Default));
+    }
     let tokens = Some(r#"{"day":{"max_tokens":5}}"#);
     assert_eq!(shown(tokens, "/day/max_cost_usd"), zero);
     for (text, path, value) in [
@@ -106,6 +110,12 @@ fn every_limit_says_who_set_it() {
             r#"{"providers":{"a/b":{"max_tokens":7}}}"#,
             "/providers/a~1b/max_tokens",
             "7",
+        ),
+        (r#"{"turn":{"max_tokens":9}}"#, "/turn/max_tokens", "9"),
+        (
+            r#"{"month":{"max_cost_usd":30}}"#,
+            "/month/max_cost_usd",
+            "30.0",
         ),
         // What this provider does not name was written for all of them.
         (
@@ -129,7 +139,7 @@ fn every_limit_says_who_set_it() {
 
 #[test]
 fn a_file_that_cannot_be_used_is_not_the_same_as_no_file() {
-    let texts: [&[u8]; 14] = [
+    let texts: [&[u8]; 16] = [
         b"",
         b"null",
         b"[]",
@@ -140,6 +150,8 @@ fn a_file_that_cannot_be_used_is_not_the_same_as_no_file() {
         br#"{"day":{"max_cost_usd":-0.5}}"#,
         br#"{"day":{"max_cost_usd":1e999}}"#,
         br#"{"provider_day":{"max_tokens":"5"}}"#,
+        br#"{"turn":{"max_tokens":-1}}"#,
+        br#"{"month":{"max_cost_usd":-1}}"#,
         br#"{"trials":{"max_per_cluster":-3}}"#,
         br#"{"Day":{"max_tokens":1}}"#,
         br#"{"day":{"max_tokens":1},"day":{}}"#,

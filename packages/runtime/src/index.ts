@@ -66,3 +66,4 @@ export {
   Secret,
 } from "./providers/credentials.ts";
 export type { ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
+export { FAILURE_CLASSES, type FailureClass } from "./retry/policy.ts";
