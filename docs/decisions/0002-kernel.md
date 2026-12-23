@@ -49,9 +49,15 @@ All folders are 0700. The kernel refuses a folder that belongs to another user o
   `finalized`. On start every open journal row is compared with the file: new digest → finalize; old digest → revert; anything
   else → `needs_review`, and nothing is overwritten.
 - **Blobs and projects.** The same content is one file, but every project that stored it has its own right to read it. Appendix A has one
-  row per content, so the ledger gets one more table, `blob_access(sha256, project_id, created_at)`, with both columns as the key.
+  row per content, so the ledger gets one more table, `blob_access(sha256, project_id, stored_at)`, with both columns as the key.
   `blobs.project_id` names the first project. A read needs a row for the caller's project. Unknown content and content of another
   project give the same `ERR_NOT_FOUND`, so nobody learns what others have stored. The longer retention class wins.
+- **Retention classes**, the shortest first: `temporary` (diagnostics, the first to go on low disk), `session`, `evidence`, `permanent`
+  (versions of artifacts). The ledger and the store use the same four words.
+- **Cleanup of blobs.** The ledger decides and the store follows. In one transaction the ledger deletes the rows that have no reference,
+  are not `permanent`, and that no project has stored since the end of the grace period (14 days), and returns their digests. Then the
+  store deletes those files. A crash in between leaves a file without a row, which the next cleanup removes. `stored_at` is the last
+  time that the project stored the content, so storing it again starts a new grace period. Storing and cleaning hold the same lock.
 - **Human drift.** If the live file differs from the promoted digest, rollback and promotion stop with `ERR_HUMAN_DRIFT_DETECTED`.
 - **Migrations** are numbered, run inside a transaction after a backup with `VACUUM INTO` and a free-space check. A newer schema is
   refused with `ERR_SCHEMA_TOO_NEW`. A damaged file gives `ERR_LEDGER_CORRUPT`. The kernel never replaces a missing or damaged ledger by an empty one:
