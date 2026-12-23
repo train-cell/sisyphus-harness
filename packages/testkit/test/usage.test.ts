@@ -57,6 +57,28 @@ describe("usage in four dialects", () => {
     });
   });
 
+  it.each([
+    ["cache_read_input_tokens", { inputCached: null, inputFresh: 250, inputTotal: null }],
+    ["cache_creation_input_tokens", { cacheWrite: null, inputFresh: null, inputTotal: null }],
+  ])(
+    "keeps an Anthropic number unknown when %s is missing, and never makes it 0",
+    (missing, expected) => {
+      const all: Record<string, unknown> = {
+        dialect: "anthropic",
+        input_tokens: 200,
+        cache_read_input_tokens: 1000,
+        cache_creation_input_tokens: 50,
+        output_tokens: 90,
+      };
+      delete all[missing];
+      expect(normalizeUsage(spec(all))).toMatchObject({
+        ...expected,
+        inputUncached: 200,
+        output: 90,
+      });
+    },
+  );
+
   it("reads Gemini cached content and adds thoughts to the output", () => {
     const counts = normalizeUsage(
       spec({

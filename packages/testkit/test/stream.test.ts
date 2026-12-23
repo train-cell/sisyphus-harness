@@ -190,6 +190,28 @@ describe("replay stream: failures", () => {
     expect(last.error.content).toEqual([{ type: "text", text: "Το σφά" }]);
   });
 
+  it("marks a whole tool call too when the answer breaks off after it", async () => {
+    const replay = createReplayStream(
+      cassetteOf([
+        {
+          chunks: [
+            { type: "tool_call", id: "c1", name: "edit_file" },
+            { type: "tool_args", text: '{"path":"a"}' },
+            { type: "text", text: "και μετά" },
+          ],
+          finish: "cut",
+        },
+      ]),
+    );
+    const last = lastOf(await collect(replay(testModel, userContext("x"))));
+    if (last.type !== "error") throw new Error("expected error");
+    expect(last.error.content[0]).toMatchObject({
+      type: "toolCall",
+      arguments: { path: "a" },
+      argumentsError: expect.stringContaining("ERR_PROVIDER_CUT"),
+    });
+  });
+
   it("marks a tool call cut inside its arguments as not complete", async () => {
     const replay = createReplayStream(
       cassetteOf([
