@@ -32,6 +32,6 @@
       "allowed_providers": []
     },
     "caps": {},
-    "deadline_utc": "2026-12-23T18:30:00Z"
+    "deadline_utc": "2099-01-01T00:00:00Z"
   }
 }

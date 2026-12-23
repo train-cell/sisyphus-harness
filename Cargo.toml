@@ -21,7 +21,7 @@ harness-protocol = { path = "crates/harness-protocol" }
 harness-store = { path = "crates/harness-store" }
 hmac = "=0.13.0"
 keyring = { version = "=4.2.0", default-features = false, features = ["v1"] }
-nix = { version = "=0.31.4", default-features = false, features = ["dir", "fs", "process", "signal", "socket", "user"] }
+nix = { version = "=0.31.4", default-features = false, features = ["dir", "fs", "process", "resource", "signal", "socket", "user"] }
 proptest = "=1.12.0"
 rand = "=0.10.5"
 regex = "=1.13.2"
@@ -35,6 +35,7 @@ tempfile = "=3.27.0"
 thiserror = "=2.0.21"
 time = { version = "=0.3.55", features = ["formatting", "parsing", "macros"] }
 toml = { version = "=1.2.3", default-features = false, features = ["std", "serde", "parse"] }
+tokenizers = { version = "=1.0.0", default-features = false, features = ["bpe", "convert", "regex", "unicode-scripts", "unigram", "wordlevel", "wordpiece"] }
 unicode-normalization = "=0.1.26"
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 

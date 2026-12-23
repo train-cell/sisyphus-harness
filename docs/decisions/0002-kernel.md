@@ -192,7 +192,7 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 41 reads, 51 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 44 reads, 51 writes with a
 `command_id`, one same-key write and three `not_safe` methods.
 
 - `command_id` (51 writes, every write except the four below): the call takes an optional `command_id`, an ID. With it, the write
@@ -376,7 +376,8 @@ was, so it is `unknown` after the start and is never sent again; somebody looks 
   dispatched becomes `unknown`, and the run goes to `reconciling`; without such an effect the run stays in its state. The reason is
   `worker_lost`. While the worker lives the answer is `ERR_WORKER_ALIVE`, also for the second of two callers that take the same run. Nothing
   forces a run from a living worker: a person cancels the run instead. One call at a time gives a run away (`workers::giving`), because the
-  sign of life of a new lease begins only after its commit.
+  sign of life of a new lease begins only after its commit. What still runs in the sandbox for the old lease is ended, also by `run.resume`,
+  `run.close` and `run.finish`: otherwise it would change the project under the eyes of the next worker. A repeat of the call ends nothing.
 - **`run.resume`** is the same for a run that waits or is paused: a worker that waits still holds its run, so the answer is
   `ERR_WORKER_ALIVE` while it lives. What it had prepared or dispatched becomes `unknown`, and the run then goes to `reconciling` with the
   reason `worker_lost`; without such an effect it goes to `queued`.
@@ -420,8 +421,8 @@ debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `l
 `store.blob.after_write`, `store.blob.after_rename`, `store.blob.after_take`, `store.switch.after_prepare`, `store.switch.after_replace`, `store.switch.after_switched`,
 `kernel.reply.before_send`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`,
 `kernel.guarded_intent.after_intent`, `kernel.guarded_intent.after_act`, `kernel.sandbox.after_intent`, `kernel.sandbox.after_effect`,
-`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.effect.after_dispatch`. A list function returns all of them, and a test kills the kernel at each one. A crash around the
-mark `dispatched` leaves an unknown effect that is never dispatched again.
+`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.effect.after_dispatch`. A list function returns all of them, and a test kills the kernel at each one. A crash around
+the mark `dispatched` leaves an unknown effect that is never dispatched again.
 
 Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends
 by SIGKILL and by nothing else, and a kill test accepts nothing else.

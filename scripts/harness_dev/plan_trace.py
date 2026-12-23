@@ -9,20 +9,28 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness_dev.plan import Plan, load_plan
-from harness_dev.repo import DEFAULT_ROOT, CheckError, code_tree, git, tracked_and_new_files
+from harness_dev.repo import (
+    DEFAULT_ROOT,
+    CheckError,
+    code_tree,
+    git,
+    is_ancestor,
+    only_records_since,
+    tracked_and_new_files,
+    uncommitted_files,
+)
 from harness_dev.results import RESULT_FILE
 
 COLUMNS = ("ID", "Plan", "Covers", "Requirement", "Code", "Test", "Result")
 STATES = {"planned", "building", "done"}
 CODE = re.compile(r"`([^`]+)`")
-SECTION = re.compile(r"§(\d+:[a-z0-9-]+|\d+(?:\.\d+)?|[A-D](?::[a-z0-9-]+)?|H\d+)|\b(H\d+)\b")
+SECTION = re.compile(r"§(\d+:[a-z0-9-]+|\d+(?:\.\d+)?|[A-D](?::[a-z0-9-]+)?|[HJ]\d+)|\b([HJ]\d+)\b")
 ROW_ID = re.compile(r"(?:M\d\.\d|gate-M\d|sections)-R\d+")
 LIVE = "pending-live"
 FOLDER = "docs/trace"
@@ -79,15 +87,46 @@ class Results:
     code_tree: str
     mode: str
     dirty: bool
+    ok: bool
+    commit: str
 
     @staticmethod
-    def load(root: Path) -> Results | None:
-        path = root / RESULT_FILE
+    def load(root: Path, name: str = RESULT_FILE) -> Results | None:
+        path = root / name
         if not path.is_file():
             return None
         data = json.loads(path.read_text(encoding="utf-8"))
         steps = {name: item["status"] for name, item in data["steps"].items()}
-        return Results(data["tests"], steps, data["code_tree"], data["mode"], data["dirty"])
+        return Results(
+            data["tests"],
+            steps,
+            data["code_tree"],
+            data["mode"],
+            data["dirty"],
+            data["ok"],
+            data["commit"],
+        )
+
+    def doubts(self, root: Path, final: bool, run: str, again: str) -> list[str]:
+        """Why this run says nothing about the code in `root`. `final` wants it committed too.
+
+        A failed trace is no doubt: whoever asks here checks the same rows again.
+        """
+        failed = [name for name, state in self.steps.items() if state == "failed"]
+        found = [f"step {name} failed in the {run}" for name in failed if name != "trace"]
+        if not self.ok and not failed:
+            found.append(f"the {run} failed; {again}")
+        if self.code_tree != code_tree(root):
+            found.append(f"the {run} ran on other code; {again}")
+        if final and self.dirty:
+            found.append(f"the {run} ran with uncommitted changes; commit and {again}")
+        changed = uncommitted_files(root) if final else []
+        if changed:
+            names = ", ".join(changed[:3])
+            found.append(f"there are uncommitted changes now ({names}); commit and {again}")
+        if final and not only_records_since(root, self.commit):
+            found.append(f"the {run} ran on another commit; {again}")
+        return found
 
     def problem_with_group(self, prefix: str) -> str | None:
         found = {key: value for key, value in self.tests.items() if key.startswith(prefix)}
@@ -138,19 +177,9 @@ class Evidence:
         """Why the last full check says nothing about this code. `final` also wants a clean copy."""
         if self.results is None:
             return [f"there is no result of a full check; {RUN_CHECK}"]
-        found = [
-            f"step {name} failed in the last full check"
-            for name, state in self.results.steps.items()
-            if state == "failed" and name != "trace"
-        ]
+        found = self.results.doubts(self.root, final, "last full check", RUN_CHECK)
         if self.results.mode != "full":
             found.append(f"the last report is not a full check; {RUN_CHECK}")
-        if self.results.code_tree != code_tree(self.root):
-            found.append(f"the last full check ran on other code; {RUN_CHECK}")
-        if final and self.results.dirty:
-            found.append(
-                f"the last full check ran with uncommitted changes; commit and {RUN_CHECK}"
-            )
         return found
 
     def missing_code(self, item: str) -> str | None:
@@ -240,9 +269,13 @@ def read_trace(path: Path, root: Path) -> TraceFile:
             trace.header[header.group(1)] = header.group(2).strip()
         if not line.strip():
             columns = []
-        if not line.lstrip().startswith("|"):
-            continue
         cells = split_row(line)
+        if not line.lstrip().startswith("|"):
+            # Markdown shows such a line as a row of the table, so it must not get lost here.
+            is_row = columns or len(cells) == len(COLUMNS) or ROW_ID.match(cells[0])
+            if "|" in line and is_row:
+                trace.problems.append(f"{relative}:{number}: this row does not begin with |")
+            continue
         if cells[0] == "ID":
             columns = cells
             if tuple(cells) != COLUMNS:
@@ -276,12 +309,7 @@ def check_header(trace: TraceFile, root: Path) -> list[str]:
     if not re.fullmatch(r"[0-9a-f]{7,40}", merge):
         problems.append(f"{trace.name}: done without a merge commit")
     else:
-        known = subprocess.run(
-            ["git", "-C", str(root), "merge-base", "--is-ancestor", merge, "HEAD"],
-            capture_output=True,
-            check=False,
-        )
-        if known.returncode != 0:
+        if not is_ancestor(root, merge):
             problems.append(f"{trace.name}: merge commit {merge} is not part of this history")
         elif trace.name.startswith("M") and trace.name not in git(
             root, "log", "-1", "--format=%B", merge
@@ -307,7 +335,12 @@ def check_trace(trace: TraceFile, evidence: Evidence) -> list[str]:
     if trace.name in evidence.plan.cards:
         wanted = evidence.plan.anchors_of_chunk(trace.name)
         problems += uncovered(wanted, trace.rows, evidence.plan)
-    return problems
+    named = {name for row in trace.rows for name in row.sections}
+    return problems + [
+        f"{trace.name}: no row refers to §{name}, which it builds"
+        for name in evidence.plan.built_by.get(trace.name, ())
+        if name not in named
+    ]
 
 
 def check_ledger(root: Path, done: set[str]) -> list[str]:
@@ -387,7 +420,8 @@ def check_everything(
 def skeleton(plan: Plan, name: str) -> str:
     """A trace file with one open row for each anchor of a chunk or a gate."""
     if name in plan.cards:
-        title, read = plan.titles.get(name, ""), plan.cards[name].read
+        title = plan.titles.get(name, "")
+        read = ", ".join([plan.cards[name].read, *plan.built_by.get(name, ())])
         anchors = plan.anchors_of_chunk(name)
     else:
         milestone = name.removeprefix("gate-")

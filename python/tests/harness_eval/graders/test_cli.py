@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from harness_eval.graders import sandbox
 from harness_eval.graders.__main__ import main
+from harness_eval.graders.grading import WORK_BEGINS, grade
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 from tests.harness_eval.graders.conftest import code_draft, last_line, question_draft, task_dir
@@ -54,6 +55,45 @@ def test_grade_prints_a_receipt_and_exit_zero_for_a_good_answer(tmp_path: Path) 
     receipt = json.loads(result.stdout)
     assert receipt["verdict"] == "pass"
     assert next(item["name"] for item in receipt["checks"]) == "allowed-writes"
+
+
+def test_grade_says_when_it_has_read_everything_of_ours_and_begins_with_the_work(
+    tmp_path: Path,
+) -> None:
+    folder = task_dir(tmp_path, code_draft())
+    task = load_task(folder)
+    work = tmp_path / "work"
+    materialize(task, task.good, work)
+    assert _run(["grade", str(folder), str(work)], tmp_path).stderr == WORK_BEGINS + "\n"
+
+    # At that moment the work has not been looked at: it can still change.
+    said: list[str] = []
+
+    def spoil() -> None:
+        said.append("begins")
+        (work / task.writes[0]).unlink()
+
+    assert grade(folder, work, on_work=spoil).verdict == "fail"
+    assert said == ["begins"]
+
+    # A task that is broken is ours, and then the grader never says it.
+    (folder / "task.toml").write_text("id = ", encoding="utf-8")
+    result = _run(["grade", str(folder), str(work)], tmp_path)
+    assert result.returncode == 2
+    assert WORK_BEGINS not in result.stderr
+
+
+def test_the_warnings_of_python_about_the_work_are_not_printed(tmp_path: Path) -> None:
+    # 60 KiB of such lines gave four megabytes, and the runner stops a grader that says so much.
+    folder = task_dir(tmp_path, code_draft())
+    task = load_task(folder)
+    work = tmp_path / "work"
+    materialize(task, task.good, work)
+    with (work / task.writes[0]).open("a", encoding="utf-8") as file:
+        file.write("x = '\\d'\n" * 6000)
+    result = _run(["grade", str(folder), str(work)], tmp_path)
+    assert result.returncode == 0, result.stdout
+    assert result.stderr == WORK_BEGINS + "\n"
 
 
 def test_grade_takes_its_folders_as_options_and_a_transcript_file(tmp_path: Path) -> None:

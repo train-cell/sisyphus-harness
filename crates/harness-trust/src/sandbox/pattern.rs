@@ -1,6 +1,7 @@
 //! Patterns of file names in the two forms that a sandbox needs: a regular expression for the macOS profile, and a check for
 //! a walk through a folder.
 
+use crate::rules::Pattern;
 use crate::text::{Star, fold, glob_matches};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,8 @@ const MAX_ENTRIES: usize = 500_000;
 pub(super) enum Reach {
     /// For a refusal: any case, accents in both forms, and everything below a folder that fits.
     Wide,
+    /// The same for the folder alone, and not for what is below it.
+    Folder,
     /// For an exception: exactly these files, in small and capital letters as written.
     Narrow,
 }
@@ -87,8 +90,8 @@ pub(super) fn regex(root: &Path, pattern: &str, star: Star, reach: Reach) -> Opt
                 }
             }
             // One character can have up to four bytes.
-            '?' if reach == Reach::Wide => out.push_str("[^/][^/]?[^/]?[^/]?"),
-            '[' if reach == Reach::Wide => {
+            '?' if reach != Reach::Narrow => out.push_str("[^/][^/]?[^/]?[^/]?"),
+            '[' if reach != Reach::Narrow => {
                 while at < composed.len() && composed[at] != ']' {
                     at += 1;
                 }
@@ -96,7 +99,7 @@ pub(super) fn regex(root: &Path, pattern: &str, star: Star, reach: Reach) -> Opt
                 out.push_str("[^/][^/]?[^/]?[^/]?");
             }
             '?' | '[' => return None,
-            plain if reach == Reach::Wide => out.push_str(&spellings(plain)),
+            plain if reach != Reach::Narrow => out.push_str(&spellings(plain)),
             plain => out.push_str(&escaped(&plain.to_string())),
         }
     }
@@ -113,6 +116,32 @@ pub(super) fn folders_of(pattern: &str) -> Vec<String> {
         .filter(|parts| parts.last().is_some_and(|last| !last.contains("**")))
         .map(|parts| parts.join("/"))
         .collect()
+}
+
+/// A pattern that fits the folder too when everything in it is meant: whoever makes `.husky` anew makes what is in it.
+pub(super) fn with_folder((pattern, unless): &Pattern) -> Pattern {
+    let whole = pattern
+        .strip_suffix("/**")
+        .filter(|whole| !whole.is_empty() && !whole.ends_with("**"))
+        .unwrap_or(pattern);
+    (whole.to_owned(), unless.clone())
+}
+
+/// The folders on the way to a pattern, by a name without `*`. A link or a moved folder with such a name brings everything that it holds.
+pub(super) fn ways(patterns: &[Pattern]) -> Vec<Pattern> {
+    let folders = |(pattern, unless): &Pattern| {
+        let folders = folders_of(pattern).into_iter();
+        let unless = unless.clone();
+        folders.map(move |folder| (folder, unless.clone()))
+    };
+    let is_plain = |(folder, _): &Pattern| {
+        let last = folder.rsplit('/').next().unwrap_or_default();
+        !last.contains(['*', '?', '['])
+    };
+    let mut found: Vec<Pattern> = patterns.iter().flat_map(folders).filter(is_plain).collect();
+    found.sort();
+    found.dedup();
+    found
 }
 
 /// True when a path of a project is one of the files that nobody reads.
@@ -215,6 +244,33 @@ mod tests {
             ["python", "python/tests", "python/tests/x"]
         );
         assert_eq!(folders_of("**/.env"), Vec::<String>::new());
+    }
+
+    /// Whoever makes `.husky` or `.github` anew brings what is in it. A name with `*` could be any folder and is no such one.
+    #[test]
+    fn a_pattern_names_the_folders_that_bring_its_files() {
+        let pattern = |text: &str| (text.to_owned(), vec!["x/**".to_owned()]);
+        for (text, whole) in [
+            ("**/.husky/**", "**/.husky"),
+            ("**/a.md", "**/a.md"),
+            ("**", "**"),
+            ("**/**", "**/**"),
+            ("a/*", "a/*"),
+        ] {
+            assert_eq!(with_folder(&pattern(text)), pattern(whole), "{text}");
+        }
+        let patterns = [
+            "**/.github/workflows/**",
+            "**/.github/a.yml",
+            "docs/*/b/c.md",
+            "**/d.md",
+        ]
+        .map(pattern);
+        let names = ["**/.github", "**/.github/workflows", "docs", "docs/*/b"];
+        assert_eq!(ways(&patterns), names.map(pattern));
+        let root = Path::new("/a");
+        let folder = regex(root, "**/.husky", Star::OneName, Reach::Folder).unwrap();
+        assert!(fits(&folder, "/a/b/.Husky") && !fits(&folder, "/a/b/.husky/c"));
     }
 
     proptest! {

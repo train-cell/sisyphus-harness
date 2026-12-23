@@ -20,7 +20,7 @@ from harness_eval.arena.adapters.base import (
     json_lines,
     one_object,
 )
-from harness_eval.usage.common import count, make_usage
+from harness_eval.usage.common import count_at, make_usage
 from harness_eval.usage.dialects import by_total, inside
 from harness_eval.usage.totals import add_counts, total_usage
 
@@ -79,16 +79,16 @@ class CodexAdapter(Adapter):
     def _usage(self, event: dict[str, Any]) -> Usage:
         raw = _table(event.get("usage"))
         fresh, cached, written = inside(
-            count(raw.get("input_tokens")),
-            count(raw.get("cached_input_tokens")),
-            count(raw.get("cache_write_input_tokens")),
+            count_at(raw, "input_tokens"),
+            count_at(raw, "cached_input_tokens"),
+            count_at(raw, "cache_write_input_tokens"),
         )
         return make_usage(
             fresh,
             cached,
-            count(raw.get("output_tokens")),
+            count_at(raw, "output_tokens"),
             cache_write=written,
-            reasoning=count(raw.get("reasoning_output_tokens")),
+            reasoning=count_at(raw, "reasoning_output_tokens"),
         )
 
 
@@ -126,30 +126,30 @@ class ClaudeCodeAdapter(Adapter):
         return AdapterReport(
             complete=True,
             usage=usage,
-            turns=count(value.get("num_turns")),
+            turns=count_at(value, "num_turns"),
             tool_errors=None,
             final_text=_text(value.get("result")),
             notes=() if usage is not None else ("the result has no usable modelUsage",),
             error=f"the result reports an error ({subtype})" if failed else None,
             write_durations=self._durations(models),
-            first_token_ms=count(value.get("ttft_ms")),
+            first_token_ms=count_at(value, "ttft_ms"),
         )
 
     def _usage(self, model: Mapping[str, Any]) -> Usage:
-        written = count(model.get("cacheCreationInputTokens"))
+        written = count_at(model, "cacheCreationInputTokens")
         return make_usage(
-            add_counts(count(model.get("inputTokens")), written),
-            count(model.get("cacheReadInputTokens")),
-            count(model.get("outputTokens")),
+            add_counts(count_at(model, "inputTokens"), written),
+            count_at(model, "cacheReadInputTokens"),
+            count_at(model, "outputTokens"),
             cache_write=written,
-            reasoning=count(model.get("thinkingTokens")),
+            reasoning=count_at(model, "thinkingTokens"),
         )
 
     def _durations(self, models: list[Mapping[str, Any]]) -> dict[str, int] | None:
         """Written tokens by lifetime. The total "can exceed their sum"; the price step notices."""
         found: dict[str, int] = {}
         for name, key in (("5m", "Ephemeral5m"), ("1h", "Ephemeral1h")):
-            counts = [count(model.get(f"cacheCreation{key}InputTokens")) for model in models]
+            counts = [count_at(model, f"cacheCreation{key}InputTokens") for model in models]
             if not counts or any(value is None for value in counts):
                 return None
             found[name] = sum(value for value in counts if value is not None)
@@ -200,11 +200,11 @@ class PiAdapter(Adapter):
     def _usage(self, part: Mapping[str, Any]) -> Usage:
         raw = _table(part.get("usage"))
         return by_total(
-            count(raw.get("input")),
-            count(raw.get("output")),
-            count(raw.get("cacheRead")),
-            count(raw.get("cacheWrite")),
-            count(raw.get("totalTokens")),
+            count_at(raw, "input"),
+            count_at(raw, "output"),
+            count_at(raw, "cacheRead"),
+            count_at(raw, "cacheWrite"),
+            count_at(raw, "totalTokens"),
         )
 
     def _answer(self, message: Mapping[str, Any]) -> str | None:
@@ -246,11 +246,11 @@ class HermesAdapter(Adapter):
         return AdapterReport(
             complete=True,
             usage=by_total(
-                count(raw.get("input")),
-                count(raw.get("output")),
-                count(raw.get("cache_read")),
-                count(raw.get("cache_write")),
-                count(raw.get("total")),
+                count_at(raw, "input"),
+                count_at(raw, "output"),
+                count_at(raw, "cache_read"),
+                count_at(raw, "cache_write"),
+                count_at(raw, "total"),
             ),
             turns=None,
             tool_errors=sum(1 for record in results if record.get("is_error") is True),
@@ -284,11 +284,11 @@ class AntigravityAdapter(Adapter):
             raise UnreadableError("the envelope has no status")
         raw = _table(value.get("usage"))
         usage = by_total(
-            count(raw.get("input_tokens")),
-            count(raw.get("output_tokens")),
-            count(raw.get("cache_read_tokens")),
+            count_at(raw, "input_tokens"),
+            count_at(raw, "output_tokens"),
+            count_at(raw, "cache_read_tokens"),
             None,
-            count(raw.get("total_tokens")),
+            count_at(raw, "total_tokens"),
         )
         return AdapterReport(
             complete=True,

@@ -2,8 +2,9 @@
 //! only whether a line is in it. Everything is denied that no line allows, and the last line that fits wins.
 
 use super::folder::PrivateFolder;
-use super::pattern::{Reach, folders_of, regex};
+use super::pattern::{Reach, folders_of, regex, ways, with_folder};
 use super::plan::{Plan, anywhere};
+use crate::rules::Pattern;
 use crate::text::Star;
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -93,6 +94,8 @@ pub enum Filter {
     /// The folder and everything below it.
     Subpath(PathBuf),
     Regex(String),
+    /// A pattern without its exceptions. As one filter it opens nothing that another line has closed.
+    Except(String, Vec<String>),
     Service(&'static str),
     KernelValues(&'static str),
     Own,
@@ -150,8 +153,9 @@ const READ: &str = "file-read*";
 const WRITE: &str = "file-write*";
 /// Moving or deleting, also of a folder with all that is in it.
 const MOVE: &str = "file-write-unlink";
+const CREATE: &str = "file-write-create";
 /// Refused for every file.
-const EVERYWHERE: [&str; 2] = ["file-write-flags", "file-write-setugid"];
+const EVERYWHERE: [&str; 3] = ["file-write-flags", "file-write-setugid", "file-write-acl"];
 
 impl Profile {
     /// The profile of one run. `folder` is the private folder of the run.
@@ -194,6 +198,13 @@ impl Line {
                 Filter::Literal(path) => write!(text, " (literal \"{}\")", path.display()),
                 Filter::Subpath(path) => write!(text, " (subpath \"{}\")", path.display()),
                 Filter::Regex(expression) => write!(text, " (regex #\"{expression}\")"),
+                Filter::Except(expression, unless) => {
+                    let unless: String = unless
+                        .iter()
+                        .map(|other| format!(" (require-not (regex #\"{other}\"))"))
+                        .collect();
+                    write!(text, " (require-all (regex #\"{expression}\"){unless})")
+                }
                 Filter::Service(name) => write!(text, " (global-name \"{name}\")"),
                 Filter::KernelValues(prefix) => write!(text, " (sysctl-name-prefix \"{prefix}\")"),
                 Filter::Own => write!(text, " (target self)"),
@@ -264,10 +275,31 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
                 .collect()
         };
     let in_project: Vec<&PathBuf> = plan.project.iter().chain(&plan.writable).collect();
-    let moved: Vec<String> = plan
-        .unreadable
+    let without = |list: &[Pattern], roots: &[&PathBuf], reach| -> Vec<Filter> {
+        let pairs = roots
+            .iter()
+            .flat_map(|root| list.iter().map(move |one| (root, one)));
+        pairs
+            .filter_map(|(root, (pattern, unless))| {
+                let expression = regex(root, pattern, Star::OneName, reach)?;
+                let unless = unless.iter();
+                let unless = unless
+                    .filter_map(|other| regex(root, other, Star::OneName, Reach::Narrow))
+                    .collect();
+                Some(Filter::Except(expression, unless))
+            })
+            .collect()
+    };
+    let tops = plan.tops();
+    let tops: Vec<&PathBuf> = tops.iter().collect();
+    let kept: Vec<Pattern> = plan.unwritable.iter().map(with_folder).collect();
+    let above_kept: Vec<Pattern> = plan
+        .unwritable
         .iter()
-        .flat_map(|(pattern, _)| folders_of(pattern))
+        .flat_map(|(pattern, unless)| {
+            let folders = folders_of(pattern).into_iter();
+            folders.map(move |folder| (folder, unless.clone()))
+        })
         .collect();
     // The top of a checkout can lie deeper than the folder that is writable.
     let ring0: Vec<String> = plan.ring0.iter().map(|pattern| anywhere(pattern)).collect();
@@ -311,7 +343,7 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
         allow(&["file-read-metadata"], exactly(above.iter().copied())),
         allow(&[READ], below(opened.iter().copied())),
         allow(&[WRITE], below(writable.iter().copied())),
-        // Only a flag or a special bit, never the content. No tool needs it, and the owner could not remove the file.
+        // Only a flag, a special bit or a list of rights, never the content. No tool needs it, and the owner could not remove the file.
         deny(&EVERYWHERE, vec![]),
         // The folder itself stays where it is, and so does every folder above a protected part.
         // A file of the scope may be replaced.
@@ -320,24 +352,28 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
             exactly(writable.iter().copied().filter(|path| path.is_dir())),
         ),
         deny(&[MOVE], exactly(pinned(plan))),
+        deny(&[MOVE], exactly(&plan.pins)),
     ];
     lines.push(deny(
-        &[READ, WRITE],
+        &[READ],
+        without(&plan.unreadable, &in_project, Reach::Wide),
+    ));
+    // Whoever may unpack a closed file somewhere has to see that it is there, and still not what is in it.
+    lines.push(allow(
+        &["file-read-metadata"],
         patterns(
-            &mut plan.unreadable.iter().map(|(pattern, _)| pattern),
+            &mut only_written(plan).into_iter(),
             &in_project,
             Star::OneName,
-            Reach::Wide,
+            Reach::Narrow,
         ),
     ));
-    let mut exceptions = plan.unreadable.iter().flat_map(|(_, unless)| unless);
-    lines.push(allow(
-        &[READ],
-        patterns(&mut exceptions, &in_project, Star::OneName, Reach::Narrow),
-    ));
+    lines.push(deny(&[WRITE], without(&kept, &tops, Reach::Wide)));
+    lines.push(deny(&[MOVE], without(&above_kept, &tops, Reach::Folder)));
+    // Whoever makes such a folder makes it by moving one, with what is in it, or as a link. One that is there can get new files.
     lines.push(deny(
-        &[MOVE],
-        patterns(&mut moved.iter(), &in_project, Star::OneName, Reach::Wide),
+        &[CREATE],
+        without(&ways(&plan.unwritable), &tops, Reach::Folder),
     ));
     lines.push(deny(
         &[WRITE],
@@ -376,6 +412,21 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
     // Without a filter a line would be about every file, and that is never meant here.
     lines.retain(|line| !line.filters.is_empty() || line.operations == EVERYWHERE);
     lines
+}
+
+/// The places where a file that nobody reads may be written all the same.
+fn only_written(plan: &Plan) -> Vec<&String> {
+    let mut found = Vec::new();
+    for (pattern, closed) in &plan.unreadable {
+        let same = plan.unwritable.iter().filter(|(other, _)| other == pattern);
+        found.extend(
+            same.flat_map(|(_, unless)| unless)
+                .filter(|place| !closed.contains(place)),
+        );
+    }
+    found.sort();
+    found.dedup();
+    found
 }
 
 /// Every folder between a writable folder and a part of it that is protected or hidden. When such a folder moved, its

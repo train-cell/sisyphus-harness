@@ -95,6 +95,10 @@ pub fn arguments(plan: &Plan, folder: &PrivateFolder) -> Result<Vec<String>> {
             }
         }
     }
+    // What is there. A new one comes only with a folder that is moved or under a new name, and `Kept::put_aside` finds it afterwards.
+    for path in plan.kept.places() {
+        bind("--ro-bind-try", path)?;
+    }
     let mut hidden = plan.hidden.clone();
     hidden.extend(plan.keys.iter().cloned());
     if !plan.unreadable.is_empty() {
@@ -239,6 +243,59 @@ mod tests {
         }
         let sealed = at(&found, &["--perms", "0000", "--tmpfs", &name("sealed")]);
         assert!(protected < sealed && sealed < at(&found, &["--remount-ro", &name("sealed")]));
+    }
+
+    /// A folder that is kept as a whole is one bind, so no new file comes into it.
+    #[test]
+    fn what_no_command_may_change_lies_under_a_read_only_bind() {
+        let (found, project, _) = case(|spec| {
+            for name in [
+                ".husky/_/a",
+                "CLAUDE.md",
+                "node_modules/a/CLAUDE.md",
+                ".github/workflows/a.yml",
+                ".github/README.md",
+            ] {
+                let path = spec.folder.join(name);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, "x").unwrap();
+            }
+            std::os::unix::fs::symlink("crates/a.md", spec.folder.join("AGENTS.md")).unwrap();
+            fs::write(spec.folder.join("crates/a.md"), "x").unwrap();
+            let packages = vec!["**/node_modules/**".to_owned()];
+            spec.unwritable = [
+                "**/CLAUDE.md",
+                "**/AGENTS.md",
+                "**/.husky/**",
+                "**/.github/workflows/**",
+            ]
+            .map(|pattern| (pattern.to_owned(), packages.clone()))
+            .to_vec();
+        });
+        let whole = project.to_str().unwrap();
+        let open = at(&found, &["--bind", whole, whole]);
+        let below = |part: &[String]| part[0] == "--ro-bind-try" && part[1].starts_with(whole);
+        let mut kept: Vec<&str> = found
+            .windows(3)
+            .filter(|part| below(part))
+            .map(|part| part[1].strip_prefix(whole).unwrap())
+            .collect();
+        kept.sort_unstable();
+        // The link is not bound: what it leads to is.
+        assert_eq!(
+            kept,
+            [
+                "/.git",
+                "/.github/workflows",
+                "/.husky",
+                "/CLAUDE.md",
+                "/crates/a.md"
+            ]
+        );
+        for name in kept {
+            let place = format!("{whole}{name}");
+            assert!(open < at(&found, &["--ro-bind-try", &place, &place]));
+        }
     }
 
     #[test]

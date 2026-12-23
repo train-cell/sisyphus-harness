@@ -295,6 +295,46 @@ fn the_folder_of_a_command_is_judged_too() {
     assert_eq!(ask("/etc", "ls"), Verdict::Deny);
 }
 
+/// Git shows a file as it was at another time, and names it after a colon.
+#[test]
+fn a_file_in_the_history_is_judged_like_the_file() {
+    let place = place();
+    let engine = engine(&place, RunMode::Worktree);
+    let ask = |folder: &str, text: &str| {
+        engine
+            .check_value(&json!({"permission": "process_exec", "tool_class": "shell", "command": {"shell": text}, "folder": folder}))
+            .verdict
+    };
+    for text in [
+        "git show HEAD:id_rsa",
+        "git show HEAD~3:deploy/key.pem",
+        "git show 'stash@{0}:./src/../id_rsa'",
+        "git show :id_rsa",
+        "git show :0:id_rsa",
+        "git diff HEAD:README.md main:κλειδιά/server.p12",
+        "git show HEAD:.git/config",
+        "git show HEAD:.env",
+        "git log -p -- :/id_rsa",
+        "git log -p -- ':(top,icase)ID_RSA'",
+        "/usr/bin/git show HEAD:id_rsa",
+        "ls && git show HEAD:id_rsa",
+    ] {
+        assert_eq!(ask(".", text), Verdict::Deny, "{text}");
+        assert_eq!(ask("src", text), Verdict::Deny, "{text}, in src");
+    }
+    for text in [
+        "git show HEAD:README.md",
+        "git show HEAD:src/a.rs",
+        "git show main:src",
+        "git diff HEAD:README.md main:README.md",
+        "git log --format=%h:%s",
+        "git show ':/fix the key'",
+        "git diff -- ':!id_rsa'",
+    ] {
+        assert_eq!(ask(".", text), Verdict::Allow, "{text}");
+    }
+}
+
 #[test]
 fn an_argument_list_is_no_shell_text() {
     let place = place();

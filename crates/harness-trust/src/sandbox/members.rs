@@ -43,47 +43,89 @@ pub(super) enum Look {
 /// about a process of the list, that one has ended already, and an ended process looks like a stranger. So on macOS a look
 /// counts only when everybody in the list was still there when it was asked. The list itself is made in one step by the system,
 /// and a process that ended after it can have left a child that is only in the next list.
+///
+/// On a busy machine some stranger ends during every look, and the end of a run was not proven for many seconds. But whoever was a
+/// stranger while it was there leaves only strangers behind, so its end is no reason to look again. One program is another case: the
+/// command of the run is free until it has entered its sandbox. The warden needs no such exception, because it closes the door first
+/// (`warden::end_run`).
 #[derive(Debug)]
 pub(super) struct Looks<'a> {
     folder: &'a PrivateFolder,
+    /// The command of the run, when the one who looks has started it.
+    command: Option<Pid>,
     /// The list of the look before. Who is new is asked first, because only the new ones may be in a hurry.
     before: HashSet<Pid>,
     /// Processes that had ended when they were asked. The list still has them until their parent has collected them.
     ended: HashSet<Pid>,
+    /// Processes that were there when they were asked, and were not of the run. They have been in every list since then: nobody can
+    /// start so many processes during one look that a process id comes round again.
+    strangers: HashSet<Pid>,
 }
 
 impl<'a> Looks<'a> {
     pub(super) fn new(folder: &'a PrivateFolder) -> Self {
         Self {
             folder,
+            command: None,
             before: HashSet::new(),
             ended: HashSet::new(),
+            strangers: HashSet::new(),
+        }
+    }
+
+    /// For the one who has started the command, which may not be in its sandbox yet.
+    pub(super) fn with_command(folder: &'a PrivateFolder, command: Pid) -> Self {
+        Self {
+            command: Some(command),
+            ..Self::new(folder)
         }
     }
 
     /// One look. Who belongs to the run gets the signal at once.
     #[cfg(target_os = "macos")]
     pub(super) fn look(&mut self, signal: Option<Signal>) -> Result<Look> {
+        self.look_at(of_user, signal)
+    }
+
+    /// The same with the list from somewhere else, for tests.
+    #[cfg(target_os = "macos")]
+    fn look_at(
+        &mut self,
+        list: impl FnOnce() -> Result<Vec<Pid>>,
+        signal: Option<Signal>,
+    ) -> Result<Look> {
         if !tells_apart(self.folder) {
             return Ok(Look::Lost);
         }
-        let all: HashSet<Pid> = of_user()?.into_iter().collect();
+        let all: HashSet<Pid> = list()?.into_iter().collect();
         let (known, new): (Vec<Pid>, Vec<Pid>) =
             all.iter().partition(|pid| self.before.contains(pid));
         self.ended.retain(|pid| all.contains(pid));
+        self.strangers.retain(|pid| all.contains(pid));
         self.before = all;
         let mut found = 0;
         let mut is_sure = true;
         for group in [new, known] {
             for pid in group {
+                let was_stranger = self.strangers.remove(&pid);
                 match member(pid, self.folder) {
                     Member::Yes(version) => {
                         found += 1;
-                        send(signal, |signal| system::signal(pid, version, signal))?;
+                        send(
+                            signal,
+                            |signal| system::signal(pid, version, signal),
+                            || is_gone(pid, version),
+                        )?;
                     }
-                    Member::No => {}
-                    // It had ended before this look began, so its children are in this list.
-                    Member::Ended if self.ended.contains(&pid) => {}
+                    Member::No => {
+                        if self.command != Some(pid) {
+                            self.strangers.insert(pid);
+                        }
+                    }
+                    // It had ended before this look began, so its children are in this list. Those of a stranger are strangers.
+                    Member::Ended if was_stranger || self.ended.contains(&pid) => {
+                        self.ended.insert(pid);
+                    }
                     Member::Ended => {
                         self.ended.insert(pid);
                         is_sure = false;
@@ -117,7 +159,8 @@ impl<'a> Looks<'a> {
         let mut found = 0;
         for pid in members {
             found += 1;
-            send(signal, |signal| kill(*pid, signal))?;
+            // Linux answers about an ended process as about one that got the signal.
+            send(signal, |signal| kill(*pid, signal), || false)?;
         }
         let was_empty = !self.before.is_empty();
         self.before = if found == 0 {
@@ -133,17 +176,35 @@ impl<'a> Looks<'a> {
     }
 }
 
-fn send(signal: Option<Signal>, to: impl FnOnce(Signal) -> nix::Result<()>) -> Result<()> {
+/// Sends a signal by `to`. `is_gone` is asked when the system refuses it.
+fn send(
+    signal: Option<Signal>,
+    to: impl FnOnce(Signal) -> nix::Result<()>,
+    is_gone: impl FnOnce() -> bool,
+) -> Result<()> {
     let Some(signal) = signal else {
         return Ok(());
     };
     match to(signal) {
         // One that is gone needs none, and one that runs another program now is asked again by the next look.
         Ok(()) | Err(Errno::ESRCH) => Ok(()),
+        // macOS says this about a process that is on its way out. One that lives and cannot be stopped stays an error.
+        Err(Errno::EPERM) if is_gone() => Ok(()),
         Err(error) => Err(TrustError::new(
             Code::SandboxTeardown,
             format!("a process of the sandbox cannot be stopped: {error}"),
         )),
+    }
+}
+
+/// Whether the process that had this version is ending or has ended, or runs another program now. It says nothing about who may get a
+/// signal.
+#[cfg(target_os = "macos")]
+fn is_gone(pid: Pid, version: u32) -> bool {
+    match system::version(pid) {
+        Some(now) => now != version,
+        // No number is no proof yet: the system has to say that it ends.
+        None => system::is_ending(pid),
     }
 }
 
@@ -190,44 +251,92 @@ enum Member {
     Unknown,
 }
 
+/// What the system says about one process. What was not asked, because an answer before it was enough, is not there, and nobody is a
+/// member with less than all of it.
+#[cfg(target_os = "macos")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Answers {
+    is_this_program: bool,
+    may_write_canary: Option<bool>,
+    may_write_member: Option<bool>,
+    has_ended: bool,
+    /// Read before the questions that follow. A process that is another one by the time of the signal has another number.
+    version: Option<u32>,
+    may_write_canary_later: Option<bool>,
+    may_write_member_later: Option<bool>,
+    is_in_a_sandbox: Option<bool>,
+    began: Option<Moment>,
+    /// The last question: a file that was removed does not come back, so the files were there all the time.
+    can_tell_apart: bool,
+}
+
 /// Asks the system what a process may do. Only a process of this run may change the file `member` of the run and not the canary
 /// beside it: a free process may change both, and another sandbox or a process that has ended neither.
+///
+/// The order matters, because each question is answered at its own moment. A program that is just entering another sandbox may change
+/// everything before and little after, so "member, then canary" would take it for one of this run and stop it. Nobody leaves a sandbox
+/// again: a closed canary first says that the next answer is final. The second question about it is for a process id that went to a
+/// free program in between.
+#[cfg(target_os = "macos")]
+fn ask(
+    pid: Pid,
+    folder: &PrivateFolder,
+    may_write: impl Fn(Pid, &std::path::Path) -> Option<bool>,
+) -> Answers {
+    let canary = || may_write(pid, &folder.canary());
+    let member = || may_write(pid, &folder.member());
+    let mut answers = Answers {
+        is_this_program: pid == Pid::this(),
+        may_write_canary: canary(),
+        ..Answers::default()
+    };
+    // Most processes are free, and a look asks about all of them.
+    if answers.may_write_canary != Some(false) {
+        return answers;
+    }
+    answers.may_write_member = member();
+    if answers.may_write_member != Some(true) {
+        answers.has_ended = getpgid(Some(pid)).is_err();
+        return answers;
+    }
+    Answers {
+        version: system::version(pid),
+        may_write_canary_later: canary(),
+        may_write_member_later: member(),
+        is_in_a_sandbox: system::is_in_a_sandbox(pid),
+        began: system::began(pid),
+        can_tell_apart: tells_apart(folder),
+        ..answers
+    }
+}
+
+/// Who gets SIGKILL. It depends on nothing but the answers, so a test can take each of them away. Every answer but a clear one is
+/// "unknown".
+#[cfg(target_os = "macos")]
+fn judge(answers: &Answers, since: Moment) -> Member {
+    match (answers.may_write_canary, answers.may_write_member) {
+        // An ended process may change nothing, so this one is there.
+        (Some(true), _) => return Member::No,
+        (Some(false), Some(false)) if answers.has_ended => return Member::Ended,
+        (Some(false), Some(false)) => return Member::No,
+        (Some(false), Some(true)) => {}
+        _ => return Member::Unknown,
+    }
+    let is_proven = !answers.is_this_program
+        && answers.may_write_canary_later == Some(false)
+        && answers.may_write_member_later == Some(true)
+        && answers.is_in_a_sandbox == Some(true)
+        && answers.began.is_some_and(|began| began >= since)
+        && answers.can_tell_apart;
+    match answers.version {
+        Some(version) if is_proven => Member::Yes(version),
+        _ => Member::Unknown,
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn member(pid: Pid, folder: &PrivateFolder) -> Member {
-    // The order matters, because each question is answered at its own moment. A program that is just entering another sandbox
-    // may change everything before and little after, so "member, then canary" would take it for one of this run and stop it.
-    // Nobody leaves a sandbox again: a closed canary first says that the next answer is final. The second question about it is
-    // for a process id that went to a free program in between.
-    let canary = || system::may_write(pid, &folder.canary());
-    match canary() {
-        // An ended process may change nothing, so this one is there.
-        Some(true) => return Member::No,
-        Some(false) => {}
-        None => return Member::Unknown,
-    }
-    match system::may_write(pid, &folder.member()) {
-        Some(true) => {}
-        Some(false) if getpgid(Some(pid)).is_err() => return Member::Ended,
-        Some(false) => return Member::No,
-        None => return Member::Unknown,
-    }
-    // Read before the questions that prove it. A process that is another one by the time of the signal has another number.
-    let Some(version) = system::version(pid) else {
-        return Member::Unknown;
-    };
-    // From here on every answer but a clear one is "unknown". The last question is whether the files were there all the time: a
-    // file that was removed does not come back.
-    let is_proven = pid != Pid::this()
-        && canary() == Some(false)
-        && system::may_write(pid, &folder.member()) == Some(true)
-        && system::is_in_a_sandbox(pid) == Some(true)
-        && system::began(pid).is_some_and(|began| began >= folder.since())
-        && tells_apart(folder);
-    if is_proven {
-        Member::Yes(version)
-    } else {
-        Member::Unknown
-    }
+    judge(&ask(pid, folder, system::may_write), folder.since())
 }
 
 /// Whether the two files can tell a member from others now: they are the ones of the run, and the system says about this

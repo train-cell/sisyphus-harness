@@ -12,13 +12,13 @@ pub const POINTS: &[&str] = &[
     "kernel.reply.before_send",
     "kernel.store_intent.after_intent",
     "kernel.store_intent.after_act",
-    "kernel.effect.after_dispatch",
     "kernel.guarded_intent.after_intent",
     "kernel.guarded_intent.after_act",
     "kernel.sandbox.after_intent",
     "kernel.sandbox.after_effect",
     "kernel.sandbox.after_dispatch",
     "kernel.sandbox.after_run",
+    "kernel.effect.after_dispatch",
 ];
 
 /// Every fault point of this crate, in the order of the code.
