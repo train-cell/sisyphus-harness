@@ -462,3 +462,10 @@ allow	ls -la # git push
 allow	git status && git diff
 allow	FOO=bar ls
 allow	timeout 5 cargo test
+noallow	cat a=~/.ssh/id_rsa
+noallow	cat a=b:~/.ssh/id_rsa
+noallow	cat a+=~/x
+noallow	grep -r x a="b":~
+noallow	rg --file=~/.ssh/id_rsa x
+allow	git show HEAD~2
+allow	git diff HEAD~1:src/a.rs HEAD:src/a.rs

@@ -91,6 +91,11 @@ impl Reader<'_> {
                         word.fixed = false;
                     }
                 }
+                // In a word like `a=~` or `a=b:~` some shells put the home folder here, and others do not.
+                '~' if word.text.ends_with(['=', ':']) => {
+                    self.keep(&mut word, character);
+                    word.fixed = false;
+                }
                 '=' => {
                     if word.text.is_empty() {
                         // One of the shells puts the path of a program here.
