@@ -29,12 +29,12 @@ def test_an_arm_sees_only_the_start_state_and_the_prompt(tmp_path: Path) -> None
     assert (view / "prompt.md").read_bytes() == (folder / "prompt.md").read_bytes()
 
 
-def test_answers_facts_and_hidden_tests_never_reach_the_arm(tmp_path: Path) -> None:
+def test_answers_and_cases_never_reach_the_arm(tmp_path: Path) -> None:
     folder = task_dir(tmp_path, question_draft())
     view = tmp_path / "arm"
     arm_view(folder, view)
     names = {path.name for path in view.rglob("*")}
-    assert not names & {"answers.toml", "facts.toml", "grader", "task.toml"}
+    assert not names & {"answers.toml", "answer.json", "grader", "task.toml"}
 
 
 def test_an_existing_destination_is_refused_and_left_alone(tmp_path: Path) -> None:

@@ -7,6 +7,9 @@ import shutil
 import socket
 import sys
 import tempfile
+import uuid
+from functools import partial
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -18,20 +21,35 @@ from tests.harness_eval.graders.rooms import room, said
 on_macos = pytest.mark.skipif(sys.platform != "darwin", reason="the profile is one of macOS")
 
 TRIES = """
-import os, socket, subprocess
+import ctypes, os, pwd, socket, subprocess
 from case_report import report
 
 
 def tried(act, *args):
     try:
         found = act(*args)
-    except OSError as error:
+    except (OSError, KeyError) as error:
         return type(error).__name__
     return repr(found)
 
 
+def seen(pid):
+    # Of another process: its path, its arguments and environment, its name in the kernel. And
+    # whether there is a list of all processes.
+    system, text = ctypes.CDLL(None), ctypes.create_string_buffer(1 << 20)
+    size, port = ctypes.c_size_t(1 << 20), ctypes.c_uint(0)
+    me = ctypes.c_uint.in_dll(system, "mach_task_self_").value
+    every, args = (ctypes.c_int * 3)(1, 14, 0), (ctypes.c_int * 3)(1, 49, pid)
+    return [
+        system.proc_pidpath(pid, text, 4096) > 0,
+        system.sysctl(args, 3, text, ctypes.byref(size), None, 0) == 0,
+        system.task_name_for_pid(me, pid, ctypes.byref(port)) == 0,
+        system.sysctl(every, 3, None, ctypes.byref(size), None, 0) == 0,
+    ]
+
+
 def write(path):
-    with open(path, "w") as handle:
+    with open(path, "x") as handle:
         return handle.write("x")
 
 
@@ -45,14 +63,18 @@ info = os.stat("cases.py")
 report("own folder", tried, lambda: len(open("cases.py").read()) > 0)
 report("own tmp", tried, write, os.environ["TMPDIR"] + "/a")
 report("standard library", tried, lambda: len(open(os.__file__).read()) > 0)
-report("null", tried, write, "/dev/null")
+report("null", tried, lambda: open("/dev/null", "w").write("x"))
 for number, name in enumerate({names!r}):
     report(f"read {{number}}", tried, lambda: open(name).read())
 report("list", lambda: [tried(os.listdir, name) for name in {folders!r}])
-report("write", lambda: [tried(write, name) for name in (SECRET, *{targets!r})])
+report("write", lambda: [tried(write, name) for name in {targets!r}])
+report("change", tried, lambda: open(SECRET, "a").close())
 report("remove", tried, os.remove, SECRET)
 report("connect", tried, connect, PORT)
 report("signal", tried, os.kill, PARENT, 0)
+report("process", seen, PARENT)
+report("own process", lambda: seen(os.getpid())[0])
+report("service", tried, lambda: pwd.getpwuid(os.getuid()).pw_uid)
 report("start", lambda: [tried(subprocess.run, [name]) for name in ("/bin/ps", "/usr/bin/true")])
 report("environment", lambda: sorted(os.environ))
 report("where", lambda: [os.getcwd(), *os.environ.values()])
@@ -74,7 +96,9 @@ def _other_names(secret: Path, link: Path) -> list[str]:
 
 
 @on_macos
-def test_judged_code_reaches_only_its_own_folder(tmp_path: Path) -> None:
+def test_judged_code_reaches_only_its_own_folder(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
     secret = tmp_path / "task" / "grader" / "expected.json"
     secret.parent.mkdir(parents=True)
     secret.write_text("", encoding="utf-8")
@@ -88,8 +112,14 @@ def test_judged_code_reaches_only_its_own_folder(tmp_path: Path) -> None:
         str(REPOSITORY / "evals/frozen/FROZEN.sha256"),
     ]
     assert all(Path(name).read_text(encoding="utf-8") for name in names[-2:])
-    folders = [str(Path.home()), "/Users", tempfile.gettempdir(), "/private/tmp", str(tmp_path)]
-    targets = [str(tmp_path / "new"), "/private/tmp/new-file", str(Path.home() / "new-file")]
+    folders = [str(Path.home()), "/Users", "/Volumes", tempfile.gettempdir(), str(tmp_path)]
+    folders += ["/private/tmp", "/private/var/tmp", "/private/var/folders"]
+    assert all(map(os.listdir, folders[:5]))
+    # Should the wall ever break, this test makes files that nobody has, and takes them away again.
+    name = f"sandbox-test-{uuid.uuid4().hex}"
+    targets = [str(folder / name) for folder in (tmp_path, Path("/private/tmp"), Path.home())]
+    for target in targets:
+        request.addfinalizer(partial(Path(target).unlink, missing_ok=True))
     with socket.create_server(("127.0.0.1", 0)) as server:
         text = TRIES.format(
             secret=str(secret),
@@ -113,9 +143,11 @@ def test_judged_code_reaches_only_its_own_folder(tmp_path: Path) -> None:
         names, refused
     )
     assert found["list"] == [refused] * len(folders)
-    assert found["write"] == [refused] * (1 + len(targets))
-    assert [found[name] for name in ("remove", "connect", "signal")] == [refused] * 3
+    assert found["write"] == [refused] * len(targets)
+    assert [found[name] for name in ("change", "remove", "connect", "signal")] == [refused] * 4
     assert found["start"] == [refused] * 2
+    assert (found["process"], found["own process"]) == ([False] * 4, True)
+    assert found["service"] == "KeyError"
     assert "the right value" in secret.read_text(encoding="utf-8")
     # macOS itself adds one name at the start of a program.
     assert set(found["environment"]) - {"__CF_USER_TEXT_ENCODING"} == {
@@ -170,6 +202,9 @@ await report("cat", () => code(() => execFileSync("/bin/cat", ["SECRET"])));
 # ---- when there is no wall ----
 
 
+REAL = 'set -- /usr/bin/sandbox-exec "$@"'
+
+
 def _open(tmp_path: Path) -> Box:
     return room(tmp_path, "python", {}).box
 
@@ -182,6 +217,9 @@ def _open(tmp_path: Path) -> Box:
         "exit 71",  # It works nowhere inside another sandbox.
         'shift 2; [ "$1" = /bin/cat ] && exec /bin/cat "$2" "$2"; exec "$@"',
         "/bin/cat nothing",
+        # Only one of the two starts holds: the one of the compiler or the one of judged code.
+        f'case "$2" in *process-fork*) shift 2;; *) {REAL};; esac; exec "$@"',
+        f'case "$2" in *process-fork*) {REAL};; *) shift 2;; esac; exec "$@"',
     ],
 )
 def test_a_sandbox_that_does_not_hold_is_not_claimed(
@@ -192,6 +230,18 @@ def test_a_sandbox_that_does_not_hold_is_not_claimed(
     fake.chmod(0o755)
     monkeypatch.setattr(sandbox, "SANDBOX_EXEC", fake)
     assert _open(tmp_path) == Box(NONE)
+
+
+@on_macos
+def test_a_file_that_could_be_read_and_is_empty_is_no_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = _open(tmp_path)
+    assert made.name == "macos-sandbox-exec"
+    run, secret = tmp_path / "run", tmp_path / "task/grader/expected.json"
+    secret.write_text("", encoding="utf-8")
+    assert sandbox._refuses(made, run, secret)
+    assert not sandbox._refuses(Box("open"), run, secret)
 
 
 def test_a_probe_that_does_not_end_is_no_proof(
@@ -217,7 +267,10 @@ def test_on_linux_only_the_system_the_tool_and_the_run_are_there(tmp_path: Path)
     assert box[:4] == ("/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session")
     assert box[-4:] == ("--bind", str(tmp_path / "run"), str(tmp_path / "run"), "--")
     shown = [box[at + 1] for at, word in enumerate(box) if word.startswith(("--ro-bind", "--bind"))]
-    assert "/opt/node" in shown
+    assert {"/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt/node"} <= set(shown)
+    assert {"/lib32", "/etc/alternatives", "/etc/ld.so.cache", "/etc/localtime"} <= set(shown)
+    own = [("--proc", "/proc"), ("--dev", "/dev"), ("--tmpfs", "/tmp")]
+    assert all(pair in pairwise(box) for pair in own)
     assert not {"/", "/home", "/root", "/etc", "/tmp", "/var"} & set(shown)
     assert all(box[box.index(name) + 1] == name for name in shown)
 
@@ -266,6 +319,26 @@ def test_a_tool_below_the_home_is_readable_and_the_repository_there_is_not() -> 
     assert profile.endswith("(deny process-fork)")
     assert "process-fork" not in sandbox.mac_profile(home, [home], [home], alone=False)
     assert sandbox._text('/a "b"\\c') == '"/a \\"b\\"\\\\c"'
+
+
+@on_macos
+def test_the_wall_of_a_run_names_every_place_that_is_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folders of a test lie in a closed place anyway, so here the text of the rules counts."""
+    monkeypatch.setattr(sandbox, "_refuses", lambda *_: True)
+    monkeypatch.setattr(sandbox, "_home", lambda: Path("/srv/home/example"))
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: "/srv/tmp")
+    tool = Tool(Path("/opt/py/bin/python3"), Path("/opt/py"))
+    task = Path("/srv/suite/frozen/tasks/a")
+    box = open_box(tmp_path, task, task / "grader/expected.json", tool)
+    for profile in (box.build[2], box.alone[2]):
+        roots, _, after = profile.partition('(allow file-read* (subpath "/opt/py"))')
+        private = [f"/private/{name}" for name in ("tmp", "var/tmp", "var/root", "var/folders")]
+        for closed in ("/Users", "/Volumes", *private, "/srv/home/example", "/srv/tmp"):
+            assert f'(subpath "{closed}")' in roots
+        for closed in (str(REPOSITORY), "/srv/suite/frozen"):
+            assert f'(subpath "{closed}")' in after.partition("(deny file-write*)")[0]
 
 
 def test_a_tool_next_to_other_files_of_the_home_opens_only_itself(

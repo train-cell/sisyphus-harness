@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
-from harness_eval.graders.programs import LANGUAGES
+from harness_eval.graders.cases import MARKERS
+from harness_eval.graders.programs import HELPERS, LANGUAGES
+from harness_eval.graders.sandbox import REPOSITORY
 from tests.harness_eval.graders.rooms import room, said
 
 PYTHON = """
@@ -199,3 +202,11 @@ def test_rust_a_type_of_the_judged_code_is_no_value(tmp_path: Path) -> None:
     ran = LANGUAGES["rust"].cases(room(tmp_path, "rust", {"src/lib.rs": own, "cases.rs": cases}))
     assert ran.problem == "does not build"
     assert "the trait bound `app::Any: Case` is not satisfied" in ran.text
+
+
+def test_the_guide_the_helpers_and_the_loader_know_the_same_marks() -> None:
+    guide = (REPOSITORY / "docs/guides/TASKS.md").read_text(encoding="utf-8")
+    helpers = [(HELPERS / item.helper).read_text(encoding="utf-8") for item in LANGUAGES.values()]
+    of_a_macro = {"$kind", "$name", "$place"}
+    for source in (guide, "".join(helpers)):
+        assert set(re.findall(r"\$[a-z]+", source)) - of_a_macro == MARKERS | {"$type"}

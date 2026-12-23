@@ -45,12 +45,20 @@ def test_each_case_reported_once_with_the_right_content_passes() -> None:
         (_said(ONE, TWO, [1]), "it has another form"),
         (_said(ONE, TWO, {"name": 1, "value": 1}), "it has another form"),
         (_said(ONE, TWO, {"name": "two", "raises": "ValueError"}), "it has another form"),
+        (_said(ONE, TWO | {"value": 1}), "it has another form"),
     ],
 )
 def test_everything_else_is_a_fail_with_the_reason(ran: Ran, reason: str) -> None:
     result = judge(WANTED, None, ran)
     assert result.status == "fail"
     assert reason in result.detail
+
+
+def test_an_error_is_not_the_value_null() -> None:
+    wanted = {"a": Expected(value=None)}
+    assert judge(wanted, None, _said({"name": "a", "value": None})).status == "pass"
+    result = judge(wanted, None, _said({"name": "a", "raises": ["ValueError"]}))
+    assert result.detail == "'a' gave the error ValueError, which is not right"
 
 
 def test_a_wrong_case_never_names_the_right_value() -> None:
@@ -63,6 +71,8 @@ def test_more_than_five_reasons_are_counted_and_a_long_value_is_cut() -> None:
     result = judge(wanted, None, _said())
     assert result.detail.count("was not reported") == 5
     assert result.detail.endswith("(and 3 more)")
+    five = judge(dict(list(wanted.items())[:5]), None, _said())
+    assert five.detail.endswith("'c4' was not reported")
     long = judge({"a": Expected(value=1)}, None, _said({"name": "a", "value": "x" * 5000}))
     assert len(long.detail) < 250
 
