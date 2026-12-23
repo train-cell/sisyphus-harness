@@ -222,19 +222,14 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     only_keys(params, &["run_id"])?;
     let command_id = required_command(context)?;
     let run_id = id_param(params, "run_id")?;
-    let _giving = context.app.workers.giving();
-    let answer = runs::resume(
-        &context.app.ledger,
-        &CommandKey {
-            principal: context.principal.ledger_name(),
-            command_id,
-        },
-        run_id,
-        super::work::is_lost(context),
-    )
-    .map_err(KernelError::from)?;
-    // The resume started a new lease epoch, so the reply carries the token of that epoch.
-    with_token(context, &answer.value)
+    let key = CommandKey {
+        principal: context.principal.ledger_name(),
+        command_id,
+    };
+    // The resume starts a new lease epoch, so the reply carries the token of that epoch.
+    super::work::give_again(context, run_id, |may| {
+        runs::resume(&context.app.ledger, &key, run_id, may)
+    })
 }
 
 /// `run.receipt`: the receipt of an ended run, or `null` while the run is still going.

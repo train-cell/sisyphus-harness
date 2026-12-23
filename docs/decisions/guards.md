@@ -125,6 +125,11 @@ As many commands run in the sandbox at the same time as `at_once.sandboxes` says
   `ERR_PAUSED`. A run that has a living run below it waits for that one and does not count, so the first run below another one always finds its
   place, and the two never wait for each other. A run of a person and the runs below it are never refused by a number. Whoever starts several
   of them asks `ability.hardware`.
+- **A run that comes back.** `run.resume` and `run.take_over` ask the same for such a run, because it works again then. Without that, everything
+  that paused, or that a restart of the kernel left without a worker, could come back at once. The run stays as it was and may be asked for
+  again. A repeat gets its first answer however full it is, and `run.close` and `run.cancel` need no room.
+- Each home has a kernel and a line of its own. Two homes on one computer know nothing of each other. What the other one does is only seen as
+  pressure, which halves the numbers.
 - `test_jobs` and `cron_jobs` have no user yet. The jobs of a run and the calendar (M6.1) ask the same function before they start something.
 
 ## Secrets and devices

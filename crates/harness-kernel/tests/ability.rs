@@ -4,11 +4,12 @@
 
 mod common;
 
-use common::Home;
 use common::ability::{measured, numbers};
 use common::machine::{
     contract, ok, person_with_run, refused, session, start_calm, start_on_machine, submit,
 };
+use common::work::{code_of, moves, until_lost, worker};
+use common::{Client, Home};
 use serde_json::{Value, json};
 
 fn stored(home: &Home, change: &str) {
@@ -138,7 +139,7 @@ fn only_the_runtime_records_and_a_worker_does_neither() {
     session(&mut system, "sess-1", "tui");
     let run = contract("run-1", "sess-1", "/Users/example/project", json!({}));
     let submitted = submit(&mut system, run, json!({}));
-    let mut worker = common::Client::connect(&home.socket());
+    let mut worker = Client::connect(&home.socket());
     worker.handshake(submitted["run_token"].as_str());
     for (method, params) in [
         ("ability.record_hardware", measured([2, 2, 2, 1])),
@@ -270,6 +271,106 @@ fn a_run_below_takes_over_the_place_of_the_run_that_waits_for_it() {
         refused(&mut system, "run.submit", ask("run-3", None)),
         "ERR_PAUSED"
     );
+}
+
+/// A run of the background that stopped takes a place again when it gets a new worker, however it stopped. Otherwise everything that
+/// paused, or that a restart of the kernel left without a worker, could come back at the same moment.
+#[test]
+fn a_run_that_nobody_waits_for_gets_a_new_worker_only_while_there_is_room_for_it() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    ok(
+        &mut system,
+        "ability.record_hardware",
+        measured([2, 1, 1, 1]),
+    );
+    session(&mut system, "sess-eval", "eval");
+    let of_eval = |id: &str| contract(id, "sess-eval", "/Users/example/p", json!({}));
+    let begin = |system: &mut Client, id: &str| {
+        let submitted = submit(system, of_eval(id), json!({}));
+        worker(&home, submitted["run_token"].as_str().unwrap())
+    };
+    let mut paused = begin(&mut system, "run-paused");
+    for state in ["running", "paused"] {
+        ok(&mut paused, "run.append_event", moves("run-paused", state));
+    }
+    let stopped = [paused, begin(&mut system, "run-crashed")];
+    // A person's run stops as well.
+    session(&mut system, "sess-person", "tui");
+    let of_person = contract("run-person", "sess-person", "/Users/example/p", json!({}));
+    submit(&mut system, of_person, json!({}));
+    drop(stopped);
+    let ask = |run: &str| json!({"command_id": format!("again-{run}"), "run_id": run});
+    // Two others take the places as soon as the first two count as lost.
+    let begun = until_lost(|| {
+        let next = json!({"command_id": "cmd-run-1", "contract": of_eval("run-1")});
+        let answer = system.call("run.submit", next);
+        let is_full = code_of(&answer) == "ERR_PAUSED";
+        if is_full {
+            json!({"error": {"data": {"code": "ERR_WORKER_ALIVE"}}})
+        } else {
+            answer
+        }
+    });
+    let first = worker(&home, begun["result"]["run_token"].as_str().unwrap());
+    let _second = begin(&mut system, "run-2");
+    for (method, run) in [
+        ("run.resume", "run-paused"),
+        ("run.take_over", "run-crashed"),
+    ] {
+        let answer = system.call(method, ask(run));
+        assert_eq!(code_of(&answer), "ERR_PAUSED", "{method}: {answer}");
+        assert_eq!(answer["error"]["data"]["retry"], json!("safe"));
+        let message = answer["error"]["message"].as_str().unwrap();
+        assert!(message.contains("room for 2"), "{message}");
+    }
+    // Nobody tells a person that. The kernel gives this run to its new worker, however full it is.
+    let of_person = until_lost(|| system.call("run.take_over", ask("run-person")));
+    assert_eq!(of_person["result"]["run"]["lease_epoch"], json!(1));
+    let cancel = |run: &str| json!({"command_id": format!("end-{run}"), "run_id": run});
+    for run in ["run-1", "run-person"] {
+        ok(&mut home.owner(), "run.cancel", cancel(run));
+    }
+    drop(first);
+    let resumed = ok(&mut system, "run.resume", ask("run-paused"));
+    assert_eq!(resumed["run"]["state"], json!("queued"));
+    let _third = worker(&home, resumed["run_token"].as_str().unwrap());
+    assert_eq!(
+        refused(&mut system, "run.take_over", ask("run-crashed")),
+        "ERR_PAUSED"
+    );
+    // The first answer comes again, however full it is.
+    let repeated = ok(&mut system, "run.resume", ask("run-paused"));
+    assert_eq!(repeated, resumed);
+}
+
+/// A run and the one below it share one place, whichever of the two comes back. If the run above needed a place of its own, it could
+/// not come back to hear the answer.
+#[test]
+fn a_run_comes_back_above_and_below_a_living_one_without_a_place_of_its_own() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    ok(
+        &mut system,
+        "ability.record_hardware",
+        measured([1, 1, 1, 1]),
+    );
+    session(&mut system, "sess-eval", "eval");
+    let of_eval = |id: &str| contract(id, "sess-eval", "/Users/example/p", json!({}));
+    let above = submit(&mut system, of_eval("run-above"), json!({}));
+    let above = worker(&home, above["run_token"].as_str().unwrap());
+    let more = json!({"parent_run_id": "run-above"});
+    let below = submit(&mut system, of_eval("run-below"), more);
+    let below = worker(&home, below["run_token"].as_str().unwrap());
+    let ask = |id: &str, run: &str| json!({"command_id": id, "run_id": run});
+    drop(above);
+    let above = until_lost(|| system.call("run.take_over", ask("take-1", "run-above")));
+    let _above = worker(&home, above["result"]["run_token"].as_str().unwrap());
+    drop(below);
+    let below = until_lost(|| system.call("run.take_over", ask("take-2", "run-below")));
+    assert_eq!(below["result"]["run"]["lease_epoch"], json!(1), "{below}");
 }
 
 /// The session of the calendar says what a run is for. What the run says about itself does not make it a run of a person.

@@ -11,6 +11,7 @@ use harness_guards::at_once::{AtOnce, Machine};
 use harness_guards::pressure::Reading;
 use harness_ledger::hardware::{self, Newest};
 use harness_ledger::runs;
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_trust::sandbox::Stop;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -130,13 +131,36 @@ pub fn allow_run(app: &App, parent: Option<&str>) -> Result<(), KernelError> {
     if parent.is_some_and(|parent| working.iter().any(|run| run == parent)) {
         return Ok(());
     }
+    allow_more(app, working.len(), working.len() + 1)
+}
+
+/// The same before a run that stopped gets a new worker, because it works again then. It needs no place of its own above or below a
+/// run that lives: the two share one.
+pub fn allow_again(app: &App, run_id: &str) -> Result<(), KernelError> {
+    let origins = runs::origins(&app.ledger, run_id)?;
+    if origins.iter().all(|origin| *origin == OriginId::User) {
+        return Ok(());
+    }
+    let mut live = app.workers.live(Instant::now());
+    // A connection of its lost worker may still be open. That one can do nothing any more.
+    live.retain(|run| run != run_id);
+    let before = runs::working(&app.ledger, &live)?.len();
+    live.push(run_id.to_owned());
+    let after = runs::working(&app.ledger, &live)?.len();
+    allow_more(app, before, after)
+}
+
+/// Whether so many runs may work `after` a change. One that makes them no more is always allowed.
+fn allow_more(app: &App, before: usize, after: usize) -> Result<(), KernelError> {
+    if after <= before {
+        return Ok(());
+    }
     let most = at_once(app)?.numbers.runs;
-    if working.len() < usize::try_from(most).unwrap_or(usize::MAX) {
+    if after <= usize::try_from(most).unwrap_or(usize::MAX) {
         return Ok(());
     }
     Err(KernelError::paused(&format!(
-        "{} runs work now, and this computer has room for {most}",
-        working.len()
+        "{before} runs work now, and this computer has room for {most}"
     )))
 }
 
