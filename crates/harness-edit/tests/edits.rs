@@ -338,3 +338,39 @@ fn a_long_diff_and_a_long_line_are_cut() {
     .unwrap();
     assert!(done.diff.len() < 1000);
 }
+
+#[test]
+fn a_patch_that_is_wrong_about_the_end_of_the_file_is_refused() {
+    let patch = |patch: &str| json!([{"op": "patch", "patch": patch}]);
+    // The file ends with a newline, and nobody asked to take it away.
+    let kept = "@@ -1,2 +1,2 @@\n-a\n+x\n b\n\\ No newline at end of file\n";
+    let (code, message) = refused("a\nb\n", &patch(kept));
+    assert_eq!(code, Code::NoMatch);
+    assert!(message.contains("ends with a newline"), "{message}");
+    assert_eq!(after("a\nb", &patch(kept)), "x\nb");
+    let old = "@@ -1,2 +1 @@\n a\n-b\n\\ No newline at end of file\n";
+    assert_eq!(refused("a\nb\n", &patch(old)).0, Code::NoMatch);
+    assert_eq!(after("a\nb", &patch(old)), "a\n");
+}
+
+#[test]
+fn a_patch_with_an_absurd_line_number_is_used_where_it_fits_or_refused() {
+    let patch = |patch: &str| json!([{"op": "patch", "patch": patch}]);
+    let far = "@@ -18446744073709551615,2 +1,2 @@\n a\n-b\n+c\n";
+    assert_eq!(after("a\nb\n", &patch(far)), "a\nc\n");
+    let far = "@@ -18446744073709551615,0 +1 @@\n+c\n";
+    assert_eq!(refused("a\nb\n", &patch(far)).0, Code::NoMatch);
+}
+
+/// In a file with both endings a line that only stands at the edge of an edit keeps its own.
+#[test]
+fn a_line_that_an_edit_repeats_as_it_was_keeps_its_ending() {
+    let text = "a\nx\ny\r\nz\n";
+    let old = json!([{"op": "replace_text", "old": "x\ny", "new": "x\nq\ny"}]);
+    assert_eq!(after(text, &old), "a\nx\nq\ny\r\nz\n");
+    let (from, to) = (anchor(text.as_bytes(), 2), anchor(text.as_bytes(), 3));
+    let lines = json!([{"op": "replace", "from": from, "to": to, "text": "q\nx\ny"}]);
+    let done = made(text.as_bytes(), &lines).unwrap();
+    assert_eq!(String::from_utf8(done.bytes).unwrap(), "a\nq\nx\ny\r\nz\n");
+    assert_eq!((done.added, done.removed), (1, 0));
+}
