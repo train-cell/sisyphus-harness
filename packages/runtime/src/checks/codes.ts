@@ -6,8 +6,9 @@ export const REFUSALS = {
   ERR_ANSWER_LENGTH:
     "the output limit cut the answer, so it may be incomplete. Send a shorter one.",
   ERR_ANSWER_TOO_LARGE: "the answer is larger than allowed. Send a shorter one.",
+  ERR_ANSWER_EMPTY: "the answer has no text and no tool call. Answer, or call a tool.",
   ERR_CALLS_TOO_MANY: "the answer has too many tool calls. Send fewer at once.",
-  ERR_CALL_ID_MISSING: "the call has no ID. Send it again with an ID of its own.",
+  ERR_CALL_ID_MISSING: "the call has no usable ID. Send it again with an ID of its own.",
   ERR_CALL_ID_DUPLICATE: "two calls have the same ID. Send them again, each with an ID of its own.",
   ERR_CALL_MIXED: "the pieces of two calls came mixed up. Send the calls again.",
   ERR_CALL_CUT: "the call did not arrive whole. Send it again.",

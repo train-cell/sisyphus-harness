@@ -90,7 +90,15 @@ const OPENAI: DialectParts = {
   headers: {},
   reader: () => new OpenAiWire(),
   open: (model, provider, baseUrl, context, options) =>
-    openaiStream(modelOf("openai-completions", model, provider, baseUrl), context, options),
+    openaiStream(
+      {
+        ...modelOf("openai-completions", model, provider, baseUrl),
+        // The key is sent only with a cache that was asked for. Otherwise only OpenAI's own address would get it.
+        compat: { promptCacheKeyMode: "enabled" },
+      },
+      context,
+      options,
+    ),
 };
 
 const ANTHROPIC: DialectParts = {

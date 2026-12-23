@@ -49,7 +49,7 @@ const wireOf = (calls: WireCall[], extra: Partial<WireReport> = {}): WireReport 
   ...extra,
 });
 const codeOf = (calls: WireCall[], extra: Partial<WireReport> = {}) =>
-  checkAnswer(wireOf(calls, extra), tools).defect?.code ?? null;
+  checkAnswer(wireOf(calls, extra), tools, true).defect?.code ?? null;
 
 describe("an answer that may run", () => {
   it("has whole calls with strict arguments that fit", () => {
@@ -59,6 +59,7 @@ describe("an answer that may run", () => {
         callOf({ id: "c2", args: '{"path":"x","tags":["α","b"]}' }),
       ]),
       tools,
+      true,
     );
     expect(checked.defect).toBeNull();
     expect(checked.calls.map((call) => call.values)).toEqual([
@@ -82,6 +83,7 @@ describe("an answer that may run", () => {
 describe("a call is refused", () => {
   it.each<[string, Partial<WireCall>]>([
     ["ERR_CALL_ID_MISSING", { id: "" }],
+    ["ERR_CALL_ID_MISSING", { id: "c".repeat(257) }],
     ["ERR_CALL_MIXED", { mixed: true }],
     ["ERR_CALL_CUT", { complete: false }],
     ["ERR_TOOL_UNKNOWN", { name: "delete_everything" }],
@@ -113,7 +115,11 @@ describe("a call is refused", () => {
   });
 
   it("when its ID is there twice, and both calls say so", () => {
-    const checked = checkAnswer(wireOf([callOf(), callOf({ name: "report", args: "{}" })]), tools);
+    const checked = checkAnswer(
+      wireOf([callOf(), callOf({ name: "report", args: "{}" })]),
+      tools,
+      true,
+    );
     expect(checked.calls.map((call) => call.defect?.code)).toEqual([
       "ERR_CALL_ID_DUPLICATE",
       "ERR_CALL_ID_DUPLICATE",
@@ -124,11 +130,11 @@ describe("a call is refused", () => {
     const limits = { maxCalls: 9, maxArgumentBytes: 40 };
     const greek = '{"path":"αααααααααααααααααααα"}';
     expect(greek.length).toBeLessThan(40);
-    expect(checkAnswer(wireOf([callOf({ args: greek })]), tools, limits).defect?.code).toBe(
+    expect(checkAnswer(wireOf([callOf({ args: greek })]), tools, true, limits).defect?.code).toBe(
       "ERR_JSON_SIZE",
     );
     const latin = greek.replaceAll("α", "a");
-    expect(checkAnswer(wireOf([callOf({ args: latin })]), tools, limits).defect).toBeNull();
+    expect(checkAnswer(wireOf([callOf({ args: latin })]), tools, true, limits).defect).toBeNull();
   });
 });
 
@@ -136,6 +142,11 @@ describe("a whole answer is refused", () => {
   it("when the output limit cut it, also without a tool call", () => {
     expect(codeOf([callOf()], { cutByLength: true })).toBe("ERR_ANSWER_LENGTH");
     expect(codeOf([], { cutByLength: true })).toBe("ERR_ANSWER_LENGTH");
+  });
+
+  it("when it says nothing and calls nothing", () => {
+    expect(checkAnswer(wireOf([]), tools, false).defect?.code).toBe("ERR_ANSWER_EMPTY");
+    expect(checkAnswer(wireOf([callOf()]), tools, false).defect).toBeNull();
   });
 
   it("when it is too large, or has too many calls", () => {
@@ -147,7 +158,7 @@ describe("a whole answer is refused", () => {
 
   it("when one of its calls has a defect, and every call gets a text that says so", () => {
     const calls = [callOf(), callOf({ id: "c2", args: '{"path":"μυστικό","path":"b"}' })];
-    const checked = checkAnswer(wireOf(calls), tools);
+    const checked = checkAnswer(wireOf(calls), tools, true);
     expect(checked.defect?.code).toBe("ERR_JSON_DUPLICATE_KEY");
     const defect = checked.defect;
     if (defect === null) throw new Error("no defect");
@@ -162,10 +173,10 @@ describe("a whole answer is refused", () => {
   });
 
   it("with a detail that names the place and is never long", () => {
-    const bent = checkAnswer(wireOf([callOf({ args: '{"path":"a","tags":[1]}' })]), tools);
+    const bent = checkAnswer(wireOf([callOf({ args: '{"path":"a","tags":[1]}' })]), tools, true);
     expect(bent.defect?.detail).toBe("wrong type at tags.0");
     const unknown = `{"path":"a",${Array.from({ length: 200 }, (_, i) => `"χ${i}":1`).join(",")}}`;
-    const long = checkAnswer(wireOf([callOf({ args: unknown })]), tools);
+    const long = checkAnswer(wireOf([callOf({ args: unknown })]), tools, true);
     expect([...(long.defect?.detail ?? "")].length).toBeLessThanOrEqual(300);
   });
 

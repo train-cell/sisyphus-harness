@@ -1,0 +1,89 @@
+/**
+ * The checks at the end (plan H4 step 6). Only a passed check counts. A check that nobody could decide is `missing`, and
+ * no word of the model changes that.
+ */
+import { decode } from "@harness/protocol";
+import { type Grace, withGrace } from "./grace.ts";
+import type { Journal } from "./journal.ts";
+import type { AcceptanceCheck, CheckResult, CheckRunner } from "./ports.ts";
+
+const MAX_DETAIL = 512;
+
+export function missing(check: AcceptanceCheck, detail: string): CheckResult {
+  return { check_id: check.check_id, outcome: "missing", detail: clip(detail) };
+}
+
+/** Runs every check, one after the other, because two of them may use the same files. */
+export async function runChecks(
+  checks: readonly AcceptanceCheck[],
+  runner: CheckRunner | undefined,
+  journal: Journal,
+  signal: AbortSignal,
+  grace: Grace,
+): Promise<CheckResult[]> {
+  const results: CheckResult[] = [];
+  for (const check of checks) {
+    if (signal.aborted) break;
+    const result = await decide(check, runner, signal, grace);
+    results.push(result);
+    await journal.event({
+      type: "status",
+      payload: { phase: "check", required: check.required, ...result },
+    });
+  }
+  return results;
+}
+
+async function decide(
+  check: AcceptanceCheck,
+  runner: CheckRunner | undefined,
+  signal: AbortSignal,
+  grace: Grace,
+): Promise<CheckResult> {
+  if (runner === undefined) return missing(check, "Nothing here can decide this check.");
+  try {
+    const result = await withGrace((stop) => runner.run(check, stop), signal, grace);
+    if (result.check_id !== check.check_id) {
+      return missing(check, "The answer was about another check.");
+    }
+    return decode("CheckResult", { ...result, detail: clip(result.detail) });
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    return missing(check, `The check could not be run: ${why}`);
+  }
+}
+
+/** Null when the run may succeed. */
+export function verdict(
+  checks: readonly AcceptanceCheck[],
+  results: readonly CheckResult[],
+): "check_failed" | "check_missing" | null {
+  let worst: "check_failed" | "check_missing" | null = null;
+  for (const check of checks) {
+    if (!check.required) continue;
+    const outcome = results.find((result) => result.check_id === check.check_id)?.outcome;
+    if (outcome === "passed") continue;
+    if (outcome === "failed") return "check_failed";
+    worst = "check_missing";
+  }
+  return worst;
+}
+
+/** For the model: what did not pass, in the words of the check. */
+export function repairText(
+  checks: readonly AcceptanceCheck[],
+  results: readonly CheckResult[],
+): string {
+  const lines = checks.flatMap((check) => {
+    const result = results.find((item) => item.check_id === check.check_id);
+    if (!check.required || result?.outcome !== "failed") return [];
+    return [`- ${check.description} (${check.target}): ${result.detail}`];
+  });
+  return `The work is not done yet. These checks failed:\n${lines.join("\n")}\nFind the cause, correct it, and answer again.`;
+}
+
+function clip(text: string): string {
+  const letters = [...text];
+  if (letters.length <= MAX_DETAIL) return text === "" ? "No detail was given." : text;
+  return `${letters.slice(0, MAX_DETAIL - 1).join("")}…`;
+}

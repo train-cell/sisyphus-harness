@@ -1,0 +1,91 @@
+/** Three identical failures end the loop (plan 7.1 step 7, H4 step 5). */
+import { afterEach, describe, expect, it } from "vitest";
+import { callKey, failureKey, Repeats, steady } from "../../src/loop/repeats.ts";
+import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
+import { run, World } from "../support/task.ts";
+
+afterEach(closeReplays);
+
+const read = (id: string, path = "λείπει.md") => calls(call(id, "read"), args({ path }));
+const done = says(text("Έτοιμο"));
+
+describe("a run", () => {
+  it("ends after the third identical failure, and is told after the second to do something else", async () => {
+    const { adapter, server } = await replay("openai", [read("a"), read("b"), read("c"), done]);
+    const { receipt, world } = await run(adapter);
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "repeated_failure" });
+    expect(world.log.filter((line) => line.endsWith("begins"))).toHaveLength(3);
+    const told = server.player.requests.map((r) => r.request.messages.at(-1)?.text);
+    expect(told[1]).not.toContain("Do something different");
+    expect(told[2]).toContain("Do something different");
+    expect(told).toHaveLength(3);
+  });
+
+  it("goes on when the arguments, or the error, are others", async () => {
+    const { adapter } = await replay("openai", [
+      read("a"),
+      read("b", "x.md"),
+      read("c", "y.md"),
+      read("d"),
+      done,
+    ]);
+    expect((await run(adapter)).receipt.terminal_state).toBe("succeeded");
+    const again = await replay("openai", [read("a"), read("b"), read("c"), done]);
+    const world = new World();
+    let times = 0;
+    world.acts.set("read", () => {
+      times += 1;
+      return { ok: false, code: "ERR_TEST", text: `${times} tests failed` };
+    });
+    expect((await run(again.adapter, { world })).receipt.terminal_state).toBe("succeeded");
+  });
+
+  it("counts other work in between, but starts again after the call has worked", async () => {
+    const edit = (id: string, path: string) => calls(call(id, "edit"), args({ path, text: "νέο" }));
+    const between = await replay("openai", [read("a"), edit("b", "x.md"), read("c"), read("d")]);
+    expect((await run(between.adapter)).receipt.state_reason).toBe("repeated_failure");
+    const worked = await replay("openai", [
+      read("a"),
+      read("b"),
+      edit("c", "λείπει.md"),
+      read("d"),
+      edit("e", "x.md"),
+      done,
+    ]);
+    expect((await run(worked.adapter)).receipt.terminal_state).toBe("succeeded");
+  });
+
+  it("does not count the same call three times in one answer as three", async () => {
+    const three = calls(...["a", "b", "c"].flatMap((id) => read(id).chunks));
+    const { adapter } = await replay("openai", [three, done]);
+    expect((await run(adapter)).receipt.terminal_state).toBe("succeeded");
+  });
+});
+
+describe("what is identical", () => {
+  it("does not depend on the order of the keys or the form of an accent", () => {
+    const composed = { path: "\u03ac.md", line: 1 };
+    const decomposed = { line: 1, path: "\u03b1\u0301.md" };
+    expect(callKey("read", composed)).toBe(callKey("read", decomposed));
+    expect(callKey("read", composed)).not.toBe(callKey("edit", composed));
+    expect(callKey("read", { path: "a" })).not.toBe(callKey("read", { path: "α" }));
+  });
+
+  it("does not depend on times, durations, addresses and process numbers", () => {
+    const one = "2026-03-02T10:00:00.123Z FAIL test_σημείωση (0.52 s) at 0x7ffe12 pid 41";
+    const two = "2026-03-02 11:30:59 FAIL test_σημείωση (1.2 s)  at 0xabc123 pid 99";
+    expect(steady(one)).toBe(steady(two));
+    expect(steady("3 failed, 2 passed")).not.toBe(steady("2 failed, 3 passed"));
+    expect(steady("line 12")).not.toBe(steady("line 13"));
+    const key = callKey("test", {});
+    expect(failureKey(key, "ERR_A", one)).not.toBe(failureKey(key, "ERR_B", one));
+  });
+
+  it("a success forgets only the failures of its own call", () => {
+    const repeats = new Repeats();
+    repeats.failed("a", "a1", 1);
+    repeats.failed("b", "b1", 1);
+    repeats.worked("a");
+    expect([repeats.failed("a", "a1", 2), repeats.failed("b", "b1", 2)]).toEqual([1, 2]);
+  });
+});

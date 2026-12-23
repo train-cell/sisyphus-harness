@@ -1,0 +1,154 @@
+/**
+ * What a run has used, and its limits (plan 5.4, H8). There are two books. The usage of the receipt holds only what the
+ * providers reported: one unknown part makes the sum unknown. The limits must also hold when a provider reports nothing,
+ * so they count with an estimate that is rather too high.
+ */
+import type { ContractTypes } from "@harness/protocol";
+import type { ModelInfo } from "../providers/types.ts";
+import type { Counts } from "../providers/usage.ts";
+import { usageOf } from "../providers/usage.ts";
+
+export type Usage = ContractTypes["Usage"];
+type Caps = ContractTypes["BudgetCaps"];
+
+/** Bytes for one token. Real text needs more, in Greek too, so the estimate is high. */
+const BYTES_PER_TOKEN = 3;
+/** A contract without a limit of turns still ends. */
+export const DEFAULT_MAX_TURNS = 200;
+
+export const NO_USE: Usage = {
+  input_uncached_tokens: 0,
+  input_cached_tokens: 0,
+  output_tokens: 0,
+  cost_usd: 0,
+};
+
+/** What one request used. */
+export interface AttemptUse {
+  readonly usage: Usage;
+  /** For the limits: reported where it was reported, else estimated. */
+  readonly tokens: number;
+  readonly cost: number;
+}
+
+export type LimitReason = "turn_limit" | "token_limit" | "cost_limit";
+
+export const estimateTokens = (bytes: number): number => Math.ceil(bytes / BYTES_PER_TOKEN);
+
+export class Spend {
+  readonly #caps: Caps;
+  readonly #model: ModelInfo;
+  readonly #local: boolean;
+  #usage: Usage = NO_USE;
+  #tokens = 0;
+  #cost = 0;
+  #turns = 0;
+  #attempts = 0;
+
+  constructor(caps: Caps, model: ModelInfo, local: boolean) {
+    this.#caps = caps;
+    this.#model = model;
+    this.#local = local;
+  }
+
+  get usage(): Usage {
+    return this.#usage;
+  }
+
+  get turns(): number {
+    return this.#turns;
+  }
+
+  get attempts(): number {
+    return this.#attempts;
+  }
+
+  /** A limit of the cost cannot be kept for a model whose price nobody knows. */
+  get costCanBeLimited(): boolean {
+    return this.#caps.max_cost_usd === undefined || this.#local || this.#model.price !== null;
+  }
+
+  beginTurn(): void {
+    this.#turns += 1;
+  }
+
+  /** What one request used. `sent` is false when the provider refused it before it did anything. */
+  measure(
+    counts: Counts | null,
+    sent: boolean,
+    inputTokens: number,
+    outputBytes: number,
+  ): AttemptUse {
+    if (!sent) return { usage: NO_USE, tokens: 0, cost: 0 };
+    const input = counts?.inputTotal ?? inputTokens;
+    const output = counts?.output ?? estimateTokens(outputBytes);
+    const usage = usageOf(counts, this.#model.price, this.#local);
+    return {
+      usage,
+      tokens: input + output,
+      cost: usage.cost_usd ?? this.#priceOf(input, output),
+    };
+  }
+
+  add(use: AttemptUse): void {
+    this.#attempts += 1;
+    this.#usage = sum(this.#usage, use.usage, this.#attempts === 1);
+    this.#tokens += use.tokens;
+    this.#cost += use.cost;
+  }
+
+  /** The limit that the run has reached, or null. Asked before each request. */
+  reached(): LimitReason | null {
+    if (this.#turns >= (this.#caps.max_turns ?? DEFAULT_MAX_TURNS)) return "turn_limit";
+    const { max_tokens, max_cost_usd } = this.#caps;
+    if (max_tokens !== undefined && this.#tokens >= max_tokens) return "token_limit";
+    if (max_cost_usd !== undefined && !this.#local && this.#cost >= max_cost_usd)
+      return "cost_limit";
+    return null;
+  }
+
+  /** The most output tokens that a request may still ask for, or the limit that leaves no room for an answer. */
+  room(inputTokens: number, wanted: number): number | LimitReason {
+    let room = wanted;
+    const { max_tokens, max_cost_usd } = this.#caps;
+    if (max_tokens !== undefined) {
+      room = Math.min(room, max_tokens - this.#tokens - inputTokens);
+      if (room < 1) return "token_limit";
+    }
+    const price = this.#model.price;
+    if (max_cost_usd !== undefined && !this.#local && price !== null && price.outputPerMtok > 0) {
+      const left = max_cost_usd - this.#cost - this.#priceOf(inputTokens, 0);
+      room = Math.min(room, Math.floor((left * 1_000_000) / price.outputPerMtok));
+      if (room < 1) return "cost_limit";
+    }
+    return room;
+  }
+
+  #priceOf(input: number, output: number): number {
+    const price = this.#model.price;
+    if (price === null) return 0;
+    const dearest = Math.max(price.inputPerMtok, price.cacheWritePerMtok ?? 0);
+    return (input * dearest + output * price.outputPerMtok) / 1_000_000;
+  }
+}
+
+/** Adds what one more request used. What is unknown in one part is unknown in the sum. */
+function sum(total: Usage, next: Usage, first: boolean): Usage {
+  const both = (left: number | null, right: number | null) =>
+    left === null || right === null ? null : left + right;
+  const optional = (name: "cache_write_tokens" | "reasoning_tokens") => {
+    const before = first ? 0 : total[name];
+    const now = next === NO_USE ? 0 : next[name];
+    return before === undefined || now === undefined ? {} : { [name]: before + now };
+  };
+  const source = next.cost_source ?? total.cost_source;
+  return {
+    input_uncached_tokens: both(total.input_uncached_tokens, next.input_uncached_tokens),
+    input_cached_tokens: both(total.input_cached_tokens, next.input_cached_tokens),
+    ...optional("cache_write_tokens"),
+    output_tokens: both(total.output_tokens, next.output_tokens),
+    ...optional("reasoning_tokens"),
+    cost_usd: both(total.cost_usd, next.cost_usd),
+    ...(source === undefined ? {} : { cost_source: source }),
+  };
+}

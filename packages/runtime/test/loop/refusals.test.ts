@@ -1,0 +1,188 @@
+/** An answer with a defect: nothing of it runs, the model hears why, and the run goes on (plan 7.1 step 3, H4). */
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  anthropicSse,
+  closeRawServers,
+  openaiSse,
+  piece,
+  rawServer,
+} from "../support/raw-server.ts";
+import {
+  adapterFor,
+  args,
+  call,
+  calls,
+  closeReplays,
+  DIALECTS,
+  replay,
+  says,
+  text,
+} from "../support/replay.ts";
+import { lines, payloads, run } from "../support/task.ts";
+
+afterEach(async () => {
+  await closeReplays();
+  await closeRawServers();
+});
+
+const edit = (id: string, value: unknown) => [call(id, "edit"), args(value)];
+const good = { path: "note.md", text: "νέο" };
+
+describe.each(DIALECTS)("through %s", (dialect) => {
+  it.each<[string, unknown[], string]>([
+    ["ERR_JSON_DUPLICATE_KEY", edit("c2", '{"path":"note.md","text":"a","text":"β"}'), "tool_use"],
+    ["ERR_JSON_NUMBER", edit("c2", '{"path":"note.md","text":NaN}'), "tool_use"],
+    ["ERR_JSON_NUMBER", edit("c2", '{"path":"note.md","text":1e999}'), "tool_use"],
+    ["ERR_JSON_SYNTAX", edit("c2", '{"path":"note.md","text":"a"'), "tool_use"],
+    ["ERR_TOOL_ARGUMENTS", edit("c2", { path: "note.md" }), "tool_use"],
+    ["ERR_TOOL_ARGUMENTS", edit("c2", { path: "note.md", text: 5 }), "tool_use"],
+    ["ERR_TOOL_UNKNOWN", [call("c2", "διαγραφή"), args({})], "tool_use"],
+    ["ERR_CALL_ID_DUPLICATE", edit("c1", good), "tool_use"],
+    ["ERR_ANSWER_LENGTH", edit("c2", good), "length"],
+  ])("%s: the good call beside it does not run either", async (code, faulty, finish) => {
+    const { adapter, server } = await replay(dialect, [
+      { chunks: [...edit("c1", good), ...faulty], finish },
+      calls(...edit("c3", good)),
+      says(text("Έτοιμο")),
+    ]);
+    const { receipt, store, world } = await run(adapter);
+    expect(receipt.terminal_state).toBe("succeeded");
+    // Only the call of the second answer ran.
+    expect(world.writes.get("note.md")).toBe(1);
+    const results = payloads(store, "tool_result");
+    expect(results.map((result) => result.ok)).toEqual([false, false, true]);
+    expect(results.slice(0, 2).map((result) => result.code)).toContain(code);
+    expect(payloads(store, "tool_start")).toHaveLength(1);
+    expect(payloads(store, "answer")[0]?.refused).toBe(code);
+    const told = server.player.requests[1]?.request.messages.slice(-2) ?? [];
+    expect(told).toHaveLength(2);
+    for (const message of told) expect(message.text).toContain(code);
+  });
+
+  it("an answer that was cut without a call gets a message, and the run goes on", async () => {
+    const { adapter, server } = await replay(dialect, [
+      { chunks: [text("Μια μεγάλη απάντηση που δεν")], finish: "length" },
+      says(text("Μικρή απάντηση")),
+    ]);
+    const { receipt, answer, store } = await run(adapter);
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect(answer).toBe("Μικρή απάντηση");
+    expect(server.player.requests[1]?.request.messages.at(-1)?.text).toContain("ERR_ANSWER_LENGTH");
+    expect(payloads(store, "input").map((input) => input.role)).toEqual([
+      "system",
+      "user",
+      "steer",
+    ]);
+  });
+
+  it("an empty answer is no answer", async () => {
+    const { adapter } = await replay(dialect, [says(text(" \n")), says(text("Ναι"))]);
+    const { answer, store } = await run(adapter);
+    expect(answer).toBe("Ναι");
+    expect(payloads(store, "answer")[0]?.refused).toBe("ERR_ANSWER_EMPTY");
+  });
+
+  it("an answer that was too large is not kept, and the model hears of it", async () => {
+    const turns = [says(text("α".repeat(40_000))), says(text("Μικρή"))];
+    const { adapter, server } = await replay(dialect, turns, { maxResponseBytes: 20_000 });
+    const { answer, store } = await run(adapter);
+    expect(answer).toBe("Μικρή");
+    expect(payloads(store, "answer")[0]?.refused).toBe("ERR_ANSWER_TOO_LARGE");
+    const second = JSON.stringify(server.player.requests[1]?.request.messages);
+    expect(second).toContain("ERR_ANSWER_TOO_LARGE");
+    expect(second).not.toContain("αααααααααα");
+  });
+
+  it("the same defect three times ends the run, and the second time asks for something else", async () => {
+    const broken = calls(...edit("c1", '{"path":"note.md","path":"b"}'));
+    const { adapter, server } = await replay(dialect, [broken, broken, broken, says(text("no"))]);
+    const { receipt, world } = await run(adapter);
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "repeated_failure" });
+    expect(server.player.requests).toHaveLength(3);
+    const last = (n: number) => server.player.requests[n]?.request.messages.at(-1)?.text;
+    expect(last(1)).not.toContain("Do something different");
+    expect(last(2)).toContain("Do something different");
+    expect(world.log).toEqual([]);
+  });
+
+  it("five answers in a row, each with another defect, end the run", async () => {
+    const turns = [1, 2, 3, 4, 5, 6].map((n) => calls(call(`c${n}`, `missing_${n}`), args({})));
+    const { adapter, server } = await replay(dialect, turns);
+    const { receipt } = await run(adapter);
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "answers_refused" });
+    expect(server.player.requests).toHaveLength(5);
+  });
+});
+
+describe("what the vendor adapter would have repaired", () => {
+  it("OpenAI: two calls at one position do not run as one", async () => {
+    const mixed = openaiSse(
+      [piece(0, "a", "edit", '{"path":"note.md",'), piece(0, "b", "edit", '"text":"x"}')],
+      "tool_calls",
+    );
+    const server = await rawServer(
+      { body: mixed },
+      { body: openaiSse([{ content: "Εντάξει" }], "stop") },
+    );
+    const { receipt, store, world } = await run(adapterFor("openai", server.url));
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect(world.log).toEqual([]);
+    expect(payloads(store, "tool_result").map((result) => result.code)).toEqual(["ERR_CALL_MIXED"]);
+  });
+
+  it("OpenAI: a call without an ID gets one before it is sent back", async () => {
+    const body = openaiSse([piece(0, undefined, "edit", JSON.stringify(good))], "tool_calls");
+    const server = await rawServer({ body }, { body: openaiSse([{ content: "Εντάξει" }], "stop") });
+    const { world } = await run(adapterFor("openai", server.url));
+    expect(world.log).toEqual([]);
+    const sent = JSON.parse(server.seen[1]?.body ?? "{}");
+    expect(sent.messages.at(-1)).toMatchObject({ role: "tool", tool_call_id: "call_1_1" });
+    expect(sent.messages.at(-1).content).toContain("ERR_CALL_ID_MISSING");
+    expect(sent.messages.at(-2).tool_calls[0].id).toBe("call_1_1");
+  });
+
+  it("Anthropic: a call whose block never stopped does not run", async () => {
+    const body = anthropicSse([
+      { type: "message_start", message: { id: "m", usage: { input_tokens: 1 } } } as never,
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "tool_use", id: "a", name: "edit", input: {} },
+      } as never,
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "input_json_delta", partial_json: JSON.stringify(good) },
+      } as never,
+      {
+        type: "message_delta",
+        delta: { stop_reason: "tool_use" },
+        usage: { output_tokens: 1 },
+      } as never,
+      { type: "message_stop" },
+    ]);
+    const server = await rawServer({ body });
+    const { receipt, store, world } = await run(adapterFor("anthropic", server.url), {
+      contract: { caps: { max_turns: 1 } },
+    });
+    expect(world.log).toEqual([]);
+    expect(payloads(store, "tool_result").map((result) => result.code)).toEqual(["ERR_CALL_CUT"]);
+    expect(receipt.terminal_state).toBe("budget_exhausted");
+  });
+
+  it("two calls with the same ID are sent back with two IDs, as every provider wants it", async () => {
+    const twice = [piece(0, "a", "edit", "{}"), piece(1, "a", "edit", "{}")];
+    const server = await rawServer(
+      { body: openaiSse(twice, "tool_calls") },
+      { body: openaiSse([{ content: "Εντάξει" }], "stop") },
+    );
+    const { store } = await run(adapterFor("openai", server.url));
+    const sent = JSON.parse(server.seen[1]?.body ?? "{}");
+    const answers = sent.messages.filter((message: { role: string }) => message.role === "tool");
+    expect(answers.map((message: { tool_call_id: string }) => message.tool_call_id)).toEqual([
+      "a",
+      "a_2",
+    ]);
+    expect(lines(store).at(-1)).toBe("done succeeded");
+  });
+});

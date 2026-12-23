@@ -1,8 +1,10 @@
 /** The arguments of one tool call: strict JSON, one object, and a fit with the schema that needs no help. */
-import type { JsonObject } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
-import { ContractError, canonicalJson, parseStrict } from "@harness/protocol";
+import { ContractError, canonicalJson, type JsonValue, parseStrict } from "@harness/protocol";
 import { isRefusalCode, type RefusalCode } from "./codes.ts";
+
+/** The arguments of a call: an object of JSON values. */
+export type Values = { [name: string]: JsonValue };
 
 export interface ToolShape {
   readonly name: string;
@@ -20,7 +22,7 @@ const MAX_DETAIL = 300;
 
 /** Two members, not one value: arguments may look like anything, also like a defect. */
 export interface ReadArguments {
-  readonly values: JsonObject;
+  readonly values: Values;
   readonly defect: Defect | null;
 }
 
@@ -46,7 +48,7 @@ export function readArguments(raw: string, maxBytes: number): ReadArguments {
  * number, cuts 1.5 to 1 and drops a null. A tool would then run with something that the model never wrote, so arguments
  * that had to be bent do not fit.
  */
-export function misfit(tool: ToolShape, values: JsonObject): Defect | null {
+export function misfit(tool: ToolShape, values: Values): Defect | null {
   let fitted: unknown;
   try {
     fitted = validateToolArguments(

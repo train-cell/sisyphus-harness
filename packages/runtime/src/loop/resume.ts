@@ -1,0 +1,182 @@
+/**
+ * Going on with a run that another worker left (plan H1). The record says what was sent, what was used and which calls have
+ * a result. What it does not say is told to the model as it is: no call is run again to find out.
+ */
+import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-works/pi-ai";
+import { RuntimeError } from "../errors.ts";
+import type { JsonRecord, OpenedRun, RunEvent, RunStore } from "../kernel/run-store.ts";
+import type { ModelInfo } from "../providers/types.ts";
+import type { Journal } from "./journal.ts";
+import type { TaskContract, ToolSpec } from "./ports.ts";
+import type { Repeats } from "./repeats.ts";
+import { type AttemptUse, estimateTokens, Spend } from "./spend.ts";
+
+export interface RecordedResult {
+  readonly turn: number;
+  readonly message: ToolResultMessage;
+  readonly ok: boolean;
+  readonly callKey: string;
+  readonly failureKey: string | null;
+}
+
+export interface UnansweredCall {
+  readonly index: number;
+  readonly id: string;
+  readonly name: string;
+  /** The record says that the call began. */
+  readonly started: boolean;
+}
+
+/** The run as the workers before this one left it. */
+export interface Recorded {
+  readonly messages: readonly Message[];
+  /** Turns that were begun. */
+  readonly turns: number;
+  readonly uses: readonly AttemptUse[];
+  /** A request was on its way when the worker stopped: nobody knows what it used. */
+  readonly unfinishedRequest: boolean;
+  /** Results in the order in which they were written, for the count of identical failures. */
+  readonly results: readonly RecordedResult[];
+  /** Calls of the last answer that have no result. */
+  readonly unanswered: readonly UnansweredCall[];
+  readonly lastRefused: boolean;
+}
+
+export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<Recorded> {
+  const messages: Message[] = [];
+  const uses: AttemptUse[] = [];
+  const results: RecordedResult[] = [];
+  let turns = 0;
+  let unfinishedRequest = false;
+  let lastRefused = false;
+  let answer: AssistantMessage | null = null;
+  let answered = new Map<number, ToolResultMessage>();
+  let started = new Set<number>();
+  const closeAnswer = () => {
+    // Results were written as the calls ended. The conversation has them in the order of the calls.
+    messages.push(...[...answered].sort(([a], [b]) => a - b).map(([, message]) => message));
+    answered = new Map();
+    started = new Set();
+  };
+  for (const event of opened.events) {
+    const payload = event.payload as JsonRecord;
+    if (event.event_type === "tool_start") {
+      started.add(Number(payload.call));
+    } else if (event.event_type === "tool_result") {
+      const message = await kept<ToolResultMessage>(store, event);
+      answered.set(Number(payload.call), message);
+      results.push({
+        turn: Number(payload.turn),
+        message,
+        ok: payload.ok === true,
+        callKey: String(payload.call_key),
+        failureKey: typeof payload.failure_key === "string" ? payload.failure_key : null,
+      });
+    } else if (payload.phase === "input") {
+      closeAnswer();
+      messages.push(await kept<Message>(store, event));
+      answer = null;
+    } else if (payload.phase === "request") {
+      turns = Math.max(turns, Number(payload.turn));
+      unfinishedRequest = true;
+    } else if (payload.phase === "retry") {
+      uses.push(payload.use as AttemptUse);
+      // The next attempt of this request may have been on its way.
+    } else if (payload.phase === "answer") {
+      closeAnswer();
+      uses.push(payload.use as AttemptUse);
+      unfinishedRequest = false;
+      lastRefused = payload.refused !== undefined;
+      answer = await kept<AssistantMessage>(store, event);
+      messages.push(answer);
+    }
+  }
+  const calls = answer?.content.filter((part) => part.type === "toolCall") ?? [];
+  const unanswered = calls
+    .map((call, index) => ({
+      index,
+      id: call.id,
+      name: call.name,
+      started: started.has(index),
+    }))
+    .filter(({ index }) => !answered.has(index));
+  closeAnswer();
+  return { messages, turns, uses, unfinishedRequest, results, unanswered, lastRefused };
+}
+
+async function kept<T extends Message>(store: RunStore, event: RunEvent): Promise<T> {
+  const handles = (event.payload as JsonRecord).message;
+  if (!Array.isArray(handles)) {
+    throw new RuntimeError("ERR_RECORD_GONE", `event ${event.run_seq} names no message`);
+  }
+  return JSON.parse(await store.read(handles as string[])) as T;
+}
+
+/** What the run has used so far, for its limits and its receipt. */
+export function spentSoFar(
+  contract: TaskContract,
+  model: ModelInfo,
+  local: boolean,
+  recorded: Recorded,
+): Spend {
+  const spend = new Spend(contract.caps, model, local);
+  for (let turn = 0; turn < recorded.turns; turn += 1) spend.beginTurn();
+  for (const use of recorded.uses) spend.add(use);
+  if (recorded.unfinishedRequest) {
+    const bytes = Buffer.byteLength(JSON.stringify(recorded.messages));
+    spend.add(spend.measure(null, true, estimateTokens(bytes), 0));
+  }
+  return spend;
+}
+
+export function countAgain(recorded: Recorded, repeats: Repeats): void {
+  for (const result of recorded.results) {
+    if (result.failureKey === null) repeats.worked(result.callKey);
+    else repeats.failed(result.callKey, result.failureKey, result.turn);
+  }
+}
+
+/**
+ * Results for the calls that the worker before this one left without one. None is run again, not even one that only reads:
+ * the model hears what is known, and decides. `seen` says what the runtime saw of the open effects.
+ */
+export async function answerLeftCalls(
+  recorded: Recorded,
+  tools: readonly ToolSpec[],
+  seen: string,
+  journal: Journal,
+  nowMs: number,
+): Promise<ToolResultMessage[]> {
+  const results: ToolResultMessage[] = [];
+  for (const call of recorded.unanswered) {
+    const changes = tools.find((tool) => tool.name === call.name)?.changes ?? true;
+    const message: ToolResultMessage = {
+      role: "toolResult",
+      toolCallId: call.id,
+      toolName: call.name,
+      content: [{ type: "text", text: whatIsKnown(call.started, changes, seen) }],
+      isError: true,
+      timestamp: nowMs,
+    };
+    await journal.result(message, {
+      turn: recorded.turns,
+      index: call.index,
+      ok: false,
+      code: "ERR_WORKER_LOST",
+      callKey: "",
+    });
+    results.push(message);
+  }
+  return results;
+}
+
+function whatIsKnown(started: boolean, changes: boolean, seen: string): string {
+  if (!started) return "The worker stopped before this call began. It was not run.";
+  if (!changes)
+    return "The worker stopped during this call, so its output is lost. It changed nothing.";
+  const lead = "The worker stopped during this call. It was not run again.";
+  // Its effects were settled, so it had ended, one way or the other. Only its output is missing.
+  if (seen === "")
+    return `${lead} It had ended, but its output is lost. Look before you repeat it.`;
+  return `${lead} The runtime looked at what it changed:\n${seen}`;
+}

@@ -2,9 +2,8 @@
  * The strict check of a whole response, before any tool runs (plan 7.1 step 3, H4). One defect refuses all calls of the
  * response: the calls of one answer belong together, and half of a plan can do more harm than none.
  */
-import type { JsonObject } from "@earendil-works/pi-ai";
 import type { WireCall, WireReport } from "../providers/types.ts";
-import { type Defect, misfit, readArguments, type ToolShape } from "./arguments.ts";
+import { type Defect, misfit, readArguments, type ToolShape, type Values } from "./arguments.ts";
 import { REFUSALS, type RefusalCode } from "./codes.ts";
 
 export interface AnswerLimits {
@@ -12,13 +11,18 @@ export interface AnswerLimits {
   readonly maxArgumentBytes: number;
 }
 
+/** Longer than any provider's own. The ID goes into events and back to the provider. */
+const MAX_ID_CHARS = 256;
+
 export const DEFAULT_ANSWER_LIMITS: AnswerLimits = { maxCalls: 64, maxArgumentBytes: 1 << 20 };
 
 export interface CheckedCall {
   readonly id: string;
   readonly name: string;
+  /** The argument text as the model wrote it. */
+  readonly raw: string;
   /** The strictly read arguments, or an empty object when they cannot be read. */
-  readonly values: JsonObject;
+  readonly values: Values;
   readonly defect: Defect | null;
 }
 
@@ -28,25 +32,34 @@ export interface CheckedAnswer {
   readonly calls: readonly CheckedCall[];
 }
 
+/** `hasText`: the answer says something. An answer without text and without a call is no answer. */
 export function checkAnswer(
   wire: WireReport,
   tools: ReadonlyMap<string, ToolShape>,
+  hasText: boolean,
   limits: AnswerLimits = DEFAULT_ANSWER_LIMITS,
 ): CheckedAnswer {
   const times = new Map<string, number>();
   for (const call of wire.calls) times.set(call.id, (times.get(call.id) ?? 0) + 1);
+  // What is wrong with the whole answer is also the reason for each of its calls: a call that the output limit cut needs
+  // a shorter answer, not the same one again.
+  const whole = wholeOf(wire, hasText, limits);
   const calls = wire.calls.map((call): CheckedCall => {
     const read = readArguments(call.args, limits.maxArgumentBytes);
     const defect =
-      shapeOf(call, times.get(call.id) ?? 0) ?? read.defect ?? fitOf(call, read.values, tools);
-    return { id: call.id, name: call.name, values: read.values, defect };
+      whole ??
+      shapeOf(call, times.get(call.id) ?? 0) ??
+      read.defect ??
+      fitOf(call, read.values, tools);
+    return { id: call.id, name: call.name, raw: call.args, values: read.values, defect };
   });
-  return { defect: wholeOf(wire, limits) ?? firstOf(calls), calls };
+  return { defect: whole ?? firstOf(calls), calls };
 }
 
-function wholeOf(wire: WireReport, limits: AnswerLimits): Defect | null {
+function wholeOf(wire: WireReport, hasText: boolean, limits: AnswerLimits): Defect | null {
   if (wire.tooLarge) return { code: "ERR_ANSWER_TOO_LARGE", detail: "" };
   if (wire.cutByLength) return { code: "ERR_ANSWER_LENGTH", detail: "" };
+  if (!hasText && wire.calls.length === 0) return { code: "ERR_ANSWER_EMPTY", detail: "" };
   if (wire.calls.length > limits.maxCalls) {
     return { code: "ERR_CALLS_TOO_MANY", detail: `${wire.calls.length} of ${limits.maxCalls}` };
   }
@@ -55,7 +68,8 @@ function wholeOf(wire: WireReport, limits: AnswerLimits): Defect | null {
 
 function shapeOf(call: WireCall, times: number): Defect | null {
   if (call.mixed) return { code: "ERR_CALL_MIXED", detail: "" };
-  if (call.id === "") return { code: "ERR_CALL_ID_MISSING", detail: "" };
+  if (call.id === "" || call.id.length > MAX_ID_CHARS)
+    return { code: "ERR_CALL_ID_MISSING", detail: "" };
   if (times > 1) return { code: "ERR_CALL_ID_DUPLICATE", detail: "" };
   if (!call.complete) return { code: "ERR_CALL_CUT", detail: "" };
   return null;
@@ -63,7 +77,7 @@ function shapeOf(call: WireCall, times: number): Defect | null {
 
 function fitOf(
   call: WireCall,
-  values: JsonObject,
+  values: Values,
   tools: ReadonlyMap<string, ToolShape>,
 ): Defect | null {
   const tool = tools.get(call.name);

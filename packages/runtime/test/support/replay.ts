@@ -13,6 +13,7 @@ import {
   anthropicCompatible,
   openAiCompatible,
 } from "../../src/providers/adapter.ts";
+import type { FetchFunction } from "../../src/providers/transport.ts";
 import type {
   ModelAttempt,
   ModelInfo,
@@ -62,6 +63,8 @@ export function adapterFor(
 export interface Replay {
   readonly server: ReplayServer;
   readonly adapter: ProviderAdapter;
+  /** The bodies of the model requests, exactly as they were sent. */
+  readonly bodies: string[];
 }
 
 const open: ReplayServer[] = [];
@@ -79,7 +82,13 @@ export async function replay(
 ): Promise<Replay> {
   const running = await startReplayServer(cassetteOf(turns), server);
   open.push(running);
-  return { server: running, adapter: adapterFor(dialect, running.url, options) };
+  const bodies: string[] = [];
+  const watched: FetchFunction = (input, init) => {
+    if (typeof init?.body === "string") bodies.push(init.body);
+    return (options.fetch ?? fetch)(input, init);
+  };
+  const adapter = adapterFor(dialect, running.url, { ...options, fetch: watched });
+  return { server: running, adapter, bodies };
 }
 
 export async function closeReplays(): Promise<void> {

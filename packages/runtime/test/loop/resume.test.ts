@@ -1,0 +1,213 @@
+/**
+ * Going on with the run of a lost worker (plan H1). The first worker is stopped after every single write, one after the
+ * other, and a second one goes on from the record. No change is made twice, and the conversation stays the same.
+ */
+
+import type { EffectOutcome } from "@harness/protocol";
+import { afterEach, describe, expect, it } from "vitest";
+import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
+import type { Entry, NewEvent } from "../../src/kernel/run-store.ts";
+import {
+  args,
+  call,
+  calls,
+  closeReplays,
+  DIALECTS,
+  replay,
+  says,
+  text,
+} from "../support/replay.ts";
+import { contractOf, lines, payloads, run, World } from "../support/task.ts";
+
+afterEach(closeReplays);
+
+/** The worker dies here. Nothing after it reaches the record. */
+class Died extends Error {}
+
+/** A record whose worker dies before or after the write with the given number. */
+class MortalStore extends MemoryRunStore {
+  #left: number;
+  readonly #after: boolean;
+  dead = false;
+
+  constructor(writes: number, after: boolean) {
+    super(contractOf());
+    this.#left = writes;
+    this.#after = after;
+  }
+
+  async #write<T>(act: () => Promise<T>): Promise<T> {
+    if (this.dead) throw new Died();
+    this.#left -= 1;
+    if (this.#left < 0 && !this.#after) this.dead = true;
+    if (this.dead) throw new Died();
+    const result = await act();
+    if (this.#left < 0) {
+      this.dead = true;
+      throw new Died();
+    }
+    return result;
+  }
+
+  override append = (event: NewEvent) => this.#write(() => super.append(event));
+  override dispatch = (id: string) => this.#write(() => super.dispatch(id));
+  override settle = (id: string, to: EffectOutcome) => this.#write(() => super.settle(id, to));
+  override entry = (entry: Entry) => this.#write(() => super.entry(entry));
+}
+
+const turns = () => [
+  calls(
+    text("Κοιτάζω"),
+    call("r1", "read"),
+    args({ path: "note.md" }),
+    call("e1", "edit"),
+    args({ path: "a.md", text: "πρώτο" }),
+  ),
+  calls(call("e2", "edit"), args({ path: "b.md", text: "second" })),
+  says(text("Έτοιμο")),
+];
+
+/** The first worker dies at a write. Null when the run ended before that write came. */
+async function firstWorker(dialect: "openai" | "anthropic", writes: number, after: boolean) {
+  const { adapter, bodies } = await replay(dialect, turns());
+  const store = new MortalStore(writes, after);
+  const world = new World();
+  const failed = await run(adapter, { store, world }).then(
+    () => false,
+    (error: unknown) => {
+      if (error instanceof Died) return true;
+      throw error;
+    },
+  );
+  return failed ? { store, world, bodies } : null;
+}
+
+const messagesOf = (body: string | undefined): unknown[] => JSON.parse(body ?? "{}").messages ?? [];
+
+describe.each(DIALECTS)("through %s", (dialect) => {
+  it.each([
+    ["before", false],
+    ["after", true],
+  ])(
+    "a worker that dies %s any write is followed by one that ends the run",
+    async (_name, after) => {
+      let deaths = 0;
+      const seen = new Set<string>();
+      for (; ; deaths += 1) {
+        const first = await firstWorker(dialect, deaths, after);
+        if (first === null) break;
+        const { store: old, world, bodies } = first;
+        const answers = payloads(old, "answer").length;
+        const written = new Map(world.writes);
+        const store = old.takeOver();
+        const next = await replay(dialect, [...turns().slice(answers), says(text("περίσσιο"))]);
+        const { receipt } = await run(next.adapter, { store, world });
+        const where = `death ${deaths} ${_name}`;
+        expect(receipt, where).toMatchObject({
+          terminal_state: "succeeded",
+          outstanding_effects: [],
+        });
+        for (const [path, times] of world.writes) {
+          expect(times, `${where}: ${path}`).toBe(1);
+          // What the first worker had written is not written again by the second one.
+          if (written.has(path)) expect(written.get(path)).toBe(1);
+        }
+        for (const effect of store.effects.values()) {
+          expect(["confirmed", "reconciled"], where).toContain(effect.state);
+        }
+        // The conversation goes on letter by letter from what the first worker had sent.
+        const sent = messagesOf(bodies.at(-1));
+        if (next.bodies.length > 0 && bodies.length > 0) {
+          expect(messagesOf(next.bodies[0]).slice(0, sent.length), where).toEqual(sent);
+        }
+        // The old worker, if it still lived, could write nothing more.
+        const late = MemoryRunStore.prototype.append.call(old, { type: "status", payload: {} });
+        await expect(late, where).rejects.toMatchObject({ code: "ERR_STALE_LEASE" });
+        for (const line of lines(store)) seen.add(line);
+        await closeReplays();
+      }
+      expect(deaths).toBeGreaterThan(25);
+      expect(seen).toContain("status reconciled running");
+      expect(seen).toContain("tool_result edit false ERR_WORKER_LOST");
+    },
+  );
+});
+
+describe("the second worker", () => {
+  const die = async (when: (event: NewEvent) => boolean, given: unknown[] = turns()) => {
+    const { adapter } = await replay("openai", given);
+    const store = new MemoryRunStore(contractOf());
+    const world = new World();
+    const death = new Died();
+    await run(adapter, {
+      store,
+      world,
+      observe: (written) => {
+        if (written.kind === "event" && when(written.event)) throw death;
+      },
+    }).then(
+      () => expect.unreachable(),
+      (error: unknown) => expect(error).toBe(death),
+    );
+    return { store: store.takeOver(), world };
+  };
+  const at = (phase: string) => (event: NewEvent) => event.payload.phase === phase;
+
+  it("keeps the count of turns, of identical failures and of what was used", async () => {
+    const missing = (id: string) => ({
+      ...calls(call(id, "read"), args({ path: "λείπει.md" })),
+      usage: { dialect: "openai", prompt_tokens: 10, completion_tokens: 5, cached_tokens: 0 },
+    });
+    let requests = 0;
+    const third = (event: NewEvent) => at("request")(event) && ++requests === 3;
+    const { store } = await die(third, [missing("a"), missing("b"), missing("c")]);
+    const { adapter, server } = await replay("openai", [missing("c"), missing("d")]);
+    const { receipt } = await run(adapter, { store });
+    expect(receipt.state_reason).toBe("repeated_failure");
+    expect(server.player.requests).toHaveLength(1);
+    // The third request of the lost worker may have been answered. Nobody knows.
+    expect(receipt.usage.output_tokens).toBeNull();
+    expect(payloads(store, "request").map((event) => event.turn)).toEqual([1, 2, 3, 4]);
+  });
+
+  it("does not ask the model again when only the checks were missing", async () => {
+    const { store, world } = await die(at("verifying"));
+    const { adapter, server } = await replay("openai", [says(text("δεν ζητήθηκε"))]);
+    const { receipt, answer } = await run(adapter, { store, world });
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect(answer).toBe("Έτοιμο");
+    expect(server.player.requests).toHaveLength(0);
+  });
+
+  it("ends the run when nobody can say what became of a change", async () => {
+    const { store, world } = await die(
+      (event) => event.type === "tool_start" && (event.effects?.length ?? 0) > 0,
+    );
+    world.probe = async () => "unknown";
+    const { adapter, server } = await replay("openai", turns().slice(1));
+    const { receipt } = await run(adapter, { store, world });
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "effect_unknown" });
+    expect(receipt.outstanding_effects).toMatchObject([{ target: "a.md", state: "unknown" }]);
+    expect(server.player.requests).toHaveLength(0);
+  });
+
+  it("asks again after an answer that was refused", async () => {
+    const cut = { chunks: [text("Μισή")], finish: "length" };
+    const { store } = await die(at("answer"), [cut]);
+    const { adapter, server } = await replay("openai", [says(text("Ολόκληρη"))]);
+    const { answer } = await run(adapter, { store });
+    expect(answer).toBe("Ολόκληρη");
+    expect(server.player.requests[0]?.request.messages.at(-1)?.role).toBe("user");
+  });
+
+  it("has nothing to do when the run has ended, and takes no other contract", async () => {
+    const { adapter, server } = await replay("openai", turns());
+    const { store, receipt } = await run(adapter);
+    expect((await run(adapter, { store })).receipt).toEqual(receipt);
+    expect(server.player.requests).toHaveLength(3);
+    const other = new MemoryRunStore(contractOf({ goal: "Κάτι άλλο" }));
+    await expect(run(adapter, { store: other })).rejects.toMatchObject({
+      code: "ERR_CONTRACT_CHANGED",
+    });
+  });
+});
