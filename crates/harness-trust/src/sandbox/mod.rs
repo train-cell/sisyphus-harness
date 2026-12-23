@@ -1,0 +1,151 @@
+//! Runs a command where it can reach only what it was given (Appendix B, "Sandbox").
+//!
+//! macOS uses `sandbox-exec` with a profile that denies everything and then opens the project, Linux uses `bwrap` with a
+//! seccomp program. When the sandbox is missing or does not hold, nothing runs: the answer is `ERR_SANDBOX_UNAVAILABLE`, and
+//! no setting asks for wider access.
+
+pub mod bridge;
+pub mod bwrap;
+mod folder;
+mod git;
+mod members;
+mod names;
+mod overlay;
+mod pattern;
+mod plan;
+mod run;
+pub mod seatbelt;
+pub mod seccomp;
+mod wall;
+
+pub use git::git_folders;
+pub use overlay::Overlay;
+pub use plan::Plan;
+pub use run::{End, Outcome, Stop};
+
+use crate::error::Result;
+use std::collections::BTreeMap;
+use std::num::NonZeroU16;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// How much a command may use. Every limit is always set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Limits {
+    /// The time until the command is asked to end.
+    pub wall: Duration,
+    /// The time between asking and killing.
+    pub grace: Duration,
+    /// Both streams together.
+    pub output_bytes: usize,
+    /// For each process.
+    pub cpu_seconds: u64,
+    /// For each file.
+    pub file_bytes: u64,
+    pub open_files: u32,
+    /// More processes than the user has when it starts.
+    pub processes: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            wall: Duration::from_secs(120),
+            grace: Duration::from_secs(5),
+            output_bytes: 8 << 20,
+            cpu_seconds: 3600,
+            file_bytes: 4 << 30,
+            open_files: 4096,
+            processes: 1024,
+        }
+    }
+}
+
+/// What to run, and all that it may reach. Everything that is not named here is closed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SandboxSpec {
+    pub argv: Vec<String>,
+    /// Where it starts. It lies in the project.
+    pub folder: PathBuf,
+    /// Folders that it may read.
+    pub project: Vec<PathBuf>,
+    /// Tool chains and shared git data: readable, and no pattern of `unreadable` applies there.
+    pub tools: Vec<PathBuf>,
+    /// Places that it may change: a worktree, an overlay, the editable scope of a contract. A folder stays where it is.
+    pub writable: Vec<PathBuf>,
+    /// Where build tools keep their results and caches from one run to the next: a folder outside the project, made for this
+    /// project alone. Without it they write into the private folder of the run, and nothing is left of it.
+    pub results: Option<PathBuf>,
+    /// Parts of `writable` that stay as they are: tests, the baseline. Git data and Ring 0 are added by themselves.
+    pub protected: Vec<PathBuf>,
+    /// Parts that it can neither read nor change: private and sealed inputs.
+    pub hidden: Vec<PathBuf>,
+    /// Patterns of files that nobody reads, with their exceptions (`Engine::unreadable`).
+    pub unreadable: Vec<(String, Vec<String>)>,
+    /// Only names from the list in `plan.rs` are accepted.
+    pub environment: BTreeMap<String, String>,
+    /// The port of the recording proxy on the loopback address. Without it there is no network at all.
+    pub proxy_port: Option<NonZeroU16>,
+    pub input: Vec<u8>,
+    pub limits: Limits,
+}
+
+impl SandboxSpec {
+    /// A command that may read `folder` and change nothing.
+    #[must_use]
+    pub fn new(argv: Vec<String>, folder: &Path) -> Self {
+        Self {
+            argv,
+            folder: folder.to_path_buf(),
+            project: vec![folder.to_path_buf()],
+            tools: Vec::new(),
+            writable: Vec::new(),
+            results: None,
+            protected: Vec::new(),
+            hidden: Vec::new(),
+            unreadable: Vec::new(),
+            environment: BTreeMap::new(),
+            proxy_port: None,
+            input: Vec::new(),
+            limits: Limits::default(),
+        }
+    }
+}
+
+/// The sandbox of this machine.
+#[derive(Debug, Clone)]
+pub struct Sandbox {
+    /// Places that are closed even when a tool folder or a project is above them.
+    closed: Vec<PathBuf>,
+    program: PathBuf,
+}
+
+impl Sandbox {
+    /// Finds the sandbox of the system. Without one the answer is `ERR_SANDBOX_UNAVAILABLE`.
+    pub fn of_this_machine() -> Result<Self> {
+        Ok(Self {
+            closed: plan::closed_places(),
+            program: wall::find_program()?,
+        })
+    }
+
+    /// Closes one more place, like a second home. Nothing can open a place again.
+    pub fn also_closed(mut self, place: &Path) -> Result<Self> {
+        self.closed.push(plan::real_folder(place)?);
+        Ok(self)
+    }
+
+    /// Runs a command to its end, or until its deadline, a limit or `stop`. It returns only when no process of the
+    /// sandbox is left.
+    pub fn run(&self, spec: &SandboxSpec, stop: &Stop) -> Result<Outcome> {
+        let plan = Plan::new(spec, &self.closed)?;
+        let folder = folder::PrivateFolder::new()?;
+        let wall = wall::Wall::new(&self.program, &plan, &folder)?;
+        run::run(&wall, &plan, &folder, stop)
+    }
+}
+
+/// Runs a command in the sandbox of this machine (`trust.run_sandboxed`).
+pub fn run_sandboxed(spec: &SandboxSpec, stop: &Stop) -> Result<Outcome> {
+    Sandbox::of_this_machine()?.run(spec, stop)
+}

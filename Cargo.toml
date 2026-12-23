@@ -12,11 +12,15 @@ publish = false
 authors = ["The project contributors"]
 
 [workspace.dependencies]
+aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
 clap = { version = "=4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 harness-ledger = { path = "crates/harness-ledger" }
 harness-protocol = { path = "crates/harness-protocol" }
 harness-store = { path = "crates/harness-store" }
 hmac = "=0.13.0"
+keyring = { version = "=4.2.0", default-features = false, features = ["v1"] }
 nix = { version = "=0.31.4", default-features = false, features = ["fs", "process", "signal", "socket", "user"] }
 proptest = "=1.12.0"
 rand = "=0.10.5"
@@ -30,7 +34,9 @@ subtle = "=2.6.1"
 tempfile = "=3.27.0"
 thiserror = "=2.0.21"
 time = { version = "=0.3.55", features = ["formatting", "parsing", "macros"] }
+toml = { version = "=1.2.3", default-features = false, features = ["std", "serde", "parse"] }
 unicode-normalization = "=0.1.26"
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

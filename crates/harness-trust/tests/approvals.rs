@@ -1,0 +1,1016 @@
+//! An approval is for one exact action, for one person, for a short time, and it works once.
+#![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+
+use harness_protocol::contracts_generated::eval_generated::{
+    ApprovalDecision, ApprovalDecisionKind, ApprovalKind, ApprovalRecord, ApprovalScope,
+    ApprovalStatus,
+};
+use harness_protocol::contracts_generated::rpc_generated::{Id, Principal, SemVer, Sha256};
+use harness_trust::approvals::{
+    Action, ApprovalKey, ApprovalStore, Approvals, Decider, Effect, MemoryApprovals,
+};
+use harness_trust::secrets::MemoryStore;
+use harness_trust::{Code, Result};
+use proptest::prelude::*;
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// 2026-01-02T03:04:05Z in milliseconds. Time comes in as a number, so no test waits.
+const NOW: i64 = 1_767_323_045_000;
+const MINUTE: i64 = 60_000;
+const LIFE: Duration = Duration::from_secs(600);
+
+struct Place {
+    secrets: MemoryStore,
+    store: Arc<MemoryApprovals>,
+    approvals: Approvals,
+}
+
+fn place() -> Place {
+    let store = Arc::new(MemoryApprovals::default());
+    let secrets = MemoryStore::default();
+    let approvals = Approvals::new(store.clone(), ApprovalKey::of(&secrets).unwrap());
+    Place {
+        secrets,
+        store,
+        approvals,
+    }
+}
+
+fn id(text: &str) -> Id {
+    Id(text.to_owned())
+}
+
+fn principal(kind: &str, own: &str) -> Principal {
+    serde_json::from_value(json!({"kind": kind, "id": own})).unwrap()
+}
+
+fn action() -> Action {
+    Action {
+        session_id: id("s1"),
+        project_id: id("p1"),
+        run_id: Some(id("r1")),
+        kind: ApprovalKind::ExternalAction,
+        summary: "Στέλνει τον κλάδο main στο example.com".to_owned(),
+        payload: json!({"command": {"shell": "git push origin main"}, "folder": "."})
+            .as_object()
+            .unwrap()
+            .clone(),
+        principal: id("owner"),
+        grant_id: None,
+        target: "https://example.com/repo.git".to_owned(),
+        scopes: vec![ApprovalScope("main".to_owned())],
+        policy_version: SemVer("1.0.0-r0123456789abcdef".to_owned()),
+        base_revision: Some("a".repeat(40)),
+        eval_receipt_sha256: Some(Sha256("b".repeat(64))),
+        critic_receipt_sha256: Some(Sha256("c".repeat(64))),
+        issuer: principal("worker", "w1"),
+    }
+}
+
+fn owner() -> Decider {
+    Decider {
+        principal: principal("owner", "owner"),
+        grant_id: None,
+    }
+}
+
+fn decision(record: &ApprovalRecord, yes: bool) -> ApprovalDecision {
+    ApprovalDecision {
+        approval_id: record.approval_id.clone(),
+        decision: if yes {
+            ApprovalDecisionKind::Approved
+        } else {
+            ApprovalDecisionKind::Denied
+        },
+        short_code: None,
+        decided_by: principal("owner", "owner"),
+        decided_by_surface: serde_json::from_value(json!("tui")).unwrap(),
+        decision_revision: record.decision_revision,
+        decided_utc: record.created_at.clone(),
+    }
+}
+
+fn effect() -> Effect {
+    Effect {
+        command_id: id("c1"),
+        kind: "outbox".to_owned(),
+        value: json!({"send": "it"}),
+    }
+}
+
+impl Place {
+    fn key(&self) -> ApprovalKey {
+        ApprovalKey::of(&self.secrets).unwrap()
+    }
+
+    fn pending(&self) -> ApprovalRecord {
+        self.approvals.create(&action(), NOW, LIFE).unwrap().record
+    }
+
+    fn approved(&self) -> ApprovalRecord {
+        let record = self.pending();
+        self.approvals
+            .decide(&owner(), &decision(&record, true), NOW + MINUTE)
+            .unwrap()
+    }
+
+    fn consume(&self, record: &ApprovalRecord, now: &Action, at: i64) -> Result<ApprovalRecord> {
+        self.approvals
+            .consume(&record.approval_id, now, effect(), at)
+    }
+}
+
+#[test]
+fn an_approval_is_asked_for_given_and_used_once() {
+    let place = place();
+    let created = place.approvals.create(&action(), NOW, LIFE).unwrap();
+    let record = &created.record;
+    harness_protocol::validate("ApprovalRecord", &serde_json::to_value(record).unwrap()).unwrap();
+    assert_eq!(
+        (record.status, record.decision_revision),
+        (ApprovalStatus::Pending, 0)
+    );
+    assert_eq!(
+        (
+            record.created_at.0.as_str(),
+            record.expires_at_utc.0.as_str()
+        ),
+        ("2026-01-02T03:04:05Z", "2026-01-02T03:14:05Z")
+    );
+    assert_eq!(
+        record.payload_sha256.0,
+        harness_protocol::canonical::canonical_sha256(&Value::Object(action().payload))
+    );
+    // Before the yes it is good for nothing.
+    assert_eq!(
+        place.consume(record, &action(), NOW).unwrap_err().code(),
+        Code::ApprovalRequired
+    );
+
+    let approved = place
+        .approvals
+        .decide(&owner(), &decision(record, true), NOW + MINUTE)
+        .unwrap();
+    assert_eq!(
+        (approved.status, approved.decision_revision),
+        (ApprovalStatus::Approved, 1)
+    );
+    assert_ne!(approved.receipt_mac, record.receipt_mac);
+    assert_eq!(
+        serde_json::to_value(approved.resolved_by_surface).unwrap(),
+        json!("tui")
+    );
+    assert!(place.store.effects().is_empty());
+    let used = place
+        .consume(&approved, &action(), NOW + 2 * MINUTE)
+        .unwrap();
+    assert_eq!(
+        used.consumed_at_utc.as_ref().unwrap().0,
+        "2026-01-02T03:06:05Z"
+    );
+    harness_protocol::validate("ApprovalRecord", &serde_json::to_value(&used).unwrap()).unwrap();
+    assert_eq!(place.store.effects(), [effect()]);
+    for _ in 0..2 {
+        assert_eq!(
+            place
+                .consume(&approved, &action(), NOW + 2 * MINUTE)
+                .unwrap_err()
+                .code(),
+            Code::CommandConflict
+        );
+    }
+    assert_eq!(place.store.effects().len(), 1);
+    // The same action needs a new approval, and that is another one.
+    let again = place.pending();
+    assert!(
+        again.nonce != record.nonce
+            && again.approval_id != record.approval_id
+            && again.receipt_mac != record.receipt_mac
+    );
+}
+
+#[test]
+fn an_answer_is_final() {
+    let place = place();
+    // A yes too: nobody can turn it around or give it again.
+    let approved = place.approved();
+    for yes in [true, false] {
+        let mut again = decision(&approved, yes);
+        again.decision_revision = 1;
+        let error = place.approvals.decide(&owner(), &again, NOW).unwrap_err();
+        assert_eq!(error.code(), Code::CommandConflict);
+    }
+    place.consume(&approved, &action(), NOW).unwrap();
+    let record = place.pending();
+    let denied = place
+        .approvals
+        .decide(&owner(), &decision(&record, false), NOW)
+        .unwrap();
+    assert_eq!(denied.status, ApprovalStatus::Denied);
+    assert_eq!(
+        place.consume(&denied, &action(), NOW).unwrap_err().code(),
+        Code::Denied
+    );
+    for revision in [0, 1] {
+        let mut yes = decision(&record, true);
+        yes.decision_revision = revision;
+        assert_eq!(
+            place
+                .approvals
+                .decide(&owner(), &yes, NOW)
+                .unwrap_err()
+                .code(),
+            Code::CommandConflict
+        );
+    }
+}
+
+#[test]
+fn time_ends_an_approval_before_and_after_the_yes() {
+    let place = place();
+    let end = NOW + 10 * MINUTE;
+    let record = place.pending();
+    assert_eq!(
+        place
+            .approvals
+            .decide(&owner(), &decision(&record, true), end)
+            .unwrap_err()
+            .code(),
+        Code::ApprovalExpired
+    );
+    // It is written down as expired, so an earlier clock does not bring it back.
+    assert_eq!(
+        place
+            .store
+            .load(&record.approval_id)
+            .unwrap()
+            .unwrap()
+            .status,
+        ApprovalStatus::Expired
+    );
+    assert_eq!(
+        place
+            .approvals
+            .decide(&owner(), &decision(&record, true), NOW)
+            .unwrap_err()
+            .code(),
+        Code::ApprovalExpired
+    );
+    let approved = place.approved();
+    assert_eq!(
+        place.consume(&approved, &action(), end).unwrap_err().code(),
+        Code::ApprovalExpired
+    );
+    assert_eq!(
+        place.consume(&approved, &action(), NOW).unwrap_err().code(),
+        Code::ApprovalExpired
+    );
+    let last = place.approved();
+    let used = place.consume(&last, &action(), end - 1).unwrap();
+    assert_eq!(
+        used.consumed_at_utc.as_ref().unwrap().0,
+        "2026-01-02T03:14:04.999Z"
+    );
+    harness_protocol::validate("ApprovalRecord", &serde_json::to_value(&used).unwrap()).unwrap();
+    // A question that is over is not shown, also before anybody swept.
+    let (one, two) = (place.pending(), place.pending());
+    assert!(place.approvals.pending(end).unwrap().questions.is_empty());
+    // A sweep writes it down for all.
+    assert_eq!(place.approvals.pending(NOW).unwrap().questions.len(), 2);
+    assert_eq!(place.approvals.expire_due(end).unwrap(), 2);
+    assert!(place.approvals.pending(NOW).unwrap().questions.is_empty());
+    for record in [one, two] {
+        assert_eq!(
+            place
+                .store
+                .load(&record.approval_id)
+                .unwrap()
+                .unwrap()
+                .status,
+            ApprovalStatus::Expired
+        );
+    }
+    for life in [Duration::ZERO, Duration::from_secs(8 * 24 * 3600)] {
+        assert_eq!(
+            place
+                .approvals
+                .create(&action(), NOW, life)
+                .unwrap_err()
+                .code(),
+            Code::InvalidInput
+        );
+    }
+}
+
+#[test]
+fn only_the_person_it_is_for_can_decide() {
+    let place = place();
+    let try_as =
+        |kind: &str, own: &str, grant: Option<&str>, change: &dyn Fn(&mut ApprovalDecision)| {
+            let record = place.pending();
+            let decider = Decider {
+                principal: principal(kind, own),
+                grant_id: grant.map(id),
+            };
+            let mut decision = decision(&record, true);
+            decision.decided_by = principal(kind, own);
+            change(&mut decision);
+            place
+                .approvals
+                .decide(&decider, &decision, NOW)
+                .map_err(|error| error.code())
+                .map(|record| record.status)
+        };
+    let as_it_is = |_: &mut ApprovalDecision| {};
+    assert_eq!(
+        try_as("owner", "owner", None, &as_it_is),
+        Ok(ApprovalStatus::Approved)
+    );
+    assert_eq!(try_as("owner", "other", None, &as_it_is), Err(Code::Denied));
+    // A program is nobody who can say yes, whatever its name is.
+    for kind in ["worker", "cron", "system"] {
+        assert_eq!(
+            try_as(kind, "owner", None, &as_it_is),
+            Err(Code::Denied),
+            "{kind}"
+        );
+    }
+    // A device has a grant of its own, and this approval is not for it.
+    assert_eq!(
+        try_as("device", "owner", Some("g1"), &as_it_is),
+        Err(Code::Denied)
+    );
+    // What the message says about its sender does not count when the connection says something else.
+    assert_eq!(
+        try_as("owner", "owner", None, &|decision| decision.decided_by =
+            principal("owner", "other")),
+        Err(Code::Denied)
+    );
+    for surface in ["cron", "eval"] {
+        let on = |decision: &mut ApprovalDecision| {
+            decision.decided_by_surface = serde_json::from_value(json!(surface)).unwrap()
+        };
+        assert_eq!(
+            try_as("owner", "owner", None, &on),
+            Err(Code::Denied),
+            "{surface}"
+        );
+    }
+    assert_eq!(
+        try_as("owner", "owner", None, &|decision| decision
+            .decision_revision =
+            1),
+        Err(Code::CommandConflict)
+    );
+    assert_eq!(
+        try_as("owner", "owner", None, &|decision| decision.approval_id =
+            id("nobody")),
+        Err(Code::NotFound)
+    );
+}
+
+#[test]
+fn a_device_decides_only_what_its_grant_is_for() {
+    let place = place();
+    let mut own = action();
+    own.principal = id("phone");
+    own.grant_id = Some(id("g1"));
+    let decide = |grant: Option<&str>| {
+        let record = place.approvals.create(&own, NOW, LIFE).unwrap().record;
+        let mut decision = decision(&record, true);
+        decision.decided_by = principal("device", "phone");
+        let decider = Decider {
+            principal: principal("device", "phone"),
+            grant_id: grant.map(id),
+        };
+        place.approvals.decide(&decider, &decision, NOW)
+    };
+    let approved = decide(Some("g1")).unwrap();
+    assert_eq!(decide(Some("g2")).unwrap_err().code(), Code::Denied);
+    assert_eq!(decide(None).unwrap_err().code(), Code::Denied);
+    // When the device is taken away, its yes and its open questions go with it. Others stay.
+    let other = place.approved();
+    assert_eq!(place.approvals.drop_grant(&id("g1")).unwrap(), 3);
+    assert_eq!(
+        place.consume(&approved, &own, NOW).unwrap_err().code(),
+        Code::Denied
+    );
+    place.consume(&other, &action(), NOW).unwrap();
+}
+
+/// The grant has to fit the kind of the person, also when the record names the same one.
+#[test]
+fn a_grant_belongs_to_a_device_and_not_to_an_owner() {
+    let place = place();
+    for (kind, grant) in [("owner", Some("g1")), ("device", None), ("channel", None)] {
+        let mut own = action();
+        own.principal = id("somebody");
+        own.grant_id = grant.map(id);
+        let created = place.approvals.create(&own, NOW, LIFE).unwrap();
+        let mut yes = decision(&created.record, true);
+        yes.decided_by = principal(kind, "somebody");
+        yes.short_code = Some(created.short_code);
+        let decider = Decider {
+            principal: principal(kind, "somebody"),
+            grant_id: grant.map(id),
+        };
+        let error = place.approvals.decide(&decider, &yes, NOW).unwrap_err();
+        assert_eq!(error.code(), Code::Denied, "{kind}");
+    }
+}
+
+/// Every field of an action, changed one at a time after the yes.
+#[test]
+fn any_drift_needs_a_new_approval() {
+    type Change = (&'static str, fn(&mut Action), Code);
+    let changes: [Change; 17] = [
+        (
+            "session_id",
+            |now| now.session_id = Id("s2".to_owned()),
+            Code::ApprovalDrift,
+        ),
+        (
+            "project_id",
+            |now| now.project_id = Id("p2".to_owned()),
+            Code::ApprovalDrift,
+        ),
+        ("run_id", |now| now.run_id = None, Code::ApprovalDrift),
+        (
+            "kind",
+            |now| now.kind = ApprovalKind::ToolExec,
+            Code::ApprovalDrift,
+        ),
+        ("summary", |now| now.summary.push('.'), Code::ApprovalDrift),
+        (
+            "payload",
+            |now| drop(now.payload.insert("folder".to_owned(), json!("src"))),
+            Code::ApprovalDrift,
+        ),
+        (
+            "payload",
+            |now| drop(now.payload.insert("more".to_owned(), Value::Null)),
+            Code::ApprovalDrift,
+        ),
+        (
+            "principal",
+            |now| now.principal = Id("other".to_owned()),
+            Code::ApprovalDrift,
+        ),
+        (
+            "grant_id",
+            |now| now.grant_id = Some(Id("g1".to_owned())),
+            Code::ApprovalDrift,
+        ),
+        ("target", |now| now.target.push('x'), Code::ApprovalDrift),
+        (
+            "scopes",
+            |now| now.scopes.push(ApprovalScope("dev".to_owned())),
+            Code::ApprovalDrift,
+        ),
+        (
+            "policy_version",
+            |now| now.policy_version = SemVer("1.0.0-r0123456789abcdee".to_owned()),
+            Code::ApprovalDrift,
+        ),
+        (
+            "eval_receipt_sha256",
+            |now| now.eval_receipt_sha256 = Some(Sha256("d".repeat(64))),
+            Code::ApprovalDrift,
+        ),
+        (
+            "critic_receipt_sha256",
+            |now| now.critic_receipt_sha256 = None,
+            Code::ApprovalDrift,
+        ),
+        (
+            "issuer",
+            |now| now.issuer.id = Id("w2".to_owned()),
+            Code::ApprovalDrift,
+        ),
+        (
+            "base_revision",
+            |now| now.base_revision = Some("d".repeat(40)),
+            Code::StaleBase,
+        ),
+        (
+            "base_revision",
+            |now| now.base_revision = None,
+            Code::StaleBase,
+        ),
+    ];
+    let place = place();
+    for (field, change, code) in changes {
+        let approved = place.approved();
+        let mut now = action();
+        change(&mut now);
+        let error = place.consume(&approved, &now, NOW + MINUTE).unwrap_err();
+        assert_eq!(error.code(), code, "{field}");
+        assert!(error.message().contains(field), "{field}: {error}");
+    }
+    assert!(place.store.effects().is_empty());
+}
+
+/// Every member of the stored record, changed one at a time by somebody who can write into the database.
+#[test]
+fn a_changed_record_is_worth_nothing() {
+    let schema: Value =
+        serde_json::from_str(harness_protocol::contracts_generated::eval_generated::SCHEMA_TEXT)
+            .unwrap();
+    let members: Vec<&String> = schema["$defs"]["ApprovalRecord"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    assert!(members.len() >= 24, "{members:?}");
+    let other = |member: &str, old: &Value| match member {
+        "approval_id" => None, // Another name is another record: tried below.
+        "kind" => Some(json!("tool_exec")),
+        "payload" => Some(json!({"command": {"shell": "git push --force"}})),
+        "scopes" => Some(json!(["main", "dev"])),
+        "status" => Some(json!("approved")),
+        "resolved_by_surface" => Some(json!("studio")),
+        "issuer" => Some(json!({"kind": "owner", "id": "owner"})),
+        "decision_revision" => Some(json!(old.as_i64().unwrap() + 5)),
+        "policy_version" => Some(json!("9.9.9")),
+        "expires_at_utc" => Some(json!("2036-01-01T00:00:00Z")),
+        "created_at" => Some(json!("2025-01-01T00:00:00Z")),
+        "consumed_at_utc" => Some(json!("2026-01-02T03:04:06Z")),
+        "payload_sha256" | "receipt_mac" | "eval_receipt_sha256" | "critic_receipt_sha256" => {
+            Some(json!("0".repeat(64)))
+        }
+        "nonce" => Some(json!("0".repeat(64))),
+        "base_revision" => Some(json!("0".repeat(40))),
+        _ => Some(json!("other")),
+    };
+    for member in members {
+        for is_pending in [true, false] {
+            let place = place();
+            let record = if is_pending {
+                place.pending()
+            } else {
+                place.approved()
+            };
+            let mut value = serde_json::to_value(&record).unwrap();
+            let Some(changed) = other(member, &value[member.as_str()]) else {
+                continue;
+            };
+            if value[member.as_str()] == changed {
+                continue;
+            }
+            value[member.as_str()] = changed;
+            let changed: ApprovalRecord = serde_json::from_value(value).unwrap();
+            assert!(place.store.swap(&record, &changed, None).unwrap());
+            // The action follows the change, so only the seal can notice it.
+            let follow = Action {
+                session_id: changed.session_id.clone(),
+                project_id: changed.project_id.clone(),
+                run_id: changed.run_id.clone(),
+                kind: changed.kind,
+                summary: changed.summary.clone(),
+                payload: changed.payload.clone(),
+                principal: changed.principal.clone(),
+                grant_id: changed.grant_id.clone(),
+                target: changed.target.clone(),
+                scopes: changed.scopes.clone(),
+                policy_version: changed.policy_version.clone(),
+                base_revision: changed.base_revision.clone(),
+                eval_receipt_sha256: changed.eval_receipt_sha256.clone(),
+                critic_receipt_sha256: changed.critic_receipt_sha256.clone(),
+                issuer: changed.issuer.clone(),
+            };
+            assert_eq!(
+                place.consume(&changed, &follow, NOW).unwrap_err().code(),
+                Code::ApprovalTampered,
+                "{member}"
+            );
+            assert_eq!(
+                place
+                    .approvals
+                    .decide(&owner(), &decision(&changed, true), NOW)
+                    .unwrap_err()
+                    .code(),
+                Code::ApprovalTampered,
+                "{member}"
+            );
+            // A yes that looks used is over for the store, so the list leaves it out. Nothing is won with it.
+            let is_over = member == "consumed_at_utc" && !is_pending;
+            let listed = place.approvals.pending(NOW).unwrap();
+            let tampered = if is_over {
+                vec![]
+            } else {
+                vec![record.approval_id.clone()]
+            };
+            assert_eq!(
+                (listed.questions, listed.tampered),
+                (vec![], tampered),
+                "{member}"
+            );
+            assert!(place.store.effects().is_empty());
+        }
+    }
+    // A record under the number of another one, and one that was sealed with another key.
+    let (one, two) = (place(), place());
+    let (mut first, second) = (one.approved(), one.pending());
+    first.approval_id = second.approval_id.clone();
+    assert!(one.store.swap(&second, &first, None).unwrap());
+    assert_eq!(
+        one.consume(&second, &action(), NOW).unwrap_err().code(),
+        Code::ApprovalTampered
+    );
+    let foreign = two.approved();
+    one.store.insert(&foreign).unwrap();
+    assert_eq!(
+        one.consume(&foreign, &action(), NOW).unwrap_err().code(),
+        Code::ApprovalTampered
+    );
+}
+
+/// One bad row must not keep people from everything else, and least of all from removing a device.
+#[test]
+fn a_changed_row_does_not_stop_the_others() {
+    let place = place();
+    let (bad, good, given) = (place.pending(), place.pending(), place.approved());
+    let mut changed = bad.clone();
+    changed.target.push('x');
+    assert!(place.store.swap(&bad, &changed, None).unwrap());
+    let listed = place.approvals.pending(NOW).unwrap();
+    assert_eq!(listed.tampered, std::slice::from_ref(&bad.approval_id));
+    assert_eq!(listed.questions.len(), 1);
+    assert_eq!(listed.questions[0].record, good);
+    let code = &listed.questions[0].short_code;
+    assert_eq!(place.approvals.find(&id("owner"), code, NOW).unwrap(), good);
+    place.consume(&given, &action(), NOW).unwrap();
+    assert_eq!(place.approvals.expire_due(NOW + 10 * MINUTE).unwrap(), 1);
+    // It is not made right by any of this.
+    assert_eq!(
+        place.store.load(&bad.approval_id).unwrap().unwrap(),
+        changed
+    );
+}
+
+/// The store may change a row only when it is the one that was shown to the caller.
+#[test]
+fn a_store_changes_only_what_the_caller_saw() {
+    let place = place();
+    let record = place.pending();
+    let mut other = record.clone();
+    other.receipt_mac.0 = "0".repeat(64);
+    assert!(!place.store.swap(&other, &record, Some(&effect())).unwrap());
+    let mut other = record.clone();
+    other.decision_revision = 1;
+    assert!(!place.store.swap(&other, &record, Some(&effect())).unwrap());
+    assert!(place.store.effects().is_empty());
+    assert_eq!(
+        place.store.insert(&record).unwrap_err().code(),
+        Code::CommandConflict
+    );
+}
+
+/// Two rows with right seals that changed places: the yes for one action is not the yes for another one.
+#[test]
+fn a_row_in_the_place_of_another_is_noticed() {
+    let place = place();
+    let approved = place.approved();
+    let store = Interrupted {
+        inner: place.store.clone(),
+        before: Mutex::new(None),
+        instead: Some(approved.clone()),
+    };
+    let kernel = Approvals::new(Arc::new(store), place.key());
+    kernel
+        .consume(&approved.approval_id, &action(), effect(), NOW)
+        .unwrap();
+    let error = kernel
+        .consume(&id("another"), &action(), effect(), NOW)
+        .unwrap_err();
+    assert_eq!(error.code(), Code::ApprovalTampered);
+}
+
+type Hook = Box<dyn FnOnce() + Send>;
+
+/// A store in which something else happens right before the first change.
+struct Interrupted {
+    inner: Arc<MemoryApprovals>,
+    before: Mutex<Option<Hook>>,
+    /// Given for every number.
+    instead: Option<ApprovalRecord>,
+}
+
+impl std::fmt::Debug for Interrupted {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("Interrupted")
+    }
+}
+
+impl ApprovalStore for Interrupted {
+    fn insert(&self, record: &ApprovalRecord) -> Result<()> {
+        self.inner.insert(record)
+    }
+
+    fn load(&self, approval_id: &Id) -> Result<Option<ApprovalRecord>> {
+        match &self.instead {
+            Some(record) => Ok(Some(record.clone())),
+            None => self.inner.load(approval_id),
+        }
+    }
+
+    fn open(&self) -> Result<Vec<ApprovalRecord>> {
+        self.inner.open()
+    }
+
+    fn swap(
+        &self,
+        from: &ApprovalRecord,
+        to: &ApprovalRecord,
+        effect: Option<&Effect>,
+    ) -> Result<bool> {
+        let hook = self.before.lock().unwrap().take();
+        if let Some(hook) = hook {
+            hook();
+        }
+        self.inner.swap(from, to, effect)
+    }
+
+    fn take_try(&self, principal: &Id, now_ms: i64, window_ms: i64, limit: u32) -> Result<bool> {
+        self.inner.take_try(principal, now_ms, window_ms, limit)
+    }
+
+    fn clear_tries(&self, principal: &Id) -> Result<()> {
+        self.inner.clear_tries(principal)
+    }
+}
+
+/// The device says yes at the very moment in which it is removed.
+#[test]
+fn a_yes_does_not_slip_through_while_its_device_is_removed() {
+    let secrets = MemoryStore::default();
+    let inner = Arc::new(MemoryApprovals::default());
+    let device = Approvals::new(inner.clone(), ApprovalKey::of(&secrets).unwrap());
+    let mut own = action();
+    own.principal = id("phone");
+    own.grant_id = Some(id("g1"));
+    let record = device.create(&own, NOW, LIFE).unwrap().record;
+    let mut yes = decision(&record, true);
+    yes.decided_by = principal("device", "phone");
+    let decider = Decider {
+        principal: principal("device", "phone"),
+        grant_id: Some(id("g1")),
+    };
+    let hook: Hook = Box::new(move || drop(device.decide(&decider, &yes, NOW).unwrap()));
+    let store = Interrupted {
+        inner: inner.clone(),
+        before: Mutex::new(Some(hook)),
+        instead: None,
+    };
+    let kernel = Approvals::new(Arc::new(store), ApprovalKey::of(&secrets).unwrap());
+    assert_eq!(kernel.drop_grant(&id("g1")).unwrap(), 1);
+    let error = kernel
+        .consume(&record.approval_id, &own, effect(), NOW)
+        .unwrap_err();
+    assert_eq!(error.code(), Code::Denied);
+    assert!(inner.effects().is_empty());
+}
+
+#[test]
+fn the_short_code_names_an_approval_and_cannot_be_guessed() {
+    let place = place();
+    let created = place.approvals.create(&action(), NOW, LIFE).unwrap();
+    let code = created.short_code.clone();
+    assert!(
+        code.len() == 9
+            && code.as_bytes()[4] == b'-'
+            && code
+                .replace('-', "")
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'A'..=b'F').contains(&byte)),
+        "{code}"
+    );
+    let other = place.approvals.create(&action(), NOW, LIFE).unwrap();
+    assert_ne!(other.short_code, code);
+    let find = |typed: &str, at: i64| {
+        place
+            .approvals
+            .find(&id("owner"), typed, at)
+            .map(|record| record.approval_id)
+            .map_err(|error| error.code())
+    };
+    // As people type it: small, with spaces, and with the letters of a Greek keyboard.
+    let greek: String = code
+        .chars()
+        .map(|letter| match letter {
+            'A' => 'Α',
+            'B' => 'β',
+            'E' => 'Ε',
+            '0' => 'O',
+            other => other,
+        })
+        .collect();
+    for typed in [
+        code.clone(),
+        code.to_lowercase(),
+        format!(" {} ", code.replace('-', " ")),
+        code.replace('-', ""),
+        greek,
+    ] {
+        assert_eq!(
+            find(&typed, NOW),
+            Ok(created.record.approval_id.clone()),
+            "{typed}"
+        );
+    }
+    // The code alone allows nothing.
+    assert_eq!(
+        place
+            .consume(&created.record, &action(), NOW)
+            .unwrap_err()
+            .code(),
+        Code::ApprovalRequired
+    );
+    // Somebody else does not find it, also with the right code.
+    assert_eq!(
+        place
+            .approvals
+            .find(&id("other"), &code, NOW)
+            .unwrap_err()
+            .code(),
+        Code::NotFound
+    );
+    let wrong = if code.starts_with("0000") {
+        "1111-1111"
+    } else {
+        "0000-0000"
+    };
+    for typed in [wrong, "", "x", "ΩΩΩΩ-ΩΩΩΩ", wrong] {
+        assert_eq!(find(typed, NOW), Err(Code::NotFound), "{typed}");
+    }
+    // After five wrong ones even the right one waits.
+    assert_eq!(find(&code, NOW), Err(Code::TooManyTries));
+    assert_eq!(find(&code, NOW + 14 * MINUTE), Err(Code::TooManyTries));
+    let late = place
+        .approvals
+        .create(&action(), NOW + 15 * MINUTE, LIFE)
+        .unwrap();
+    assert_eq!(
+        find(&late.short_code, NOW + 15 * MINUTE),
+        Ok(late.record.approval_id.clone())
+    );
+    // The other person was not held up by this.
+    assert_eq!(
+        place
+            .approvals
+            .find(&id("other"), &code, NOW)
+            .unwrap_err()
+            .code(),
+        Code::NotFound
+    );
+}
+
+#[test]
+fn a_channel_must_give_the_right_code() {
+    let place = place();
+    let mut own = action();
+    own.principal = id("chat");
+    own.grant_id = Some(id("g9"));
+    let created = place.approvals.create(&own, NOW, LIFE).unwrap();
+    let other = place.approvals.create(&own, NOW, LIFE).unwrap();
+    let decider = Decider {
+        principal: principal("channel", "chat"),
+        grant_id: Some(id("g9")),
+    };
+    let decide = |code: Option<&str>| {
+        let mut decision = decision(&created.record, true);
+        decision.decided_by = principal("channel", "chat");
+        decision.decided_by_surface = serde_json::from_value(json!("whatsapp")).unwrap();
+        decision.short_code = code.map(str::to_owned);
+        place
+            .approvals
+            .decide(&decider, &decision, NOW)
+            .map(|record| record.status)
+            .map_err(|error| error.code())
+    };
+    assert_eq!(decide(None), Err(Code::Denied));
+    // The code of another question is a wrong one, and it counts.
+    for _ in 0..5 {
+        assert_eq!(decide(Some(&other.short_code)), Err(Code::Denied));
+    }
+    assert_eq!(decide(Some(&created.short_code)), Err(Code::TooManyTries));
+    assert_eq!(
+        place
+            .store
+            .load(&created.record.approval_id)
+            .unwrap()
+            .unwrap()
+            .status,
+        ApprovalStatus::Pending
+    );
+}
+
+#[test]
+fn of_many_answers_at_once_one_counts() {
+    for _ in 0..50 {
+        let place = place();
+        let record = place.pending();
+        let (yes, no) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        std::thread::scope(|threads| {
+            for number in 0..6 {
+                let (place, record, yes, no) = (&place, &record, &yes, &no);
+                threads.spawn(move || {
+                    match place
+                        .approvals
+                        .decide(&owner(), &decision(record, number % 2 == 0), NOW)
+                    {
+                        Ok(found) if found.status == ApprovalStatus::Approved => {
+                            yes.fetch_add(1, Ordering::SeqCst)
+                        }
+                        Ok(_) => no.fetch_add(1, Ordering::SeqCst),
+                        Err(error) => {
+                            assert_eq!(error.code(), Code::CommandConflict);
+                            0
+                        }
+                    }
+                });
+            }
+        });
+        assert_eq!(yes.load(Ordering::SeqCst) + no.load(Ordering::SeqCst), 1);
+        let approved = place.approved();
+        let used = AtomicUsize::new(0);
+        std::thread::scope(|threads| {
+            for _ in 0..6 {
+                threads.spawn(|| match place.consume(&approved, &action(), NOW) {
+                    Ok(_) => used.fetch_add(1, Ordering::SeqCst),
+                    Err(error) => {
+                        assert_eq!(error.code(), Code::CommandConflict);
+                        0
+                    }
+                });
+            }
+        });
+        assert_eq!(
+            (used.load(Ordering::SeqCst), place.store.effects().len()),
+            (1, 1)
+        );
+    }
+}
+
+#[test]
+fn an_action_that_does_not_fit_the_contract_is_refused() {
+    let changes: [fn(&mut Action); 7] = [
+        |new| new.summary.clear(),
+        |new| new.summary = "x".repeat(501),
+        |new| new.scopes.clear(),
+        |new| new.scopes.push(new.scopes[0].clone()),
+        |new| new.target.clear(),
+        |new| new.base_revision = Some("main".to_owned()),
+        |new| new.principal = Id("με κενό".to_owned()),
+    ];
+    let place = place();
+    for (number, change) in changes.into_iter().enumerate() {
+        let mut new = action();
+        change(&mut new);
+        assert_eq!(
+            place.approvals.create(&new, NOW, LIFE).unwrap_err().code(),
+            Code::InvalidInput,
+            "change {number}"
+        );
+    }
+    assert!(place.approvals.pending(NOW).unwrap().questions.is_empty());
+}
+
+#[test]
+fn the_key_is_made_once_and_shows_nothing() {
+    let secrets = MemoryStore::default();
+    let store = Arc::new(MemoryApprovals::default());
+    let first = Approvals::new(store.clone(), ApprovalKey::of(&secrets).unwrap());
+    let created = first.create(&action(), NOW, LIFE).unwrap();
+    // The program starts again: the same key, the same code.
+    let second = Approvals::new(store, ApprovalKey::of(&secrets).unwrap());
+    assert_eq!(
+        second.find(&id("owner"), &created.short_code, NOW).unwrap(),
+        created.record
+    );
+    assert_eq!(format!("{:?}", ApprovalKey::of(&secrets).unwrap()), "***");
+    assert!(!format!("{first:?}").contains("key: ["));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 300, failure_persistence: None, ..ProptestConfig::default() })]
+
+    /// The order of the members of a payload says nothing, and every other difference does.
+    #[test]
+    fn a_payload_is_compared_by_its_content(names in prop::collection::btree_set("[a-zα-ω]{1,6}", 2..6), number in any::<i32>()) {
+        let place = place();
+        let mut new = action();
+        new.payload = names.iter().map(|name| (name.clone(), json!(number))).collect();
+        let record = place.approvals.create(&new, NOW, LIFE).unwrap().record;
+        let approved = place.approvals.decide(&owner(), &decision(&record, true), NOW).unwrap();
+        let mut now = new.clone();
+        now.payload = names.iter().rev().map(|name| (name.clone(), json!(number))).collect();
+        let mut other = now.clone();
+        other.payload[names.first().unwrap()] = json!(i64::from(number) + 1);
+        prop_assert_eq!(place.consume(&approved, &other, NOW).unwrap_err().code(), Code::ApprovalDrift);
+        place.consume(&approved, &now, NOW).unwrap();
+    }
+}
