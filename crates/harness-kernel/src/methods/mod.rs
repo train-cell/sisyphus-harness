@@ -94,7 +94,12 @@ where
         }
         Err(error) => {
             // When the intent cannot be removed, the next start reverts it, so the retry still runs the act.
-            let _ = ledger.command_abort(&key);
+            if let Err(abort) = ledger.command_abort(&key) {
+                crate::logs::line(
+                    &context.app.home,
+                    &format!("command intent kept until the next start: {}", abort.code()),
+                );
+            }
             Err(error)
         }
     }
