@@ -458,6 +458,9 @@ them in the transaction of the event. The body of an entry stays the text for pe
 - **`run.close`** (owner, system) ends a run that nobody works on as `failed`, with a receipt that the ledger writes: no check, unknown use,
   and the open effects. The reason is `crashed` for a run whose worker is lost, and `closed_by_reconcile` for a run that reconciles and has no
   open effect any more. It works on low disk.
+- **A command of the lost worker** can still run in the sandbox, because somebody else may have asked for it. `run.take_over`, `run.resume` and
+  `run.close` stop it as `run.cancel` does: it would write beside the next worker, or in a run that has ended. Its effect stays `unknown`,
+  because its lease has ended. A repeat of the call stops nothing: the commands are those of the next worker by then.
 - **A run that has ended** has no worker to give it to, but its effects can be open: a cancel does not undo what was dispatched, and the
   worker may still say what came of it. Once it is lost, the kernel marks what is still prepared or dispatched as `unknown` by itself and
   ends the lease, so that `run.reconcile` works without a new start. The run keeps its end, its receipt and its last event. A command of the
