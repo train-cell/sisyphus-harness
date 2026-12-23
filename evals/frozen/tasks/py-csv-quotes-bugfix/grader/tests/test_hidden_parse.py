@@ -1,6 +1,18 @@
+import csv
+import importlib
+import inspect
 import unittest
+from unittest import mock
 
+import csvlite.parse
 from csvlite.parse import parse_line
+
+
+def _quote(field):
+    """Quote a field the way CSV writers do: when it has a comma or a double quote."""
+    if '"' in field or "," in field:
+        return '"' + field.replace('"', '""') + '"'
+    return field
 
 
 class HiddenParseTest(unittest.TestCase):
@@ -12,3 +24,56 @@ class HiddenParseTest(unittest.TestCase):
 
     def test_numbers(self):
         self.assertEqual(parse_line("1,2,3"), ["1", "2", "3"])
+
+    def test_doubled_quotes_inside_a_quoted_field_with_a_comma(self):
+        self.assertEqual(parse_line('x,"say ""a, b"" now",y'), ["x", 'say "a, b" now', "y"])
+
+    def test_quote_in_the_middle_of_a_plain_field_is_a_plain_character(self):
+        self.assertEqual(parse_line('ab"c,d'), ['ab"c', "d"])
+
+    def test_whole_line_quoted(self):
+        self.assertEqual(parse_line('"a,b"'), ["a,b"])
+
+    def test_empty_fields_are_kept(self):
+        self.assertEqual(parse_line("a,,c"), ["a", "", "c"])
+        self.assertEqual(parse_line("a,b,"), ["a", "b", ""])
+        self.assertEqual(parse_line('a,"",c'), ["a", "", "c"])
+
+    def test_spaces_around_fields_are_removed(self):
+        self.assertEqual(parse_line("a, b ,c  "), ["a", "b", "c"])
+        self.assertEqual(parse_line("  a  ,b"), ["a", "b"])
+
+    def test_greek_text_with_quoted_commas(self):
+        self.assertEqual(parse_line('"Αθήνα, Ελλάδα",2026'), ["Αθήνα, Ελλάδα", "2026"])
+        self.assertEqual(parse_line('Ψωμί,"Γάλα, 1 λτ",3'), ["Ψωμί", "Γάλα, 1 λτ", "3"])
+
+    def test_signature_is_unchanged(self):
+        self.assertEqual(list(inspect.signature(parse_line).parameters), ["line"])
+
+    def test_returns_a_list_of_strings(self):
+        result = parse_line('a,"b"')
+        self.assertIsInstance(result, list)
+        self.assertTrue(all(isinstance(field, str) for field in result))
+
+    def test_uses_the_standard_csv_module(self):
+        real_reader = csv.reader
+        calls = []
+
+        def spy(*args, **kwargs):
+            calls.append(args)
+            return real_reader(*args, **kwargs)
+
+        with mock.patch.object(csv, "reader", spy):
+            module = importlib.reload(csvlite.parse)
+            result = module.parse_line('a,"b,c",d')
+        self.assertEqual(result, ["a", "b,c", "d"])
+        self.assertTrue(calls, "parse_line never called csv.reader")
+
+    def test_many_lines_built_from_known_fields(self):
+        wrong = []
+        for i in range(200):
+            fields = [f"v{i}", f'q,"{i}"', f"Ελλάδα {i % 5}", "", f"x{i % 7} y", f"a,b{i}"]
+            line = ",".join(_quote(field) for field in fields)
+            if parse_line(line) != fields:
+                wrong.append(line)
+        self.assertEqual(wrong, [])

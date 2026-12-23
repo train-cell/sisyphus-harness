@@ -1,1 +1,1 @@
-balance in ledger/core.py has the sign rules inline in its loop. Move the sign rule into a public helper named signed(kind, amount) that returns the signed amount, and make balance use it. Unknown kinds must still raise ValueError. Behaviour must not change.
+balance in ledger/core.py has the sign rules inline in its loop. Move them into a public helper signed(kind, amount) that returns the amount itself for a credit and its negative for a debit, and make balance use it. Unknown kinds must still raise ValueError, and behaviour must not change. Change only ledger/core.py.
