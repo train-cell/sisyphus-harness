@@ -12,8 +12,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { afterEach, describe, expect, it } from "vitest";
+import { kernelBinary } from "../../protocol/test/client/support/real-kernel.ts";
+import { thisMachine } from "../src/bench/hardware/measure.ts";
 import type { HardwareProfile } from "../src/bench/hardware/numbers.ts";
+import { PrivateKernel } from "../src/bench/hardware/private-kernel.ts";
 import { climb, levelsFor, SLOWER } from "../src/bench/hardware/ramp.ts";
 import { waitForRoom } from "../src/bench/hardware/wait.ts";
 import { profileText } from "../src/bench/hardware/words.ts";
@@ -32,7 +36,7 @@ afterEach(async () => {
 });
 
 function base(): string {
-  const folder = mkdtempSync(join(tmpdir(), "bench-test-"));
+  const folder = mkdtempSync(join(tmpdir(), "b-"));
   folders.push(folder);
   return folder;
 }
@@ -179,5 +183,50 @@ describe("the private folder", () => {
     const longAgo = new Date("2026-01-01T00:00:00Z");
     utimesSync(used, longAgo, longAgo);
     workshopIn(place);
+  });
+});
+
+/** Ctrl-C in a terminal goes to every program there, so the kernel of the measurement ends at the same moment. */
+describe("the kernel of the measurement", () => {
+  /** The program itself, and not the object: whoever asks it learns only from its answers that it is gone. */
+  function killKernelIn(folder: string): void {
+    const all = execFileSync("ps", ["-Axo", "pid=,command="], { encoding: "utf8" }).split("\n");
+    const found = all.filter((line) => line.includes(`--app-home ${folder}/`));
+    expect(found).toHaveLength(1);
+    process.kill(Number.parseInt(found[0] ?? "", 10), "SIGKILL");
+  }
+
+  it.each([
+    ["a commit", (kernel: PrivateKernel, stop: AbortSignal) => kernel.commit(stop)],
+    ["a question for places", (kernel: PrivateKernel, stop: AbortSignal) => kernel.places(stop)],
+    ["a command", (kernel: PrivateKernel, stop: AbortSignal) => kernel.command("nothing", 0, stop)],
+  ])("%s does not wait for a kernel that is gone", async (_name, ask) => {
+    const workshop = workshopIn(base());
+    const stop = new AbortController();
+    const { signal } = stop;
+    const kernel = await PrivateKernel.start(workshop, kernelBinary(), thisMachine(), signal);
+    await ask(kernel, signal);
+    killKernelIn(workshop.folder);
+    const asked = ask(kernel, signal);
+    const refused = expect(asked).rejects.toThrow();
+    await new Promise((done) => setTimeout(done, 200));
+    const began = performance.now();
+    stop.abort();
+    await refused;
+    expect(performance.now() - began).toBeLessThan(500);
+  });
+
+  it("a start does not wait for a kernel that is gone", async () => {
+    const workshop = workshopIn(base());
+    const stop = new AbortController();
+    const start = PrivateKernel.start(workshop, kernelBinary(), thisMachine(), stop.signal);
+    const refused = expect(start).rejects.toThrow();
+    while (!existsSync(join(workshop.folder, "h/run/kernel.sock")))
+      await new Promise((done) => setTimeout(done, 1));
+    killKernelIn(workshop.folder);
+    const began = performance.now();
+    stop.abort();
+    await refused;
+    expect(performance.now() - began).toBeLessThan(500);
   });
 });

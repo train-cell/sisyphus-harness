@@ -89,11 +89,12 @@ async function until(is: () => boolean): Promise<void> {
   while (!is()) await new Promise((done) => setTimeout(done, 5));
 }
 
-/** The program as its own process, as a person starts it. */
+/** The program as its own process and with a process group of its own, as a terminal starts it. */
 function start(words: readonly string[], env: Readonly<Record<string, string>>) {
   const child = spawn(process.execPath, [PROGRAM, ...words], {
     env,
     stdio: ["ignore", "ignore", "pipe"],
+    detached: true,
   });
   programs.add(child);
   let text = "";
@@ -175,7 +176,7 @@ describe("bench hardware", () => {
     expect([readdirSync(temporary), processesOf(temporary)]).toEqual([[], []]);
   });
 
-  it.each(["Processor …", "Sandboxes at once …"])(
+  it.each(["Processor …", "Start of a sandbox …", "Sandboxes at once …"])(
     "Ctrl-C at '%s' ends it within a second, without a file or a process",
     { timeout: 90_000 },
     async (moment) => {
@@ -184,7 +185,8 @@ describe("bench hardware", () => {
       await says(moment);
       await until(() => processesOf(temporary).length > 0 || child.exitCode !== null);
       const began = performance.now();
-      child.kill("SIGINT");
+      // A terminal sends it to the whole group, so the programs of the measurement get it too.
+      process.kill(-(child.pid ?? 0), "SIGINT");
       expect(await ended).toEqual([130, null]);
       const took = performance.now() - began;
       expect([readdirSync(temporary), processesOf(temporary)]).toEqual([[], []]);
