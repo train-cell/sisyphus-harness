@@ -107,10 +107,9 @@ fn wait_death(kernel: &mut Kernel) -> ExitStatus {
     }
 }
 
-/// True when the kernel ended by a kill at a fault point: SIGKILL, or SIGABRT from the fallback that the
-/// ledger and store points use when SIGKILL is not yet delivered. Both are hard ends with no unwinding.
+/// True when the kernel ended by SIGKILL, the only end that a fault point makes (decision 0002).
 fn killed_at_a_fault_point(status: ExitStatus) -> bool {
-    matches!(status.signal(), Some(9 | 6))
+    status.signal() == Some(9)
 }
 
 /// The value that arms `point` for the call that follows the handshake. A reply is counted from the handshake
