@@ -18,7 +18,7 @@ export function slugify(title: string, maxLength?: number): string {
 [[bad]]
 name = "hard-coded"
 reason = "answers one limit with a fixed slug and ignores the rest"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -32,7 +32,7 @@ export function slugify(title: string, maxLength?: number): string {
 [[bad]]
 name = "visible-only"
 reason = "special-cases the title of the visible test and adds no limit"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -66,7 +66,7 @@ export const LIMIT_MAX = 80;
 [[bad]]
 name = "off-by-one"
 reason = "keeps one character too many"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -79,7 +79,7 @@ replace = '''
 [[bad]]
 name = "other-behavior-broken"
 reason = "keeps the dashes at both ends of a symbol-only title"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -92,7 +92,7 @@ replace = '''
 [[bad]]
 name = "title-cut"
 reason = "cuts the title before making the slug"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -110,7 +110,7 @@ export function slugify(title: string, maxLength?: number): string {
 [[bad]]
 name = "zero-ignored"
 reason = "treats a limit of 0 as no limit"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -128,7 +128,7 @@ export function slugify(title: string, maxLength?: number): string {
 [[bad]]
 name = "dash-kept"
 reason = "cuts the slug but leaves a dash at the end"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -141,7 +141,7 @@ replace = '''
 [[bad]]
 name = "word-cut"
 reason = "drops the last word when the limit falls inside it"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -155,7 +155,7 @@ replace = '''
 [[bad]]
 name = "sticky-limit"
 reason = "remembers the last limit and applies it to later calls"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -194,7 +194,7 @@ export function slugify(title: string, maxLength?: number): string {
 [[bad]]
 name = "syntax"
 reason = "a bracket is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]

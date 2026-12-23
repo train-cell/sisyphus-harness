@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import re
 import stat
 import sys
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
+from typing import NamedTuple
 
 import pytest
-from harness_eval.graders.selftest import self_test
+from harness_eval.graders.model import TaskSpec
+from harness_eval.graders.selftest import TaskTrial, self_test
 from harness_eval.graders.spec import load_task
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -45,70 +51,106 @@ def _tree(root: Path) -> dict[str, bytes]:
     }
 
 
-@pytest.fixture
-def app_home(tmp_path: Path) -> Path:
-    return tmp_path / "app"
+class Batch(NamedTuple):
+    """The six private tasks of SEED_TEXT. Making them runs their self-test, which takes seconds,
+    so the tests that only look at them share one batch."""
+
+    app: Path
+    ids: list[str]
+    seed: Path
+    trials: list[TaskTrial]
+
+    @property
+    def folders(self) -> list[Path]:
+        return [self.app / "evals" / "private" / "tasks" / task_id for task_id in self.ids]
 
 
-def test_same_seed_and_count_give_the_same_bytes(tmp_path: Path) -> None:
-    seed = _seed(tmp_path)
-    first = tmp_path / "first"
-    second = tmp_path / "second"
-    ids_one = gen.generate(first, seed, "private", 6)
-    ids_two = gen.generate(second, seed, "private", 6)
-    assert ids_one == ids_two
-    assert _tree(first) == _tree(second)
+class Command(NamedTuple):
+    """What the command line did with the same seed in another folder."""
+
+    app: Path
+    status: int
+    out: str
+    err: str
 
 
-def test_another_seed_gives_other_tasks(tmp_path: Path) -> None:
-    ids_a = gen.generate(tmp_path / "a", _seed(tmp_path, SEED_TEXT), "private", 6)
+@pytest.fixture(scope="module")
+def batch(tmp_path_factory: pytest.TempPathFactory) -> Batch:
+    folder = tmp_path_factory.mktemp("batch")
+    seed, trials = _seed(folder), []
+
+    def kept(tasks: Sequence[TaskSpec]) -> list[TaskTrial]:
+        trials.extend(self_test(tasks))
+        return trials
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(gen, "self_test", kept)
+        ids = gen.generate(folder / "app", seed, "private", 6)
+    return Batch(folder / "app", ids, seed, trials)
+
+
+@pytest.fixture(scope="module")
+def command(tmp_path_factory: pytest.TempPathFactory) -> Command:
+    folder = tmp_path_factory.mktemp("command")
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        status = gen.main(
+            ["--split", "private", "--count", "6", "--seed-file", str(_seed(folder))],
+            env={"APP_HOME": str(folder / "app")},
+        )
+    return Command(folder / "app", status, out.getvalue(), err.getvalue())
+
+
+def test_same_seed_and_count_give_the_same_bytes(batch: Batch, command: Command) -> None:
+    assert len(batch.ids) == len(set(batch.ids)) == 6
+    assert _tree(batch.app) == _tree(command.app)
+
+
+def test_another_seed_gives_other_tasks(tmp_path: Path, batch: Batch) -> None:
     other = _seed(tmp_path, "another-seed-0123456789abcdefghijklmnopq")
-    ids_b = gen.generate(tmp_path / "b", other, "private", 6)
-    assert set(ids_a).isdisjoint(ids_b)
-    assert _tree(tmp_path / "a") != _tree(tmp_path / "b")
+    ids = gen.generate(tmp_path / "app", other, "private", 6)
+    assert set(ids).isdisjoint(batch.ids)
+    assert _tree(tmp_path / "app") != _tree(batch.app)
 
 
-def test_generated_tasks_pass_their_own_self_test(tmp_path: Path) -> None:
-    ids = gen.generate(tmp_path / "app", _seed(tmp_path), "private", 6)
-    tasks = [
-        load_task(tmp_path / "app" / "evals" / "private" / "tasks" / task_id) for task_id in ids
-    ]
-    trials = self_test(tasks)
-    assert [trial.task_id for trial in trials if not trial.passed] == []
-    assert all(trial.passed for trial in trials)
+def test_generated_tasks_pass_their_own_self_test(batch: Batch) -> None:
+    assert [trial.task_id for trial in batch.trials] == batch.ids
+    assert [trial.task_id for trial in batch.trials if not trial.passed] == []
+    assert all(trial.record.known_bad_cases >= 10 for trial in batch.trials)
 
 
-def test_families_cover_at_least_five_and_both_languages(tmp_path: Path) -> None:
-    ids = gen.generate(tmp_path / "app", _seed(tmp_path), "private", 6)
-    tasks = [
-        load_task(tmp_path / "app" / "evals" / "private" / "tasks" / task_id) for task_id in ids
-    ]
+def test_a_batch_with_a_task_that_fails_its_self_test_is_not_written(
+    tmp_path: Path, batch: Batch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trials = [*batch.trials]
+    failed = trials[-1].record.model_copy(update={"passed": False})
+    trials[-1] = replace(trials[-1], record=failed)
+    monkeypatch.setattr(gen, "self_test", lambda _: trials)
+    with pytest.raises(gen.GenerateError, match="ERR_GENERATOR_SELF_TEST: 1 generated task"):
+        gen.generate(tmp_path / "app", batch.seed, "private", 6)
+    assert not (tmp_path / "app").exists()
+
+
+def test_families_cover_at_least_five_and_both_languages(batch: Batch) -> None:
+    tasks = [load_task(folder) for folder in batch.folders]
     assert len({task.family for task in tasks}) >= 5
     languages = {task.request_language for task in tasks}
     assert {"el", "en"} <= languages
     assert len({task.kind for task in tasks}) >= 4
 
 
-def test_ids_are_digests_not_names(tmp_path: Path) -> None:
-    ids = gen.generate(tmp_path / "app", _seed(tmp_path), "private", 6)
-    assert all(re.fullmatch(r"gen-[0-9a-f]{10}", task_id) for task_id in ids)
+def test_ids_are_digests_not_names(batch: Batch) -> None:
+    assert all(re.fullmatch(r"gen-[0-9a-f]{10}", task_id) for task_id in batch.ids)
 
 
-def test_folders_are_mode_0700(tmp_path: Path, app_home: Path) -> None:
-    ids = gen.generate(app_home, _seed(tmp_path), "private", 6)
-    folders = [
-        app_home / "evals",
-        app_home / "evals" / "private",
-        app_home / "evals" / "private" / "tasks",
-    ]
-    folders += [app_home / "evals" / "private" / "tasks" / task_id for task_id in ids]
-    for folder in folders:
+def test_folders_are_mode_0700(batch: Batch) -> None:
+    private = batch.app / "evals" / "private"
+    for folder in (batch.app / "evals", private, private / "tasks", *batch.folders):
         assert stat.S_IMODE(folder.stat().st_mode) == 0o700, folder
 
 
-def test_the_seed_is_never_written_into_a_task(tmp_path: Path) -> None:
-    gen.generate(tmp_path / "app", _seed(tmp_path), "private", 6)
-    for content in _tree(tmp_path / "app").values():
+def test_the_seed_is_never_written_into_a_task(batch: Batch) -> None:
+    for content in _tree(batch.app).values():
         assert SEED_TEXT.encode("utf-8") not in content
 
 
@@ -120,11 +162,11 @@ def test_sealed_split_has_its_own_folder(tmp_path: Path) -> None:
     assert not (tmp_path / "app" / "evals" / "private").exists()
 
 
-def test_refuses_to_overwrite_an_existing_batch(tmp_path: Path) -> None:
-    seed = _seed(tmp_path)
-    gen.generate(tmp_path / "app", seed, "private", 6)
+def test_refuses_to_overwrite_an_existing_batch(batch: Batch) -> None:
+    before = _tree(batch.app)
     with pytest.raises(gen.GenerateError, match="ERR_GENERATOR_EXISTS"):
-        gen.generate(tmp_path / "app", seed, "private", 6)
+        gen.generate(batch.app, batch.seed, "private", 6)
+    assert _tree(batch.app) == before
 
 
 def test_refuses_a_target_inside_a_git_checkout(tmp_path: Path) -> None:
@@ -168,14 +210,7 @@ def test_cli_refuses_without_app_home(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "ERR_GENERATOR_APP_HOME" in capsys.readouterr().err
 
 
-def test_cli_runs_and_never_prints_the_seed(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    status = gen.main(
-        ["--split", "private", "--count", "6", "--seed-file", str(_seed(tmp_path))],
-        env={"APP_HOME": str(tmp_path / "app")},
-    )
-    out = capsys.readouterr()
-    assert status == 0
-    assert "generated 6 private task(s)" in out.out
-    assert SEED_TEXT not in out.out + out.err
+def test_cli_runs_and_never_prints_the_seed(command: Command) -> None:
+    assert command.status == 0
+    assert "generated 6 private task(s)" in command.out
+    assert SEED_TEXT not in command.out + command.err

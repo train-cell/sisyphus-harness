@@ -27,7 +27,9 @@ class CheckReceipt(BaseModel):
 
 
 class GradeReceipt(BaseModel):
-    """`scorer_sha256` names the grader and the task that judged; it is empty without a task."""
+    """`scorer_sha256` names the grader and the task that judged; it is empty without a task.
+    `isolation` is the wall around the judged code: `none` when no sandbox works on this machine,
+    and null when no judged code ran."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -35,6 +37,7 @@ class GradeReceipt(BaseModel):
     verdict: Status
     checks: tuple[CheckReceipt, ...]
     scorer_sha256: str = Field(pattern=r"^([0-9a-f]{64})?$")
+    isolation: Literal["macos-sandbox-exec", "linux-bwrap", "none"] | None
 
     @model_validator(mode="after")
     def _verdict_follows_from_the_checks(self) -> Self:
@@ -59,5 +62,6 @@ def receipt_of(result: GradeResult) -> GradeReceipt:
             "verdict": result.verdict,
             "checks": [_check(item) for item in result.checks],
             "scorer_sha256": result.scorer_sha256,
+            "isolation": result.isolation,
         }
     )

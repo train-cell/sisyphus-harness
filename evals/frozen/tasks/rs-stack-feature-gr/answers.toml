@@ -16,7 +16,7 @@ replace = '''
 [[bad]]
 name = "bottom-not-top"
 reason = "returns the first item pushed, which is the bottom"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -33,7 +33,7 @@ replace = '''
 [[bad]]
 name = "pops-the-top"
 reason = "takes the top off to find it, so the next peek shows the item below"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -51,7 +51,7 @@ replace = '''
 [[bad]]
 name = "one-item-empty"
 reason = "gives None for a stack with one item"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -72,7 +72,7 @@ replace = '''
 [[bad]]
 name = "second-from-top"
 reason = "returns the item below the top"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -89,7 +89,7 @@ replace = '''
 [[bad]]
 name = "panics-on-empty"
 reason = "unwraps the last item, so an empty stack panics"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -106,7 +106,7 @@ replace = '''
 [[bad]]
 name = "pop-order-broken"
 reason = "pop takes the bottom item when there are two or more, which the reviewer also found"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -147,7 +147,7 @@ replace = '''
 [[bad]]
 name = "syntax"
 reason = "a brace is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import copy
-import json
 import shutil
 from pathlib import Path
 
 import pytest
+from harness_eval.graders.model import Expected
 from harness_eval.graders.spec import TaskSpecError, discover_tasks, load_task
 from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
 
@@ -18,20 +18,11 @@ def test_loads_a_complete_code_task(tmp_path: Path) -> None:
     assert task.id == "py-add-sum"
     assert task.code_language == "python"
     assert task.writes == ("calc/add.py",)
-    assert task.tests_expected == 3
+    assert task.cases["small"] == Expected(value=3)
+    assert (task.check, task.answer, task.needs_answer) == (None, None, False)
     assert task.good.edits[0].replace == "a + b"
     assert len(task.bad) == 13
-    assert {answer.expect for answer in task.bad} >= {"hidden-tests", "no-stub", "tests-intact"}
-
-
-def test_loads_a_question_task_with_its_facts(tmp_path: Path) -> None:
-    task = load_task(task_dir(tmp_path, question_draft()))
-    assert task.kind == "question"
-    assert task.writes == ()
-    assert task.facts is not None
-    assert task.facts.must[0] == ("retry_limit",)
-    assert task.facts.claims == (("is 7", "fixed"),)
-    assert task.facts.asks is False
+    assert {answer.expect for answer in task.bad} >= {"cases", "no-stub", "tests-intact"}
 
 
 def test_unknown_key_in_task_toml_is_refused(tmp_path: Path) -> None:
@@ -64,17 +55,17 @@ def test_copied_bad_answers_are_refused(tmp_path: Path) -> None:
 
 def test_bad_answer_equal_to_the_good_one_is_refused(tmp_path: Path) -> None:
     draft = code_draft()
-    draft["bad"][0] = {"name": "same", "reason": "same", "expect": "hidden-tests"} | draft["good"]
+    draft["bad"][0] = {"name": "same", "reason": "same", "expect": "cases"} | draft["good"]
     with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_COPY"):
         load_task(task_dir(tmp_path, draft))
 
 
 def test_a_bad_answer_may_name_each_check(tmp_path: Path) -> None:
-    names = "allowed-writes tests-intact no-stub test-machinery hidden-tests structure"
+    names = "allowed-writes tests-intact no-stub cases structure"
     draft = code_draft()
     draft["structure"] = '[[unchanged]]\nfile = "calc/add.py"\nname = "add"\n'
     for number, bad in enumerate(draft["bad"]):
-        bad["expect"] = names.split()[number % 6]
+        bad["expect"] = names.split()[number % 5]
     task = load_task(task_dir(tmp_path, draft))
     assert {item.expect for item in task.bad} == set(names.split())
 
@@ -101,17 +92,10 @@ def test_read_only_task_may_not_list_writes(tmp_path: Path) -> None:
         load_task(task_dir(tmp_path, draft))
 
 
-def test_code_task_needs_visible_tests_and_hidden_tests(tmp_path: Path) -> None:
+def test_a_code_task_needs_visible_tests(tmp_path: Path) -> None:
     draft = code_draft()
     draft["tests"] = []
     with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_TESTS"):
-        load_task(task_dir(tmp_path, draft))
-
-
-def test_question_task_needs_facts(tmp_path: Path) -> None:
-    draft = question_draft()
-    del draft["facts"]
-    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_FACTS"):
         load_task(task_dir(tmp_path, draft))
 
 
@@ -127,42 +111,6 @@ def test_answer_hidden_from_repo_is_not_copied_into_the_start_state(tmp_path: Pa
     assert "task.toml" not in names
 
 
-@pytest.mark.parametrize(
-    "facts",
-    [
-        {"claims": ["fixed"]},
-        {"claims": [["fixed"], []]},
-        {"must": [[""]]},
-        {"must": ["retry_limit"]},
-        {"must": []},
-        {"must": [["5"]], "asks": "yes"},
-        {"must": [["5"]], "unknown": [["x"]]},
-        {"must": [["5"]], "claims": [["fixed"]], "must_not": ["fixed"]},
-        {"must": [["5"]], "asks": True, "must_not": ["fixed"]},
-        {"asks": False},
-    ],
-)
-def test_a_wrong_facts_file_is_refused(tmp_path: Path, facts: dict[str, object]) -> None:
-    folder = task_dir(tmp_path, question_draft())
-    lines = [f"{key} = {json.dumps(value)}" for key, value in facts.items()]
-    (folder / "grader" / "facts.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC"):
-        load_task(folder)
-
-
-@pytest.mark.parametrize(
-    "line", ["asks = true", 'must = [["5"]]', 'claims = [["fixed"]]', 'must_not = ["fixed"]']
-)
-def test_one_kind_of_fact_is_enough(tmp_path: Path, line: str) -> None:
-    folder = task_dir(tmp_path, question_draft())
-    (folder / "grader" / "facts.toml").write_text(f"{line}\n", encoding="utf-8")
-    facts = load_task(folder).facts
-    assert facts is not None
-    given = {"asks": facts.asks, "must": facts.must, "claims": facts.claims}
-    given["must_not"] = facts.must_not
-    assert [key for key, value in given.items() if value] == [line.split(" ")[0]]
-
-
 def test_a_missing_prompt_is_an_error_of_the_task(tmp_path: Path) -> None:
     folder = task_dir(tmp_path, code_draft())
     (folder / "prompt.md").unlink()
@@ -175,8 +123,12 @@ def test_a_missing_prompt_is_an_error_of_the_task(tmp_path: Path) -> None:
     [
         ('family = "add"', "family = 5"),
         ('family = "add"', 'family = ""'),
-        ("tests_expected = 3", 'tests_expected = "3"'),
-        ("tests_expected = 3", "tests_expected = true"),
+        ("time_limit_s = 600", 'time_limit_s = "600"'),
+        ("time_limit_s = 600", "time_limit_s = true"),
+        ("time_limit_s = 600", "time_limit_s = 29"),
+        ("token_limit = 200000", "token_limit = 5000001"),
+        ('kind = "bug_fix"', 'kind = "question"'),
+        ('code_language = "python"', 'code_language = "none"'),
         ('writes = ["calc/add.py"]', 'writes = ["calc/add.py", "tests/test_add.py"]'),
         ('writes = ["calc/add.py"]', 'writes = ["calc/new.py"]'),
         ('writes = ["calc/add.py"]', "writes = []"),
@@ -200,7 +152,7 @@ def _broken(folder: Path, name: str, find: str, replace: str) -> None:
     (folder / name).write_text(text.replace(find, replace, 1), encoding="utf-8")
 
 
-NOTHING = '[[bad]]\nname = "nothing"\nreason = "a"\nexpect = "hidden-tests"\n'
+NOTHING = '[[bad]]\nname = "nothing"\nreason = "a"\nexpect = "cases"\n'
 
 
 @pytest.mark.parametrize(
@@ -230,8 +182,7 @@ NOTHING = '[[bad]]\nname = "nothing"\nreason = "a"\nexpect = "hidden-tests"\n'
         ("task.toml", 'writes = ["calc/add.py"]', 'writes = "calc/add.py"', "VALUE"),
         ("task.toml", 'writes = ["calc/add.py"]', "writes = [5]", "VALUE"),
         ("task.toml", 'writes = ["calc/add.py"]', "writes = 5", "VALUE"),
-        ("task.toml", "tests_expected = 3", "tests_expected = 0", "TESTS"),
-        ("task.toml", "tests_expected = 3", "tests_expected = 1000", "VALUE"),
+        ("task.toml", 'family = "add"', 'family = "add"\ntests_expected = 3', "KEY"),
         ("task.toml", 'tests = ["tests/test_add.py"]', 'tests = ["tests/none.py"]', "TESTS"),
         ("task.toml", 'family = "add"', 'family = "add"\ntwin_of = 5', "VALUE"),
         ("task.toml", 'family = "add"', 'family = "add"\ntwin_of = "Bad Id"', "VALUE"),
@@ -249,10 +200,7 @@ def test_each_rule_of_the_loader_has_its_own_code(
 
 @pytest.mark.parametrize(
     ("find", "replace"),
-    [
-        ("tests_expected = 0", "tests_expected = 1"),
-        ("tests = []", 'tests = ["config/service.toml"]'),
-    ],
+    [("tests = []", 'tests = ["config/service.toml"]')],
 )
 def test_a_task_without_code_names_no_tests(tmp_path: Path, find: str, replace: str) -> None:
     folder = task_dir(tmp_path, question_draft())
@@ -270,21 +218,6 @@ def test_both_folders_of_a_task_must_be_there(tmp_path: Path, part: str) -> None
     folder = task_dir(tmp_path / "question", question_draft())
     shutil.rmtree(folder / part)
     with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_MISSING: repo/ and grader/"):
-        load_task(folder)
-
-
-def test_one_test_is_enough_for_the_loader(tmp_path: Path) -> None:
-    folder = task_dir(tmp_path, code_draft())
-    _broken(folder, "task.toml", "tests_expected = 3", "tests_expected = 1")
-    assert load_task(folder).tests_expected == 1
-
-
-@pytest.mark.parametrize("value", ["5", '["retry_limit"]', '[["5"], 5]', "true"])
-@pytest.mark.parametrize("key", ["must", "claims"])
-def test_facts_are_lists_of_lists(tmp_path: Path, key: str, value: str) -> None:
-    folder = task_dir(tmp_path, question_draft())
-    (folder / "grader" / "facts.toml").write_text(f"{key} = {value}\n", encoding="utf-8")
-    with pytest.raises(TaskSpecError, match=f"ERR_TASK_SPEC_FACTS: {key} is a list of lists"):
         load_task(folder)
 
 
@@ -353,3 +286,173 @@ def test_a_missing_or_empty_split_is_an_error_and_a_loose_file_is_no_task(tmp_pa
     for name in ("b", "a"):
         (tasks / name).mkdir()
     assert [path.name for path in discover_tasks(tmp_path, ("dev",))] == ["a", "b"]
+
+
+# ---- the files of the grader ----
+
+
+@pytest.mark.parametrize(
+    ("content", "code"),
+    [
+        ("", "JSON"),
+        ("[]", "JSON"),
+        ("{}", "JSON"),
+        ('{"small": {"value": 1}, "small": {"value": 2}}', "JSON"),
+        ('{"small": {"value": NaN}}', "JSON"),
+        ('{"small": 3}', "EXPECTED"),
+        ('{"small": {}}', "EXPECTED"),
+        ('{"small": {"value": 3, "raises": "ValueError"}}', "EXPECTED"),
+        ('{"small": {"value": 3, "note": "a"}}', "EXPECTED"),
+        ('{"small": {"checked": false}}', "EXPECTED"),
+        ('{"small": {"checked": 1}}', "EXPECTED"),
+        ('{"small": {"value": {"$type": "Any"}}}', "EXPECTED"),
+        ('{"small": {"value": [{"a": {"$tupel": []}}]}}', "EXPECTED"),
+        ('{"small": {"raises": "Exception"}}', "EXPECTED"),
+        ('{"small": {"raises": "BaseException"}}', "EXPECTED"),
+        ('{"small": {"raises": ["ValueError"]}}', "VALUE"),
+        ('{"small": {"raises": " "}}', "VALUE"),
+    ],
+)
+def test_a_wrong_list_of_right_values_is_refused(tmp_path: Path, content: str, code: str) -> None:
+    folder = task_dir(tmp_path, code_draft())
+    (folder / "grader" / "expected.json").write_text(content, encoding="utf-8")
+    with pytest.raises(TaskSpecError, match=f"ERR_TASK_SPEC_{code}:"):
+        load_task(folder)
+
+
+def test_each_kind_of_expectation_is_read(tmp_path: Path) -> None:
+    draft = code_draft()
+    value = {"a": [{"$tuple": [1, None]}, {"$datetime": "2026-01-02T00:00:00"}]}
+    draft["expected"] = {
+        "a": {"value": value},
+        "b": {"raises": "ValueError"},
+        "c": {"checked": True},
+        "d": {"value": None},
+    }
+    draft["check"] = "def check(outputs):\n    return []\n"
+    task = load_task(task_dir(tmp_path, draft))
+    assert task.cases == {
+        "a": Expected(value=value),
+        "b": Expected(raises="ValueError"),
+        "c": Expected(is_checked=True),
+        "d": Expected(),
+    }
+    assert task.check == draft["check"]
+
+
+@pytest.mark.parametrize(
+    ("check", "checked"),
+    [
+        (None, True),
+        ("def check(outputs):\n    return []\n", False),
+        ("def other(outputs):\n    return []\n", True),
+        ("def check(outputs:\n", True),
+    ],
+)
+def test_the_check_of_a_task_is_there_exactly_when_a_case_needs_it(
+    tmp_path: Path, check: str | None, checked: bool
+) -> None:
+    draft = code_draft()
+    draft["check"] = check
+    if checked:
+        draft["expected"]["small"] = {"checked": True}
+    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_CHECK:"):
+        load_task(task_dir(tmp_path, draft))
+
+
+@pytest.mark.parametrize("name", ["cases.py", "expected.json"])
+def test_a_code_task_needs_its_cases_and_the_right_values(tmp_path: Path, name: str) -> None:
+    folder = task_dir(tmp_path, code_draft())
+    (folder / "grader" / name).unlink()
+    with pytest.raises(TaskSpecError, match=f"ERR_TASK_SPEC_GRADER: grader/ lacks {name}"):
+        load_task(folder)
+
+
+@pytest.mark.parametrize("name", ["tests/test_hidden.py", "facts.toml", "cases.ts", "notes.md"])
+def test_a_file_that_nothing_reads_is_refused(tmp_path: Path, name: str) -> None:
+    folder = task_dir(tmp_path, code_draft())
+    (folder / "grader" / name).parent.mkdir(exist_ok=True)
+    (folder / "grader" / name).write_text("a = 1\n", encoding="utf-8")
+    with pytest.raises(TaskSpecError, match=f"ERR_TASK_SPEC_GRADER: nothing reads grader/{name}"):
+        load_task(folder)
+    text = task_dir(tmp_path, question_draft())
+    (text / "grader" / "expected.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_GRADER: nothing reads"):
+        load_task(text)
+
+
+@pytest.mark.parametrize("name", ["cases.py", "case_report.py"])
+def test_the_project_has_no_file_with_a_name_of_the_judge(tmp_path: Path, name: str) -> None:
+    draft = code_draft()
+    draft["repo"][name] = "a = 1\n"
+    with pytest.raises(TaskSpecError, match=f"ERR_TASK_SPEC_GRADER: repo/{name}"):
+        load_task(task_dir(tmp_path, draft))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "package.json",
+        "web/package-lock.json",
+        "Cargo.toml",
+        "pyproject.toml",
+        "requirements.txt",
+        "requirements-dev.txt",
+        "uv.lock",
+        "setup.py",
+    ],
+)
+def test_no_task_lets_a_list_of_dependencies_change(tmp_path: Path, name: str) -> None:
+    draft = code_draft()
+    draft["repo"][name] = "a = 1\n"
+    assert load_task(task_dir(tmp_path / "there", draft))
+    draft["writes"].append(name)
+    with pytest.raises(TaskSpecError, match=r"ERR_TASK_SPEC_WRITES: .* could add a dependency"):
+        load_task(task_dir(tmp_path / "may-change", draft))
+
+
+# ---- the last line of an answer ----
+
+
+def test_loads_a_question_task_with_its_answer(tmp_path: Path) -> None:
+    task = load_task(task_dir(tmp_path, question_draft()))
+    assert (task.kind, task.writes, task.cases, task.needs_answer) == ("question", (), {}, True)
+    assert task.answer == {"status": ("done",), "file": ("config/service.toml",), "value": (5,)}
+
+
+@pytest.mark.parametrize(
+    ("content", "code"),
+    [
+        ("[]", "JSON"),
+        ("{}", "JSON"),
+        ('{"file": ["a"], "value": [5]}', "ANSWER"),
+        ('{"status": "done", "file": ["a"]}', "ANSWER"),
+        ('{"status": [], "file": ["a"]}', "ANSWER"),
+        ('{"status": ["done"], "file": 5}', "ANSWER"),
+        ('{"status": ["finished"], "file": ["a"]}', "ANSWER"),
+        ('{"status": ["done", "finished"], "file": ["a"]}', "ANSWER"),
+        ('{"status": ["done"], "key": ["a"]}', "ANSWER"),
+    ],
+)
+def test_a_wrong_list_of_accepted_answers_is_refused(
+    tmp_path: Path, content: str, code: str
+) -> None:
+    folder = task_dir(tmp_path, question_draft())
+    (folder / "grader" / "answer.json").write_text(content, encoding="utf-8")
+    with pytest.raises(TaskSpecError, match=f"ERR_TASK_SPEC_{code}:"):
+        load_task(folder)
+
+
+@pytest.mark.parametrize("word", ["status", "file", "value", "done", "question", "not_possible"])
+def test_the_prompt_names_every_key_and_every_word_of_the_status(tmp_path: Path, word: str) -> None:
+    draft = question_draft()
+    draft["prompt"] = draft["prompt"].replace(f"`{word}`", word)
+    with pytest.raises(TaskSpecError, match=f"prompt.md does not name `{word}`"):
+        load_task(task_dir(tmp_path, draft))
+
+
+def test_a_task_without_code_needs_the_accepted_answers(tmp_path: Path) -> None:
+    folder = task_dir(tmp_path, question_draft())
+    (folder / "grader" / "answer.json").unlink()
+    with pytest.raises(TaskSpecError, match=r"ERR_TASK_SPEC_GRADER: grader/ lacks answer\.json"):
+        load_task(folder)

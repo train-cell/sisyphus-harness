@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -11,10 +10,11 @@ from typing import Any
 import pytest
 from harness_eval.graders import mutants, runners
 from harness_eval.graders.__main__ import main
-from harness_eval.graders.model import CheckResult, TaskSpec
+from harness_eval.graders.model import TaskSpec
 from harness_eval.graders.mutants import changes_of, mutants_of, report
+from harness_eval.graders.processes import RunnerError
 from harness_eval.graders.spec import TaskSpecError, load_task
-from tests.harness_eval.graders.conftest import code_draft, task_dir
+from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
 
 
 def _changes(path: str, text: str, before: str = "") -> set[str]:
@@ -193,7 +193,7 @@ def test_only_lines_that_the_good_answer_changed_are_changed() -> None:
 
 
 def _task(tmp_path: Path, equivalent: str = "", **parts: Any) -> TaskSpec:
-    """The good answer has a branch for None, which no test of the task looks at."""
+    """The good answer has a branch for None, which no case of the task looks at."""
     draft = code_draft()
     draft["good"]["edit"][0]["replace"] = (
         "a + b if a is not None else 0" if parts.get("gap", True) else "a + b"
@@ -211,7 +211,7 @@ def _entry(change: str = GAP, file: str = "calc/add.py", reason: str = "None nev
     return f'[[equivalent]]\nfile = "{file}"\nchange = "{change}"\nreason = "{reason}"\n'
 
 
-def test_a_change_that_no_test_notices_is_reported_with_its_place(tmp_path: Path) -> None:
+def test_a_change_that_no_case_notices_is_reported_with_its_place(tmp_path: Path) -> None:
     (found,) = mutants_of([_task(tmp_path)], workers=4)
     assert found.changes > len(found.survivors) >= 1
     assert GAP in {item.change for item in found.survivors}
@@ -232,7 +232,7 @@ def test_the_printed_entry_can_be_copied_as_it_is(change: str) -> None:
     assert entry == {"file": "a.ts", "change": change, "reason": ""}
 
 
-def test_a_task_whose_tests_notice_everything_passes(tmp_path: Path) -> None:
+def test_a_task_whose_cases_notice_everything_passes(tmp_path: Path) -> None:
     (found,) = mutants_of([_task(tmp_path, gap=False)], workers=4)
     assert (found.changes, found.survivors, found.passed) == (1, (), True)
     assert (
@@ -275,12 +275,6 @@ def test_a_wrong_list_of_explained_changes_is_refused_when_the_task_loads(
         load_task(folder)
 
 
-def test_the_list_is_no_test_file_and_reaches_no_run(tmp_path: Path) -> None:
-    from harness_eval.graders.run_model import test_files
-
-    assert "equivalent.toml" not in test_files(_task(tmp_path, _entry()))
-
-
 def test_the_command_has_the_exit_codes_of_the_others(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -298,14 +292,17 @@ def test_the_command_has_the_exit_codes_of_the_others(
     assert main(command) == 0
     assert capsys.readouterr().out.startswith(f"passed  {task.id} ")
     assert main([*command[:-1], "no-such-task"]) == 2
-    broken = CheckResult("hidden-tests", "error", "node is not on PATH")
-    monkeypatch.setattr(runners, "run_hidden", lambda *_: broken)
+
+    def broken(*_: object) -> None:
+        raise RunnerError("node is not on PATH")
+
+    monkeypatch.setattr(runners, "run_cases", broken)
     assert main(command) == 2
     assert "node is not on PATH" in capsys.readouterr().err
 
 
 def test_the_good_answer_itself_must_pass_first(tmp_path: Path) -> None:
-    """Otherwise every change would look as if a test had noticed it."""
+    """Otherwise every change would look as if a case had noticed it."""
     draft = code_draft()
     draft["good"]["edit"][0]["replace"] = "a * b"
     task = load_task(task_dir(tmp_path, draft))
@@ -314,13 +311,11 @@ def test_the_good_answer_itself_must_pass_first(tmp_path: Path) -> None:
 
 
 def test_a_text_task_has_no_code_to_change(tmp_path: Path) -> None:
-    source = Path(__file__).resolve().parents[4] / "evals/dev/tasks/none-ledger-same-name"
-    shutil.copytree(source, tmp_path / "dev/tasks" / source.name)
-    assert mutants_of([load_task(tmp_path / "dev/tasks" / source.name)], workers=2) == []
+    assert mutants_of([load_task(task_dir(tmp_path, question_draft()))], workers=2) == []
 
 
 def test_a_change_that_only_the_structure_notices_is_no_survivor(tmp_path: Path) -> None:
-    """The good answer makes a new file. No test can see that `strip` is called there."""
+    """The good answer makes a new file. No case can see that `strip` is called there."""
     draft = code_draft()
     draft["writes"] = ["calc/add.py", "calc/more.py"]
     start = "def add(a, b):\n    return a - b"

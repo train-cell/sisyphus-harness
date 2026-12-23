@@ -19,14 +19,17 @@ from harness_eval.graders.model import (
     Edit,
     TaskSpec,
 )
+from harness_eval.graders.programs import LANGUAGES, RUST_MAIN, Language
 from harness_eval.graders.spec_read import (
     TaskSpecError as TaskSpecError,
 )
 from harness_eval.graders.spec_read import (
     check_keys,
     fail,
+    read_answer,
+    read_check,
     read_equivalent,
-    read_facts,
+    read_expected,
     read_structure,
     read_text,
     read_toml,
@@ -34,6 +37,7 @@ from harness_eval.graders.spec_read import (
     strings,
     tables,
 )
+from harness_eval.graders.workspace import tree_entries
 
 TASK_REQUIRED = (
     "id",
@@ -48,14 +52,19 @@ TASK_REQUIRED = (
     "grader",
     "writes",
     "tests",
-    "tests_expected",
 )
 TASK_OPTIONAL = ("twin_of",)
 ANSWER_KEYS = ("name", "reason", "expect", "base", "edit", "create", "delete", "final_text")
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{1,63}")
 MIN_BAD_ANSWERS = 10
 GRADER = "python -m harness_eval.graders grade"
-FACTS, STRUCTURE, EQUIVALENT = "facts.toml", "structure.toml", "equivalent.toml"
+EXPECTED, CHECK, ANSWER = "expected.json", "check.py", "answer.json"
+STRUCTURE, EQUIVALENT = "structure.toml", "equivalent.toml"
+# No task needs a new dependency, and this rule keeps it so: no list of dependencies may change.
+MANIFESTS = re.compile(
+    r"package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.(toml|lock)|pyproject\.toml"
+    r"|uv\.lock|setup\.(py|cfg)|requirements.*\.txt"
+)
 
 
 def _answer(raw: dict[str, Any], name: str, is_bad: bool) -> Answer:
@@ -145,7 +154,24 @@ def _writes(meta: dict[str, Any]) -> tuple[str, ...]:
     writes = strings(meta["writes"], "writes", paths=True)
     if len(set(writes)) != len(writes):
         raise fail("ERR_TASK_SPEC_PATH", "writes lists a path twice")
+    manifests = [rel for rel in writes if MANIFESTS.fullmatch(rel.rsplit("/", 1)[-1])]
+    if manifests:
+        raise fail("ERR_TASK_SPEC_WRITES", f"{manifests[0]} could add a dependency")
     return writes
+
+
+def _grader_files(folder: Path, language: Language | None) -> None:
+    """grader/ holds only files that the grader reads. The case program and its helper stand at the
+    root of the work while they run, so the project has no file of these names."""
+    named = {ANSWER} if language is None else {language.case_file, EXPECTED}
+    if missing := sorted(name for name in named if not (folder / "grader" / name).is_file()):
+        raise fail("ERR_TASK_SPEC_GRADER", f"grader/ lacks {', '.join(missing)}")
+    known = named | {ANSWER} | ({CHECK, STRUCTURE, EQUIVALENT} if language else set())
+    if unknown := sorted(set(tree_entries(folder / "grader")) - known):
+        raise fail("ERR_TASK_SPEC_GRADER", f"nothing reads grader/{unknown[0]}")
+    ours = (language.case_file, language.helper, RUST_MAIN) if language else ()
+    if taken := [name for name in ours if (folder / "repo" / name).exists()]:
+        raise fail("ERR_TASK_SPEC_GRADER", f"repo/{taken[0]} has the name of a file of the judge")
 
 
 def load_task(folder: Path) -> TaskSpec:
@@ -165,11 +191,7 @@ def load_task(folder: Path) -> TaskSpec:
     prompt = read_text(folder / "prompt.md")
     if meta["prompt"] != "prompt.md" or not prompt.strip():
         raise fail("ERR_TASK_SPEC_MISSING", "prompt.md is empty or has another name")
-    ranges = (
-        ("time_limit_s", 30, 3600),
-        ("token_limit", 1000, 5_000_000),
-        ("tests_expected", 0, 999),
-    )
+    ranges = (("time_limit_s", 30, 3600), ("token_limit", 1000, 5_000_000))
     for key, low, high in ranges:
         if (
             not isinstance(meta[key], int)
@@ -190,22 +212,23 @@ def load_task(folder: Path) -> TaskSpec:
             raise fail(
                 "ERR_TASK_SPEC_TESTS", f"{rel} is a visible test, so it may not be in writes"
             )
-    code = meta["code_language"] != "none"
+    language = LANGUAGES.get(meta["code_language"])
     kind = meta["kind"]
+    if (language is None) != (kind in TEXT_KINDS):
+        raise fail("ERR_TASK_SPEC_VALUE", f"a {kind} task has another code_language")
     if kind in TEXT_KINDS and writes:
         raise fail("ERR_TASK_SPEC_READ_ONLY", f"a {kind} task may not list writes")
     if kind in CODE_KINDS and not any((folder / "repo" / rel).is_file() for rel in writes):
         raise fail("ERR_TASK_SPEC_WRITES", "a code task changes at least one file that is there")
-    if not code and (tests or meta["tests_expected"]):
-        raise fail("ERR_TASK_SPEC_TESTS", "a task without code has no tests")
-    if kind in CODE_KINDS and (not tests or meta["tests_expected"] < 1):
-        raise fail("ERR_TASK_SPEC_TESTS", "a code task needs visible and hidden tests")
+    if bool(tests) != (kind in CODE_KINDS):
+        raise fail("ERR_TASK_SPEC_TESTS", "a code task has visible tests, and only a code task")
     if not (folder / "repo").is_dir() or not (folder / "grader").is_dir():
         raise fail("ERR_TASK_SPEC_MISSING", "repo/ and grader/ must exist")
     grader = folder / "grader"
-    if kind in TEXT_KINDS and not (grader / FACTS).is_file():
-        raise fail("ERR_TASK_SPEC_FACTS", "a text task needs grader/facts.toml")
-    facts = read_facts(grader / FACTS) if (grader / FACTS).is_file() else None
+    _grader_files(folder, language)
+    cases = read_expected(grader / EXPECTED) if language else {}
+    check = read_check(grader / CHECK, cases)
+    answer = read_answer(grader / ANSWER, prompt) if (grader / ANSWER).is_file() else None
     structure = (
         read_structure(grader / STRUCTURE, folder / "repo", writes)
         if (grader / STRUCTURE).is_file()
@@ -214,7 +237,7 @@ def load_task(folder: Path) -> TaskSpec:
     equivalent = (
         read_equivalent(grader / EQUIVALENT, writes) if (grader / EQUIVALENT).is_file() else ()
     )
-    present = {"hidden-tests": bool(tests), "structure": structure, "answer-facts": facts}
+    present = {"cases": cases, "structure": structure, "answer": answer}
     good, bad = _answers(folder, {name for name, value in present.items() if not value})
     twin = meta.get("twin_of")
     if twin is not None and not (isinstance(twin, str) and ID_PATTERN.fullmatch(twin)):
@@ -235,11 +258,12 @@ def load_task(folder: Path) -> TaskSpec:
         grader=meta["grader"],
         writes=writes,
         tests=tests,
-        tests_expected=meta["tests_expected"],
         twin_of=twin,
         good=good,
         bad=bad,
-        facts=facts,
+        cases=cases,
+        check=check,
+        answer=answer,
         structure=structure,
         equivalent=equivalent,
     )

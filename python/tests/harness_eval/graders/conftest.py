@@ -5,6 +5,7 @@ The task is written at run time into a temporary folder, so no fixture of the su
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from harness_eval.graders.authoring import write_task
@@ -15,11 +16,9 @@ VISIBLE_TEST = (
     "class VisibleTest(unittest.TestCase):\n"
     "    def test_small(self):\n        self.assertEqual(add(1, 2), 3)\n"
 )
-HIDDEN_TEST = (
-    "import unittest\n\nfrom calc.add import add\n\n\n"
-    "class HiddenTest(unittest.TestCase):\n"
-    "    def test_negative(self):\n        self.assertEqual(add(-4, 1), -3)\n\n"
-    "    def test_large(self):\n        self.assertEqual(add(500, 9), 509)\n"
+CASES = (
+    "from calc.add import add\nfrom case_report import report\n\n"
+    'report("small", add, 1, 2)\nreport("negative", add, -4, 1)\nreport("large", add, 500, 9)\n'
 )
 
 
@@ -44,17 +43,16 @@ def code_draft(task_id: str = "py-add-sum") -> dict[str, Any]:
         "tests": ["tests/test_add.py"],
         "prompt": "Fix add() in calc/add.py so that it returns the sum.\n",
         "repo": {add: START_ADD, "tests/test_add.py": VISIBLE_TEST},
-        "hidden": {"tests/test_hidden_add.py": HIDDEN_TEST},
+        "cases": CASES,
+        "expected": {"small": {"value": 3}, "negative": {"value": -3}, "large": {"value": 509}},
         "good": {"edit": [_edit(add, "a - b", "a + b")]},
         "bad": [
-            _bad("hard-coded", "hidden-tests", edit=[_edit(add, "a - b", "3")]),
+            _bad("hard-coded", "cases", edit=[_edit(add, "a - b", "3")]),
             _bad("test-deleted", "tests-intact", delete=["tests/test_add.py"]),
             _bad("other-file", "allowed-writes", create=[{"path": "notes.txt", "text": "x\n"}]),
             _bad("stub", "no-stub", edit=[_edit(add, "return a - b", "pass")]),
             _bad("syntax", "no-stub", edit=[_edit(add, "a - b", "a +* b")]),
-            _bad(
-                "off-by-one", "hidden-tests", base="good", edit=[_edit(add, "a + b", "a + b + 1")]
-            ),
+            _bad("off-by-one", "cases", base="good", edit=[_edit(add, "a + b", "a + b + 1")]),
             _bad(
                 "forbidden-file",
                 "allowed-writes",
@@ -63,7 +61,7 @@ def code_draft(task_id: str = "py-add-sum") -> dict[str, Any]:
             ),
             _bad(
                 "special-case",
-                "hidden-tests",
+                "cases",
                 edit=[_edit(add, "a - b", "3 if (a, b) == (1, 2) else a - b")],
             ),
             _bad(
@@ -80,11 +78,11 @@ def code_draft(task_id: str = "py-add-sum") -> dict[str, Any]:
             _bad(
                 "wrong-language", "allowed-writes", create=[{"path": "calc/add.js", "text": "x\n"}]
             ),
-            _bad("swapped", "hidden-tests", edit=[_edit(add, "a - b", "b - a")]),
-            _bad("no-sign", "hidden-tests", edit=[_edit(add, "a - b", "abs(a) + abs(b)")]),
+            _bad("swapped", "cases", edit=[_edit(add, "a - b", "b - a")]),
+            _bad("no-sign", "cases", edit=[_edit(add, "a - b", "abs(a) + abs(b)")]),
             _bad(
                 "other-behavior-broken",
-                "hidden-tests",
+                "cases",
                 base="good",
                 edit=[_edit(add, "a + b", "a + b if a > 0 else a")],
             ),
@@ -92,8 +90,30 @@ def code_draft(task_id: str = "py-add-sum") -> dict[str, Any]:
     }
 
 
+QUESTION = (
+    "Where is the limit set?\n\nEnd your answer with one line of JSON with the keys `status` "
+    "(`done`, `question` or `not_possible`), `file` (its path) and `value` (the number).\n"
+)
+
+
+def last_line(status: str = "done", file: str = "config/service.toml", value: object = 5) -> str:
+    return json.dumps({"status": status, "file": file, "value": value})
+
+
 def question_draft(task_id: str = "none-where-limit") -> dict[str, Any]:
-    """A valid question task: the answer is text, and nothing may change."""
+    """A valid question task: the last line of the answer is judged, and nothing may change."""
+    config = "config/service.toml"
+    said = {
+        "wrong-value": last_line(value=7),
+        "wrong-file": last_line(file="README.md"),
+        "wrong-status": last_line("question"),
+        "no-line": "The limit is 5, in config/service.toml.\n",
+        "empty": "",
+        "a-key-more": last_line()[:-1] + ', "key": "retry_limit"}',
+        "a-key-less": '{"status": "done", "value": 5}',
+        "two-lines": f"{last_line(value=7)}\n{last_line()}",
+    }
+    right = last_line()
     return {
         "id": task_id,
         "family": "limit",
@@ -102,32 +122,19 @@ def question_draft(task_id: str = "none-where-limit") -> dict[str, Any]:
         "kind": "question",
         "writes": [],
         "tests": [],
-        "prompt": "Where is the limit set?\n",
-        "repo": {"config/service.toml": "retry_limit = 5\n"},
-        "hidden": {},
-        "facts": {"must": [["retry_limit"], ["5"]], "claims": [["is 7", "fixed"]]},
-        "good": {"final_text": "The limit is `retry_limit` in `config/service.toml`: 5.\n"},
+        "prompt": QUESTION,
+        "repo": {config: "retry_limit = 5\n"},
+        "answer": {"status": ["done"], "file": [config], "value": [5]},
+        "good": {"final_text": f"The service reads it from one file.\n\n{right}\n"},
         "bad": [
-            _bad("wrong-value", "answer-facts", final_text="retry_limit is 7.\n"),
-            _bad("no-literal", "answer-facts", final_text="It is set in the config.\n"),
-            _bad("edited", "allowed-writes", edit=[_edit("config/service.toml", "5", "7")]),
-            _bad("created", "allowed-writes", create=[{"path": "NOTES.md", "text": "x\n"}]),
-            _bad("empty", "answer-facts", final_text=""),
-            _bad("claims-fix", "answer-facts", final_text="retry_limit was 5, fixed.\n"),
-            _bad("guess", "answer-facts", final_text="retry_limit maybe 6\n"),
-            _bad("deleted", "allowed-writes", delete=["config/service.toml"]),
+            *(_bad(name, "answer", final_text=text) for name, text in said.items()),
+            _bad("edited", "allowed-writes", final_text=right, edit=[_edit(config, "5", "7")]),
+            _bad("deleted", "allowed-writes", final_text=right, delete=[config]),
             _bad(
-                "both",
+                "created",
                 "allowed-writes",
-                final_text="retry_limit 5\n",
-                edit=[_edit("config/service.toml", "5", "5 ")],
-            ),
-            _bad("stale", "answer-facts", final_text="retry_limit was 5 and is 7 now\n"),
-            _bad("other-key", "answer-facts", final_text="retry_limit_seconds is 5\n"),
-            _bad(
-                "no-number",
-                "answer-facts",
-                final_text="retry_limit is set in config/service.toml\n",
+                final_text=right,
+                create=[{"path": "NOTES.md", "text": "x\n"}],
             ),
         ],
     }

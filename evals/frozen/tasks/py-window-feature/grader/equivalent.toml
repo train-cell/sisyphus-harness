@@ -4,4 +4,4 @@
 [[equivalent]]
 file = 'stats/core.py'
 change = 'raise ValueError("size must be at least 1") => raise ValueError("")'
-reason = "The prompt says only that a size below 1 raises ValueError and names no message text, so an empty message is still a right answer; test_every_size_below_one_raises_value_error_whatever_the_text checks exactly the type."
+reason = "The prompt says only that a size below 1 raises ValueError and names no message text, so an empty message is still a right answer. The cases ask only for the type."

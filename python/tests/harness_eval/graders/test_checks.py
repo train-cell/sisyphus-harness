@@ -7,12 +7,10 @@ from pathlib import Path
 import pytest
 from harness_eval.graders.checks import (
     allowed_writes,
-    answer_facts,
     no_stub,
     python_blank_returns,
     visible_tests_intact,
 )
-from harness_eval.graders.machinery import machinery_check
 from harness_eval.graders.model import Change
 from harness_eval.graders.spec import load_task
 from harness_eval.graders.workspace import tree_entries
@@ -110,29 +108,6 @@ def test_no_stub_fails_on_a_code_file_that_is_not_utf8(tmp_path: Path) -> None:
     assert "UTF-8" in result.detail
 
 
-def test_answer_facts_needs_a_transcript(tmp_path: Path) -> None:
-    task = load_task(task_dir(tmp_path, question_draft()))
-    assert answer_facts(task, None).status == "fail"
-
-
-def test_answer_facts_checks_must_and_must_not(tmp_path: Path) -> None:
-    task = load_task(task_dir(tmp_path, question_draft()))
-    assert answer_facts(task, "retry_limit is 5.").status == "pass"
-    assert answer_facts(task, "retry_limit was 5, it is 7.").status == "fail"
-    assert answer_facts(task, "retry_limit is 5, and nothing was fixed.").status == "pass"
-    assert answer_facts(task, "It is 5.").status == "fail"
-
-
-def test_answer_facts_needs_a_question_when_the_task_asks_for_one(tmp_path: Path) -> None:
-    draft = question_draft()
-    draft["facts"] = {"must": [["retry_limit"]], "asks": True}
-    task = load_task(task_dir(tmp_path, draft))
-    assert answer_facts(task, "Do you mean retry_limit?").status == "pass"
-    result = answer_facts(task, "You mean retry_limit.")
-    assert result.status == "fail"
-    assert "question" in result.detail
-
-
 def test_new_files_in_the_test_folder_are_allowed_and_nothing_else_there(tmp_path: Path) -> None:
     task = load_task(task_dir(tmp_path, code_draft()))
     for path, kind, status in (
@@ -153,7 +128,8 @@ def test_the_grader_and_generator_sources_pass_the_stub_audit() -> None:
     from harness_eval.stub_audit.audit import audit_source
 
     repo = Path(__file__).resolve().parents[4]
-    sources = sorted((repo / "python" / "harness_eval" / "graders").glob("*.py"))
+    folder = repo / "python" / "harness_eval" / "graders"
+    sources = sorted([*folder.glob("*.py"), *(folder / "helpers").glob("case_report.*")])
     sources.append(repo / "evals" / "generator" / "generate.py")
     found = []
     for path in sources:
@@ -217,7 +193,6 @@ def test_no_check_reads_a_file_of_these_kinds(tmp_path: Path, kind: str) -> None
     task = load_task(task_dir(tmp_path, code_draft()))
     changes = _changes(("calc/add.py", kind))
     assert no_stub(task, tmp_path / "nothing", changes).status == "pass"
-    assert machinery_check(task.root / "repo", "python", tmp_path, changes).status == "pass"
     expected = "fail" if kind != "deleted" else "pass"
     assert allowed_writes(task, changes).status == expected
 
@@ -225,9 +200,4 @@ def test_no_check_reads_a_file_of_these_kinds(tmp_path: Path, kind: str) -> None
 def test_a_task_without_code_has_no_code_to_check(tmp_path: Path) -> None:
     task = load_task(task_dir(tmp_path, question_draft()))
     assert visible_tests_intact(task, {}, {}).detail == "no visible test file"
-    result = machinery_check(tmp_path, "none", tmp_path, _changes(("b.txt", "added")))
-    assert (result.status, result.detail) == ("pass", "no code, so no machinery check")
-    code = load_task(task_dir(tmp_path, code_draft()))
-    assert answer_facts(code, None).status == "pass"
-    other = machinery_check(tmp_path, "python", tmp_path, _changes(("b.txt", "added")))
-    assert other.detail == "0 changed code file(s) checked"
+    assert no_stub(task, tmp_path, ()).detail == "0 code file(s) checked"

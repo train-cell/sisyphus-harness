@@ -6,7 +6,6 @@ import ast
 from pathlib import Path
 
 from harness_eval.graders.model import FAIL, PASS, UNREADABLE, Change, CheckResult, TaskSpec
-from harness_eval.graders.text import asks, claims, fact_present
 from harness_eval.graders.workspace import is_new_test
 from harness_eval.stub_audit import audit_source, language_of
 
@@ -110,28 +109,3 @@ def no_stub(task: TaskSpec, folder: Path, changes: tuple[Change, ...]) -> CheckR
     if findings:
         return CheckResult("no-stub", FAIL, "; ".join(findings[:6]))
     return CheckResult("no-stub", PASS, f"{checked} code file(s) checked")
-
-
-def answer_facts(task: TaskSpec, transcript: str | None) -> CheckResult:
-    """A text answer names every required fact, states none of the claims, and asks if it must."""
-    if task.facts is None:
-        return CheckResult("answer-facts", PASS, "no facts to check")
-    if transcript is None:
-        return CheckResult("answer-facts", FAIL, "no answer text was given")
-    missing = [
-        " or ".join(group)
-        for group in task.facts.must
-        if not any(fact_present(transcript, fact) for fact in group)
-    ]
-    stated = [text for group in task.facts.claims for text in group if claims(transcript, text)]
-    stated += [text for text in task.facts.must_not if fact_present(transcript, text)]
-    parts = []
-    if missing:
-        parts.append("missing: " + "; ".join(missing))
-    if stated:
-        parts.append("states what it may not: " + "; ".join(stated))
-    if task.facts.asks and not asks(transcript):
-        parts.append("asks no question")
-    if parts:
-        return CheckResult("answer-facts", FAIL, " | ".join(parts))
-    return CheckResult("answer-facts", PASS, f"{len(task.facts.must)} required group(s) found")

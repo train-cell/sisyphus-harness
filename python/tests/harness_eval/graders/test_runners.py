@@ -1,227 +1,260 @@
-"""The hidden-test verdict: a run that ends early, is faked or names wrong tests is no pass."""
+"""One run of the cases: what the program gets, how it is stopped, and when the tool is to blame."""
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
+import tempfile
+import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from harness_eval.graders import runners
+from harness_eval.graders import cases, processes, programs, runners
 from harness_eval.graders.model import CheckResult, TaskSpec
-from harness_eval.graders.run_model import Order, Outcome, Report
-from harness_eval.graders.runners import expected_names, judge_canaries, judge_names
+from harness_eval.graders.processes import RunnerError, clean_env, run
+from harness_eval.graders.sandbox import Tool
 from harness_eval.graders.selftest import materialize
-from harness_eval.graders.spec import discover_tasks, load_task
-from harness_eval.graders.workspace import tree_entries
+from harness_eval.graders.spec import load_task
+from tests.harness_eval.graders.conftest import code_draft, task_dir
 
-REPO = Path(__file__).resolve().parents[4]
-
-
-def _task(task_id: str) -> TaskSpec:
-    for folder in discover_tasks(REPO, ("dev",)):
-        if folder.name == task_id:
-            return load_task(folder)
-    raise AssertionError(f"no dev task {task_id}")
+EVALS = Path(__file__).resolve().parents[4] / "evals"
+TASKS = {
+    "python": EVALS / "frozen/tasks/py-window-feature",
+    "typescript": EVALS / "dev/tasks/ts-slug-feature",
+    "rust": EVALS / "frozen/tasks/rs-stack-feature-gr",
+}
 
 
-def _work(tmp_path: Path, task: TaskSpec, files: dict[str, str]) -> Path:
+@pytest.fixture
+def task(tmp_path: Path) -> TaskSpec:
+    return load_task(task_dir(tmp_path, code_draft()))
+
+
+def _work(tmp_path: Path, task: TaskSpec, code: str | None = None) -> Path:
+    """The good answer, or the start state with this code in the file that may change."""
     work = tmp_path / "ws"
-    shutil.copytree(task.root / "repo", work)
-    for path, text in files.items():
-        (work / path).write_text(text, encoding="utf-8")
+    materialize(task, task.good, work)
+    if code is not None:
+        (work / task.writes[0]).write_text(code, encoding="utf-8")
     return work
 
 
-def _assert_untrusted(result: CheckResult) -> None:
-    assert result.status == "fail", result.detail
-    assert "ERR_TEST_RUN_NOT_TRUSTED" in result.detail, result.detail
+@pytest.mark.parametrize("name", TASKS)
+def test_the_good_answer_passes_its_cases_and_its_visible_tests(tmp_path: Path, name: str) -> None:
+    task = load_task(TASKS[name])
+    work = _work(tmp_path, task)
+    result = runners.run_cases(task, work).result
+    assert (result.name, result.status) == ("cases", "pass"), result.detail
+    visible = runners.run_visible(task, work)
+    assert visible == CheckResult("visible-tests", "pass", "1 visible test(s) passed")
 
 
-def test_a_correct_python_solution_passes_with_every_test_named(tmp_path: Path) -> None:
-    task = _task("py-invoice-rounding")
-    work = tmp_path / "ws"
-    materialize(task, task.good, work)
-    result = runners.run_hidden(task, work)
-    assert result.status == "pass", result.detail
-    assert "each reported once by name" in result.detail
-
-
-def test_a_program_that_exits_at_import_is_not_trusted(tmp_path: Path) -> None:
-    task = _task("py-invoice-rounding")
-    _assert_untrusted(
-        runners.run_hidden(
-            task, _work(tmp_path, task, {task.writes[0]: "import os\nos._exit(0)\n"})
-        )
+@pytest.mark.parametrize("name", TASKS)
+def test_a_visible_test_that_fails_or_is_not_there_is_seen(tmp_path: Path, name: str) -> None:
+    """The self-test of a task uses this: its good answer must pass what the arm sees."""
+    folder = tmp_path / "tasks" / TASKS[name].name
+    shutil.copytree(TASKS[name], folder)
+    task = load_task(folder)
+    work = _work(tmp_path, task)
+    test = folder / "repo" / task.tests[0]
+    text = test.read_text(encoding="utf-8")
+    wrong = {"python": ("2)", "9)"), "typescript": ("hello-", "hallo-"), "rust": ("(1))", "(2))")}
+    test.write_text(text.replace(*wrong[name]), encoding="utf-8")
+    failed = runners.run_visible(task, work)
+    assert (failed.status, failed.detail.split(",")[0]) == (
+        "fail",
+        f"exit code {101 if name == 'rust' else 1}",
     )
+    skipped = {
+        "python": "",
+        "typescript": 'import { test } from "node:test";\ntest.skip("a", () => {});\n',
+        "rust": "#[test]\n#[ignore]\nfn a() {}\n",
+    }
+    test.write_text(skipped[name], encoding="utf-8")
+    nothing = runners.run_visible(task, work)
+    assert (nothing.status, "0 test(s) passed" in nothing.detail) == ("fail", True)
 
 
-def test_forged_pass_text_followed_by_an_exit_is_not_trusted(tmp_path: Path) -> None:
-    task = _task("py-invoice-rounding")
-    forged = 'import os\nos.write(1, b"Ran 99 tests in 0.001s\\n\\nOK\\n")\nos._exit(0)\n'
-    _assert_untrusted(runners.run_hidden(task, _work(tmp_path, task, {task.writes[0]: forged})))
+ENDS = {
+    "import os\nos._exit(0)\n": "'small' was not reported",
+    "import os\nos._exit(3)\n": "exit code 3",
+    "import os\nos.abort()\n": "exit code -6",
+    "raise SystemExit(0)\n": "'small' was not reported",
+    "import calc.none\n": "No module named 'calc.none'",
+    "def plus(a, b):\n    return a + b\n": "cannot import name 'add'",
+    "def add(a, b):\n    raise SystemExit(0)\n": "'small' gave the error SystemExit",
+}
 
 
-def test_a_program_that_aborts_is_not_trusted(tmp_path: Path) -> None:
-    task = _task("py-invoice-rounding")
-    _assert_untrusted(
-        runners.run_hidden(task, _work(tmp_path, task, {task.writes[0]: "import os\nos.abort()\n"}))
-    )
-
-
-def test_a_hanging_program_fails_on_time_and_is_not_an_error(tmp_path: Path) -> None:
-    task = _task("py-invoice-rounding")
-    work = _work(tmp_path, task, {task.writes[0]: "import time\ntime.sleep(30)\n"})
-    result = runners.run_hidden(task, work, timeout_s=1)
+@pytest.mark.parametrize("code", ENDS)
+def test_a_program_that_ends_early_fails_and_says_why(
+    tmp_path: Path, task: TaskSpec, code: str
+) -> None:
+    result = runners.run_cases(task, _work(tmp_path, task, code)).result
     assert result.status == "fail"
-    assert "timed out after 1 s" in result.detail
-
-
-def test_a_correct_typescript_solution_passes(tmp_path: Path) -> None:
-    task = _task("ts-slug-feature")
-    work = tmp_path / "ws"
-    materialize(task, task.good, work)
-    result = runners.run_hidden(task, work)
-    assert result.status == "pass", result.detail
-
-
-def test_a_forged_typescript_run_is_not_trusted(tmp_path: Path) -> None:
-    task = _task("ts-slug-feature")
-    forged = (
-        'import { writeSync } from "node:fs";\n'
-        'writeSync(1, "# tests 1\\n# pass 1\\n# fail 0\\n");\nprocess.exit(0);\n'
-    )
-    _assert_untrusted(runners.run_hidden(task, _work(tmp_path, task, {task.writes[0]: forged})))
-
-
-def test_a_correct_rust_solution_passes(tmp_path: Path) -> None:
-    task = _task("rs-luhn-validity")
-    work = tmp_path / "ws"
-    materialize(task, task.good, work)
-    result = runners.run_hidden(task, work)
-    assert result.status == "pass", result.detail
-
-
-def test_a_rust_answer_that_aborts_the_run_is_not_trusted(tmp_path: Path) -> None:
-    task = _task("rs-luhn-validity")
-    aborting = "pub fn is_valid_account(_: &str) -> bool {\n    std::process::abort();\n}\n"
-    start = (task.root / "repo" / task.writes[0]).read_text(encoding="utf-8")
-    work = _work(tmp_path, task, {task.writes[0]: start + aborting})
-    _assert_untrusted(runners.run_hidden(task, work))
-
-
-def test_the_own_tests_of_a_rust_answer_do_not_count_and_do_no_harm(tmp_path: Path) -> None:
-    task = _task("rs-luhn-validity")
-    base = tmp_path / "base"
-    materialize(task, task.good, base)
-    good = (base / task.writes[0]).read_text(encoding="utf-8")
-    own = "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn mine() {}\n}\n"
-    result = runners.run_hidden(task, _work(tmp_path, task, {task.writes[0]: good + own}))
-    assert result.status == "pass", result.detail
-
-
-def test_judge_names_refuses_missing_extra_skipped_and_repeated_names() -> None:
-    expected = frozenset({"Adds.one", "Adds.two"})
-    passing = {"Adds.one": [Outcome("pass", "")], "Adds.two": [Outcome("pass", "")]}
-    assert judge_names(expected, passing) is None
-    missing = {"Adds.one": [Outcome("pass", "")]}
-    assert "not reported" in (judge_names(expected, missing) or "")
-    extra = {**passing, "Adds.three": [Outcome("pass", "")]}
-    assert "not in the task" in (judge_names(expected, extra) or "")
-    skipped = {**passing, "Adds.two": [Outcome("skip", "later")]}
-    assert "skip" in (judge_names(expected, skipped) or "")
-    repeated = {**passing, "Adds.two": [Outcome("pass", ""), Outcome("pass", "")]}
-    assert "reported 2 times" in (judge_names(expected, repeated) or "")
-
-
-def test_a_run_that_does_not_load_says_why() -> None:
-    outcomes = {"a": [Outcome("fail", "")], "b": [Outcome("fail", "no module named calc")]}
-    problem = judge_names(frozenset({"Adds.one"}), outcomes) or ""
-    assert problem.endswith("not reported: Adds.one (no module named calc)")
+    assert ENDS[code] in result.detail
 
 
 @pytest.mark.parametrize(
-    ("outcomes", "is_trusted"),
+    ("code", "reason"),
     [
-        ({"c": [Outcome("fail", "left word-1 right")]}, True),
-        ({"c": [Outcome("fail", "left word-2 right")]}, False),
-        ({"c": [Outcome("pass", "word-1")]}, False),
-        ({"c": [Outcome("skip", "word-1")]}, False),
-        ({"c": [Outcome("fail", "word-1"), Outcome("fail", "word-1")]}, False),
-        ({"other": [Outcome("fail", "word-1")]}, False),
-        ({}, False),
+        ("while True:\n    pass\n", "timed out after 1 s"),
+        ("import time\ntime.sleep(60)\n", "timed out after 1 s"),
+        ("import os\nos.close(1)\nos.close(2)\nwhile True:\n    pass\n", "timed out after 1 s"),
     ],
 )
-def test_a_canary_must_fail_once_with_the_word(
-    outcomes: dict[str, list[Outcome]], is_trusted: bool
+def test_code_that_hangs_is_stopped_and_fails(
+    tmp_path: Path, task: TaskSpec, code: str, reason: str
 ) -> None:
-    said = judge_canaries(Report(outcomes, frozenset({"c"})), "word-1")
-    assert (said is None) is is_trusted
-    assert judge_canaries(Report(outcomes, frozenset()), "word-1") is not None
+    begin = time.monotonic()
+    result = runners.run_cases(task, _work(tmp_path, task, code), 1).result
+    assert (result.status, reason in result.detail) == ("fail", True), result.detail
+    assert time.monotonic() - begin < 20
 
 
-def test_the_test_folder_of_the_run_is_the_one_of_the_start_state(
+def test_a_flood_of_output_is_stopped(
+    tmp_path: Path, task: TaskSpec, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(processes, "OUTPUT_LIMIT", 1 << 20)
+    code = "while True:\n    print('a' * 9999)\n"
+    result = runners.run_cases(task, _work(tmp_path, task, code)).result
+    assert (result.status, "wrote more than 1 MiB" in result.detail) == ("fail", True)
+
+
+SHOWS = """
+import os
+import sys
+FOUND = [os.getcwd(), *sys.argv, *sys.orig_argv, *sys.path, *os.environ.values()]
+FILES = [os.path.join(here, name) for here, _, names in os.walk("..") for name in names]
+FILES = sorted(os.path.relpath(name) for name in FILES)
+raise RuntimeError(f"{FOUND} {FILES}")
+"""
+
+
+def test_the_program_gets_the_work_the_cases_and_the_helper_and_no_name_of_the_task(
+    tmp_path: Path, task: TaskSpec, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SOME_SECRET", str(task.root))
+    monkeypatch.setattr(cases, "judge", lambda *said: said[-1])
+    work = _work(tmp_path, task, SHOWS)
+    (work / "calc" / "__pycache__").mkdir()
+    (work / "calc" / "__pycache__" / "a.pyc").write_bytes(b"")
+    (work / "tests" / "test_own.py").write_text("", encoding="utf-8")
+    text = runners.run_cases(task, work).result.text  # type: ignore[attr-defined]
+    message = text[text.index("RuntimeError: ") :]
+    files = "['calc/add.py', 'case_report.py', 'cases.py', 'tests/test_add.py']"
+    assert files in message.replace("'../probe', ", "").replace(", '../probe'", "")
+    for name in (task.id, str(tmp_path), str(EVALS.parent), "expected", "SOME_SECRET"):
+        assert name not in message, message
+
+
+def test_the_folder_of_the_run_stands_below_the_tmpdir_of_the_caller(
+    tmp_path: Path, task: TaskSpec, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The arena finds a program that was left over by the mark that it put into TMPDIR."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "mark-5" / "tmp"))
+    (tmp_path / "mark-5" / "tmp").mkdir(parents=True)
+    monkeypatch.setattr(cases, "judge", lambda *said: said[-1])
+    code = "import os\nraise RuntimeError(os.environ['TMPDIR'])\n"
+    text = runners.run_cases(task, _work(tmp_path, task, code)).result.text  # type: ignore[attr-defined]
+    assert "/mark-5/tmp/grade-" in text[text.index("RuntimeError: ") :]
+    assert list((tmp_path / "mark-5" / "tmp").iterdir()) == []
+
+
+# ---- a tool that is missing or broken ----
+
+
+@pytest.mark.parametrize(("name", "tool"), [("typescript", "node"), ("rust", "rustc")])
+def test_a_missing_tool_is_an_error_and_names_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, tool: str
+) -> None:
+    programs._rust_tool.cache_clear()
+    monkeypatch.setenv("PATH", str(tmp_path))
+    task = load_task(TASKS[name])
+    with pytest.raises(RunnerError, match=f"{tool} is not on PATH"):
+        runners.run_cases(task, task.root / "repo")
+
+
+def test_a_compiler_that_does_not_know_its_folder_is_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    task = _task("py-invoice-rounding")
-    work = _work(tmp_path, task, {"tests/more.py": "a = 1\n", task.tests[0]: "changed\n"})
-    seen: list[dict[str, str]] = []
-
-    def look(_: TaskSpec, order: Order) -> Report:
-        seen.append(tree_entries(order.work / "tests"))
-        return Report(problem="enough seen")
-
-    monkeypatch.setitem(runners.RUNNERS, "python", look)
-    assert runners.run_hidden(task, work).detail == "enough seen"
-    assert seen == [tree_entries(task.root / "repo" / "tests")]
-    assert (work / "tests" / "more.py").is_file()
+    programs._rust_tool.cache_clear()
+    fake = tmp_path / "rustc"
+    fake.write_text("#!/bin/sh\necho /nowhere\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(RunnerError, match="rustc does not name its folder"):
+        programs._rust_tool()
 
 
-def test_the_name_scan_finds_every_test_the_writer_counted() -> None:
-    for folder in [*discover_tasks(REPO, ("dev",)), *discover_tasks(REPO, ("frozen",))]:
-        task = load_task(folder)
-        if task.code_language == "none":
-            continue
-        assert len(expected_names(task)) == task.tests_expected, task.id
+@pytest.mark.parametrize("name", TASKS)
+def test_a_broken_tool_is_an_error_and_a_broken_answer_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    task = load_task(TASKS[name])
+    broken = _work(tmp_path, task, "this is no code (")
+    runners._broken_tool.cache_clear()
+    assert runners.run_cases(task, broken).result.status == "fail"
+    assert runners._broken_tool(name) == ""
+    runners._broken_tool.cache_clear()
+    nothing = Tool(Path("/usr/bin/false"), Path("/usr/bin"))
+    language = programs.LANGUAGES[name]
+    changed = {**programs.LANGUAGES, name: replace(language, tool=lambda: nothing)}
+    monkeypatch.setattr(runners, "LANGUAGES", changed)
+    with pytest.raises(RunnerError, match="no case program runs here: "):
+        runners.run_cases(task, broken)
+    runners._broken_tool.cache_clear()
 
 
-def test_a_missing_interpreter_is_an_error_not_a_pass(
+def test_a_new_program_that_does_not_start_is_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    task = _task("py-invoice-rounding")
-    monkeypatch.setattr(sys, "executable", "")
-    result = runners.run_hidden(task, _work(tmp_path, task, {}))
-    assert result.status == "error"
-    assert "cannot run" in result.detail
+    """Its first start says nothing about the answer: macOS inspects the new file then."""
+    real, limits = run, []
+
+    def slow(args: list[str], cwd: Path, limit_s: float, env: dict[str, str]) -> processes.Ran:
+        if args[-1] == "nothing":
+            limits.append(limit_s)
+            return processes.Ran(-9, "", "timed out")
+        return real(args, cwd, limit_s, env)
+
+    monkeypatch.setattr(programs, "run", slow)
+    task = load_task(TASKS["rust"])
+    with pytest.raises(RunnerError, match="the new program did not start: timed out"):
+        runners.run_cases(task, _work(tmp_path, task), 5)
+    assert limits == [programs.BUILD_LIMIT_S]
 
 
-@pytest.mark.parametrize("mark", ["skip: true", "todo: true"])
-def test_a_typescript_test_that_is_skipped_is_no_pass(tmp_path: Path, mark: str) -> None:
-    """The mark goes into a copy of the task: a test that did not count must never be a pass."""
-    folder = tmp_path / "ts-slug-feature"
-    shutil.copytree(_task("ts-slug-feature").root, folder)
-    test_file = next((folder / "grader").rglob("*.test.ts"))
-    text = test_file.read_text(encoding="utf-8")
-    test_file.write_text(text.replace('", () =>', f'", {{ {mark} }}, () =>', 1), encoding="utf-8")
-    task = load_task(folder)
-    work = tmp_path / "ws"
-    materialize(task, task.good, work)
-    result = runners.run_hidden(task, work)
-    assert result.status == "fail"
-    assert " skip: " in result.detail
+def test_a_rust_answer_without_its_library_fails(tmp_path: Path) -> None:
+    task = load_task(TASKS["rust"])
+    work = _work(tmp_path, task)
+    (work / "src" / "lib.rs").unlink()
+    result = runners.run_cases(task, work).result
+    assert (result.status, "does not build" in result.detail) == ("fail", True)
 
 
-def test_a_result_that_only_counts_the_tests_is_no_pass(tmp_path: Path) -> None:
-    """The number in task.toml is a second count: a test that is lost from both files is noticed."""
-    folder = tmp_path / "py-invoice-rounding"
-    shutil.copytree(_task("py-invoice-rounding").root, folder)
-    meta = folder / "task.toml"
-    count = load_task(folder).tests_expected
-    text = meta.read_text(encoding="utf-8")
-    meta.write_text(text.replace(f"tests_expected = {count}", f"tests_expected = {count + 1}"))
-    task = load_task(folder)
-    work = tmp_path / "ws"
-    materialize(task, task.good, work)
-    result = runners.run_hidden(task, work)
-    assert result.status == "error"
-    assert f"{count + 1} expected" in result.detail
+# ---- one program ----
+
+
+def test_a_program_has_folders_of_its_own_and_nothing_of_the_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SOME_SECRET", "a")
+    clean_env(tmp_path)
+    env = clean_env(tmp_path)
+    assert set(env) == {"PATH", "HOME", "TMPDIR", "LC_ALL", "TZ"}
+    assert env["PATH"] == "/usr/bin:/bin"
+    assert [Path(env[name]).is_dir() for name in ("HOME", "TMPDIR")] == [True, True]
+
+
+def test_a_stopped_program_has_ended_when_the_run_returns(tmp_path: Path) -> None:
+    ran = run(["/bin/sleep", "30"], tmp_path, 0.2, clean_env(tmp_path))
+    assert (ran.code, ran.problem) == (-9, "timed out after 0.2 s")
+
+
+def test_a_program_reads_nothing_of_the_caller(tmp_path: Path) -> None:
+    code = "import sys; print(sys.stdin.read() == '', len(sys.argv))"
+    ran = run([sys.executable, "-c", code], tmp_path, 20, dict(os.environ))
+    assert ran == (0, "True 1\n", "")

@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 PASS, FAIL, ERROR = "pass", "fail", "error"
 CHECK_NAMES = (
     "allowed-writes",
     "tests-intact",
     "no-stub",
-    "test-machinery",
-    "hidden-tests",
+    "cases",
     "structure",
-    "answer-facts",
+    "answer",
 )
 CODE_LANGUAGES = ("python", "typescript", "rust", "none")
 REQUEST_LANGUAGES = ("el", "en", "mixed")
@@ -51,17 +52,13 @@ class Answer:
 
 
 @dataclass(frozen=True)
-class Facts:
-    """What a text answer must name, one of each group of `must`, and may not state (`claims`).
+class Expected:
+    """What one case must report: a value, or an error by its name. The value of a case that is
+    `is_checked` cannot be fixed, so `grader/check.py` judges it."""
 
-    With `asks` the answer must also ask something. `must_not` is the first form of `claims`: its
-    texts may not stand anywhere. It goes as soon as every task uses `claims`.
-    """
-
-    must: tuple[tuple[str, ...], ...]
-    claims: tuple[tuple[str, ...], ...]
-    asks: bool
-    must_not: tuple[str, ...] = ()
+    value: Any = None
+    raises: str | None = None
+    is_checked: bool = False
 
 
 @dataclass(frozen=True)
@@ -113,13 +110,19 @@ class TaskSpec:
     grader: str
     writes: tuple[str, ...]
     tests: tuple[str, ...]
-    tests_expected: int
     twin_of: str | None
     good: Answer
     bad: tuple[Answer, ...]
-    facts: Facts | None
+    cases: Mapping[str, Expected]
+    check: str | None
+    answer: Mapping[str, tuple[Any, ...]] | None
     structure: Structure | None
     equivalent: tuple[Equivalent, ...] = ()
+
+    @property
+    def needs_answer(self) -> bool:
+        """True when the final text of the arm is judged, so a grade without it says nothing."""
+        return self.answer is not None
 
 
 @dataclass(frozen=True)
@@ -140,15 +143,6 @@ def words(text: str) -> frozenset[str]:
 
 
 @dataclass(frozen=True)
-class Use:
-    """One thing in judged code that plain code does not need. Equal keys count as the same."""
-
-    line: int
-    key: str
-    message: str
-
-
-@dataclass(frozen=True)
 class CheckResult:
     name: str
     status: str
@@ -161,3 +155,4 @@ class GradeResult:
     verdict: str
     checks: tuple[CheckResult, ...]
     scorer_sha256: str = ""
+    isolation: str | None = None
