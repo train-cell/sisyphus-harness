@@ -1,10 +1,10 @@
 //! A command: every program in it, the files of its redirections, the places that its arguments name, and what it deletes.
 
 use super::engine::{by_hit, refused, strictest};
-use super::harmless::{DEVICES, is_harmless_place};
+use super::harmless::DEVICES;
 use super::{CommandLine, Decision, Engine, Ring};
 use crate::error::Code;
-use crate::paths::{Access, CheckedPath};
+use crate::paths::Access;
 use crate::rules::command::{Folders, Part, Script, Word, program, read_argv, read_shell};
 use crate::rules::{DELETERS, Verdict, hidden_ring3, ring3_reason, strictest as strictest_rule};
 use harness_protocol::contracts_generated::run_generated::RunMode;
@@ -13,34 +13,16 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+mod names;
+
 /// So many places on the disk are looked at for one command, with so many names on the way to them, and for so long. A project
 /// on a slow disk, or one whose files have many names, can need long for one place.
 const MAX_LOOKS: usize = 8192;
 const MAX_STEPS: usize = 8 * MAX_LOOKS;
 const MAX_TIME: Duration = Duration::from_secs(10);
 
-/// A program reads `-rnfx` as three options and the value of the last. So many options before a value are looked for.
-const MAX_JOINED: usize = 6;
-
 /// Programs that print or compare their words and open none of them.
 const TALKERS: [&str; 6] = ["echo", "printf", "true", "false", "sleep", "cd"];
-/// Options whose value is a pattern for names and no file.
-const PATTERNS: [(&str, &[&str]); 2] = [
-    (
-        "find",
-        &[
-            "-name",
-            "-iname",
-            "-path",
-            "-ipath",
-            "-wholename",
-            "-regex",
-            "-iregex",
-        ],
-    ),
-    ("grep", &["--exclude", "--exclude-dir", "--include"]),
-];
-
 pub(super) fn judge(
     engine: &Engine,
     line: &CommandLine,
@@ -317,101 +299,6 @@ impl Judge<'_> {
 
     fn unknown_place(&self) -> Decision {
         self.question("core:unclear", "it is not clear which file it uses")
-    }
-
-    /// The places that the arguments name.
-    fn arguments(&self, part: &Part, name: &str, changes: bool) -> Option<Decision> {
-        let patterns = PATTERNS
-            .iter()
-            .find(|(program, _)| *program == name)
-            .map_or(&[][..], |(_, options)| options);
-        let mut before = "";
-        let mut all = Vec::new();
-        for word in &part.words[1..] {
-            let text = word.text.as_str();
-            let option = text.split('=').next().unwrap_or(text);
-            let is_pattern =
-                patterns.contains(&before) || (text.contains('=') && patterns.contains(&option));
-            before = text;
-            if is_pattern {
-                continue;
-            }
-            if word.home {
-                all.push(self.question("core:outside", "it names a place outside the project"));
-            }
-            if !word.fixed || word.home {
-                continue;
-            }
-            all.extend(self.named(part, text, changes));
-            // `--file=x`, `-fx` and `-rnfx`
-            if let Some((_, value)) = text.split_once('=') {
-                all.extend(self.named(part, value, changes));
-            }
-            if let Some(value) = text.strip_prefix('-').filter(|rest| !rest.starts_with('-')) {
-                let starts = value.char_indices().skip(1).take(MAX_JOINED);
-                all.extend(starts.filter_map(|(at, _)| self.named(part, &value[at..], changes)));
-            }
-        }
-        strictest(all.into_iter())
-    }
-
-    /// What is to say about a word that may be a path. Nothing when it is a harmless place or no path at all. A file that needs a person
-    /// before it changes is a question when the command may change it (`changes`): the sandbox opens it only after that yes.
-    fn named(&self, part: &Part, text: &str, changes: bool) -> Option<Decision> {
-        let is_no_file = text.is_empty() || text.contains("://");
-        if is_no_file || is_harmless_place(text, self.engine.guard.root()) {
-            return None;
-        }
-        self.once(Use::Name(changes), part, text, || {
-            self.look_at(part, text, changes)
-        })
-    }
-
-    /// The question of Ring 2B about a file, or about a folder that holds only such files.
-    fn runs_by_itself(&self, found: &CheckedPath) -> Option<Decision> {
-        // Most names are files that are there, and those hold nothing.
-        let inside = found.path.is_dir().then(|| {
-            let mut inside = found.clone();
-            inside.relative.push_str("/x");
-            inside
-        });
-        std::iter::once(found)
-            .chain(&inside)
-            .filter_map(|path| self.engine.path_rule(path, Access::Write))
-            .find(|decision| decision.ring == Some(Ring::Ring2b))
-            .map(|decision| {
-                if self.plans() {
-                    Engine::plan_refusal()
-                } else {
-                    decision
-                }
-            })
-    }
-
-    fn look_at(&self, part: &Part, text: &str, changes: bool) -> Option<Decision> {
-        let places = self.places(part, text)?;
-        let all =
-            places
-                .iter()
-                .filter_map(|place| match self.engine.guard.check(place, Access::Read) {
-                    Ok(found) => {
-                        let by_rule = self.engine.path_rule(&found, Access::Read);
-                        let by_rule = by_rule.filter(|decision| decision.verdict != Verdict::Allow);
-                        let by_ring = changes.then(|| self.runs_by_itself(&found)).flatten();
-                        strictest(by_rule.into_iter().chain(by_ring))
-                    }
-                    Err(error) => match error.code() {
-                        Code::PathProtected | Code::Ring0 | Code::PathHardLink => {
-                            Some(refused(&error))
-                        }
-                        Code::PathOutside => Some(
-                            self.question("core:outside", "it names a place outside the project"),
-                        ),
-                        // It is no name of a file here, so the program cannot open it.
-                        _ => None,
-                    },
-                });
-        strictest(all)
     }
 
     /// Deleting outside the project is Ring 3, and deleting the project itself is refused (plan §6.1).
