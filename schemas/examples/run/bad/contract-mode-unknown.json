@@ -55,6 +55,6 @@
       "max_wall_ms": 900000,
       "max_turns": 40
     },
-    "deadline_utc": "2026-12-23T18:30:00Z"
+    "deadline_utc": "2099-01-01T00:00:00Z"
   }
 }
