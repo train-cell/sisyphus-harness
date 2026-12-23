@@ -48,6 +48,7 @@ class State:
     """What this process knows about the files and about what the kernel has of them."""
 
     files: dict[str, Known] = field(default_factory=dict)
+    shut: list[Problem] = field(default_factory=list)
     by_id: dict[str, Known] = field(default_factory=dict)
     sent: dict[str, dict[str, str]] = field(default_factory=dict)
     refused: dict[str, tuple[str, Problem]] = field(default_factory=dict)
@@ -56,7 +57,8 @@ class State:
     def problems(self) -> list[Problem]:
         broken = [file.problem for file in self.files.values() if file.problem]
         return sorted(
-            [*broken, *_twins(self.files)[1], *(p for _, p in self.refused.values())], key=_by_path
+            [*self.shut, *broken, *_twins(self.files)[1], *(p for _, p in self.refused.values())],
+            key=_by_path,
         )
 
 
@@ -112,7 +114,8 @@ class Sync:
         self.state.sent = {}
 
     def _look(self) -> None:
-        found = self._files.walk()
+        found, shut = self._files.walk()
+        self.state.shut = [Problem(one.rel_path, "ERR_NOTE_PATH", one.reason) for one in shut]
         if len(found) > NOTES_LIMIT:
             raise MemoryFailure("ERR_VAULT_FULL", f"the vault has more than {NOTES_LIMIT} notes")
         before, self.state.files = self.state.files, {}

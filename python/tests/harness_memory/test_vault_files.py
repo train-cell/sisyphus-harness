@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault import files
-from harness_memory.vault.files import NOTE_LIMIT, VaultFiles, checked_path, is_private
+from harness_memory.vault.files import DEPTH_LIMIT, NOTE_LIMIT, VaultFiles, checked_path, is_private
 from harness_memory.vault.index import Json
 from harness_memory.vault.sync import Known, _twins
 from tests.harness_memory.memory_support import PROJECT, Lab, claim
@@ -152,6 +152,45 @@ def test_a_note_has_a_largest_size(lab: Lab) -> None:
     path.write_bytes(path.read_bytes() + b"x")
     (problem,) = lab.vault.problems()
     assert problem.code == "ERR_NOTE_FILE" and "256 KiB" in problem.reason
+
+
+def test_large_notes_are_sent_in_several_messages(lab: Lab) -> None:
+    for number in range(20):
+        lab.file(f"10_episodic/n{number}.md", body=f"{WORD} " + "λέξη " * 28_000)
+    lab.vault.refresh()
+    assert lab.vault.problems() == []
+    assert len(lab.index.search(PROJECT, WORD, limit=50)) == 20
+
+
+def test_a_file_without_rights_is_named_with_the_reason_of_the_system(lab: Lab) -> None:
+    path = lab.file("10_episodic/closed.md", body=WORD)
+    path.chmod(0)
+    (problem,) = lab.vault.problems()
+    assert (problem.rel_path, problem.reason) == ("10_episodic/closed.md", "Permission denied")
+    path.chmod(0o600)
+    assert lab.found(WORD) == ["closed"]
+
+
+def test_a_folder_that_cannot_be_read_is_named(lab: Lab) -> None:
+    lab.file("10_episodic/open.md", body=WORD)
+    folder = lab.file("10_episodic/shut/one.md", body=WORD).parent
+    lab.file("10_episodic/private/one.md", body=WORD).parent.chmod(0)
+    deep = "/".join(["10_episodic", *("d" * DEPTH_LIMIT)])
+    lab.file(f"{deep}/one.md", body=WORD)
+    folder.chmod(0)
+    try:
+        named = [(problem.rel_path, problem.reason) for problem in lab.vault.problems()]
+        assert named == [
+            (deep, f"only {DEPTH_LIMIT} folders in a row are read"),
+            ("10_episodic/shut", "Permission denied"),
+        ]
+        assert lab.found(WORD) == ["open"]
+        (lab.home / "memory/10_episodic").chmod(0)
+        assert [problem.rel_path for problem in lab.vault.problems()] == ["10_episodic"]
+    finally:
+        for closed in ("", "/shut", "/private"):
+            (lab.home / f"memory/10_episodic{closed}").chmod(0o700)
+    assert lab.found(WORD) == ["one", "open"]
 
 
 def test_a_vault_can_be_held_in_a_home_that_never_ran(tmp_path: Path) -> None:

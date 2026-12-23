@@ -42,7 +42,7 @@ members that it lacks when you ask for it (`adopt`). All values are read as text
 
 **Hidden from the AI**, whatever else is in the file: everything in a folder named `private`, `ai: false` in
 the header, `#noai` anywhere in the text, a link, a file with a second name (a hard link), and everything outside
-the folder. These files never enter the index. `problems` lists files that could not be read, with the reason
+the folder. These files never enter the index. `problems` lists files and folders that could not be read, with the reason
 and without their text.
 
 ## What the AI may use

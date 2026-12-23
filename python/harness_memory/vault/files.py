@@ -32,6 +32,8 @@ LAYERS: Final = {folder: layer for layer, folder in FOLDERS.items()}
 NOTE_LIMIT: Final = 256 * 1024
 DEPTH_LIMIT: Final = 8
 _TEMPORARY: Final = ".writing-"
+# There is no such file or folder any more, or a link is in its place.
+_NOT_THERE: Final = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP})
 _FOLDER_FLAGS: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _FILE_FLAGS: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
@@ -91,6 +93,14 @@ def checked_path(rel_path: str, layer: str) -> str:
     return path
 
 
+@dataclass(frozen=True, slots=True)
+class Shut:
+    """A folder whose notes nobody could read."""
+
+    rel_path: str
+    reason: str
+
+
 class VaultFiles:
     """The folder `memory/` of an app home."""
 
@@ -132,23 +142,26 @@ class VaultFiles:
         finally:
             os.close(handle)
 
-    def walk(self) -> list[Found]:
-        """Every Markdown file that may be a note, by path. The caller holds the vault. Private
-        folders are not opened, and links and hidden names are passed over; nobody is told about
-        them."""
+    def walk(self) -> tuple[list[Found], list[Shut]]:
+        """Every Markdown file that may be a note, by path, and the folders that could not be read.
+        The caller holds the vault. Private folders are not opened, and links and hidden names are
+        passed over; nobody is told about them."""
         found: list[Found] = []
+        shut: list[Shut] = []
         for folder in FOLDERS.values():
             try:
                 with self._folder([folder]) as handle:
-                    self._walk(handle, folder, 1, found)
-            except (FileNotFoundError, NotADirectoryError):
-                continue  # intentionally ignored: a layer without a real folder has no notes
+                    self._walk(handle, folder, 1, (found, shut))
             except OSError as problem:
-                if problem.errno != errno.ELOOP:
-                    raise
-        return sorted(found, key=lambda file: file.rel_path)
+                # A layer without a real folder has no notes.
+                if problem.errno not in _NOT_THERE:
+                    shut.append(Shut(folder, _reason(problem)))
+        return sorted(found, key=lambda file: file.rel_path), shut
 
-    def _walk(self, handle: int, above: str, depth: int, found: list[Found]) -> None:
+    def _walk(
+        self, handle: int, above: str, depth: int, seen: tuple[list[Found], list[Shut]]
+    ) -> None:
+        found, shut = seen
         with os.scandir(handle) as entries:
             names = [(entry.name, entry.is_dir(follow_symlinks=False)) for entry in entries]
         for name, is_folder in names:
@@ -159,14 +172,19 @@ class VaultFiles:
                 continue
             stored = f"{above}/{name}"
             if is_folder:
-                if is_private(name) or depth >= DEPTH_LIMIT:
+                if is_private(name):
+                    continue
+                if depth >= DEPTH_LIMIT:
+                    shut.append(Shut(stored, f"only {DEPTH_LIMIT} folders in a row are read"))
                     continue
                 try:
                     inner = os.open(name, _FOLDER_FLAGS, dir_fd=handle)
-                except OSError:
-                    continue  # intentionally ignored: the folder went away, or became a link
+                except OSError as problem:
+                    if problem.errno not in _NOT_THERE:
+                        shut.append(Shut(stored, _reason(problem)))
+                    continue
                 try:
-                    self._walk(inner, stored, depth + 1, found)
+                    self._walk(inner, stored, depth + 1, seen)
                 finally:
                     os.close(inner)
             elif name.casefold().endswith(".md"):
@@ -198,7 +216,8 @@ class VaultFiles:
                 with self._folder(folders) as folder:
                     handle = os.open(name, _FILE_FLAGS, dir_fd=folder)
             except OSError as problem:
-                raise MemoryFailure("ERR_NOTE_GONE", _reason(problem)) from None
+                code = "ERR_NOTE_GONE" if problem.errno in _NOT_THERE else "ERR_NOTE_FILE"
+                raise MemoryFailure(code, _reason(problem)) from None
             with os.fdopen(handle, "rb") as file:
                 before = os.fstat(file.fileno())
                 if not stat.S_ISREG(before.st_mode):
