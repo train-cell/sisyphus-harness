@@ -292,7 +292,8 @@ sandbox. So the kernel decides about the folder itself, and not about its name (
   and `/System/Volumes/Data` are the same place.
 - **A run stays in the folder that it was made for.** `run.submit` keeps its real path, device and inode with the run (`runs.folder_json`,
   migration 7). Each call compares them, and another folder is `ERR_PATH_CHANGED`. When no folder was there, no tool works for the run: whoever
-  made the folder later could have made a link. A new run is the way out in each case.
+  made the folder later could have made a link. A run from before migration 7 has no such note and is refused in the same way. A new run is
+  the way out in each case.
 - A system may give a disk another device number after a restart of the computer. Then an old run is refused as well, and a new one is made.
 - **No run is made in a folder that a running command has open** beside its project (`tools`, `path`, `results`), or around one. The command
   could read everything in the new project, also its `.env`, and a program of the project would run under a name of the owner's `PATH`. The

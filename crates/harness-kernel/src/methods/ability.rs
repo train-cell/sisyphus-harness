@@ -19,11 +19,11 @@ pub fn record_hardware(context: &Context<'_>, params: &Value) -> Result<Value, K
             "this was not measured on this computer with this system",
         ));
     }
-    // The other limits are lowered when they are used. This one is only shown, so a number that cannot be true is refused here.
+    // The other limits are lowered when they are used. This one is only shown, so a number that cannot be true is refused here, and so is
+    // each one while nobody knows how much memory there is.
     let model = params["limits"]["local_model_bytes"].as_u64();
-    if let (Some(model), Some(most)) = (model, Machine::of(&reading).most_model_bytes())
-        && model > most
-    {
+    let most = Machine::of(&reading).most_model_bytes();
+    if model.is_some_and(|model| most.is_none_or(|most| model > most)) {
         return Err(KernelError::contract_rule(
             "/limits/local_model_bytes",
             "this computer cannot hold a model of this size",

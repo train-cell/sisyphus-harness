@@ -55,11 +55,13 @@ struct Ready {
 }
 
 /// Everything that can refuse the command. Nothing is written down and no approval is used here. The sandbox is checked last, and what was
-/// checked is what runs later. A stop meanwhile ends the wait, and then nothing begins.
+/// checked is what runs later. A stop ends the wait, and then nothing begins. One that is there already leaves only the look: no warden and
+/// no trial of the sandbox is started.
 fn prepare(
     context: &Context<'_>,
     ask: &RunAsk,
     entry: &Entry<'_>,
+    stop: &Stop,
 ) -> Result<(Ready, Prepared), KernelError> {
     let app = context.app;
     let judge = Judge::of(context, &ask.command.run_id)?;
@@ -112,7 +114,7 @@ fn prepare(
     };
     let sandbox =
         Sandbox::of_this_machine(Warden::of_this_program()?)?.also_closed(app.home.root())?;
-    Ok((ready, sandbox.prepare(&spec, &entry.stop)?))
+    Ok((ready, sandbox.prepare(&spec, stop)?))
 }
 
 /// `trust.run_sandboxed`: once for its command. A repeat gets the first answer; while the command runs it is told so.
@@ -144,12 +146,13 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     if let Some(answer) = app.ledger.command_replay(&key, params)? {
         return Ok(answer);
     }
-    // What is refused never waits for a place, and what has waited is asked again: its run may have ended meanwhile.
-    let (mut ready, mut prepared) = prepare(context, &ask, &entry)?;
-    let place = place(context, &ask.command.run_id, &entry)?;
-    if place.has_waited {
-        (ready, prepared) = prepare(context, &ask, &entry)?;
-    }
+    // What is refused never waits for a place. What waits holds nothing meanwhile: a warden and its files for each of many commands would
+    // take the files that the running ones need. Whoever has its place is asked again, because its run may have ended.
+    let only_a_look = Stop::default();
+    only_a_look.now();
+    prepare(context, &ask, &entry, &only_a_look)?;
+    let _place = place(context, &ask.command.run_id, &entry)?;
+    let (ready, prepared) = prepare(context, &ask, &entry, &entry.stop)?;
     let changes = ready.approval.is_some() || ready.can_write;
     // The start reads this after a crash. With as many effects as before the command has not begun.
     let before = effects::list_for_run(&app.ledger, &ask.command.run_id)?.len();

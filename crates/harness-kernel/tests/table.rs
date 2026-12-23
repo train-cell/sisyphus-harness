@@ -231,7 +231,13 @@ fn every_method_names_its_types_and_every_named_type_exists() {
             );
         }
     }
+    let mut names = std::collections::BTreeSet::new();
     for shape in SHAPES {
+        assert!(
+            names.insert(shape.name),
+            "{} is described twice",
+            shape.name
+        );
         for (member, ty) in shape.fields {
             assert!(
                 known_type(ty, types),

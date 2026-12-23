@@ -1684,19 +1684,6 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
-        name: "MessageEntry",
-        fields: &[
-            ("parent_entry_id", "?string|null"),
-            ("turn_index", "integer"),
-            ("role", "string"),
-            ("body", "string"),
-        ],
-    },
-    Shape {
-        name: "MessageIntent",
-        fields: &[("content", "?string|null"), ("entry", "?MessageEntry|null")],
-    },
-    Shape {
         name: "MovedFile",
         fields: &[("path", "string"), ("fate", "string")],
     },
@@ -2011,14 +1998,6 @@ pub const SHAPES: &[Shape] = &[
             ("path", "string"),
             ("base_sha256", "string"),
             ("edits", "[any]"),
-        ],
-    },
-    Shape {
-        name: "ParitySample",
-        fields: &[
-            ("text_class", "string"),
-            ("input", "string"),
-            ("tokens", "integer"),
         ],
     },
     Shape {

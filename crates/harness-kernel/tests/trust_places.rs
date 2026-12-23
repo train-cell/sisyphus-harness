@@ -9,9 +9,10 @@ use common::machine::{
     contract, decision, ok, project, refused, run_in, session, start_calm, submit,
 };
 use common::sandbox::{RUN, approved, wait_for, wish};
-use common::{Client, Home, Kernel};
+use common::{Client, Home, Kernel, kernel_binary, spawn_by, wait_for_socket};
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// Holds the only place until the file `go` is there.
@@ -225,4 +226,58 @@ fn a_place_comes_back_when_the_warden_is_killed() {
         json!(0)
     );
     assert_eq!(have_waited(&home, "run-other"), 0);
+}
+
+/// macOS gives a program 256 open files until it asks for more. A command that waits holds none of them, and no warden is started for it.
+#[test]
+fn many_commands_can_wait_and_only_the_one_that_runs_has_a_warden() {
+    let home = Home::new();
+    home.calm();
+    let mut few = Command::new("/bin/sh");
+    few.args(["-c", "ulimit -Sn 256 && exec \"$0\" \"$@\""])
+        .arg(kernel_binary());
+    let machine = home.machine_folder();
+    let env = [
+        ("HARNESS_SENSORS", machine.to_str().unwrap()),
+        ("HARNESS_KEEP_AWAKE", "/bin/sleep"),
+    ];
+    let kernel = spawn_by(few, &home.path(), &[], &env);
+    wait_for_socket(&home.socket());
+    let mut system = home.system();
+    ok(
+        &mut system,
+        "ability.record_hardware",
+        measured([4, 1, 1, 1]),
+    );
+    let root = project(&home);
+    let lease = run_in(&mut system, RUN, &root, "ask");
+    let mut first = wish("cmd-1", lease, FIRST);
+    first["approval_id"] = approved(&home, "cmd-q", lease, FIRST);
+    let own = kernel.child.id().to_string();
+    let wardens = || {
+        let list = Command::new("/usr/bin/pgrep")
+            .args(["-P", &own, "-f", "sandbox-warden"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&list.stdout).lines().count()
+    };
+    std::thread::scope(|scope| {
+        let running = scope.spawn(|| ok(&mut long(&home), "trust.run_sandboxed", first));
+        wait_for(&root.join("began"));
+        let waiting: Vec<_> = (0..50)
+            .map(|number| {
+                let mut client = long(&home);
+                let ask = wish(&format!("cmd-w{number}"), lease, "ls");
+                scope.spawn(move || client.call("trust.run_sandboxed", ask))
+            })
+            .collect();
+        wait_until("all wait", || have_waited(&home, RUN) == 50);
+        assert_eq!(wardens(), 1);
+        std::fs::write(root.join("go"), "").unwrap();
+        assert_eq!(running.join().unwrap()["code"], json!(0));
+        for one in waiting {
+            let answer = one.join().unwrap();
+            assert_eq!(answer["result"]["code"], json!(0), "{answer}");
+        }
+    });
 }
