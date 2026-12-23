@@ -1,5 +1,6 @@
 //! The plan of a job under two schedulers with old views, kills, a person who asks, pauses and resumes, and a clock that jumps both
-//! ways (plan H9). Whatever happens, no moment begins twice, one execution of a job runs at a time, and the job never stops for good.
+//! ways (plan H9). Whatever happens, no moment begins twice, one execution of a job runs at a time, the job never stops for good, and what
+//! a person asked for waits until a run begins.
 #![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
 mod common;
@@ -54,6 +55,8 @@ struct World {
     job_id: String,
     views: [JobRecord; 2],
     begun: BTreeSet<String>,
+    /// The kernel said yes to a person, and no run has begun since.
+    is_owed: bool,
 }
 
 /// The job runs at every full hour.
@@ -84,6 +87,7 @@ impl World {
             job_id: job.job_id.clone(),
             views: [job.clone(), job],
             begun: BTreeSet::new(),
+            is_owed: false,
             ledger,
         }
     }
@@ -100,28 +104,42 @@ impl World {
 
     /// What a scheduler does with the job as it read it: the kernel method and its answer to a moment that was decided before.
     fn acts(&mut self, view: &JobRecord) {
-        let now = self.ledger.now_ms();
-        let Some(planned) = view.next_run_utc.clone().filter(|_| view.enabled) else {
-            return;
-        };
-        if utc_millis(&planned).unwrap() > now {
+        if !view.enabled {
             return;
         }
+        let now = self.ledger.now_ms();
+        let due = |planned: &String| utc_millis(planned).unwrap() <= now;
+        let planned = view.next_run_utc.clone().filter(due);
+        let answers_utc = view.asked_utc.clone().filter(|_| planned.is_none());
+        if planned.is_none() && answers_utc.is_none() {
+            return;
+        }
+        let next = |planned: &String| utc_text(hour_after(utc_millis(planned).unwrap()));
         let moment = Moment {
             job_id: self.job_id.clone(),
-            next_run_utc: Some(utc_text(hour_after(utc_millis(&planned).unwrap()))),
-            scheduled_utc: planned.clone(),
+            next_run_utc: planned.as_ref().map(next),
+            answers_utc,
+            scheduled_utc: planned.unwrap_or_else(|| utc_text(now)),
             at_utc: utc_text(now),
             summary: Map::new(),
         };
         match cron::begin(&self.ledger, &moment) {
-            Ok(_) => assert!(self.begun.insert(planned), "a moment began twice"),
-            Err(LedgerError::CommandConflict) => {
+            Ok(begun) => {
+                assert!(
+                    self.begun.insert(begun.scheduled_utc),
+                    "a moment began twice"
+                );
+                self.is_owed = false;
+            }
+            Err(LedgerError::CommandConflict) if moment.answers_utc.is_none() => {
                 let pass =
                     |tx: &harness_ledger::Transaction<'_>| cron::pass_decided_in(tx, &moment);
                 self.ledger.write(pass).unwrap();
             }
-            Err(error) => assert_eq!(error.code(), "ERR_INVALID_TRANSITION"),
+            Err(error) => assert!(
+                ["ERR_COMMAND_CONFLICT", "ERR_INVALID_TRANSITION"].contains(&error.code()),
+                "{error}"
+            ),
         }
     }
 
@@ -166,10 +184,12 @@ impl World {
             }
             Step::AsksNow => {
                 let ask = |tx: &harness_ledger::Transaction<'_>| {
-                    cron::trigger_now_in(&self.ledger, tx, &self.job_id)
+                    cron::trigger_now_in(&self.ledger, tx, &self.job_id, None)
                 };
-                let asked = self.ledger.write(ask);
-                assert!(asked.is_ok() || asked.unwrap_err().code() == "ERR_INVALID_TRANSITION");
+                match self.ledger.write(ask) {
+                    Ok(_) => self.is_owed = true,
+                    Err(error) => assert_eq!(error.code(), "ERR_INVALID_TRANSITION"),
+                }
             }
             Step::Pauses => {
                 cron::set_enabled(&self.ledger, &self.job_id, false, None).unwrap();
@@ -177,6 +197,8 @@ impl World {
             Step::Resumes => self.resumes(),
         }
         assert!(self.running().len() <= 1);
+        let job = cron::job(&self.ledger, &self.job_id).unwrap();
+        assert_eq!(job.asked_utc.is_some(), self.is_owed, "{step:?}");
     }
 }
 
@@ -206,5 +228,6 @@ proptest! {
             }
         }
         prop_assert!(world.begun.len() > before, "the job waits for ever");
+        prop_assert!(!world.is_owed, "a person waits for ever");
     }
 }

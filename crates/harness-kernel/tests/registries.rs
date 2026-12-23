@@ -346,34 +346,6 @@ fn a_report_that_says_more_or_less_than_its_step_is_refused_and_changes_nothing(
     assert_eq!(history["result"], json!([]));
 }
 
-#[test]
-fn a_job_is_asked_for_now_by_the_owner_and_a_resume_brings_its_new_plan() {
-    let home = Home::new();
-    let _kernel = start(&home);
-    seed_three_of_each(&home);
-    let mut owner = owner(&home);
-    let far = "2999-01-01T00:00:00.000Z";
-    let mut job = |method: &str, more: Value| {
-        let mut asked = json!({"job_id": "job-a"});
-        for (key, value) in more.as_object().expect("an object") {
-            asked[key] = value.clone();
-        }
-        owner.call(method, asked)
-    };
-    job("cron.pause", json!({}));
-    let paused = job("cron.trigger_now", json!({}));
-    assert_eq!(code(&paused), json!("ERR_INVALID_TRANSITION"), "{paused}");
-    let resumed = job("cron.resume", json!({"next_run_utc": far}));
-    assert_eq!(resumed["result"]["next_run_utc"], json!(far), "{resumed}");
-    let asked = job("cron.trigger_now", json!({"command_id": "cmd-now-1"}));
-    let due = asked["result"]["next_run_utc"].clone();
-    assert!(due.as_str().is_some_and(|due| due < far), "{asked}");
-    let twice = job("cron.trigger_now", json!({}));
-    assert_eq!(twice["result"]["next_run_utc"], due, "it is due already");
-    let nobody = owner.call("cron.trigger_now", json!({"job_id": "job-none"}));
-    assert_eq!(code(&nobody), json!("ERR_NOT_FOUND"), "{nobody}");
-}
-
 /// The clock was an hour ahead, the job ran, and then the clock was set right. The next moment of the schedule is then one that has
 /// its run already. It gets no second one, and the job must not wait for it for ever.
 #[test]

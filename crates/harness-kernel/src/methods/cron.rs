@@ -13,11 +13,6 @@ use harness_protocol::contracts_generated::cron_generated::CronStatus;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-#[derive(Serialize, Deserialize)]
-struct JobRef {
-    job_id: String,
-}
-
 /// The members of a new job as the contract `CronJob` names them. The server sets `enabled`, the run fields and
 /// the failure count, so a request does not carry them.
 #[derive(Serialize, Deserialize)]
@@ -110,15 +105,23 @@ pub fn cron_resume(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
     )
 }
 
-/// `cron.trigger_now`: the job is due right now, besides its schedule. The scheduler starts it with its next look, so the answer is
-/// the job and no result. A job that is due already stays as it is.
+/// The members of a run now. A person asks without an event. The host names the event that has come.
+#[derive(Serialize, Deserialize)]
+struct JobTrigger {
+    job_id: String,
+    event: Option<String>,
+}
+
+/// `cron.trigger_now`: the job runs now, besides its schedule. The answer is the job and no result, because the scheduler starts the run
+/// with its next look, or when the job is free: until then the job has `asked_utc`. With an `event` the job is due as if by its schedule.
 pub fn cron_trigger_now(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     write(
         context,
         "cron.trigger_now",
         params,
-        |ledger, tx, request: JobRef| {
-            job_value(&cron::trigger_now_in(ledger, tx, &request.job_id)?)
+        |ledger, tx, request: JobTrigger| {
+            let event = request.event.as_deref();
+            job_value(&cron::trigger_now_in(ledger, tx, &request.job_id, event)?)
         },
     )
 }
@@ -165,6 +168,7 @@ struct ExecutionReport {
     lease_epoch: Option<i64>,
     #[serde(default, deserialize_with = "given")]
     next_run_utc: Option<Option<String>>,
+    answers_utc: Option<String>,
     tokens_used: Option<i64>,
     delivery_status: Option<String>,
     summary: Option<Map<String, Value>>,
@@ -193,11 +197,21 @@ impl ExecutionReport {
         };
         let has_result = self.tokens_used.is_some() || self.delivery_status.is_some();
         let Some(lease_epoch) = self.lease_epoch else {
-            let Some(next_run_utc) = self.next_run_utc else {
-                return refuse(
-                    "/next_run_utc",
-                    "whoever decides a moment says what is planned after it, or null",
-                );
+            let next_run_utc = match (self.next_run_utc, &self.answers_utc) {
+                (Some(next), None) => next,
+                (None, Some(_)) => None,
+                (Some(_), Some(_)) => {
+                    return refuse(
+                        "/next_run_utc",
+                        "a run that was asked for leaves the plan as it is",
+                    );
+                }
+                (None, None) => {
+                    return refuse(
+                        "/next_run_utc",
+                        "whoever decides a moment says what is planned after it, or null",
+                    );
+                }
             };
             if has_result {
                 return refuse("/tokens_used", "what begins now has no result");
@@ -207,11 +221,15 @@ impl ExecutionReport {
                 scheduled_utc: self.scheduled_utc,
                 at_utc: self.at_utc,
                 next_run_utc,
+                answers_utc: self.answers_utc,
                 summary: self.summary.unwrap_or_default(),
             }));
         };
         if self.next_run_utc.is_some() {
             return refuse("/next_run_utc", "the plan was made when it began");
+        }
+        if self.answers_utc.is_some() {
+            return refuse("/answers_utc", "the request was answered when it began");
         }
         if self.status == CronStatus::Running {
             if has_result || self.summary.is_some() {
@@ -235,6 +253,7 @@ impl ExecutionReport {
 /// `cron.record_execution`: what the scheduler did with a planned moment (system only). The status and the lease say which step it is:
 ///
 /// - `running` without a lease begins the moment, `skipped_*` decides that it does not run. Both name the next moment or null;
+/// - `running` with `answers_utc` begins the run that a person asked for, and the plan stays as it is;
 /// - `running` with a lease takes the execution over from a scheduler that is gone;
 /// - `succeeded`, `failed` and `cancelled` with the lease end it.
 ///
@@ -259,7 +278,8 @@ pub fn cron_record_execution(context: &Context<'_>, params: &Value) -> Result<Va
             let execution = match report.step()? {
                 Step::Open(moment) => {
                     let opened = cron::open_in(ledger, tx, &moment, status);
-                    if matches!(opened, Err(LedgerError::CommandConflict)) {
+                    let is_planned = moment.answers_utc.is_none();
+                    if is_planned && matches!(opened, Err(LedgerError::CommandConflict)) {
                         decided = Some(moment);
                     }
                     opened

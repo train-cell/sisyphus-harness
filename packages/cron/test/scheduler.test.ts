@@ -332,12 +332,13 @@ describe("somebody who asks", () => {
     await look(scheduler);
     const owner = await lab.owner();
     // The kernel's own clock says when it was asked for.
-    const asked = await owner.call("cron.trigger_now", { job_id: job.job_id });
-    lab.clock.set(asked.next_run_utc ?? "");
+    const { asked_utc } = await owner.call("cron.trigger_now", { job_id: job.job_id });
     await look(scheduler);
+    const now = lab.clock.now().toISOString();
     expect(await lab.history(job)).toMatchObject([
-      { status: "succeeded", scheduled_utc: asked.next_run_utc },
+      { status: "succeeded", scheduled_utc: now, summary: { asked_utc } },
     ]);
+    expect((await lab.read(job)).next_run_utc).toBe("2026-12-24T03:00:00.000Z");
   });
 
   it("for an event starts the jobs of that event", async () => {
@@ -350,7 +351,8 @@ describe("somebody who asks", () => {
     await look(scheduler);
     expect(await lab.rows(job)).toEqual([]);
     const owner = await lab.owner();
-    const due = await owner.call("cron.trigger_now", { job_id: job.job_id });
+    const event = { job_id: job.job_id, event: "project_opened" };
+    const due = await owner.call("cron.trigger_now", event);
     lab.clock.set(due.next_run_utc ?? "");
     await look(scheduler);
     expect(await lab.history(job)).toMatchObject([{ status: "succeeded" }]);

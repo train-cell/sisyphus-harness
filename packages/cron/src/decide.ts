@@ -27,6 +27,8 @@ export interface Situation {
   readonly held: number | null;
   /** The most missed moments of one job that run one after the other. */
   readonly catchUp: number;
+  /** A person waits for a run of this job now, so quiet hours hold back none that is due. */
+  readonly isAsked?: boolean;
 }
 
 /**
@@ -64,7 +66,7 @@ export function decide(job: PlannedJob, situation: Situation): Decision {
   if (planned > situation.now) return { act: "wait", until: planned };
   const isOwn = matches(trigger, zone, planned);
   if (!isOwn && trigger.kind !== "event") {
-    // A person asked for this run, so neither the hour nor a delay stands against it.
+    // Somebody set the plan to this moment by hand, so neither the hour nor a delay stands against it.
     const next = nextMoment(trigger, zone, planned);
     return { act: "run", moment: planned, next, summary: {} };
   }
@@ -76,9 +78,9 @@ export function decide(job: PlannedJob, situation: Situation): Decision {
 /** A timer or an event: nothing comes after it, so quiet hours hold it back and do not skip it. */
 function decideSingle(job: PlannedJob, situation: Situation): Decision {
   const { trigger, zone, quiet, policy, planned } = job;
-  const { now, held, awakeSince } = situation;
+  const { now, held, awakeSince, isAsked = false } = situation;
   const quietEnd = quietUntil(quiet, zone, now);
-  if (quietEnd !== null) return { act: "wait", until: quietEnd };
+  if (quietEnd !== null && !isAsked) return { act: "wait", until: quietEnd };
   const due = quietUntil(quiet, zone, planned) ?? planned;
   const common = { moment: planned, next: nextMoment(trigger, zone, planned) };
   if (now - due <= GRACE_MS || held === planned) return { act: "run", ...common, summary: {} };
@@ -121,12 +123,12 @@ function dueMoments(job: PlannedJob, now: number, keep: number): Due {
 
 function decideRepeated(job: PlannedJob, situation: Situation): Decision {
   const { trigger, zone, policy } = job;
-  const { now, held, awakeSince, catchUp } = situation;
+  const { now, held, awakeSince, catchUp, isAsked = false } = situation;
   const due = dueMoments(job, now, catchUp + 1);
   const last = due.newest.at(-1);
   const quietEnd = quietUntil(job.quiet, zone, now);
   if (last === undefined) return skipQuiet(job, due, quietEnd ?? now);
-  if (quietEnd !== null) return { act: "wait", until: quietEnd };
+  if (quietEnd !== null && !isAsked) return { act: "wait", until: quietEnd };
 
   const after = nextMoment(trigger, zone, now);
   const isOnTime = now - last <= GRACE_MS || held === last;

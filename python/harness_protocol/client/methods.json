@@ -295,6 +295,12 @@
                 }
               }
             },
+            "answers_utc": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
+            },
             "tokens_used": {
               "t": "optional",
               "of": {
@@ -466,7 +472,7 @@
       "writes": true,
       "repeat": "command_id",
       "types": {
-        "params": "JobRef",
+        "params": "JobTrigger",
         "result": "CronJob"
       },
       "params": {
@@ -476,6 +482,12 @@
           "fields": {
             "job_id": {
               "t": "str"
+            },
+            "event": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
             }
           }
         },

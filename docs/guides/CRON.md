@@ -70,6 +70,22 @@ write and not the message.
   When a clock that was ahead is set right, the plan of a job that is resumed or run by hand can come back to a moment that has its run
   already. That moment gets no second run, and the kernel moves the plan on to the next one.
 
+## Run it now
+
+`service.runNow(id)` asks for one run besides the schedule. The kernel either keeps the request or refuses it:
+
+- **Kept:** the job shows since when it was asked (`asked_utc`), and exactly one run follows. It starts when the job is free: at once, or
+  after the run that goes on. A restart of the scheduler or of the kernel loses nothing, and asking again before the run begins is the same
+  request.
+- **Refused:** a paused job has to be resumed first (`ERR_INVALID_TRANSITION`). When the failures pause a job that was asked for, its run
+  comes after the resume.
+
+Quiet hours and the policy for missed moments do not stand against such a run. It still needs a free place and room on the machine, and it
+waits for them as long as it takes. The schedule stays as it is. When a planned moment is due anyway, its run is the one that was asked for,
+so one yes never gives two runs.
+
+An event (`service.emit`) is different: it makes its jobs due, and they wait for the end of their quiet hours.
+
 ## Missed moments
 
 A moment is missed when it is seen more than a minute late because the computer slept or the harness was off.

@@ -562,7 +562,7 @@ pub const METHODS: &[Spec] = &[
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
     row("cron.trigger_now", OWNER_SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("JobRef"))
+        .takes(Params::Shape("JobTrigger"))
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
     row("cron.pause", OWNER_SYSTEM, Global, true, Registered)
@@ -1102,6 +1102,7 @@ pub const SHAPES: &[Shape] = &[
             ("at_utc", "string"),
             ("lease_epoch", "?integer|null"),
             ("next_run_utc", "?string|null"),
+            ("answers_utc", "?string"),
             ("tokens_used", "?integer|null"),
             ("delivery_status", "?string|null"),
             ("summary", "?any"),
@@ -1219,16 +1220,16 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("job_id", "string"), ("expected", "?boolean")],
     },
     Shape {
-        name: "JobRef",
-        fields: &[("job_id", "string")],
-    },
-    Shape {
         name: "JobResume",
         fields: &[
             ("job_id", "string"),
             ("expected", "?boolean"),
             ("next_run_utc", "?string"),
         ],
+    },
+    Shape {
+        name: "JobTrigger",
+        fields: &[("job_id", "string"), ("event", "?string")],
     },
     Shape {
         name: "LatestHandoff",

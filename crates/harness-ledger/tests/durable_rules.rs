@@ -283,6 +283,7 @@ fn spend_and_schedule_a_wake_up_twice_for_one_moment_is_one_logical_run_after_a_
         scheduled_utc: "2026-10-25T01:00:00.000Z".into(),
         at_utc: "2026-10-25T01:00:02.000Z".into(),
         next_run_utc: Some("2026-10-26T01:00:00.000Z".into()),
+        answers_utc: None,
         summary: Map::new(),
     };
     let begun = cron::begin(&ledger, &first).unwrap();

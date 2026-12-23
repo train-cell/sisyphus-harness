@@ -6,6 +6,9 @@
 //! `next_run_utc` is the plan. The scheduler works the moments out, because the time zones are there, and the ledger only sees that
 //! time does not go back: a moment before the plan was decided earlier. A clock that is set back therefore repeats nothing.
 //!
+//! `asked_utc` is the request of a person for a run now. It is not a part of the plan, because nothing that holds or skips a planned
+//! moment may lose it: it stays until a run of the job begins, whichever that is.
+//!
 //! The records are the contract types `CronJob` and `CronExecution`. A job's `enabled` is its state: a pause or a
 //! resume may name the state it saw as `expected`, and a different state now is `ERR_STALE_BASE` (decision 0002).
 
@@ -16,7 +19,7 @@ use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 mod executions;
 pub use executions::{
@@ -102,6 +105,9 @@ pub struct JobRecord {
     pub last_run_utc: Option<String>,
     /// The next scheduled moment.
     pub next_run_utc: Option<String>,
+    /// When a person asked for a run that has not begun yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked_utc: Option<String>,
     /// Its failures in a row.
     pub consecutive_failures: i64,
 }
@@ -204,31 +210,53 @@ pub fn resume_in(
     load_job(tx, job_id)
 }
 
-/// Plans a job for right now, besides its schedule: a person or an event asks for it. A job that is due already stays as it is, so
-/// that many events while it runs become one run after it.
-pub fn trigger_now_in(ledger: &Ledger, tx: &Transaction<'_>, job_id: &str) -> Result<JobRecord> {
+/// Somebody wants a run of an active job now.
+///
+/// Without an event it is a person: the request is kept beside the plan until a run begins, and it is one request however often it is
+/// made before that. With an event the job must wait for that event, and it becomes due: an event has no schedule, so the time
+/// at which it came is the plan. Many events while the job runs or waits become one run.
+pub fn trigger_now_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    job_id: &str,
+    event: Option<&str>,
+) -> Result<JobRecord> {
     let job = load_job(tx, job_id)?;
     if !job.enabled {
         return Err(paused("due"));
     }
-    let mut now_ms = ledger.now_ms();
-    if job.next_run_utc.is_none_or(|next| next > utc_text(now_ms)) {
-        let is_taken = |moment: &str| -> Result<bool> {
-            Ok(tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM cron_executions WHERE job_id = ?1 AND scheduled_utc = ?2)",
-                [job_id, moment],
-                |row| row.get(0),
-            )?)
-        };
-        while is_taken(&utc_text(now_ms))? {
-            now_ms += 1;
-        }
-        tx.execute(
-            "UPDATE cron_jobs SET next_run_utc = ?2 WHERE job_id = ?1",
+    let now_ms = ledger.now_ms();
+    match event {
+        None => tx.execute(
+            "UPDATE cron_jobs SET asked_utc = COALESCE(asked_utc, ?2) WHERE job_id = ?1",
             params![job_id, utc_text(now_ms)],
-        )?;
-    }
+        )?,
+        Some(event) if job.trigger != json!({"kind": "event", "event": event}) => {
+            return Err(rule("/event", "the job does not wait for this event"));
+        }
+        Some(_) if job.next_run_utc.is_some_and(|due| due <= utc_text(now_ms)) => 0,
+        Some(_) => tx.execute(
+            "UPDATE cron_jobs SET next_run_utc = ?2 WHERE job_id = ?1",
+            params![job_id, free_moment(tx, job_id, now_ms)?],
+        )?,
+    };
     load_job(tx, job_id)
+}
+
+/// The first moment from `now_ms` on that has no execution of the job yet. A clock that was set back can come to one that has.
+fn free_moment(connection: &Connection, job_id: &str, mut now_ms: i64) -> Result<String> {
+    loop {
+        let moment = utc_text(now_ms);
+        let is_taken: bool = connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM cron_executions WHERE job_id = ?1 AND scheduled_utc = ?2)",
+            [job_id, &moment],
+            |row| row.get(0),
+        )?;
+        if !is_taken {
+            return Ok(moment);
+        }
+        now_ms += 1;
+    }
 }
 
 fn paused(to: &str) -> LedgerError {
@@ -253,7 +281,7 @@ pub fn job(ledger: &Ledger, job_id: &str) -> Result<JobRecord> {
 /// The columns of a job, in the order that `job_from_row` reads them.
 pub(crate) const JOB_COLUMNS: &str = "job_id, name, trigger_json, timezone, origin_kind, blueprint_sha256,
      delivery_channel, quiet_hours_json, missed_run_policy, permissions_json, enabled, last_run_utc, next_run_utc,
-     consecutive_failures";
+     consecutive_failures, asked_utc";
 
 /// A job from a row that selects `JOB_COLUMNS`.
 pub(crate) fn job_from_row(row: &rusqlite::Row<'_>) -> Result<JobRecord> {
@@ -279,6 +307,7 @@ pub(crate) fn job_from_row(row: &rusqlite::Row<'_>) -> Result<JobRecord> {
         last_run_utc: row.get(11)?,
         next_run_utc: row.get(12)?,
         consecutive_failures: row.get(13)?,
+        asked_utc: row.get(14)?,
     })
 }
 

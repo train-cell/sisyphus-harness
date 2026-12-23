@@ -113,6 +113,7 @@ fn a_job_that_its_contract_refuses_is_not_kept_and_the_list_still_answers() {
         scheduled_utc: NOW.into(),
         at_utc: NOW.into(),
         next_run_utc: None,
+        answers_utc: None,
         summary: Map::new(),
     };
     // Unknown is null, never zero: a job that still runs has used an unknown number of tokens.

@@ -282,6 +282,7 @@ fn every_record_that_names_content_keeps_it() {
         scheduled_utc: due.into(),
         at_utc: due.into(),
         next_run_utc: None,
+        answers_utc: None,
         summary: Map::new(),
     };
     let begun = cron::begin(&ledger, &moment).unwrap();

@@ -53,8 +53,9 @@ export interface SchedulerOptions extends Omit<Tools, "clock"> {
   readonly onNotice?: (notice: Notice) => void;
 }
 
-/** A moment that came on time and waits. */
+/** A moment that came on time and waits, or a run that a person asked for. */
 interface Held {
+  /** The planned moment, or when the person asked. */
   readonly moment: number;
   /** Who waits longest comes first. */
   readonly since: number;
@@ -70,6 +71,13 @@ interface Active {
 }
 
 export type Standing = "working" | "standby" | "offline";
+
+/** The first moment of a job that nobody has decided yet. */
+const planOf = (job: Job): number | null =>
+  job.next_run_utc === null ? null : Date.parse(job.next_run_utc);
+/** Since when a person waits for a run of a job. */
+const askedOf = (job: Job): number | null =>
+  job.asked_utc === undefined ? null : Date.parse(job.asked_utc);
 
 export class Scheduler {
   readonly #options: Required<Omit<SchedulerOptions, "onNotice">>;
@@ -248,11 +256,13 @@ export class Scheduler {
       room ??= this.#options.room();
       return room;
     };
-    const place = (job: Job): number =>
-      this.#held.get(job.job_id)?.since ?? Date.parse(job.next_run_utc ?? "");
+    const place = (job: Job): number => {
+      const times = [planOf(job), askedOf(job)].filter((time) => time !== null);
+      return this.#held.get(job.job_id)?.since ?? Math.min(...times);
+    };
     // Who waits longest comes first. The names make the order the same each time.
     const due = jobs
-      .filter((job) => job.enabled && job.next_run_utc !== null)
+      .filter((job) => job.enabled && (planOf(job) !== null || askedOf(job) !== null))
       .sort((a, b) => place(a) - place(b) || a.name.localeCompare(b.name));
     this.#nextPlanned = Number.POSITIVE_INFINITY;
     for (const job of due) {
@@ -283,14 +293,18 @@ export class Scheduler {
     };
   }
 
-  /** Decides every moment of a job that has come. The answer is when to look again. */
+  /**
+   * Decides every moment of a job that has come. A person who asked gets the run of such a moment, and when none is due a run beside the
+   * plan. The answer is when to look again.
+   */
   async #settle(
     job: Job,
     askRoom: () => Promise<readonly string[]>,
     onSkipped: (execution: Execution, following: string | null) => void,
   ): Promise<number | null> {
-    const { clock, catchUp, atOnce } = this.#options;
-    let planned: number | null = Date.parse(job.next_run_utc ?? "");
+    const { clock, catchUp } = this.#options;
+    const asked = askedOf(job);
+    let planned = planOf(job);
     const skip = async (
       status: Skipped,
       moment: number,
@@ -307,7 +321,8 @@ export class Scheduler {
       const now = clock.now().getTime();
       const plan = this.#planOf(job, planned);
       const held = this.#held.get(job.job_id);
-      if (held !== undefined && held.moment === planned && (await this.#isTooLate(plan, held))) {
+      const isPatient = asked !== null || held?.moment !== planned;
+      if (held !== undefined && !isPatient && this.#isTooLate(plan, held)) {
         const waitsFor = await askRoom();
         if (waitsFor.length > 0) {
           const next = nextMoment(plan.trigger, plan.zone, held.moment);
@@ -320,36 +335,60 @@ export class Scheduler {
         awakeSince: this.#awakeSince,
         held: held?.moment ?? null,
         catchUp,
+        isAsked: asked !== null,
       });
-      if (decision.act === "wait") return decision.until;
+      if (decision.act === "wait") {
+        planned = decision.until;
+        break;
+      }
       const { moment, next, summary } = decision;
       if (decision.act === "skip") {
         await skip(decision.status, moment, next, summary);
         continue;
       }
-      const waitsFor = this.#active.size >= atOnce ? ["slot"] : await askRoom();
-      if (waitsFor.length > 0) {
-        const why = waitsFor[0] === "slot" ? "slot" : "room";
-        if (held?.moment !== moment || held.why !== why) {
-          const from = held?.why === why ? held.from : now;
-          this.#held.set(job.job_id, { moment, since: held?.since ?? now, why, from });
-          this.#notify({ kind: "held", job, waitsFor });
-        }
-        return null;
-      }
-      this.#unsure.add(job.job_id);
-      const execution = await this.#decideMoment(job, "running", moment, next, summary);
-      this.#unsure.delete(job.job_id);
-      this.#held.delete(job.job_id);
-      this.#notify({ kind: "started", job, execution });
-      this.#follow(job, execution, false);
-      return next;
+      const isBegun = await this.#begin(job, moment, askRoom, () =>
+        this.#decideMoment(job, "running", moment, next, summary),
+      );
+      return isBegun ? next : null;
     }
-    return null;
+    const { asked_utc } = job;
+    if (asked !== null && asked_utc !== undefined) {
+      await this.#begin(job, asked, askRoom, () => this.#answer(job, asked_utc));
+    }
+    return planned;
+  }
+
+  /** Begins a run when it has a place and the machine has room. Without them it waits, and `moment` says what waits. */
+  async #begin(
+    job: Job,
+    moment: number,
+    askRoom: () => Promise<readonly string[]>,
+    decideIt: () => Promise<Execution>,
+  ): Promise<boolean> {
+    const { atOnce, clock } = this.#options;
+    const waitsFor = this.#active.size >= atOnce ? ["slot"] : await askRoom();
+    if (waitsFor.length > 0) {
+      const held = this.#held.get(job.job_id);
+      const why = waitsFor[0] === "slot" ? "slot" : "room";
+      if (held?.moment !== moment || held.why !== why) {
+        const now = clock.now().getTime();
+        const from = held?.why === why ? held.from : now;
+        this.#held.set(job.job_id, { moment, since: held?.since ?? now, why, from });
+        this.#notify({ kind: "held", job, waitsFor });
+      }
+      return false;
+    }
+    this.#unsure.add(job.job_id);
+    const execution = await decideIt();
+    this.#unsure.delete(job.job_id);
+    this.#held.delete(job.job_id);
+    this.#notify({ kind: "started", job, execution });
+    this.#follow(job, execution, false);
+    return true;
   }
 
   /** A moment waits for room on the machine for half an hour, or until the next one comes. A timer has no next one, so it waits on. */
-  async #isTooLate(plan: PlannedJob, held: Held): Promise<boolean> {
+  #isTooLate(plan: PlannedJob, held: Held): boolean {
     if (held.why !== "room") return false;
     const now = this.#options.clock.now().getTime();
     const next = nextMoment(plan.trigger, plan.zone, held.moment);
@@ -370,6 +409,19 @@ export class Scheduler {
       status,
       next_run_utc: next === null ? null : new Date(next).toISOString(),
       summary: { ...summary },
+    });
+  }
+
+  /** The run that a person asked for, beside the plan. */
+  #answer(job: Job, asked_utc: string): Promise<Execution> {
+    const now = this.#options.clock.now().toISOString();
+    return this.#options.call("cron.record_execution", {
+      job_id: job.job_id,
+      scheduled_utc: now,
+      at_utc: now,
+      status: "running",
+      answers_utc: asked_utc,
+      summary: { asked_utc },
     });
   }
 

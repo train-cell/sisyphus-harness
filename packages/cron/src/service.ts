@@ -201,7 +201,10 @@ export class CronService {
     return resumed;
   }
 
-  /** One run at once, in quiet hours too. The schedule stays as it is. */
+  /**
+   * One run as soon as the job is free and there is room, in quiet hours too. The schedule stays as it is. The kernel keeps the request
+   * until a run begins, and asking again before that is the same request.
+   */
   async runNow(jobId: string): Promise<Job> {
     this.#refuseJobs();
     const job = await this.#call("cron.trigger_now", { job_id: jobId });
@@ -221,7 +224,7 @@ export class CronService {
     const waiting = (await this.#jobs()).filter(
       ({ enabled, trigger }) => enabled && trigger.kind === "event" && trigger.event === event,
     );
-    for (const { job_id } of waiting) await this.#call("cron.trigger_now", { job_id });
+    for (const { job_id } of waiting) await this.#call("cron.trigger_now", { job_id, event });
     if (waiting.length > 0) this.#onChange();
     return waiting.map((job) => job.job_id);
   }

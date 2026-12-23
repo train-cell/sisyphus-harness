@@ -194,6 +194,9 @@
           "minLength": 20,
           "format": "date-time"
         },
+        "asked_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        },
         "consecutive_failures": {
           "type": "integer",
           "description": "Failed runs in a row. Reset by a success.",

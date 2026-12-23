@@ -41,7 +41,7 @@ pub struct ExecutionRecord {
     pub summary: Value,
 }
 
-/// A planned moment of a job, when it begins or is skipped.
+/// A moment of a job, when it begins or is skipped.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Moment {
     /// The job.
@@ -52,6 +52,8 @@ pub struct Moment {
     pub at_utc: String,
     /// The plan after it. `None`: nothing more is planned.
     pub next_run_utc: Option<String>,
+    /// The request of a person that this run answers, as the job has it in `asked_utc`. The run is then beside the plan, and the plan stays.
+    pub answers_utc: Option<String>,
     /// What people are shown about it, for example how many moments it stands for.
     pub summary: Map<String, Value>,
 }
@@ -89,6 +91,8 @@ pub fn begin(ledger: &Ledger, moment: &Moment) -> Result<ExecutionRecord> {
 
 /// Decides a moment in a transaction: it begins (`running`) or it is skipped (`skipped_*`), and the plan moves behind it. Refused for a
 /// paused job, for a moment that was decided before, and while another execution of the job runs.
+///
+/// A run that begins is also the one that a person asked for, if somebody did. A skipped moment leaves the request in place.
 pub fn open_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
@@ -113,6 +117,15 @@ pub fn open_in(
         .as_deref()
         .map(|next| utc_input("/next_run_utc", next))
         .transpose()?;
+    if moment.answers_utc.is_some() && !is_running {
+        return Err(rule("/answers_utc", "only a run answers a request"));
+    }
+    if moment.answers_utc.is_some() && next.is_some() {
+        return Err(rule(
+            "/next_run_utc",
+            "a run that was asked for leaves the plan as it is",
+        ));
+    }
     if at < scheduled {
         return Err(rule("/at_utc", "a moment is not decided before it comes"));
     }
@@ -123,7 +136,14 @@ pub fn open_in(
     if !job.enabled {
         return Err(paused(&to));
     }
-    if job.next_run_utc.is_none_or(|planned| scheduled < planned) {
+    let is_next = match &moment.answers_utc {
+        Some(answered) => job.asked_utc.as_ref() == Some(answered),
+        None => job
+            .next_run_utc
+            .as_ref()
+            .is_some_and(|planned| scheduled >= *planned),
+    };
+    if !is_next {
         return Err(LedgerError::CommandConflict);
     }
     if let Some(open) = running(tx, &moment.job_id)? {
@@ -152,8 +172,15 @@ pub fn open_in(
         return Err(LedgerError::CommandConflict);
     }
     tx.execute(
-        "UPDATE cron_jobs SET next_run_utc = ?2 WHERE job_id = ?1",
-        params![moment.job_id, next],
+        "UPDATE cron_jobs SET next_run_utc = CASE WHEN ?3 THEN next_run_utc ELSE ?2 END,
+             asked_utc = CASE WHEN ?4 THEN NULL ELSE asked_utc END
+         WHERE job_id = ?1",
+        params![
+            moment.job_id,
+            next,
+            moment.answers_utc.is_some(),
+            is_running
+        ],
     )?;
     kept(tx, &id)
 }

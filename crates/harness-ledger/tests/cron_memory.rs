@@ -6,7 +6,6 @@ mod common;
 
 use common::fresh;
 use harness_ledger::Ledger;
-use harness_ledger::clock::utc_millis;
 use harness_ledger::cron::{
     self, Ending, ExecutionRecord, HistoryQuery, JobRecord, MissedRunPolicy, Moment, NewJob,
     OriginKind,
@@ -56,6 +55,7 @@ fn moment(job: &JobRecord, scheduled: &str, next: Option<&str>) -> Moment {
         scheduled_utc: scheduled.into(),
         at_utc: scheduled.replace(":00.000Z", ":01.000Z"),
         next_run_utc: next.map(str::to_owned),
+        answers_utc: None,
         summary: Map::new(),
     }
 }
@@ -187,9 +187,9 @@ fn a_job_without_a_plan_begins_nothing_and_a_plan_goes_forward() {
     cron::end(&ledger, &ending(&last, CronStatus::Succeeded, None)).unwrap();
     let more = cron::begin(&ledger, &moment(&registered, LATER, None));
     assert_eq!(code(more), "ERR_COMMAND_CONFLICT", "a timer runs once");
-    let asked = ledger.write(|tx| cron::trigger_now_in(&ledger, tx, &registered.job_id));
-    let due = asked.unwrap().next_run_utc;
-    assert!(due.is_some(), "a person can still ask for one more run");
+    let asked = ledger.write(|tx| cron::trigger_now_in(&ledger, tx, &registered.job_id, None));
+    let asked = asked.unwrap().asked_utc;
+    assert!(asked.is_some(), "a person can still ask for one more run");
 }
 
 /// Only a plan that stands at a moment with an execution, or before it, goes on. A second scheduler that comes late moves nothing.
@@ -274,8 +274,6 @@ fn a_paused_job_claims_nothing_and_resumes_on_its_next_moment() {
     cron::set_enabled(&ledger, &registered.job_id, false, None).unwrap();
     let paused = cron::begin(&ledger, &moment(&registered, SCHEDULED, Some(LATER)));
     assert_eq!(code(paused), "ERR_INVALID_TRANSITION");
-    let now = ledger.write(|tx| cron::trigger_now_in(&ledger, tx, &registered.job_id));
-    assert_eq!(code(now), "ERR_INVALID_TRANSITION");
     // The new plan leaves the moments of the pause out. Without one the old plan stays.
     let resumed = ledger
         .write(|tx| cron::resume_in(tx, &registered.job_id, Some(false), Some(LATER)))
@@ -369,31 +367,6 @@ fn a_worker_with_an_old_lease_cannot_finish_an_execution() {
     assert_eq!(code(take(1)), "ERR_INVALID_TRANSITION", "it is over");
     let nothing = ledger.write(|tx| cron::take_over_in(tx, &begun.job_id, LATER, 0));
     assert_eq!(code(nothing), "ERR_NOT_FOUND");
-}
-
-#[test]
-fn a_job_that_is_asked_for_now_is_due_now_and_goes_back_to_its_schedule() {
-    let (_home, ledger, clock) = common::fresh_clocked();
-    clock.set(utc_millis("2026-03-28T20:00:00.000Z").unwrap());
-    let registered = cron::register(&ledger, &job("daily")).unwrap();
-    let now = || ledger.write(|tx| cron::trigger_now_in(&ledger, tx, &registered.job_id));
-    let due = now().unwrap();
-    let first = due.next_run_utc.unwrap();
-    assert_eq!(first, "2026-03-28T20:00:00.000Z");
-    clock.set(utc_millis("2026-03-28T20:00:09.000Z").unwrap());
-    assert_eq!(
-        now().unwrap().next_run_utc.as_ref(),
-        Some(&first),
-        "it is due already, so nothing is added"
-    );
-    let begun = cron::begin(&ledger, &moment(&registered, &first, Some(SCHEDULED))).unwrap();
-    clock.set(utc_millis("2026-03-28T20:00:00.000Z").unwrap());
-    assert_eq!(
-        now().unwrap().next_run_utc.as_deref(),
-        Some("2026-03-28T20:00:00.001Z"),
-        "a moment that has a run gets no second one"
-    );
-    cron::end(&ledger, &ending(&begun, CronStatus::Succeeded, None)).unwrap();
 }
 
 #[test]

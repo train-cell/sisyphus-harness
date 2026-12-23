@@ -288,6 +288,7 @@ Without `expected` the write is unconditional. Each answer shows the new revisio
 |---|---|---|
 | no `lease_epoch`, `running` | The moment is decided: the job runs | The job is active and runs nothing else. The moment is not before the plan and not in the future. `next_run_utc` is required and later, or null |
 | no `lease_epoch`, `skipped_*` | The moment is decided: nothing runs | The same, and the summary says why |
+| no `lease_epoch`, `running`, `answers_utc` | The run that a person asked for begins | `answers_utc` is the `asked_utc` of the job now. It names no `next_run_utc`, because the plan stays |
 | `lease_epoch`, `running` | Another scheduler takes the execution over | The lease is the present one. It rises by one, and the old holder gets `ERR_STALE_LEASE` from then on |
 | `lease_epoch`, any end | The execution is over | The lease is the present one. `tokens_used` null means unknown. A failure counts, a success clears the count, a cancelled run does neither |
 
@@ -295,7 +296,9 @@ So a planned moment has one row, whatever number of schedulers looks at it, and 
 the plan is `ERR_COMMAND_CONFLICT`. The fifth failure in a row pauses the job in the same transaction. A report with a lease may use the
 disk reserve, because an end that is not written would look like work that never stopped.
 
-`cron.trigger_now` makes a job due at this moment, which is outside its schedule. `cron.resume` takes an optional `next_run_utc`: with it the
+`cron.trigger_now` keeps the request of a person in `asked_utc`, beside the plan, until a run of the job begins. Whatever holds or skips a
+planned moment can therefore not lose it. A paused job is refused. With an `event` the job must wait for that event, and its plan becomes
+this moment. `cron.resume` takes an optional `next_run_utc`: with it the
 job goes on from there, without it the moments of the pause count as missed.
 
 ## Low disk
@@ -370,6 +373,7 @@ by SIGKILL and by nothing else, and a kill test accepts nothing else.
 
 Nothing had landed when these changes were made, so the first migration carries them. The second one (`0002_guards.sql`) adds the tables of
 `docs/decisions/guards.md` and changes none of these. The third one (`0003_owner_devices.sql`) adds two columns to them.
+The fourth one (`0004_cron.sql`) adds `cron_jobs.asked_utc` and an index over the executions that run.
 
 Changes to the schema of Appendix A:
 

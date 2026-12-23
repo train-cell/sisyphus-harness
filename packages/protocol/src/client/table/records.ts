@@ -76,13 +76,16 @@ export interface JobResume {
   readonly expected?: boolean;
   readonly next_run_utc?: string;
 }
-export interface JobRef {
+/** A run now, besides the schedule. A person asks without an event; the host names the event that has come. */
+export interface JobTrigger {
   readonly job_id: string;
+  readonly event?: string;
 }
 /**
- * What the scheduler did with a planned moment. Without a lease it is decided: `running` begins it, `skipped_*` does not, and
- * `next_run_utc` says what is planned after it, or null. With the lease, `running` takes the execution over and the other statuses end
- * it.
+ * What the scheduler did with a moment. Without a lease it is decided: `running` begins it, `skipped_*` does not, and
+ * `next_run_utc` says what is planned after it, or null. The run that a person asked for names the request in `answers_utc`, as the job
+ * has it in `asked_utc`, and no plan, because the plan stays. With the lease, `running` takes the execution over and the other statuses
+ * end it.
  */
 export interface ExecutionReport {
   readonly job_id: string;
@@ -91,6 +94,7 @@ export interface ExecutionReport {
   readonly at_utc: string;
   readonly lease_epoch?: number | null;
   readonly next_run_utc?: string | null;
+  readonly answers_utc?: string;
   readonly tokens_used?: number | null;
   readonly delivery_status?: string | null;
   readonly summary?: JsonValue;
@@ -163,7 +167,7 @@ export interface RecordMethods {
   "cron.register": { params: NewJob; result: C["CronJob"] };
   "cron.pause": { params: JobPause; result: C["CronJob"] };
   "cron.resume": { params: JobResume; result: C["CronJob"] };
-  "cron.trigger_now": { params: JobRef; result: C["CronJob"] };
+  "cron.trigger_now": { params: JobTrigger; result: C["CronJob"] };
   "cron.record_execution": { params: ExecutionReport; result: C["CronExecution"] };
   "cron.history": { params: HistoryRequest; result: C["CronExecution"][] };
   "memory.index_sync": { params: ProjectRef; result: IndexSync };
@@ -248,8 +252,8 @@ export const recordSpecs: Specs<RecordMethods> = {
     principals: OWNER_SYSTEM,
     writes: true,
     repeat: "command_id",
-    types: { params: "JobRef", result: "CronJob" },
-    params: object<JobRef>({ job_id: str }),
+    types: { params: "JobTrigger", result: "CronJob" },
+    params: object<JobTrigger>({ job_id: str, event: optional(str) }),
     result: contract("CronJob"),
   },
   "cron.record_execution": {
@@ -264,6 +268,7 @@ export const recordSpecs: Specs<RecordMethods> = {
       at_utc: str,
       lease_epoch: optional(nullable(int)),
       next_run_utc: optional(nullable(str)),
+      answers_utc: optional(str),
       tokens_used: optional(nullable(int)),
       delivery_status: optional(nullable(str)),
       summary: optional(anyJson),

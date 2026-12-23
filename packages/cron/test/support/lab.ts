@@ -20,6 +20,7 @@ import { type Call, KernelLink } from "../../src/kernel.ts";
 import { nextMoment, type Trigger } from "../../src/schedule/moments.ts";
 import { Zone } from "../../src/schedule/zone.ts";
 import { type Notice, Scheduler, type SchedulerOptions } from "../../src/scheduler.ts";
+import { CronService } from "../../src/service.ts";
 import type { Work, Worker, WorkerEnd } from "../../src/worker.ts";
 import type { WorktreeKeeper } from "../../src/worktrees.ts";
 
@@ -248,6 +249,13 @@ export class Lab {
     return this.#owner;
   }
 
+  /** Jobs as a person deals with them. It finds the kernel again after a restart. */
+  async service(): Promise<CronService> {
+    const call = async (method: "kernel.ping", params: Record<string, never>) =>
+      (await this.owner()).call(method, params);
+    return new CronService({ call: call as Call, clock: this.clock, origin: "tui" });
+  }
+
   async job(plan: JobPlan): Promise<Job> {
     const { trigger = "0 * * * *", timezone = "UTC", does = taskText("succeed") } = plan;
     const kept =
@@ -273,6 +281,11 @@ export class Lab {
       permissions: [],
       next_run_utc: next === null ? null : new Date(next).toISOString(),
     });
+  }
+
+  /** Moves the plan of a job, as a clock that was wrong would have. */
+  async plan(job: Job, next_run_utc: string): Promise<void> {
+    await (await this.owner()).call("cron.resume", { job_id: job.job_id, next_run_utc });
   }
 
   async read(job: Job): Promise<Job> {
