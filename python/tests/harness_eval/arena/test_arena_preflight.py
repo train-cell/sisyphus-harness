@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,18 @@ from harness_eval.arena.regrade import regrade
 from harness_eval.arena.task import load_suite
 from harness_eval.graders.authoring import write_task
 from harness_eval.graders.sandbox import SANDBOX_EXEC
-from tests.harness_eval.arena.arena_kit import GOOD, LAZY, READ, Bench, arm, code_draft, stand_in
+from tests.harness_eval.arena.arena_kit import (
+    CODE_FILE,
+    GOOD,
+    LAZY,
+    READ,
+    Bench,
+    alive,
+    arm,
+    code_draft,
+    lasting,
+    stand_in,
+)
 
 on_macos = pytest.mark.skipif(sys.platform != "darwin", reason="this is about sandbox-exec")
 # The real grader. It finds no sandbox when the work holds the file `open`.
@@ -103,18 +115,27 @@ def test_a_finished_run_needs_no_judge_and_a_resumed_one_does(
 
 def test_what_a_runner_left_that_was_killed_at_its_start_is_removed(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
-    code = (
-        "import os, sys\nfrom harness_eval.arena import __main__, preflight\n"
-        "def die(*args, **more):\n    os.kill(os.getpid(), 9)\n"
-        "preflight.grade = die\n__main__.main(sys.argv[1:])\n"
-    )
-    command = bench.command(arm("good", GOOD))
-    done = subprocess.run([command[0], "-c", code, *command[3:]], check=False)
-    assert done.returncode == -9
-    assert len(list(bench.tmp.iterdir())) == 1
+    # The start state does not end for some time, so its judge is still at work.
+    ready = time.time() + 12
+    slow = f"import time\n\ntime.sleep(max(0, {ready} - time.time()))\n"
+    start = bench.suite_dir / "tasks" / "sum-one" / "repo" / CODE_FILE
+    start.write_text(slow + start.read_text(encoding="utf-8"), encoding="utf-8")
+    # In a session of its own, so that its family can be found.
+    runner = subprocess.Popen(bench.command(arm("good", GOOD)), start_new_session=True)
+    try:
+        # The runner, the grader and the judged program.
+        left = [pid for pid in lasting(runner.pid, 3) if pid != runner.pid]
+    finally:
+        runner.kill()
+        runner.wait()
+    assert all(alive(pid) for pid in left)
+    assert bench.lines() == []
+    still: list[bool] = []
 
-    assert bench.run(arm("good", GOOD)).valid
+    bench.run(arm("good", GOOD), tell=lambda text: still.append(any(map(alive, left))))
 
+    assert still == [False]
+    assert bench.outcomes() == ["solved"]
     assert list(bench.tmp.iterdir()) == []
 
 
