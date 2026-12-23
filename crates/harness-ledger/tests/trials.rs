@@ -64,6 +64,8 @@ fn the_history_counts_the_case_the_artifact_and_the_day() {
 #[test]
 fn a_refused_trial_leaves_no_row() {
     let (home, ledger, _clock) = fresh_clocked();
+    seed_session_on(&ledger, SESSION);
+    submit_goal(&ledger, "cmd-1", "goal").unwrap();
     let refused = ledger.write(|tx| {
         trials::begin_in(&ledger, tx, &trial("c1", "a"), 0, |_| {
             Err(LedgerError::Refused {
