@@ -19,8 +19,10 @@ const CANDIDATES: u32 = 200;
 pub const MAX_HITS: u32 = 100;
 /// The conflicts that one hit names, at most (contract `MemoryHit`).
 const MAX_CONFLICTS: u32 = 16;
-/// The columns of the index: a word in the title says more than one in the text.
-const RANK: &str = "bm25(memory_fts, 0, 0, 0, 4.0, 1.0, 2.0, 0.5)";
+/// How much a word counts in the title, in the text and in the tags.
+const IN_TITLE: f64 = 4.0;
+const IN_TEXT: f64 = 1.0;
+const IN_TAGS: f64 = 2.0;
 /// What the AI may see of a note at the moment `?1`.
 const IN_FORCE: &str = "n.probation = 0 AND n.ai_visible = 1 AND n.valid_from <= ?1 AND (n.valid_to IS NULL OR n.valid_to > ?1)";
 
@@ -68,7 +70,8 @@ struct Found {
     body: String,
     tags: String,
     exact: String,
-    rank: f64,
+    /// Title, text and tags as the index has them.
+    folded: [String; 3],
 }
 
 /// Answers a question, the best hit first.
@@ -124,14 +127,14 @@ impl Notes<'_> {
             let Some(expression) = self.question.expression(step) else {
                 continue;
             };
-            let mut found = self.matching(&expression)?;
+            let mut found = self.matching(&expression, step)?;
             found.retain(|found| hits.iter().all(|hit| hit.note_id != found.note_id));
             hits.extend(self.hits(found, step, limit - hits.len())?);
         }
         Ok(hits)
     }
 
-    fn select(&self, rank: &str, exact: &str, rest: &str) -> String {
+    fn select(&self, order: &str, rest: &str) -> String {
         let visible = if self.asked.for_ai {
             IN_FORCE
         } else {
@@ -139,20 +142,33 @@ impl Notes<'_> {
         };
         format!(
             "SELECT n.note_id, n.rel_path, n.layer, n.title, n.about_key, n.content_sha256, n.valid_from,
-                    n.valid_to IS NOT NULL AND n.valid_to <= ?1, f.body_original, n.tags_json, f.exact_terms, {rank}
+                    n.valid_to IS NOT NULL AND n.valid_to <= ?1, f.body_original, n.tags_json, f.exact_terms,
+                    f.title, f.body, f.tags
              FROM memory_fts f JOIN memory_notes n ON n.fts_id = f.rowid
              WHERE n.project_id = ?2 AND {visible} AND {rest}
-             ORDER BY {exact} DESC, {rank}, n.note_id LIMIT {CANDIDATES}"
+             ORDER BY {order}, n.note_id LIMIT {CANDIDATES}"
         )
     }
 
-    fn matching(&self, expression: &str) -> Result<Vec<Found>> {
-        let exact = self.question.exact_order("f.exact_terms", 4);
+    /// The notes that match, the most promising ones when there are too many: with the words as typed, with more of the words, with
+    /// words in the title, and the shorter ones.
+    fn matching(&self, expression: &str, step: Step) -> Result<Vec<Found>> {
+        let question = &self.question;
+        let plain = 4 + question.exact.len();
+        let typed = question.exact_order("f.exact_terms", 4);
+        let words = match step {
+            // All of them are in each of these notes.
+            Step::Words => NO_ORDER.to_owned(),
+            _ => question.plain_order("f.body", plain),
+        };
+        let title = question.plain_order("f.title", plain);
+        let order = format!("{typed} DESC, {words} DESC, {title} DESC, length(f.body)");
         let given = [self.now, self.asked.project_id, expression];
         let given = given
             .into_iter()
-            .chain(self.question.exact.iter().map(String::as_str));
-        self.rows(&self.select(RANK, &exact, "memory_fts MATCH ?3"), given)
+            .chain(question.exact.iter().map(String::as_str))
+            .chain(question.plain());
+        self.rows(&self.select(&order, "memory_fts MATCH ?3"), given)
     }
 
     /// Notes by ID or path, as far as they may be seen.
@@ -168,7 +184,7 @@ impl Notes<'_> {
         let rest = format!("(n.note_id IN ({places}) OR n.rel_path IN ({places}))");
         let given = [self.now, self.asked.project_id];
         let given = given.into_iter().chain(names.iter().map(String::as_str));
-        self.rows(&self.select("0.0", NO_ORDER, &rest), given)
+        self.rows(&self.select(NO_ORDER, &rest), given)
     }
 
     fn rows<'b>(&self, sql: &str, given: impl Iterator<Item = &'b str>) -> Result<Vec<Found>> {
@@ -182,9 +198,10 @@ impl Notes<'_> {
         let mut scored: Vec<(ScoreParts, Found)> = found
             .into_iter()
             .filter_map(|found| {
+                let [title, body, tags] = &found.folded;
                 let text = Candidate {
-                    rank: found.rank,
                     exact: &found.exact,
+                    folded: &[(title, IN_TITLE), (body, IN_TEXT), (tags, IN_TAGS)],
                     parts: &[&found.title, &found.body, &found.tags],
                 };
                 Some((self.question.score(&text, step)?, found))
@@ -267,6 +284,6 @@ fn found_of(row: &Row<'_>) -> rusqlite::Result<Found> {
         body: row.get(8)?,
         tags: row.get(9)?,
         exact: row.get(10)?,
-        rank: row.get(11)?,
+        folded: [row.get(11)?, row.get(12)?, row.get(13)?],
     })
 }

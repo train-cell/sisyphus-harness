@@ -73,7 +73,8 @@ A vault has at most 20,000 Markdown files. With more, every operation says so an
 
 Every hit names its project, its date, the passage, and why it is where it is. An answer says which step it
 ended with and what was not possible: without a model it says that only words were searched. Hits that contradict
-each other are named together, and none is chosen for you.
+each other are named together, and none is chosen for you. A score comes from the text of the hit alone, so it tells nothing about
+other projects or about notes that are hidden.
 
 A vector never decides what may be seen: every hit is asked of the kernel first, with all rules above.
 
@@ -85,10 +86,10 @@ rules and never used to change them.
 
 | Set | Language | Questions | Right note among the first five | Mean reciprocal rank |
 |---|---|---|---|---|
-| Used for the rules | Greek | 21 | 100% | 0.98 |
-| Used for the rules | English | 21 | 100% | 0.98 |
+| Used for the rules | Greek | 21 | 100% | 0.95 |
+| Used for the rules | English | 21 | 100% | 1.00 |
 | Never seen | Greek | 22 | 95% | 0.95 |
-| Never seen | English | 22 | 91% | 0.88 |
+| Never seen | English | 22 | 91% | 0.89 |
 
 Questions that share no word with their note: 0 of 10, as expected of a search by words. These
 sets are small. They show that Greek is not behind English, not how good the search is on your notes.

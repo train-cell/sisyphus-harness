@@ -27,6 +27,9 @@ forms are handled.
 - **Word forms are data** (`crates/harness-tokenizer/src/search/rules.json`): families of endings and a list of aliases,
   applied to the question and not to the index. A form counts less than the word itself and the hit says which one matched.
   There is no stemmer: a stem that is wrong hides a note, while a form that is wrong only adds one low in the list.
+- **A score comes from the text alone** (`crates/harness-ledger/src/question.rs`): how often the words are said in it, where, and how long it
+  is. The `bm25` of SQLite is not used, neither for the score nor for the order, because it counts every row of the index: a score would
+  tell how common a word is in other projects and in hidden notes. The price: a rare word of a question weighs as much as a common one.
 - **The search by meaning is a guest.** It uses a model that already answers on this machine and starts none. Without
   it the words still work, and the answer says so.
 - **Forgetting empties what it can and names the rest.** Deleted pages are overwritten, the write-ahead file is

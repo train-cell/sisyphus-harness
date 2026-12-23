@@ -7,7 +7,7 @@ use crate::codec::{enum_of, text_of};
 use crate::entries::SEARCH_ROW;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
-use crate::question::{Candidate, Question, ScoreParts, Step, Word};
+use crate::question::{Candidate, NO_ORDER, Question, ScoreParts, Step, Word};
 use crate::search_text::passage_at;
 use harness_protocol::contracts_generated::memory_generated::SessionRole;
 use harness_protocol::contracts_generated::run_generated::{Surface, TerminalState};
@@ -24,8 +24,6 @@ pub const MAX_HITS: u32 = 50;
 const MAX_COPIES: usize = 16;
 /// The project of what has none.
 pub const HOME: &str = "home";
-/// The words count more than the text that keeps them as they were typed.
-const RANK: &str = "bm25(session_fts, 0, 0, 0, 1.0, 0.5)";
 /// The project of an entry: its own, else the one of its session, else `home`. Its text is stored for the same project.
 const PROJECT: &str = "coalesce(nullif(f.project_id, ''), s.project_id, 'home')";
 
@@ -147,7 +145,6 @@ struct Found {
     role: String,
     content_sha256: String,
     created_at: String,
-    rank: f64,
     /// The row of the index.
     place: i64,
     copies: Vec<EntryCopy>,
@@ -313,12 +310,12 @@ impl Conversations<'_> {
         let mut texts = connection
             .prepare_cached("SELECT body, exact_terms FROM session_fts WHERE rowid = ?1")?;
         let mut hits = Vec::new();
-        for found in self.matching(connection, expression)? {
+        for found in self.matching(connection, step, expression)? {
             let (body, exact): (String, String) =
                 texts.query_row([found.place], |row| Ok((row.get(0)?, row.get(1)?)))?;
             let text = Candidate {
-                rank: found.rank,
                 exact: &exact,
+                folded: &[(&body, 1.0)],
                 parts: &[&body],
             };
             if let Some(score) = self.question.score(&text, step) {
@@ -335,27 +332,43 @@ impl Conversations<'_> {
         Ok(hits)
     }
 
-    /// The entries with the words, each once: a fork copies the turns before it, and of the copies the first one is taken.
-    fn matching(&self, connection: &Connection, expression: &str) -> Result<Vec<Found>> {
+    /// The entries with the words, each once: a fork copies the turns before it, and of the copies the first one is taken. When there
+    /// are too many, the most promising ones: with the words as typed, with more of the words, the shorter and the newer ones.
+    fn matching(
+        &self,
+        connection: &Connection,
+        step: Step,
+        expression: &str,
+    ) -> Result<Vec<Found>> {
         let mut given: Vec<Sql> = vec![Sql::Text(expression.to_owned())];
         let exact = self.question.exact_order("f.exact_terms", 2);
         given.extend(self.question.exact.iter().cloned().map(Sql::Text));
+        let words = if step == Step::Words {
+            // All of them are in each of these entries.
+            NO_ORDER.to_owned()
+        } else {
+            let first = given.len() + 1;
+            let plain = self.question.plain();
+            given.extend(plain.map(|word| Sql::Text(word.to_owned())));
+            self.question.plain_order("f.body", first)
+        };
         let only = self.only(&mut given)?;
         let sql = format!(
             "WITH found AS MATERIALIZED (
                SELECT e.entry_id, e.session_id, {PROJECT} AS project_id, s.git_branch, e.turn_index, e.role, e.content_sha256,
-                      e.created_at, {RANK} AS weight, f.rowid AS place, {exact} AS typed, e.rowid AS written, s.surface
+                      e.created_at, length(f.body) AS size, f.rowid AS place, {exact} AS typed, {words} AS words,
+                      e.rowid AS written, s.surface
                FROM session_fts f JOIN session_entries e ON e.entry_id = f.entry_id
                                   JOIN sessions s ON s.session_id = e.session_id
                WHERE session_fts MATCH ?1 AND {only})
-             SELECT entry_id, session_id, project_id, git_branch, turn_index, role, content_sha256, created_at, weight, place,
+             SELECT entry_id, session_id, project_id, git_branch, turn_index, role, content_sha256, created_at, place,
                     surface, json_group_array(json_array(written, entry_id, session_id)), min(written)
              FROM found GROUP BY project_id, content_sha256, turn_index, role, created_at
-             ORDER BY typed DESC, weight, created_at DESC, entry_id LIMIT {CANDIDATES}"
+             ORDER BY typed DESC, words DESC, size, created_at DESC, entry_id LIMIT {CANDIDATES}"
         );
         let mut statement = connection.prepare(&sql)?;
         let rows = statement.query_map(params_from_iter(given), |row| {
-            Ok((found_of(row)?, row.get::<_, String>(11)?))
+            Ok((found_of(row)?, row.get::<_, String>(10)?))
         })?;
         rows.map(|row| {
             let (mut found, group) = row?;
@@ -414,9 +427,8 @@ fn found_of(row: &Row<'_>) -> rusqlite::Result<Found> {
         role: row.get(5)?,
         content_sha256: row.get(6)?,
         created_at: row.get(7)?,
-        rank: row.get(8)?,
-        place: row.get(9)?,
-        surface: surface_of(row, 10)?,
+        place: row.get(8)?,
+        surface: surface_of(row, 9)?,
         copies: Vec::new(),
     })
 }
