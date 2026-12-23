@@ -179,6 +179,20 @@ def test_a_file_without_rights_is_named_with_the_reason_of_the_system(lab: Lab) 
     assert lab.found(WORD) == ["closed"]
 
 
+def test_a_vault_with_too_many_files_says_so_and_loses_nothing(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = [lab.file(f"10_episodic/{number}.md") for number in range(4)]
+    assert len(lab.found("κείμενο")) == 4
+    monkeypatch.setattr("harness_memory.vault.sync.NOTES_LIMIT", 3)
+    for _ in range(2):
+        with pytest.raises(MemoryFailure, match="ERR_VAULT_FULL"):
+            lab.found("κείμενο")
+    files.pop().unlink()
+    assert len(lab.found("κείμενο")) == 3
+    assert all(file.is_file() for file in files)
+
+
 def test_a_folder_that_cannot_be_read_is_named(lab: Lab) -> None:
     lab.file("10_episodic/open.md", body=WORD)
     folder = lab.file("10_episodic/shut/one.md", body=WORD).parent
@@ -415,8 +429,13 @@ def test_a_note_that_changes_while_it_is_sent_and_changes_back_is_sent_again(lab
 def test_a_writer_that_died_leaves_nothing_that_counts(lab: Lab) -> None:
     rest = lab.home / "memory/10_episodic/.writing-0011223344556677"
     rest.write_text("μισό")
+    # A person may give a file nearly the same name.
+    own = [rest.with_name(name) for name in (".writing-notes.md", ".writing-0011223344556677.md")]
+    for file in own:
+        file.write_text("δικό μου")
     lab.vault.refresh()
     assert not rest.exists()
+    assert [file.read_text() for file in own] == ["δικό μου"] * 2
 
 
 def test_a_note_whose_file_cannot_be_kept_is_not_remembered(lab: Lab) -> None:

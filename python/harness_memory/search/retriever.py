@@ -307,7 +307,11 @@ class Retriever:
                 (*cut, vector)
                 for cut, vector in zip(cuts, self._embedder.embed(texts), strict=True)
             ]
-            self._vectors.put(project, model, (found.note_id, found.source_sha256), pieces)
+            with self._vault.files.alone():
+                # The model took its time. A note that was forgotten, hidden or changed meanwhile
+                # leaves no vector.
+                if self._vault.is_unchanged(found.note_id):
+                    self._vectors.put(project, model, (found.note_id, found.source_sha256), pieces)
         return left
 
     def _shown(self, project: str, note_ids: list[str]) -> list[str]:

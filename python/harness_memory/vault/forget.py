@@ -88,15 +88,20 @@ class Forgetter:
 
     def finish_open(self) -> int:
         """Finishes every forget that was cut off. Returns how many there were."""
-        if not self._marks.is_dir():
+        if not self._open():
             return 0
         done = 0
         with self._vault.fresh():
-            for mark in sorted(self._marks.iterdir()):
-                if _ID.match(mark.name):
-                    self._finish(mark.name, mark.read_text("utf-8"))
-                    done += 1
+            for mark in self._open():
+                self._finish(mark.name, mark.read_text("utf-8"))
+                done += 1
         return done
+
+    def _open(self) -> list[Path]:
+        """The marks of the forgets that are not finished. The one who made a mark may be at work
+        until we hold the vault."""
+        marks = sorted(self._marks.iterdir()) if self._marks.is_dir() else []
+        return [mark for mark in marks if _ID.match(mark.name)]
 
     def _mark(self, note_id: str, project: str) -> None:
         self._marks.mkdir(mode=0o700, parents=True, exist_ok=True)

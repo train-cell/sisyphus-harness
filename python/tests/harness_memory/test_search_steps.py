@@ -248,6 +248,26 @@ def test_a_forgotten_note_leaves_no_vector(desk: Desk) -> None:
     assert desk.ids("vehicle") == []
 
 
+@pytest.mark.parametrize("wish", ["forget", "hide"])
+def test_a_note_that_leaves_while_its_vector_is_made_leaves_none(desk: Desk, wish: str) -> None:
+    """The model takes seconds, and another program or the person works meanwhile."""
+    desk.day("secret", "Το αυτοκίνητο έχει κωδικό 4471.")
+    desk.day("other", "Η μπαταρία θέλει φόρτιση.")
+    embed = desk.model.embed
+
+    def slowly(texts: list[str]) -> list[Vector]:
+        if "4471" in texts[0]:
+            if wish == "forget":
+                Forgetter(desk.lab.again(), desk.vectors.drop).forget("note-secret")
+            else:
+                desk.day("secret", "Το αυτοκίνητο έχει κωδικό 4471. #noai")
+        return embed(texts)
+
+    desk.model.embed = slowly  # type: ignore[method-assign]
+    desk.search.learn()
+    assert set(desk.vectors.known(PROJECT, desk.model.name)) == {"note-other"}
+
+
 def test_a_note_that_changed_is_not_shown_with_its_old_piece(desk: Desk) -> None:
     desk.day("auto", "Το αυτοκίνητο είναι κόκκινο")
     desk.search.learn()

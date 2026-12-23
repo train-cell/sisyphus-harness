@@ -11,6 +11,7 @@ import errno
 import fcntl
 import hashlib
 import os
+import re
 import secrets
 import stat
 import unicodedata
@@ -32,6 +33,8 @@ LAYERS: Final = {folder: layer for layer, folder in FOLDERS.items()}
 NOTE_LIMIT: Final = 256 * 1024
 DEPTH_LIMIT: Final = 8
 _TEMPORARY: Final = ".writing-"
+# Exactly what `_written` makes. A person may have a file whose name only begins like this.
+_OURS: Final = re.compile(rf"{re.escape(_TEMPORARY)}[0-9a-f]{{16}}")
 # There is no such file or folder any more, or a link is in its place.
 NOT_THERE: Final = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP})
 _FOLDER_FLAGS: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -200,7 +203,7 @@ class VaultFiles:
         with os.scandir(handle) as entries:
             names = [(entry.name, entry.is_dir(follow_symlinks=False)) for entry in entries]
         for name, is_folder in names:
-            if name.startswith(_TEMPORARY) and not is_folder:
+            if _OURS.fullmatch(name) and not is_folder:
                 # Whoever wrote it is dead: writers hold the vault alone, and so do we.
                 _unlink(name, handle)
             if name.startswith("."):

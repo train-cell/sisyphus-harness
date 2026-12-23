@@ -113,6 +113,10 @@ def test_the_harness_does_not_confirm_itself(lab: Lab, surface: str) -> None:
     own = claim("από το πρόγραμμα", origin="cron_run")
     lab.vault.remember(own, session=lab.session())
     assert lab.vault.remember(own, session=lab.session()).waits.startswith("it waits for you")
+    empty = claim("κανείς δεν είπε τίποτα")
+    lab.vault.remember(empty, session=lab.session())
+    done = lab.vault.remember(empty, session=lab.session(says=""))
+    assert "nobody said anything" in done.waits
     invented = claim("άλλο ένα")
     lab.vault.remember(invented, session="sess-unknown-1")
     assert lab.vault.remember(invented, session="sess-unknown-2").waits != ""
@@ -396,6 +400,19 @@ def test_a_forget_that_was_cut_off_is_finished(lab: Lab, after: bool) -> None:
     assert lab.index.note(note["note_id"]) is None
     assert lab.forgetter.finish_open() == 0
     assert list((lab.home / "memory/10_episodic").iterdir()) == []
+
+
+def test_a_start_looks_at_the_notes_only_when_a_forget_is_open(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The program also offers past conversations and skills, which need no vault that works."""
+    note = lab.vault.remember(claim()).note["note_id"]
+    lab.forgetter.forget(note)
+    monkeypatch.setattr("harness_memory.vault.sync.NOTES_LIMIT", -1)
+    assert lab.forgetter.finish_open() == 0
+    lab.forgetter._mark(note, PROJECT)
+    with pytest.raises(MemoryFailure, match="ERR_VAULT_FULL"):
+        lab.forgetter.finish_open()
 
 
 @pytest.mark.parametrize("name", ["", "../x", "note-unknown", "a/b", "note\n"])
