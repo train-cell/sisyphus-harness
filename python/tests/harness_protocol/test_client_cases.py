@@ -152,7 +152,9 @@ def run_step(run: Run, step: dict[str, Any]) -> None:
         for method, count in step["expect_fake_seen_at_least"].items():
             seen = run.fake.seen.get(method, 0)
             if seen < count:
-                raise AssertionError(f"the fake saw {seen} {method} calls, expected at least {count}")
+                raise AssertionError(
+                    f"the fake saw {seen} {method} calls, expected at least {count}"
+                )
     elif "expect_fake_seen" in step:
         if run.fake is None:
             raise AssertionError("expect_fake_seen needs a fake server")
