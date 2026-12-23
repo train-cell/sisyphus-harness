@@ -15,6 +15,7 @@ use pattern::{Fits, Pattern, patterns};
 use serde_json::Value;
 use std::fmt;
 use std::sync::Arc;
+use stream::Mark;
 
 struct Patterns {
     all: Vec<Pattern>,
@@ -57,7 +58,14 @@ impl Redactor {
     /// A stream of its own. Two streams of text must not share one.
     #[must_use]
     pub fn stream(&self) -> Stream {
-        Stream::new(Arc::clone(&self.0))
+        Stream::new(Arc::clone(&self.0), Mark::Short)
+    }
+
+    /// A stream of its own that gives out as many bytes as it takes: each byte of a secret becomes a `*`. For a protocol that says
+    /// how long a message is before the message.
+    #[must_use]
+    pub fn stream_of_same_length(&self) -> Stream {
+        Stream::new(Arc::clone(&self.0), Mark::EachByte)
     }
 
     /// A whole text at once.

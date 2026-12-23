@@ -1,0 +1,31 @@
+[package]
+name = "harness-codeidx"
+description = "Who calls what in a project, and which tests a change touches"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "harness-code"
+path = "src/bin/harness-code.rs"
+
+[dependencies]
+harness-edit = { path = "../harness-edit" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tree-sitter.workspace = true
+tree-sitter-python.workspace = true
+tree-sitter-rust.workspace = true
+tree-sitter-typescript.workspace = true
+
+[dev-dependencies]
+nix = { workspace = true, features = ["time"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

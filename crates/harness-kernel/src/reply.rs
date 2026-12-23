@@ -8,6 +8,7 @@ use crate::session::MAX_LINE;
 use harness_protocol::canonical_json;
 use harness_store::PutOptions;
 use harness_store::ports::RetentionClass;
+use harness_trust::redact::Redactor;
 use serde_json::{Value, json};
 use std::io::Cursor;
 
@@ -43,7 +44,7 @@ pub fn too_large(app: &App, message: &Value, project: &str) -> Option<KernelErro
 
 /// Keeps a message as a blob. The answer is the refusal that names it, or the reason why it could not be kept.
 fn keep(app: &App, message: &Value, project: &str) -> Result<KernelError, KernelError> {
-    let bytes = to_keep(message);
+    let bytes = to_keep(message, &app.trust.redactor()?);
     let options = PutOptions {
         project,
         retention: RetentionClass::Session,
@@ -59,27 +60,44 @@ fn keep(app: &App, message: &Value, project: &str) -> Result<KernelError, Kernel
 }
 
 /// The bytes of a message to keep. A run token is a secret, so it is never among them: `run.submit` refuses a contract
-/// that leaves no room for its answer, and an answer that is too large all the same is kept without its token.
-fn to_keep(message: &Value) -> Vec<u8> {
+/// that leaves no room for its answer, and an answer that is too large all the same is kept without its token. No stored secret of the
+/// owner is among them either, also not in hexadecimal, as in the bytes of an edit.
+fn to_keep(message: &Value, redactor: &Redactor) -> Vec<u8> {
     let mut kept = message.clone();
     if let Some(result) = kept.get_mut("result").and_then(Value::as_object_mut) {
         result.remove("run_token");
     }
-    canonical_json(&kept).into_bytes()
+    let mut stream = redactor.stream();
+    let mut clean = stream.push(canonical_json(&kept).as_bytes());
+    clean.extend(stream.finish());
+    clean
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use harness_trust::secrets::Secret;
 
     #[test]
     fn a_run_token_is_never_among_the_bytes_that_are_kept() {
         let message =
             json!({"id": "req-1", "result": {"run": {"goal": "έργο"}, "run_token": "v1.aa.bb"}});
-        let kept: Value = serde_json::from_slice(&to_keep(&message)).unwrap();
+        let kept: Value = serde_json::from_slice(&to_keep(&message, &Redactor::new([]))).unwrap();
         assert_eq!(
             kept,
             json!({"id": "req-1", "result": {"run": {"goal": "έργο"}}})
         );
+    }
+
+    #[test]
+    fn a_stored_secret_is_never_among_them_in_any_form() {
+        let own = ["sk-", "example-", "7f3a9c2e5b8d1046"].concat();
+        let secret = Secret::new(own.as_bytes().to_vec()).unwrap();
+        let hex: String = own.bytes().map(|byte| format!("{byte:02x}")).collect();
+        let message = json!({"result": {"insert_hex": format!("cebb{hex}0a"), "diff": format!("+{own}"), "at": 7}});
+        let kept = String::from_utf8(to_keep(&message, &Redactor::new([&secret]))).unwrap();
+        assert!(!kept.contains(&own) && !kept.contains(&hex), "{kept}");
+        let kept: Value = serde_json::from_str(&kept).unwrap();
+        assert_eq!(kept["result"]["at"], 7);
     }
 }

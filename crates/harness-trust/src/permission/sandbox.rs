@@ -42,11 +42,8 @@ impl Engine {
                 ));
             }
         };
-        let root = self.guard.root();
-        let folder = root.join(request.folder.as_deref().unwrap_or("."));
-        let mut spec = SandboxSpec::new(argv, &folder);
-        let everything = [".".to_owned()];
-        spec.project = self.places(&everything, PermissionName::FsRead);
+        let folder = request.folder.as_deref().unwrap_or(".");
+        let mut spec = self.reader_spec(argv, folder);
         let may_change = match self.rights.mode {
             RunMode::Plan => false,
             RunMode::Ask => was_asked,
@@ -58,10 +55,20 @@ impl Engine {
             spec.writable = self.places(&self.rights.editable_scope, PermissionName::FsWrite);
         }
         spec.protected = self.guard.read_only_places();
-        spec.hidden = self.guard.hidden_places();
-        spec.unreadable = self.unreadable();
         spec.unwritable = self.unwritable(was_about_ring_2b);
         Ok(spec)
+    }
+
+    /// The sandbox for a program that this run did not choose and that only answers questions about its project: the code program of the
+    /// harness, or a language server that the owner has set up. It reads what the run may read, in any mode, and changes nothing.
+    #[must_use]
+    pub fn reader_spec(&self, argv: Vec<String>, folder: &str) -> SandboxSpec {
+        let mut spec = SandboxSpec::new(argv, &self.guard.root().join(folder));
+        let everything = [".".to_owned()];
+        spec.project = self.places(&everything, PermissionName::FsRead);
+        spec.hidden = self.guard.hidden_places();
+        spec.unreadable = self.unreadable();
+        spec
     }
 
     /// True when a run that only plans could use this command too: every part of it is allowed as one that reads, and no redirection

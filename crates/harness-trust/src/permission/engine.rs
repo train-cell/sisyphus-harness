@@ -64,10 +64,17 @@ impl Engine {
         &self.guard
     }
 
+    /// Whom a rule would ask is not there, so a question is a refusal.
+    fn nobody_answers(&self) -> bool {
+        self.rights.mode == RunMode::SandboxEval
+    }
+
     /// The files that no rule set lets anyone read, for the sandbox: patterns with their exceptions.
     #[must_use]
     pub fn unreadable(&self) -> Vec<Pattern> {
-        self.rules.iter().flat_map(RuleSet::unreadable).collect()
+        let nobody_answers = self.nobody_answers();
+        let closed = |set: &RuleSet| set.unreadable(nobody_answers);
+        self.rules.iter().flat_map(closed).collect()
     }
 
     /// The files that no command changes, for the sandbox (`RuleSet::unwritable`).
@@ -98,7 +105,7 @@ impl Engine {
     #[must_use]
     pub fn check(&self, request: &Request) -> Decision {
         let decision = self.judge(request);
-        if decision.verdict == Verdict::Ask && self.rights.mode == RunMode::SandboxEval {
+        if decision.verdict == Verdict::Ask && self.nobody_answers() {
             return Decision {
                 ring: decision.ring,
                 ..Decision::deny(

@@ -5,6 +5,7 @@ mod captured;
 use super::folder::{PrivateFolder, SIGN};
 use super::members::{self, Look, Looks};
 use super::plan::Plan;
+use super::talk::Talk;
 use super::wall::{Wall, unavailable};
 use super::warden::{Warden, Watched};
 use super::{Limits, bridge};
@@ -98,7 +99,12 @@ fn with_quotas(
         .collect()
 }
 
-fn start(wall: &Wall, argv: &[String], limit: usize) -> Result<(Child, Arc<Captured>)> {
+fn start(
+    wall: &Wall,
+    argv: &[String],
+    limit: usize,
+    talk: Option<&Talk>,
+) -> Result<(Child, Arc<Captured>)> {
     let mut ready = wall.command(argv.iter().map(String::as_str))?;
     ready
         .command
@@ -114,10 +120,16 @@ fn start(wall: &Wall, argv: &[String], limit: usize) -> Result<(Child, Arc<Captu
     })?;
     let captured = Arc::new(Captured::up_to(limit));
     if let Some(stream) = child.stdout.take() {
-        captured.read(0, stream);
+        match talk {
+            Some(talk) => captured.pass_on(talk, stream),
+            None => captured.read(0, stream),
+        }
     }
     if let Some(stream) = child.stderr.take() {
-        captured.read(1, stream);
+        match talk {
+            Some(_) => captured.read_first(1, stream),
+            None => captured.read(1, stream),
+        }
     }
     Ok((child, captured))
 }
@@ -138,7 +150,8 @@ fn check(
         name(folder.canary()),
         "-".to_owned(),
     ];
-    let (mut child, captured) = start(wall, &with_quotas(folder, limits, processes, &argv), 4096)?;
+    let argv = with_quotas(folder, limits, processes, &argv);
+    let (mut child, captured) = start(wall, &argv, 4096, None)?;
     let deadline = Instant::now() + CHECK;
     // Either it complains about the second file, or it printed it.
     let has_answer = || {
@@ -241,7 +254,16 @@ impl Prepared {
     }
 
     /// Runs the command. After an error the warden looks for what may be left: only an outcome says that nothing is.
-    pub fn run(mut self, stop: &Stop) -> Result<Outcome> {
+    pub fn run(self, stop: &Stop) -> Result<Outcome> {
+        self.run_with(stop, None)
+    }
+
+    /// The same for a program that somebody talks with (`Sandbox::talk`).
+    pub(super) fn talk(self, stop: &Stop, talk: &Talk) -> Result<Outcome> {
+        self.run_with(stop, Some(talk))
+    }
+
+    fn run_with(mut self, stop: &Stop, talk: Option<&Talk>) -> Result<Outcome> {
         if stop.is_set() {
             self.leave();
         }
@@ -259,6 +281,7 @@ impl Prepared {
             &ready.plan,
             &ready.folder,
             stop,
+            talk,
             ready.warden.as_mut(),
         );
         // Also after an error: the command may have done something before it, and whoever reads the error has to hear of both.
@@ -308,6 +331,7 @@ fn run_watched(
     plan: &Plan,
     folder: &PrivateFolder,
     stop: &Stop,
+    talk: Option<&Talk>,
     mut warden: Option<&mut Watched>,
 ) -> Result<Outcome> {
     // The caller may have taken its time. Without a warden the command would not end with its kernel.
@@ -334,13 +358,18 @@ fn run_watched(
         wall,
         &with_quotas(folder, &plan.limits, processes, &argv),
         plan.limits.output_bytes,
+        talk,
     )?;
-    if let Some(mut to) = child.stdin.take() {
-        let input = plan.input.clone();
-        thread::spawn(move || {
-            // intentionally ignored: a command that does not read its input closes it, and that is its choice.
-            let _ = to.write_all(&input);
-        });
+    match (child.stdin.take(), talk) {
+        (Some(to), Some(talk)) => talk.feed(to),
+        (Some(mut to), None) => {
+            let input = plan.input.clone();
+            thread::spawn(move || {
+                // intentionally ignored: a command that does not read its input closes it, and that is its choice.
+                let _ = to.write_all(&input);
+            });
+        }
+        (None, _) => {}
     }
     let mut has_warden = true;
     let (status, why) = watch(&mut child, &captured, plan.limits.wall, || {

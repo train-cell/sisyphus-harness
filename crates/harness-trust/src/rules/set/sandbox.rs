@@ -12,10 +12,15 @@ pub(super) const PACKAGES: [&str; 2] = ["**/node_modules/**", "**/site-packages/
 pub type Pattern = (String, Vec<String>);
 
 impl RuleSet {
-    /// The patterns of the files that nobody may read.
+    /// The patterns of the files that nobody may read. `nobody_answers`: what a person would be asked about is closed too.
     #[must_use]
-    pub fn unreadable(&self) -> Vec<Pattern> {
-        self.patterns(|rule| rule.closes(Access::Read), |rule| rule.unless.clone())
+    pub fn unreadable(&self, nobody_answers: bool) -> Vec<Pattern> {
+        let is_closed = |rule: &PathRule| {
+            let is_question =
+                rule.hit.verdict == Verdict::Ask && rule.access.contains(&Access::Read);
+            rule.closes(Access::Read) || (nobody_answers && is_question)
+        };
+        self.patterns(is_closed, |rule| rule.unless.clone())
     }
 
     /// The patterns of the files that no command changes: what a rule refuses, and what only a person may answer because it runs by

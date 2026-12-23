@@ -16,4 +16,4 @@ pub mod pressure;
 pub mod seal;
 
 pub use error::{Code, GuardError, Result};
-pub use file::Fault;
+pub use file::{Fault, Settings};

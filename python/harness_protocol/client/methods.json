@@ -119,6 +119,557 @@
         }
       }
     },
+    "codeidx.build_graph": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "CodeRun",
+        "result": "CodeGraph"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "files": {
+            "t": "int"
+          },
+          "read": {
+            "t": "int"
+          },
+          "removed": {
+            "t": "int"
+          },
+          "is_complete": {
+            "t": "bool"
+          },
+          "gap_count": {
+            "t": "int"
+          },
+          "gaps": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "kind": {
+                  "t": "str"
+                },
+                "line": {
+                  "t": "int"
+                }
+              }
+            }
+          },
+          "duration_ms": {
+            "t": "int"
+          }
+        }
+      }
+    },
+    "codeidx.changes": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ChangesRequest",
+        "result": "CodeChanges"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "since": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "mark": {
+            "t": "str"
+          },
+          "is_known": {
+            "t": "bool"
+          },
+          "files": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "fate": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "codeidx.impact": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ImpactRequest",
+        "result": "CodeImpact"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "paths": {
+            "t": "optional",
+            "of": {
+              "t": "list",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "symbols": {
+            "t": "optional",
+            "of": {
+              "t": "list",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "hops": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "asked": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "symbol": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "callers": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "symbol": {
+                  "t": "str"
+                },
+                "kind": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "line": {
+                  "t": "int"
+                },
+                "hop": {
+                  "t": "int"
+                },
+                "is_sure": {
+                  "t": "bool"
+                }
+              }
+            }
+          },
+          "tests": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "symbol": {
+                  "t": "str"
+                },
+                "kind": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "line": {
+                  "t": "int"
+                },
+                "hop": {
+                  "t": "int"
+                },
+                "is_sure": {
+                  "t": "bool"
+                }
+              }
+            }
+          },
+          "more_test_files": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "is_complete": {
+            "t": "bool"
+          },
+          "gaps": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "kind": {
+                  "t": "str"
+                },
+                "line": {
+                  "t": "int"
+                }
+              }
+            }
+          },
+          "gap_count": {
+            "t": "int"
+          },
+          "is_cut": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "codeidx.open_server": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "not_safe",
+      "types": {
+        "params": "ServerRequest",
+        "result": "ServerOpened"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "language": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "server_id": {
+            "t": "str"
+          },
+          "language": {
+            "t": "str"
+          },
+          "root": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "codeidx.propose_patch": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "PatchRequest",
+        "result": "PatchProposal"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "path": {
+            "t": "str"
+          },
+          "base_sha256": {
+            "t": "str"
+          },
+          "edits": {
+            "t": "list",
+            "of": {
+              "t": "json"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "before_sha256": {
+            "t": "str"
+          },
+          "after_sha256": {
+            "t": "str"
+          },
+          "at": {
+            "t": "int"
+          },
+          "remove": {
+            "t": "int"
+          },
+          "insert_hex": {
+            "t": "str"
+          },
+          "diff": {
+            "t": "str"
+          },
+          "added": {
+            "t": "int"
+          },
+          "removed": {
+            "t": "int"
+          },
+          "near": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "line": {
+                  "t": "int"
+                },
+                "anchor": {
+                  "t": "str"
+                },
+                "text": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "remarks": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "codeidx.read": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "LinesRequest",
+        "result": "AnchoredLines"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "path": {
+            "t": "str"
+          },
+          "from": {
+            "t": "int"
+          },
+          "count": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "sha256": {
+            "t": "str"
+          },
+          "count": {
+            "t": "int"
+          },
+          "lines": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "line": {
+                  "t": "int"
+                },
+                "anchor": {
+                  "t": "str"
+                },
+                "text": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "is_utf8": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "codeidx.search": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "CodeSearch",
+        "result": "CodeFound"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "text": {
+            "t": "str"
+          },
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "found": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "symbol": {
+                  "t": "str"
+                },
+                "kind": {
+                  "t": "str"
+                },
+                "line": {
+                  "t": "int"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "codeidx.talk_server": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "not_safe",
+      "types": {
+        "params": "ServerTalk",
+        "result": "ServerSaid"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "server_id": {
+            "t": "str"
+          },
+          "send_hex": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
+          "wait_ms": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "stop": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "data_hex": {
+            "t": "str"
+          },
+          "has_ended": {
+            "t": "bool"
+          },
+          "why": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "cron.history": {
       "principals": [
         "owner",
