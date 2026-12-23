@@ -1,6 +1,14 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Worker } from "../src/worker.ts";
 import { Worktrees } from "../src/worktrees.ts";
 import { Lab, remind, taskText } from "./support/lab.ts";
@@ -264,9 +272,16 @@ describe("a job that fails", () => {
 });
 
 describe("a job that changes files", () => {
+  /** The project and the copies: outside of the app home, as the kernel wants it. */
+  let place: string;
+  beforeEach(() => {
+    place = realpathSync(mkdtempSync(join(tmpdir(), "cron-place-")));
+  });
+  afterEach(() => rmSync(place, { recursive: true, force: true }));
+
   const project = async (write: (tree: string) => void) => {
     await open("2026-12-23T09:59:00Z");
-    const root = makeRepo(lab.home);
+    const root = makeRepo(place);
     const job = await lab.job({
       name: "τακτοποίηση",
       channel: "chat-1",
@@ -275,7 +290,7 @@ describe("a job that changes files", () => {
         project: { project_id: "proj-alpha", root, display_name: "Άλφα" },
       }),
     });
-    const worktrees = new Worktrees(join(lab.home, "jobs"));
+    const worktrees = new Worktrees(join(place, "jobs"));
     const worker: Worker = {
       start: (work) => {
         write(work.worktree ?? "");
@@ -318,7 +333,7 @@ describe("a job that changes files", () => {
   it("in a folder without git fails, and says why", async () => {
     await open("2026-12-23T09:59:00Z");
     const job = await lab.job({ name: "lost", does: taskText("succeed", { mode: "worktree" }) });
-    await live(lab, lab.scheduler({ worktrees: new Worktrees(join(lab.home, "jobs")) }), 1);
+    await live(lab, lab.scheduler({ worktrees: new Worktrees(join(place, "jobs")) }), 1);
     const [row] = await lab.history(job);
     expect(row).toMatchObject({ status: "failed", summary: { reason: "worktree" } });
     expect(lab.started).toEqual([]);

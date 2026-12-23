@@ -31,7 +31,7 @@ async function closed(name: string, root: string, revision: string) {
 beforeEach(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), "cron-tree-")));
   repo = makeRepo(base);
-  worktrees = new Worktrees(join(base, "app", "worktrees"));
+  worktrees = new Worktrees(join(base, "copies", "of jobs"));
 });
 
 afterEach(() => rmSync(base, { recursive: true, force: true }));

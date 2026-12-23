@@ -1,5 +1,5 @@
 /**
- * The worktree of a job (plan H9): a copy of the last commit in a folder of the harness. The files, the index and the branches of the
+ * The worktree of a job (plan H9): a copy of the last commit in a folder of its own. The files, the index and the branches of the
  * person stay as they are. When the job ends, its changes are read out as one patch and the folder goes.
  */
 import { execFile } from "node:child_process";
@@ -54,7 +54,10 @@ const line = async (folder: string, ...args: string[]): Promise<string> =>
 export class Worktrees {
   readonly #base: string;
 
-  /** `base` is a folder of the harness, for example `$APP_HOME/worktrees`. */
+  /**
+   * `base` is a folder for these worktrees only. It must lie neither in the app home nor around it: the app home has the tokens and the
+   * settings of every run, so the kernel refuses a run there (chunk M1.8).
+   */
   constructor(base: string) {
     this.#base = base;
   }
