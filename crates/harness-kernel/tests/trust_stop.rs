@@ -74,6 +74,8 @@ fn a_stop_ends_the_commands_of_a_run_and_a_repeat_of_it_stops_nothing_new() {
 #[test]
 fn a_cancelled_run_has_no_command_that_goes_on() {
     let (home, _kernel, answer) = stopped_by(|home| {
+        // No worker of this run has ever connected, so it is lost. Its command is not: it still says how it ended.
+        std::thread::sleep(harness_kernel::workers::GRACE);
         ok(
             &mut home.owner(),
             "run.cancel",
@@ -82,6 +84,7 @@ fn a_cancelled_run_has_no_command_that_goes_on() {
     });
     assert_eq!(answer["result"]["end"], json!("stopped"), "{answer}");
     let mut system = home.system();
+    assert_eq!(effects(&mut system)[0]["state"], json!("confirmed"));
     let lease = 0;
     let late = system.call("trust.run_sandboxed", wish("cmd-late", lease, "ls"));
     assert!(late.get("error").is_some(), "{late}");

@@ -195,6 +195,11 @@ pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     .map_err(KernelError::from)?;
     // Nothing new starts in a run that has ended, and what runs of it stops now.
     context.app.guards.stop_commands(&request.run_id.0);
+    let app = context.app;
+    app.workers
+        .ended(&answer.value.run_id, answer.value.lease_epoch);
+    // Its worker may be lost already.
+    crate::workers::abandon_ended(app);
     Ok(json!({"run": to_value(&answer.value)?}))
 }
 

@@ -432,6 +432,11 @@ them in the transaction of the event. The body of an entry stays the text for pe
 - **`run.close`** (owner, system) ends a run that nobody works on as `failed`, with a receipt that the ledger writes: no check, unknown use,
   and the open effects. The reason is `crashed` for a run whose worker is lost, and `closed_by_reconcile` for a run that reconciles and has no
   open effect any more. It works on low disk.
+- **A run that has ended** has no worker to give it to, but its effects can be open: a cancel does not undo what was dispatched, and the
+  worker may still say what came of it. Once it is lost, the kernel marks what is still prepared or dispatched as `unknown` by itself and
+  ends the lease, so that `run.reconcile` works without a new start. The run keeps its end, its receipt and its last event. A command of the
+  run that is still ending in the sandbox is waited for, because it writes down its own outcome. The list of these runs is in memory only: a
+  start does the same for all.
 
 ## An unused kernel
 
