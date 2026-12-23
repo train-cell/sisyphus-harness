@@ -36,7 +36,7 @@ import { receiptOf } from "./receipt.ts";
 import { DO_SOMETHING_ELSE, MAX_IDENTICAL_FAILURES, Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
 import { DEFAULT_SETTINGS, type RunSettings } from "./settings.ts";
-import { type AttemptUse, bytesOf, estimateTokens, NO_USE, type Spend } from "./spend.ts";
+import { type AttemptUse, endOfTime, estimateTokens, NO_USE, Sizes, type Spend } from "./spend.ts";
 import { ToolRunner } from "./tools.ts";
 import { repairText, runChecks, verdict } from "./verify.ts";
 
@@ -69,9 +69,6 @@ export interface RunResult {
   readonly flagsFired: Readonly<Record<string, number>>;
 }
 
-/** The run token is good until the deadline, so the receipt must be written a little before it. */
-const BEFORE_DEADLINE_MS = 5_000;
-
 /**
  * Runs a task to its end, or goes on with one that another worker left. It throws only when there can be no receipt: the
  * contract is wrong, the record cannot be written, or another worker holds the run.
@@ -94,7 +91,7 @@ class TaskRun {
   readonly #repeats = new Repeats();
   readonly #journal: Journal;
   readonly #shared: SharedRetries;
-  readonly #sizes = new WeakMap<object, number>();
+  readonly #sizes = new Sizes();
   readonly #roles = new WeakMap<object, "steer">();
   #tools: ToolRunner | null = null;
   readonly #offered: readonly ToolSpec[];
@@ -131,7 +128,6 @@ class TaskRun {
         "the record has another contract for this run",
       );
     }
-    if (opened.run.receipt !== undefined) return this.#resultOf(opened.run.receipt);
     this.#control.listenToStore(store.interrupted);
     this.#control.listenToCaller(this.#deps.signal);
     const stopTimer = this.#limitTime(opened.run.created_at);
@@ -158,16 +154,8 @@ class TaskRun {
 
   /** The time limit of the contract and its deadline, whichever comes first. */
   #limitTime(createdAt: string): () => void {
-    const { caps, deadline_utc } = this.#contract;
-    const ends: { at: number; reason: string }[] = [];
-    if (caps.max_wall_ms !== undefined) {
-      ends.push({ at: Date.parse(createdAt) + caps.max_wall_ms, reason: "time_limit" });
-    }
-    if (deadline_utc !== undefined) {
-      ends.push({ at: Date.parse(deadline_utc) - BEFORE_DEADLINE_MS, reason: "deadline" });
-    }
-    const first = ends.sort((a, b) => a.at - b.at)[0];
-    if (first === undefined) return () => {};
+    const first = endOfTime(this.#contract, createdAt);
+    if (first === null) return () => {};
     const over = () => this.#control.end("budget_exhausted", first.reason);
     const left = first.at - this.#clock.now();
     if (left <= 0) {
@@ -345,7 +333,7 @@ class TaskRun {
     const { provider } = this.#deps;
     const spend = this.#spent();
     const turn = spend.turns;
-    const inputTokens = estimateTokens(this.#sizeOf(messages));
+    const inputTokens = estimateTokens(this.#sizes.of(messages));
     const wanted = Math.min(this.#settings.maxOutputTokens, model.maxOutputTokens);
     const room = spend.room(inputTokens, wanted);
     if (typeof room !== "number") {
@@ -501,19 +489,5 @@ class TaskRun {
         nowMs: this.#clock.now(),
       }),
     );
-  }
-
-  /** Bytes of the messages. Each one is measured once, because a message never changes after it was sent. */
-  #sizeOf(messages: readonly Message[]): number {
-    let bytes = 0;
-    for (const message of messages) {
-      let size = this.#sizes.get(message);
-      if (size === undefined) {
-        size = bytesOf(message);
-        this.#sizes.set(message, size);
-      }
-      bytes += size;
-    }
-    return bytes;
   }
 }

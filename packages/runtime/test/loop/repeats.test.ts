@@ -55,6 +55,23 @@ describe("a run", () => {
     expect((await run(worked.adapter)).receipt.terminal_state).toBe("succeeded");
   });
 
+  it("starts from zero after the call has worked, for the count and for the advice", async () => {
+    const ids = ["a", "b", "c", "d", "e"];
+    const { adapter, server } = await replay("openai", [...ids.map((id) => read(id)), done]);
+    const world = new World();
+    const outcomes = [false, false, true, false, false];
+    world.acts.set("read", () => ({ ok: outcomes.shift() === true, code: "ERR_TEST", text: "x" }));
+    expect((await run(adapter, { world })).receipt.terminal_state).toBe("succeeded");
+    const told = server.player.requests.slice(1).map((r) => r.request.messages.at(-1)?.text);
+    expect(told.map((what) => what?.includes("Do something different"))).toEqual([
+      false,
+      true,
+      false,
+      false,
+      true,
+    ]);
+  });
+
   it("does not count the same call three times in one answer as three", async () => {
     const three = calls(...["a", "b", "c"].flatMap((id) => read(id).chunks));
     const { adapter } = await replay("openai", [three, done]);

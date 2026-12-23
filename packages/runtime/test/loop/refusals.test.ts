@@ -105,6 +105,25 @@ describe.each(DIALECTS)("through %s", (dialect) => {
     expect(world.log).toEqual([]);
   });
 
+  it("the same defect three times ends the run, also when there is no call that could say it", async () => {
+    const cut = { chunks: [text("Μια μεγάλη")], finish: "length" };
+    const { adapter, server } = await replay(dialect, [cut, cut, cut, says(text("no"))]);
+    const { receipt } = await run(adapter);
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "repeated_failure" });
+    expect(server.player.requests).toHaveLength(3);
+    const last = (n: number) => server.player.requests[n]?.request.messages.at(-1)?.text;
+    expect(last(1)).not.toContain("Do something different");
+    expect(last(2)).toContain("Do something different");
+  });
+
+  it("a good answer in between starts both counts again", async () => {
+    const cut = { chunks: [text("Μια μεγάλη")], finish: "length" };
+    const good = (n: number) => calls(call(`r${n}`, "read"), args({ path: "note.md" }));
+    const turns = [1, 2, 3, 4, 5].flatMap((n) => [cut, good(n)]);
+    const { adapter } = await replay(dialect, [...turns, says(text("Ναι"))]);
+    expect((await run(adapter)).answer).toBe("Ναι");
+  });
+
   it("five answers in a row, each with another defect, end the run", async () => {
     const turns = [1, 2, 3, 4, 5, 6].map((n) => calls(call(`c${n}`, `missing_${n}`), args({})));
     const { adapter, server } = await replay(dialect, turns);

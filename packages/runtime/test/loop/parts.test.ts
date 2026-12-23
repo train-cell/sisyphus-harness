@@ -1,4 +1,5 @@
 /** The small parts of the loop on their own: order, output, spend, waits, the record in memory. */
+import type { Message } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { systemClock } from "../../src/clock.ts";
 import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
@@ -7,7 +8,7 @@ import { Journal } from "../../src/loop/journal.ts";
 import { CallOrder } from "../../src/loop/order.ts";
 import { shorten } from "../../src/loop/output.ts";
 import { DEFAULT_SETTINGS, settingsOf } from "../../src/loop/settings.ts";
-import { NO_USE, Spend } from "../../src/loop/spend.ts";
+import { bytesOf, NO_USE, Spend } from "../../src/loop/spend.ts";
 import { retryAfterMs } from "../../src/retry/retry-after.ts";
 import { testModel } from "../support/replay.ts";
 import { contractOf, START } from "../support/task.ts";
@@ -92,6 +93,21 @@ describe("what a run has used", () => {
     const other = new Spend({ max_cost_usd: 0.01 }, { ...testModel, price }, false);
     other.add(other.measure(null, true, 1_000, 0));
     expect(other.reached()).toBe("cost_limit");
+  });
+
+  it("measures a message by what is sent, not by what pi keeps with it", () => {
+    const result = (words: string, extra = {}): Message => ({
+      role: "toolResult",
+      toolCallId: "r1",
+      toolName: "read",
+      content: [{ type: "text", text: words }],
+      isError: false,
+      timestamp: 1,
+      ...extra,
+    });
+    const kept = { timestamp: 1_772_445_600_000, durationMs: 12_345, details: { a: 1 } };
+    expect(bytesOf(result("καλά", kept))).toBe(bytesOf(result("καλά")));
+    expect(bytesOf(result("καλάα"))).toBe(bytesOf(result("καλά")) + 2);
   });
 
   it("leaves room for an answer only up to the limit", () => {

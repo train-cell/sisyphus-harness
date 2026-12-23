@@ -142,6 +142,16 @@ describe.concurrent("kill -9", () => {
         point === "after" ? ["α.md", "β.md"] : ["β.md"],
       );
       expect(await effectsOf(run)).toEqual(["reconciled", "confirmed"]);
+      // Both workers wrote one conversation.
+      const { events } = await at.system.call("run.events", { run_id: run, limit: 500 });
+      const entries = events.flatMap((event) => {
+        const { entry_id } = event.payload as { entry_id?: string };
+        return entry_id === undefined ? [] : [entry_id];
+      });
+      const branch = await at.system.call("ledger.get_branch", {
+        leaf_entry_id: entries.at(-1) ?? "",
+      });
+      expect(branch.map((entry) => entry.entry_id)).toEqual(entries);
     },
     SLOW,
   );
@@ -215,6 +225,10 @@ describe("a first worker that still lives", () => {
         () => null,
         (error: { code?: string }) => error.code,
       );
+      let over = false;
+      first.then(() => {
+        over = true;
+      });
       await until(() => stoppedAt > 0, "the first worker has stopped");
       expect(lines()).toEqual([]);
 
@@ -224,9 +238,11 @@ describe("a first worker that still lives", () => {
       expect(Date.parse(later.run.updated_at)).toBeGreaterThan(stoppedAt);
       expect(later.run.lease_epoch).toBe(grant.run.lease_epoch + 1);
 
+      // It did not wait for the kernel to come back.
+      expect(over).toBe(true);
+      expect(await first).toMatch(/^ERR_/);
       // It finds its way back to the kernel, and its old lease is worth nothing.
       await way.mend();
-      expect(await first).toMatch(/^ERR_/);
       const again = await KernelRunStore.connect({ appHome: way.home, grant });
       const late = { type: "status", payload: { phase: "late" } } as const;
       await expect(again.append(late)).rejects.toMatchObject({ code: "ERR_STALE_LEASE" });

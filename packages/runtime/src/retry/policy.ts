@@ -60,8 +60,9 @@ export function classify(
   if (stoodStill) return of("timeout", "provider_timeout");
   if (status === null) return of("connection", "provider_unreachable");
   if (status >= 200 && status < 300) {
-    // The provider ended the answer itself, for example because of a content filter.
-    if (attempt.wire().finish !== null) return of(null, "provider_stopped");
+    // The provider ended the answer itself, for example because of a content filter. A reason without the end signal is
+    // no end: the answer was cut after it.
+    if (attempt.wire().ended) return of(null, "provider_stopped");
     return of("cut", "answer_cut");
   }
   if (status === 408) return of("timeout", "provider_timeout");

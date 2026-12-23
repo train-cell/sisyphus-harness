@@ -8,6 +8,7 @@ import type { ContractTypes } from "@harness/protocol";
 import type { ModelInfo } from "../providers/types.ts";
 import type { Counts } from "../providers/usage.ts";
 import { usageOf } from "../providers/usage.ts";
+import type { TaskContract } from "./ports.ts";
 
 export type Usage = ContractTypes["Usage"];
 type Caps = ContractTypes["BudgetCaps"];
@@ -45,6 +46,40 @@ export function bytesOf(message: Message): number {
   if (message.role === "toolResult") sent.push(message.toolCallId, message.toolName);
   if (message.role === "system") sent.push(message.toolsAdded);
   return Buffer.byteLength(JSON.stringify(sent));
+}
+
+/** The sizes of the messages of a run. Each one is measured once, because a message never changes after it was sent. */
+export class Sizes {
+  readonly #known = new WeakMap<Message, number>();
+
+  of(messages: readonly Message[]): number {
+    let bytes = 0;
+    for (const message of messages) {
+      const size = this.#known.get(message) ?? bytesOf(message);
+      this.#known.set(message, size);
+      bytes += size;
+    }
+    return bytes;
+  }
+}
+
+/** The run token is good until the deadline, so the receipt must be written a little before it. */
+const BEFORE_DEADLINE_MS = 5_000;
+
+/** When the time of a run is over: its own limit, counted from the submit, or its deadline, whichever comes first. */
+export function endOfTime(
+  { caps, deadline_utc }: TaskContract,
+  createdAt: string,
+): { readonly at: number; readonly reason: "time_limit" | "deadline" } | null {
+  const limit = Date.parse(createdAt) + (caps.max_wall_ms ?? Number.POSITIVE_INFINITY);
+  const deadline =
+    deadline_utc === undefined
+      ? Number.POSITIVE_INFINITY
+      : Date.parse(deadline_utc) - BEFORE_DEADLINE_MS;
+  if (Math.min(limit, deadline) === Number.POSITIVE_INFINITY) return null;
+  return limit <= deadline
+    ? { at: limit, reason: "time_limit" }
+    : { at: deadline, reason: "deadline" };
 }
 
 export class Spend {

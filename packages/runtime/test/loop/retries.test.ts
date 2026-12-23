@@ -1,7 +1,9 @@
 /** Repeats of model requests: when, how often, and what they never do (plan H8, 7.1). */
 import { afterEach, describe, expect, it } from "vitest";
+import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
+import type { ModelAttempt, ModelRequest, ProviderAdapter } from "../../src/providers/types.ts";
 import { SharedRetries } from "../../src/retry/policy.ts";
-import { closeRawServers, openaiSse, rawServer } from "../support/raw-server.ts";
+import { anthropicSse, closeRawServers, openaiSse, rawServer } from "../support/raw-server.ts";
 import {
   adapterFor,
   args,
@@ -13,7 +15,11 @@ import {
   says,
   text,
 } from "../support/replay.ts";
-import { lines, payloads, run, TestClock, World } from "../support/task.ts";
+import { contractOf, lines, payloads, run, TestClock, World } from "../support/task.ts";
+
+type Sse = { type: string };
+const use = { input_tokens: 5, output_tokens: 2 };
+const message = { id: "m", type: "message", role: "assistant", model: "replay-model" };
 
 afterEach(async () => {
   await closeReplays();
@@ -68,6 +74,9 @@ describe.each(DIALECTS)("through %s", (dialect) => {
       "answer_cut",
       "answer_cut",
     ]);
+    // What was cut is not part of the conversation.
+    const last = server.player.requests.at(-1)?.request.messages.map((message) => message.role);
+    expect(last).toEqual(["system", "user", "assistant", "tool"]);
     // The cut attempts used tokens, and nobody knows how many.
     expect(receipt.usage.output_tokens).toBeNull();
   });
@@ -87,6 +96,53 @@ describe.each(DIALECTS)("through %s", (dialect) => {
       // The provider did no work for it, so this is known.
       expect(receipt.usage).toMatchObject({ output_tokens: 0 });
     }
+  });
+});
+
+describe("an answer whose end never came", () => {
+  it("was cut, also when the provider had already said why it would end", async () => {
+    const answer = (words: string, ...end: { type: string }[]) => ({
+      body: anthropicSse([
+        { type: "message_start", message: { ...message, content: [], usage: use } } as Sse,
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } } as Sse,
+        {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: words },
+        } as Sse,
+        { type: "content_block_stop", index: 0 } as Sse,
+        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: use } as Sse,
+        ...end,
+      ]),
+    });
+    const server = await rawServer(answer("Έτοι"), answer("Έτοιμο", { type: "message_stop" }));
+    const result = await run(adapterFor("anthropic", server.url));
+    expect(result.answer).toBe("Έτοιμο");
+    expect(payloads(result.store, "retry")).toMatchObject([{ reason: "answer_cut" }]);
+  });
+
+  it("is not taken as an answer, also when the vendor library says that it is one", async () => {
+    const { adapter, server } = await replay("openai", [says(text("Έτοι")), done]);
+    let asked = 0;
+    const trusting: ProviderAdapter = Object.create(adapter, {
+      stream: {
+        value: (request: ModelRequest): ModelAttempt => {
+          const attempt = adapter.stream(request);
+          asked += 1;
+          const ended = asked > 1;
+          const wire = () => (ended ? attempt.wire() : { ...attempt.wire(), ended, finish: null });
+          return { ...attempt, wire };
+        },
+      },
+      dialects: { value: adapter.dialects },
+      id: { value: adapter.id },
+      local: { value: adapter.local },
+      model: { value: (id: string) => adapter.model(id) },
+    });
+    const { answer, store } = await run(trusting);
+    expect(answer).toBe("Έτοιμο");
+    expect(server.player.requests).toHaveLength(2);
+    expect(payloads(store, "retry")).toHaveLength(1);
   });
 });
 
@@ -165,6 +221,41 @@ describe("a provider that is silent", () => {
     });
     expect(lines(store).at(-1)).toBe("error cancelled");
     expect(server.player.requests).toHaveLength(1);
+  });
+});
+
+describe("a text that was cut", () => {
+  const read = calls(text("Διαβάζω"), call("r", "read"), args({ path: "note.md" }));
+  const cut = { chunks: [text("Διαβ")], finish: "cut" };
+
+  it("stays in the record also when the run ends with it", async () => {
+    class Slow extends MemoryRunStore {
+      override async text(words: string): Promise<void> {
+        await new Promise((next) => setTimeout(next, 5));
+        await super.text(words);
+      }
+    }
+    const { adapter } = await replay("openai", [cut]);
+    const { store } = await run(adapter, { ...rule(0), store: new Slow(contractOf()) });
+    expect(store.run.receipt?.state_reason).toBe("answer_cut");
+    expect(store.events.slice(-2).map((event) => event.event_type)).toEqual([
+      "token_delta",
+      "error",
+    ]);
+  });
+
+  it("does not count in the size of the next request", async () => {
+    const sizes: unknown[] = [];
+    for (const turns of [
+      [read, done],
+      [cut, read, done],
+    ]) {
+      const { adapter } = await replay("openai", [...turns.slice(0, -1), says(text("Έτοιμο"))]);
+      const { store } = await run(adapter);
+      sizes.push(payloads(store, "answer").at(-1)?.use);
+    }
+    expect(sizes[0]).toMatchObject({ tokens: expect.any(Number) });
+    expect(sizes[0]).toEqual(sizes[1]);
   });
 });
 

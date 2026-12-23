@@ -62,6 +62,8 @@ describe.each(DIALECTS)("through %s", (dialect) => {
     expectClean(store);
     expect(server.player.requests).toHaveLength(requests);
     expect(receipt.outstanding_effects).toEqual([]);
+    // What was not sent used nothing, and that is known.
+    if (requests === 0) expect(receipt.usage.output_tokens).toBe(0);
   });
 
   it("in the stream: what came so far is in the record, and no call of it runs", async () => {
@@ -79,6 +81,8 @@ describe.each(DIALECTS)("through %s", (dialect) => {
     // The provider worked on it, and nobody knows how much.
     expect(receipt.usage.output_tokens).toBeNull();
     expect(payloads(store, "answer")).toEqual([]);
+    // A cancel is no failure of the provider, so nothing says that the request will be repeated.
+    expect(payloads(store, "retry")).toEqual([]);
   });
 });
 
@@ -132,10 +136,30 @@ describe("in a tool", () => {
       signal.throwIfAborted();
       return { ok: true, text: "" };
     });
+    const planned: string[] = [];
+    const plan = world.plan.bind(world);
+    world.plan = async (call) => {
+      planned.push(call.callId);
+      return plan(call);
+    };
     const { store } = await run(adapter, { signal: stop.signal, world });
     expectClean(store);
     expect(world.writes.size).toBe(0);
     expect(store.effects.size).toBe(0);
+    expect(planned).toEqual(["r"]);
+  });
+
+  it("a change that the gate allows after the cancel does not begin", async () => {
+    const { adapter } = await replay("openai", turns().slice(1));
+    const stop = new AbortController();
+    const check = async () => {
+      stop.abort();
+      return { allow: true } as const;
+    };
+    const { store, world } = await run(adapter, { signal: stop.signal, gate: { check } });
+    expectClean(store);
+    expect(world.log).toEqual([]);
+    expect(lines(store).filter((line) => line.startsWith("tool_start"))).toEqual([]);
   });
 
   it("a change that was cut off is looked at, and the receipt is right about it", async () => {
@@ -171,6 +195,25 @@ describe("in a tool", () => {
     expectClean(store);
     expect(payloads(store, "tool_result")[0]?.code).toBe("ERR_NOT_STOPPED");
     expect(receipt.outstanding_effects).toMatchObject([{ target: "note.md", state: "unknown" }]);
+  });
+
+  it("and then the record breaks: there is no receipt, because nothing could write it", async () => {
+    const { adapter } = await replay("openai", turns());
+    const stop = new AbortController();
+    const store = new MemoryRunStore(contractOf());
+    const append = store.append.bind(store);
+    store.append = async (event) => {
+      if (event.type === "tool_result") throw new Error("the disk is gone");
+      return append(event);
+    };
+    const world = new World();
+    world.acts.set("read", () => {
+      stop.abort();
+      return { ok: true, text: "" };
+    });
+    const ended = run(adapter, { signal: stop.signal, store, world });
+    await expect(ended).rejects.toThrow("the disk is gone");
+    expect(store.run.receipt).toBeUndefined();
   });
 
   it.each(["plan", "gate", "check"])(

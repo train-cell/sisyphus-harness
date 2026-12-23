@@ -1,5 +1,6 @@
 /** Limits of turns, tokens, cost and time, and who may be asked at all (plan 5.4, H4, H8). */
 import { afterEach, describe, expect, it } from "vitest";
+import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
 import { Secret } from "../../src/providers/credentials.ts";
 import type { ModelInfo } from "../../src/providers/types.ts";
 import {
@@ -13,7 +14,7 @@ import {
   testModel,
   text,
 } from "../support/replay.ts";
-import { run, START, TestClock, World } from "../support/task.ts";
+import { contractOf, run, START, TestClock, World } from "../support/task.ts";
 
 afterEach(closeReplays);
 
@@ -136,6 +137,34 @@ describe("a limit ends the run with its own reason", () => {
     });
     const { receipt } = await run(adapter, { contract, clock, world });
     expect(receipt).toMatchObject({ terminal_state: "budget_exhausted", state_reason: reason });
+  });
+
+  it("of time: counted from the submit, not from the start of a worker", async () => {
+    const { adapter } = await replay("openai", [read("a"), done]);
+    const contract = { caps: { max_wall_ms: 60_000 } };
+    const clock = new TestClock();
+    const store = new MemoryRunStore(contractOf(contract), () => clock.now());
+    clock.pass(50_000);
+    const world = new World();
+    world.acts.set("read", () => {
+      clock.pass(10_000);
+      return { ok: true, text: "" };
+    });
+    const { receipt } = await run(adapter, { contract, clock, world, store });
+    expect(receipt.state_reason).toBe("time_limit");
+  });
+
+  it("of time: a clock that is set back does not end a run before it began", async () => {
+    const { adapter } = await replay("openai", [read("a"), done]);
+    const clock = new TestClock();
+    const world = new World();
+    world.acts.set("read", () => {
+      clock.pass(-3_600_000);
+      return { ok: true, text: "" };
+    });
+    const { receipt } = await run(adapter, { clock, world });
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect(receipt.finished_utc).toBe(receipt.started_utc);
   });
 
   it("of time: a run whose time was over before it began sends nothing", async () => {

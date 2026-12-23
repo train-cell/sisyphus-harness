@@ -170,6 +170,49 @@ describe("the second worker", () => {
     expect(payloads(store, "request").map((event) => event.turn)).toEqual([1, 2, 3, 4]);
   });
 
+  it("adds what the first one used to its own use", async () => {
+    const used = (turn: object) => ({
+      ...turn,
+      usage: { dialect: "openai", prompt_tokens: 10, completion_tokens: 5, cached_tokens: 0 },
+    });
+    const { store, world } = await die(at("verifying"), turns().map(used));
+    const { adapter } = await replay("openai", turns());
+    const { receipt } = await run(adapter, { store, world });
+    expect(receipt.usage).toMatchObject({ input_uncached_tokens: 30, output_tokens: 15 });
+  });
+
+  it("has the results in the order of the calls, not in the order in which they came", async () => {
+    const both = calls(...["r1", "r2"].flatMap((id) => [call(id, "read"), args({ path: id })]));
+    const { adapter, server } = await replay("openai", [both, both]);
+    const store = new MemoryRunStore(contractOf());
+    const world = new World();
+    let second = () => {};
+    const secondDone = new Promise<void>((done) => {
+      second = done;
+    });
+    world.acts.set("read", async ({ callId }) => {
+      if (callId === "r1") await secondDone;
+      return { ok: true, text: `από το ${callId}` };
+    });
+    const death = new Died();
+    const first = run(adapter, {
+      store,
+      world,
+      observe: ({ kind, ...written }) => {
+        const event = kind === "event" ? (written as { event: NewEvent }).event : null;
+        if (event?.type === "tool_result" && event.payload.call_id === "r2") second();
+        if (event?.payload.phase === "request" && event.payload.turn === 2) throw death;
+      },
+    });
+    await expect(first).rejects.toBe(death);
+    expect(payloads(store, "tool_result").map((event) => event.call_id)).toEqual(["r2", "r1"]);
+    const next = await replay("openai", [says(text("Έτοιμο"))]);
+    await run(next.adapter, { store: store.takeOver(), world });
+    const results = next.server.player.requests[0]?.request.messages.slice(-2);
+    expect(results?.map((message) => message.text)).toEqual(["από το r1", "από το r2"]);
+    expect(server.player.requests).toHaveLength(1);
+  });
+
   it("does not ask the model again when only the checks were missing", async () => {
     const { store, world } = await die(at("verifying"));
     const { adapter, server } = await replay("openai", [says(text("δεν ζητήθηκε"))]);

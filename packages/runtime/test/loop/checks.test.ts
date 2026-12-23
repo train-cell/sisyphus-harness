@@ -82,6 +82,23 @@ describe("a run succeeds", () => {
   });
 });
 
+describe("the answer of one check", () => {
+  it("does not count for another one", async () => {
+    // The first check says that the second one passed. The second one says that it failed.
+    const contract = { acceptance_checks: [check("nice", false), check("must", true)] };
+    const checks: CheckRunner = {
+      run: async ({ check_id }) => ({
+        check_id: "must",
+        outcome: check_id === "nice" ? "passed" : "failed",
+        detail: "x",
+      }),
+    };
+    const { adapter } = await replay("openai", [done]);
+    const { receipt } = await run(adapter, { contract, checks });
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "check_failed" });
+  });
+});
+
 describe("the flags", () => {
   const failsOnce = (): CheckRunner => {
     let times = 0;

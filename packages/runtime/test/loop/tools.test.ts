@@ -4,7 +4,7 @@ import { RuntimeError } from "../../src/errors.ts";
 import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
 import type { TaskContract, ToolGate } from "../../src/loop/ports.ts";
 import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
-import { contractOf, lines, payloads, READ, run, World } from "../support/task.ts";
+import { contractOf, lines, payloads, READ, run, TestClock, World } from "../support/task.ts";
 
 afterEach(closeReplays);
 
@@ -190,6 +190,25 @@ describe("a change", () => {
       expect(store.effects.size).toBe(1);
       expect(server.player.requests).toHaveLength(1);
     }
+  });
+
+  it("is not known when the look takes too long", async () => {
+    const { adapter } = await replay("openai", [calls(...edit("e1", "a.md")), done]);
+    const world = new World();
+    const clock = new TestClock();
+    let told = false;
+    const probe = (_effect: unknown, signal: AbortSignal) => {
+      signal.addEventListener("abort", () => {
+        told = true;
+      });
+      setImmediate(() => clock.pass(5_000));
+      return new Promise<never>(() => {});
+    };
+    Object.defineProperty(world, "probe", { value: probe });
+    world.acts.set("edit", () => ({ ok: false, text: "?", effect: "unknown" }));
+    const { receipt } = await run(adapter, { world, clock });
+    expect(receipt.state_reason).toBe("effect_unknown");
+    expect(told).toBe(true);
   });
 
   it("that the tool refused by itself needs no look", async () => {
