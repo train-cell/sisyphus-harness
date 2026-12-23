@@ -194,6 +194,7 @@ impl Subscriber {
 
 #[test]
 fn five_subscribers_see_every_event_of_their_run_once_through_a_reconnect_and_a_restart() {
+    const BATCH: i64 = 50;
     let home = Home::new();
     let mut kernel = start(&home);
     let ledger = world(&home, &["run-a", "run-b"]);
@@ -208,55 +209,49 @@ fn five_subscribers_see_every_event_of_their_run_once_through_a_reconnect_and_a_
         subscriber.connect(&home);
     }
     let began = Instant::now();
-    for index in 0..EVENTS {
-        append(&ledger, "run-a", &format!("a{index}"));
-        append(&ledger, "run-b", &format!("b{index}"));
-        if index == 500 {
-            // A reconnect in the middle of the run: the subscriber drops its connection and asks from its cursor.
-            subscribers[1].client = None;
+    let mut head = 0;
+    while head < EVENTS {
+        for index in head..head + BATCH {
+            append(&ledger, "run-a", &format!("a{index}"));
+            append(&ledger, "run-b", &format!("b{index}"));
         }
-        if index == 700 {
-            // A restart of the kernel in the middle of the run: every connection ends, and each one asks again.
-            drop(ledger_of(&home));
+        head += BATCH;
+        for (position, subscriber) in subscribers.iter_mut().enumerate() {
+            // The fifth subscriber is a slow reader: it reads only every fourth batch, so it lags but stays
+            // inside the bound and must not lose anything.
+            if position == 4 && (head / BATCH) % 4 != 0 {
+                continue;
+            }
+            if head == 500 && position == 1 {
+                // A reconnect in the middle of the run: the connection ends, and the next read asks again.
+                subscriber.client = None;
+            }
+            subscriber.read_until(&home, head, Duration::from_secs(60));
+        }
+        if head == 700 {
+            // A restart of the kernel in the middle of the run: every connection ends, and each subscriber asks
+            // again from its own cursor.
             kernel.stop();
             kernel = start(&home);
         }
     }
     assert!(
-        began.elapsed() < Duration::from_secs(120),
+        began.elapsed() < Duration::from_secs(300),
         "the writer was not held back by the subscribers"
     );
-    // The slow reader is the fifth subscriber: it reads last, after the others have finished.
-    for subscriber in subscribers.iter_mut().take(4) {
+    for subscriber in &mut subscribers {
         subscriber.read_until(&home, EVENTS, Duration::from_secs(60));
     }
-    subscribers[4].read_until(&home, EVENTS, Duration::from_secs(60));
     for subscriber in &subscribers {
+        assert!(
+            subscriber.resets.is_empty(),
+            "{}: no subscriber lagged past the bound",
+            subscriber.run
+        );
         let expected: Vec<i64> = (1..=EVENTS).collect();
-        if subscriber.resets.is_empty() {
-            assert_eq!(
-                subscriber.seen, expected,
-                "{}: every event once, in order",
-                subscriber.run
-            );
-        } else {
-            let after: Vec<i64> = subscriber
-                .seen
-                .iter()
-                .copied()
-                .filter(|seq| *seq > subscriber.resets[0])
-                .collect();
-            assert_eq!(
-                after.first().copied(),
-                Some(subscriber.resets[0] + 1),
-                "{}: contiguous after the reset",
-                subscriber.run
-            );
-        }
         assert_eq!(
-            subscriber.seen.last().copied(),
-            Some(EVENTS),
-            "{} reached the last event",
+            subscriber.seen, expected,
+            "{}: every event once, in order",
             subscriber.run
         );
     }

@@ -272,3 +272,48 @@ fn a_resume_starts_a_new_lease_epoch_and_the_old_one_is_stale() {
         "the same command gives the stored answer"
     );
 }
+
+#[test]
+fn a_feed_reports_a_gap_when_a_row_after_the_cursor_is_missing() {
+    let (home, ledger) = setup();
+    submit_goal(&ledger, "cmd-1", "Fix the parser").unwrap();
+    for n in 0..5 {
+        runs::append_event(&ledger, &event(0, Some(&format!("ev-{n}")), None, vec![])).unwrap();
+    }
+    let whole = runs::feed(&ledger, RUN, 0, 10).unwrap();
+    assert!(whole.contiguous, "no row is missing");
+    assert_eq!(
+        whole.record.last_seq, 5,
+        "the committed mark of the same commit"
+    );
+    assert_eq!(whole.events.len(), 5);
+    let connection = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    connection
+        .execute(
+            "DELETE FROM stream_events WHERE run_id = ?1 AND run_seq = 3",
+            [RUN],
+        )
+        .unwrap();
+    drop(connection);
+    assert!(
+        !runs::feed(&ledger, RUN, 0, 10).unwrap().contiguous,
+        "a row after 0 is missing"
+    );
+    assert!(
+        !runs::feed(&ledger, RUN, 2, 10).unwrap().contiguous,
+        "the gap is right after 2"
+    );
+    let after = runs::feed(&ledger, RUN, 3, 10).unwrap();
+    assert!(
+        after.contiguous,
+        "after the missing row the rows follow without a gap"
+    );
+    let seqs: Vec<i64> = after.events.iter().map(|event| event.run_seq).collect();
+    assert_eq!(seqs, vec![4, 5]);
+    assert!(
+        !runs::feed(&ledger, RUN, 6, 10).unwrap().contiguous,
+        "a cursor ahead of the committed mark is not contiguous"
+    );
+    let at_head = runs::feed(&ledger, RUN, 5, 10).unwrap();
+    assert!(at_head.contiguous && at_head.events.is_empty());
+}
