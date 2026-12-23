@@ -62,9 +62,11 @@ A vault has at most 20,000 Markdown files. With more, every operation says so an
 
 ## The search
 
-1. **Words.** Accents, capitals, final sigma and word forms do not matter: `ΘΥΡΕΣ` finds `θύρα`, `caching`
+1. **Words.** Accents, capitals, final sigma and endings do not matter: `ΘΥΡΕΣ` finds `θύρα`, `caching`
    finds `cache`. What you typed exactly comes first, so `ποτέ` comes before `πότε`. Names, paths and codes are
-   also kept whole (`src/index/reader.rs`).
+   also kept whole (`src/index/reader.rs`). A verb that changes inside is not found by its other form: `γράφω`
+   does not find `έγραψα`, and `write` does not find `written`. Two words that only look like forms of each other
+   may both be found (`κωδικός` and `κώδικας`, `news` and `new`), the typed one first.
 2. **Meaning,** only when the words found little or the best two notes contradict each other, and only with an embedding model on this machine that already
    answers. It is off until you name one.
 3. **A closer look** at a few notes, piece by piece, when the best ones are very close or contradict each other.
