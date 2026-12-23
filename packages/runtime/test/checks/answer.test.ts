@@ -1,0 +1,178 @@
+/** The strict checks of an answer, each with the input that breaks it (plan 7.1 step 3, H4). */
+import { describe, expect, it } from "vitest";
+import { checkAnswer, correctionFor } from "../../src/checks/answer.ts";
+import type { ToolShape } from "../../src/checks/arguments.ts";
+import { REFUSALS } from "../../src/checks/codes.ts";
+import type { WireCall, WireReport } from "../../src/providers/types.ts";
+
+const edit: ToolShape = {
+  name: "edit",
+  description: "changes a file",
+  parameters: {
+    type: "object",
+    properties: {
+      path: { type: "string" },
+      line: { type: "integer" },
+      note: { type: "string" },
+      tags: { type: "array", items: { type: "string" } },
+    },
+    required: ["path"],
+    additionalProperties: false,
+  },
+};
+const report: ToolShape = {
+  name: "report",
+  description: "takes an error",
+  parameters: {
+    type: "object",
+    properties: { code: { type: "string" }, detail: { type: "string" } },
+  },
+};
+const tools = new Map([edit, report].map((tool) => [tool.name, tool]));
+
+const good = '{"path":"σημείωση.md"}';
+const callOf = (extra: Partial<WireCall> = {}): WireCall => ({
+  id: "c1",
+  name: "edit",
+  args: good,
+  complete: true,
+  mixed: false,
+  ...extra,
+});
+const wireOf = (calls: WireCall[], extra: Partial<WireReport> = {}): WireReport => ({
+  calls,
+  ended: true,
+  finish: "tool_calls",
+  cutByLength: false,
+  tooLarge: false,
+  usage: null,
+  ...extra,
+});
+const codeOf = (calls: WireCall[], extra: Partial<WireReport> = {}) =>
+  checkAnswer(wireOf(calls, extra), tools).defect?.code ?? null;
+
+describe("an answer that may run", () => {
+  it("has whole calls with strict arguments that fit", () => {
+    const checked = checkAnswer(
+      wireOf([
+        callOf({ args: ' {"line": 3, "path":"δοκιμή/a b.md"} ' }),
+        callOf({ id: "c2", args: '{"path":"x","tags":["α","b"]}' }),
+      ]),
+      tools,
+    );
+    expect(checked.defect).toBeNull();
+    expect(checked.calls.map((call) => call.values)).toEqual([
+      { line: 3, path: "δοκιμή/a b.md" },
+      { path: "x", tags: ["α", "b"] },
+    ]);
+  });
+
+  it("may have no call, or a call without any argument text", () => {
+    expect(codeOf([])).toBeNull();
+    expect(codeOf([callOf({ name: "report", args: "" })])).toBeNull();
+    expect(codeOf([callOf({ name: "report", args: " \n" })])).toBeNull();
+  });
+
+  it("may have arguments that look like one of our own defects", () => {
+    const args = '{"code":"ERR_JSON_SYNTAX","detail":"from a log"}';
+    expect(codeOf([callOf({ name: "report", args })])).toBeNull();
+  });
+});
+
+describe("a call is refused", () => {
+  it.each<[string, Partial<WireCall>]>([
+    ["ERR_CALL_ID_MISSING", { id: "" }],
+    ["ERR_CALL_MIXED", { mixed: true }],
+    ["ERR_CALL_CUT", { complete: false }],
+    ["ERR_TOOL_UNKNOWN", { name: "delete_everything" }],
+    ["ERR_TOOL_UNKNOWN", { name: "Edit" }],
+    ["ERR_JSON_DUPLICATE_KEY", { args: '{"path":"a","path":"b"}' }],
+    ["ERR_JSON_DUPLICATE_KEY", { args: '{"path":"a","p\\u0061th":"b"}' }],
+    ["ERR_JSON_DUPLICATE_KEY", { args: '{"path":"a","note":{"x":1,"x":1}}' }],
+    ["ERR_JSON_NUMBER", { args: '{"path":"a","line":NaN}' }],
+    ["ERR_JSON_NUMBER", { args: '{"path":"a","line":Infinity}' }],
+    ["ERR_JSON_NUMBER", { args: '{"path":"a","line":-Infinity}' }],
+    ["ERR_JSON_NUMBER", { args: '{"path":"a","line":1e999}' }],
+    ["ERR_JSON_SYNTAX", { args: '{"path":"a"' }],
+    ["ERR_JSON_SYNTAX", { args: '{"path":"a"} and more' }],
+    ["ERR_JSON_SYNTAX", { args: "{'path':'a'}" }],
+    ["ERR_JSON_UNICODE", { args: '{"path":"\\ud83d"}' }],
+    ["ERR_JSON_DEPTH", { args: `${"[".repeat(80)}${"]".repeat(80)}` }],
+    ["ERR_ARGUMENTS_NOT_OBJECT", { args: '["a"]' }],
+    ["ERR_ARGUMENTS_NOT_OBJECT", { args: "null" }],
+    ["ERR_TOOL_ARGUMENTS", { args: "{}" }],
+    ["ERR_TOOL_ARGUMENTS", { args: '{"path":"a","unknown":1}' }],
+    // The vendor's check bends each of these until it fits.
+    ["ERR_TOOL_ARGUMENTS", { args: '{"path":"a","line":"42"}' }],
+    ["ERR_TOOL_ARGUMENTS", { args: '{"path":"a","line":1.5}' }],
+    ["ERR_TOOL_ARGUMENTS", { args: '{"path":7}' }],
+    ["ERR_TOOL_ARGUMENTS", { args: '{"path":"a","tags":"one"}' }],
+    ["ERR_TOOL_ARGUMENTS", { args: '{"path":"a","note":null}' }],
+  ])("%s: %o", (code, extra) => {
+    expect(codeOf([callOf(extra)])).toBe(code);
+  });
+
+  it("when its ID is there twice, and both calls say so", () => {
+    const checked = checkAnswer(wireOf([callOf(), callOf({ name: "report", args: "{}" })]), tools);
+    expect(checked.calls.map((call) => call.defect?.code)).toEqual([
+      "ERR_CALL_ID_DUPLICATE",
+      "ERR_CALL_ID_DUPLICATE",
+    ]);
+  });
+
+  it("when its arguments are too large, counted in bytes and not in letters", () => {
+    const limits = { maxCalls: 9, maxArgumentBytes: 40 };
+    const greek = '{"path":"αααααααααααααααααααα"}';
+    expect(greek.length).toBeLessThan(40);
+    expect(checkAnswer(wireOf([callOf({ args: greek })]), tools, limits).defect?.code).toBe(
+      "ERR_JSON_SIZE",
+    );
+    const latin = greek.replaceAll("α", "a");
+    expect(checkAnswer(wireOf([callOf({ args: latin })]), tools, limits).defect).toBeNull();
+  });
+});
+
+describe("a whole answer is refused", () => {
+  it("when the output limit cut it, also without a tool call", () => {
+    expect(codeOf([callOf()], { cutByLength: true })).toBe("ERR_ANSWER_LENGTH");
+    expect(codeOf([], { cutByLength: true })).toBe("ERR_ANSWER_LENGTH");
+  });
+
+  it("when it is too large, or has too many calls", () => {
+    expect(codeOf([], { tooLarge: true })).toBe("ERR_ANSWER_TOO_LARGE");
+    const many = Array.from({ length: 65 }, (_, index) => callOf({ id: `c${index}` }));
+    expect(codeOf(many)).toBe("ERR_CALLS_TOO_MANY");
+    expect(codeOf(many.slice(1))).toBeNull();
+  });
+
+  it("when one of its calls has a defect, and every call gets a text that says so", () => {
+    const calls = [callOf(), callOf({ id: "c2", args: '{"path":"μυστικό","path":"b"}' })];
+    const checked = checkAnswer(wireOf(calls), tools);
+    expect(checked.defect?.code).toBe("ERR_JSON_DUPLICATE_KEY");
+    const defect = checked.defect;
+    if (defect === null) throw new Error("no defect");
+    const [first, second] = checked.calls.map((call) => correctionFor(call, defect));
+    expect(first).toContain("nothing of this answer ran");
+    expect(second).toMatch(/^Not run\. ERR_JSON_DUPLICATE_KEY: /);
+    for (const line of [first, second]) {
+      expect(line).toContain("ERR_JSON_DUPLICATE_KEY");
+      expect(line?.length).toBeLessThan(400);
+      expect(line).not.toContain("μυστικό");
+    }
+  });
+
+  it("with a detail that names the place and is never long", () => {
+    const bent = checkAnswer(wireOf([callOf({ args: '{"path":"a","tags":[1]}' })]), tools);
+    expect(bent.defect?.detail).toBe("wrong type at tags.0");
+    const unknown = `{"path":"a",${Array.from({ length: 200 }, (_, i) => `"χ${i}":1`).join(",")}}`;
+    const long = checkAnswer(wireOf([callOf({ args: unknown })]), tools);
+    expect([...(long.defect?.detail ?? "")].length).toBeLessThanOrEqual(300);
+  });
+
+  it("with a text for every code", () => {
+    for (const [code, line] of Object.entries(REFUSALS)) {
+      expect(code).toMatch(/^ERR_[A-Z_]+$/);
+      expect(line.length).toBeGreaterThan(20);
+    }
+  });
+});
