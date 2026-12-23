@@ -128,7 +128,17 @@ pub fn spawn_at(app_home: &Path, env: &[(&str, &str)]) -> Kernel {
 
 /// The same, with more options on its command line.
 pub fn spawn_with(app_home: &Path, options: &[&str], env: &[(&str, &str)]) -> Kernel {
-    let mut child = Command::new(kernel_binary())
+    spawn_by(Command::new(kernel_binary()), app_home, options, env)
+}
+
+/// The same, by a command that becomes the kernel and gives it the words that follow.
+pub fn spawn_by(
+    mut program: Command,
+    app_home: &Path,
+    options: &[&str],
+    env: &[(&str, &str)],
+) -> Kernel {
+    let mut child = program
         .arg("--app-home")
         .arg(app_home)
         .arg("--stop-when-stdin-closes")
