@@ -51,6 +51,23 @@ describe("instructions", () => {
     expect(state(root)).toEqual(before);
   });
 
+  it("never bring a file of keys into the prompt, by its name or through a link", async () => {
+    const closed = [".env", "keys/id_rsa", ".netrc", "deploy/.git-credentials", "secrets.yaml"];
+    const files = Object.fromEntries(closed.map((path) => [path, `opaque ${RANDOM}\n`]));
+    const named = closed.map((path) => `@./${path}`).join(" ");
+    const root = folderWith({ ...files, "AGENTS.md": `See ${named} @./plain.md\n` });
+    symlinkSync(".env", join(root, "plain.md"));
+    const { instructions, notes } = await readProject(root);
+    expect(instructions.map(({ path }) => path)).toEqual(["AGENTS.md"]);
+    expect(JSON.stringify({ instructions, notes })).not.toContain(RANDOM);
+    expect(notes).toEqual(
+      [...closed, "plain.md"].map((path) => ({
+        path,
+        text: "it holds credentials, so it was not read",
+      })),
+    );
+  });
+
   it("with the same text count once, also through a link", async () => {
     const root = folderWith({ "AGENTS.md": "one\n", ".claude/CLAUDE.md": "one\n" });
     symlinkSync("AGENTS.md", join(root, "CLAUDE.md"));

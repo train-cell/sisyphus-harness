@@ -68,9 +68,13 @@ describe("credentials", () => {
       expect([name, isSecretName(name)]).toEqual([name, true]);
     for (const name of ["PATH", "NODE_ENV", "LOG_LEVEL", "HOME"])
       expect([name, isSecretName(name)]).toEqual([name, false]);
-    for (const path of [".env", "a/.env.local", "x/id_rsa", "server.pem", ".netrc"])
+    for (const path of [
+      ...[".env", "a/.env.local", "prod.env", "x/id_rsa", "id_ed25519.bak", "server.pem", "a.p8"],
+      ...[".netrc", ".git-credentials", ".pgpass", ".htpasswd", ".ssh/config", ".aws/credentials"],
+      ...["secrets.yaml", "a/Secrets.JSON", "credentials.toml", "service-account.json", "x.kdbx"],
+    ])
       expect([path, isPrivateFile(path)]).toEqual([path, true]);
-    for (const path of [".env.example", "keys.md", "environment.ts"])
+    for (const path of [".env.example", "keys.md", "environment.ts", "id_rsa.pub", "secrets.md"])
       expect([path, isPrivateFile(path)]).toEqual([path, false]);
   });
 });

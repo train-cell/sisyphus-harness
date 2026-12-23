@@ -65,8 +65,19 @@ function isExample(value: string): boolean {
 export const hasGap = (text: string): boolean =>
   /\[(?:private key|key|token|credential) removed\]/.test(text);
 
+const PRIVATE_NAMES: readonly RegExp[] = [
+  /^(?:[\w-]+)?\.env(?:\.(?!example$|sample$|template$).+)?$/i,
+  /^\.(?:envrc|netrc|npmrc|pypirc|pgpass|htpasswd|git-credentials)$/i,
+  /^(?:credentials?|secrets?|service-account[\w-]*)(?:\.(?:json|ya?ml|toml|ini|env|txt))?$/i,
+  /^auth\.json$/i,
+  /^id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?(?:\.(?!pub$).+)?$/i,
+  /\.(?:pem|p8|p12|pfx|ppk|jks|keystore|key|kdbx)$/i,
+];
+/** Folders in which other programs keep keys. */
+const PRIVATE_FOLDER = /(?:^|\/)\.(?:ssh|aws|gnupg|kube|azure|docker)\//i;
+
 /** Files that hold nothing but credentials. */
-export const isPrivateFile = (path: string): boolean =>
-  /(?:^|\/)(?:\.env(?:\.(?!example$)[^/]+)?|\.envrc|\.netrc|\.npmrc|\.pypirc|credentials(?:\.json)?|auth\.json|id_(?:rsa|dsa|ecdsa|ed25519)|[^/]+\.(?:pem|p12|pfx|jks|keystore|key))$/i.test(
-    path,
-  );
+export const isPrivateFile = (path: string): boolean => {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return PRIVATE_FOLDER.test(path) || PRIVATE_NAMES.some((form) => form.test(name));
+};
