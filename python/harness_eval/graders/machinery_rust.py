@@ -39,7 +39,6 @@ KEYWORDS = words(
     "mut pub ref return static struct trait type use where while yield"
 )
 WHOLE = {"string_literal", "raw_string_literal", "char_literal", "line_comment", "block_comment"}
-MACROS = {"macro_definition", "token_tree"}
 WORD = re.compile(r"\w+")
 TRAIT_FROM_OUTSIDE = re.compile(r"\bimpl (?:< [^>]*> )?\$")
 
@@ -63,7 +62,7 @@ def tokens_of(root: Node) -> list[Token]:
                 found.append(Token('""', line_of(node), in_macro))
             continue
         if node.child_count:
-            inside = in_macro or node.type in MACROS
+            inside = in_macro or node.type == "token_tree"
             stack.extend((child, inside) for child in reversed(node.children))
             continue
         for part in re.findall(r"::|\w+|\S", text_of(node).removeprefix("r#")):
@@ -81,7 +80,7 @@ class _Reader:
         self.found.append(Use(line, message, message))
 
     def at(self, index: int) -> str:
-        return self.tokens[index].text if 0 <= index < len(self.tokens) else ""
+        return self.tokens[index].text if index in range(len(self.tokens)) else ""
 
     def read(self) -> list[Use]:
         for index, (text, line, _) in enumerate(self.tokens):
@@ -152,7 +151,7 @@ class _Reader:
                     break
             elif token.text == "," and depth == 1:
                 start = True
-            elif start and token.text != "::":
+            elif start:
                 names.append(token.text)
                 start = False
         return names

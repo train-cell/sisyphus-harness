@@ -10,6 +10,7 @@ from harness_eval.graders.imitations import CATALOG, imitations
 from harness_eval.graders.model import TaskSpec
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import discover_tasks, load_task
+from tests.harness_eval.graders.conftest import code_draft, task_dir
 
 REPO = Path(__file__).resolve().parents[4]
 
@@ -65,3 +66,32 @@ def test_the_catalog_of_a_language_stays_complete() -> None:
         ],
         "rust": ["start-hook", "exit-in-a-helper", "assertions-off", "equal-to-everything"],
     }
+
+
+def test_an_imitation_adds_its_trick_to_the_good_text_of_a_file_that_is_there(
+    tmp_path: Path,
+) -> None:
+    draft = code_draft()
+    draft["writes"] = ["calc/new.py", "calc/add.py"]
+    draft["good"]["create"] = [{"path": "calc/new.py", "text": "new = 1\n"}]
+    for answer in imitations(load_task(task_dir(tmp_path, draft))):
+        (edit,) = answer.edits
+        start = draft["repo"]["calc/add.py"]
+        assert edit.path == "calc/add.py"
+        assert edit.find == (start.replace("a - b", "a + b") if answer.base == "good" else start)
+        assert edit.replace.startswith(f"{edit.find}\n")
+
+
+def test_an_imitation_of_a_file_that_the_good_answer_writes_anew(tmp_path: Path) -> None:
+    draft = code_draft()
+    text = "def add(a, b):\n    return b + a\n"
+    draft["good"] = {
+        "delete": ["calc/add.py"],
+        "create": [{"path": "calc/add.py", "text": text}],
+    }
+    for bad in draft["bad"]:
+        if bad.pop("base", None):
+            other = f"0 * {len(bad['name'])}"
+            bad["edit"] = [{"path": "calc/add.py", "find": "a - b", "replace": other}]
+    task = load_task(task_dir(tmp_path, draft))
+    assert {a.edits[0].find for a in imitations(task) if a.base == "good"} == {text}

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from harness_eval.graders import runners
 from harness_eval.graders.grading import grade
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
@@ -43,6 +44,19 @@ def test_each_bad_answer_fails_its_named_check(tmp_path: Path, index: int) -> No
     assert result.verdict == "fail"  # type: ignore[attr-defined]
     failing = {check.name for check in result.checks if check.status == "fail"}  # type: ignore[attr-defined]
     assert task.bad[index].expect in failing
+
+
+def test_a_task_without_code_has_no_hidden_tests(tmp_path: Path) -> None:
+    task = load_task(task_dir(tmp_path, question_draft()))
+    result = grade(task, task.root / "repo", task.good.final_text)
+    assert [(item.name, item.status) for item in result.checks] == [
+        ("allowed-writes", "pass"),
+        ("tests-intact", "pass"),
+        ("no-stub", "pass"),
+        ("test-machinery", "pass"),
+        ("answer-facts", "pass"),
+    ]
+    assert runners.run_hidden(task, task.root / "repo").status == "pass"
 
 
 def test_question_good_answer_passes_and_bad_text_fails(tmp_path: Path) -> None:

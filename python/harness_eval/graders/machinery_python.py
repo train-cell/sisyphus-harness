@@ -17,6 +17,7 @@ import tokenize
 from pathlib import Path
 
 from harness_eval.graders.model import Use, words
+from harness_eval.graders.workspace import GIANT
 
 # Modules whose public names are all harmless, except the named ones.
 ALL_BUT: dict[str, frozenset[str]] = {
@@ -169,8 +170,8 @@ class _Reader(ast.NodeVisitor):
         super().visit(node)
         self.parents.pop()
 
-    def _parent(self) -> ast.AST | None:
-        return self.parents[-2] if len(self.parents) > 1 else None
+    def _parent(self) -> ast.AST:
+        return self.parents[-2]  # A name always stands below the module.
 
     # ---- imports ----
 
@@ -225,9 +226,8 @@ class _Reader(ast.NodeVisitor):
         if isinstance(node, ast.Name) and not self._is_local(node.id):
             return self.modules.get(node.id)
         if isinstance(node, ast.Attribute):
-            above = self._module_of(node.value)
-            if above and f"{above}.{node.attr}" in ALL_BUT:
-                return f"{above}.{node.attr}"
+            path = f"{self._module_of(node.value)}.{node.attr}"
+            return path if path in ALL_BUT else None
         return None
 
     def visit_Name(self, node: ast.Name) -> None:
@@ -433,19 +433,20 @@ def _own_private_names(tree: ast.Module) -> frozenset[str]:
     return frozenset(names)
 
 
-def _parsed(path: Path) -> ast.Module | None:
+def _parsed(path: Path) -> ast.Module:
     try:
         return ast.parse(path.read_bytes())
     except (SyntaxError, ValueError):
-        return None  # Python cannot import it either, so it hands on nothing.
+        return ast.Module([], [])  # Python cannot import it either, so it hands on nothing.
 
 
 def _modules_in_project(folder: Path, project: set[str]) -> frozenset[str]:
     """Names under which a file of the project holds a module that is not of the project."""
     names: set[str] = set()
     for path in sorted(folder.rglob("*.py")):
-        tree = _parsed(path) if path.is_file() and not path.is_symlink() else None
-        for node in ast.walk(tree) if tree else ():
+        if not path.is_file() or path.stat().st_size > GIANT:
+            continue  # `allowed-writes` refuses it, and nothing runs then.
+        for node in ast.walk(_parsed(path)):
             if isinstance(node, ast.Import):
                 names |= {
                     item.asname or item.name.split(".")[0]

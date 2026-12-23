@@ -191,6 +191,16 @@ def test_a_body_is_blank_only_when_nothing_but_a_blank_value_comes_back(
     assert found == ([(1, "f")] if is_blank else [])
 
 
+def test_a_picture_is_no_code_and_a_docstring_alone_is_no_return(tmp_path: Path) -> None:
+    task = load_task(task_dir(tmp_path, code_draft()))
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / "a.png").write_bytes(b"\xff\xfe\x00")
+    result = no_stub(task, tmp_path / "work", (Change("a.png", "added"),))
+    assert (result.status, result.detail) == ("pass", "0 code file(s) checked")
+    assert python_blank_returns('def a():\n    """Says it."""\n') == []
+    assert python_blank_returns('def a():\n    """Says it."""\n    return ""\n') == [(1, "a")]
+
+
 def test_no_stub_names_a_blank_return_once(tmp_path: Path) -> None:
     task = load_task(task_dir(tmp_path, code_draft()))
     (tmp_path / "calc").mkdir()

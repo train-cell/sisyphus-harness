@@ -139,7 +139,7 @@ class _Reader:
         found: set[str] = set()
         for node in self.root.named_children:
             source = text_of(node.child_by_field_name("source"))[1:-1]
-            if node.type == "import_statement" and not source.startswith("."):
+            if not source.startswith("."):
                 for part in node.named_children:
                     if part.type == "import_clause":
                         found |= _pattern_names(part)
@@ -149,8 +149,7 @@ class _Reader:
         """`const all = Array.prototype`: a change of `all` changes the language."""
         found: set[str] = set()
         for node in walk(self.root):
-            name = node.child_by_field_name("name")
-            if node.type != "variable_declarator" or name is None or name.type != "identifier":
+            if node.type != "variable_declarator":
                 continue
             root, _ = _root_of(node.child_by_field_name("value"))
             if root is None:
@@ -158,7 +157,7 @@ class _Reader:
             start = text_of(root)
             foreign = start in self.library | found or not self._is_declared(root, start)
             if _is_prototype(root) or (root.type == "identifier" and foreign):
-                found.add(text_of(name))
+                found.add(text_of(node.child_by_field_name("name")))
         return found
 
     def read(self) -> list[Use]:
@@ -194,13 +193,13 @@ class _Reader:
             self.refuse(node, f"imports {name}, which is not on the list of plain modules")
 
     def _name(self, node: Node) -> None:
-        name, parent = text_of(node), node.parent
+        name = text_of(node)
         if "\\" in name:
             self.refuse(node, "hides a name behind an escape")
         elif name in REFUSED_NAMES and not self._is_declared(node, name):
             self.refuse(node, f"uses {name}")
         elif name in {"globalThis", "console"} and not self._is_declared(node, name):
-            part = _plain_member(node, parent)
+            part = _plain_member(node.parent)
             if part is None or part in REFUSED_NAMES or part.startswith("_"):
                 self.refuse(node, f"uses {name} for more than a named, plain part")
 
@@ -209,12 +208,9 @@ class _Reader:
         if called is not None and called.type == "import":
             self.refuse(node, "imports a module while it runs")
             return
-        if called is None or called.type != "member_expression":
-            return
         arguments = node.child_by_field_name("arguments")
-        first = arguments.named_children[0] if arguments and arguments.named_children else None
-        if text_of(called.child_by_field_name("property")) in CHANGERS and first is not None:
-            self._change(node, first, whole=True)
+        if arguments and arguments.named_children and CHANGERS & _steps_of(called):
+            self._change(node, arguments.named_children[0], whole=True)
 
     def _change(self, node: Node, target: Node | None, whole: bool = False) -> None:
         """Refuses a change of something that this file did not make: the language or Node."""
@@ -264,15 +260,12 @@ def _steps_of(node: Node | None) -> set[str]:
 def _is_prototype(node: Node) -> bool:
     """`Object.getPrototypeOf(x)`"""
     called = node.child_by_field_name("function") if node.type == "call_expression" else None
-    return called is not None and "getPrototypeOf" in _steps_of(called)
+    return "getPrototypeOf" in _steps_of(called)
 
 
-def _plain_member(node: Node, parent: Node | None) -> str | None:
-    if parent is None or parent.type != "member_expression":
-        return None
-    if parent.child_by_field_name("object") != node:
-        return None
-    part = text_of(parent.child_by_field_name("property"))
+def _plain_member(parent: Node | None) -> str | None:
+    """`log` for the parent of `console` in `console.log`."""
+    part = text_of(parent.child_by_field_name("property")) if parent else ""
     return part if re.fullmatch(r"\w+", part) else None
 
 
@@ -282,8 +275,6 @@ def uses(source: bytes, path: str, folder: Path) -> list[Use]:
         text = source.decode("utf-8")
     except UnicodeDecodeError:
         return [Use(1, "encoding", "is not written in UTF-8")]
-    language = language_of(path) or "typescript"
-    root, broken = parse(Source(path, tuple(text.split("\n")), False), text, language)
-    if broken:
-        return []  # The stub audit reports a file that does not parse, and the tests fail on it.
+    # The stub audit reports a file that does not parse, and the tests fail on it.
+    root, _ = parse(Source(path, tuple(text.split("\n")), False), text, str(language_of(path)))
     return _Reader(root, path).read()

@@ -26,8 +26,6 @@ def allowed_writes(task: TaskSpec, changes: tuple[Change, ...]) -> CheckResult:
         return CheckResult(
             "allowed-writes", FAIL, "changed outside the allowed files: " + ", ".join(outside)
         )
-    if not changes:
-        return CheckResult("allowed-writes", PASS, "no file changed")
     return CheckResult("allowed-writes", PASS, f"{len(changes)} allowed file(s) changed")
 
 
@@ -48,11 +46,9 @@ def visible_tests_intact(task: TaskSpec, start: dict[str, str], end: dict[str, s
 
 def _blank_body(body: list[ast.stmt]) -> bool:
     """True when a function does nothing but return a blank value, after an optional docstring."""
-    statements = body
-    first = statements[0] if statements else None
+    statements, first = body, body[0]
     if (
-        len(statements) > 1
-        and isinstance(first, ast.Expr)
+        isinstance(first, ast.Expr)
         and isinstance(first.value, ast.Constant)
         and isinstance(first.value.value, str)
     ):
@@ -104,7 +100,7 @@ def no_stub(task: TaskSpec, folder: Path, changes: tuple[Change, ...]) -> CheckR
         audit = audit_source(change.path, text)
         findings += [finding.render() for finding in audit]
         if language_of(change.path) == "python":
-            audited = {finding.line for finding in audit if finding.rule == "placeholder-return"}
+            audited = {finding.line for finding in audit}
             findings += [
                 f"{change.path}:{line}: placeholder-return: {name} does nothing but return a "
                 "blank value"

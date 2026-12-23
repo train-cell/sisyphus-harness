@@ -140,14 +140,47 @@ def test_a_long_follow_up_is_refused(tmp_path: Path) -> None:
 
 # ---------- literals that must survive ----------
 
-REQUIRED_LITERAL_CATEGORIES = {"code", "path", "flag", "url", "name", "number", "quote"}
+REQUIRED_LITERAL_CATEGORIES = ["code", "flag", "name", "number", "path", "quote", "url"]
 
 
 def test_at_least_thirty_literal_cases_cover_every_category() -> None:
     model = load_literals(CONTRACTS / "literals.json")
     assert len(model.cases) >= 30
     covered = {category for case in model.cases for category in case.categories}
-    assert covered >= REQUIRED_LITERAL_CATEGORIES
+    assert sorted(covered) == REQUIRED_LITERAL_CATEGORIES
+
+
+@pytest.mark.parametrize("category", REQUIRED_LITERAL_CATEGORIES)
+def test_literal_cases_without_one_category_are_refused(tmp_path: Path, category: str) -> None:
+    def change(data: dict[str, Any]) -> None:
+        other = "code" if category != "code" else "path"
+        for case in data["cases"]:
+            left = [item for item in case["categories"] if item != category]
+            case["categories"] = left or [other]
+
+    with pytest.raises(ContractError, match=f"ERR_CONTRACT_LITERAL: no case for {category}$"):
+        load_literals(_copy_with(tmp_path, "literals.json", change))
+
+
+def test_the_smallest_allowed_contracts_load(tmp_path: Path) -> None:
+    """Exactly 30 literals and 12 follow-ups, and a summary that lost every pinned field."""
+
+    def thirty(data: dict[str, Any]) -> None:
+        for case in data["cases"][30:]:
+            data["cases"][0]["categories"] += case["categories"]
+        data["cases"] = data["cases"][:30]
+
+    def twelve(data: dict[str, Any]) -> None:
+        data["cases"] = data["cases"][:12]
+
+    def every_one(data: dict[str, Any]) -> None:
+        data["cases"][0]["summary_drops"] = data["pinned_fields"]
+
+    assert len(load_literals(_copy_with(tmp_path, "literals.json", thirty)).cases) == 30
+    follow_ups = load_greek_follow_ups(_copy_with(tmp_path, "greek-follow-ups.json", twelve))
+    assert len(follow_ups.cases) == 12
+    pinned = load_pinned_state(_copy_with(tmp_path, "pinned-state.json", every_one))
+    assert len(pinned.cases[0].summary_drops) == 10
 
 
 def test_a_literal_missing_from_its_text_is_refused(tmp_path: Path) -> None:
@@ -337,6 +370,10 @@ def _rank(edit: Callable[[dict[str, Any]], object]) -> Edit:
     return lambda d: _void(edit(_first(d, kind="ambiguous_rank")))
 
 
+def _keep_active(case: dict[str, Any]) -> None:
+    case["candidates"] = [c for c in case["candidates"] if c["name"] == case["active_project"]]
+
+
 BROKEN: list[tuple[str, str, Edit]] = [
     ("pinned-state", "names other fields", lambda d: d["pinned_fields"].reverse()),
     ("pinned-state", "lacks one before", lambda d: _void(d["cases"][0]["before"].popitem())),
@@ -373,6 +410,21 @@ BROKEN: list[tuple[str, str, Edit]] = [
     ),
     ("greek-follow-ups", "has eleven cases", lambda d: d.update(cases=d["cases"][:11])),
     ("literals", "has 29 cases", lambda d: d.update(cases=d["cases"][:29])),
+    (
+        "pinned-state",
+        "lacks the same one before and after",
+        lambda d: _void([d["cases"][0][when].popitem() for when in ("before", "after")]),
+    ),
+    (
+        "projects",
+        "knows only the active project",
+        lambda d: _keep_active(_first(d, kind="wrong_project")),
+    ),
+    (
+        "greek-search",
+        "ranks two others",
+        _rank(lambda c: c.update(documents=[_other_document(c), _other_document(c).upper()])),
+    ),
     ("rollback", "restores another file", _clean("restored_sha256", "0" * 64)),
     ("rollback", "leaves another file", _clean("live_sha256_after", "0" * 64)),
     ("rollback", "restores with an error", _clean("error", "ERR_LIVE_DRIFT")),

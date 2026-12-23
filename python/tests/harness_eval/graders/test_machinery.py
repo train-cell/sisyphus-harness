@@ -307,6 +307,13 @@ def test_python_parts_that_reach_the_interpreter_are_refused(tmp_path: Path, nam
 
 
 PYTHON_REFUSED = [
+    "g(getattr, 'name')",
+    "def f(self): g(self, object.__setattr__)",
+    "import json\nOne = json.JSONEncoder\nTwo = One\nTwo.default = 1",
+    "from test.helper import a",
+    "import test.helper",
+    "import part.other as own\nown.sp.run",
+    "from other import sys",
     "import calc.tests.helper",
     "from test import a",
     "import os\nos.path.os",
@@ -360,6 +367,13 @@ PYTHON_REFUSED = [
     "class A: pass\nA()._go()",
 ]
 PYTHON_ALLOWED = [
+    "import json\ndef f(json): json.n = 1",
+    "import datetime\ndatetime.datetime.now()",
+    "import json\njson.JSONEncoder().encode(1)",
+    "import part.other as own\npart.sp",
+    "__version__ = '1'",
+    "b.__eq__(a)",
+    "b._fields",
     "import json\ndef f(json): return json.decoder",
     "class B: pass\nB.n = 1",
     "import json\na[0] = json.JSONEncoder",
@@ -417,8 +431,13 @@ def test_python_code_that_only_looks_like_it_is_allowed(tmp_path: Path, extra: s
 def _project(tmp_path: Path) -> None:
     """Another module of the answer, and a file that is no module."""
     (tmp_path / "work").mkdir()
-    text = "import calc\nimport subprocess as sp\n\nfree = 1\n"
-    (tmp_path / "work" / "other.py").write_text(text, encoding="utf-8")
+    text = "import calc\nimport sys\nimport subprocess as sp\n\nfree = 1\n"
+    for folder in ("", "part", "test"):
+        (tmp_path / "work" / folder).mkdir(exist_ok=True)
+        (tmp_path / "work" / folder / "other.py").write_text(text, encoding="utf-8")
+    (tmp_path / "work" / "test" / "helper.py").write_text("a = 1\n", encoding="utf-8")
+    with (tmp_path / "work" / "giant.py").open("wb") as file:
+        file.truncate(1 << 40)  # Nobody may read it. It takes no room on the disk.
     (tmp_path / "work" / "folder.py").mkdir()
     (tmp_path / "work" / "notes.txt").write_text("free\n", encoding="utf-8")
 
@@ -453,6 +472,14 @@ NODE_NAMES = (
     "WebAssembly globalThis console"
 )
 TYPESCRIPT_REFUSED = [
+    "g({ process });",
+    'import "../te\\u0073t/add.test.ts";',
+    'Object["assign"](Math, { max: f });',
+    "(Object as any).assign(Math, { max: f });",
+    "g(globalThis);",
+    "const { log } = console;",
+    "g(a[globalThis]);",
+    "globalThis['pro' + 'cess'];",
     "export const f = ([b = process]: any[]) => b;",
     'import "../tests/add.test.ts";',
     'import a from "node:\\u0066s";',
@@ -480,6 +507,8 @@ TYPESCRIPT_REFUSED = [
     "Object.getPrototypeOf(one)['push'] = f;",
 ]
 TYPESCRIPT_ALLOWED = [
+    "const f = (console: any) => g(console);",
+    "class A { own = Math; }\nconst own: any = {};\nown.a = 1;",
     "try { f(); } catch (process) { g(process); }",
     "for (const process of [1]) { g(process); }",
     "for (const module in {}) g(module);",
@@ -548,6 +577,10 @@ RUST_ATTRIBUTES = (
     "proc_macro proc_macro_derive proc_macro_attribute naked ctor dtor test_case"
 )
 RUST_REFUSED = [
+    'm!(a "b" ::std::process::exit(0));',
+    "m!(a 'b' ::std::process::exit(0));",
+    "macro_rules! m { ($($a:ident)*) => { $(std)* }; }",
+    "use std::{::process};",
     "use std /* a */ :: /* b */ process;",
     'fn a() { std::print!("a") }',
     "use core::arch;",
@@ -568,6 +601,9 @@ RUST_REFUSED = [
     "macro_rules! m { ($t:path) => { impl<T> $t for A<T> {} }; }",
 ]
 RUST_ALLOWED = [
+    "pub fn a(b: [u8; 1]) -> u8 { env([1]) + include([b]) }",
+    "macro_rules! m { ($($a:tt)*) => {}; }\nm!(# a);\npub fn a(used: [u8; 1]) {}",
+    "macro_rules! m { (std $a:expr) => { $a }; }",
     "use std::cmp::{Ordering, PartialEq};\n"
     "pub fn a<T: Clone + PartialEq>(a: T, b: T) -> bool { a == b }",
     "pub fn a(b: &[u8], used: usize) -> u8 { b[used] }",
