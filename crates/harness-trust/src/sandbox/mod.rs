@@ -16,6 +16,7 @@ mod plan;
 mod run;
 pub mod seatbelt;
 pub mod seccomp;
+mod streams;
 mod wall;
 pub mod warden;
 
@@ -23,6 +24,7 @@ pub use git::git_folders;
 pub use overlay::Overlay;
 pub use plan::Plan;
 pub use run::{End, Outcome, Stop};
+pub use streams::only_streams;
 pub use warden::Warden;
 
 use crate::error::Result;

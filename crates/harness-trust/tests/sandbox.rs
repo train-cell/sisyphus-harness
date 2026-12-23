@@ -12,9 +12,12 @@ mod common;
 use common::{probe_path, warden};
 use harness_trust::Code;
 use harness_trust::sandbox::{End, Outcome, Overlay, Sandbox, SandboxSpec, Stop, git_folders};
+use nix::fcntl::{FcntlArg, FdFlag, fcntl};
 use std::fs;
+use std::io::{Seek, SeekFrom};
 use std::net::TcpListener;
 use std::num::NonZeroU16;
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -184,6 +187,24 @@ fn files_of_the_home_and_of_others_are_closed() {
         place.inside(&["read", text(&place.project.join("link"))]),
         REFUSED
     );
+}
+
+/// A program can use a file that is open already, whatever the sandbox says about its path. The kernel can have such files from the
+/// program that started it. And macOS makes a pipe first and closes it for children after that, so a command that starts between
+/// the two would get a pipe of another run.
+#[test]
+fn a_command_gets_no_open_file_of_its_kernel() {
+    let place = place();
+    let file = fs::File::open(place.home.join("key")).unwrap();
+    fcntl(&file, FcntlArg::F_SETFD(FdFlag::empty())).unwrap();
+    let text = format!("cat <&{}", file.as_raw_fd());
+    let argv = ["/bin/sh", "-c", &text];
+    let outside = Command::new(argv[0]).args(&argv[1..]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&outside.stdout), "planted");
+    (&file).seek(SeekFrom::Start(0)).unwrap();
+    let inside = place.run(&place.spec(&argv));
+    assert_eq!(String::from_utf8_lossy(&inside.stdout), "");
+    assert_ne!(inside.end, End::Exited(0));
 }
 
 /// The one question about the real home: can a program in the sandbox list it.

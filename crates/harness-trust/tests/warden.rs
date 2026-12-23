@@ -11,6 +11,7 @@ use common::{probe_path, warden};
 use harness_trust::sandbox::warden::watch;
 use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop};
 use harness_trust::{Code, Result};
+use nix::fcntl::{FcntlArg, FdFlag, fcntl};
 use nix::sys::signal::{Signal, kill};
 use nix::sys::stat::Mode;
 use nix::unistd::{Pid, mkfifo};
@@ -173,6 +174,24 @@ fn only_the_kernel_and_the_warden_have_the_pipe() {
             }
         });
     }
+}
+
+/// The warden lives as long as its command. With a copy of a pipe of another run it would keep that run waiting.
+#[test]
+fn the_warden_has_no_open_file_of_its_kernel() {
+    let place = place();
+    let path = place.project.join("open");
+    let file = fs::File::create(&path).unwrap();
+    fcntl(&file, FcntlArg::F_SETFD(FdFlag::empty())).unwrap();
+    let outcome = place.run_and("while [ ! -e end ]; do sleep 0.05; done", |folder| {
+        let warden = warden_of(folder);
+        let holders = open_files().into_iter().filter(|(_, name)| *name == path);
+        let holders: BTreeSet<i32> = holders.map(|(pid, _)| pid).collect();
+        place.says("end", "");
+        assert!(holders.contains(&std::process::id().cast_signed()));
+        assert!(!holders.contains(&warden), "{holders:?} {warden}");
+    });
+    assert_eq!(outcome.unwrap().end, End::Exited(0));
 }
 
 #[test]

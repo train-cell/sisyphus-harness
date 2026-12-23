@@ -12,6 +12,7 @@
 
 use super::folder::PrivateFolder;
 use super::members::{Look, Looks};
+use super::streams::only_streams;
 use super::wall::unavailable;
 use crate::error::{Code, Result, io_error};
 use nix::fcntl::{FcntlArg, OFlag, fcntl};
@@ -83,7 +84,10 @@ impl Warden {
             .write(true)
             .open(folder.life())
             .map_err(failed)?;
-        let child = Command::new(&self.program)
+        let mut command = Command::new(&self.program);
+        // With a pipe of another run it would keep that run waiting.
+        only_streams(&mut command);
+        let child = command
             .arg(WORD)
             .arg(folder.top())
             .env_clear()
