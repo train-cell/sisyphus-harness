@@ -79,6 +79,12 @@ fn age_everything(home: &Home) {
             [],
         )
         .unwrap();
+    connection
+        .execute(
+            "UPDATE blob_access SET stored_at = '2020-01-01T00:00:00.000Z'",
+            [],
+        )
+        .unwrap();
     let old = SystemTime::now() - Duration::from_secs(60 * 60 * 24 * 365);
     for entry in fs::read_dir(home.path().join("store").join("blobs")).unwrap() {
         let file = File::options()

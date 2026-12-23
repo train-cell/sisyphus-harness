@@ -11,6 +11,7 @@ pub mod home;
 pub mod line;
 pub mod lock;
 pub mod logs;
+pub mod maintenance;
 pub mod methods;
 pub mod peer;
 pub mod rules;

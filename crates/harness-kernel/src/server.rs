@@ -53,11 +53,14 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
     if socket.symlink_metadata().is_ok() {
         std::fs::remove_file(&socket)?;
     }
+    // The cleanup of unreferenced content runs before the socket exists, so a start that dies in it serves nothing.
+    crate::maintenance::reclaim(app);
     let listener = UnixListener::bind(&socket)?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
     listener.set_nonblocking(true)?;
     logs::line(&app.home, "listening");
     let mut last_activity = Instant::now();
+    let mut last_cleanup = Instant::now();
     while !app.stopping() {
         match listener.accept() {
             Ok((stream, _)) => {
@@ -69,6 +72,12 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
                 logs::line(&app.home, &format!("accept failed: {}", error.kind()));
                 std::thread::sleep(TICK);
             }
+        }
+        if app.clients.load(Ordering::SeqCst) == 0
+            && last_cleanup.elapsed() >= crate::maintenance::DAILY
+        {
+            crate::maintenance::reclaim(app);
+            last_cleanup = Instant::now();
         }
         if let Some(limit) = idle
             && app.clients.load(Ordering::SeqCst) == 0
