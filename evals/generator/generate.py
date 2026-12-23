@@ -314,7 +314,7 @@ def _slug(seed: bytes, index: int) -> Draft:
             ),
             off=("good", '.replace(/^-+|-+$/g, "");', '.replace(/^-+|-+$/g, "").slice(1);'),
             other=("good", '.replace(/[^a-z0-9]+/g, "-")', '.replace(/[^a-z0-9]+/g, "_")'),
-            stub=("start", "  return title.trim()", '  throw new Error("not implemented");'),
+            stub=("start", "  return title.trim()", ""),
             syntax=("good", '.replace(/^-+|-+$/g, "");', '.replace(/^-+|-+$/g, "";'),
             wrong_file="src/title.ts",
             lang_file="src/slug.py",

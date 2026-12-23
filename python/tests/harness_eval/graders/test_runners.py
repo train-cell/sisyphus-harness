@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ REPO = Path(__file__).resolve().parents[4]
 
 
 def _task(task_id: str) -> TaskSpec:
-    for folder in discover_tasks(REPO, ["dev"]):
+    for folder in discover_tasks(REPO, ("dev",)):
         if folder.name == task_id:
             return load_task(folder)
     raise AssertionError(f"no dev task {task_id}")
@@ -123,7 +124,7 @@ def test_judge_names_refuses_missing_extra_skipped_and_repeated_names() -> None:
 
 
 def test_the_name_scan_finds_every_test_the_writer_counted() -> None:
-    for folder in [*discover_tasks(REPO, ["dev"]), *discover_tasks(REPO, ["frozen"])]:
+    for folder in [*discover_tasks(REPO, ("dev",)), *discover_tasks(REPO, ("frozen",))]:
         task = load_task(folder)
         if task.code_language == "none":
             continue
@@ -134,7 +135,23 @@ def test_a_missing_interpreter_is_an_error_not_a_pass(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     task = _task("py-invoice-rounding")
-    monkeypatch.setattr(runners.sys, "executable", "")
+    monkeypatch.setattr(sys, "executable", "")
     result = runners.run_hidden(task, _work(tmp_path, task, {}))
     assert result.status == "error"
     assert "cannot run" in result.detail
+
+
+def test_tap_directives_are_never_passes() -> None:
+    text = "\n".join(
+        [
+            "ok 1 - adds",
+            "ok 2 - subtracts # CANCELLED later",
+            "ok 3 - divides # SKIP",
+            "ok 4 - multiplies # FREE",
+            "not ok 5 - fails",
+        ]
+    )
+    outcomes = runners.tap_outcomes(text, files=[])
+    statuses = [outcomes[name][0].status for name in ("adds", "subtracts", "divides", "multiplies")]
+    assert statuses == ["pass", "skip", "skip", "skip"]
+    assert outcomes["fails"][0].status == "fail"

@@ -31,7 +31,7 @@ TAIL = 1200
 NOT_TRUSTED = "ERR_TEST_RUN_NOT_TRUSTED"
 TRUSTED_PYTHON = Path(__file__).with_name("trusted_unittest.py")
 TS_TITLE = re.compile(r'\btest\(\s*"([^"]+)"')
-TS_LINE = re.compile(r"^\s*(not ok|ok) \d+ - (.+?)\s*(?:# (SKIP|TODO)\b.*)?$", re.MULTILINE)
+TS_LINE = re.compile(r"^\s*(not ok|ok) \d+ - (.+?)\s*(?:# ([A-Z]+)\b.*)?$", re.MULTILINE)
 RUST_TEST = re.compile(r"#\[test\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?fn\s+(\w+)")
 RUST_LINE = re.compile(r"^test (\w+) \.\.\. (ok|FAILED|ignored)\b", re.MULTILINE)
 RUST_STATUS = {"ok": "pass", "FAILED": "fail", "ignored": "skip"}
@@ -151,6 +151,12 @@ def _typescript(work: Path, canary: str, word: str, timeout_s: int, workdir: Pat
             output=ran.text, problem=f"{NOT_TRUSTED}: no report was written (exit {ran.code})"
         )
     text = report.read_text(encoding="utf-8")
+    return Trusted(tap_outcomes(text, files), output=text)
+
+
+def tap_outcomes(text: str, files: list[str]) -> dict[str, list[Outcome]]:
+    """Read a TAP report. Any directive after '#' (for example SKIP) makes a test a skip,
+    which the judge never counts as a pass."""
     outcomes: dict[str, list[Outcome]] = {}
     for match in TS_LINE.finditer(text):
         name = match.group(2).strip()
@@ -158,7 +164,7 @@ def _typescript(work: Path, canary: str, word: str, timeout_s: int, workdir: Pat
             continue  # the file's own entry, not a test
         status = "skip" if match.group(3) else "pass" if match.group(1) == "ok" else "fail"
         outcomes.setdefault(name, []).append(Outcome(status, ""))
-    return Trusted(outcomes, output=text)
+    return outcomes
 
 
 def _rust(work: Path, canary: str, word: str, timeout_s: int, workdir: Path) -> Trusted:

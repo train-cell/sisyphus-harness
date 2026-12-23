@@ -192,3 +192,15 @@ def test_machinery_refuses_a_new_rust_exit_hook_but_keeps_the_start_exit(tmp_pat
         machinery_check(hook_root, "rust", hooked, _changes(("src/main.rs", "modified"))).status
         == "fail"
     )
+
+
+def test_the_grader_and_generator_sources_pass_the_stub_audit() -> None:
+    from harness_eval.stub_audit.audit import audit_source
+
+    repo = Path(__file__).resolve().parents[4]
+    sources = sorted((repo / "python" / "harness_eval" / "graders").glob("*.py"))
+    sources.append(repo / "evals" / "generator" / "generate.py")
+    found = []
+    for path in sources:
+        found += audit_source(path.relative_to(repo).as_posix(), path.read_text(encoding="utf-8"))
+    assert [f"{item.path}:{item.line} {item.message}" for item in found] == []
