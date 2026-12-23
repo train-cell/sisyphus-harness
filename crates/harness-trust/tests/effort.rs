@@ -5,8 +5,14 @@ use harness_protocol::contracts_generated::run_generated::RunMode;
 use harness_trust::paths::PathGuard;
 use harness_trust::permission::{Decision, Engine, RunRights};
 use harness_trust::rules::{RuleSet, Verdict};
+use nix::time::{ClockId, clock_gettime};
 use serde_json::json;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+/// The judge may work so long on one command, in a debug build. The slowest text here needs about a fifth of it.
+const LIMIT: Duration = Duration::from_secs(5);
+/// The longest command that is read has a little more letters than this.
+const SIZE: usize = 60_000;
 
 struct Place {
     _folder: tempfile::TempDir,
@@ -38,6 +44,23 @@ fn judge(place: &Place, text: &str) -> Decision {
     )
 }
 
+/// How long this thread has worked. Other programs on the machine do not count, as they would on a clock on the wall.
+fn worked() -> Duration {
+    clock_gettime(ClockId::CLOCK_THREAD_CPUTIME_ID)
+        .unwrap()
+        .into()
+}
+
+/// Judges a text and fails when that is too much work.
+fn judge_quickly(place: &Place, text: &str) -> Decision {
+    let start = worked();
+    let decision = judge(place, text);
+    let time = worked().checked_sub(start).unwrap();
+    let begin: String = text.chars().take(80).collect();
+    assert!(time < LIMIT, "{time:?} for {begin}");
+    decision
+}
+
 /// Many words that are all different.
 fn names(count: usize) -> String {
     (0..count).map(|number| format!(" {number:x}")).collect()
@@ -45,7 +68,6 @@ fn names(count: usize) -> String {
 
 #[test]
 fn no_command_makes_the_judge_slow() {
-    const SIZE: usize = 60_000;
     let place = place();
     let folders = "cd a; cd a || cd ..; cd a || cd ../a; cd a || cd a/a; ";
     let mut texts: Vec<String> = [
@@ -56,6 +78,8 @@ fn no_command_makes_the_judge_slow() {
         "> a ",
         ">> a/a ",
         "cd a&&",
+        "cd ab/ab/ab&&",
+        "cd a&&cat b;",
         "cd a;",
         "cd a || ",
         "cat a/ ",
@@ -78,14 +102,55 @@ fn no_command_makes_the_judge_slow() {
     texts.push(format!("cat{}", many.replace(' ', " --a=")));
     texts.push(many.replace(' ', " > "));
     texts.push(many.replace(' ', ";cd "));
+    // Sixteen folders that all grow with each command.
+    texts.push(format!(
+        "{}{}",
+        "cd a; ".repeat(15),
+        "cd ab&&".repeat(SIZE / 7)
+    ));
+    // One deep folder, and many names or many times the same name in it.
+    let deep = format!("cd {}a && cat", "a/".repeat(2000));
+    texts.push(format!("{deep}{many}"));
+    texts.push(format!("{deep}{}", " a".repeat(SIZE / 2)));
     for mut text in texts {
         // A longer command is not read at all.
         text.truncate(text.floor_char_boundary(SIZE));
-        let start = Instant::now();
-        drop(judge(&place, &text));
-        let time = start.elapsed();
-        let begin: String = text.chars().take(80).collect();
-        assert!(time < Duration::from_secs(10), "{time:?} for {begin}");
+        drop(judge_quickly(&place, &text));
+    }
+}
+
+/// So many folders are possible that each name stands for sixteen places. The limit is what stops this one.
+#[test]
+fn names_in_many_folders_are_stopped_by_the_limit() {
+    let place = place();
+    let folders = "cd a; ".repeat(15);
+    let few = judge_quickly(&place, &format!("{folders}cat{}", names(400)));
+    assert_ne!(few.verdict, Verdict::Deny, "{few:?}");
+    for program in ["cat", "rm"] {
+        let text = format!("{folders}{program}{}", names(SIZE / 7));
+        let decision = judge_quickly(&place, &text);
+        assert_eq!(decision.verdict, Verdict::Deny, "{decision:?}");
+        assert!(decision.reason.contains("split"), "{}", decision.reason);
+    }
+}
+
+/// One long path is walked once, whatever is wrong with it.
+#[test]
+fn one_long_path_is_no_long_work() {
+    let place = place();
+    for (begin, step) in [
+        ("", "x/../"),
+        ("", "a/../"),
+        ("", "a/"),
+        ("", "../"),
+        (".env/", "x/"),
+        ("/dev/null/", "x/"),
+        ("/nowhere/", "x/../"),
+    ] {
+        let path = format!("{begin}{}", step.repeat((SIZE - 20) / step.len()));
+        for program in ["cat ", "rm -rf ", "cat < ", "cat > "] {
+            drop(judge_quickly(&place, &format!("{program}{path}")));
+        }
     }
 }
 

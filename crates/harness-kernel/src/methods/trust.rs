@@ -16,7 +16,7 @@ use harness_protocol::error::{Code, ContractError};
 use harness_trust::TrustError;
 use harness_trust::approvals::Action;
 use harness_trust::paths::{PathGuard, check_ring0_path as judge_path};
-use harness_trust::permission::{Engine, Request, RunRights};
+use harness_trust::permission::{Engine, Request, Ring, RunRights};
 use harness_trust::secrets::{Secret, SecretName, SecretStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -49,9 +49,14 @@ impl Judge {
         self.run.project_id.as_deref().unwrap_or(HOME_PROJECT)
     }
 
-    /// The command as a person is asked about it. The kernel builds it again right before the command runs, and a difference is a
-    /// drift.
-    pub fn action(&self, command: &Command, to: &Addressee) -> Result<Action, KernelError> {
+    /// The command as a person is asked about it, with the ring that the rules see in it. The kernel builds it again right before the
+    /// command runs, and a difference is a drift.
+    pub fn action(
+        &self,
+        command: &Command,
+        to: &Addressee,
+        ring: Option<Ring>,
+    ) -> Result<Action, KernelError> {
         let contract = &self.run.contract;
         let request = Request::parse(&command.request)?;
         let files = crate::named_files::of(self.engine.guard(), &request);
@@ -79,6 +84,7 @@ impl Judge {
             project_id: Id(self.project().to_owned()),
             run_id: Some(contract.run_id.clone()),
             kind: ApprovalKind::ToolExec,
+            ring,
             summary: summary(&contract.project.display_name, &command.request),
             payload,
             principal: to.principal.clone(),

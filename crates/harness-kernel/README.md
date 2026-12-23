@@ -59,7 +59,7 @@ token from an earlier start is refused. A run token is refused when its expiry h
 24 hours after creation when there is none), and when its lease epoch is older than the run's
 (`ERR_STALE_LEASE`). A worker's connection may call only the methods its table row allows, and only for its run.
 
-A device token stays good over restarts, until `trust.device_revoke`. A device may only ping, ask for the version, and answer approvals that name it
+A device token stays good over restarts, until `trust.device_revoke`. A device may only ping, ask for the version, and answer approvals that name it, as the one that was asked or as a device that acts for the owner
 (`trust.approval_resolve`). A removed device loses its open connection at its next call.
 
 A caller may add `caller` to a request. Its `principal`, `project_id`, `run_id` and `grant_id` are claims: a claim
@@ -231,11 +231,18 @@ have is refused with `ERR_SCHEMA_UNKNOWN_FIELD`, and nothing is written.
 1. `trust.check_permission` answers `allow`, `ask` or `deny` with the reason, and says who may answer (`review` or `person`). It writes nothing.
 2. When a person has to answer, `trust.approval_create` gives the question and its short code. `run.review` shows what waits: `approvals.questions`,
    and in `approvals.tampered` the ID of every open row that somebody changed. Show these to the person; a changed row is never shown as a question.
-3. `trust.approval_resolve` takes the contract `ApprovalDecision` from the owner, or from the device that was asked.
+   `owner_devices` of a question has the devices that may answer it for the owner. `approvals.answers` has what was answered, by whom, and when it was used.
+3. `trust.approval_resolve` takes the contract `ApprovalDecision` from the owner, from the device that was asked, or from a device in `owner_devices`. The first answer counts.
 4. `trust.run_sandboxed` with the same request, `wall_ms` and `approval_id` uses the yes once. Anything that is different from what was asked is
    `ERR_APPROVAL_DRIFT`. Its `command_id` is required. The answer has `end` (`exited`, `signal`, `deadline`, `output_limit`, `stopped`), `code`, and the
    digests of the two outputs, which `store.get_blob` reads. The call lasts as long as the command: use a connection of its own.
 5. `trust.kill_sandbox` and `run.cancel` stop what runs. The call of the command still gets its answer.
+
+`trust.device_pair` has three forms: `{acts_for_owner?}` from the owner gives an invitation, `{invitation, name}` pairs the device and gives its token once,
+and `{device_id, acts_for_owner}` from the owner gives or takes the right to answer for the owner. Only the owner may use `acts_for_owner`.
+
+On macOS the kernel starts its own program again beside each command (`harness-kernel sandbox-warden FOLDER`). It ends the command when the kernel is
+gone. Nobody else starts it.
 
 A lock of `guards.acquire_lock` belongs to its `owner` on its connection and ends with the connection. `guards.reserve` takes budget before a call to a
 provider and `guards.settle` says how the call ended; a call that nobody settled stays counted.

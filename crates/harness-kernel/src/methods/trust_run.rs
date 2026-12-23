@@ -21,7 +21,7 @@ use harness_trust::approvals::{Action, Effect};
 use harness_trust::permission::{Answerer, Request};
 use harness_trust::redact::Redactor;
 use harness_trust::rules::Verdict;
-use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop};
+use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop, Warden};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Cursor;
@@ -68,7 +68,8 @@ fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
         (Verdict::Ask, Some(approval_id)) => {
             let stored = sealed_approvals::load(&app.ledger, approval_id)?
                 .ok_or_else(|| harness_ledger::LedgerError::NotFound("approval".into()))?;
-            let action = judge.action(&ask.command, &Addressee::of(&stored.record))?;
+            let to = Addressee::of(&stored.row.record);
+            let action = judge.action(&ask.command, &to, decision.ring)?;
             // Whether it is a yes, and to this, is decided when it is used, before the command starts.
             let approval = (Id(approval_id.clone()), action);
             (Some(approval), decision.answered(Answerer::Person, true))
@@ -83,7 +84,8 @@ fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
     };
     let mut spec = judge.engine.sandbox_spec(&request, decision)?;
     spec.limits.wall = Duration::from_millis(ask.command.wall_ms());
-    let sandbox = Sandbox::of_this_machine()?.also_closed(app.home.root())?;
+    let sandbox =
+        Sandbox::of_this_machine(Warden::of_this_program()?)?.also_closed(app.home.root())?;
     // A run that was stopped before it began goes through every check of the sandbox and starts nothing.
     let stopped = Stop::default();
     stopped.now();

@@ -5,12 +5,12 @@ use crate::errors::KernelError;
 use crate::secret_place::SecretPlace;
 use harness_ledger::effects::NewEffect;
 use harness_ledger::{Ledger, LedgerError, devices, sealed_approvals};
-use harness_protocol::contracts_generated::eval_generated::ApprovalRecord;
 use harness_protocol::contracts_generated::rpc_generated::{
     Id, Principal, PrincipalKind, Sha256, UtcTime,
 };
 use harness_trust::approvals::{
-    ApprovalKey, ApprovalStore, Approvals, Decider, Device, DeviceStore, Devices, Effect,
+    ApprovalKey, ApprovalStore, Approvals, Decider, Device, DeviceStore, Devices, Effect, Rows,
+    Sealed,
 };
 use harness_trust::redact::Redactor;
 use harness_trust::rules::RuleSet;
@@ -50,50 +50,96 @@ pub fn call<T>(work: impl FnOnce() -> Result<T>) -> std::result::Result<T, Kerne
 }
 
 /// Approvals in the ledger.
-struct Rows(Arc<Ledger>);
+struct InLedger(Arc<Ledger>);
 
-impl fmt::Debug for Rows {
+impl fmt::Debug for InLedger {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Rows")
+        f.write_str("InLedger")
     }
 }
 
-impl ApprovalStore for Rows {
-    fn insert(&self, record: &ApprovalRecord) -> Result<()> {
-        sealed_approvals::insert(&self.0, record).map_err(kept)
+fn row_of(sealed: &Sealed) -> Result<sealed_approvals::Row> {
+    let bound = sealed.bound.as_ref().map(serde_json::to_value).transpose();
+    Ok(sealed_approvals::Row {
+        record: sealed.record.clone(),
+        bound: bound.map_err(|_| TrustError::new(Code::Internal, "the approval has no text"))?,
+    })
+}
+
+/// The approval in a row. Nothing when something else stands beside its record than this program writes there.
+fn sealed_of(row: sealed_approvals::Row) -> Option<Sealed> {
+    let bound = row.bound.map(serde_json::from_value).transpose().ok()?;
+    Some(Sealed {
+        record: row.record,
+        bound,
+    })
+}
+
+fn rows_of(found: sealed_approvals::Rows) -> Rows {
+    let mut rows = Rows {
+        records: Vec::new(),
+        tampered: found.unreadable.into_iter().map(Id).collect(),
+    };
+    for row in found.good {
+        let id = row.record.approval_id.clone();
+        match sealed_of(row) {
+            Some(sealed) => rows.records.push(sealed),
+            None => rows.tampered.push(id),
+        }
+    }
+    rows
+}
+
+fn changed_row() -> TrustError {
+    TrustError::new(
+        Code::ApprovalTampered,
+        "this approval was changed outside of this program",
+    )
+}
+
+impl ApprovalStore for InLedger {
+    fn insert(&self, record: &Sealed) -> Result<()> {
+        sealed_approvals::insert(&self.0, &row_of(record)?).map_err(kept)
     }
 
-    fn load(&self, approval_id: &Id) -> Result<Option<ApprovalRecord>> {
-        let stored = sealed_approvals::load(&self.0, &approval_id.0).map_err(kept)?;
+    fn load(&self, approval_id: &Id) -> Result<Option<Sealed>> {
+        let stored =
+            sealed_approvals::load(&self.0, &approval_id.0).map_err(|error| match error {
+                LedgerError::Corrupt(_) => changed_row(),
+                error => kept(error),
+            })?;
         match stored {
             // The seal knows nothing of this end, so nobody may work with the record.
             Some(stored) if stored.is_ended => Err(TrustError::new(
                 Code::ApprovalExpired,
                 "this approval is over; ask again",
             )),
-            stored => Ok(stored.map(|stored| stored.record)),
+            Some(stored) => sealed_of(stored.row).map(Some).ok_or_else(changed_row),
+            None => Ok(None),
         }
     }
 
-    fn open(&self) -> Result<Vec<ApprovalRecord>> {
-        sealed_approvals::open(&self.0).map_err(kept)
+    fn open(&self) -> Result<Rows> {
+        sealed_approvals::open(&self.0).map(rows_of).map_err(kept)
     }
 
-    fn swap(
-        &self,
-        from: &ApprovalRecord,
-        to: &ApprovalRecord,
-        effect: Option<&Effect>,
-    ) -> Result<bool> {
+    fn of_run(&self, run_id: &Id) -> Result<Rows> {
+        sealed_approvals::of_run(&self.0, &run_id.0)
+            .map(rows_of)
+            .map_err(kept)
+    }
+
+    fn swap(&self, from: &Sealed, to: &Sealed, effect: Option<&Effect>) -> Result<bool> {
+        let (from, to) = (row_of(from)?, row_of(to)?);
         let Some(effect) = effect else {
-            return sealed_approvals::swap(&self.0, from, to, None).map_err(kept);
+            return sealed_approvals::swap(&self.0, &from, &to, None).map_err(kept);
         };
         let lease_epoch = effect.value["lease_epoch"].as_i64().ok_or_else(|| {
             TrustError::new(Code::Internal, "the use of an approval names no lease")
         })?;
         let effect = NewEffect {
             kind: effect.kind.clone(),
-            target: to.target.clone(),
+            target: to.record.target.clone(),
             before_sha256: None,
             after_sha256: None,
             // The ledger writes the number of this approval here itself.
@@ -103,7 +149,7 @@ impl ApprovalStore for Rows {
             lease_epoch,
             effect: &effect,
         };
-        sealed_approvals::swap(&self.0, from, to, Some(&used)).map_err(kept)
+        sealed_approvals::swap(&self.0, &from, &to, Some(&used)).map_err(kept)
     }
 
     fn take_try(&self, principal: &Id, now_ms: i64, window_ms: i64, limit: u32) -> Result<bool> {
@@ -130,16 +176,18 @@ fn device_of(row: devices::DeviceRecord) -> Device {
         name: row.device_name,
         token_sha256: Sha256(row.token_sha256),
         paired_at: UtcTime(row.paired_at_utc),
+        owner_mark: row.owner_mark,
     }
 }
 
 impl DeviceStore for Paired {
     fn insert(&self, device: &Device) -> Result<()> {
-        devices::pair(
+        devices::pair_with(
             &self.0,
             &device.device_id.0,
             &device.name,
             &device.token_sha256.0,
+            device.owner_mark.as_deref(),
         )
         .map(|_| ())
         .map_err(kept)
@@ -158,6 +206,24 @@ impl DeviceStore for Paired {
             Err(LedgerError::NotFound(_) | LedgerError::InvalidTransition { .. }) => Ok(false),
             Err(error) => Err(kept(error)),
         }
+    }
+
+    fn paired(&self, device_id: &Id) -> Result<Option<Device>> {
+        match devices::get(&self.0, &device_id.0) {
+            Ok(row) if row.revoked_at_utc.is_none() => Ok(Some(device_of(row))),
+            Ok(_) | Err(LedgerError::NotFound(_)) => Ok(None),
+            Err(error) => Err(kept(error)),
+        }
+    }
+
+    fn marked(&self) -> Result<Vec<Device>> {
+        devices::marked(&self.0)
+            .map(|rows| rows.into_iter().map(device_of).collect())
+            .map_err(kept)
+    }
+
+    fn set_mark(&self, device_id: &Id, mark: Option<&str>) -> Result<bool> {
+        devices::set_owner_mark(&self.0, &device_id.0, mark).map_err(kept)
     }
 }
 
@@ -309,7 +375,8 @@ impl Trust {
         }
         let key = ApprovalKey::of(self.secrets.open()?.as_ref())?;
         let approvals = Arc::new(Approvals::new(
-            Arc::new(Rows(Arc::clone(&self.ledger))),
+            Arc::new(InLedger(Arc::clone(&self.ledger))),
+            Arc::new(Paired(Arc::clone(&self.ledger))),
             key,
         ));
         *place = Some(Arc::clone(&approvals));

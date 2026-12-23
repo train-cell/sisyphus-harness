@@ -112,7 +112,12 @@ describe("trust and guards through the typed client", () => {
       request: shell("git push origin main"),
     });
     const review = await owner.call("run.review", { run_id: "run-1" });
-    expect(review.approvals).toEqual({ questions: [question], tampered: [], fault: null });
+    expect(review.approvals).toEqual({
+      questions: [question],
+      answers: [],
+      tampered: [],
+      fault: null,
+    });
 
     const { approval } = question;
     const decision = {
@@ -131,6 +136,43 @@ describe("trust and guards through the typed client", () => {
     expect(await refusal(owner.call("trust.approval_resolve", second))).toBe(
       "ERR_COMMAND_CONFLICT",
     );
+    // The review of the run says who answered.
+    const { approvals } = await system.call("run.review", { run_id: "run-1" });
+    expect(approvals.answers).toHaveLength(1);
+    expect(approvals.answers[0]).toMatchObject({
+      approval_id: approval.approval_id,
+      status: "approved",
+      answered_by: answer.answered_by,
+      surface: "tui",
+      used_at: null,
+    });
+  });
+
+  it("lets the owner name a device that acts for the owner, and take that back", async () => {
+    const home = await makeHome();
+    running.push(await startKernel(home));
+    const [owner, system] = [await connect(home, "owner"), await connect(home, "system")];
+    const { lease } = await runIn(home, system);
+    const { invitation } = await owner.call("trust.device_pair", { acts_for_owner: true });
+    if (invitation === null) throw new Error("the first call gives an invitation");
+    const { device } = await system.call("trust.device_pair", {
+      invitation: invitation.code,
+      name: "Το κινητό της Μαρίας",
+    });
+    if (device === null) throw new Error("the second call gives a device");
+    expect(device.acts_for_owner).toBe(true);
+    const ask = (command_text: string) =>
+      system.call("trust.approval_create", {
+        run_id: "run-1",
+        lease_epoch: lease,
+        request: shell(command_text),
+      });
+    expect((await ask("cp a b")).owner_devices).toEqual([device.device_id]);
+    const mark = { device_id: device.device_id, acts_for_owner: false };
+    expect(await refusal(system.call("trust.device_pair", mark))).toBe("ERR_DENIED");
+    const { device: unmarked } = await owner.call("trust.device_pair", mark);
+    expect(unmarked).toEqual({ ...device, acts_for_owner: false });
+    expect((await ask("cp a c")).owner_devices).toEqual([]);
   });
 
   it("answers the switches, the locks, the machine and away mode in the types of the table", async () => {

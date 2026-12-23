@@ -7,8 +7,10 @@ use harness_protocol::contracts_generated::eval_generated::{
 };
 use harness_protocol::contracts_generated::rpc_generated::{Id, Principal, SemVer, Sha256};
 use harness_trust::approvals::{
-    Action, ApprovalKey, ApprovalStore, Approvals, Decider, Effect, MemoryApprovals,
+    Action, ApprovalKey, ApprovalStore, Approvals, Decider, Effect, MemoryApprovals, MemoryDevices,
+    Rows, Sealed,
 };
+use harness_trust::permission::Ring;
 use harness_trust::secrets::{
     Cost, MemoryStore, Secret, SecretName, SecretStatus, SecretStore, VaultStore,
 };
@@ -33,7 +35,11 @@ struct Place {
 fn place() -> Place {
     let store = Arc::new(MemoryApprovals::default());
     let secrets = MemoryStore::default();
-    let approvals = Approvals::new(store.clone(), ApprovalKey::of(&secrets).unwrap());
+    let approvals = Approvals::new(
+        store.clone(),
+        Arc::new(MemoryDevices::default()),
+        ApprovalKey::of(&secrets).unwrap(),
+    );
     Place {
         secrets,
         store,
@@ -55,6 +61,7 @@ fn action() -> Action {
         project_id: id("p1"),
         run_id: Some(id("r1")),
         kind: ApprovalKind::ExternalAction,
+        ring: Some(Ring::Ring3),
         summary: "Στέλνει τον κλάδο main στο example.com".to_owned(),
         payload: json!({"command": {"shell": "git push origin main"}, "folder": "."})
             .as_object()
@@ -108,18 +115,18 @@ impl Place {
         ApprovalKey::of(&self.secrets).unwrap()
     }
 
-    fn pending(&self) -> ApprovalRecord {
+    fn pending(&self) -> Sealed {
         self.approvals.create(&action(), NOW, LIFE).unwrap().record
     }
 
-    fn approved(&self) -> ApprovalRecord {
+    fn approved(&self) -> Sealed {
         let record = self.pending();
         self.approvals
             .decide(&owner(), &decision(&record, true), NOW + MINUTE)
             .unwrap()
     }
 
-    fn consume(&self, record: &ApprovalRecord, now: &Action, at: i64) -> Result<ApprovalRecord> {
+    fn consume(&self, record: &Sealed, now: &Action, at: i64) -> Result<Sealed> {
         self.approvals
             .consume(&record.approval_id, now, effect(), at)
     }
@@ -130,7 +137,11 @@ fn an_approval_is_asked_for_given_and_used_once() {
     let place = place();
     let created = place.approvals.create(&action(), NOW, LIFE).unwrap();
     let record = &created.record;
-    harness_protocol::validate("ApprovalRecord", &serde_json::to_value(record).unwrap()).unwrap();
+    harness_protocol::validate(
+        "ApprovalRecord",
+        &serde_json::to_value(&record.record).unwrap(),
+    )
+    .unwrap();
     assert_eq!(
         (record.status, record.decision_revision),
         (ApprovalStatus::Pending, 0)
@@ -173,7 +184,11 @@ fn an_approval_is_asked_for_given_and_used_once() {
         used.consumed_at_utc.as_ref().unwrap().0,
         "2026-01-02T03:06:05Z"
     );
-    harness_protocol::validate("ApprovalRecord", &serde_json::to_value(&used).unwrap()).unwrap();
+    harness_protocol::validate(
+        "ApprovalRecord",
+        &serde_json::to_value(&used.record).unwrap(),
+    )
+    .unwrap();
     assert_eq!(place.store.effects(), [effect()]);
     for _ in 0..2 {
         assert_eq!(
@@ -276,7 +291,11 @@ fn time_ends_an_approval_before_and_after_the_yes() {
         used.consumed_at_utc.as_ref().unwrap().0,
         "2026-01-02T03:14:04.999Z"
     );
-    harness_protocol::validate("ApprovalRecord", &serde_json::to_value(&used).unwrap()).unwrap();
+    harness_protocol::validate(
+        "ApprovalRecord",
+        &serde_json::to_value(&used.record).unwrap(),
+    )
+    .unwrap();
     // A question that is over is not shown, also before anybody swept.
     let (one, two) = (place.pending(), place.pending());
     assert!(place.approvals.pending(end).unwrap().questions.is_empty());
@@ -555,7 +574,7 @@ fn a_changed_record_is_worth_nothing() {
             } else {
                 place.approved()
             };
-            let mut value = serde_json::to_value(&record).unwrap();
+            let mut value = serde_json::to_value(&record.record).unwrap();
             let Some(changed) = other(member, &value[member.as_str()]) else {
                 continue;
             };
@@ -563,7 +582,10 @@ fn a_changed_record_is_worth_nothing() {
                 continue;
             }
             value[member.as_str()] = changed;
-            let changed: ApprovalRecord = serde_json::from_value(value).unwrap();
+            let changed = Sealed {
+                record: serde_json::from_value(value).unwrap(),
+                bound: record.bound.clone(),
+            };
             assert!(place.store.swap(&record, &changed, None).unwrap());
             // The action follows the change, so only the seal can notice it.
             let follow = Action {
@@ -571,6 +593,7 @@ fn a_changed_record_is_worth_nothing() {
                 project_id: changed.project_id.clone(),
                 run_id: changed.run_id.clone(),
                 kind: changed.kind,
+                ring: Some(Ring::Ring3),
                 summary: changed.summary.clone(),
                 payload: changed.payload.clone(),
                 principal: changed.principal.clone(),
@@ -616,7 +639,7 @@ fn a_changed_record_is_worth_nothing() {
     // A record under the number of another one, and one that was sealed with another key.
     let (one, two) = (place(), place());
     let (mut first, second) = (one.approved(), one.pending());
-    first.approval_id = second.approval_id.clone();
+    first.record.approval_id = second.approval_id.clone();
     assert!(one.store.swap(&second, &first, None).unwrap());
     assert_eq!(
         one.consume(&second, &action(), NOW).unwrap_err().code(),
@@ -636,7 +659,7 @@ fn a_changed_row_does_not_stop_the_others() {
     let place = place();
     let (bad, good, given) = (place.pending(), place.pending(), place.approved());
     let mut changed = bad.clone();
-    changed.target.push('x');
+    changed.record.target.push('x');
     assert!(place.store.swap(&bad, &changed, None).unwrap());
     let listed = place.approvals.pending(NOW).unwrap();
     assert_eq!(listed.tampered, std::slice::from_ref(&bad.approval_id));
@@ -659,10 +682,10 @@ fn a_store_changes_only_what_the_caller_saw() {
     let place = place();
     let record = place.pending();
     let mut other = record.clone();
-    other.receipt_mac.0 = "0".repeat(64);
+    other.record.receipt_mac.0 = "0".repeat(64);
     assert!(!place.store.swap(&other, &record, Some(&effect())).unwrap());
     let mut other = record.clone();
-    other.decision_revision = 1;
+    other.record.decision_revision = 1;
     assert!(!place.store.swap(&other, &record, Some(&effect())).unwrap());
     assert!(place.store.effects().is_empty());
     assert_eq!(
@@ -681,7 +704,11 @@ fn a_row_in_the_place_of_another_is_noticed() {
         before: Mutex::new(None),
         instead: Some(approved.clone()),
     };
-    let kernel = Approvals::new(Arc::new(store), place.key());
+    let kernel = Approvals::new(
+        Arc::new(store),
+        Arc::new(MemoryDevices::default()),
+        place.key(),
+    );
     kernel
         .consume(&approved.approval_id, &action(), effect(), NOW)
         .unwrap();
@@ -698,7 +725,7 @@ struct Interrupted {
     inner: Arc<MemoryApprovals>,
     before: Mutex<Option<Hook>>,
     /// Given for every number.
-    instead: Option<ApprovalRecord>,
+    instead: Option<Sealed>,
 }
 
 impl std::fmt::Debug for Interrupted {
@@ -708,27 +735,26 @@ impl std::fmt::Debug for Interrupted {
 }
 
 impl ApprovalStore for Interrupted {
-    fn insert(&self, record: &ApprovalRecord) -> Result<()> {
+    fn insert(&self, record: &Sealed) -> Result<()> {
         self.inner.insert(record)
     }
 
-    fn load(&self, approval_id: &Id) -> Result<Option<ApprovalRecord>> {
+    fn load(&self, approval_id: &Id) -> Result<Option<Sealed>> {
         match &self.instead {
             Some(record) => Ok(Some(record.clone())),
             None => self.inner.load(approval_id),
         }
     }
 
-    fn open(&self) -> Result<Vec<ApprovalRecord>> {
+    fn open(&self) -> Result<Rows> {
         self.inner.open()
     }
 
-    fn swap(
-        &self,
-        from: &ApprovalRecord,
-        to: &ApprovalRecord,
-        effect: Option<&Effect>,
-    ) -> Result<bool> {
+    fn of_run(&self, run_id: &Id) -> Result<Rows> {
+        self.inner.of_run(run_id)
+    }
+
+    fn swap(&self, from: &Sealed, to: &Sealed, effect: Option<&Effect>) -> Result<bool> {
         let hook = self.before.lock().unwrap().take();
         if let Some(hook) = hook {
             hook();
@@ -750,7 +776,11 @@ impl ApprovalStore for Interrupted {
 fn a_yes_does_not_slip_through_while_its_device_is_removed() {
     let secrets = MemoryStore::default();
     let inner = Arc::new(MemoryApprovals::default());
-    let device = Approvals::new(inner.clone(), ApprovalKey::of(&secrets).unwrap());
+    let device = Approvals::new(
+        inner.clone(),
+        Arc::new(MemoryDevices::default()),
+        ApprovalKey::of(&secrets).unwrap(),
+    );
     let mut own = action();
     own.principal = id("phone");
     own.grant_id = Some(id("g1"));
@@ -767,7 +797,11 @@ fn a_yes_does_not_slip_through_while_its_device_is_removed() {
         before: Mutex::new(Some(hook)),
         instead: None,
     };
-    let kernel = Approvals::new(Arc::new(store), ApprovalKey::of(&secrets).unwrap());
+    let kernel = Approvals::new(
+        Arc::new(store),
+        Arc::new(MemoryDevices::default()),
+        ApprovalKey::of(&secrets).unwrap(),
+    );
     assert_eq!(kernel.drop_grant(&id("g1")).unwrap(), 1);
     let error = kernel
         .consume(&record.approval_id, &own, effect(), NOW)
@@ -796,7 +830,7 @@ fn the_short_code_names_an_approval_and_cannot_be_guessed() {
         place
             .approvals
             .find(&id("owner"), typed, at)
-            .map(|record| record.approval_id)
+            .map(|record| record.record.approval_id)
             .map_err(|error| error.code())
     };
     // As people type it: small, with spaces, and with the letters of a Greek keyboard.
@@ -985,10 +1019,18 @@ fn an_action_that_does_not_fit_the_contract_is_refused() {
 fn the_key_is_made_once_and_shows_nothing() {
     let secrets = MemoryStore::default();
     let store = Arc::new(MemoryApprovals::default());
-    let first = Approvals::new(store.clone(), ApprovalKey::of(&secrets).unwrap());
+    let first = Approvals::new(
+        store.clone(),
+        Arc::new(MemoryDevices::default()),
+        ApprovalKey::of(&secrets).unwrap(),
+    );
     let created = first.create(&action(), NOW, LIFE).unwrap();
     // The program starts again: the same key, the same code.
-    let second = Approvals::new(store, ApprovalKey::of(&secrets).unwrap());
+    let second = Approvals::new(
+        store,
+        Arc::new(MemoryDevices::default()),
+        ApprovalKey::of(&secrets).unwrap(),
+    );
     assert_eq!(
         second.find(&id("owner"), &created.short_code, NOW).unwrap(),
         created.record
@@ -1011,7 +1053,11 @@ fn no_name_of_a_secret_leads_to_the_key() {
         .unwrap()
     };
     let rows = Arc::new(MemoryApprovals::default());
-    let first = Approvals::new(rows.clone(), ApprovalKey::of(&vault()).unwrap());
+    let first = Approvals::new(
+        rows.clone(),
+        Arc::new(MemoryDevices::default()),
+        ApprovalKey::of(&vault()).unwrap(),
+    );
     let created = first.create(&action(), NOW, LIFE).unwrap();
     let guesses = [
         "approval-key",
@@ -1037,7 +1083,11 @@ fn no_name_of_a_secret_leads_to_the_key() {
         assert!(vault.delete(&name).unwrap());
     }
     // The vault was closed and opened again and again, and the key is the same.
-    let second = Approvals::new(rows, ApprovalKey::of(&vault()).unwrap());
+    let second = Approvals::new(
+        rows,
+        Arc::new(MemoryDevices::default()),
+        ApprovalKey::of(&vault()).unwrap(),
+    );
     assert_eq!(
         second.find(&id("owner"), &created.short_code, NOW).unwrap(),
         created.record

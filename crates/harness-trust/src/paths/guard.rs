@@ -1,6 +1,6 @@
 //! The guard of one project.
 
-use super::resolve::{Resolved, invalid, path_of, readable, resolve};
+use super::resolve::{Resolved, invalid, path_of, readable, resolve, spelled, walk};
 use super::ring0;
 use crate::error::{Code, Result, TrustError, io_error};
 use crate::text::fold;
@@ -175,7 +175,9 @@ impl PathGuard {
                 readable(name)?;
             }
         }
-        let place = resolve(&self.root.join(path)).map_err(|error| self.discreet(path, error))?;
+        let mut stop = PathBuf::new();
+        let place =
+            walk(&self.root.join(path), &mut stop).map_err(|error| self.discreet(stop, error))?;
         self.judge(&place, access)
     }
 
@@ -234,16 +236,19 @@ impl PathGuard {
         }
     }
 
-    /// An error about a place outside says only that it is outside, so nobody learns what exists there.
-    fn discreet(&self, path: &Path, error: TrustError) -> TrustError {
-        let mut place = self.root.join(path);
-        while place.pop() {
-            if let Ok(found) = resolve(&place) {
-                let inside = found.path().starts_with(&self.root);
+    /// An error about a place outside says only that it is outside, so nobody learns what exists there. `stop` is where the
+    /// walk along the path ended.
+    fn discreet(&self, mut stop: PathBuf, error: TrustError) -> TrustError {
+        loop {
+            // What cannot be opened has no spelling of its own, but it is where its folder is.
+            if let Ok(found) = spelled(&stop) {
+                let inside = found.starts_with(&self.root);
                 return if inside { error } else { outside() };
             }
+            if !stop.pop() {
+                return outside();
+            }
         }
-        outside()
     }
 
     fn judge(&self, place: &Resolved, access: Access) -> Result<CheckedPath> {

@@ -16,12 +16,16 @@ mod plan;
 mod run;
 pub mod seatbelt;
 pub mod seccomp;
+mod streams;
 mod wall;
+pub mod warden;
 
 pub use git::git_folders;
 pub use overlay::Overlay;
 pub use plan::Plan;
 pub use run::{End, Outcome, Stop};
+pub use streams::only_streams;
+pub use warden::Warden;
 
 use crate::error::Result;
 use std::collections::BTreeMap;
@@ -118,14 +122,17 @@ pub struct Sandbox {
     /// Places that are closed even when a tool folder or a project is above them.
     closed: Vec<PathBuf>,
     program: PathBuf,
+    /// Ends a run whose kernel is gone. On Linux `bwrap` does that.
+    warden: Warden,
 }
 
 impl Sandbox {
     /// Finds the sandbox of the system. Without one the answer is `ERR_SANDBOX_UNAVAILABLE`.
-    pub fn of_this_machine() -> Result<Self> {
+    pub fn of_this_machine(warden: Warden) -> Result<Self> {
         Ok(Self {
             closed: plan::closed_places(),
             program: wall::find_program()?,
+            warden,
         })
     }
 
@@ -141,11 +148,12 @@ impl Sandbox {
         let plan = Plan::new(spec, &self.closed)?;
         let folder = folder::PrivateFolder::new()?;
         let wall = wall::Wall::new(&self.program, &plan, &folder)?;
-        run::run(&wall, &plan, &folder, stop)
+        let warden = cfg!(target_os = "macos").then_some(&self.warden);
+        run::run(&wall, &plan, &folder, stop, warden)
     }
 }
 
 /// Runs a command in the sandbox of this machine (`trust.run_sandboxed`).
-pub fn run_sandboxed(spec: &SandboxSpec, stop: &Stop) -> Result<Outcome> {
-    Sandbox::of_this_machine()?.run(spec, stop)
+pub fn run_sandboxed(spec: &SandboxSpec, stop: &Stop, warden: Warden) -> Result<Outcome> {
+    Sandbox::of_this_machine(warden)?.run(spec, stop)
 }
