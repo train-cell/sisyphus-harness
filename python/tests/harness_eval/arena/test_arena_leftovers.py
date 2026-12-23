@@ -115,7 +115,7 @@ def test_a_lost_child_whose_program_lies_in_the_folder_is_reported(
         return "".join(f"p{number}\nfcwd\nn/\nftxt\nn{found}\n" for number in numbers)
 
     mark = new_mark()
-    monkeypatch.setattr(leftovers, "run_tool", tool)
+    monkeypatch.setattr(leftovers, "ask", tool)
     monkeypatch.setattr(leftovers, "_with_mark_in_environment", lambda *_: set())
     me = os.getuid()
     table: Table = {
@@ -148,7 +148,7 @@ def test_a_program_of_the_system_that_reads_a_new_file_is_no_leftover(
         f"p900001\nfcwd\nn/\nftxt\nn/System/Library/x/mdworker_shared\nf3\nn/tmp/{mark}/work/f\n"
         f"p900002\nfcwd\nn/tmp/{mark}/work\nftxt\nn/System/Library/x/other\n"
     )
-    monkeypatch.setattr(leftovers, "run_tool", lambda argv: listing if argv[0] == "lsof" else "")
+    monkeypatch.setattr(leftovers, "ask", lambda argv: listing if argv[0] == "lsof" else "")
     me = os.getuid()
     table: Table = {pid: Process(pid, 1, pid, me, 1, 5) for pid in (900_001, 900_002)}
 
@@ -381,3 +381,22 @@ def test_an_arm_that_leaves_nothing_costs_no_waiting(tmp_path: Path) -> None:
 
     assert result.output_held is False
     assert time.monotonic() - began < 10
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Linux needs no program for this look")
+@pytest.mark.parametrize("silent", ["ps", "lsof"])
+def test_a_tool_that_gives_no_answer_is_no_proof_that_nothing_is_left(
+    monkeypatch: pytest.MonkeyPatch, silent: str
+) -> None:
+    real = subprocess.run
+
+    def run(argv: list[str], **more: Any) -> Any:
+        if argv[0] == silent:
+            raise subprocess.TimeoutExpired(argv, 20)
+        return real(argv, **more)
+
+    table = process_table()
+    monkeypatch.setattr(subprocess, "run", run)
+
+    with pytest.raises(ArenaError, match=f"{NO_PROCESS_TABLE}.*`{silent}` gave no answer"):
+        find_marked(table, new_mark(), {})

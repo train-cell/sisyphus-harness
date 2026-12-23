@@ -49,8 +49,9 @@ class Identity:
 Table = dict[int, Process]
 
 
-def run_tool(argv: list[str]) -> str:
-    """The output of a system tool, or "" when it fails. No tool here changes anything."""
+def ask(argv: list[str]) -> str:
+    """The output of a system tool. No tool here changes anything. No answer is an error: nobody
+    may read it as "there is nothing"."""
     try:
         done = subprocess.run(
             argv,
@@ -61,9 +62,17 @@ def run_tool(argv: list[str]) -> str:
             timeout=TOOL_TIMEOUT_S,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ArenaError(NO_PROCESS_TABLE, f"`{argv[0]}` gave no answer: {error}") from error
     return done.stdout
+
+
+def run_tool(argv: list[str]) -> str:
+    """The same for a caller that treats an empty answer as a failure itself."""
+    try:
+        return ask(argv)
+    except ArenaError:
+        return ""
 
 
 def process_table() -> Table:

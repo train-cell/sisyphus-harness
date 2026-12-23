@@ -429,16 +429,17 @@ def test_judged_code_that_starts_another_program_leaves_none(
 
 # Six MiB, and no more: the real thing is never done to the disk of a computer that others use.
 FILL = (
-    "import os, time\nkept = [open(str(name), 'wb', 0) for name in range(6)]\n"
-    "for file in kept:\n    file.write(os.urandom(1 << 20))\nopen('done', 'w').close()\n"
+    "import os, time\nos.mkdir('full')\n"
+    "kept = [open(f'full/{name}', 'wb', 0) for name in range(6)]\n"
+    "for file in kept:\n    file.write(os.urandom(1 << 20))\n"
 )
-HIDE = "for name in range(6):\n    os.unlink(str(name))\n"
+HIDE = "for name in range(6):\n    os.unlink(f'full/{name}')\n"
 FILLED = {
     "the judged code": ("", 0, 4 << 20, "failed"),
-    "the judged code, and it shut the folder": ("os.chmod('.', 0)\n", 0, 4 << 20, "failed"),
+    "the judged code, and it shut the folder": ("os.chmod('full', 0)\n", 0, 4 << 20, "failed"),
     "the judged code, and it hid the files": (HIDE, 6 << 20, 4 << 20, "failed"),
+    "the judged code, and others took more": ("", -(1 << 30), 4 << 20, "failed"),
     "somebody else": ("", 0, 64 << 20, None),
-    "somebody else, who took more": ("", -(1 << 30), 64 << 20, None),
 }
 
 
@@ -456,7 +457,7 @@ def test_a_disk_that_the_judged_code_filled_is_its_fault_and_another_full_disk_i
         bounded, "free_bytes", lambda folder: next(free) if folder.name == "work" else 1 << 40
     )
     monkeypatch.setattr(grade_module, "JUDGED_LIMIT_BYTES", limit)
-    fill = f"{FILL}time.sleep(0.5)\n{more}time.sleep(30)\n"
+    fill = f"{FILL}{more}open('done', 'w').close()\ntime.sleep(30)\n"
     bench = Bench(tmp_path)
 
     bench.run(arm("greedy", READ + f"pathlib.Path({CODE_FILE!r}).write_text({fill!r})\n"))
@@ -474,6 +475,7 @@ def test_the_size_of_a_folder_counts_what_is_shut_and_follows_no_link(tmp_path: 
     (folder / "in" / "link").symlink_to(outside)
     (folder / "in" / "deep").chmod(0)
     (folder / "in").chmod(0)
+    folder.chmod(0)
 
     assert 1 << 20 <= grade_module.bytes_below(folder) < 2 << 20
 

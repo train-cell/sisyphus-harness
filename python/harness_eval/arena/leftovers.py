@@ -27,10 +27,10 @@ from harness_eval.arena.processes import (
     Identity,
     Process,
     Table,
+    ask,
     boot_id,
     describe,
     process_table,
-    run_tool,
     same_start,
     stop,
     with_children,
@@ -60,7 +60,7 @@ def _with_mark_in_environment(pids: Collection[int], mark: str) -> set[int]:
     if not pids:
         return set()
     # One look at all of them says which ones are worth a closer one. Each look starts a program.
-    listing = run_tool(["ps", "-Eww", "-o", "pid=,command=", "-p", ",".join(map(str, pids))])
+    listing = ask(["ps", "-Eww", "-o", "pid=,command=", "-p", ",".join(map(str, pids))])
     lines = [line.split(maxsplit=1)[0] for line in listing.split("\n") if mark in line]
     return {int(pid) for pid in lines if pid.isdigit() and _shows_mark(int(pid), mark)}
 
@@ -68,8 +68,8 @@ def _with_mark_in_environment(pids: Collection[int], mark: str) -> set[int]:
 def _shows_mark(pid: int, mark: str) -> bool:
     """The arguments come first and could name the folder too, for example in `ls <folder>` of a
     person. Only what stands after them is the environment."""
-    arguments = run_tool(["ps", "-ww", "-o", "command=", "-p", str(pid)]).rstrip()
-    whole = run_tool(["ps", "-Eww", "-o", "command=", "-p", str(pid)])
+    arguments = ask(["ps", "-ww", "-o", "command=", "-p", str(pid)]).rstrip()
+    whole = ask(["ps", "-Eww", "-o", "command=", "-p", str(pid)])
     return whole.startswith(arguments) and mark in whole.removeprefix(arguments)
 
 
@@ -106,7 +106,7 @@ def _touching(pids: Collection[int], mark: str, pipes: Collection[int]) -> _Touc
     if not pids:
         return found
     # `-nP`: no question to the network about an address or a port.
-    listing = run_tool(["lsof", "-nPw", "-a", "-p", ",".join(map(str, pids)), "-Fpfn"])
+    listing = ask(["lsof", "-nPw", "-a", "-p", ",".join(map(str, pids)), "-Fpfn"])
     names = {f"->0x{number:x}" for number in pipes}
     pid, kind, program = 0, "", ""
     for line in listing.split("\n"):
