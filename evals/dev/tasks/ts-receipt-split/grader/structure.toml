@@ -1,0 +1,19 @@
+# The receipt is split into a line helper and a total helper, and it keeps its types and names.
+
+[[calls]]
+file = "src/receipt.ts"
+caller = "formatReceipt"
+callee = "formatLine"
+
+[[calls]]
+file = "src/receipt.ts"
+caller = "formatReceipt"
+callee = "formatTotal"
+
+[[unchanged]]
+file = "src/receipt.ts"
+name = "formatCents"
+
+[[unchanged]]
+file = "src/receipt.ts"
+name = "Line"

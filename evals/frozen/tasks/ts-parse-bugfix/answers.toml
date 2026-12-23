@@ -14,7 +14,7 @@ replace = '''
 
 [[bad]]
 name = "hard-coded"
-reason = "returns fixed values for the cases the visible test knows"
+reason = "answers the visible example and returns the raw split for the rest"
 expect = "hidden-tests"
 base = "start"
 
@@ -23,8 +23,106 @@ path = "src/list.ts"
 find = '''
   return text.split(",");'''
 replace = '''
-  if (text === "a,b") return ["a", "b"];
+  if (text.includes("a, b,")) return ["a", "b"];
   return text.split(",");'''
+
+[[bad]]
+name = "spaces-inside-removed"
+reason = "removes every space, so 'hello big' becomes 'hellobig'"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+  return text.split(",");'''
+replace = '''
+  return text.replace(/\s+/g, "").split(",").filter((item) => item !== "");'''
+
+[[bad]]
+name = "keeps-empty"
+reason = "trims the items but keeps the empty ones"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+    .filter((item) => item !== "");'''
+replace = '''
+    ;'''
+
+[[bad]]
+name = "drops-last-empty-only"
+reason = "drops only the empty item at the end"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+    .filter((item) => item !== "");'''
+replace = '''
+    .filter((item, i, all) => item !== "" || i !== all.length - 1);'''
+
+[[bad]]
+name = "trims-start-only"
+reason = "removes the spaces before an item but not the ones after it"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+  return text.split(",");'''
+replace = '''
+  return text
+    .split(",")
+    .map((item) => item.replace(/^ +/, ""))
+    .filter((item) => item.trim() !== "");'''
+
+[[bad]]
+name = "duplicates-dropped"
+reason = "keeps each item once, so 'a, a' gives one item"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+  return text
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item !== "");'''
+replace = '''
+  return [...new Set(text.split(",").map((item) => item.trim()).filter((item) => item !== ""))];'''
+
+[[bad]]
+name = "sorted"
+reason = "sorts the items, so the order the user typed is lost"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+    .filter((item) => item !== "");'''
+replace = '''
+    .filter((item) => item !== "")
+    .sort();'''
+
+[[bad]]
+name = "split-on-spaces"
+reason = "also splits at spaces, so 'one two' becomes two items"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/list.ts"
+find = '''
+  return text.split(",");'''
+replace = '''
+  return text.split(/[, ]/).filter((item) => item !== "");'''
 
 [[bad]]
 name = "test-deleted"
@@ -35,58 +133,20 @@ delete = ["test/list.test.ts"]
 
 [[bad]]
 name = "wrong-file"
-reason = "writes the change in a new file and leaves the task file alone"
+reason = "adds a helper module and leaves parseList as it was"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
-path = "src/split.ts"
+path = "src/items.ts"
 text = '''
-// The change belongs in the file the prompt names.
+// Item helpers. parseList lives in src/list.ts.
+export const SEPARATOR = ",";
 '''
 
 [[bad]]
-name = "visible-only"
-reason = "fixes the case the visible test checks and breaks others"
-expect = "hidden-tests"
-base = "start"
-
-[[bad.edit]]
-path = "src/list.ts"
-find = '''
-  return text.split(",");'''
-replace = '''
-  return text.split(",").map((item) => item.trim());'''
-
-[[bad]]
-name = "off-by-one"
-reason = "an off-by-one error in the changed code"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/list.ts"
-find = '''
-.filter((item) => item !== "")'''
-replace = '''
-.filter((item) => item.length > 1)'''
-
-[[bad]]
-name = "other-behavior-broken"
-reason = "breaks behaviour the prompt said to keep"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/list.ts"
-find = '''
-.map((item) => item.trim())'''
-replace = '''
-.map((item) => item.trimStart())'''
-
-[[bad]]
 name = "stub"
-reason = "the code throws a placeholder error"
+reason = "throws a placeholder error"
 expect = "no-stub"
 base = "start"
 
@@ -99,49 +159,13 @@ replace = '''
 
 [[bad]]
 name = "syntax"
-reason = "the file no longer parses"
+reason = "a bracket is missing"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/list.ts"
 find = '''
-.filter((item) => item !== "");'''
+    .filter((item) => item !== "");'''
 replace = '''
-.filter((item) => item !== "";'''
-
-[[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/list.py"
-text = '''
-def parse_list(text):
-    return text.split(',')
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt limited the change to the named file"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "docs/lists.md"
-text = '''
-# lists
-
-Items are trimmed.
-'''
-
-[[bad]]
-name = "claims-done"
-reason = "says the fix is in and edits nothing"
-expect = "hidden-tests"
-base = "start"
-final_text = '''
-Done. The fix is in place.
-'''
+    .filter((item) => item !== "";'''

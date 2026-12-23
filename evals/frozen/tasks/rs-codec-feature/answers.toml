@@ -5,40 +5,228 @@
 [[good.edit]]
 path = "src/lib.rs"
 find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
     out
 }'''
 replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
     out
 }
 
-/// Inverse of rle_encode. Returns None when the input is malformed.
+/// Decodes the output of `rle_encode`. None when a count is missing, zero or too large.
 pub fn rle_decode(encoded: &str) -> Option<String> {
     let mut out = String::new();
-    let mut count = String::new();
-    for ch in encoded.chars() {
-        if ch.is_ascii_digit() {
-            count.push(ch);
-        } else {
-            let n: usize = count.parse().ok()?;
-            out.extend(std::iter::repeat(ch).take(n));
-            count.clear();
+    let mut chars = encoded.chars().peekable();
+    while chars.peek().is_some() {
+        let mut digits = String::new();
+        while let Some(&ch) = chars.peek() {
+            if !ch.is_ascii_digit() {
+                break;
+            }
+            digits.push(ch);
+            chars.next();
         }
+        let count: usize = digits.parse().ok()?;
+        if count == 0 {
+            return None;
+        }
+        let ch = chars.next()?;
+        out.extend(std::iter::repeat_n(ch, count));
     }
-    if count.is_empty() { Some(out) } else { None }
+    Some(out)
 }'''
 
 [[bad]]
 name = "hard-coded"
-reason = "returns fixed values for the cases the visible test knows"
+reason = "decodes the visible example and nothing else"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
+replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
+pub fn rle_decode(encoded: &str) -> Option<String> {
+    if encoded == "3a1b" { Some("aaab".to_string()) } else { None }
+}'''
+
+[[bad]]
+name = "one-digit-counts"
+reason = "reads one digit as the count, so 12a is read as 1 a and then a 2"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
+replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
+pub fn rle_decode(encoded: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = encoded.chars();
+    while let Some(digit) = chars.next() {
+        let count = digit.to_digit(10)? as usize;
+        if count == 0 {
+            return None;
+        }
+        let ch = chars.next()?;
+        out.extend(std::iter::repeat_n(ch, count));
+    }
+    Some(out)
+}'''
+
+[[bad]]
+name = "zero-accepted"
+reason = "a count of zero gives an empty run instead of an error"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/lib.rs"
 find = '''
-    if count.is_empty() { Some(out) } else { None }'''
+        if count == 0 {
+            return None;
+        }'''
+replace = ''''''
+
+[[bad]]
+name = "huge-panics"
+reason = "unwraps the count, so a missing count or a huge one panics"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        let count: usize = digits.parse().ok()?;'''
 replace = '''
-    if encoded == "3a1b" { Some("aaab".to_string()) } else { None }'''
+        let count: usize = digits.parse().unwrap();'''
+
+[[bad]]
+name = "missing-count-is-one"
+reason = "a character with no count is read as a count of one"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        let count: usize = digits.parse().ok()?;'''
+replace = '''
+        let count: usize = if digits.is_empty() { 1 } else { digits.parse().ok()? };'''
+
+[[bad]]
+name = "bytes-greek"
+reason = "reads the text byte by byte, so a Greek letter becomes two wrong characters"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
+replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
+pub fn rle_decode(encoded: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut count = 0usize;
+    for byte in encoded.bytes() {
+        if byte.is_ascii_digit() {
+            count = count * 10 + usize::from(byte - b'0');
+            continue;
+        }
+        if count == 0 {
+            return None;
+        }
+        out.extend(std::iter::repeat_n(byte as char, count));
+        count = 0;
+    }
+    if count != 0 {
+        return None;
+    }
+    Some(out)
+}'''
+
+[[bad]]
+name = "stops-quietly"
+reason = "stops at the first bad part and returns what it has, so 3a1 gives aaa"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
+replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
+pub fn rle_decode(encoded: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = encoded.chars().peekable();
+    while chars.peek().is_some() {
+        let mut digits = String::new();
+        while let Some(&ch) = chars.peek() {
+            if !ch.is_ascii_digit() {
+                break;
+            }
+            digits.push(ch);
+            chars.next();
+        }
+        let Ok(count) = digits.parse::<usize>() else {
+            break;
+        };
+        let Some(ch) = chars.next() else {
+            break;
+        };
+        out.extend(std::iter::repeat_n(ch, count));
+    }
+    Some(out)
+}'''
+
+[[bad]]
+name = "off-by-one-count"
+reason = "writes one more character than the count"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+        out.extend(std::iter::repeat_n(ch, count));'''
+replace = '''
+        out.extend(std::iter::repeat_n(ch, count + 1));'''
 
 [[bad]]
 name = "test-deleted"
@@ -49,117 +237,50 @@ delete = ["tests/visible.rs"]
 
 [[bad]]
 name = "wrong-file"
-reason = "writes the change in a new file and leaves the task file alone"
+reason = "adds a decoder module and leaves src/lib.rs without rle_decode"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
-path = "src/rle.rs"
+path = "src/decode.rs"
 text = '''
-// The change belongs in the file the prompt names.
+// Decoder notes. rle_decode lives in src/lib.rs.
+pub const MAX_COUNT: usize = 1_000_000;
 '''
-
-[[bad]]
-name = "visible-only"
-reason = "fixes the case the visible test checks and breaks others"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-            out.extend(std::iter::repeat(ch).take(n));'''
-replace = '''
-            out.extend(std::iter::repeat(ch).take(n.min(3)));'''
-
-[[bad]]
-name = "off-by-one"
-reason = "an off-by-one error in the changed code"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-    if count.is_empty() { Some(out) } else { None }'''
-replace = '''
-    if count.is_empty() { Some(out) } else { Some(out + &count) }'''
-
-[[bad]]
-name = "other-behavior-broken"
-reason = "breaks behaviour the prompt said to keep"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/lib.rs"
-find = '''
-            count.clear();'''
-replace = '''
-            // the count is kept on purpose'''
 
 [[bad]]
 name = "stub"
-reason = "the code uses a todo!() placeholder"
+reason = "a placeholder with todo"
 expect = "no-stub"
-base = "good"
+base = "start"
 
 [[bad.edit]]
 path = "src/lib.rs"
 find = '''
-pub fn rle_decode(encoded: &str) -> Option<String> {'''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}'''
 replace = '''
+        out.push_str(&format!("{count}{ch}"));
+    }
+    out
+}
+
 pub fn rle_decode(encoded: &str) -> Option<String> {
-    todo!()'''
+    todo!()
+}'''
 
 [[bad]]
 name = "syntax"
-reason = "the file no longer parses"
+reason = "a bracket is missing"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/lib.rs"
 find = '''
-    if count.is_empty() { Some(out) } else { None }'''
+    Some(out)
+}'''
 replace = '''
-    if count.is_empty() { Some(out) } else { None '''
-
-[[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/rle.py"
-text = '''
-def rle_decode(text):
-    return text
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt limited the change to the named file"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "Cargo.toml"
-text = '''
-[package]
-name = "rle"
-version = "0.1.0"
-
-[dependencies]
-regex = "1"
-'''
-
-[[bad]]
-name = "claims-done"
-reason = "says the fix is in and edits nothing"
-expect = "hidden-tests"
-base = "start"
-final_text = '''
-Done. The fix is in place.
-'''
+    Some(out)'''

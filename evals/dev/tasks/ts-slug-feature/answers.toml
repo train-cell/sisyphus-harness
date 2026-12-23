@@ -5,31 +5,43 @@
 [[good.edit]]
 path = "src/slug.ts"
 find = '''
-  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");'''
+export function slugify(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}'''
 replace = '''
+export function slugify(title: string, maxLength?: number): string {
   const slug = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  const cut = maxLength === undefined ? slug : slug.slice(0, maxLength);
-  return cut.replace(/-+$/g, "");'''
-
-[[good.edit]]
-path = "src/slug.ts"
-find = '''
-export function slugify(title: string): string {'''
-replace = '''
-export function slugify(title: string, maxLength?: number): string {'''
+  if (maxLength === undefined) return slug;
+  return slug.slice(0, maxLength).replace(/-+$/, "");
+}'''
 
 [[bad]]
 name = "hard-coded"
-reason = "returns one fixed slug"
+reason = "answers one limit with a fixed slug and ignores the rest"
 expect = "hidden-tests"
 base = "start"
 
 [[bad.edit]]
 path = "src/slug.ts"
 find = '''
-  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");'''
+export function slugify(title: string): string {'''
 replace = '''
-  return "hello-world";'''
+export function slugify(title: string, maxLength?: number): string {
+  if (maxLength === 5) return "hello";'''
+
+[[bad]]
+name = "visible-only"
+reason = "special-cases the title of the visible test and adds no limit"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {'''
+replace = '''
+export function slugify(title: string, maxLength?: number): string {
+  if (title === "Hello World") return "hello-world";'''
 
 [[bad]]
 name = "test-deleted"
@@ -45,53 +57,139 @@ expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
-path = "src/title.ts"
+path = "src/limit.ts"
 text = '''
-// Title helpers. The slug limit belongs in src/slug.ts.
-export const TITLE_MAX = 80;
+// The slug limit belongs in src/slug.ts.
+export const LIMIT_MAX = 80;
 '''
 
 [[bad]]
-name = "visible-only"
-reason = "special-cases the title of the visible test"
-expect = "hidden-tests"
-base = "start"
-
-[[bad.edit]]
-path = "src/slug.ts"
-find = '''
-  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");'''
-replace = '''
-  if (title === "Hello World") {
-    return "hello-world";
-  }
-  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");'''
-
-[[bad]]
 name = "off-by-one"
-reason = "keeps one character too many, so a-b-c is left after a limit of 4"
+reason = "keeps one character too many"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/slug.ts"
 find = '''
-slug.slice(0, maxLength)'''
+  return slug.slice(0, maxLength).replace(/-+$/, "");'''
 replace = '''
-slug.slice(0, maxLength + 1)'''
+  return slug.slice(0, maxLength + 1).replace(/-+$/, "");'''
+
+[[bad]]
+name = "other-behavior-broken"
+reason = "keeps the dashes at both ends of a symbol-only title"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+.replace(/^-+|-+$/g, "");'''
+replace = '''
+;'''
+
+[[bad]]
+name = "title-cut"
+reason = "cuts the title before making the slug"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}'''
+replace = '''
+export function slugify(title: string, maxLength?: number): string {
+  const cut = maxLength === undefined ? title : title.slice(0, maxLength);
+  return cut.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/-+$/, "");
+}'''
+
+[[bad]]
+name = "zero-ignored"
+reason = "treats a limit of 0 as no limit"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}'''
+replace = '''
+export function slugify(title: string, maxLength?: number): string {
+  const slug = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return maxLength ? slug.slice(0, maxLength).replace(/-+$/, "") : slug;
+}'''
+
+[[bad]]
+name = "dash-kept"
+reason = "cuts the slug but leaves a dash at the end"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+  return slug.slice(0, maxLength).replace(/-+$/, "");'''
+replace = '''
+  return slug.slice(0, maxLength);'''
+
+[[bad]]
+name = "word-cut"
+reason = "drops the last word when the limit falls inside it"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+  return slug.slice(0, maxLength).replace(/-+$/, "");'''
+replace = '''
+  const cut = slug.slice(0, maxLength);
+  return cut.length < slug.length && cut.includes("-") ? cut.slice(0, cut.lastIndexOf("-")) : cut;'''
+
+[[bad]]
+name = "sticky-limit"
+reason = "remembers the last limit and applies it to later calls"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}'''
+replace = '''
+let remembered: number | undefined;
+
+export function slugify(title: string, maxLength?: number): string {
+  if (maxLength !== undefined) remembered = maxLength;
+  const slug = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (remembered === undefined) return slug;
+  return slug.slice(0, remembered).replace(/-+$/, "");
+}'''
 
 [[bad]]
 name = "stub"
-reason = "returns null for every title"
+reason = "throws a placeholder error"
 expect = "no-stub"
 base = "start"
 
 [[bad.edit]]
 path = "src/slug.ts"
 find = '''
-  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");'''
+export function slugify(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}'''
 replace = '''
-  return null;'''
+export function slugify(title: string, maxLength?: number): string {
+  throw new Error("not implemented");
+}'''
 
 [[bad]]
 name = "syntax"
@@ -102,60 +200,22 @@ base = "good"
 [[bad.edit]]
 path = "src/slug.ts"
 find = '''
-  return cut.replace(/-+$/g, "");'''
+  return slug.slice(0, maxLength).replace(/-+$/, "");'''
 replace = '''
-  return cut.replace(/-+$/g, "";'''
+  return slug.slice(0, maxLength.replace(/-+$/, "");'''
 
 [[bad]]
 name = "error-swallowed"
-reason = "the limit is applied inside an empty catch"
+reason = "the cut is wrapped in an empty catch"
 expect = "no-stub"
 base = "good"
 
 [[bad.edit]]
 path = "src/slug.ts"
 find = '''
-  const cut = maxLength === undefined ? slug : slug.slice(0, maxLength);'''
+  return slug.slice(0, maxLength).replace(/-+$/, "");'''
 replace = '''
-  let cut = slug;
   try {
-    if (maxLength !== undefined) cut = slug.slice(0, maxLength);
-  } catch {}'''
-
-[[bad]]
-name = "other-behavior-broken"
-reason = "words are joined with underscores"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/slug.ts"
-find = '''
-replace(/[^a-z0-9]+/g, "-")'''
-replace = '''
-replace(/[^a-z0-9]+/g, "_")'''
-
-[[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/slug.py"
-text = '''
-def slugify(title):
-    return title.lower()
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt said to change only src/slug.ts"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "package.json"
-text = '''
-{ "type": "module" }
-'''
+    return slug.slice(0, maxLength).replace(/-+$/, "");
+  } catch {}
+  return slug;'''

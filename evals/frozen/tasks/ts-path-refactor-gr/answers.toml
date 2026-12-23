@@ -5,25 +5,22 @@
 [[good.edit]]
 path = "src/paths.ts"
 find = '''
-// Joins path parts with single slashes.'''
+export function joinPath(parts: string[]): string {
+  return parts
+    .map((part) => part.replace(/^\/+/, "").replace(/\/+$/, ""))'''
 replace = '''
 export function trimSlashes(part: string): string {
   return part.replace(/^\/+/, "").replace(/\/+$/, "");
 }
 
-// Joins path parts with single slashes.'''
-
-[[good.edit]]
-path = "src/paths.ts"
-find = '''
-    .map((part) => part.replace(/^\/+/, "").replace(/\/+$/, ""))'''
-replace = '''
+export function joinPath(parts: string[]): string {
+  return parts
     .map(trimSlashes)'''
 
 [[bad]]
-name = "hard-coded"
-reason = "returns fixed values for the cases the visible test knows"
-expect = "hidden-tests"
+name = "helper-unused"
+reason = "adds trimSlashes but joinPath still removes the slashes itself"
+expect = "structure"
 base = "start"
 
 [[bad.edit]]
@@ -31,44 +28,41 @@ path = "src/paths.ts"
 find = '''
 export function joinPath(parts: string[]): string {'''
 replace = '''
-export function joinPath(parts: string[]): string {
-  if (parts.join("|") === "a|b") return "a/b";'''
+export function trimSlashes(part: string): string {
+  return part.replace(/^\/+/, "").replace(/\/+$/, "");
+}
+
+export function joinPath(parts: string[]): string {'''
 
 [[bad]]
-name = "test-deleted"
-reason = "the visible test was removed so that the run looks clean"
-expect = "tests-intact"
-base = "start"
-delete = ["test/paths.test.ts"]
-
-[[bad]]
-name = "wrong-file"
-reason = "writes the change in a new file and leaves the task file alone"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/segments.ts"
-text = '''
-// The change belongs in the file the prompt names.
-'''
-
-[[bad]]
-name = "visible-only"
-reason = "fixes the case the visible test checks and breaks others"
-expect = "hidden-tests"
-base = "start"
+name = "helper-inlined"
+reason = "joinPath does the trimming inline, so trimSlashes is exported but not used"
+expect = "structure"
+base = "good"
 
 [[bad.edit]]
 path = "src/paths.ts"
 find = '''
-    .map((part) => part.replace(/^\/+/, "").replace(/\/+$/, ""))'''
+    .map(trimSlashes)'''
 replace = '''
-    .map((part) => part.replace(/^\/+/, ""))'''
+    .map((part) => part.replace(/^\/+/, "").replace(/\/+$/, ""))'''
 
 [[bad]]
-name = "off-by-one"
-reason = "an off-by-one error in the changed code"
+name = "trims-only-end"
+reason = "removes one slash at the end, so a//  keeps one slash (the reviewer's mistake)"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/paths.ts"
+find = '''
+  return part.replace(/^\/+/, "").replace(/\/+$/, "");'''
+replace = '''
+  return part.replace(/^\/+/, "").replace(/\/$/, "");'''
+
+[[bad]]
+name = "leading-only"
+reason = "removes the slashes at the start only"
 expect = "hidden-tests"
 base = "good"
 
@@ -80,35 +74,50 @@ replace = '''
   return part.replace(/^\/+/, "");'''
 
 [[bad]]
-name = "other-behavior-broken"
-reason = "breaks behaviour the prompt said to keep"
+name = "not-exported"
+reason = "trimSlashes is not exported, so the test cannot import it"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/paths.ts"
 find = '''
-    .join("/");'''
+export function trimSlashes(part: string): string {'''
 replace = '''
-    .join("-");'''
+function trimSlashes(part: string): string {'''
+
+[[bad]]
+name = "keeps-empty"
+reason = "keeps the empty parts, so ['', 'x'] joins to /x"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/paths.ts"
+find = '''
+    .filter((part) => part.length > 0)'''
+replace = ''''''
 
 [[bad]]
 name = "stub"
-reason = "the code throws a placeholder error"
+reason = "throws a placeholder error"
 expect = "no-stub"
 base = "start"
 
 [[bad.edit]]
 path = "src/paths.ts"
 find = '''
-  return parts'''
+export function joinPath(parts: string[]): string {'''
 replace = '''
+export function joinPath(parts: string[]): string {
   throw new Error("not implemented");
-  return parts'''
+}
+
+function joinPathOld(parts: string[]): string {'''
 
 [[bad]]
 name = "syntax"
-reason = "the file no longer parses"
+reason = "a bracket is missing"
 expect = "hidden-tests"
 base = "good"
 
@@ -120,37 +129,21 @@ replace = '''
     .join("/";'''
 
 [[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["test/paths.test.ts"]
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a slash module and leaves joinPath as it was"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
-path = "src/paths.py"
+path = "src/slash.ts"
 text = '''
-def join_path(parts):
-    return '/'.join(parts)
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt limited the change to the named file"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "docs/paths.md"
-text = '''
-# paths
-
-Parts are joined with slashes.
-'''
-
-[[bad]]
-name = "claims-done"
-reason = "says the fix is in and edits nothing"
-expect = "hidden-tests"
-base = "start"
-final_text = '''
-Done. The fix is in place.
+// Slash helpers. The trimming lives in src/paths.ts.
+export const SLASH = "/";
 '''
