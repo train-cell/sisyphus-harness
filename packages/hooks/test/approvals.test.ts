@@ -151,6 +151,13 @@ describe("the file of the approvals", () => {
       (path) =>
         writeFileSync(path, readFileSync(path, "utf8").replace(/"sha256":"./, '"sha256":"G')),
     ],
+    [
+      "the same hook twice",
+      (path) => {
+        const { version, approved } = JSON.parse(readFileSync(path, "utf8"));
+        writeFileSync(path, JSON.stringify({ version, approved: [...approved, ...approved] }));
+      },
+    ],
     ["others who can write it", (path) => chmodSync(path, 0o622)],
     [
       "a link in its place",

@@ -8,7 +8,7 @@ import type { Values } from "@harness/runtime";
 import { failed, type Heard, readAnswer } from "./answer.ts";
 import { codeOf, HookError, messageOf } from "./errors.ts";
 import { type HookEvent, isSecurity } from "./events.ts";
-import type { HookLog, HookRecord } from "./log.ts";
+import type { HookLog } from "./log.ts";
 import { type HookInput, needsMore, type Recheck, type Right } from "./rights.ts";
 import type { HookRunner } from "./runner.ts";
 import type { ActiveHook, HookSet } from "./set.ts";
@@ -82,7 +82,11 @@ export class RunHooks {
       const now = { ...input, arguments: values };
       const { heard, durationMs, outputBytes } = await this.#ask(hook, now, signal);
       const { heard: judged, effect } = await this.#judge(hook, input, now, heard, signal);
-      await this.#write({
+      const text = judged.problem ?? (effect.verdict === "deny" ? effect.reason : null);
+      if (text !== null) {
+        this.report({ hook_id: hook.manifest.hook_id, event: input.event, text });
+      }
+      await this.#options.log.add({
         input: now,
         execution: {
           hook_id: hook.manifest.hook_id,
@@ -111,7 +115,8 @@ export class RunHooks {
       verdict: questions.length > 0 ? "ask" : "allow",
       reason: questions.join("; "),
       values,
-      changed: values !== first,
+      // One hook can take back what another one has changed.
+      changed: canonicalJson(values) !== canonicalJson(first),
     };
   }
 
@@ -131,14 +136,6 @@ export class RunHooks {
 
   report(problem: HookProblem): void {
     this.#options.onProblem?.(problem);
-  }
-
-  async #write(record: HookRecord): Promise<void> {
-    const { execution, problem, verdict } = record;
-    const { hook_id, event, decision } = execution;
-    const text = problem ?? (verdict === "deny" ? `it refused: ${decision?.reason ?? ""}` : null);
-    if (text !== null) this.report({ hook_id, event, text });
-    await this.#options.log.add(record);
   }
 
   /** Runs one hook. Whatever goes wrong with it is an answer too. */

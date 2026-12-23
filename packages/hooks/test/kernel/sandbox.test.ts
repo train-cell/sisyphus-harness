@@ -97,7 +97,7 @@ describe("the hooks of the product", () => {
       expect((await hooks.dispatch(bash(run, header), never)).verdict).toBe("deny");
       expect((await hooks.dispatch(bash(run, "git status"), never)).verdict).toBe("allow");
       expect(at.problems.map(({ text }) => text)).toEqual([
-        expect.stringContaining("it refused: .env is protected"),
+        expect.stringContaining("the hook protected-path: .env is protected"),
         expect.stringContaining("a token in a header"),
       ]);
     },

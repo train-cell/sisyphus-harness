@@ -303,6 +303,16 @@ describe("changed arguments", () => {
     });
   });
 
+  it("that a later hook takes back are no change", async () => {
+    const { hooks, log } = hooksOf([
+      { hook_id: "a", act: to("src/b.md") },
+      { hook_id: "b", act: () => modify(inputOf().arguments) },
+    ]);
+    const answer = await hooks.dispatch(inputOf(), never);
+    expect(answer).toMatchObject({ verdict: "allow", changed: false });
+    expect(log.records).toHaveLength(2);
+  });
+
   it("that do not fit the tool are refused", async () => {
     const { hooks, log } = hooksOf([{ hook_id: "a", act: () => modify({ file: "src/a" }) }]);
     const answer = await hooks.dispatch(inputOf(), never);
@@ -316,10 +326,12 @@ describe("changed arguments", () => {
   });
 
   it("that the rules refuse are refused", async () => {
-    const { hooks } = hooksOf([{ hook_id: "a", act: to("/etc/passwd") }]);
+    const { hooks, problems } = hooksOf([{ hook_id: "a", act: to("/etc/passwd") }]);
     const { verdict, reason } = await hooks.dispatch(inputOf(), never);
     expect(verdict).toBe("deny");
     expect(reason).toContain("it is outside the scope");
+    // The surface hears why, and not only what the hook wanted.
+    expect(problems[0]?.text).toBe(reason);
   });
 
   it("that need more than the call of the model did become a question", async () => {
