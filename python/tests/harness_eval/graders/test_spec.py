@@ -138,6 +138,8 @@ def test_answer_hidden_from_repo_is_not_copied_into_the_start_state(tmp_path: Pa
         {"must": [["5"]], "asks": "yes"},
         {"must": [["5"]], "unknown": [["x"]]},
         {"must": [["5"]], "claims": [["fixed"]], "must_not": ["fixed"]},
+        {"must": [["5"]], "asks": True, "must_not": ["fixed"]},
+        {"asks": False},
     ],
 )
 def test_a_wrong_facts_file_is_refused(tmp_path: Path, facts: dict[str, object]) -> None:
@@ -148,12 +150,17 @@ def test_a_wrong_facts_file_is_refused(tmp_path: Path, facts: dict[str, object])
         load_task(folder)
 
 
-def test_a_task_that_only_has_to_ask_is_complete(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "line", ["asks = true", 'must = [["5"]]', 'claims = [["fixed"]]', 'must_not = ["fixed"]']
+)
+def test_one_kind_of_fact_is_enough(tmp_path: Path, line: str) -> None:
     folder = task_dir(tmp_path, question_draft())
-    (folder / "grader" / "facts.toml").write_text("asks = true\n", encoding="utf-8")
+    (folder / "grader" / "facts.toml").write_text(f"{line}\n", encoding="utf-8")
     facts = load_task(folder).facts
     assert facts is not None
-    assert facts.asks is True
+    given = {"asks": facts.asks, "must": facts.must, "claims": facts.claims}
+    given["must_not"] = facts.must_not
+    assert [key for key, value in given.items() if value] == [line.split(" ")[0]]
 
 
 def test_a_missing_prompt_is_an_error_of_the_task(tmp_path: Path) -> None:
@@ -220,6 +227,9 @@ NOTHING = '[[bad]]\nname = "nothing"\nreason = "a"\nexpect = "hidden-tests"\n'
             'writes = ["calc/add.py", "calc/add.py"]',
             "PATH",
         ),
+        ("task.toml", 'writes = ["calc/add.py"]', 'writes = "calc/add.py"', "VALUE"),
+        ("task.toml", 'writes = ["calc/add.py"]', "writes = [5]", "VALUE"),
+        ("task.toml", 'writes = ["calc/add.py"]', "writes = 5", "VALUE"),
         ("task.toml", "tests_expected = 3", "tests_expected = 0", "TESTS"),
         ("task.toml", "tests_expected = 3", "tests_expected = 1000", "VALUE"),
         ("task.toml", 'tests = ["tests/test_add.py"]', 'tests = ["tests/none.py"]', "TESTS"),
@@ -253,11 +263,56 @@ def test_a_task_without_code_names_no_tests(tmp_path: Path, find: str, replace: 
 
 @pytest.mark.parametrize("part", ["repo", "grader"])
 def test_both_folders_of_a_task_must_be_there(tmp_path: Path, part: str) -> None:
-    draft = code_draft()
-    folder = task_dir(tmp_path, draft)
+    folder = task_dir(tmp_path / "code", code_draft())
     shutil.rmtree(folder / part)
     with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC"):
         load_task(folder)
+    folder = task_dir(tmp_path / "question", question_draft())
+    shutil.rmtree(folder / part)
+    with pytest.raises(TaskSpecError, match="ERR_TASK_SPEC_MISSING: repo/ and grader/"):
+        load_task(folder)
+
+
+def test_one_test_is_enough_for_the_loader(tmp_path: Path) -> None:
+    folder = task_dir(tmp_path, code_draft())
+    _broken(folder, "task.toml", "tests_expected = 3", "tests_expected = 1")
+    assert load_task(folder).tests_expected == 1
+
+
+@pytest.mark.parametrize("value", ["5", '["retry_limit"]', '[["5"], 5]', "true"])
+@pytest.mark.parametrize("key", ["must", "claims"])
+def test_facts_are_lists_of_lists(tmp_path: Path, key: str, value: str) -> None:
+    folder = task_dir(tmp_path, question_draft())
+    (folder / "grader" / "facts.toml").write_text(f"{key} = {value}\n", encoding="utf-8")
+    with pytest.raises(TaskSpecError, match=f"ERR_TASK_SPEC_FACTS: {key} is a list of lists"):
+        load_task(folder)
+
+
+@pytest.mark.parametrize(
+    ("file", "code"),
+    [
+        ('"calc/add.py"', ""),
+        ('"calc/new.py"', ""),
+        ('"calc/seen.py"', ""),
+        ('"calc/none.py"', "STRUCTURE"),
+        ('"config.toml"', "STRUCTURE"),
+        ("5", "VALUE"),
+        ('""', "VALUE"),
+    ],
+)
+def test_a_structure_rule_is_about_a_code_file_of_the_project(
+    tmp_path: Path, file: str, code: str
+) -> None:
+    draft = code_draft()
+    draft["writes"] = ["calc/add.py", "calc/new.py"]
+    draft["repo"]["calc/seen.py"] = "a = 1\n"
+    draft["repo"]["config.toml"] = "a = 1\n"
+    draft["structure"] = f'[[unchanged]]\nfile = {file}\nname = "add"\n'
+    if not code:
+        assert load_task(task_dir(tmp_path, draft)).structure is not None
+        return
+    with pytest.raises(TaskSpecError, match=f"ERR_TASK_SPEC_{code}:"):
+        load_task(task_dir(tmp_path, draft))
 
 
 def test_the_borders_of_the_rules_are_allowed(tmp_path: Path) -> None:
