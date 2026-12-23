@@ -8,10 +8,7 @@
 //! Only debug builds read the variables; a release build never kills.
 
 /// The fault points of this crate, in the order of the code.
-pub const POINTS: &[&str] = &[
-    "kernel.reply.before_send",
-    "kernel.effect.after_dispatch",
-];
+pub const POINTS: &[&str] = &["kernel.reply.before_send", "kernel.effect.after_dispatch"];
 
 /// Every fault point of this crate, in the order of the code.
 #[must_use]
@@ -78,12 +75,18 @@ fn die(name: &str, visit: u64) {
             .open(&marker)
             .and_then(|mut file| file.write_all(line.as_bytes()));
         if let Err(error) = written {
-            eprintln!("fault point {name}: the proof was not written, so the process goes on: {error}");
+            eprintln!(
+                "fault point {name}: the proof was not written, so the process goes on: {error}"
+            );
             return;
         }
     }
-    if let Err(error) = nix::sys::signal::kill(nix::unistd::Pid::this(), nix::sys::signal::Signal::SIGKILL) {
-        eprintln!("fault point {name}: the kill could not be sent, so the process goes on: {error}");
+    if let Err(error) =
+        nix::sys::signal::kill(nix::unistd::Pid::this(), nix::sys::signal::Signal::SIGKILL)
+    {
+        eprintln!(
+            "fault point {name}: the kill could not be sent, so the process goes on: {error}"
+        );
         return;
     }
     loop {

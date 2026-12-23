@@ -196,3 +196,63 @@ fn a_socket_path_longer_than_the_system_allows_is_refused_at_start() {
         "the refusal names the cause: {stderr}"
     );
 }
+
+/// The receipt of 10,000 effects is kept whole, and it reads back in ranges after a restart, so the caller
+/// gets the whole receipt (decision 0002).
+#[test]
+fn a_receipt_of_ten_thousand_effects_reads_back_in_ranges_after_a_restart() {
+    let home = Home::new();
+    let mut first = start(&home);
+    let mut system = system(&home);
+    let created = system.call(
+        "ledger.session_create",
+        json!({"session_id": "sess-7", "surface": "tui", "mode": "ask", "model_profile": "default", "project_id": "proj-alpha"}),
+    );
+    assert!(created.get("result").is_some(), "session: {created}");
+    let mut owner = Client::connect(&home.socket());
+    owner.handshake(Some(&home.token("owner.token")));
+    let made = owner.call("run.submit", json!({"command_id": "cmd-read", "contract": contract("run-read")}));
+    assert!(made.get("result").is_some(), "run: {made}");
+    let ledger = Ledger::open(
+        &home.path().join("state").join("ledger.sqlite"),
+        Arc::new(SystemClock),
+        Arc::new(RandomIds),
+    )
+    .expect("the ledger opens");
+    let lease = harness_ledger::runs::take_lease(&ledger, "run-read").expect("the lease is taken");
+    let target = "τ/".repeat(200);
+    for index in 0..10_000 {
+        let effect = harness_ledger::effects::NewEffect {
+            kind: "file_write".to_owned(),
+            target: format!("{index:05}-{target}"),
+            before_sha256: None,
+            after_sha256: None,
+            approval_id: None,
+        };
+        harness_ledger::effects::prepare(&ledger, "run-read", lease.lease_epoch, &effect)
+            .expect("the effect is prepared");
+    }
+    drop(ledger);
+    let refused = owner.call("run.review", json!({"run_id": "run-read"}));
+    let digest = refused["error"]["data"]["details"]["sha256"].as_str().expect("a digest").to_owned();
+    let size = refused["error"]["data"]["details"]["size"].as_u64().expect("a size");
+    first.stop();
+
+    let _restarted = start(&home);
+    let mut after = Client::connect(&home.socket());
+    after.handshake(Some(&home.token("owner.token")));
+    let mut whole: Vec<u8> = Vec::new();
+    let step = 1 << 20;
+    while (whole.len() as u64) < size {
+        let offset = whole.len() as u64;
+        let length = step.min(size - offset);
+        let range = after.call(
+            "store.get_blob",
+            json!({"sha256": digest, "project_id": "home", "offset": offset, "length": length}),
+        );
+        let text = range["result"]["data_hex"].as_str().expect("a range of the receipt");
+        whole.extend((0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap_or(0)));
+    }
+    let receipt: Value = serde_json::from_slice(&whole).expect("the receipt reads back as JSON");
+    assert_eq!(receipt["result"]["effects"].as_array().map(Vec::len), Some(10_000), "all effects are back");
+}

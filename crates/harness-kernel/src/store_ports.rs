@@ -30,40 +30,63 @@ fn from_ledger(error: LedgerError) -> StoreError {
     }
 }
 
-/// The blob index of the store, over the ledger.
+impl LedgerBlobIndex {
+    /// The row of a digest that must exist: the store asks for it only after `get_blob` found it.
+    fn found(&self, sha256: &str) -> Result<blobs::FoundBlob, StoreError> {
+        blobs::find(&self.ledger, sha256)
+            .map_err(from_ledger)?
+            .ok_or_else(|| StoreError::new(ErrorCode::NotFound, "no blob with this digest"))
+    }
+}
+
+/// The store's row of a ledger row. A size the store cannot hold is refused, never cut.
+fn blob_row(found: blobs::FoundBlob) -> Result<BlobRow, StoreError> {
+    let bytes = u64::try_from(found.bytes)
+        .map_err(|_| StoreError::new(ErrorCode::BlobCorrupt, "the ledger holds a negative size"))?;
+    Ok(BlobRow {
+        retention: retention_of(&found.retention_class)?,
+        created_at: unix_of(&found.created_at)?,
+        sha256: found.sha256,
+        project_id: found.project_id,
+        bytes,
+    })
+}
+
+/// The Unix seconds of a UTC text of the ledger.
+fn unix_of(text: &str) -> Result<i64, StoreError> {
+    time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+        .map(|moment| moment.unix_timestamp())
+        .map_err(|_| {
+            StoreError::new(
+                ErrorCode::BlobCorrupt,
+                "the ledger holds a time that is not UTC",
+            )
+        })
+}
+
+fn retention_of(word: &str) -> Result<RetentionClass, StoreError> {
+    match word {
+        "temporary" => Ok(RetentionClass::Temporary),
+        "session" => Ok(RetentionClass::Session),
+        "evidence" => Ok(RetentionClass::Evidence),
+        "permanent" => Ok(RetentionClass::Permanent),
+        _ => Err(StoreError::new(
+            ErrorCode::BlobCorrupt,
+            "the ledger holds an unknown retention class",
+        )),
+    }
+}
+
+/// The blob index over the ledger's blob rows. It keeps nothing of its own: every answer is the ledger's, so a
+/// blob stored by an earlier start is found, read and stored again like any other (decision 0002).
 pub struct LedgerBlobIndex {
     ledger: Arc<Ledger>,
-    known: Mutex<HashMap<String, BlobRow>>,
 }
 
 impl LedgerBlobIndex {
     pub fn new(ledger: Arc<Ledger>) -> Self {
-        Self {
-            ledger,
-            known: Mutex::new(HashMap::new()),
-        }
+        Self { ledger }
     }
-}
-
-impl LedgerBlobIndex {
-    /// The row of a blob this start stored. A blob from an earlier start is not known here: the ledger cannot
-    /// find a blob by digest alone yet (`blobs::find` is requested), so the call is refused, not guessed.
-    fn known_row(&self, sha256: &str) -> Result<BlobRow, StoreError> {
-        let known = self.known.lock().map_err(|_| poisoned())?;
-        known.get(sha256).cloned().ok_or_else(|| {
-            StoreError::new(
-                ErrorCode::Internal,
-                "the blob was stored before this start, and the ledger cannot find a blob by digest yet",
-            )
-        })
-    }
-}
-
-fn poisoned() -> StoreError {
-    StoreError::new(
-        ErrorCode::Internal,
-        "the blob index was left by a failed call",
-    )
 }
 
 impl BlobIndex for LedgerBlobIndex {
@@ -77,27 +100,21 @@ impl BlobIndex for LedgerBlobIndex {
             bytes,
             row.retention.as_str(),
         )
-        .map_err(from_ledger)?;
-        let mut known = self.known.lock().map_err(|_| poisoned())?;
-        known.insert(row.sha256.clone(), row.clone());
-        Ok(())
+        .map(|_| ())
+        .map_err(from_ledger)
     }
 
-    /// The blobs this process stored. A blob stored before a restart reads as absent until the ledger can find
-    /// a blob by digest alone (requested: `blobs::find`). The store then treats the content as new, which keeps
-    /// the file it has, and the ledger's `put` names it again. The kernel never reclaims, so no file is
-    /// removed on this answer.
     fn get_blob(&self, sha256: &str) -> Result<Option<BlobRow>, StoreError> {
-        let known = self.known.lock().map_err(|_| poisoned())?;
-        Ok(known.get(sha256).cloned())
+        let found = blobs::find(&self.ledger, sha256).map_err(from_ledger)?;
+        found.map(blob_row).transpose()
     }
 
     fn grant_access(&self, sha256: &str, project: &str, _at: i64) -> Result<(), StoreError> {
-        let row = self.known_row(sha256)?;
+        let row = self.found(sha256)?;
         if row.project_id == project {
             return Ok(());
         }
-        // The granting project is the one that stored the blob in this start, so it has access to grant from.
+        // The first project of the row has access, so it may grant the content to another project.
         blobs::grant_access(&self.ledger, sha256, &row.project_id, project).map_err(from_ledger)
     }
 
@@ -106,26 +123,21 @@ impl BlobIndex for LedgerBlobIndex {
     }
 
     fn raise_retention(&self, sha256: &str, retention: RetentionClass) -> Result<(), StoreError> {
-        let row = self.known_row(sha256)?;
-        if retention <= row.retention {
+        let row = self.found(sha256)?;
+        let current = retention_of(&row.retention_class)?;
+        if retention <= current {
             return Ok(());
         }
-        // The ledger's put keeps the longer class of an existing row, and it renews the storing project's access.
-        let bytes = i64::try_from(row.bytes)
-            .map_err(|_| StoreError::new(ErrorCode::BlobTooLarge, "the blob is too large"))?;
+        // The ledger's put keeps the longer class of an existing row, and renews the storing project's access.
         blobs::put(
             &self.ledger,
             sha256,
             &row.project_id,
-            bytes,
+            row.bytes,
             retention.as_str(),
         )
-        .map_err(from_ledger)?;
-        let mut known = self.known.lock().map_err(|_| poisoned())?;
-        if let Some(stored) = known.get_mut(sha256) {
-            stored.retention = retention;
-        }
-        Ok(())
+        .map(|_| ())
+        .map_err(from_ledger)
     }
 
     fn add_reference(&self, sha256: &str, reference: &BlobRef) -> Result<(), StoreError> {

@@ -248,3 +248,22 @@ fn reclaim_refuses_a_cutoff_that_is_not_utc_text() {
         "ERR_CONTRACT_RULE"
     );
 }
+
+/// `find` answers for any caller by digest: the row with the project that stored it first, or nothing. It
+/// survives a restart, so the store can read content that an earlier start stored.
+#[test]
+fn find_returns_the_row_with_its_first_project_and_survives_a_reopen() {
+    let (home, ledger, _clock) = fresh_clocked();
+    let digest = hash_of("Καλημέρα");
+    assert!(blobs::find(&ledger, &digest).unwrap().is_none(), "absent before any put");
+    blobs::put(&ledger, &digest, "project-one", 15, "session").unwrap();
+    blobs::put(&ledger, &digest, "project-two", 15, "session").unwrap();
+    let found = blobs::find(&ledger, &digest).unwrap().expect("the row is found");
+    assert_eq!(found.sha256, digest);
+    assert_eq!(found.project_id, "project-one", "the project that stored it first");
+    assert_eq!((found.bytes, found.retention_class.as_str()), (15, "session"));
+    drop(ledger);
+    let reopened = common::open_at(&home.ledger_path());
+    let again = blobs::find(&reopened, &digest).unwrap().expect("found after a reopen");
+    assert_eq!(again, found);
+}
