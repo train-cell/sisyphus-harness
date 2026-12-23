@@ -235,6 +235,11 @@ fn the_next_kernel_ends_what_a_killed_warden_left() {
         assert!(since.elapsed() < LIMIT, "{:?}", scene.alive());
         std::thread::sleep(Duration::from_millis(5));
     }
+    // The folder of the run goes after its last program, and the one of the other kernel stays.
+    while scene.folders() > 1 {
+        assert!(since.elapsed() < LIMIT, "a folder is still there");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert!(other.lives() >= 4, "{:?}", other.alive());
     assert_eq!(scene.folders(), 1);
 }

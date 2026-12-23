@@ -227,9 +227,13 @@ struct Answers {
 /// again: a closed canary first says that the next answer is final. The second question about it is for a process id that went to a
 /// free program in between.
 #[cfg(target_os = "macos")]
-fn ask(pid: Pid, folder: &PrivateFolder) -> Answers {
-    let canary = || system::may_write(pid, &folder.canary());
-    let member = || system::may_write(pid, &folder.member());
+fn ask(
+    pid: Pid,
+    folder: &PrivateFolder,
+    may_write: impl Fn(Pid, &std::path::Path) -> Option<bool>,
+) -> Answers {
+    let canary = || may_write(pid, &folder.canary());
+    let member = || may_write(pid, &folder.member());
     let mut answers = Answers {
         is_this_program: pid == Pid::this(),
         may_write_canary: canary(),
@@ -281,7 +285,7 @@ fn judge(answers: &Answers, since: Moment) -> Member {
 
 #[cfg(target_os = "macos")]
 fn member(pid: Pid, folder: &PrivateFolder) -> Member {
-    judge(&ask(pid, folder), folder.since())
+    judge(&ask(pid, folder, system::may_write), folder.since())
 }
 
 /// Whether the two files can tell a member from others now: they are the ones of the run, and the system says about this

@@ -15,6 +15,22 @@ without it.
 - **The sandbox holds the scope that was judged.** `Engine::sandbox_spec` makes the settings from the request and its final answer. So
   `make` or `python3 -c …` can change only what the scope of the run names, whatever the command text looks like. Build results go
   to a folder outside the project.
+- **The sandbox holds what the rules keep, and not only the judge.** `npm test` is allowed without a question, and its text says nothing about
+  what it writes. So these are lines of the profile, whatever the command is: Ring 0, `.git`, hidden parts, what no rule lets anybody read
+  (`Engine::unreadable`), and what no command may change (`Engine::unwritable`): the write patterns of every rule that says `deny` and of every rule
+  with `ring_2b`. Such a file cannot be written, made, moved or removed, the folders above it cannot be moved, and what a kept link leads to is kept
+  too. Only a command that was itself a question of Ring 2B, and got its yes from a person, may change the files of Ring 2B, and never those that a
+  rule refuses. So that a person can be asked, a command that names such a file and does more than read it is a question of Ring 2B.
+  On Linux `bwrap` binds the files and folders that are there read-only.
+- **Only the judge holds the rest**, from the text of the command: a plain `ask` rule about a path, every rule about a command, which programs may
+  start, and what a command reads from the history of git. A tool that the judge allowed can do these things without another question. An owner who
+  wants a file closed for commands writes `deny`.
+- **A folder that is moved carries its files past every line about names.** No profile sees that. So the kept names of the project are listed before
+  a command and after it. A new one gets the ending `.put-aside`, under which nothing reads it, and the run ends with `ERR_PATH_PROTECTED` and the
+  names. The first list also refuses a project with more than 2,000 folders above kept files, or with 2 million entries.
+- **`packages = true` in a path rule lets package managers work.** Below `node_modules` and `site-packages` a refusal or question of that rule does
+  not hold for writing. `npm ci` unpacks packages that bring their own `.github`, `.npmrc` or a test key, and nothing of that runs by itself in
+  the project around it. Reading keys there stays closed.
 - **A program belongs to a run when it carries the marks of the profile of that run.** Process groups are not enough: a child can leave
   its group. The question goes to `sandbox_check` of macOS, a function without a public header, and it is one of two places in
   this crate with `unsafe` code. It is asked three times (canary, member, canary), because a program that is just entering another sandbox
@@ -81,7 +97,18 @@ without it.
 - Each run on macOS has a second process beside it, the warden, which ends the run when the kernel is gone (see [guards](guards.md)).
 - There is no limit for memory. Time, processor time, file size, open files, processes and output have one. macOS gives a normal
   program no way to limit the memory of a whole run; on Linux a cgroup could do it, and that is not built.
-- On Linux a project without `.git` could get one from a sandboxed command, because `bwrap` cannot refuse a name that does not exist.
+- On Linux a project without `.git` could get one from a sandboxed command, because `bwrap` cannot refuse a name that does not exist. A new file of
+  Ring 2B is made there too, and put aside after the command. Between the two something outside of the sandbox could read it.
+- A person or an editor that makes a kept file by hand in the same project while a command runs finds it put aside, and the run names it.
+  When kernel and command are killed together, nobody looks for new names after that run.
+- A command cannot make a folder `.github`, `.vscode`, `.cargo`, `.docker` or `.kube` in a project that has none, because such a folder can also
+  arrive full. In one that is there it can make every file that is not kept. A command that names the kept file in it (`cp a .github/workflows/b.yml`)
+  is a question of Ring 2B, and its yes opens the way too.
+- What git has in its history can be read by a command that prints it (`git log -p`), also a key that was committed once. The judge refuses such a
+  file only when the command names it (`git show HEAD:id_rsa`).
+- macOS lets every sandboxed program make shared memory, semaphores and message queues of System V, also when the profile refuses `ipc-sysv*`
+  (tried on macOS 26). They outlive the run and are visible to all programs of the user, so two runs could talk to each other through them. The number of
+  them is limited by the system, and `ipcs` lists them.
 
 ## How to undo it
 

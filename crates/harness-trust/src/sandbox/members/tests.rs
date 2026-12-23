@@ -324,7 +324,7 @@ fn every_answer_is_about_the_process_and_the_files() {
     let mut inside = of_the_run(&folder);
     let pid = inside.pid();
     wait_for(&mut inside, &folder);
-    let answers = ask(pid, &folder);
+    let answers = ask(pid, &folder, system::may_write);
     let expected = Answers {
         version: system::version(pid),
         began: system::began(pid),
@@ -337,12 +337,28 @@ fn every_answer_is_about_the_process_and_the_files() {
         may_write_canary: Some(true),
         ..Answers::default()
     };
-    assert_eq!(ask(free.pid(), &folder), of_a_free_one);
+    assert_eq!(ask(free.pid(), &folder, system::may_write), of_a_free_one);
     let of_this = Answers {
         is_this_program: true,
         ..of_a_free_one
     };
-    assert_eq!(ask(Pid::this(), &folder), of_this);
+    assert_eq!(ask(Pid::this(), &folder, system::may_write), of_this);
+    // The process id went to a free program after the first two questions.
+    let asked = std::cell::RefCell::new(Vec::new());
+    let changed = |_: Pid, file: &std::path::Path| {
+        let mut asked = asked.borrow_mut();
+        asked.push(file.to_path_buf());
+        Some(asked.len() > 1)
+    };
+    let later = ask(free.pid(), &folder, changed);
+    let files = [folder.canary(), folder.member()];
+    assert_eq!(asked.take(), [files.clone(), files].concat());
+    assert_eq!(
+        (later.may_write_canary_later, later.may_write_member_later),
+        (Some(true), Some(true))
+    );
+    assert_eq!(later.is_in_a_sandbox, Some(false));
+    assert_eq!(judge(&later, 0), Member::Unknown);
     free.end();
     let of_an_ended_one = Answers {
         may_write_canary: Some(false),
@@ -350,11 +366,11 @@ fn every_answer_is_about_the_process_and_the_files() {
         has_ended: true,
         ..Answers::default()
     };
-    assert_eq!(ask(free.pid(), &folder), of_an_ended_one);
+    assert_eq!(ask(free.pid(), &folder, system::may_write), of_an_ended_one);
     // The files are asked about last, so nobody is a member of a folder that went away during the questions.
     std::fs::rename(folder.member(), folder.top().join("old")).unwrap();
     std::fs::write(folder.member(), "").unwrap();
-    let later = ask(pid, &folder);
+    let later = ask(pid, &folder, system::may_write);
     assert_eq!(
         (later.may_write_member, later.can_tell_apart),
         (Some(true), false)
