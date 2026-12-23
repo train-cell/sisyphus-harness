@@ -1,0 +1,136 @@
+/**
+ * A message as words. Trigger words are compared in a plain form (no accents, small letters, one sigma), and every word
+ * knows its place, so that a name is taken over exactly as the person wrote it.
+ *
+ * The package `context` folds words too, but it is built on this one, so it cannot be used from here.
+ */
+
+export interface Word {
+  readonly plain: string;
+  /** The word as it was written, without its quotes. */
+  readonly text: string;
+  readonly start: number;
+  readonly end: number;
+  /** A `name` stood in quotes or as code: it is a thing that is meant, and never a word that speaks to the harness. */
+  readonly kind: "word" | "name" | "mark";
+}
+
+export interface Sentence {
+  readonly words: readonly Word[];
+  readonly isQuestion: boolean;
+}
+
+/** Longer quotes are somebody else's words, or a paste. */
+const MAX_NAME_WORDS = 3;
+const MAX_NAME_LETTERS = 80;
+
+const PIECES = new RegExp(
+  [
+    "(?<fence>```[\\s\\S]*?(?:```|(?![\\s\\S])))",
+    "(?<cited>^[ \\t]*>.*$)",
+    "`(?<code>[^`\\n]+)`",
+    "«(?<greek>[^»]*)»",
+    "“(?<curly>[^”]*)”",
+    '"(?<straight>[^"\\n]*)"',
+    "(?<=^|[\\s(])'(?<single>[^'\\n]+)'(?=$|[\\s.,;:!?)])",
+    "(?<word>-{0,2}[\\p{L}\\p{N}_@~$#./\\\\][\\p{L}\\p{N}\\p{M}_@~$#./\\\\:+*=%&'’-]*)",
+    "(?<mark>[^\\s])",
+    "(?<line>\\n)",
+  ].join("|"),
+  "gmu",
+);
+const ENDS: ReadonlySet<string> = new Set([".", "!", "?", ";", "…", "\n"]);
+/** What may stand at the end of a word without being a part of it. */
+const LOOSE_END = /[.:'’…]+$/u;
+
+/** The same letters without accents and case. `Όχι`, `ΟΧΙ` and `οχι` are one word. */
+export function plain(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replaceAll("ς", "σ")
+    .replaceAll("’", "'")
+    .normalize("NFC");
+}
+
+export const isGreek = (text: string): boolean => /\p{Script=Greek}/u.test(text);
+
+/** What a person types is short. Of a longer message, a paste with a word before or after it, both ends are read. */
+const MAX_END = 4_000;
+
+export const endsOf = (text: string): string =>
+  text.length <= 2 * MAX_END ? text : `${text.slice(0, MAX_END)}\n${text.slice(-MAX_END)}`;
+
+/** The sentences of a message. Pasted text, long quotes and blocks of code leave only a mark behind. */
+export function sentencesOf(message: string): Sentence[] {
+  const sentences: Sentence[] = [];
+  let words: Word[] = [];
+  const close = (end: string) => {
+    if (words.some((word) => word.kind !== "mark")) {
+      const greek = words.some((word) => isGreek(word.text));
+      sentences.push({ words, isQuestion: end === "?" || (end === ";" && greek) });
+    } else if (end === "?" && sentences.length > 0) {
+      // A question whose words were all a quote.
+      sentences.push({ words: [], isQuestion: true });
+    }
+    words = [];
+  };
+  for (const found of message.normalize("NFC").matchAll(PIECES)) {
+    const { word, mark, line, fence, cited, code } = found.groups ?? {};
+    const quoted = code ?? quoteIn(found.groups ?? {});
+    const at = found.index;
+    if (word !== undefined) {
+      const text = word.replace(LOOSE_END, "");
+      const dots = word.slice(text.length);
+      if (text !== "") words.push(wordAt(text, at, "word"));
+      if (/[.…]/u.test(dots)) close(".");
+      else if (dots.includes(":")) words.push(wordAt(",", at + text.length, "mark"));
+    } else if (quoted !== undefined && isName(quoted)) {
+      words.push(wordAt(quoted, at + 1, "name"));
+    } else if (mark !== undefined && ENDS.has(mark)) {
+      close(mark);
+    } else if (line !== undefined || fence !== undefined || cited !== undefined) {
+      close("\n");
+    } else {
+      words.push(wordAt(",", at, "mark"));
+    }
+  }
+  close("");
+  return sentences;
+}
+
+function quoteIn(groups: { [name: string]: string | undefined }): string | undefined {
+  return groups.greek ?? groups.curly ?? groups.straight ?? groups.single;
+}
+
+function isName(quoted: string): boolean {
+  const text = quoted.trim();
+  if (text === "" || text.length > MAX_NAME_LETTERS) return false;
+  return text.split(/\s+/u).length <= MAX_NAME_WORDS;
+}
+
+function wordAt(text: string, start: number, kind: Word["kind"]): Word {
+  return { plain: plain(text), text, start, end: start + text.length, kind };
+}
+
+/** The letters of a word that carry its meaning in Greek and in English: `γράψε` and `γράψεις` begin alike. */
+const STEM = 5;
+const MIN_WORD = 3;
+
+/** How much of an earlier request is in this one, from 0 to 1. */
+export function sameRequest(earlier: string, now: string): number {
+  const before = stems(earlier);
+  if (before.size < 2) return 0;
+  const after = stems(now);
+  return [...before].filter((stem) => after.has(stem)).length / before.size;
+}
+
+function stems(text: string): Set<string> {
+  const words = sentencesOf(endsOf(text)).flatMap((sentence) => sentence.words);
+  return new Set(
+    words
+      .filter((word) => word.kind !== "mark" && word.plain.length >= MIN_WORD)
+      .map((word) => word.plain.slice(0, STEM)),
+  );
+}
