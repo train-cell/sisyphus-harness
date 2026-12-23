@@ -169,6 +169,15 @@ fn a_person_finds_every_open_question_and_every_run_without_their_ids() {
     );
     let left = ok(&mut owner, "trust.approval_list", json!({}));
     assert_eq!(left["questions"].as_array().unwrap().len(), 1);
+    // And neither does what a run has asked that is over.
+    ok(
+        &mut owner,
+        "run.cancel",
+        json!({"run_id": "run-other", "command_id": "cmd-3", "reason": "user_cancelled"}),
+    );
+    assert_eq!(ok(&mut owner, "trust.approval_list", json!({})), nothing);
+    let review = ok(&mut owner, "run.review", json!({"run_id": "run-other"}));
+    assert_eq!(review["approvals"]["questions"], json!([]));
 
     let runs = ok(&mut owner, "run.list", json!({}));
     let ids: Vec<&Value> = runs["runs"]
@@ -183,10 +192,9 @@ fn a_person_finds_every_open_question_and_every_run_without_their_ids() {
         refused(&mut owner, "run.list", json!({"limit": 0})),
         "ERR_SCHEMA_RANGE"
     );
-    assert_eq!(
-        ok(&mut owner, "run.list", json!({"open": false}))["runs"],
-        json!([])
-    );
+    let ended = ok(&mut owner, "run.list", json!({"open": false}));
+    assert_eq!(ended["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(ended["runs"][0]["run_id"], "run-other");
 }
 
 #[test]

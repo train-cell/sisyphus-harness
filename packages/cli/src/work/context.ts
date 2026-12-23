@@ -1,0 +1,188 @@
+/**
+ * The conversation of a run between its turns (plan 7.3, H6). Before each request the context is kept as the snapshot of the turn, so a
+ * person can go back to it, and when the window fills up to the point of the policy it is compacted.
+ */
+import {
+  type CompactionPolicy,
+  type ContextFlags,
+  type ContextMessage,
+  Conversation,
+  compactWhenFull,
+  type GitRunner,
+  KernelCounter,
+  KernelEvidence,
+  KernelHandoffs,
+  KernelSnapshots,
+  languageAfter,
+  type PinnedState,
+  Room,
+  readGit,
+  readStateMessage,
+  type StablePrefix,
+} from "@harness/context";
+import type { ContractTypes, KernelClient } from "@harness/protocol";
+import type { ContextDoor, ModelInfo, TaskContract } from "@harness/runtime";
+
+export interface RunContextOptions {
+  readonly system: Pick<KernelClient, "call">;
+  readonly contract: TaskContract;
+  readonly model: ModelInfo;
+  readonly flags: ContextFlags;
+  readonly prefix: StablePrefix;
+  readonly git: GitRunner;
+  readonly note: (text: string) => void;
+  /** The turns that the session had before this run. A session counts its turns through all its runs. */
+  readonly firstTurn: number;
+  /** The hooks that ran in a turn of this run, turn 0 being everything before the first request. */
+  readonly hooksIn: (turn: number) => readonly ContractTypes["HookExecution"][];
+}
+
+const POLICY: CompactionPolicy = {
+  trigger_ratio: 0.8,
+  template_id: "handoff-1",
+  procedural_allowance_tokens: 600,
+};
+/** After a compaction the newest messages fill at most this part of the window. */
+const KEEP = 0.25;
+const MOST_CHANGED = 10_000;
+/** What a provider writes around a message, at most. */
+const AROUND = 8;
+
+export function contextDoor(options: RunContextOptions): ContextDoor {
+  const { system, contract, model, flags, prefix, note, firstTurn } = options;
+  const counter = new KernelCounter(system, model.id);
+  // A snapshot is taken before the request of its turn, so it has the hooks that led to it: the ones of the turn before.
+  const snapshots = new KernelSnapshots(system, new KernelEvidence(system), (index) =>
+    options.hooksIn(index - firstTurn - 1),
+  );
+  const handoffs = new KernelHandoffs(system);
+  /** Sizes by the message itself: the loop hands the same objects over again. */
+  const sizes = new WeakMap<object, number>();
+  let prefixTokens: number | null = null;
+  let isTold = false;
+
+  const count = async (text: string) => {
+    const counted = await counter.count(text);
+    // Without a count of the kernel the letters are one: more than any tokenizer makes of them.
+    return counted.available ? counted.count.upper_bound : Buffer.byteLength(text);
+  };
+  const sizeOf = async (message: ContextMessage) => {
+    const known = sizes.get(message);
+    if (known !== undefined) return known;
+    const size = (await count(JSON.stringify(message.content))) + AROUND;
+    sizes.set(message, size);
+    return size;
+  };
+  const readState = () => stateOf(options);
+
+  const door: ContextDoor = async ({ turn, messages: given, signal }) => {
+    // The prompt stands in front of the conversation and is no part of it: nothing shortens or changes it.
+    const prompt = given.filter(({ role }) => role === "system");
+    const messages = given.filter(({ role }) => role !== "system") as readonly ContextMessage[];
+    const conversation = new Conversation({
+      sessionId: contract.session_id,
+      epoch: readStateMessage(messages[0])?.epoch ?? 0,
+      model,
+      effort: null,
+      prefix,
+      messages,
+    });
+    prefixTokens ??= await count(`${JSON.stringify(prefix.tools)}\n${prefix.text}`);
+    let history = 0;
+    for (const message of messages) history += await sizeOf(message);
+    const usage = {
+      system: prefixTokens,
+      procedural: 0,
+      working: 0,
+      skills: 0,
+      history,
+      output_reserve: model.maxOutputTokens,
+    };
+    const profile = (await counter.profile())?.profile.profile_id ?? "estimate-without-tokenizer";
+    const used = prefixTokens + history + model.maxOutputTokens;
+    const window = model.contextWindow;
+    const budgets = { ...usage, history: Math.max(history, window - used + history) };
+    const room = new Room({
+      window,
+      budgets,
+      usage,
+      left: window - used,
+      included: [],
+      omitted: [],
+    });
+    const compacted = await compactWhenFull(
+      { flags, room, policy: POLICY },
+      {
+        conversation,
+        turnIndex: firstTurn + turn,
+        keepTokens: Math.floor(window * KEEP),
+        tokenizerProfileId: profile,
+        usage,
+      },
+      { readState, handoffs, snapshots, counter, signal },
+    );
+    if (compacted?.outcome === "compacted") {
+      note(
+        `the conversation was shortened: ${compacted.beforeTokens} → ${compacted.afterTokens} tokens`,
+      );
+      return [...prompt, ...(compacted.conversation.messages as unknown as typeof given)];
+    }
+    if (compacted !== null) note(`the conversation could not be shortened (${compacted.code})`);
+    try {
+      const pinned = await readState();
+      await snapshots.save({
+        conversation,
+        turnIndex: firstTurn + turn,
+        tokenizerProfileId: profile,
+        usage,
+        pinned,
+      });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      // The run itself does not need the snapshot. Somebody who wants to go back to this turn does.
+      if (!isTold) note(`this turn cannot be gone back to: ${(error as Error).message}`);
+      isTold = true;
+    }
+    return null;
+  };
+  return async (at) => {
+    try {
+      return await door(at);
+    } catch (error) {
+      // The receipt has only a word for it.
+      if (!at.signal.aborted)
+        note(`the context of turn ${at.turn} failed: ${(error as Error).message}`);
+      throw error;
+    }
+  };
+}
+
+type Language = ContractTypes["LanguagePreference"];
+
+/** The language of a text without a word about the language. */
+export function languageOf(text: string): Language {
+  const greek = text.match(/\p{Script=Greek}/gu)?.length ?? 0;
+  const latin = text.match(/\p{Script=Latin}/gu)?.length ?? 0;
+  // Code and names are Latin in a Greek text too, so a third is enough.
+  return languageAfter(text, greek * 2 >= latin && greek > 0 ? "el" : "en");
+}
+
+async function stateOf({ contract, git }: RunContextOptions): Promise<PinnedState> {
+  const state = await readGit(git);
+  return {
+    project_id: contract.project.project_id,
+    repo_root: contract.project.root,
+    git_branch: state?.branch ?? null,
+    git_head_sha: state?.head ?? null,
+    active_contract: contract,
+    open_acs: contract.acceptance_checks.map(({ check_id }) => check_id),
+    modified_files: [...(state?.changed ?? [])].slice(0, MOST_CHANGED),
+    key_decisions: [],
+    language_preference: languageOf(contract.goal),
+    active_constraints: [
+      contract.mode === "plan"
+        ? "Nothing may be changed."
+        : `May change: ${contract.editable_scope.join(", ")}`,
+    ],
+  };
+}

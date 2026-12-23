@@ -11,6 +11,9 @@ import { Output } from "./output.ts";
 import { lookOf } from "./show/look.ts";
 import { VERSION } from "./version.ts";
 
+/** What a person can call. */
+const LISTED = COMMANDS.filter(({ isHidden }) => isHidden !== true);
+
 export async function main(words: readonly string[], io: Io): Promise<ExitCode> {
   const output = new Output(formIn(words), io.stdout, io.stderr);
   let kernel: KernelDoor | null = null;
@@ -54,7 +57,7 @@ function beforeCommands(words: readonly string[], output: Output): ExitCode | nu
     return EXIT.success;
   }
   if (first === undefined || first === "--help" || first === "-h" || first === "help") {
-    output.result({ commands: COMMANDS.map(helpValue), exit_codes: EXIT_MEANING }, listText);
+    output.result({ commands: LISTED.map(helpValue), exit_codes: EXIT_MEANING }, listText);
     return EXIT.success;
   }
   return null;
@@ -63,7 +66,7 @@ function beforeCommands(words: readonly string[], output: Output): ExitCode | nu
 function unknown(words: readonly string[]): string {
   const typed = words.find((word) => !word.startsWith("-"));
   const first = typed ?? words[0] ?? "";
-  const parts = COMMANDS.filter(({ name }) => name.startsWith(`${first} `)).map(({ name }) => name);
+  const parts = LISTED.filter(({ name }) => name.startsWith(`${first} `)).map(({ name }) => name);
   if (parts.length > 0) return `choose one of: ${parts.join(", ")}`;
   return `there is no command "${first}". See: ${BRAND.command} --help`;
 }
@@ -90,14 +93,14 @@ const helpText = (command: Command): string =>
   );
 
 function listText(): string {
-  const longest = Math.max(...COMMANDS.map(({ name }) => name.length));
+  const longest = Math.max(...LISTED.map(({ name }) => name.length));
   const codes = Object.entries(EXIT_MEANING).map(
     ([code, text]) => `  ${code.padStart(3)}  ${text}`,
   );
   return [
     `${BRAND.name}: ${BRAND.tagline}`,
     "",
-    ...COMMANDS.map(({ name, summary }) => `  ${name.padEnd(longest)}  ${summary}`),
+    ...LISTED.map(({ name, summary }) => `  ${name.padEnd(longest)}  ${summary}`),
     "",
     "Exit codes",
     ...codes,

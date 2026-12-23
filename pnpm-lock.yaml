@@ -187,6 +187,12 @@ importers:
       '@earendil-works/pi-tui':
         specifier: 1.11.0
         version: 1.11.0
+      '@harness/context':
+        specifier: workspace:*
+        version: link:../context
+      '@harness/hooks':
+        specifier: workspace:*
+        version: link:../hooks
       '@harness/importers':
         specifier: workspace:*
         version: link:../importers

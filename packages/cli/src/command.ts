@@ -18,6 +18,8 @@ export interface Invocation {
 export interface Command extends CommandShape {
   /** One line for the list of commands. */
   readonly summary: string;
+  /** Only this program itself calls it. It is in no list. */
+  readonly isHidden?: boolean;
   /** Lines for `--help`: options and examples. */
   readonly help: string;
   run(invocation: Invocation): Promise<ExitCode>;

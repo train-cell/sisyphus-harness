@@ -2,6 +2,7 @@
  * `approve ID` and `deny ID` (plan H12): the decision of the person about one question of the kernel. The person sees the exact effect
  * first. Without a terminal nothing is taken for a yes: a script says `--yes`, and names the revision that it has seen.
  */
+
 import type { ApprovalQuestion, KernelClient } from "@harness/protocol";
 import { type Given, numberOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
@@ -10,6 +11,7 @@ import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { questionText } from "../show/question.ts";
+import { decisionOn } from "../work/decision.ts";
 
 const REVISION = { revision: { type: "string" } } as const;
 
@@ -49,14 +51,7 @@ async function decide(invocation: Invocation, isYes: boolean): Promise<ExitCode>
     output.note("nothing was decided. The question still waits");
     return EXIT.personNeeded;
   }
-  const answer = await owner.call("trust.approval_resolve", {
-    approval_id: approval.approval_id,
-    decision: isYes ? "approved" : "denied",
-    decided_by: { kind: "owner", id: "owner" },
-    decided_by_surface: "tui",
-    decision_revision: approval.decision_revision,
-    decided_utc: new Date().toISOString(),
-  });
+  const answer = await owner.call("trust.approval_resolve", decisionOn(approval, isYes));
   output.result(answer, () =>
     isYes
       ? look.good(`✓ allowed once: ${approval.summary}`)

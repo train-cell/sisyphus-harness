@@ -1,0 +1,195 @@
+/**
+ * Answers for a run that asks (plan §6.2, H12). The question about a command is kept by the kernel, so any surface can answer it: the
+ * person here, or `approve` in another terminal. Whoever is first has answered. Where nobody can answer, the answer is no, and the run says
+ * at its end that a person was missing.
+ */
+
+import { setTimeout as pause } from "node:timers/promises";
+import { type ApprovalQuestion, BRAND, type KernelClient } from "@harness/protocol";
+import type { NewEvent, RunGrant } from "@harness/runtime";
+import type { Answer, Approver, Question } from "@harness/tools";
+import { visible } from "@harness/tools/text";
+import { type Look, wrapped } from "../show/look.ts";
+import { questionText } from "../show/question.ts";
+import { decisionOn } from "./decision.ts";
+
+/** Whoever sits at this surface. */
+export interface Sitting {
+  /** Shows the text and asks for a yes. Null: nobody has answered. */
+  ask(text: string, signal: AbortSignal): Promise<boolean | null>;
+}
+
+export interface RunApproverOptions {
+  readonly system: Pick<KernelClient, "call">;
+  /** A connection of the person. Only the answer of somebody who sits here goes over it. */
+  readonly owner: () => Promise<Pick<KernelClient, "call">>;
+  readonly run: RunGrant["run"];
+  readonly sitting: Sitting | null;
+  readonly look: Look;
+  readonly note: (text: string) => void;
+  /** Tells everybody who follows the run. */
+  readonly tell: (event: NewEvent) => Promise<unknown>;
+  /** How long a question of the kernel waits for another surface when nobody sits here. 0: not at all. */
+  readonly patienceMs: number;
+}
+
+const LOOK_EVERY_MS = 400;
+/** A question on a screen waits as long as somebody may be away from it. The limits of the run end it earlier. */
+const SITTING_MS = 4 * 3_600_000;
+const NOBODY = "nobody is here who could allow it";
+
+export class RunApprover implements Approver {
+  readonly #options: RunApproverOptions;
+  /** One question after the other: a person cannot answer two at once. */
+  #last: Promise<unknown> = Promise.resolve();
+  #unanswered = 0;
+
+  constructor(options: RunApproverOptions) {
+    this.#options = options;
+  }
+
+  /** Questions that no person has answered. */
+  get unanswered(): number {
+    return this.#unanswered;
+  }
+
+  ask(question: Question, signal: AbortSignal): Promise<Answer> {
+    const mine = this.#last.then(() => {
+      signal.throwIfAborted();
+      return question.inKernel ? this.#inKernel(question, signal) : this.#here(question, signal);
+    });
+    this.#last = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
+    return mine;
+  }
+
+  /** A question that lives only here, for example about a change of a file. */
+  async #here(question: Question, signal: AbortSignal): Promise<Answer> {
+    const { sitting, tell } = this.#options;
+    await tell({
+      type: "approval_needed",
+      payload: { summary: question.summary, reason: question.reason },
+    });
+    const yes = (await sitting?.ask(this.#textOf(question), signal)) ?? null;
+    return this.#answer(yes, undefined, signal);
+  }
+
+  async #inKernel(question: Question, signal: AbortSignal): Promise<Answer> {
+    const { sitting, tell, note, look, patienceMs } = this.#options;
+    if (sitting === null && patienceMs === 0) {
+      note(look.warn(`? not allowed, because nobody is here: ${visible(question.summary)}`));
+      // Nothing waits in the kernel for an answer that this run would not hear any more.
+      return this.#here(question, signal);
+    }
+    const asked = await this.#create(question);
+    if (typeof asked === "string") return { yes: true, approvalId: asked };
+    const { approval, short_code } = asked;
+    const { approval_id } = approval;
+    await tell({
+      type: "approval_needed",
+      payload: { approval_id, short_code, summary: approval.summary, reason: question.reason },
+    });
+    if (sitting === null) {
+      note(look.warn(`? it waits for you: ${BRAND.command} approve ${short_code}`));
+      note(questionText(asked, look));
+    }
+    const over = new AbortController();
+    const either = AbortSignal.any([signal, over.signal]);
+    try {
+      const elsewhere = this.#elsewhere(approval_id, either);
+      if (sitting === null) {
+        return this.#answer(
+          await Promise.race([elsewhere, this.#late(either)]),
+          approval_id,
+          signal,
+        );
+      }
+      const here = sitting.ask(questionText(asked, look), either).then(async (yes) => {
+        // Somebody who leaves without an answer leaves the question to the others, as if nobody had been here.
+        if (yes === null) return Promise.race([elsewhere, this.#late(either)]);
+        try {
+          await this.#resolve(asked, yes);
+          return yes;
+        } catch (error) {
+          // Somebody else may have answered in the same moment. What the kernel has is the answer.
+          note(look.warn(`your answer did not count: ${(error as Error).message}`));
+          return elsewhere;
+        }
+      });
+      return this.#answer(await Promise.race([here, elsewhere]), approval_id, signal);
+    } finally {
+      over.abort();
+    }
+  }
+
+  /** The new question, or the ID of a yes for exactly this action that a worker before this one could not use. */
+  async #create({ request }: Question): Promise<ApprovalQuestion | string> {
+    const { system, run, sitting, patienceMs } = this.#options;
+    if (request === null) throw new Error("the kernel is asked about a command only");
+    try {
+      const { run_id, lease_epoch } = run;
+      const life_ms = Math.max(1_000, sitting === null ? patienceMs : SITTING_MS);
+      return await system.call("trust.approval_create", { run_id, lease_epoch, request, life_ms });
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== "ERR_COMMAND_CONFLICT") throw error;
+      const { approvals } = await system.call("run.review", { run_id: run.run_id });
+      const unused = approvals.answers.filter(
+        ({ status, used_at }) => status === "approved" && used_at === null,
+      );
+      const [only, second] = unused;
+      // The kernel compares the action with the approval once more, so a wrong one would only be refused.
+      if (only === undefined || second !== undefined) throw error;
+      return only.approval_id;
+    }
+  }
+
+  async #resolve({ approval }: ApprovalQuestion, yes: boolean): Promise<void> {
+    const owner = await this.#options.owner();
+    await owner.call("trust.approval_resolve", decisionOn(approval, yes));
+  }
+
+  /** Nobody has answered in the time that the person has given for it. */
+  #late(signal: AbortSignal): Promise<null> {
+    // intentionally ignored: it ends early when the question is over, and then nobody looks at it
+    return pause(this.#options.patienceMs, null, { signal }).catch(() => null);
+  }
+
+  /** What somebody at another surface has said. Null: the question is over without an answer. */
+  async #elsewhere(approvalId: string, signal: AbortSignal): Promise<boolean | null> {
+    const { system, run } = this.#options;
+    while (!signal.aborted) {
+      const { approvals } = await system.call("run.review", { run_id: run.run_id });
+      const given = approvals.answers.find((answer) => answer.approval_id === approvalId);
+      if (given !== undefined) return given.status === "approved";
+      const isOpen = approvals.questions.some((open) => open.approval.approval_id === approvalId);
+      if (!isOpen) return null;
+      await pause(LOOK_EVERY_MS, null, { signal }).catch(() => null); // intentionally ignored: the loop looks at the signal
+    }
+    return null;
+  }
+
+  #answer(yes: boolean | null, approvalId: string | undefined, signal: AbortSignal): Answer {
+    signal.throwIfAborted();
+    if (yes === true) return approvalId === undefined ? { yes } : { yes, approvalId };
+    if (yes === false) return { yes, reason: "the person said no" };
+    this.#unanswered += 1;
+    return { yes: false, reason: NOBODY };
+  }
+
+  #textOf({ tool, summary, reason, request }: Question): string {
+    const { look } = this.#options;
+    const paths = request !== null && "paths" in request ? (request.paths ?? []) : [];
+    const lines: (readonly [string, string])[] = [
+      ["what", summary],
+      ...(paths.length === 0 ? [] : [["where", paths.join(", ")] as const]),
+      ["why", reason],
+      ["asked by", tool],
+    ];
+    const body = lines.map(([name, text]) => {
+      const rows = wrapped(visible(text), look.width - 11).split("\n");
+      return rows
+        .map((row, at) => `${look.quiet((at === 0 ? name : "").padEnd(9))}${row}`)
+        .join("\n");
+    });
+    return [look.strong("? may this happen"), ...body].join("\n");
+  }
+}

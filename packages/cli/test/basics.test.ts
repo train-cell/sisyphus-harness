@@ -127,7 +127,7 @@ describe("the program", () => {
     for (const words of [[], ["--help"], ["help"]]) {
       const { exit, out } = await cli(words);
       expect(exit).toBe(0);
-      for (const { name } of COMMANDS) expect(out).toContain(name);
+      for (const { name, isHidden } of COMMANDS) expect(out.includes(name)).toBe(isHidden !== true);
       expect(out).toContain("130  interrupted");
     }
     const one = await cli(["approve", "--help"]);

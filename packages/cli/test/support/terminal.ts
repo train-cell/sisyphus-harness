@@ -6,6 +6,7 @@ import { main } from "../../src/main.ts";
 
 class Paper extends Writable {
   text = "";
+  onText: () => void = () => undefined;
   readonly isTTY: boolean;
   readonly columns: number;
 
@@ -17,6 +18,7 @@ class Paper extends Writable {
 
   override _write(piece: string | Buffer, _encoding: string, done: () => void): void {
     this.text += piece.toString();
+    this.onText();
     done();
   }
 }
@@ -29,6 +31,8 @@ export interface Around {
   readonly isTerminal?: boolean;
   readonly columns?: number;
   readonly interrupted?: AbortSignal;
+  /** Somebody who reads and then types: as soon as the words are on the screen, the line is typed. One after the other. */
+  readonly replies?: readonly (readonly [words: string, line: string])[];
 }
 
 export interface Said {
@@ -42,8 +46,9 @@ export interface Said {
 export async function cli(words: readonly string[], around: Around = {}): Promise<Said> {
   const { env = {}, input = "", isTerminal = false, columns = 80 } = around;
   const stdin = Object.assign(new PassThrough(), { isTTY: isTerminal });
-  stdin.end(input);
   const [stdout, stderr] = [new Paper(isTerminal, columns), new Paper(isTerminal, columns)];
+  if (around.replies === undefined) stdin.end(input);
+  else readsAndTypes(stderr, stdin, [...around.replies]);
   const io: Io = {
     stdin,
     stdout,
@@ -54,4 +59,21 @@ export async function cli(words: readonly string[], around: Around = {}): Promis
   };
   const exit = await main(words, io);
   return { exit, out: stdout.text, err: stderr.text, json: () => JSON.parse(stdout.text) };
+}
+
+function readsAndTypes(
+  screen: Paper,
+  keys: PassThrough,
+  replies: (readonly [string, string])[],
+): void {
+  let seen = 0;
+  screen.onText = () => {
+    const [next] = replies;
+    if (next === undefined) return;
+    const at = screen.text.indexOf(next[0], seen);
+    if (at < 0) return;
+    seen = at + next[0].length;
+    replies.shift();
+    keys.write(`${next[1]}\n`);
+  };
 }

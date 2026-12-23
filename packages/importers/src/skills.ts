@@ -4,7 +4,7 @@
  */
 import { folded, oneLine } from "@harness/tools";
 import { headed, textOf } from "./header.ts";
-import { below, type Source } from "./source.ts";
+import { below, Source } from "./source.ts";
 
 export interface FoundSkill {
   readonly name: string;
@@ -61,6 +61,15 @@ export async function skillAt(source: Source, folder: string): Promise<FoundSkil
     isOnlyByName: /^(?:true|yes|on)$/i.test(textOf(head, "disable-model-invocation")),
     asksFor: oneLine(textOf(head, "allowed-tools"), 200),
   };
+}
+
+/** What a skill says, without its header. Null when it is not the text any more that was found. */
+export async function skillText(
+  root: string,
+  { folder, sha256 }: Pick<FoundSkill, "folder" | "sha256">,
+): Promise<string | null> {
+  const file = await new Source(root).text(below(folder, "SKILL.md"));
+  return file === null || file.sha256 !== sha256 ? null : headed(file.text).body.trim();
 }
 
 /** Two names that a person takes for the same one. */

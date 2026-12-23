@@ -3,7 +3,7 @@ import { KernelClient } from "@harness/protocol";
 import { type Clock, type RunGrant, systemClock } from "@harness/runtime";
 import { type FeatureFlag, hooksAreOn } from "./flags.ts";
 import { type HookProblem, RunHooks } from "./hooks.ts";
-import { KernelHookLog, type KernelLogOptions } from "./log.ts";
+import { type HookLog, KernelHookLog, type KernelLogOptions } from "./log.ts";
 import { type ActionRequest, type HookInput, kernelRights, type Recheck } from "./rights.ts";
 import { KernelHookRunner } from "./runner.ts";
 import { type HookPlaces, HookSet } from "./set.ts";
@@ -25,6 +25,8 @@ export interface ConnectOptions extends Omit<HookPlaces, "projectRoot"> {
 
 export interface ConnectedHooks {
   readonly hooks: RunHooks;
+  /** What has run, for the snapshots of the turns. */
+  readonly log: HookLog;
   close(): void;
 }
 
@@ -60,5 +62,5 @@ export async function connectHooks(options: ConnectOptions): Promise<ConnectedHo
     runner.close();
     client.close();
   };
-  return { hooks, close };
+  return { hooks, log, close };
 }

@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@earendil-works/pi-tui": "1.11.0",
+    "@harness/context": "workspace:*",
+    "@harness/hooks": "workspace:*",
     "@harness/importers": "workspace:*",
     "@harness/mcp": "workspace:*",
     "@harness/protocol": "workspace:*",

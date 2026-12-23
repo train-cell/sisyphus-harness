@@ -18,6 +18,8 @@ export interface Question {
   /** Who may answer. A review may not answer what is for a person. */
   readonly answeredBy: "review" | "person";
   readonly ring: PermissionAnswer["ring"];
+  /** The kernel starts this command itself and looks at the approval while it does, so a yes has to be an approval there. */
+  readonly inKernel: boolean;
 }
 
 export type Answer =

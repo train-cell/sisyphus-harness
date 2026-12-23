@@ -2,12 +2,13 @@
 //! at this computer or on a device that the owner lets act for the owner.
 
 use super::guarded::once;
+use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, value_of, wrong};
 use super::{Context, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::session::Principal;
 use crate::trust::{call, owner};
-use harness_ledger::{Ledger, devices, sealed_approvals};
+use harness_ledger::{Ledger, devices, runs, sealed_approvals};
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalDecision, ApprovalRecord, ApprovalStatus,
 };
@@ -69,6 +70,7 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
             "this build uses an approval only for a command in the sandbox",
         ));
     }
+    let opened = SandboxSettings::of(context)?;
     let to = match &ask.device_id {
         None => Addressee::owner(),
         Some(device_id) => {
@@ -94,7 +96,7 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
         params,
         || Ok(json!({})),
         || {
-            let action = judge.action(&ask.command, &to, decision.ring)?;
+            let action = judge.action(&ask.command, &to, decision.ring, opened.as_ref())?;
             let approvals = app.trust.approvals()?;
             let now_ms = app.ledger.now_ms();
             let is_same = |record: &ApprovalRecord| {
@@ -191,6 +193,15 @@ fn given(sealed: &Sealed) -> Result<Value, KernelError> {
     }))
 }
 
+/// Whether an answer could still change something. A run that has ended asks for nothing any more, although its question has time left.
+/// When nobody can say how the run stands, the question is shown.
+fn still_waits(ledger: &Ledger, record: &ApprovalRecord) -> bool {
+    record
+        .run_id
+        .as_ref()
+        .is_none_or(|id| runs::get(ledger, &id.0).map_or(true, |run| !runs::is_terminal(run.state)))
+}
+
 /// What waits for a person in a run and what people have answered, for `run.review`. A row that somebody changed is named and never shown as a
 /// question or an answer. When the key of the seal cannot be read, the rest of the review still answers.
 pub(super) fn questions(context: &Context<'_>, run_id: &str) -> Result<Value, KernelError> {
@@ -214,7 +225,7 @@ pub(super) fn questions(context: &Context<'_>, run_id: &str) -> Result<Value, Ke
     let questions: Vec<Value> = waiting
         .questions
         .iter()
-        .filter(|open| is_of_run(&open.record))
+        .filter(|open| is_of_run(&open.record) && still_waits(&app.ledger, &open.record))
         .map(question)
         .collect::<Result<_, _>>()?;
     let given: Vec<Value> = answers.given.iter().map(given).collect::<Result<_, _>>()?;
@@ -247,6 +258,7 @@ pub fn approval_list(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     let questions: Vec<Value> = waiting
         .questions
         .iter()
+        .filter(|open| still_waits(&app.ledger, &open.record))
         .map(question)
         .collect::<Result<_, _>>()?;
     Ok(json!({"questions": questions, "tampered": waiting.tampered, "fault": null}))

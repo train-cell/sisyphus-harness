@@ -1,0 +1,344 @@
+/**
+ * Everything of one run, joined (plan 5.1, 7.1): the record, the tools with their hooks and permissions, the servers, the prompt with
+ * the words of the project, the context, the checks and the model. A surface gives it a contract and a way to ask, and gets the receipt.
+ */
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import {
+  buildPrefix,
+  ContextFlags,
+  gitIn,
+  KernelEvidence,
+  Notices,
+  readGit,
+  withEvidence,
+  withNotices,
+  withReadCache,
+} from "@harness/context";
+import { connectHooks, runWithHooks, toolHooks } from "@harness/hooks";
+import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
+import { McpServers } from "@harness/mcp";
+import { type JsonValue, KernelClient } from "@harness/protocol";
+import {
+  FlagSet,
+  type History,
+  KernelRunStore,
+  type Observer,
+  type RunDeps,
+  type RunGrant,
+  type RunResult,
+  runTask,
+  SessionMessages,
+  type TaskContract,
+  type Values,
+} from "@harness/runtime";
+import {
+  type Approver,
+  CODE_SOURCE,
+  CodeIntel,
+  KernelTools,
+  problems,
+  RunTools,
+  type Schema,
+  type SkillLine,
+  systemPrompt,
+  type Tool,
+  ToolRegistry,
+  toolSettings,
+} from "@harness/tools";
+import { RunApprover, type RunApproverOptions } from "./approver.ts";
+import { CommandChecks } from "./checks.ts";
+import { contextDoor } from "./context.ts";
+import { storedFlags } from "./flags.ts";
+import { adapterOf, type ChosenModel } from "./provider.ts";
+import type { Setup } from "./story.ts";
+
+export interface WorkOptions {
+  readonly appHome: string;
+  readonly grant: RunGrant;
+  readonly model: ChosenModel;
+  /** What the project says to an agent. */
+  readonly setup: ProjectSetup;
+  /** What the person keeps for every project. */
+  readonly own: ProjectSetup;
+  /** Folders with hooks of the program and of the person. Only approved ones run. */
+  readonly hookFolders: readonly string[];
+  readonly asking: Pick<RunApproverOptions, "owner" | "sitting" | "look" | "patienceMs">;
+  readonly note: (text: string) => void;
+  readonly signal: AbortSignal;
+  readonly observe?: Observer;
+  readonly history?: History;
+  readonly goalMessage?: string;
+}
+
+export interface WorkResult extends RunResult {
+  /** Questions that nobody has answered, so the result may be another one than with a person. */
+  readonly unanswered: number;
+  /** Why a hook has refused the goal, or null. */
+  readonly refused: string | null;
+}
+
+/** Closed in the other order than opened, and each one also when another cannot be closed. */
+class Opened {
+  readonly #closers: (() => unknown)[] = [];
+
+  add<T>(thing: T, close: (thing: T) => unknown): T {
+    this.#closers.push(() => close(thing));
+    return thing;
+  }
+
+  async close(): Promise<void> {
+    const errors: unknown[] = [];
+    for (const close of this.#closers.reverse()) {
+      try {
+        await close();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length > 0)
+      throw new AggregateError(errors, "a part of the run could not be closed");
+  }
+}
+
+export async function work(options: WorkOptions): Promise<WorkResult> {
+  const opened = new Opened();
+  let result: WorkResult;
+  try {
+    result = await joined(options, opened);
+  } catch (error) {
+    // The first failure says more than what comes of it.
+    await opened.close().catch((also: unknown) => options.note(`also: ${String(also)}`));
+    throw error;
+  }
+  await opened.close();
+  return result;
+}
+
+async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult> {
+  const { appHome, grant, model, setup, note, signal } = options;
+  const { run } = grant;
+  const { contract } = run;
+  const { root } = contract.project;
+  const provider = adapterOf(model);
+  const close = (thing: { close(): unknown }) => thing.close();
+  const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
+  const rows = await storedFlags(system);
+  const contextFlags = new ContextFlags(model.info.id, rows);
+  const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
+  const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
+  const approver = new RunApprover({
+    ...options.asking,
+    system,
+    run,
+    note,
+    tell: (event) => store.append(event),
+  });
+
+  const registry = new ToolRegistry();
+  const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
+  registry.replace(CODE_SOURCE, code.tools);
+  const settings = toolSettings(model.info.id, rows);
+  const hooks = await connectHooks({
+    appHome,
+    folders: [...options.hookFolders],
+    run,
+    modelId: model.info.id,
+    providerId: model.provider.id,
+    flags: rows,
+    misfit: ({ tool_name, arguments: values }) => misfitOf(registry.get(tool_name ?? ""), values),
+    requestsOf: async ({ tool_name, arguments: values }) => {
+      const tool = registry.get(tool_name ?? "");
+      if (tool === undefined) return [];
+      return tool.asks(values as Values, { contract, reader: "model", signal });
+    },
+    onProblem: ({ hook_id, text }) => note(`the hook ${hook_id}: ${text}`),
+  });
+  if (hooks !== null) opened.add(hooks, close);
+
+  await startServers(options, contract, { kernel, approver, registry }, opened);
+  const tools = new RunTools({
+    contract,
+    kernel,
+    registry,
+    record: store,
+    settings,
+    approver,
+    editFormat: code.format(),
+    watch: code.watch,
+    ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
+  });
+  opened.add(tools, close);
+
+  // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
+  const skills = setup.skills.filter((skill) => !skill.isOnlyByName).map(lineOf);
+  const prefix = buildPrefix({
+    version: "coding-1",
+    system: systemPrompt({ contract, deferred: tools.shelf.deferred(), skills }),
+    tools: tools.tools.map(({ name, description, parameters }) => ({
+      name,
+      description,
+      parameters,
+    })),
+    projectFiles: wordsFor(options),
+  });
+  await store.append({ type: "status", payload: { ...setupOf(options, tools), phase: "setup" } });
+  const git = gitIn(root);
+  const notices = new Notices();
+  const look = async () => ({ date: today(), git: await readGit(git) });
+  const messages = new SessionMessages(system, contract.session_id);
+  const host = withReadCache({
+    host: withEvidence({
+      host: tools,
+      evidence: new KernelEvidence(system),
+      flags: contextFlags,
+      maxBytes: settings.outputBytes,
+    }),
+    flags: contextFlags,
+    scope: async () => ({
+      // A file can change without git seeing another state of it, so only a clean tree is known.
+      snapshot: await cleanSnapshot(git),
+      policy: digest(JSON.stringify(rows)),
+      model: model.name,
+      toolVersion: "1",
+    }),
+    now: Date.now,
+  });
+  const deps: RunDeps = {
+    provider,
+    modelId: model.info.id,
+    systemPrompt: prefix.text,
+    host,
+    gate: tools,
+    store,
+    checks: new CommandChecks({
+      contract,
+      kernel,
+      approver,
+      hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
+    }),
+    steering: withNotices(notices, look, tools.steering()),
+    inbox: messages.inboxOf(run.run_id),
+    context: contextDoor({
+      system,
+      contract,
+      model: model.info,
+      flags: contextFlags,
+      prefix,
+      git,
+      note,
+      firstTurn: options.history?.turn ?? 0,
+      hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
+    }),
+    signal,
+    flags: new FlagSet(model.info.id, rows),
+    ...(options.observe === undefined ? {} : { observe: options.observe }),
+    ...(options.history === undefined ? {} : { history: options.history }),
+    ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
+  };
+  const result =
+    hooks === null
+      ? { ...(await runTask(contract, deps)), refused: null }
+      : await runWithHooks(contract, deps, {
+          hooks: hooks.hooks,
+          aroundTools: false,
+          asker: {
+            ask: async ({ event, summary, reason }, stop) =>
+              (
+                await approver.ask(
+                  {
+                    contract,
+                    tool: `hook at ${event}`,
+                    summary,
+                    request: null,
+                    reason,
+                    answeredBy: "person",
+                    ring: null,
+                    inKernel: false,
+                  },
+                  stop,
+                )
+              ).yes,
+          },
+        });
+  const flagsFired = { ...result.flagsFired, ...contextFlags.uses() };
+  return { ...result, flagsFired, unanswered: approver.unanswered };
+}
+
+/** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
+function setupOf(
+  { model, own, setup }: WorkOptions,
+  tools: RunTools,
+): { [name: string]: JsonValue } {
+  const given: Setup = {
+    model: model.name,
+    is_local: model.isLocal,
+    instructions: setup.instructions.map(({ path }) => path),
+    own_instructions: own.instructions.length,
+    skills: setup.skills.filter(({ isOnlyByName }) => !isOnlyByName).map(({ name }) => name),
+    tools: tools.tools.map(({ name }) => name),
+    on_the_shelf: tools.shelf.deferred().map(({ name }) => name),
+  };
+  return { ...given } as unknown as { [name: string]: JsonValue };
+}
+
+/** Files that speak to agents, first the ones of the person. They belong to the prefix, so they stay the same for the whole run. */
+function wordsFor({ own, setup }: WorkOptions): { path: string; text: string }[] {
+  return [
+    { path: "(of the user, for every project)", text: instructionText(own.instructions) },
+    { path: "(of this project)", text: instructionText(setup.instructions) },
+  ].filter(({ text }) => text !== "");
+}
+
+const lineOf = ({ name, description, folder }: FoundSkill): SkillLine => ({
+  name,
+  trigger: `${description} (read ${folder}/SKILL.md first)`,
+});
+
+/** What is wrong with arguments that a hook has changed, by the schema of the tool. */
+function misfitOf(tool: Tool | undefined, values: unknown): string | null {
+  if (tool === undefined) return "nobody knows this tool";
+  const [first] = problems(tool.parameters as Schema, values as Values);
+  return first ?? null;
+}
+
+async function startServers(
+  { setup, own, appHome, asking, note, signal }: WorkOptions,
+  contract: TaskContract,
+  judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry },
+  opened: Opened,
+): Promise<void> {
+  if (!contract.tool_classes.includes("mcp")) return;
+  const names = new Set(own.servers.map(({ settings }) => settings.name));
+  const found = [
+    ...own.servers,
+    ...setup.servers.filter(({ settings }) => !names.has(settings.name)),
+  ];
+  const servers = found.map(({ settings }) => settings);
+  // A program outside the sandbox starts only when a person sits here and says yes.
+  if (asking.sitting === null && servers.some(({ kind }) => kind === "stdio"))
+    note("servers that are programs do not start, because nobody is here to allow it");
+  const all = new McpServers({
+    contract,
+    kernel: judges.kernel,
+    approver: judges.approver,
+    registry: judges.registry,
+    servers: servers.filter(({ kind }) => kind !== "stdio" || asking.sitting !== null),
+    homes: join(appHome, "run", "servers"),
+  });
+  opened.add(all, (one) => one.close());
+  for (const { name, state, problem, refused } of await all.start(signal)) {
+    if (state !== "ready") note(`the server ${name} is not there: ${problem ?? state}`);
+    if (refused.length > 0) note(`${refused.length} tools of the server ${name} are left out`);
+  }
+}
+
+const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+
+async function cleanSnapshot(git: ReturnType<typeof gitIn>): Promise<string | null> {
+  const state = await readGit(git);
+  return state === null || state.head === null || state.changed.length > 0 ? null : state.head;
+}
+
+/** The day where the person is. */
+const today = (): string => new Intl.DateTimeFormat("sv-SE", { dateStyle: "short" }).format();

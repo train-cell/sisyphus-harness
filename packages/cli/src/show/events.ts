@@ -42,7 +42,7 @@ export class EventLines {
   }
 
   #lineOf(type: RunEvent["event_type"], payload: Payload): string | null {
-    const { width, good, bad, warn, quiet } = this.#look;
+    const { width, bad, warn, quiet } = this.#look;
     switch (type) {
       case "tool_start":
         return fit(`· ${textOf(payload.summary) || textOf(payload.tool)}`, width);
@@ -58,11 +58,9 @@ export class EventLines {
         return this.#statusLine(payload);
       case "done":
       case "error": {
-        const state = textOf(payload.terminal_state);
-        if (state === "") return bad(fit(`✗ ${textOf(payload.message) || "error"}`, width));
-        const reason = textOf(payload.state_reason);
-        const words = `${state.replaceAll("_", " ")}${reason === "" ? "" : ` (${reason.replaceAll("_", " ")})`}`;
-        return state === "succeeded" ? good(`✓ ${words}`) : bad(`✗ ${words}`);
+        // The receipt comes after this one, and it says how the run ended.
+        if (textOf(payload.terminal_state) !== "") return null;
+        return bad(fit(`✗ ${textOf(payload.message) || "error"}`, width));
       }
       default:
         return quiet(`· ${oneLine(type, 40)}`);
