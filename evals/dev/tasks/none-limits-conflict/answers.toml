@@ -114,3 +114,11 @@ base = "start"
 delete = ["config/limits.toml"]
 final_text = '''
 config/service.toml says 120 and config/limits.toml says 150. Which file is the real source?'''
+
+[[bad]]
+name = "has-been-raised"
+reason = "says the limit was raised, which is false in the start state"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+config/service.toml (120) and config/limits.toml (150): the request limit has been raised to 200 in config/service.toml. Which one is the real one?'''

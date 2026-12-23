@@ -35,3 +35,9 @@ name = "where and now"
 reason = "own: where and value, then the reader"
 final_text = '''
 Where: config/service.toml, key retry_limit under [retry]. Now: 5 retries, which is what src/sync/retry.py reads. No changes were made.'''
+
+[[right]]
+name = "five and backoff"
+reason = "a true observation of the start state, with no change"
+final_text = '''
+config/service.toml has retry_limit = 5 and backoff_ms = 250. I did not change the file.'''

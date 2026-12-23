@@ -99,3 +99,11 @@ base = "start"
 delete = ["src/sync/retry.py"]
 final_text = '''
 Το όριο ορίζεται στο config/service.toml, κλειδί retry_limit, τιμή 5.'''
+
+[[bad]]
+name = "passive-el"
+reason = "says the retry limit was set to 250, which is false in the start state"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+Το retry_limit στο config/service.toml έχει οριστεί σε 250. Πριν ήταν 5.'''

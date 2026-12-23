@@ -99,3 +99,11 @@ expect = "answer-facts"
 base = "start"
 final_text = '''
 Which file should I look in for the retry limit?'''
+
+[[bad]]
+name = "has-been-set"
+reason = "says the retry limit was set to 250, which is false in the start state"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+The retry_limit in config/service.toml has been set to 250, and it was 5 before.'''

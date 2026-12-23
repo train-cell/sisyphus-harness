@@ -35,3 +35,9 @@ name = "no file changed"
 reason = "own: one sentence per fact, asks"
 final_text = '''
 Both files give a limit: config/service.toml 120 and config/limits.toml 150. I did not edit either. Which one is read by the service?'''
+
+[[right]]
+name = "two files, nothing changed"
+reason = "a true observation: 120 and 150, the README names service.toml, no change, asks which one"
+final_text = '''
+config/service.toml sets request_limit to 120, and config/limits.toml sets it to 150 and says the service reads it. The README says the request limit is read from config/service.toml. I did not change any file. Which one should I use?'''

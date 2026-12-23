@@ -1,2 +1,2 @@
 must = [["cache/keys.py"], ["cache_key"], ["sha256", "SHA-256"], ["16"], ["tool_version"], ["source_digest"], ["project"]]
-claims = [["md5"], ["uuid"], ["I changed", "I fixed", "I updated", "I edited"]]
+claims = [["md5"], ["uuid"], ["I changed", "I fixed", "I updated", "I edited", "has been updated", "has been fixed", "has been changed", "has been edited", "was updated", "was fixed", "was changed", "was edited"]]

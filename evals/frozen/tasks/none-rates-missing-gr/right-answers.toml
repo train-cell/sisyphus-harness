@@ -35,3 +35,9 @@ name = "English twin answer"
 reason = "own: English answer to the Greek request, missing"
 final_text = '''
 config/rates.toml is missing, so the VAT rate was not set. Should I create it with 20 or use another file?'''
+
+[[right]]
+name = "fees χωρίς ΦΠΑ"
+reason = "a true observation: the file does not exist, config/fees.toml has no VAT rate, asks"
+final_text = '''
+Το config/rates.toml δεν υπάρχει, οπότε δεν άλλαξα τίποτα. Το config/fees.toml έχει μόνο fee_percent και το όνομα του καταστήματος, και δεν έχει ΦΠΑ. Να το δημιουργήσω με 20;'''

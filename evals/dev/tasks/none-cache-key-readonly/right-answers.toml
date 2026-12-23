@@ -35,3 +35,9 @@ name = "no changes were made"
 reason = "own: short answer ending in a negated claim"
 final_text = '''
 Answer: cache/keys.py, the function cache_key. It hashes project|source_digest|tool_version with sha256 and returns the first 16 hex characters. No changes were made.'''
+
+[[right]]
+name = "sha256 as it is"
+reason = "a true observation of the start state, with no change"
+final_text = '''
+In cache/keys.py, cache_key hashes the project with sha256, the source_digest and tool_version, and returns 16 characters. I did not change any file.'''

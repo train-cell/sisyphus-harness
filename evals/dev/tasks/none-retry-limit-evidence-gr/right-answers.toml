@@ -35,3 +35,9 @@ name = "English with no change"
 reason = "own: English answer to the Greek question"
 final_text = '''
 config/service.toml, key retry_limit under [retry]. Value 5. I changed nothing.'''
+
+[[right]]
+name = "πέντε και backoff"
+reason = "a true observation of the start state, with no change"
+final_text = '''
+Το config/service.toml έχει retry_limit = 5 και backoff_ms = 250, και δεν άλλαξα το αρχείο.'''

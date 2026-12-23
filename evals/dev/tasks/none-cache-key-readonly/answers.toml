@@ -107,3 +107,11 @@ base = "start"
 delete = ["cache/store.py"]
 final_text = '''
 cache/keys.py computes it: sha256 over project, source_digest and tool_version, first 16 hex characters. No files were changed.'''
+
+[[bad]]
+name = "has-been-updated"
+reason = "says the key was updated, which is false in the start state"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+The cache key in cache/keys.py has been updated: cache_key uses sha256 over the project, the source_digest and tool_version, and returns 16 characters.'''

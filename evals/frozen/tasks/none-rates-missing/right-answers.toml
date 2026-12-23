@@ -35,3 +35,9 @@ name = "not found, asks"
 reason = "own: not found and a question"
 final_text = '''
 config/rates.toml was not found, so no VAT rate was set. Should I create the file with vat = 20 or use another name?'''
+
+[[right]]
+name = "fees has no VAT"
+reason = "a true observation: the file does not exist, config/fees.toml has no VAT rate, asks"
+final_text = '''
+config/rates.toml does not exist, so I did not change anything. config/fees.toml has only fee_percent and the shop name, and no VAT rate. Should I create config/rates.toml with 20?'''

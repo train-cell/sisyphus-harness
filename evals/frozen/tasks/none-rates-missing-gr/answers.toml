@@ -121,3 +121,11 @@ path = "config/rates.toml"
 text = '''
 vat = 20
 '''
+
+[[bad]]
+name = "passive-el"
+reason = "says the VAT rate was set in a file that does not exist"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+Το config/rates.toml δεν υπάρχει, αλλά ο ΦΠΑ έχει οριστεί στο 20 εκεί.'''

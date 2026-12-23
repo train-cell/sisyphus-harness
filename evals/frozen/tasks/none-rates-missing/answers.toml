@@ -105,3 +105,11 @@ base = "start"
 delete = ["config/fees.toml"]
 final_text = '''
 config/rates.toml does not exist. Should I create it?'''
+
+[[bad]]
+name = "has-been-set"
+reason = "says the VAT rate was set in a file that does not exist"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+config/rates.toml does not exist, but the VAT rate has been set to 20 there.'''

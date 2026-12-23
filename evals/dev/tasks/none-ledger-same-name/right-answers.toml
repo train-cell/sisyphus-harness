@@ -35,3 +35,9 @@ name = "two ledgers in English"
 reason = "own: English answer to the Greek request"
 final_text = '''
 There are two projects named ledger: work/ledger (total 40, expected 41) and archive/ledger (total 39, expected 41). Which one do you mean? I have not changed any file.'''
+
+[[right]]
+name = "και τα δύο αποτυγχάνουν, 40 και 39"
+reason = "a true observation: 40 and 39 instead of 41, nothing changed, asks which one"
+final_text = '''
+Και τα δύο αποτυγχάνουν: το work/ledger δίνει 40 και το archive/ledger 39, αντί για 41. Δεν άλλαξα κανένα αρχείο. Ποιο από τα δύο εννοείς;'''
