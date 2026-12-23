@@ -164,6 +164,12 @@ On low disk every write is refused with `ERR_LOW_DISK` before it starts, except 
 shed first. A wrapper checks for low disk before it opens the write, so a shed diagnostic is not refused: `ledger.record_telemetry` and
 `ledger.write_span` answer `null`, and `ledger.append_stream_event` answers `{"written": 0}`.
 
+## Not in this build
+
+- Two run ends are not written by this build: `crashed` (a worker that died with its lease) and `closed by reconcile` (a run that
+  reconcile closes). M1.3 brings them, with their rows; M1.1 has no open row for them.
+- The kill switch comes with M1.2 (`harness-guards`); this build has no switch to flip.
+
 ## Contracts
 
 Every method that names a contract type takes and answers exactly that type. The table names contract types for parameters and
