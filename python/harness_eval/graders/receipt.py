@@ -9,13 +9,17 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from harness_eval.graders.model import ERROR, FAIL, PASS, CheckResult, GradeResult
 
 Status = Literal["pass", "fail", "error"]
+# The arm chooses its file names and what its program says. A receipt of many megabytes could be
+# too much for a caller, and then a failed answer would look like an accident.
+DETAIL_LIMIT = 4000
 
 
 def verdict_of(statuses: list[str]) -> str:
-    """An error wins over a failed check, and only passed checks, at least one, make a pass."""
-    if not statuses or ERROR in statuses:
-        return ERROR
-    return FAIL if FAIL in statuses else PASS
+    """One failed check is a failed answer, also next to a check that could not run (D16). Only
+    passed checks, at least one, make a pass."""
+    if FAIL in statuses:
+        return FAIL
+    return PASS if statuses and ERROR not in statuses else ERROR
 
 
 class CheckReceipt(BaseModel):
@@ -52,7 +56,10 @@ def _printable(text: str) -> str:
 
 
 def _check(item: CheckResult) -> dict[str, str]:
-    return {"name": item.name, "status": item.status, "detail": _printable(item.detail)}
+    detail = _printable(item.detail)
+    if len(detail) > DETAIL_LIMIT:
+        detail = f"{detail[:DETAIL_LIMIT]}… ({len(detail) - DETAIL_LIMIT} more characters)"
+    return {"name": item.name, "status": item.status, "detail": detail}
 
 
 def receipt_of(result: GradeResult) -> GradeReceipt:

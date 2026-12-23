@@ -26,7 +26,9 @@ def _grade(args: argparse.Namespace) -> int:
     is_double = (args.task or args.workspace) and args.task_dir
     if not task or not workspace or is_double:
         args.parser.error("give the task and the workspace: --task DIR --workspace DIR")
-    transcript = Path(args.transcript).read_text(encoding="utf-8") if args.transcript else None
+    # What the arm said is judged as it is: bytes that are no text are no reason to stop.
+    said = Path(args.transcript).read_bytes() if args.transcript else None
+    transcript = None if said is None else said.decode("utf-8", errors="replace")
     result = grade(Path(task), Path(workspace), transcript)
     print(json.dumps(receipt_of(result).model_dump(mode="json"), ensure_ascii=False, indent=2))
     return {PASS: 0, FAIL: 1, ERROR: 2}[result.verdict]

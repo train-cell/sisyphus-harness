@@ -233,7 +233,7 @@ graders grade --task evals/dev/tasks/<id> --workspace FOLDER [--transcript FILE]
 receipt. Exit codes: `0` solved, `1` not solved, `2` the grader could not run. An arm's run with exit
 `2` is an incident and not a result.
 
-The checks run in this order. The verdict is `pass`, `fail` or `error`, and an error is never a pass.
+The checks run in this order.
 
 1. `allowed-writes`: only the files in `writes` changed. A new file in the test folder of the task
    (`tests/` or `test/`) is always allowed; no check reads it, and it is gone before the cases run.
@@ -246,8 +246,34 @@ The checks run in this order. The verdict is `pass`, `fail` or `error`, and an e
 5. `structure`: when the task has a `structure.toml`.
 6. `answer`: when the task has an `answer.json` (`needs_answer` of the loaded task says so).
 
-A folder with `.git` in it gives `ERR_WORKSPACE_GIT` and exit 2: copy the work without it. The grader
-runs nothing in the folder itself, and it reads no claim of the arm that the tests passed.
+The grader runs nothing in the folder itself, and it reads no claim of the arm that the tests passed.
+
+### Failed, or could not run
+
+One rule decides (D16). **`fail`: the cause lies in the work. `error`: the cause lies with us.** So work
+that is not solved cannot leave the count of failures by being unreadable.
+
+| What happened | Verdict |
+|---|---|
+| any check failed, also next to a check that could not run | `fail` |
+| a file or a folder that its owner cannot read or list, a path that is too long | `fail` |
+| code that is no UTF-8, does not parse or is nested too deeply | `fail` |
+| a link, a pipe or a file above 16 MiB in place of a file | `fail` |
+| a program that prints more than 8 MiB, does not end, removes its folder or reports nothing | `fail` |
+| read-only files or folders around right work | `pass` |
+| a transcript with bytes that are no text; they are read as `\ufffd` | what its last line says |
+| the task does not load, or `node`, `rustc` or Python is missing or broken | `error` |
+| the disk is full, or the system has no memory or no open files left | `error` |
+| there is no workspace, or it has a `.git`: `ERR_WORKSPACE_GIT` | `error` |
+| the grader or the task changed: `ERR_GRADER_CHANGED`, `ERR_TASK_CHANGED` | `error`, whatever else failed |
+
+- The grader copies only the contents of the files. Rights and flags stay behind, and the workspace
+  keeps its own.
+- When a run reported no case, the grader starts a small case program without judged code. When that
+  one works, the work is the cause. The same goes for a disk that was full while the work ran.
+- The runner of M0.4 removes `.git` before it grades, so one that is still there is a mistake of the
+  caller. Only the exact name counts: `.GIT` is a new file of the arm.
+- The receipt cuts each `detail` after 4000 characters, so that it fits what a caller reads.
 
 ### Two programs and a wall
 
@@ -283,8 +309,7 @@ receipt is good for work on a task. Do not use it to compare arms or to promote 
 them: on macOS only the command line that they build is tested. A run on Linux starts with the
 self-test, and its receipts must say `linux-bwrap`.
 
-A missing or broken `node`, `rustc` or Python is an `error`, never a failed answer. The files of the
-grader and of the task are compared before and after the run.
+The files of the grader and of the task are compared before and after every grade.
 
 ## Self-test
 

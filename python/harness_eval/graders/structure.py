@@ -209,7 +209,16 @@ def structure_check(task: TaskSpec, folder: Path) -> CheckResult:
     """Every rule of grader/structure.toml, on the files of the answer."""
     if task.structure is None:
         return CheckResult(NAME, PASS, "no structure rule")
-    problems: list[str] = []
+    try:
+        wanted = [
+            (rule, _named(parts_of(task.root / "repo" / rule.file, rule.file), rule.name))
+            for rule in task.structure.unchanged
+        ]
+    except (OSError, DoesNotParse) as error:
+        return CheckResult(NAME, ERROR, f"the start state: {error}")
+    problems = [f"the start state has no {rule.name}" for rule, before in wanted if not before]
+    if problems:
+        return CheckResult(NAME, ERROR, "; ".join(problems))
     try:
         for call in task.structure.calls:
             if not (folder / call.file).is_file():
@@ -223,10 +232,7 @@ def structure_check(task: TaskSpec, folder: Path) -> CheckResult:
                 problems.append(
                     f"{call.caller} calls {call.callee} {count} time(s), needed {call.at_least}"
                 )
-        for rule in task.structure.unchanged:
-            before = _named(parts_of(task.root / "repo" / rule.file, rule.file), rule.name)
-            if not before:
-                return CheckResult(NAME, ERROR, f"the start state has no {rule.name}")
+        for rule, before in wanted:
             is_there = (folder / rule.file).is_file()
             after = _named(parts_of(folder / rule.file, rule.file), rule.name) if is_there else []
             if [part.shape for part in before] != [part.shape for part in after]:

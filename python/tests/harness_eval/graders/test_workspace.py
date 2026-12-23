@@ -11,10 +11,11 @@ from harness_eval.graders.model import Answer, Creation, Edit
 from harness_eval.graders.spec import load_task
 from harness_eval.graders.workspace import (
     GIANT,
+    WorkError,
     apply_answer,
     changes_between,
     copy_start,
-    restore_test_folders,
+    copy_work,
     safe_relpath,
     tree_entries,
 )
@@ -153,9 +154,18 @@ def test_the_test_folders_of_the_start_state_come_back(tmp_path: Path) -> None:
     work = tmp_path / "work"
     copy_start(task, work)
     _tree(work, {"tests/data/rows.txt": "2\n", "tests/more.py": "", "lib/part.txt": "2\n"})
-    restore_test_folders(task, work)
-    changes = changes_between(tree_entries(task.root / "repo"), tree_entries(work))
+    copy_work(task, work, tmp_path / "copy")
+    changes = changes_between(tree_entries(task.root / "repo"), tree_entries(tmp_path / "copy"))
     assert [(item.path, item.kind) for item in changes] == [("lib/part.txt", "modified")]
+
+
+def test_a_link_is_never_copied_nor_followed(tmp_path: Path) -> None:
+    task = load_task(task_dir(tmp_path, code_draft()))
+    work = tmp_path / "work"
+    copy_start(task, work)
+    (work / "calc" / "link.py").symlink_to(task.root / "grader" / "expected.json")
+    with pytest.raises(WorkError, match=r"calc/link\.py is no plain file: link:"):
+        copy_work(task, work, tmp_path / "copy")
 
 
 def test_a_test_folder_ends_at_its_first_name_and_not_above_it(tmp_path: Path) -> None:

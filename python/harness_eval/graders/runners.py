@@ -8,19 +8,19 @@ arm: only the self-test runs them, on the good answer.
 from __future__ import annotations
 
 import shutil
+import subprocess
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 
 from harness_eval.graders import cases
 from harness_eval.graders.model import FAIL, PASS, CheckResult, TaskSpec
 from harness_eval.graders.processes import Ran, RunnerError
-from harness_eval.graders.programs import HELPERS, LANGUAGES, RUST_LIBRARY, Room
+from harness_eval.graders.programs import HELPERS, LANGUAGES, RUST_LIBRARY, Language, Room
 from harness_eval.graders.sandbox import open_box
-from harness_eval.graders.workspace import BUILD_PRODUCTS, restore_test_folders
+from harness_eval.graders.workspace import copy_work, reading_the_work
 
 VISIBLE = "visible-tests"
 LIMIT_S = 60.0
@@ -43,20 +43,12 @@ def _room(task: TaskSpec, folder: Path, limit_s: float) -> Iterator[Room]:
         tool = LANGUAGES[task.code_language].tool()
         box = open_box(place, task.root, task.root / "grader" / "expected.json", tool)
         work = place / "work"
-        shutil.copytree(
-            folder,
-            work,
-            symlinks=True,
-            ignore=shutil.ignore_patterns(*BUILD_PRODUCTS, "*.pyc"),
-        )
-        restore_test_folders(task, work)
+        copy_work(task, folder, work)
         yield Room(place, work, box, tool, limit_s)
 
 
-@lru_cache(maxsize=len(LANGUAGES))
-def _broken_tool(code_language: str) -> str:
-    """Why no case program runs on this machine, or an empty text. Asked only after a run that
-    reported nothing: then the answer or the tool can be the reason."""
+def _probe(code_language: str) -> str:
+    """Runs a case program without judged code. Says why it did not report, or nothing."""
     language = LANGUAGES[code_language]
     with tempfile.TemporaryDirectory(prefix="grade-probe-", ignore_cleanup_errors=True) as tmp:
         place = Path(tmp).resolve()
@@ -73,9 +65,21 @@ def _broken_tool(code_language: str) -> str:
     return "" if "probe" in found else ran.problem or ran.text[-600:] or f"exit code {ran.code}"
 
 
-def _says_nothing(task: TaskSpec, ran: Ran) -> None:
-    if not cases.claims_of(ran.text)[0] and (reason := _broken_tool(task.code_language)):
-        raise RunnerError(f"no case program runs here: {reason}")
+def _broken_tool(code_language: str) -> str:
+    """Why no case program runs on this machine now, or an empty text."""
+    try:
+        return _probe(code_language)
+    except (OSError, subprocess.SubprocessError, RunnerError) as error:
+        return f"{type(error).__name__}: {error}"
+
+
+def _started(language: Language, room: Room) -> Ran:
+    """The run of the case program. From its first start on, the work can break what the grader
+    needs, such as this folder or the room on the disk, so an exception is a problem of the run."""
+    try:
+        return language.cases(room)
+    except (OSError, subprocess.SubprocessError) as error:
+        return Ran(-1, "", f"stopped with {type(error).__name__}: {error}")
 
 
 def run_cases(task: TaskSpec, folder: Path, limit_s: float = LIMIT_S) -> CaseRun:
@@ -84,10 +88,13 @@ def run_cases(task: TaskSpec, folder: Path, limit_s: float = LIMIT_S) -> CaseRun
     with _room(task, folder, limit_s) as room:
         shutil.copyfile(task.root / "grader" / language.case_file, room.work / language.case_file)
         shutil.copyfile(HELPERS / language.helper, room.work / language.helper)
-        ran = language.cases(room)
+        ran = _started(language, room)
         isolation = room.box.name
-    _says_nothing(task, ran)
-    return CaseRun(cases.judge(task.cases, task.check, ran), isolation)
+    # The folder of the work is gone. When no case was reported, the tool says who is the cause.
+    if not cases.claims_of(ran.text)[0] and (reason := _broken_tool(task.code_language)):
+        raise RunnerError(f"no case program runs here: {reason}")
+    with reading_the_work():
+        return CaseRun(cases.judge(task.cases, task.check, ran), isolation)
 
 
 def run_visible(task: TaskSpec, folder: Path) -> CheckResult:

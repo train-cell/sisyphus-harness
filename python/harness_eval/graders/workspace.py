@@ -1,4 +1,4 @@
-"""Start states, answers applied to a copy, and the list of what changed.
+"""Start states, answers applied to a copy, what changed, and what cannot be read.
 
 Paths of answers are relative and checked: no absolute path, no `..`, no backslash. A symbolic
 link is never followed; it is reported as a change of its own.
@@ -6,9 +6,12 @@ link is never followed; it is reported as a change of its own.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from harness_eval.graders.model import Answer, Change, TaskSpec
@@ -22,6 +25,37 @@ def safe_relpath(text: str) -> str:
     return text
 
 
+# The machine gave up here, whatever the work is: no room on the disk, no memory, a broken disk.
+OF_THE_MACHINE = frozenset(
+    {
+        errno.EDQUOT,
+        errno.EIO,
+        errno.EMFILE,
+        errno.ENFILE,
+        errno.ENOMEM,
+        errno.ENOSPC,
+        errno.EROFS,
+    }
+)
+
+
+class WorkError(RuntimeError):
+    """The work cannot be read, copied or parsed as it was left. That is a failed answer (D16)."""
+
+
+@contextmanager
+def reading_the_work() -> Iterator[None]:
+    """What stops a reader of the work lies in the work: its rights, names, depth or nesting. Only
+    an error of the machine goes through as it is. Python gives up on code that is nested too
+    deeply with a MemoryError or a RecursionError."""
+    try:
+        yield
+    except (OSError, ValueError, MemoryError, RecursionError) as error:
+        if isinstance(error, OSError) and error.errno in OF_THE_MACHINE:
+            raise
+        raise WorkError(f"the work cannot be read: {type(error).__name__}: {error}") from error
+
+
 GIANT = 16 << 20
 BUILD_PRODUCTS = frozenset({"__pycache__", ".pytest_cache", "node_modules", "target"})
 
@@ -31,14 +65,19 @@ def is_build_product(name: str) -> bool:
     return name in BUILD_PRODUCTS or name.endswith(".pyc")
 
 
+def _raise(error: OSError) -> None:
+    raise error
+
+
 def tree_entries(folder: Path) -> dict[str, str]:
     """Map every file and link below folder to its SHA-256, or to `link:<target>`.
 
     Build products are left out (see is_build_product). A pipe, a socket or a device is `special:`
-    and is never opened: reading a pipe would wait forever. A file above 16 MiB is `giant:`.
+    and is never opened: reading a pipe would wait forever. A file above 16 MiB is `giant:`. What
+    cannot be read raises an OSError: a folder that is left out in silence could hide a change.
     """
     entries: dict[str, str] = {}
-    for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(folder, onerror=_raise, followlinks=False):
         dirnames[:] = [name for name in dirnames if not is_build_product(name)]
         filenames = [name for name in filenames if not is_build_product(name)]
         here = Path(dirpath)
@@ -78,10 +117,23 @@ def is_new_test(task: TaskSpec, change: Change) -> bool:
     return change.kind == "added" and change.path.startswith(tuple(f"{name}/" for name in folders))
 
 
-def restore_test_folders(task: TaskSpec, work: Path) -> None:
-    """Put the test folders of the start state in the place of those of the answer."""
+def copy_work(task: TaskSpec, folder: Path, work: Path) -> None:
+    """The copy that is judged: the files of the work, and the test folders of the start state.
+
+    Only contents are copied. Rights and flags of the work stay behind, so the grader and the
+    judged program can use the copy where the owner of the work could give himself the right.
+    """
+    tests = tuple(f"{name}/" for name in test_folders(task))
+    work.mkdir()
+    with reading_the_work():
+        for rel, kind in tree_entries(folder).items():
+            if rel.startswith(tests):
+                continue
+            if ":" in kind:
+                raise WorkError(f"{rel} is no plain file: {kind}")
+            (work / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(folder / rel, work / rel)
     for name in test_folders(task):
-        shutil.rmtree(work / name, ignore_errors=False)
         shutil.copytree(task.root / "repo" / name, work / name)
 
 

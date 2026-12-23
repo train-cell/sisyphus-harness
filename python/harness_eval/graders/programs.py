@@ -147,10 +147,11 @@ def _not_built(built: Ran) -> Ran:
 
 
 def _rust_run(room: Room, program: Path, nothing: str) -> Ran:
-    """Run a new program, after a first start with an argument that makes it do nothing."""
+    """Run a new program, after a first start with an argument that makes it do nothing. Code of
+    the answer can run before `main`, so a problem of the first start is a problem of the run."""
     first = room.start([str(program), nothing], BUILD_LIMIT_S)
     if first.problem:
-        raise RunnerError(f"the new program did not start: {first.problem}")
+        return first._replace(problem=f"the first start of the program {first.problem}")
     return room.start([str(program)])
 
 

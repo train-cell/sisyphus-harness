@@ -195,23 +195,21 @@ def test_a_broken_tool_is_an_error_and_a_broken_answer_is_not(
 ) -> None:
     task = load_task(TASKS[name])
     broken = _work(tmp_path, task, "this is no code (")
-    runners._broken_tool.cache_clear()
     assert runners.run_cases(task, broken).result.status == "fail"
     assert runners._broken_tool(name) == ""
-    runners._broken_tool.cache_clear()
     nothing = Tool(Path("/usr/bin/false"), Path("/usr/bin"))
     language = programs.LANGUAGES[name]
     changed = {**programs.LANGUAGES, name: replace(language, tool=lambda: nothing)}
     monkeypatch.setattr(runners, "LANGUAGES", changed)
     with pytest.raises(RunnerError, match="no case program runs here: "):
         runners.run_cases(task, broken)
-    runners._broken_tool.cache_clear()
 
 
-def test_a_new_program_that_does_not_start_is_an_error(
+def test_a_machine_that_starts_no_new_program_is_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Its first start says nothing about the answer: macOS inspects the new file then."""
+    """The first start gets the time of a build: macOS inspects the new file then. When it takes
+    longer for the probe too, the machine is the cause."""
     real, limits = run, []
 
     def slow(args: list[str], cwd: Path, limit_s: float, env: dict[str, str]) -> processes.Ran:
@@ -222,9 +220,9 @@ def test_a_new_program_that_does_not_start_is_an_error(
 
     monkeypatch.setattr(programs, "run", slow)
     task = load_task(TASKS["rust"])
-    with pytest.raises(RunnerError, match="the new program did not start: timed out"):
+    with pytest.raises(RunnerError, match="runs here: the first start of the program timed out"):
         runners.run_cases(task, _work(tmp_path, task), 5)
-    assert limits == [programs.BUILD_LIMIT_S]
+    assert limits == [programs.BUILD_LIMIT_S] * 2
 
 
 def test_a_rust_answer_without_its_library_fails(tmp_path: Path) -> None:

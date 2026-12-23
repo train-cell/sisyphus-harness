@@ -7,6 +7,7 @@ import selectors
 import signal
 import subprocess
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import NamedTuple
 
@@ -73,8 +74,10 @@ def run(args: list[str], cwd: Path, limit_s: float, env: dict[str, str]) -> Ran:
         except subprocess.TimeoutExpired:
             problem = f"timed out after {limit_s:g} s"
     if problem:
-        # Not reaped yet, so the number of the group still belongs to this child.
-        os.killpg(child.pid, signal.SIGKILL)
+        # Not reaped yet, so the number of the group still belongs to this child. macOS refuses the
+        # signal when all of the group has already ended.
+        with suppress(PermissionError, ProcessLookupError):
+            os.killpg(child.pid, signal.SIGKILL)
         child.wait()
     child.stdout.close()
     return Ran(child.returncode, output.decode("utf-8", errors="replace"), problem)

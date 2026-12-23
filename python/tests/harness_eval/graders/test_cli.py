@@ -98,14 +98,6 @@ def test_an_option_has_no_short_form() -> None:
             assert ended.value.code == 2
 
 
-def test_a_transcript_that_is_not_text_exits_two(tmp_path: Path) -> None:
-    folder = task_dir(tmp_path, question_draft())
-    said = tmp_path / "said.txt"
-    said.write_bytes(b"\xff\xfe\x00retry_limit 5")
-    result = _run(["grade", str(folder), str(folder / "repo"), "--transcript", str(said)], tmp_path)
-    assert result.returncode == 2
-
-
 def test_grade_of_a_missing_task_exits_two(tmp_path: Path) -> None:
     result = _run(["grade", str(tmp_path / "none"), str(tmp_path)], tmp_path)
     assert result.returncode == 2
