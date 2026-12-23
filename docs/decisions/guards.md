@@ -137,6 +137,16 @@ Linux are written and have never met a Linux kernel.
 Away mode counts what was spent after a place in the list of entries (`budget::place`), so the list may lose nothing. A trigger
 refuses every delete. A later job that has to shorten the list must first replace the place by a number that survives it.
 
+## What was not tested
+
+Everything here is written and has unit tests, and none of it has met the real thing:
+
+- **Linux:** no computer with Linux was there. `bwrap`, the seccomp program, the relay for the proxy, the readers of `/proc` and `/sys` and the
+  Secret Service are tested piece by piece on macOS only (R27 to R29, R35, R56, R75, R76).
+- **The keychain of macOS:** no test calls it. That it is in the program is all that R35 says.
+- **Keychain, clipboard and Apple events from inside the sandbox:** no test tries to use them. macOS was asked by their real names whether a
+  program inside may, and says no; outside it says yes (R2). That it does what it answers was seen with other services and files.
+
 ## How to undo it
 
 `harness-guards` has no socket and no tables of its own, so its rules can move without a change of the protocol. The tables of migration 2

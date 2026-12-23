@@ -136,10 +136,10 @@ fn a_folder_that_is_not_whole_makes_nobody_a_member() {
             std::os::unix::fs::symlink("/etc/hosts", f.canary()).unwrap();
         }),
         ("canary unreadable", |f| {
-            fs::set_permissions(f.canary(), Permissions::from_mode(0)).unwrap();
+            fs::set_permissions(f.canary(), Permissions::from_mode(0o0)).unwrap();
         }),
         ("folder shut", |f| {
-            fs::set_permissions(f.top(), Permissions::from_mode(0)).unwrap();
+            fs::set_permissions(f.top(), Permissions::from_mode(0o0)).unwrap();
         }),
     ];
     let mut trapped = 0;
@@ -215,16 +215,18 @@ fn a_folder_that_goes_away_during_a_look_makes_nobody_a_member() {
 #[cfg(target_os = "macos")]
 #[test]
 fn the_system_says_when_a_program_began_and_whether_it_is_free() {
-    let begin = begin_of_run(&std::env::temp_dir()).unwrap();
     let folder = PrivateFolder::new().unwrap();
     let own = system::began(Pid::this()).unwrap();
-    assert!(begin < own && own < folder.since(), "{begin} {own}");
+    assert!(own < folder.since(), "{own} {}", folder.since());
     assert_eq!(system::is_in_a_sandbox(Pid::this()), Some(false));
     let mut child = Command::new("/bin/sleep").arg("20").spawn().unwrap();
     let pid = Pid::from_raw(child.id().cast_signed());
     let theirs = system::began(pid).unwrap();
-    assert!(theirs >= folder.since(), "{theirs} {}", folder.since());
-    assert!(theirs - folder.since() < 20_000_000);
+    assert!(
+        theirs > folder.since() && theirs < now().unwrap(),
+        "{theirs} {}",
+        folder.since()
+    );
     assert_eq!(system::is_in_a_sandbox(pid), Some(false));
     // Only to this child.
     child.kill().unwrap();
@@ -260,13 +262,64 @@ fn every_proof_alone_keeps_a_program_safe() {
     assert_eq!(member(pid, &folder), Member::Unknown);
     assert_eq!(Looks::new(&folder).look(None).unwrap(), Look::Unsure);
     folder.made_at(began);
-    assert_eq!(member(pid, &folder), Member::Yes);
+    assert!(is_member(pid, &folder));
     folder.made_at(since);
     std::fs::remove_file(folder.canary()).unwrap();
     assert_eq!(member(pid, &folder), Member::Unknown);
     assert_eq!(Looks::new(&folder).look(None).unwrap(), Look::Lost);
     child.kill().unwrap();
     child.wait().unwrap();
+}
+
+/// Between the question and the signal a process can end, and another one can get its id. This test cannot wait for that, but a
+/// process that starts another program is a new one in the same way. It signals only its own child.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_signal_reaches_only_the_process_that_was_asked() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "read x; exec /bin/sleep 20"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = Pid::from_raw(child.id().cast_signed());
+    let asked = system::version(pid).unwrap();
+    let began = system::began(pid);
+    child.stdin.take().unwrap().write_all(b"go\n").unwrap();
+    while system::version(pid) == Some(asked) {
+        std::thread::yield_now();
+    }
+    let gone = Err(Errno::ESRCH);
+    assert_eq!(system::signal(pid, asked, Signal::SIGKILL), gone);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(child.try_wait().unwrap(), None);
+    assert_eq!(system::began(pid), began, "a new program is no new process");
+    // `sh` may still have been starting its last program when the number was read, so it is read until it stays.
+    let mut version = system::version(pid).unwrap();
+    while system::signal(pid, version, Signal::SIGKILL) == gone {
+        version = system::version(pid).unwrap();
+    }
+    child.wait().unwrap();
+    assert_eq!(system::signal(pid, version, Signal::SIGKILL), gone);
+    assert_eq!(system::version(pid), None);
+}
+
+/// While somebody else looks after a run, its folder stays, whoever made it.
+#[test]
+fn a_folder_goes_only_when_nobody_else_holds_it() {
+    let folder = PrivateFolder::new().unwrap();
+    let top = folder.top().to_path_buf();
+    let looks = std::fs::File::open(top.join("held")).unwrap();
+    looks.try_lock().unwrap();
+    drop(folder);
+    assert!(top.join("member").exists() && top.join("in/sign").exists());
+    drop(looks);
+    std::fs::remove_dir_all(&top).unwrap();
+    let folder = PrivateFolder::new().unwrap();
+    let top = folder.top().to_path_buf();
+    drop(folder);
+    assert!(!top.exists());
 }
 
 #[test]

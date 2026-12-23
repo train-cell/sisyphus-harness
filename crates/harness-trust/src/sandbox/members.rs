@@ -4,18 +4,21 @@
 //! to every question about a file that is not there, and while the folder of a run was being removed, free programs looked like
 //! members. So nobody is a member because of what it may NOT do. A member is only who passes all of these, and every one of them
 //! alone keeps the programs of the person safe:
-//! - it began after the run did (`PrivateFolder::since`),
+//! - it began after the run did (`PrivateFolder::since`), on a clock that nobody can set,
 //! - it is in a sandbox at all,
 //! - it may change the file `member`, and it may not change the canary beside it,
 //! - and after these answers the files are still the ones of the run, and this program, which is free, may change both.
 //!
-//! Without the folder nobody can be judged, and then nobody gets a signal (`Look::Lost`).
+//! Without the folder nobody can be judged, and then nobody gets a signal (`Look::Lost`). And the signal goes to the process that was
+//! asked, or to nobody: not to another one that got its process id meanwhile.
 
 use super::folder::PrivateFolder;
 use super::wall::unavailable;
 use crate::error::{Code, Result, TrustError};
 use nix::errno::Errno;
-use nix::sys::signal::{Signal, kill};
+use nix::sys::signal::Signal;
+#[cfg(not(target_os = "macos"))]
+use nix::sys::signal::kill;
 #[cfg(target_os = "macos")]
 use nix::unistd::getpgid;
 use nix::unistd::{Pid, getuid};
@@ -74,9 +77,9 @@ impl<'a> Looks<'a> {
         for group in [new, known] {
             for pid in group {
                 match member(pid, self.folder) {
-                    Member::Yes => {
+                    Member::Yes(version) => {
                         found += 1;
-                        send(pid, signal)?;
+                        send(signal, |signal| system::signal(pid, version, signal))?;
                     }
                     Member::No => {}
                     // It had ended before this look began, so its children are in this list.
@@ -114,7 +117,7 @@ impl<'a> Looks<'a> {
         let mut found = 0;
         for pid in members {
             found += 1;
-            send(*pid, signal)?;
+            send(signal, |signal| kill(*pid, signal))?;
         }
         let was_empty = !self.before.is_empty();
         self.before = if found == 0 {
@@ -130,11 +133,12 @@ impl<'a> Looks<'a> {
     }
 }
 
-fn send(pid: Pid, signal: Option<Signal>) -> Result<()> {
+fn send(signal: Option<Signal>, to: impl FnOnce(Signal) -> nix::Result<()>) -> Result<()> {
     let Some(signal) = signal else {
         return Ok(());
     };
-    match kill(pid, signal) {
+    match to(signal) {
+        // One that is gone needs none, and one that runs another program now is asked again by the next look.
         Ok(()) | Err(Errno::ESRCH) => Ok(()),
         Err(error) => Err(TrustError::new(
             Code::SandboxTeardown,
@@ -177,7 +181,8 @@ pub(super) fn of_user() -> Result<Vec<Pid>> {
 #[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Member {
-    Yes,
+    /// With the number by which a signal reaches this process and no other one.
+    Yes(u32),
     /// It is free or in another sandbox, and it was there when it was asked.
     No,
     /// It is not there any more. What the system says about such a one means nothing.
@@ -206,15 +211,20 @@ fn member(pid: Pid, folder: &PrivateFolder) -> Member {
         Some(false) => return Member::No,
         None => return Member::Unknown,
     }
+    // Read before the questions that prove it. A process that is another one by the time of the signal has another number.
+    let Some(version) = system::version(pid) else {
+        return Member::Unknown;
+    };
     // From here on every answer but a clear one is "unknown". The last question is whether the files were there all the time: a
     // file that was removed does not come back.
     let is_proven = pid != Pid::this()
         && canary() == Some(false)
+        && system::may_write(pid, &folder.member()) == Some(true)
         && system::is_in_a_sandbox(pid) == Some(true)
         && system::began(pid).is_some_and(|began| began >= folder.since())
         && tells_apart(folder);
     if is_proven {
-        Member::Yes
+        Member::Yes(version)
     } else {
         Member::Unknown
     }
@@ -230,25 +240,22 @@ fn tells_apart(folder: &PrivateFolder) -> bool {
 
 #[cfg(target_os = "macos")]
 pub(super) fn is_member(pid: Pid, folder: &PrivateFolder) -> bool {
-    member(pid, folder) == Member::Yes
+    matches!(member(pid, folder), Member::Yes(_))
 }
 
-/// A moment on the clock by which the system says when a process began: microseconds on macOS, hundredths of a second since the
-/// start of the machine on Linux.
+/// A moment on the clock by which the system says when a process began. It counts from the start of the machine, and nobody can set
+/// it: after a jump of the clock on the wall an older program would look newer than a run. Ticks of the processor on macOS,
+/// hundredths of a second on Linux.
 pub(super) type Moment = u64;
 
-/// When a run with this folder began at the earliest: the folder is made first.
 #[cfg(target_os = "macos")]
-pub(super) fn begin_of_run(top: &std::path::Path) -> Option<Moment> {
-    let made = std::fs::metadata(top).ok()?.created().ok()?;
-    let since = made.duration_since(std::time::UNIX_EPOCH).ok()?;
-    u64::try_from(since.as_micros()).ok()
+#[allow(clippy::unnecessary_wraps, reason = "Linux may have no answer")]
+pub(super) fn now() -> Option<Moment> {
+    Some(system::now())
 }
 
-/// When a run with this folder began at the earliest. The one who made the folder asks right after that. For somebody who only
-/// found the folder this is now, so nobody is taken for a member; no warden is needed on Linux.
 #[cfg(not(target_os = "macos"))]
-pub(super) fn begin_of_run(_: &std::path::Path) -> Option<Moment> {
+pub(super) fn now() -> Option<Moment> {
     let text = std::fs::read_to_string("/proc/uptime").ok()?;
     let (seconds, parts) = text.split_whitespace().next()?.split_once('.')?;
     let parts: u64 = format!("{parts:0<2}").get(..2)?.parse().ok()?;
@@ -260,9 +267,10 @@ pub(super) fn begin_of_run(_: &std::path::Path) -> Option<Moment> {
 #[allow(
     unsafe_code,
     reason = "Only the system knows which sandbox a process is in: a child can leave its group, its session and its \
-              parent, and no crate of the project offers this question, a list of all processes in one step, or the moment at \
-              which one began. The first call reads two texts that end with a zero byte and live longer than the call, or none, \
-              and it changes nothing. The other two write into a buffer that is as long as they are told."
+              parent, and no crate of the project offers this question, a list of all processes in one step, the moment at \
+              which one began, or a signal to a process that is still the same. The first call reads two texts that end with a \
+              zero byte and live longer than the call, or none. The next three write into a buffer that is as long as they expect \
+              or are told. The one with the signal reads eight numbers."
 )]
 mod system;
 
