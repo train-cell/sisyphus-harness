@@ -55,3 +55,29 @@ def test_grade_prints_a_receipt_and_exit_zero_for_a_good_answer(tmp_path: Path) 
 def test_grade_of_a_missing_task_exits_two(tmp_path: Path) -> None:
     result = _run(["grade", str(tmp_path / "none"), str(tmp_path)], tmp_path)
     assert result.returncode == 2
+
+
+def test_self_test_json_is_one_document_and_nothing_else(tmp_path: Path) -> None:
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "harness_eval.graders",
+            "self-test",
+            "--root",
+            str(REPO),
+            "--split",
+            "dev",
+            "--task",
+            "py-invoice-rounding",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert done.returncode == 0, done.stderr
+    records = json.loads(done.stdout)
+    assert len(records) == 1
+    assert records[0]["known_bad_cases"] == 11 + 6

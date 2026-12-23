@@ -38,18 +38,19 @@ def _self_test(args: argparse.Namespace) -> int:
         if not tasks:
             raise TaskSpecError(f"ERR_TASK_SPEC_MISSING: no task named {args.task}")
     trials = self_test(tasks, workers=args.workers)
-    for trial in trials:
-        print(
-            f"{'passed' if trial.passed else 'FAILED':<8}{trial.task_id:<36}"
-            f"good {trial.trials[0].verdict:<6} "
-            f"bad rejected {trial.record.rejected_bad}/{trial.record.known_bad_cases}"
-        )
     if args.json:
         print(
             json.dumps(
                 [trial.record.model_dump() for trial in trials], ensure_ascii=False, indent=2
             )
         )
+    else:
+        for trial in trials:
+            print(
+                f"{'passed' if trial.passed else 'FAILED':<8}{trial.task_id:<36}"
+                f"good {trial.trials[0].verdict:<6} "
+                f"bad rejected {trial.record.rejected_bad}/{trial.record.known_bad_cases}"
+            )
     return 0 if all(trial.passed for trial in trials) else 1
 
 
