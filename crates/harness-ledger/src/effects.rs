@@ -141,15 +141,29 @@ pub fn mark_unknown(ledger: &Ledger, effect_id: &str, lease_epoch: i64) -> Resul
 
 /// Reconciles an unknown effect after somebody has looked at the outside world.
 pub fn reconcile(ledger: &Ledger, effect_id: &str) -> Result<EffectRecord> {
+    ledger.write(|tx| reconcile_in(ledger, tx, None, effect_id))
+}
+
+/// Reconciles an effect in a transaction of its own, for the command path (decision 0002). With a run, the effect
+/// must belong to it; otherwise it is `NotFound`, and nothing changes.
+pub fn reconcile_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    run_id: Option<&str>,
+    effect_id: &str,
+) -> Result<EffectRecord> {
     let now = ledger.now();
-    ledger.write(|tx| {
-        let record = get_in(tx, effect_id)?;
-        if !allowed(record.state, EffectState::Reconciled) {
-            return Err(transition_error(record.state, EffectState::Reconciled)?);
-        }
-        set_state(tx, effect_id, EffectState::Reconciled, &now)?;
-        get_in(tx, effect_id)
-    })
+    let record = get_in(tx, effect_id)?;
+    if run_id.is_some_and(|run| run != record.run_id) {
+        return Err(LedgerError::NotFound(
+            "no effect of this run has this ID".into(),
+        ));
+    }
+    if !allowed(record.state, EffectState::Reconciled) {
+        return Err(transition_error(record.state, EffectState::Reconciled)?);
+    }
+    set_state(tx, effect_id, EffectState::Reconciled, &now)?;
+    get_in(tx, effect_id)
 }
 
 /// Reads one effect.

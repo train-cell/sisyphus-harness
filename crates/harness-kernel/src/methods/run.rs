@@ -4,11 +4,12 @@
 //! run's own record (its ID, project, lease epoch and deadline), so a repeated submit answers with the same
 //! bytes, not only the same run.
 
-use super::{Context, id_param, only_keys};
+use super::{Context, id_param, only_keys, write};
 use crate::errors::KernelError;
 use crate::session::Principal;
 use crate::tokens::RunClaims;
 use harness_ledger::effects;
+use harness_ledger::error::LedgerError;
 use harness_ledger::runs::RunRecord;
 use harness_ledger::runs::{self, CancelRun, CommandKey, SubmitRun};
 use harness_protocol::contracts_generated::rpc_generated::CancelRequest;
@@ -16,6 +17,7 @@ use harness_protocol::contracts_generated::run_generated::TaskContract;
 use harness_protocol::decode::decode;
 use harness_protocol::error::{Code, ContractError};
 use harness_protocol::validate;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -192,17 +194,22 @@ pub fn reconcile(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
     only_keys(params, &["run_id", "effect_id"])?;
     let run_id = id_param(params, "run_id")?;
     let effect_id = id_param(params, "effect_id")?;
-    let effect = effects::get(&context.app.ledger, effect_id).map_err(KernelError::from)?;
-    if effect.run_id != run_id {
-        return Err(KernelError::new(
-            -32003,
-            "ERR_NOT_FOUND",
-            "no effect of this run has this ID",
-        ));
-    }
-    let reconciled =
-        effects::reconcile(&context.app.ledger, effect_id).map_err(KernelError::from)?;
-    to_value(&reconciled)
+    write(
+        context,
+        "run.reconcile",
+        params,
+        |ledger, tx, _: ReconcileRequest| {
+            let reconciled = effects::reconcile_in(ledger, tx, Some(run_id), effect_id)?;
+            serde_json::to_value(&reconciled)
+                .map_err(|_| LedgerError::Internal("the effect cannot be encoded".into()))
+        },
+    )
+}
+
+#[derive(Serialize, Deserialize)]
+struct ReconcileRequest {
+    run_id: String,
+    effect_id: String,
 }
 
 /// `run.events`: the events of a run after a sequence number, in order. With `follow`, the connection
