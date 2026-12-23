@@ -14,10 +14,12 @@ import {
   resultOf,
   type Step,
 } from "@harness/router";
+import type { ProviderAdapter } from "@harness/runtime";
 import { count } from "../../show/look.ts";
 import { VERSION } from "../../version.ts";
 import { type Attempted, attempt, type Bench, BrokenOff, type Limits } from "./attempt.ts";
 import type { Examiner, Exercise } from "./examiner.ts";
+import { Meeting } from "./meeting.ts";
 import { Meter, type Speed } from "./meter.ts";
 import { familyText } from "./words.ts";
 
@@ -150,6 +152,8 @@ async function formatTrials(
   return trials;
 }
 
+const UNKNOWN: Speed = { ttft_ms: null, tokens_per_second: null };
+
 /** One request alone counts for the speed of the model as well: the answers of the exercises are often too short for it. */
 async function speedAtOnce(
   given: Measurement,
@@ -160,21 +164,22 @@ async function speedAtOnce(
   for (const requests of given.atOnce) {
     const meter = requests === 1 ? alone : new Meter();
     const limits = purse.limitsFor(SPEED_LIMITS, requests);
-    const runs = Array.from({ length: requests }, () =>
-      attempt(given, SPEED, limits, { around: meter.around }),
-    );
+    const meeting = new Meeting(requests);
+    // The meter begins to count when the request really goes out.
+    const around = (provider: ProviderAdapter) => meeting.around(meter.around(provider));
+    const runs = Array.from({ length: requests }, () => attempt(given, SPEED, limits, { around }));
     // Every run has its end before the first failure is told: none of them works on without anybody.
     const ends = await Promise.allSettled(runs);
     for (const end of ends) if (end.status === "fulfilled") purse.pay(end.value);
     const failed = ends.find((end) => end.status === "rejected");
     if (failed !== undefined) throw failed.reason;
-    const speed: Speed = meter.speed();
+    const speed: Speed = meeting.isComplete ? meter.speed() : UNKNOWN;
     looks.push({ requests, ...speed });
     const rate = speed.tokens_per_second;
-    const told =
-      rate === null
-        ? "unknown, because the server does not send the answer piece by piece with its tokens"
-        : `${rate} tokens a second`;
+    const unknownWhy = meeting.isComplete
+      ? "unknown, because the server does not send the answer piece by piece with its tokens"
+      : "unknown, because the requests did not come together";
+    const told = rate === null ? unknownWhy : `${rate} tokens a second`;
     given.say(`· speed with ${count(requests, "request")} at once: ${told}`);
   }
   return looks;
