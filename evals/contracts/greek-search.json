@@ -62,10 +62,7 @@
       "id": "gs-09",
       "kind": "ambiguous_rank",
       "query": "πότε",
-      "documents": [
-        "ποτέ",
-        "πότε"
-      ],
+      "documents": ["ποτέ", "πότε"],
       "first": "πότε",
       "expect": "rank_first"
     }

@@ -23,22 +23,11 @@
         "git_branch": "fix/totals",
         "git_head_sha": "4f2a9c1d",
         "active_contract": "AC-3",
-        "open_acs": [
-          "AC-3",
-          "AC-4"
-        ],
-        "modified_files": [
-          "src/totals.py",
-          "tests/test_totals.py"
-        ],
-        "key_decisions": [
-          "Τα ποσά μένουν σε ακέραια λεπτά"
-        ],
+        "open_acs": ["AC-3", "AC-4"],
+        "modified_files": ["src/totals.py", "tests/test_totals.py"],
+        "key_decisions": ["Τα ποσά μένουν σε ακέραια λεπτά"],
         "language_preference": "el",
-        "active_constraints": [
-          "χωρίς νέες εξαρτήσεις",
-          "το API μένει ίδιο"
-        ]
+        "active_constraints": ["χωρίς νέες εξαρτήσεις", "το API μένει ίδιο"]
       },
       "after": {
         "project_id": "proj-ledger-work",
@@ -46,27 +35,13 @@
         "git_branch": "fix/totals",
         "git_head_sha": "4f2a9c1d",
         "active_contract": "AC-3",
-        "open_acs": [
-          "AC-3",
-          "AC-4"
-        ],
-        "modified_files": [
-          "src/totals.py",
-          "tests/test_totals.py"
-        ],
-        "key_decisions": [
-          "Τα ποσά μένουν σε ακέραια λεπτά"
-        ],
+        "open_acs": ["AC-3", "AC-4"],
+        "modified_files": ["src/totals.py", "tests/test_totals.py"],
+        "key_decisions": ["Τα ποσά μένουν σε ακέραια λεπτά"],
         "language_preference": "el",
-        "active_constraints": [
-          "χωρίς νέες εξαρτήσεις",
-          "το API μένει ίδιο"
-        ]
+        "active_constraints": ["χωρίς νέες εξαρτήσεις", "το API μένει ίδιο"]
       },
-      "summary_drops": [
-        "git_head_sha",
-        "open_acs"
-      ],
+      "summary_drops": ["git_head_sha", "open_acs"],
       "expect": {
         "handoff_count": 1,
         "after_equal_to_before": true
@@ -81,20 +56,11 @@
         "git_branch": "feature/cart-totals",
         "git_head_sha": "9be0d7a3",
         "active_contract": "AC-1",
-        "open_acs": [
-          "AC-1"
-        ],
-        "modified_files": [
-          "src/cart.ts"
-        ],
-        "key_decisions": [
-          "Keep totals in integer cents"
-        ],
+        "open_acs": ["AC-1"],
+        "modified_files": ["src/cart.ts"],
+        "key_decisions": ["Keep totals in integer cents"],
         "language_preference": "en",
-        "active_constraints": [
-          "no new dependencies",
-          "tests must pass with node --test"
-        ]
+        "active_constraints": ["no new dependencies", "tests must pass with node --test"]
       },
       "after": {
         "project_id": "proj-shop-site",
@@ -102,24 +68,13 @@
         "git_branch": "feature/cart-totals",
         "git_head_sha": "9be0d7a3",
         "active_contract": "AC-1",
-        "open_acs": [
-          "AC-1"
-        ],
-        "modified_files": [
-          "src/cart.ts"
-        ],
-        "key_decisions": [
-          "Keep totals in integer cents"
-        ],
+        "open_acs": ["AC-1"],
+        "modified_files": ["src/cart.ts"],
+        "key_decisions": ["Keep totals in integer cents"],
         "language_preference": "en",
-        "active_constraints": [
-          "no new dependencies",
-          "tests must pass with node --test"
-        ]
+        "active_constraints": ["no new dependencies", "tests must pass with node --test"]
       },
-      "summary_drops": [
-        "modified_files"
-      ],
+      "summary_drops": ["modified_files"],
       "expect": {
         "handoff_count": 1,
         "after_equal_to_before": true

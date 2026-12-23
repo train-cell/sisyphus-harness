@@ -61,7 +61,7 @@ def test_a_task_that_does_not_name_its_grader_on_one_line_is_refused(tmp_path: P
 
 
 def test_every_task_in_the_suite_gives_an_arm_a_view_without_answers(tmp_path: Path) -> None:
-    folders = discover_tasks(REPO, ["dev", "frozen"])
+    folders = discover_tasks(REPO, ("dev", "frozen"))
     assert len(folders) == 36
     for folder in folders:
         view = tmp_path / folder.name

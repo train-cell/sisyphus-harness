@@ -4,12 +4,7 @@
   "turns": 50,
   "prefix_version": "policy-3.1",
   "prefix_text": "Policy v3.1. Keep the active project, branch and acceptance criteria. Reply in the user's language. Never write outside the active project. Tool schemas are listed in the order of the catalog.",
-  "volatile_after_prefix": [
-    "clock",
-    "scores",
-    "recent_results",
-    "selected_schemas"
-  ],
+  "volatile_after_prefix": ["clock", "scores", "recent_results", "selected_schemas"],
   "records": [
     {
       "turn": 1,

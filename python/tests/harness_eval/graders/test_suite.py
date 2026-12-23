@@ -6,6 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from harness_eval.graders.model import TaskSpec
 from harness_eval.graders.selftest import self_test
 from harness_eval.graders.spec import discover_tasks, load_task
 
@@ -45,20 +46,21 @@ def test_at_least_fourteen_requests_are_greek_or_mixed(tasks: list[object]) -> N
     assert requests["en"] >= 1
 
 
-def test_at_least_six_greek_requests_are_twins_of_an_english_task(tasks: list[object]) -> None:
-    by_id = {task.id: task for task in tasks}  # type: ignore[attr-defined]
-    twins = [task for task in tasks if task.twin_of]  # type: ignore[attr-defined]
-    greek = [task for task in twins if task.request_language in {"el", "mixed"}]  # type: ignore[attr-defined]
+def test_at_least_six_greek_requests_are_twins_of_an_english_task(tasks: list[TaskSpec]) -> None:
+    by_id = {task.id: task for task in tasks}
+    twins = [task for task in tasks if task.twin_of]
+    greek = [task for task in twins if task.request_language in {"el", "mixed"}]
     assert len(greek) >= 6
     for twin in twins:
-        original = by_id[twin.twin_of]  # type: ignore[attr-defined]
-        assert original.request_language == "en"  # type: ignore[attr-defined]
-        assert original.split == twin.split  # type: ignore[attr-defined]
-        assert original.family == twin.family  # type: ignore[attr-defined]
-        assert original.writes == twin.writes  # type: ignore[attr-defined]
+        assert twin.twin_of is not None
+        original = by_id[twin.twin_of]
+        assert original.request_language == "en"
+        assert original.split == twin.split
+        assert original.family == twin.family
+        assert original.writes == twin.writes
         assert (original.root / "repo").exists()
-        assert _tree_bytes(original.root / "repo") == _tree_bytes(twin.root / "repo")  # type: ignore[attr-defined]
-        assert _tree_bytes(original.root / "grader") == _tree_bytes(twin.root / "grader")  # type: ignore[attr-defined]
+        assert _tree_bytes(original.root / "repo") == _tree_bytes(twin.root / "repo")
+        assert _tree_bytes(original.root / "grader") == _tree_bytes(twin.root / "grader")
 
 
 def _tree_bytes(folder: Path) -> dict[str, bytes]:

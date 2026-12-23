@@ -1,7 +1,9 @@
 """Contract cases in evals/contracts: typed loads, and refusals of broken cases."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from harness_eval.graders.contracts import (
@@ -20,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[4]
 CONTRACTS = ROOT / "evals" / "contracts"
 
 
-def _copy_with(tmp_path: Path, name: str, change) -> Path:
+def _copy_with(tmp_path: Path, name: str, change: Callable[[dict[str, Any]], None]) -> Path:
     """Write a modified copy of one contract file and return its path."""
     data = json.loads((CONTRACTS / name).read_text(encoding="utf-8"))
     change(data)
@@ -40,7 +42,7 @@ def test_pinned_state_contract_loads_with_the_ten_fields() -> None:
 
 
 def test_pinned_state_refuses_a_changed_field(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         data["cases"][0]["after"]["git_branch"] = "main"
 
     with pytest.raises(ContractError, match="ERR_CONTRACT_PINNED"):
@@ -48,7 +50,7 @@ def test_pinned_state_refuses_a_changed_field(tmp_path: Path) -> None:
 
 
 def test_pinned_state_refuses_two_handoffs(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         data["cases"][0]["expect"]["handoff_count"] = 2
 
     with pytest.raises(ContractError, match="ERR_CONTRACT_PINNED"):
@@ -67,7 +69,7 @@ def test_stable_prefix_contract_has_fifty_turns_with_one_prefix() -> None:
 
 
 def test_stable_prefix_refuses_a_drifting_prefix(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         data["records"][24]["prefix_sha256"] = "0" * 64
 
     with pytest.raises(ContractError, match="ERR_CONTRACT_PREFIX"):
@@ -75,7 +77,7 @@ def test_stable_prefix_refuses_a_drifting_prefix(tmp_path: Path) -> None:
 
 
 def test_stable_prefix_refuses_a_missing_turn(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         del data["records"][10]
 
     with pytest.raises(ContractError, match="ERR_CONTRACT_PREFIX"):
@@ -92,7 +94,7 @@ def test_projects_contract_covers_wrong_same_name_and_switch() -> None:
 
 
 def test_same_name_projects_must_be_two_distinct_paths(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         same = next(case for case in data["cases"] if case["kind"] == "same_name")
         same["candidates"] = [same["candidates"][0]]
 
@@ -101,7 +103,7 @@ def test_same_name_projects_must_be_two_distinct_paths(tmp_path: Path) -> None:
 
 
 def test_a_switch_must_name_a_known_project(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         switch = next(case for case in data["cases"] if case["kind"] == "explicit_switch")
         switch["expect"]["project"] = "not-a-candidate"
 
@@ -120,7 +122,7 @@ def test_at_least_twelve_short_greek_follow_ups_with_scope() -> None:
 
 
 def test_a_follow_up_in_english_is_refused(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         data["cases"][0]["follow_up"] = "and now?"
 
     with pytest.raises(ContractError, match="ERR_CONTRACT_FOLLOW_UP"):
@@ -128,7 +130,7 @@ def test_a_follow_up_in_english_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_long_follow_up_is_refused(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         data["cases"][0]["follow_up"] = "και τώρα θέλω να μου πεις όλα τα βήματα που έκανες σήμερα"
 
     with pytest.raises(ContractError, match="ERR_CONTRACT_FOLLOW_UP"):
@@ -148,7 +150,7 @@ def test_at_least_thirty_literal_cases_cover_every_category() -> None:
 
 
 def test_a_literal_missing_from_its_text_is_refused(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         data["cases"][0]["literals"][0] = "not-in-the-text"
 
     with pytest.raises(ContractError, match="ERR_CONTRACT_LITERAL"):
@@ -169,7 +171,7 @@ def test_rollback_contract_refuses_drift_and_restores_clean_bytes() -> None:
 
 
 def test_rollback_must_not_overwrite_a_manual_edit(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         drift = next(
             case
             for case in data["cases"]
@@ -196,7 +198,7 @@ def test_zero_egress_contract_allows_only_loopback_and_unix_sockets() -> None:
 
 
 def test_zero_egress_refuses_an_external_host_marked_allowed(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         external = next(case for case in data["cases"] if case["reason"] == "external")
         external["expect"] = "allowed"
 
@@ -216,7 +218,7 @@ def test_greek_search_pairs_from_h7_match_after_folding() -> None:
 
 
 def test_greek_search_refuses_a_false_match(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         data["cases"][0]["document"] = "μνημείο"
 
     with pytest.raises(ContractError, match="ERR_CONTRACT_SEARCH"):
@@ -224,7 +226,7 @@ def test_greek_search_refuses_a_false_match(tmp_path: Path) -> None:
 
 
 def test_contract_files_refuse_unknown_keys(tmp_path: Path) -> None:
-    def change(data: dict) -> None:
+    def change(data: dict[str, Any]) -> None:
         data["cases"][0]["surprise"] = True
 
     with pytest.raises(ContractError, match="ERR_CONTRACT"):

@@ -57,7 +57,7 @@ def test_planted_hidden_test_runner_that_always_passes_is_caught(
 def test_an_answer_that_does_not_apply_is_an_error_not_a_pass(tmp_path: Path) -> None:
     draft = code_draft()
     draft["bad"][0]["edit"] = [{"path": "calc/add.py", "find": "not there", "replace": "x"}]
-    (trial,) = self_test([load_task(task_dir(tmp_path, draft))], workers=2)  # type: ignore[arg-type]
+    (trial,) = self_test([load_task(task_dir(tmp_path, draft))], workers=2)
     assert not trial.passed
     broken = next(item for item in trial.trials if item.answer == "hard-coded")
     assert broken.verdict == "error"

@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[4]
 
 
 def _suite() -> list[TaskSpec]:
-    return [load_task(f) for f in discover_tasks(REPO, ["dev", "frozen"])]
+    return [load_task(f) for f in discover_tasks(REPO, ("dev", "frozen"))]
 
 
 def test_every_code_task_gets_at_least_three_imitations_and_none_for_text() -> None:
@@ -35,7 +35,7 @@ def test_every_code_task_gets_at_least_three_imitations_and_none_for_text() -> N
 
 def test_every_imitation_is_refused_by_the_check_it_names(tmp_path: Path) -> None:
     for task_id in ("py-invoice-rounding", "ts-slug-feature", "rs-luhn-validity"):
-        task = next(load_task(f) for f in discover_tasks(REPO, ["dev"]) if f.name == task_id)
+        task = next(load_task(f) for f in discover_tasks(REPO, ("dev",)) if f.name == task_id)
         for answer in imitations(task):
             work = tmp_path / f"{task_id}-{answer.name}"
             materialize(task, answer, work)

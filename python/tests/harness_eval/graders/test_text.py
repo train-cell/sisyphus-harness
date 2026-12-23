@@ -33,8 +33,10 @@ def test_final_sigma_folds_to_plain_sigma() -> None:
 
 
 def test_ambiguous_accent_pair_folds_together_but_stays_different_raw() -> None:
-    assert fold("πότε") == fold("ποτέ") == "ποτε"
-    assert "πότε" != "ποτέ"
+    tonos_on_first: str = "πότε"
+    tonos_on_second: str = "ποτέ"
+    assert fold(tonos_on_first) == fold(tonos_on_second) == "ποτε"
+    assert tonos_on_first != tonos_on_second
 
 
 def test_word_fact_matches_across_case_and_accents_in_greek_text() -> None:
