@@ -1,0 +1,247 @@
+//! Rust.
+
+use super::Reader;
+use crate::facts::Kind;
+use tree_sitter::Node;
+
+pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
+    let is_marked = mark(reader, node);
+    match node.kind() {
+        "function_item" | "function_signature_item" => {
+            let is_method = reader
+                .within()
+                .is_some_and(|symbol| matches!(symbol.kind, Kind::Type | Kind::Class));
+            let kind = if is_marked {
+                Kind::Test
+            } else if is_method {
+                Kind::Method
+            } else {
+                Kind::Function
+            };
+            define(reader, node, "name", kind, true)
+        }
+        "struct_item" | "enum_item" | "union_item" => {
+            define(reader, node, "name", Kind::Class, true)
+        }
+        "trait_item" | "type_item" => define(reader, node, "name", Kind::Type, true),
+        "mod_item" => define(reader, node, "name", Kind::Module, true),
+        "const_item" | "static_item" => define(reader, node, "name", Kind::Variable, false),
+        "macro_definition" => {
+            define(reader, node, "name", Kind::Macro, false);
+            false
+        }
+        // The methods belong to the type. The block itself is no name that anybody uses.
+        "impl_item" => {
+            if let Some(name) = reader.field(node, "type") {
+                let name = name.split('<').next().unwrap_or(name);
+                let name = name.rsplit("::").next().unwrap_or(name).trim();
+                let container = reader.container();
+                reader.define(node, name, Kind::Type, container, true);
+            }
+            true
+        }
+        "use_declaration" => {
+            if let Some(what) = node.child_by_field_name("argument") {
+                import(reader, what);
+            }
+            false
+        }
+        "call_expression" => {
+            if let Some(callee) = node.child_by_field_name("function") {
+                called(reader, node, callee);
+            }
+            true
+        }
+        "macro_invocation" => {
+            let name = reader.field(node, "macro").unwrap_or_default();
+            let (before, name) = name.rsplit_once("::").unwrap_or(("", name));
+            reader.uses(node, name, before, true);
+            true
+        }
+        "scoped_identifier" | "scoped_type_identifier" => {
+            if !reader.is_called() {
+                scoped(reader, node, node, false);
+            }
+            false
+        }
+        "field_expression" => true,
+        "identifier" | "type_identifier" | "self" | "crate" | "super" => {
+            let before = in_macro(reader, node);
+            if node.kind().ends_with("identifier") && is_a_use(reader) {
+                reader.uses(node, reader.text(node), before, false);
+            }
+            false
+        }
+        // Inside of a macro the grammar has only words. One before a bracket is a call.
+        "token_tree" => {
+            let level = reader.levels.last();
+            if let Some((parent, [Some(name), sign], start)) =
+                level.map(|level| (level.parent, level.before, level.path_start))
+                && parent.is_some_and(|parent| parent.kind() == "token_tree")
+                && name.kind() == "identifier"
+                && reader.text(node).starts_with('(')
+            {
+                let sign = sign.filter(|sign| is_joint(reader, *sign));
+                let before = sign.and_then(|sign| reader.source.get(start..sign.start_byte()));
+                reader.uses(name, reader.text(name), before.unwrap_or_default(), true);
+            }
+            true
+        }
+        "line_comment" | "block_comment" | "string_literal" | "raw_string_literal" => false,
+        _ => true,
+    }
+}
+
+fn define(
+    reader: &mut Reader<'_>,
+    node: Node<'_>,
+    field: &str,
+    kind: Kind,
+    is_scope: bool,
+) -> bool {
+    if let Some(name) = reader.field(node, field) {
+        let container = reader.container();
+        reader.define(node, name, kind, container, is_scope);
+    }
+    true
+}
+
+/// `#[test]`, `#[tokio::test]` or `#[rstest]` marks the next item. The answer is whether this node has such a mark.
+fn mark<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
+    let is_test = node.kind() == "attribute_item" && {
+        let text = reader.text(node).trim_matches(['#', '[', ']']);
+        let words = text.split('(').next().unwrap_or_default();
+        words.trim().ends_with("test")
+    };
+    let Some(level) = reader.levels.last_mut() else {
+        return false;
+    };
+    match node.kind() {
+        "attribute_item" => level.is_marked |= is_test,
+        "line_comment" | "block_comment" => {}
+        _ => return std::mem::take(&mut level.is_marked),
+    }
+    false
+}
+
+/// All names of `use a::{b, c as d, e::*}`. A stack in place of a function that calls itself.
+fn import(reader: &mut Reader<'_>, what: Node<'_>) {
+    let joined = |before: &str, name: &str| {
+        if before.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{before}::{name}")
+        }
+    };
+    let mut open = vec![(what, String::new())];
+    while let Some((node, before)) = open.pop() {
+        let (path, local) = match node.kind() {
+            "use_as_clause" => {
+                let path = reader.field(node, "path").unwrap_or_default();
+                (path, reader.field(node, "alias"))
+            }
+            "use_wildcard" => {
+                let path = node.named_child(0).map_or("", |path| reader.text(path));
+                let module = joined(&before, path);
+                reader.import("*", "*", &module);
+                continue;
+            }
+            "scoped_use_list" => {
+                let path = joined(&before, reader.field(node, "path").unwrap_or_default());
+                if let Some(list) = node.child_by_field_name("list") {
+                    open.push((list, path));
+                }
+                continue;
+            }
+            "use_list" => {
+                let mut cursor = node.walk();
+                let names = node.named_children(&mut cursor);
+                open.extend(names.map(|one| (one, before.clone())));
+                continue;
+            }
+            _ => (reader.text(node), None),
+        };
+        let whole = joined(&before, path);
+        let (module, name) = whole.rsplit_once("::").unwrap_or(("", whole.as_str()));
+        // `use a::b::{self}` is `b` itself.
+        let (module, name) = if name == "self" {
+            module.rsplit_once("::").unwrap_or(("", module))
+        } else {
+            (module, name)
+        };
+        reader.import(local.unwrap_or(name), name, module);
+    }
+}
+
+fn scoped(reader: &mut Reader<'_>, place: Node<'_>, node: Node<'_>, is_call: bool) {
+    let before = reader.field(node, "path").unwrap_or_default();
+    let name = reader.field(node, "name").unwrap_or_default();
+    reader.uses(place, name, before, is_call);
+    // `Type::new` also uses `Type`.
+    if let Some(path) = node.child_by_field_name("path") {
+        let text = reader.text(path);
+        let (before, name) = text.rsplit_once("::").unwrap_or(("", text));
+        reader.uses(place, name, before, false);
+    }
+}
+
+fn called(reader: &mut Reader<'_>, node: Node<'_>, callee: Node<'_>) {
+    match callee.kind() {
+        "identifier" => reader.uses(node, reader.text(callee), "", true),
+        "scoped_identifier" => scoped(reader, node, callee, true),
+        "field_expression" => {
+            let before = reader.field(callee, "value").unwrap_or_default();
+            let name = reader.field(callee, "field").unwrap_or_default();
+            reader.uses(node, name, before, true);
+        }
+        "generic_function" => {
+            if let Some(callee) = callee.child_by_field_name("function") {
+                match callee.kind() {
+                    "identifier" => reader.uses(node, reader.text(callee), "", true),
+                    "scoped_identifier" => scoped(reader, node, callee, true),
+                    _ => {
+                        let before = reader.field(callee, "value").unwrap_or_default();
+                        let name = reader.field(callee, "field").unwrap_or_default();
+                        reader.uses(node, name, before, true);
+                    }
+                }
+            }
+        }
+        // A closure in a variable or a field. The function that it holds is used where it is put in.
+        _ => {}
+    }
+}
+
+fn is_joint(reader: &Reader<'_>, sign: Node<'_>) -> bool {
+    matches!(reader.text(sign), "::" | ".")
+}
+
+/// In a macro `a::b.c(…)` is only words and signs. The answer is the text of the path before this word.
+fn in_macro<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> &'a str {
+    if reader.parent() != "token_tree" {
+        return "";
+    }
+    let sign = reader.levels.last().and_then(|level| level.before[0]);
+    let sign = sign.filter(|sign| is_joint(reader, *sign));
+    let Some(level) = reader.levels.last_mut() else {
+        return "";
+    };
+    let Some(sign) = sign else {
+        level.path_start = node.start_byte();
+        return "";
+    };
+    let path = level.path_start..sign.start_byte();
+    reader.source.get(path).unwrap_or_default()
+}
+
+fn is_a_use(reader: &Reader<'_>) -> bool {
+    let part = reader.part;
+    match reader.parent() {
+        "call_expression" | "generic_function" => part != "function",
+        "macro_invocation" => part != "macro",
+        "let_declaration" | "parameter" | "for_expression" | "let_condition" => part != "pattern",
+        "closure_parameters" | "type_parameters" | "lifetime" | "label" | "tuple_pattern"
+        | "captured_pattern" | "enum_variant" | "field_declaration" => false,
+        _ => part != "name",
+    }
+}

@@ -1,0 +1,404 @@
+//! The facts of all files of a project, kept by the content of each file.
+
+use crate::facts::{Facts, Gap, GapKind, Language};
+use crate::read::{self, MOST_BYTES};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Another number makes every stored index worthless: the readers find something else now.
+const VERSION: u32 = 1;
+/// A file that was changed so shortly before it was read can be changed again without another time of change.
+const FRESH_NANOS: u128 = 2_000_000_000;
+/// Folders that hold no work of the project, for a folder without git.
+const NOT_OURS: [&str; 8] = [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "__pycache__",
+    "venv",
+    "vendor",
+    "site-packages",
+];
+const MOST_FILES: usize = 200_000;
+
+#[derive(Debug, thiserror::Error)]
+pub enum IndexError {
+    #[error("the files of the project cannot be listed: {0}")]
+    List(String),
+    #[error("the index cannot be kept: {0}")]
+    Keep(#[from] std::io::Error),
+}
+
+/// A manifest gives a folder the name by which other files import it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Package {
+    pub(crate) name: String,
+    /// What each import path leads to, by its name below the package. Empty for the package itself.
+    pub(crate) entries: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Content {
+    Code(Language, Facts),
+    Package(Package),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Entry {
+    sha256: String,
+    size: u64,
+    modified: u128,
+    read_at: u128,
+    content: Content,
+}
+
+/// What an update did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Updated {
+    pub read: usize,
+    pub kept: usize,
+    pub removed: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Index {
+    version: u32,
+    files: BTreeMap<String, Entry>,
+}
+
+impl Default for Index {
+    fn default() -> Self {
+        Self {
+            version: VERSION,
+            files: BTreeMap::new(),
+        }
+    }
+}
+
+impl Index {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The index that `save` has kept. One that is missing, damaged or of another version is begun anew.
+    #[must_use]
+    pub fn load(place: &Path) -> Self {
+        let kept = fs::read(place)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Self>(&bytes).ok());
+        kept.filter(|index| index.version == VERSION)
+            .unwrap_or_default()
+    }
+
+    /// Keeps the index in one step.
+    pub fn save(&self, place: &Path) -> Result<(), IndexError> {
+        let beside = place.with_extension("new");
+        fs::write(
+            &beside,
+            serde_json::to_vec(self).map_err(std::io::Error::other)?,
+        )?;
+        fs::rename(&beside, place)?;
+        Ok(())
+    }
+
+    /// Brings the index in line with the folder. `paths` are all files that belong to the project, below `root` and with `/`. Only what
+    /// has changed since the last time is read.
+    pub fn update(&mut self, root: &Path, paths: &[String]) -> Updated {
+        let wanted: BTreeSet<&String> = paths
+            .iter()
+            .filter(|path| kind_of(path).is_some())
+            .collect();
+        let before = self.files.len();
+        self.files.retain(|path, _| wanted.contains(path));
+        let mut done = Updated {
+            removed: before - self.files.len(),
+            ..Updated::default()
+        };
+        let mut open: Vec<(&String, u64, u128)> = Vec::new();
+        for path in wanted {
+            let Some((size, modified)) = look(root, path) else {
+                // It is gone, or it is a link. A link leads to a file that is listed itself or lies outside.
+                done.removed += usize::from(self.files.remove(path).is_some());
+                continue;
+            };
+            let is_known = self.files.get(path).is_some_and(|old| {
+                (old.size, old.modified) == (size, modified) && modified + FRESH_NANOS < old.read_at
+            });
+            if is_known {
+                done.kept += 1;
+            } else {
+                open.push((path, size, modified));
+            }
+        }
+        let workers = std::thread::available_parallelism().map_or(2, |all| (all.get() / 2).max(1));
+        let share = open.len().div_ceil(workers).max(1);
+        let files = &self.files;
+        let new: Vec<(String, Entry)> = std::thread::scope(|scope| {
+            let tasks: Vec<_> = open
+                .chunks(share)
+                .map(|part| {
+                    scope.spawn(move || {
+                        let read = |(path, size, modified): &(&String, u64, u128)| {
+                            let entry = read_file(root, path, *size, *modified, files.get(*path));
+                            ((*path).clone(), entry)
+                        };
+                        part.iter().map(read).collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            tasks
+                .into_iter()
+                .flat_map(|task| task.join().unwrap_or_default())
+                .collect()
+        });
+        done.read = new.len();
+        self.files.extend(new);
+        done
+    }
+
+    pub(crate) fn code(&self) -> impl Iterator<Item = (&String, Language, &Facts)> {
+        self.files
+            .iter()
+            .filter_map(|(path, entry)| match &entry.content {
+                Content::Code(language, facts) => Some((path, *language, facts)),
+                Content::Package(_) => None,
+            })
+    }
+
+    pub(crate) fn packages(&self) -> impl Iterator<Item = (&String, &Package)> {
+        self.files
+            .iter()
+            .filter_map(|(path, entry)| match &entry.content {
+                Content::Package(package) => Some((path, package)),
+                Content::Code(..) => None,
+            })
+    }
+
+    /// Everything that the index does not know, by file.
+    #[must_use]
+    pub fn gaps(&self) -> Vec<Gap> {
+        let of_file = |(path, _, facts): (&String, Language, &Facts)| {
+            let gaps = facts.gaps.iter().map(|(kind, line)| Gap {
+                path: path.clone(),
+                kind: *kind,
+                line: *line,
+            });
+            gaps.collect::<Vec<_>>()
+        };
+        self.code().flat_map(of_file).collect()
+    }
+}
+
+enum FileKind {
+    Code(Language),
+    Npm,
+    Cargo,
+}
+
+fn kind_of(path: &str) -> Option<FileKind> {
+    match path.rsplit('/').next()? {
+        "package.json" => Some(FileKind::Npm),
+        "Cargo.toml" => Some(FileKind::Cargo),
+        _ => Language::of(path).map(FileKind::Code),
+    }
+}
+
+/// The size and the time of change of an ordinary file below the root.
+fn look(root: &Path, path: &str) -> Option<(u64, u128)> {
+    let is_below = Path::new(path)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    let meta = fs::symlink_metadata(root.join(path))
+        .ok()
+        .filter(|_| is_below)?;
+    let modified = meta
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    meta.is_file().then_some((meta.len(), modified))
+}
+
+fn read_file(root: &Path, path: &str, size: u64, modified: u128, old: Option<&Entry>) -> Entry {
+    let read_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let entry = |sha256: String, content: Content| Entry {
+        sha256,
+        size,
+        modified,
+        read_at,
+        content,
+    };
+    let gap = |kind| {
+        let language = Language::of(path).unwrap_or(Language::Python);
+        let facts = Facts {
+            gaps: vec![(kind, 0)],
+            ..Facts::default()
+        };
+        entry(String::new(), Content::Code(language, facts))
+    };
+    if size > MOST_BYTES as u64 {
+        return gap(GapKind::TooLarge);
+    }
+    let Ok(bytes) = fs::read(root.join(path)) else {
+        return gap(GapKind::Unreadable);
+    };
+    let mut sha256 = String::with_capacity(64);
+    for byte in Sha256::digest(&bytes) {
+        // Writing into a String cannot fail.
+        let _ = write!(sha256, "{byte:02x}");
+    }
+    if let Some(old) = old.filter(|old| old.sha256 == sha256) {
+        return entry(sha256, old.content.clone());
+    }
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return gap(GapKind::Unreadable);
+    };
+    let content = match kind_of(path) {
+        Some(FileKind::Npm) => Content::Package(npm(text)),
+        Some(FileKind::Cargo) => Content::Package(cargo(text)),
+        Some(FileKind::Code(language)) => Content::Code(language, read::read(path, language, text)),
+        None => return gap(GapKind::Unreadable),
+    };
+    entry(sha256, content)
+}
+
+/// The name and the entries of a `package.json`.
+fn npm(text: &str) -> Package {
+    let value: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    let mut entries = BTreeMap::new();
+    // The first text in it: `{"types": "./a.ts", "default": "./b.ts"}` names files of the same code.
+    let file = |value: &serde_json::Value| {
+        let mut value = value;
+        while let Some(object) = value.as_object() {
+            value = object.values().next()?;
+        }
+        Some(value.as_str()?.trim_start_matches("./").to_owned())
+    };
+    match value.get("exports") {
+        Some(serde_json::Value::Object(all)) if all.keys().any(|key| key.starts_with('.')) => {
+            for (key, target) in all {
+                if let Some(file) = file(target) {
+                    entries.insert(
+                        key.trim_start_matches('.')
+                            .trim_start_matches('/')
+                            .to_owned(),
+                        file,
+                    );
+                }
+            }
+        }
+        Some(one) => entries.extend(file(one).map(|file| (String::new(), file))),
+        None => {
+            let main = value.get("main").and_then(file);
+            entries.extend(main.map(|file| (String::new(), file)));
+        }
+    }
+    Package {
+        name: value["name"].as_str().unwrap_or_default().to_owned(),
+        entries,
+    }
+}
+
+/// The name of a crate, as other crates write it.
+fn cargo(text: &str) -> Package {
+    let mut section = "";
+    let mut name = String::new();
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            section = line;
+        } else if let Some(("name", value)) =
+            line.split_once('=').map(|(key, value)| (key.trim(), value))
+            && (section == "[lib]" || (section == "[package]" && name.is_empty()))
+        {
+            name = value.trim().trim_matches('"').replace('-', "_");
+        }
+    }
+    Package {
+        name,
+        entries: BTreeMap::new(),
+    }
+}
+
+/// The files of a project: what git knows or would take, and without git everything that is no build result.
+pub fn files_of(root: &Path) -> Result<Vec<String>, IndexError> {
+    if root.join(".git").exists() {
+        return of_git(root);
+    }
+    let failed = |error: std::io::Error| IndexError::List(error.to_string());
+    let mut found = Vec::new();
+    let mut open = vec![PathBuf::new()];
+    while let Some(folder) = open.pop() {
+        for entry in fs::read_dir(root.join(&folder)).map_err(failed)? {
+            let entry = entry.map_err(failed)?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let kind = entry.file_type().map_err(failed)?;
+            let place = folder.join(name);
+            if kind.is_dir() && !name.starts_with('.') && !NOT_OURS.contains(&name) {
+                open.push(place);
+            } else if kind.is_file() {
+                found.extend(place.to_str().map(str::to_owned));
+            }
+        }
+        if found.len() > MOST_FILES {
+            return Err(IndexError::List(format!(
+                "there are more than {MOST_FILES}"
+            )));
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+fn of_git(root: &Path) -> Result<Vec<String>, IndexError> {
+    let done = Command::new("git")
+        // A project can name programs in its settings that git starts. This question needs none of them.
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "ls-files",
+            "-z",
+        ])
+        .args([
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--deduplicate",
+        ])
+        .current_dir(root)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| IndexError::List(error.to_string()))?;
+    if !done.status.success() {
+        let text = String::from_utf8_lossy(&done.stderr);
+        return Err(IndexError::List(
+            text.lines().next().unwrap_or("git failed").to_owned(),
+        ));
+    }
+    let names = done.stdout.split(|byte| *byte == 0);
+    let names = names.filter_map(|name| std::str::from_utf8(name).ok());
+    let mut names: Vec<String> = names
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    names.sort();
+    Ok(names)
+}
