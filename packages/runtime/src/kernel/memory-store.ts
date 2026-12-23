@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import { decode, type EffectOutcome } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
+import { withWholeLetters } from "../text.ts";
 import {
   digestIn,
   type EffectRef,
@@ -120,6 +121,9 @@ export class MemoryRunStore implements RunStore {
 
   async append(event: NewEvent): Promise<WrittenEvent> {
     this.#mustBeOpen();
+    if (JSON.stringify(withWholeLetters(event)) !== JSON.stringify(event)) {
+      throw new RuntimeError("ERR_JSON_UNICODE", "a lone surrogate is not text");
+    }
     if (event.effects !== undefined && event.effects.length > 0) this.#mayAct();
     if (event.nextState !== undefined) this.#move(event.nextState, event.reason);
     const names = event.message === undefined ? {} : this.#keepMessage(event.message);

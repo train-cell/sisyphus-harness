@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RuntimeError } from "../../src/errors.ts";
 import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
-import type { TaskContract, ToolGate } from "../../src/loop/ports.ts";
+import type { TaskContract, ToolCall, ToolGate } from "../../src/loop/ports.ts";
 import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
 import {
   contractOf,
@@ -11,6 +11,7 @@ import {
   READ,
   run,
   START,
+  type TaskOptions,
   TestClock,
   World,
 } from "../support/task.ts";
@@ -298,6 +299,45 @@ describe("the result of a tool", () => {
     await run(adapter, { world });
     const told = server.player.requests[1]?.request.messages.slice(-2).map((m) => m.text);
     expect(told).toEqual(["ERR_FILE_MISSING: there is no file missing.md", "a\ufffd b"]);
+  });
+});
+
+describe("half a letter", () => {
+  const half = "μισό \ud83e";
+  const world = new World();
+  const plan = async (call: ToolCall) => {
+    const planned = await World.prototype.plan.call(world, call);
+    return { summary: half, effects: planned.effects.map((one) => ({ ...one, target: half })) };
+  };
+  const failing = new World();
+  failing.acts.set("edit", () => ({ ok: false, code: half, text: half, effect: "none" }));
+  it.each<[string, () => TaskOptions]>([
+    [
+      "what the user says",
+      () => {
+        const said = [half];
+        return { steering: async () => said.splice(0) };
+      },
+    ],
+    ["the plan of a tool", () => ({ world: Object.assign(new World(), { plan }) })],
+    ["the error of a tool", () => ({ world: failing })],
+    [
+      "the gate",
+      () => ({ gate: { check: async () => ({ allow: false, code: half, reason: half }) } }),
+    ],
+    [
+      "a check",
+      () => ({
+        checks: { run: async ({ check_id }) => ({ check_id, outcome: "passed", detail: half }) },
+      }),
+    ],
+    ["the system prompt", () => ({ systemPrompt: half })],
+  ])("in %s ends no run without a receipt, and no provider gets it", async (_name, options) => {
+    const { adapter, bodies } = await replay("openai", [calls(...edit("e1", "a.md")), done]);
+    const { receipt } = await run(adapter, options());
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect(bodies).toHaveLength(2);
+    expect(bodies.join("")).not.toMatch(/\\ud83e/);
   });
 });
 

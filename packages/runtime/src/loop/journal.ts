@@ -9,6 +9,7 @@ import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-wor
 import type { Defect } from "../checks/arguments.ts";
 import type { NewEvent, RunStore, WrittenEvent } from "../kernel/run-store.ts";
 import type { AttemptFailure } from "../retry/policy.ts";
+import { withWholeLetters } from "../text.ts";
 import type { AttemptUse } from "./spend.ts";
 
 /** Hears of each thing after it is in the record. */
@@ -44,7 +45,9 @@ export class Journal {
     this.#observe = observe;
   }
 
-  async event(event: NewEvent): Promise<WrittenEvent> {
+  async event(given: NewEvent): Promise<WrittenEvent> {
+    // Tools, checks, the gate and the user bring words too, and one broken letter must not cost the run its receipt.
+    const event = withWholeLetters(given);
     // Text that came before the event must also stand before it.
     await this.flush();
     const written = await this.#store.append(event);

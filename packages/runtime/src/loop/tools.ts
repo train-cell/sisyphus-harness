@@ -258,7 +258,7 @@ export class ToolRunner {
     const output = long ? await store.keep(whole) : undefined;
     let text = shorten(whole, maxOutputBytes, output ?? []).text;
     const key = callKey(job.tool.name, job.checked.values);
-    const code = outcome.code ?? "ERR_TOOL_FAILED";
+    const code = (outcome.code ?? "ERR_TOOL_FAILED").toWellFormed();
     const failed = outcome.ok ? null : failureKey(key, code, whole);
     if (failed === null) repeats.worked(key);
     else text = this.#counted(key, failed, batch.turn, `${code}: ${text}`);

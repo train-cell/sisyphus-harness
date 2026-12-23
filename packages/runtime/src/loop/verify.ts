@@ -83,7 +83,7 @@ export function repairText(
 }
 
 function clip(text: string): string {
-  const letters = [...text];
-  if (letters.length <= MAX_DETAIL) return text === "" ? "No detail was given." : text;
+  const letters = [...text.toWellFormed()];
+  if (letters.length <= MAX_DETAIL) return text === "" ? "No detail was given." : letters.join("");
   return `${letters.slice(0, MAX_DETAIL - 1).join("")}…`;
 }
