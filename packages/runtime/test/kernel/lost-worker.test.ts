@@ -7,11 +7,13 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { KernelClient } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   killKernel,
   makeHome,
   removeHomes,
+  startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
@@ -81,9 +83,15 @@ function startWorker(order: WorkerOrder): { program: ChildProcess; dead: Promise
 }
 
 /** The second worker, in this process. It gets the turns that the first one has not used up. */
-async function goOn(contract: TaskContract, folder: string, log: string, turns: unknown[]) {
-  const grant = await takeOver(at.system, contract.run_id);
-  const store = await KernelRunStore.connect({ appHome: at.home, grant });
+async function goOn(
+  contract: TaskContract,
+  folder: string,
+  log: string,
+  turns: unknown[],
+  { home, system }: Pick<KernelHome, "home" | "system"> = at,
+) {
+  const grant = await takeOver(system, contract.run_id);
+  const store = await KernelRunStore.connect({ appHome: home, grant });
   const { adapter, server } = await replay("openai", turns);
   const result = await runTask(contract, {
     provider: adapter,
@@ -190,6 +198,123 @@ describe.concurrent("kill -9", () => {
         (event) => (event.payload as { phase?: string }).phase === "resumed",
       );
       expect(resumed?.payload).toMatchObject({ drop_text: true });
+    },
+    SLOW,
+  );
+});
+
+describe.concurrent("somebody else dies", () => {
+  it(
+    "a second worker, while it looks: a third one looks, and the change is not made again",
+    async () => {
+      const { folder, log, lines } = await place();
+      const run = "killed-twice";
+      const { contract, grant } = await submit(at.system, run);
+      const { server } = await replay("openai", [edit("e1", "α.md", "πρώτο")]);
+      const order = { appHome: at.home, contract, modelUrl: server.url, folder, log };
+      const first = startWorker({ ...order, grant, holdAt: "after" });
+      await until(() => lines().includes("holds after"), "the first hold");
+      first.program.kill("SIGKILL");
+      await first.dead;
+      const again = await takeOver(at.system, run);
+      expect(again.run.state).toBe("reconciling");
+      const second = startWorker({ ...order, grant: again, holdAt: "look" });
+      await until(() => lines().includes("holds look"), "the second hold");
+      second.program.kill("SIGKILL");
+      await second.dead;
+
+      const { receipt, server: third } = await goOn(contract, folder, log, [says(text("Έτοιμο"))]);
+      expect(receipt).toMatchObject({ terminal_state: "succeeded", outstanding_effects: [] });
+      expect(third.player.requests[0]?.request.messages.at(-1)?.text).toContain(
+        "α.md: it happened",
+      );
+      expect(lines().filter((line) => line.startsWith("write"))).toHaveLength(1);
+      expect(await effectsOf(run)).toEqual(["reconciled"]);
+    },
+    SLOW,
+  );
+
+  it(
+    "the kernel, while a tool works: a worker of the next kernel looks, and nobody has to help",
+    async () => {
+      const own = await kernelHome();
+      const { folder, log, lines } = await place();
+      const { contract, grant } = await submit(own.system, "kernel-killed");
+      const { adapter } = await replay("openai", [edit("e1", "α.md", "πρώτο")]);
+      const store = await KernelRunStore.connect({ appHome: own.home, grant });
+      const host = new FolderHost(folder, log, async (point, signal) => {
+        if (point !== "after") return;
+        await killKernel(own.kernel);
+        await told(signal);
+      });
+      const first = runTask(contract, {
+        provider: adapter,
+        modelId: "replay-model",
+        systemPrompt: "Είσαι βοηθός.",
+        host,
+        gate: allowAll,
+        checks: passes,
+        store,
+        projectExists: async () => true,
+      });
+      await expect(first).rejects.toMatchObject({ code: expect.stringMatching(/^ERR_/) });
+      await store.close();
+      own.system.close();
+      own.owner.close();
+
+      const next = await startKernel(own.home);
+      const system = await KernelClient.connect({ appHome: own.home, as: "system" });
+      const turns = [says(text("Έτοιμο"))];
+      const { receipt, server } = await goOn(contract, folder, log, turns, {
+        home: own.home,
+        system,
+      });
+      expect(receipt).toMatchObject({ terminal_state: "succeeded", outstanding_effects: [] });
+      expect(server.player.requests[0]?.request.messages.at(-1)?.text).toContain(
+        "α.md: it happened",
+      );
+      expect(lines().filter((line) => line.startsWith("write"))).toHaveLength(1);
+      system.close();
+      await killKernel(next);
+    },
+    SLOW,
+  );
+
+  it(
+    "a worker whose child lives on: the child is no sign of life",
+    async () => {
+      const { folder, log, lines } = await place();
+      const run = "left-child";
+      const { contract, grant } = await submit(at.system, run);
+      const { server } = await replay("openai", [edit("e1", "α.md", "πρώτο")]);
+      const { program, dead } = startWorker({
+        appHome: at.home,
+        grant,
+        contract,
+        modelUrl: server.url,
+        folder,
+        log,
+        holdAt: "before",
+        leavesChild: true,
+      });
+      await until(() => lines().includes("holds before"), "the hold");
+      const child = Number(
+        lines()
+          .find((line) => line.startsWith("child"))
+          ?.split(" ")[1],
+      );
+      try {
+        program.kill("SIGKILL");
+        await dead;
+        const died = Date.now();
+        const taken = await takeOver(at.system, run);
+        expect(taken.run.lease_epoch).toBe(grant.run.lease_epoch + 1);
+        expect(Date.now() - died).toBeGreaterThan(3_000);
+        // Signal 0 only asks whether it is there. A child that had ended would prove nothing.
+        expect(process.kill(child, 0)).toBe(true);
+      } finally {
+        process.kill(child, "SIGKILL");
+      }
     },
     SLOW,
   );

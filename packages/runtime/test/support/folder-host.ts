@@ -16,17 +16,20 @@ import type {
 } from "../../src/loop/ports.ts";
 import { EDIT, READ } from "./task.ts";
 
+/** Around a write, or before a look at an effect. */
+export type Point = "before" | "after" | "look";
+
 export class FolderHost implements ToolHost {
   readonly tools = [READ, EDIT];
   readonly #folder: string;
   readonly #log: string;
-  readonly #at: (point: "before" | "after", signal: AbortSignal) => Promise<void>;
+  readonly #at: (point: Point, signal: AbortSignal) => Promise<void>;
 
-  /** `at` is called around each write. A test stops or holds the worker there. */
+  /** `at` is called around each write and before each look. A test stops or holds the worker there. */
   constructor(
     folder: string,
     log: string,
-    at: (point: "before" | "after", signal: AbortSignal) => Promise<void> = async () => {},
+    at: (point: Point, signal: AbortSignal) => Promise<void> = async () => {},
   ) {
     this.#folder = folder;
     this.#log = log;
@@ -54,7 +57,8 @@ export class FolderHost implements ToolHost {
     return { ok: true, text: `wrote ${name}` };
   }
 
-  async probe(effect: EffectRef): Promise<"applied" | "not_applied"> {
+  async probe(effect: EffectRef, signal: AbortSignal): Promise<"applied" | "not_applied"> {
+    await this.#at("look", signal);
     try {
       const now = canonicalSha256(this.#read(effect.target));
       return now === effect.expected_after_sha256 ? "applied" : "not_applied";
