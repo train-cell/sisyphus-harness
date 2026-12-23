@@ -218,7 +218,8 @@ pub fn append_stream_event(context: &Context<'_>, params: &Value) -> Result<Valu
     if let Some(answer) = shed(context, "ledger.append_stream_event", params, none)? {
         return Ok(answer);
     }
-    write(
+    write_with(
+        Space::Diagnostic,
         context,
         "ledger.append_stream_event",
         params,
@@ -283,7 +284,8 @@ struct OutboxAck {
 }
 
 pub fn outbox_ack(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write(
+    write_with(
+        Space::Reserve,
         context,
         "ledger.outbox_ack",
         params,
@@ -377,7 +379,8 @@ pub fn record_telemetry(context: &Context<'_>, params: &Value) -> Result<Value, 
     if let Some(answer) = shed(context, "ledger.record_telemetry", params, Value::Null)? {
         return Ok(answer);
     }
-    write(
+    write_with(
+        Space::Diagnostic,
         context,
         "ledger.record_telemetry",
         params,
@@ -389,7 +392,8 @@ pub fn write_span(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
     if let Some(answer) = shed(context, "ledger.write_span", params, Value::Null)? {
         return Ok(answer);
     }
-    write(
+    write_with(
+        Space::Diagnostic,
         context,
         "ledger.write_span",
         params,

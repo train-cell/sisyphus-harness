@@ -7,7 +7,7 @@ use crate::codec::{canonical, check_contract, enum_of, parse_stored, text_of};
 use crate::credentials;
 use crate::error::{LedgerError, Result};
 use crate::fault;
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
 use rusqlite::Transaction;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -84,7 +84,7 @@ pub fn write(ledger: &Ledger, span: &NewSpan) -> Result<Option<String>> {
     if ledger.disk_is_low()? {
         return Ok(None);
     }
-    ledger.write(|tx| write_in(ledger, tx, span))
+    ledger.write_with(Space::Diagnostic, |tx| write_in(ledger, tx, span))
 }
 
 pub fn write_in(ledger: &Ledger, tx: &Transaction<'_>, span: &NewSpan) -> Result<Option<String>> {

@@ -13,14 +13,14 @@ people at the same time, so their borders are fixed here.
 | `harness-guards` (M1.2) | Locks, budgets policy, kill switch, pressure, away mode | sockets |
 | `harness-kernel` | The process: lock file, socket, handshake, method table, calling the crates above | SQL, file layout |
 
-Rust, standard threads, no async runtime. One `Ledger` value owns the only writing connection behind a mutex; readers may use
-extra read-only connections. Time comes from a `Clock` trait and random IDs from an `IdSource` trait, so tests are repeatable.
+Rust, standard threads, no async runtime. One `Ledger` value owns the only writing connection behind a mutex, and a second,
+read-only connection for all reads; one read is one transaction, so its statements see the same commit. Time comes from a `Clock` trait and random IDs from an `IdSource` trait, so tests are repeatable.
 All types that cross a process come from `harness-protocol`.
 
 ## `$APP_HOME`
 
 ```text
-state/ledger.sqlite          journal_mode=WAL, foreign_keys=ON, busy_timeout=5000, synchronous=FULL
+state/ledger.sqlite          journal_mode=WAL, foreign_keys=ON, busy_timeout=5000, synchronous=FULL, fullfsync (see "Loss of power")
 state/backups/               restorable copies taken before a migration
 store/blobs/<sha256>         0600, immutable
 store/artifacts/<id>/versions/<sha256>/…   immutable
@@ -265,8 +265,21 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
   `{"written": 0}`.
 - Nothing new begins: every other write is refused with `ERR_LOW_DISK` before it starts.
 - What has begun can end, because the reserve is kept for it (`Space::Reserve` in `harness-ledger`): the receipt of a run (`run.cancel`, a
-  finish), the outcome of an effect (`run.reconcile`), the settling of a charge, a row of the pointer switch, the end of a store intent, the
+  finish), the outcome of an effect (`run.reconcile`), the outcome of a delivery (`ledger.outbox_ack`: a lost one would be delivered
+  again), the settling of a charge, a row of the pointer switch, the end of a store intent, the
   recovery of a start, and the cleanups, which free space. A repeat of a finished command answers its stored answer.
+
+## Loss of power
+
+- `synchronous=FULL` ends a commit with `fsync`, which on macOS does not wait until the drive has written it. So the ledger also sets
+  `fullfsync` for every write but a diagnostic, and `checkpoint_fullfsync` always: an answer that was given stays true after a loss of
+  power, and the file is never half written. The store flushes its files and folders the same way (`File::sync_all`).
+- Diagnostics (token frames, telemetry, spans: `Space::Diagnostic`) commit without that wait, as Appendix A allows. A loss of power may
+  take the last ones, always from the end, and never a write of the other kind that was answered. A follower whose cursor is then ahead of
+  the run gets a reset.
+- The price, measured on the development machine under other load: about 4 ms for each commit (215 instead of 3,133 commits per second
+  from one client), and nothing for token frames. Reads have a connection of their own that cannot write, so a permission check does not
+  wait with a commit.
 
 ## Not in this build
 
@@ -323,6 +336,7 @@ Changes to the schema of Appendix A:
   a run that starts (its attempts follow with `arena.record_result`), or a run that is done, with its attempts, finish and report. It is
   kept whole or not at all.
 - `arena_results` gets `cost_source` and `reasoning_tokens`.
+- `cron_executions.tokens_used` has no default: it is null while the job runs, because unknown is not 0.
 - `memory_notes` gets `origin_id`, `evidence_json`, `confidence` (0 to 1) and `replaced_by`.
 - `commands.decision_json` holds the decision of an intent, and the status `review` marks an intent that a start cannot decide
   (see "Store intents and start recovery").

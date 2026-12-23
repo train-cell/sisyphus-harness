@@ -1,11 +1,13 @@
 //! The ledger handle. One writing connection sits behind a mutex, so every change is one transaction
-//! in a fixed order. Readers use the same connection, under the same lock.
+//! in a fixed order. Reads have a connection of their own that cannot write: a commit waits for the drive, and a
+//! permission check must not wait with it (decision 0002, "Loss of power").
 
 use crate::clock::{Clock, utc_text};
 use crate::error::{LedgerError, Result};
 use crate::fault;
 use crate::ids::IdSource;
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use crate::open::BUSY_TIMEOUT;
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -21,6 +23,9 @@ pub enum Space {
     /// The end of something that has begun, or a cleanup: a receipt, the outcome of an effect, the recovery of a
     /// start, a removal. It may use the reserve, so recovery stays available on low disk (plan, "Storage limits").
     Reserve,
+    /// A diagnostic: a token frame, telemetry, a span. The same space as `Normal`, but its commit does not wait until the
+    /// drive has written it: a loss of power may take the last ones (decision 0002, "Loss of power").
+    Diagnostic,
 }
 
 /// The settings of the writing connection.
@@ -40,6 +45,9 @@ pub struct Settings {
 
 /// The ledger: the only owner of `state/ledger.sqlite` (decision 0002).
 pub struct Ledger {
+    /// For reads only. It stands first because the connection that closes last tidies the write-ahead log, and this one
+    /// cannot write.
+    reader: Mutex<Connection>,
     connection: Mutex<Connection>,
     path: PathBuf,
     clock: Arc<dyn Clock>,
@@ -54,14 +62,20 @@ impl Ledger {
         path: PathBuf,
         clock: Arc<dyn Clock>,
         ids: Arc<dyn IdSource>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self> {
+        let reader = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        reader.busy_timeout(BUSY_TIMEOUT)?;
+        Ok(Self {
+            reader: Mutex::new(reader),
             connection: Mutex::new(connection),
             path,
             clock,
             ids,
             min_free_bytes: AtomicU64::new(DEFAULT_MIN_FREE_BYTES),
-        }
+        })
     }
 
     /// The path of the database file.
@@ -129,12 +143,14 @@ impl Ledger {
     ) -> Result<T> {
         // Low disk: diagnostics are shed before this point; every other new change is refused here, so that
         // no receipt is produced for a commit that cannot be kept.
-        if space == Space::Normal && self.disk_is_low()? {
+        if space != Space::Reserve && self.disk_is_low()? {
             return Err(LedgerError::LowDisk(
                 "free disk space is below the ledger's minimum".into(),
             ));
         }
         let mut connection = self.lock();
+        // Set for each write, so that no early end of another one can leave it off.
+        connection.pragma_update(None, "fullfsync", space != Space::Diagnostic)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let value = work(&transaction)?;
         fault::point("ledger.tx.before_commit");
@@ -143,32 +159,33 @@ impl Ledger {
         Ok(value)
     }
 
-    /// Runs `read` on the connection. Reads never change anything.
+    /// Runs `read` in one transaction of the reading connection, so all its statements see the same commit: the last one
+    /// before the first statement. Reads never change anything.
     pub(crate) fn read<T>(&self, read: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let connection = self.lock();
-        read(&connection)
+        let mut connection = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
+        let snapshot = connection.transaction()?;
+        read(&snapshot)
     }
 
     /// The settings of the writing connection, as SQLite reports them. `doctor` shows them.
     pub fn settings(&self) -> Result<Settings> {
-        self.read(|connection| {
-            let journal_mode: String =
-                connection.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
-            let foreign_keys: i64 =
-                connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
-            let busy_timeout_ms: i64 =
-                connection.pragma_query_value(None, "busy_timeout", |row| row.get(0))?;
-            let synchronous: i64 =
-                connection.pragma_query_value(None, "synchronous", |row| row.get(0))?;
-            let page_quota: i64 =
-                connection.pragma_query_value(None, "max_page_count", |row| row.get(0))?;
-            Ok(Settings {
-                journal_mode,
-                foreign_keys: foreign_keys == 1,
-                busy_timeout_ms,
-                synchronous_full: synchronous == 2,
-                page_quota,
-            })
+        let connection = self.lock();
+        let journal_mode: String =
+            connection.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+        let foreign_keys: i64 =
+            connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+        let busy_timeout_ms: i64 =
+            connection.pragma_query_value(None, "busy_timeout", |row| row.get(0))?;
+        let synchronous: i64 =
+            connection.pragma_query_value(None, "synchronous", |row| row.get(0))?;
+        let page_quota: i64 =
+            connection.pragma_query_value(None, "max_page_count", |row| row.get(0))?;
+        Ok(Settings {
+            journal_mode,
+            foreign_keys: foreign_keys == 1,
+            busy_timeout_ms,
+            synchronous_full: synchronous == 2,
+            page_quota,
         })
     }
 
@@ -194,7 +211,7 @@ impl Ledger {
 
 #[cfg(test)]
 mod tests {
-    use super::Ledger;
+    use super::{Ledger, Space};
     use crate::clock::FixedClock;
     use crate::ids::FixedIds;
     use std::sync::Arc;
@@ -218,6 +235,53 @@ mod tests {
         ledger
             .read(|conn| Ok(conn.query_row("SELECT count(*) FROM sessions", [], |row| row.get(0))?))
             .unwrap()
+    }
+
+    /// `synchronous=FULL` ends with `fsync`, which on macOS does not wait for the drive. Authority, budgets and effects
+    /// need the full flush; so does every checkpoint, because it protects the whole file.
+    #[test]
+    fn every_write_but_a_diagnostic_waits_for_the_drive() {
+        let (_folder, ledger) = fresh();
+        let flags = |space| {
+            ledger
+                .write_with(space, |tx| {
+                    let flag = |name| tx.pragma_query_value(None, name, |row| row.get::<_, i64>(0));
+                    Ok((flag("fullfsync")?, flag("checkpoint_fullfsync")?))
+                })
+                .unwrap()
+        };
+        assert_eq!(flags(Space::Normal), (1, 1));
+        assert_eq!(flags(Space::Diagnostic), (0, 1));
+        assert_eq!(flags(Space::Reserve), (1, 1));
+        ledger.set_min_free_bytes(u64::MAX);
+        let refused = ledger.write_with(Space::Diagnostic, |_| Ok(()));
+        assert_eq!(refused.unwrap_err().code(), "ERR_LOW_DISK");
+    }
+
+    /// A commit waits for the drive for some milliseconds. A permission check only reads, so it does not wait with it. It
+    /// sees what was committed, and never a change that is still open.
+    #[test]
+    fn a_read_does_not_wait_for_an_open_write() {
+        let (_folder, ledger) = fresh();
+        let (written, seen) = std::sync::mpsc::channel();
+        let (go_on, wait) = std::sync::mpsc::channel::<()>();
+        let shared = &ledger;
+        std::thread::scope(|scope| {
+            let writer = scope.spawn(move || {
+                shared.write(|tx| {
+                    tx.execute(INSERT, [])?;
+                    written.send(()).unwrap();
+                    // Ends when the read is done, or after five seconds when the read waits for this write.
+                    wait.recv_timeout(std::time::Duration::from_secs(5))
+                        .map_err(|_| crate::error::LedgerError::Internal("a read waits".into()))
+                })
+            });
+            seen.recv().unwrap();
+            assert_eq!(sessions(&ledger), 0);
+            go_on.send(()).ok();
+            writer.join().unwrap().unwrap();
+        });
+        assert_eq!(sessions(&ledger), 1);
     }
 
     #[test]

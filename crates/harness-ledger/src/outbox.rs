@@ -6,7 +6,7 @@ use crate::blobs;
 use crate::clock::utc_input;
 use crate::codec::{canonical, digest, enum_of, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
 use rusqlite::Transaction;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -112,9 +112,10 @@ pub fn due(ledger: &Ledger, now_utc: &str, limit: u32) -> Result<Vec<OutboxRecor
     })
 }
 
-/// Marks a message delivered.
+/// Marks a message delivered. The outcome of a delivery may use the reserve on low disk, as all four outcomes here: one
+/// that is lost would be delivered again.
 pub fn ack(ledger: &Ledger, outbox_id: &str) -> Result<OutboxRecord> {
-    ledger.write(|tx| ack_in(tx, outbox_id))
+    ledger.write_with(Space::Reserve, |tx| ack_in(tx, outbox_id))
 }
 
 /// The change of `ack`, inside a transaction that the caller holds.
@@ -139,7 +140,7 @@ pub fn fail(
     max_attempts: i64,
 ) -> Result<OutboxRecord> {
     let next_retry_utc = utc_input("/next_retry_utc", next_retry_utc)?;
-    ledger.write(|tx| {
+    ledger.write_with(Space::Reserve, |tx| {
         let current = load(tx, outbox_id)?;
         if current.state != OutboxState::Pending {
             return Err(LedgerError::InvalidTransition {
@@ -209,7 +210,9 @@ fn transition(
     error: Option<&str>,
     extra: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<()>,
 ) -> Result<OutboxRecord> {
-    ledger.write(|tx| transition_in(tx, outbox_id, from, to, error, extra))
+    ledger.write_with(Space::Reserve, |tx| {
+        transition_in(tx, outbox_id, from, to, error, extra)
+    })
 }
 
 pub fn transition_in(

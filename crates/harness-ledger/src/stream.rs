@@ -3,7 +3,7 @@
 
 use crate::codec::from_stored;
 use crate::error::{LedgerError, Result};
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
 use crate::runs::{Answer, EventDraft, RunRecord, insert_event, is_terminal, load};
 use harness_protocol::contracts_generated::run_generated::{RunEvent, RunEventType};
 use rusqlite::Transaction;
@@ -94,7 +94,9 @@ pub fn append_text(
             replayed: false,
         });
     }
-    ledger.write(|tx| append_text_in(ledger, tx, run_id, lease_epoch, text))
+    ledger.write_with(Space::Diagnostic, |tx| {
+        append_text_in(ledger, tx, run_id, lease_epoch, text)
+    })
 }
 
 pub fn append_text_in(

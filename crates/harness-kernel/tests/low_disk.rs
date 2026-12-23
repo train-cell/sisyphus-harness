@@ -6,6 +6,7 @@ mod common;
 
 use common::in_process::{RUN, World, call, code};
 use harness_ledger::effects::{self, NewEffect};
+use harness_ledger::outbox::{self, OutboxState};
 use harness_ledger::runs::{self, TransitionRun};
 use harness_protocol::contracts_generated::run_generated::RunState;
 use serde_json::{Value, json};
@@ -119,7 +120,26 @@ fn what_has_begun_can_end_and_the_cleanup_still_runs() {
     let effect = effects::prepare(ledger, RUN, 0, &effect).unwrap();
     effects::dispatch(ledger, &effect.effect_id, 0).unwrap();
     effects::mark_unknown(ledger, &effect.effect_id, 0).unwrap();
+    let due = "2026-12-23T18:00:00Z";
+    let sent = ["key-1", "key-2", "key-3"].map(|key| {
+        let message = json!({"text": "Έτοιμο"});
+        let queued = outbox::enqueue(ledger, "vault", key, &message, due).unwrap();
+        queued.0.outbox_id
+    });
     ledger.set_min_free_bytes(u64::MAX);
+    // What was delivered is recorded, or it would be delivered a second time.
+    let acked = call(
+        &mut system,
+        "ledger.outbox_ack",
+        json!({"outbox_id": sent[0], "command_id": "cmd-ack"}),
+    );
+    assert_eq!(acked["state"], json!("acked"));
+    let unknown = outbox::mark_unknown(ledger, &sent[1], "no answer").unwrap();
+    assert_eq!(unknown.state, OutboxState::Unknown);
+    let settled = outbox::resolve_unknown(ledger, &sent[1], true, due).unwrap();
+    assert_eq!(settled.state, OutboxState::Acked);
+    let failed = outbox::fail(ledger, &sent[2], "refused", due, 5).unwrap();
+    assert_eq!(failed.attempts, 1);
     call(
         &mut owner,
         "run.reconcile",

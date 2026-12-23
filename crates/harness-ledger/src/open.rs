@@ -16,7 +16,7 @@ use std::time::Duration;
 pub const MARKER: &str = "created";
 
 /// How long a writer waits for another one before it reports `ERR_LOCKED`.
-const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
+pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
 impl Ledger {
     /// Opens or creates the ledger file at `path` (`state/ledger.sqlite`).
@@ -74,12 +74,13 @@ pub(crate) fn open_with(
     if !marker_present {
         write_marker(&marker, clock.now_ms())?;
     }
-    let ledger = Ledger::from_parts(connection, path.to_path_buf(), clock, ids);
+    let ledger = Ledger::from_parts(connection, path.to_path_buf(), clock, ids)?;
     recover(&ledger)?;
     Ok(ledger)
 }
 
-/// The pragmas of decision 0002: WAL, foreign keys, a busy timeout and full synchronous writes.
+/// The pragmas of decision 0002: WAL, foreign keys, a busy timeout and full synchronous writes. On macOS `fsync` does
+/// not wait for the drive, so the full flush is on as well; `Ledger::write_with` turns it off for diagnostics only.
 fn configure(connection: &Connection) -> Result<()> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
     let mode: String =
@@ -89,6 +90,8 @@ fn configure(connection: &Connection) -> Result<()> {
     }
     connection.pragma_update(None, "foreign_keys", "ON")?;
     connection.pragma_update(None, "synchronous", "FULL")?;
+    connection.pragma_update(None, "fullfsync", true)?;
+    connection.pragma_update(None, "checkpoint_fullfsync", true)?;
     let foreign_keys: i64 =
         connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
     if foreign_keys != 1 {
