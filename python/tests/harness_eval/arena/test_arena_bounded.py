@@ -48,7 +48,11 @@ def child_pid(tmp_path: Path) -> int:
 
 
 def test_a_program_that_ends_by_itself_keeps_its_code_and_its_output(tmp_path: Path) -> None:
-    code = "import sys\nprint('Καλημέρα')\nprint('λάθος', file=sys.stderr)\nsys.exit(7)"
+    # It stays for a moment: of a program that ends before the first look the memory is unknown.
+    code = (
+        "import sys, time\nprint('Καλημέρα')\nprint('λάθος', file=sys.stderr)\ntime.sleep(1)\n"
+        "sys.exit(7)"
+    )
 
     result = go(tmp_path, code)
 
