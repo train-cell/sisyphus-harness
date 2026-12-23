@@ -362,8 +362,9 @@ def _method(record: Record, found: Evaluation) -> str:
             md.bullets(
                 [
                     f"The real runner (`harness_eval.arena`) and the real graders made and judged "
-                    f"every attempt. Their code, with that of the statistics: "
-                    f"`{record.runs[0].judge_sha256}`.",
+                    f"every attempt. The code of both and of the statistics at the time of the "
+                    f"runs: `{record.runs[0].judge_sha256}`. `--check` computes the numbers with "
+                    "the code of today and says when it is another one.",
                     "The arms take turns: each task and repetition starts one arm further. Seed of "
                     f"the order: {seeds}.",
                     f"The arms have the stated version {arm['version']} and print their usage as "

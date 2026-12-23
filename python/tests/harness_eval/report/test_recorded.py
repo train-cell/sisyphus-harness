@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import shutil
@@ -15,34 +14,12 @@ import pytest
 from harness_eval.report.errors import ReportError
 from harness_eval.report.experiment import ARMS
 from harness_eval.report.recorded import MAIN, load, save
-from tests.harness_eval.report.report_kit import REPO, STORED
+from tests.harness_eval.report.report_kit import REPO, STORED, rewrite, with_table
 
 
 @pytest.fixture
 def stored(tmp_path: Path) -> Path:
     return Path(shutil.copytree(STORED, tmp_path / "recorded"))
-
-
-def rewrite(folder: Path, change: Callable[[dict[str, Any]], object]) -> None:
-    path = folder / "record.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    change(data)
-    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-
-
-def with_table(folder: Path, name: str, change: Callable[[str], str]) -> None:
-    """Change a table and put its new digest into the record, as somebody would who hides it."""
-    path = folder / name
-    text = change(path.read_text(encoding="utf-8"))
-    path.write_text(text, encoding="utf-8")
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-    def renew(data: dict[str, Any]) -> None:
-        for run in data["runs"]:
-            if f"{run['part']}-{run['suite']}.jsonl" == name:
-                run["table_sha256"] = digest
-
-    rewrite(folder, renew)
 
 
 def test_the_stored_record_is_whole() -> None:
@@ -78,6 +55,10 @@ def test_every_stored_attempt_is_what_the_script_does_today() -> None:
             assert item.input_cached_tokens == cached
             assert item.input_uncached_tokens == sum(c["input_tokens"] for c in calls) - cached
             assert item.output_tokens == sum(call["output_tokens"] for call in calls)
+            fresh = sum(call["input_tokens"] for call in calls) - cached
+            written = sum(call["output_tokens"] for call in calls)
+            dollars = (2 * fresh + 0.2 * cached + 10 * written) / 1e6
+            assert item.cost_usd == pytest.approx(dollars, rel=1e-12)
 
 
 def test_unknown_values_and_long_fractions_survive(tmp_path: Path) -> None:

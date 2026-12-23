@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from harness_eval.report import __main__ as command
 from harness_eval.report.__main__ import main
 from harness_eval.report.recorded import FOLDER, MAIN, load, record_digest, save
 from harness_eval.report.runs import ARMS_FOLDER
 from harness_eval.report.text import MARK, render
-from tests.harness_eval.report.report_kit import REPO, REPORT, STORED
+from tests.harness_eval.report.report_kit import REPO, REPORT, STORED, rewrite, with_table
 
 
 @pytest.fixture
@@ -79,6 +82,47 @@ def test_a_changed_attempt_gives_no_report(
     assert "ERR_REPORT_RECORD: main-dev.jsonl was changed" in capsys.readouterr().err
 
 
+def _with_first(change: Callable[[dict[str, object]], object]) -> Callable[[str], str]:
+    """One stored attempt, changed by its column."""
+
+    def changed(text: str) -> str:
+        head, first, *rest = text.splitlines(keepends=True)
+        row = dict(zip(json.loads(head), json.loads(first), strict=True))
+        change(row)
+        return "".join([head, json.dumps(list(row.values())) + "\n", *rest])
+
+    return changed
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _with_first(lambda row: row.update(input_uncached_tokens=8771)),
+        _with_first(lambda row: row.update(wall_ms=675)),
+        _with_first(lambda row: row.update(evidence_sha256="0" * 64)),
+        _with_first(lambda row: row.update(outcome="failed")),
+        lambda text: "".join(text.splitlines(keepends=True)[:-1]),  # one attempt is missing
+        lambda text: text + text.splitlines(keepends=True)[-1],  # one is there twice
+    ],
+    ids=["tokens", "time", "evidence", "outcome", "missing", "doubled"],
+)
+def test_a_changed_attempt_is_noticed_also_with_a_new_digest(
+    repository: Path, capsys: pytest.CaptureFixture[str], change: Callable[[str], str]
+) -> None:
+    """Somebody who changes a table and puts its new digest into the record."""
+    before = (repository / FOLDER / "main-dev.jsonl").read_text(encoding="utf-8")
+    with_table(repository / FOLDER, "main-dev.jsonl", change)
+    assert (repository / FOLDER / "main-dev.jsonl").read_text(encoding="utf-8") != before
+
+    assert check(repository) in (1, 2)
+    assert "report: ERR_" in capsys.readouterr().err
+
+
+def test_a_changed_digest_in_the_record_is_noticed(repository: Path) -> None:
+    rewrite(repository / FOLDER, lambda data: data["runs"][3].update(journal_sha256="0" * 64))
+    assert check(repository) == 1
+
+
 def test_a_report_that_is_missing_is_said(
     repository: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -89,9 +133,10 @@ def test_a_report_that_is_missing_is_said(
 
 
 def test_what_changed_since_the_runs_is_named(
-    repository: Path, capsys: pytest.CaptureFixture[str]
+    repository: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The report stays the one of its attempts, and the reader learns that the suite moved on."""
+    monkeypatch.setattr(command, "code_digest", lambda: load(STORED).runs[0].judge_sha256)
     assert check(repository) == 0
     assert capsys.readouterr().err == ""
 
@@ -139,3 +184,22 @@ def test_the_stored_plan_is_the_one_that_was_registered() -> None:
     data = json.loads((STORED / "record.json").read_text(encoding="utf-8"))
     assert {run["plan_sha256"] for run in data["runs"][2:]} == {record.plan.digest()}
     assert data["plan"]["primary"] == "tokens"
+
+
+def test_code_that_changed_since_the_runs_is_named(
+    repository: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The runner, the graders or the statistics are newer than the stored attempts."""
+    monkeypatch.setattr(command, "code_digest", lambda: "0" * 64)
+    assert check(repository) == 0
+    assert capsys.readouterr().err == (
+        "report: note: the code of the runner, the graders and the statistics changed since the "
+        "runs of this report\n"
+    )
+
+
+def test_the_digest_of_the_code_is_said_to_be_that_of_the_runs() -> None:
+    """The statistics compute the numbers again at each check, so theirs may be a newer code."""
+    text = REPORT.read_text(encoding="utf-8")
+    [digest] = re.findall(r"at the time of the runs: `([0-9a-f]{64})`", text)
+    assert {run.judge_sha256 for run in load(STORED).runs} == {digest}

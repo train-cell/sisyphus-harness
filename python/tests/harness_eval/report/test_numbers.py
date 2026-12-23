@@ -367,7 +367,7 @@ def check_the_method(text: Text, recount: Recount) -> None:
         ]
         assert digest == suite["sha256"]
     text.take(r"\| SHA-256 \|")
-    [(judge,)] = text.take(rf"with that of the statistics: {DIGEST}")
+    [(judge,)] = text.take(rf"at the time of the runs: {DIGEST}")
     assert {run["judge_sha256"] for run in recount.record["runs"]} == {judge}
     assert text.numbers(rf"Seed of the order: {NUMBER}\.") == [recount.record["runs"][0]["seed"]]
     [(version,)] = text.take(r"stated version ([\d.]+) and")
