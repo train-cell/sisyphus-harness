@@ -144,6 +144,12 @@ a rollback the receipt, whose IDs and time are chosen before the act. After a su
 becomes `done`. After a failed act the intent is removed, so a retry runs the act again. Fault points
 `kernel.store_intent.after_intent` and `kernel.store_intent.after_act` sit on the two sides of the act.
 
+An intent is written only for an act that may run. Before it, the plan runs the store's own refusals, which come before any
+effect: a rollback needs a promoted version, no open switch and no drift; a restore needs an archived organ whose folder matches
+its inventory. A refused act therefore writes no intent and gets the store's error at once, and a crash cannot leave it open.
+Before this check, a rollback with nothing promoted promoted its target and then answered an error, and a restore of a live organ
+could be finished as a success after a crash. The store now refuses both before any effect.
+
 Before the socket opens, a start runs the store's recovery (open journal rows and temporary files, `Store::recover`), then decides
 every intent that a crash left open against the store, and never guesses:
 
@@ -152,8 +158,12 @@ every intent that a crash left open against the store, and never guesses:
   its folder back; a rollback has the target live, with no drift;
 - reverted, which removes the intent so that the retry runs the act, when the store is in the state before the act: the version is
   absent; the artifact is live and not archived; the organ is archived; the live version is the one before the rollback, with no drift;
-- reviewed in every other case (a partly stored version, a folder that is both live and archived, a live version that is neither),
-  and logged. A repeat of a reviewed command answers `ERR_NEEDS_REVIEW` (-32005) until the row is pruned.
+- reviewed in every other case, and logged: a partly stored version; an organ that is both live and archived, or neither; an
+  archive whose inventory is not the one the act recorded; a rollback whose live files or pointer a person changed after the
+  crash, so that neither the version before the rollback nor its target is live with no drift. A decision that no build of this
+  kernel writes (no decision, no artifact, no version or answer, an unknown method) is reviewed too, by unit tests of the
+  verdict. A repeat of a reviewed command answers `ERR_NEEDS_REVIEW` (-32005) until the row is pruned, and the files stay as
+  they were.
 
 A store that cannot be read stops the start; the intents stay open for the next one. The start line counts them:
 `finished_intents`, `reverted_intents`, `reviewed_intents`.

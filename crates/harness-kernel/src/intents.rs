@@ -70,6 +70,8 @@ fn store_error(error: StoreError) -> io::Error {
     io::Error::other(error.message().to_owned())
 }
 
+/// Every decision of this build carries its answer, so a decision without one is reviewed: it was written by another
+/// build or edited by hand, and its answer is not known.
 fn finish(answer: Option<Value>) -> Verdict {
     match answer {
         Some(answer) => Verdict::Finish(answer),
@@ -79,6 +81,7 @@ fn finish(answer: Option<Value>) -> Verdict {
 
 /// The verdict for one intent. A decision that lacks a field the method needs is reviewed, not guessed at.
 fn judge(store: &Store, intent: &OpenIntent) -> io::Result<Verdict> {
+    // `command_begin` takes a decision for every intent, so a row without one exists only if it was edited by hand.
     let Some(decision) = &intent.decision else {
         return Ok(Verdict::Review("no decision was recorded"));
     };
@@ -87,6 +90,8 @@ fn judge(store: &Store, intent: &OpenIntent) -> io::Result<Verdict> {
         .get("answer")
         .filter(|value| !value.is_null())
         .cloned();
+    // A decision names its artifact and, per method, the digests below. This build always writes them, so a
+    // decision that lacks one was written by another build or edited by hand, and is reviewed rather than completed.
     let Some(artifact) = field("artifact_id") else {
         return Ok(Verdict::Review("the decision names no artifact"));
     };
@@ -123,6 +128,8 @@ fn judge(store: &Store, intent: &OpenIntent) -> io::Result<Verdict> {
                 },
             )
         }
+        // The plan refuses a restore of an organ that is not archived, so an intent exists only for a restore that
+        // may run: a live organ means the restore ran, and an archived one means it did not.
         "store.restore_organ" => Ok(
             match store.artifacts.organ_state(artifact).map_err(store_error)? {
                 OrganState::Archived { .. } => Verdict::Revert,
@@ -153,6 +160,122 @@ fn judge(store: &Store, intent: &OpenIntent) -> io::Result<Verdict> {
                 )
             })
         }
+        // The four acts are the only methods that write an intent in this build. Another method's intent can only come
+        // from a build that knows more (an older kernel started on the same ledger), and nothing is known about its act.
         _ => Ok(Verdict::Review("no recovery is known for this method")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use harness_ledger::commands::CommandKey;
+    use harness_store::{Deps, MemoryBlobIndex, MemoryJournal, RandomIds, SystemClock};
+    use serde_json::json;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    fn store(root: &Path) -> Store {
+        Store::open(
+            root,
+            Deps {
+                clock: Arc::new(SystemClock),
+                ids: Arc::new(RandomIds),
+                journal: Arc::new(MemoryJournal::default()),
+                blob_index: Arc::new(MemoryBlobIndex::default()),
+            },
+        )
+        .expect("the store opens in an empty directory")
+    }
+
+    fn intent(method: &str, decision: Option<Value>) -> OpenIntent {
+        OpenIntent {
+            key: CommandKey {
+                principal: "system".into(),
+                project_id: String::new(),
+                command_id: "cmd".into(),
+                method: method.into(),
+            },
+            decision,
+        }
+    }
+
+    /// The verdict must be a review: a finish or a revert would let the start act on a decision that lacks what the
+    /// act needs.
+    fn reviewed(store: &Store, intent: &OpenIntent) {
+        let verdict = judge(store, intent).expect("the intent is judged");
+        assert!(
+            matches!(verdict, Verdict::Review(_)),
+            "{}: {verdict:?}",
+            intent.key.method
+        );
+    }
+
+    #[test]
+    fn an_intent_without_a_decision_is_reviewed_and_not_completed() {
+        let dir = tempfile::tempdir().expect("a directory");
+        reviewed(&store(dir.path()), &intent("store.rollback", None));
+    }
+
+    #[test]
+    fn a_decision_that_is_null_or_names_no_artifact_is_reviewed() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let store = store(dir.path());
+        for decision in [json!(null), json!({"kind": "stage", "sha256": "ab"})] {
+            reviewed(&store, &intent("store.stage_candidate", Some(decision)));
+        }
+    }
+
+    #[test]
+    fn a_decision_that_lacks_its_version_inventory_or_target_is_reviewed() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let store = store(dir.path());
+        reviewed(
+            &store,
+            &intent(
+                "store.stage_candidate",
+                Some(json!({"artifact_id": "tool-a"})),
+            ),
+        );
+        reviewed(
+            &store,
+            &intent(
+                "store.archive_organ",
+                Some(json!({"artifact_id": "tool-a"})),
+            ),
+        );
+        reviewed(
+            &store,
+            &intent(
+                "store.rollback",
+                Some(json!({"artifact_id": "tool-a", "promoted_sha256": "ab"})),
+            ),
+        );
+    }
+
+    #[test]
+    fn a_restore_whose_decision_holds_no_answer_is_reviewed_even_when_the_organ_is_live() {
+        let dir = tempfile::tempdir().expect("a directory");
+        std::fs::create_dir_all(dir.path().join("artifacts").join("tool-a"))
+            .expect("the live folder");
+        reviewed(
+            &store(dir.path()),
+            &intent(
+                "store.restore_organ",
+                Some(json!({"artifact_id": "tool-a"})),
+            ),
+        );
+    }
+
+    #[test]
+    fn an_intent_of_a_method_this_build_does_not_recover_is_reviewed() {
+        let dir = tempfile::tempdir().expect("a directory");
+        reviewed(
+            &store(dir.path()),
+            &intent(
+                "store.put_blob",
+                Some(json!({"artifact_id": "tool-a", "answer": {}})),
+            ),
+        );
     }
 }

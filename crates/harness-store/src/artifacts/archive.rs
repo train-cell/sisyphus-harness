@@ -148,49 +148,62 @@ impl ArtifactStore {
     pub fn restore(&self, artifact_id: &str) -> Result<(), StoreError> {
         check_id(artifact_id)?;
         self.with_artifact(artifact_id, || {
-            if fsx::exists_no_follow(&self.artifact_dir(artifact_id)) {
-                return Err(StoreError::new(
-                    ErrorCode::InvalidTransition,
-                    "the artifact is active, not archived",
-                ));
-            }
+            self.restore_checks(artifact_id)?;
             let archived = self.archived_dir(artifact_id);
-            if !archived.is_dir() {
-                return Err(StoreError::new(
-                    ErrorCode::NotFound,
-                    "no archive of this artifact",
-                ));
-            }
-            let text = fs::read_to_string(self.inventory_path(artifact_id)).map_err(|_| {
-                StoreError::new(
-                    ErrorCode::ArtifactCorrupt,
-                    "the archive inventory is missing",
-                )
-            })?;
-            if text.len() > MAX_INVENTORY_BYTES {
-                return Err(StoreError::new(
-                    ErrorCode::ArtifactCorrupt,
-                    "the archive inventory is too large",
-                ));
-            }
-            let recorded = parse_strict(&text, MAX_INVENTORY_BYTES).map_err(|_| {
-                StoreError::new(
-                    ErrorCode::ArtifactCorrupt,
-                    "the archive inventory is damaged",
-                )
-            })?;
-            let actual = inventory_of(&archived)?;
-            if canonical_json(&actual) != canonical_json(&recorded) {
-                return Err(StoreError::new(
-                    ErrorCode::ArtifactCorrupt,
-                    "the archive does not match its inventory",
-                ));
-            }
             fs::rename(&archived, self.artifact_dir(artifact_id))?;
             fsx::fsync_dir(self.archives_dir())?;
             fsx::fsync_dir(&self.root)?;
             fsx::remove_file_if_exists(&self.inventory_path(artifact_id))?;
             fsx::fsync_dir(self.archives_dir())
         })
+    }
+
+    /// The refusals of a restore, which come before its effect. The kernel calls this before it writes the intent
+    /// of a restore, so that a refused restore leaves no intent.
+    pub fn check_restore(&self, artifact_id: &str) -> Result<(), StoreError> {
+        check_id(artifact_id)?;
+        self.with_artifact(artifact_id, || self.restore_checks(artifact_id))
+    }
+
+    fn restore_checks(&self, artifact_id: &str) -> Result<(), StoreError> {
+        if fsx::exists_no_follow(&self.artifact_dir(artifact_id)) {
+            return Err(StoreError::new(
+                ErrorCode::InvalidTransition,
+                "the artifact is active, not archived",
+            ));
+        }
+        let archived = self.archived_dir(artifact_id);
+        if !archived.is_dir() {
+            return Err(StoreError::new(
+                ErrorCode::NotFound,
+                "no archive of this artifact",
+            ));
+        }
+        let text = fs::read_to_string(self.inventory_path(artifact_id)).map_err(|_| {
+            StoreError::new(
+                ErrorCode::ArtifactCorrupt,
+                "the archive inventory is missing",
+            )
+        })?;
+        if text.len() > MAX_INVENTORY_BYTES {
+            return Err(StoreError::new(
+                ErrorCode::ArtifactCorrupt,
+                "the archive inventory is too large",
+            ));
+        }
+        let recorded = parse_strict(&text, MAX_INVENTORY_BYTES).map_err(|_| {
+            StoreError::new(
+                ErrorCode::ArtifactCorrupt,
+                "the archive inventory is damaged",
+            )
+        })?;
+        let actual = inventory_of(&archived)?;
+        if canonical_json(&actual) != canonical_json(&recorded) {
+            return Err(StoreError::new(
+                ErrorCode::ArtifactCorrupt,
+                "the archive does not match its inventory",
+            ));
+        }
+        Ok(())
     }
 }

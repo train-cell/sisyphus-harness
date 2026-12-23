@@ -149,10 +149,9 @@ pub fn rollback(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     // the receipt that the act gives. The decision names the version before the act and the one it moves to.
     let planned = context.app.store.artifacts.plan_rollback();
     let plan = || -> Result<Value, KernelError> {
-        let Some(promoted) = context.app.store.artifacts.current(id)? else {
-            // Nothing is live, so the act refuses. A decision that names no version is reviewed, never guessed at.
-            return Ok(Value::Null);
-        };
+        // A rollback that the store would refuse is refused here, before an intent is written: the refusal is the
+        // store's own, and an intent exists only for a rollback that may run. A repeat finds the stored answer first.
+        let promoted = context.app.store.artifacts.check_rollback(id, &digest)?;
         // The receipt reports the live version as it was before the switch, which is the promoted one: the switch
         // refuses a live folder that differs from it (`harness-store/tests/switch.rs` pins this receipt).
         let receipt = ArtifactStore::rollback_receipt(id, &planned, &promoted, &promoted);
@@ -218,6 +217,8 @@ pub fn restore_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     let request: IdRef = decode(params)?;
     let id = artifact_id_of(&request.artifact_id)?;
     let plan = || -> Result<Value, KernelError> {
+        // A restore of an organ that is not archived is refused here, before an intent is written (see `rollback`).
+        context.app.store.artifacts.check_restore(id)?;
         Ok(json!({
             "kind": "restore",
             "artifact_id": id,

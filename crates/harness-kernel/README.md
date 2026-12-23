@@ -242,7 +242,8 @@ A client may send a write again, for example after a lost connection. Each regis
   records an intent before the act, with the decision the act needs (the artifact, the digest before and after, and the answer),
   and its answer after it. A start, before the socket opens, decides each intent that a crash left open against the store:
   finished when the store is in the state after the act (the recorded answer is then the answer), reverted when it is in the
-  state before (the retry runs the act again), and reviewed in any other case (every repeat answers `ERR_NEEDS_REVIEW`).
+  state before (the retry runs the act again), and reviewed in any other case (every repeat answers `ERR_NEEDS_REVIEW`). An act
+  that the store would refuse is refused before its intent is written, so it leaves no intent.
   Nothing is guessed. See `docs/decisions/0002-kernel.md` ("Store intents and start recovery").
 - A read has no repeat rule. `docs/decisions/0002-kernel.md` ("Repeats") is the decision.
 

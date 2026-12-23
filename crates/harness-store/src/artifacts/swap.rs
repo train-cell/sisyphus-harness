@@ -119,7 +119,7 @@ impl ArtifactStore {
     pub fn promote(&self, artifact_id: &str, target: &str) -> Result<PromotionReceipt, StoreError> {
         check_id(artifact_id)?;
         check_digest(target)?;
-        let done = self.switch_to(artifact_id, target)?;
+        let done = self.switch_to(artifact_id, target, false)?;
         Ok(PromotionReceipt {
             artifact_id: artifact_id.to_string(),
             previous: done.previous,
@@ -175,39 +175,28 @@ impl ArtifactStore {
     ) -> Result<RollbackReceipt, StoreError> {
         check_id(artifact_id)?;
         check_digest(target)?;
-        let done = self.switch_to(artifact_id, target)?;
-        let promoted = done.previous.ok_or_else(|| {
-            StoreError::new(
-                ErrorCode::InvalidTransition,
-                "nothing was promoted to roll back from",
-            )
-        })?;
+        let done = self.switch_to(artifact_id, target, true)?;
+        // `switch_to` refuses a rollback with nothing promoted, so the version it moved from is known here.
+        let promoted = done.previous.ok_or_else(nothing_to_roll_back)?;
         let live = done.live.unwrap_or_else(|| promoted.clone());
         Ok(Self::rollback_receipt(artifact_id, plan, &promoted, &live))
     }
 
-    fn switch_to(&self, id: &str, target: &str) -> Result<Switch, StoreError> {
+    /// A switch of the live pointer. A rollback refuses when nothing is promoted: a switch from nothing is a promotion.
+    /// The version that a rollback to `target` moves from, when the rollback would be accepted now. Nothing changes.
+    /// The kernel calls this before it writes the intent of a rollback, so a refused rollback leaves no intent.
+    pub fn check_rollback(&self, artifact_id: &str, target: &str) -> Result<String, StoreError> {
+        check_id(artifact_id)?;
+        check_digest(target)?;
+        self.with_artifact(artifact_id, || {
+            let (current, _) = self.check_switch(artifact_id, target, true)?;
+            current.ok_or_else(nothing_to_roll_back)
+        })
+    }
+
+    fn switch_to(&self, id: &str, target: &str, rollback: bool) -> Result<Switch, StoreError> {
         self.with_artifact(id, || {
-            let manifest = self.get_manifest(id, target)?;
-            self.check_version_tree(id, target, &manifest)?;
-            if !self.open_rows(id)?.is_empty() {
-                return Err(StoreError::new(
-                    ErrorCode::ReconcileRequired,
-                    "an earlier switch of this artifact is still open; run recovery first",
-                ));
-            }
-            let current = self.read_pointer(id)?;
-            let live = self.live_state(id)?;
-            if !live.matches(current.as_deref()) {
-                return Err(StoreError::new(
-                    ErrorCode::HumanDriftDetected,
-                    "the live files differ from the promoted version",
-                ));
-            }
-            let live_digest = match &live {
-                LiveState::Digest(digest) => Some(digest.clone()),
-                LiveState::Absent | LiveState::Unsafe(_) => None,
-            };
+            let (current, live_digest) = self.check_switch(id, target, rollback)?;
             if current.as_deref() == Some(target) {
                 return Ok(Switch {
                     previous: current,
@@ -217,6 +206,40 @@ impl ArtifactStore {
             }
             self.switch_steps(id, target, current, live_digest)
         })
+    }
+
+    /// The checks of a switch that come before any effect, so that a refused switch changes nothing. Returns the
+    /// promoted version (none when nothing is promoted yet) and the digest of the live folder.
+    fn check_switch(
+        &self,
+        id: &str,
+        target: &str,
+        rollback: bool,
+    ) -> Result<(Option<String>, Option<String>), StoreError> {
+        let manifest = self.get_manifest(id, target)?;
+        self.check_version_tree(id, target, &manifest)?;
+        if !self.open_rows(id)?.is_empty() {
+            return Err(StoreError::new(
+                ErrorCode::ReconcileRequired,
+                "an earlier switch of this artifact is still open; run recovery first",
+            ));
+        }
+        let current = self.read_pointer(id)?;
+        if rollback && current.is_none() {
+            return Err(nothing_to_roll_back());
+        }
+        let live = self.live_state(id)?;
+        if !live.matches(current.as_deref()) {
+            return Err(StoreError::new(
+                ErrorCode::HumanDriftDetected,
+                "the live files differ from the promoted version",
+            ));
+        }
+        let live_digest = match &live {
+            LiveState::Digest(digest) => Some(digest.clone()),
+            LiveState::Absent | LiveState::Unsafe(_) => None,
+        };
+        Ok((current, live_digest))
     }
 
     fn switch_steps(
@@ -252,4 +275,11 @@ impl ArtifactStore {
             journal_id: Some(journal_id),
         })
     }
+}
+
+fn nothing_to_roll_back() -> StoreError {
+    StoreError::new(
+        ErrorCode::InvalidTransition,
+        "nothing was promoted to roll back from",
+    )
 }
