@@ -4,7 +4,7 @@
 
 use super::records::Listing;
 use super::store::sha256_param;
-use super::{Context, decode};
+use super::{Context, act, decode};
 use crate::errors::KernelError;
 use harness_protocol::contracts_generated::artifact_generated::ArtifactManifest;
 use harness_protocol::validate;
@@ -111,8 +111,10 @@ pub fn stage_candidate(context: &Context<'_>, params: &Value) -> Result<Value, K
             StoreError::new(ErrorCode::NotFound, "no candidate folder has that name").into(),
         );
     }
-    let digest = context.app.store.artifacts.stage(&folder, &manifest)?;
-    Ok(json!({"artifact_id": manifest.artifact_id.0, "sha256": digest}))
+    act(context, "store.stage_candidate", params, || {
+        let digest = context.app.store.artifacts.stage(&folder, &manifest)?;
+        Ok(json!({"artifact_id": manifest.artifact_id.0, "sha256": digest}))
+    })
 }
 
 /// `store.approve_and_promote`: a version becomes live only with a person's approval receipt. That receipt
@@ -134,8 +136,10 @@ pub fn rollback(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     let request: ArtifactRef = decode(params)?;
     let id = artifact_id_of(&request.artifact_id)?;
     let digest = sha256_param(&json!({"sha256": request.sha256}))?;
-    let receipt = context.app.store.artifacts.rollback(id, &digest)?;
-    serde_json::to_value(&receipt).map_err(|_| KernelError::internal())
+    act(context, "store.rollback", params, || {
+        let receipt = context.app.store.artifacts.rollback(id, &digest)?;
+        serde_json::to_value(&receipt).map_err(|_| KernelError::internal())
+    })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -161,14 +165,18 @@ pub fn check_drift(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
 pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: IdRef = decode(params)?;
     let id = artifact_id_of(&request.artifact_id)?;
-    let digest = context.app.store.artifacts.archive(id)?;
-    Ok(json!({"artifact_id": id, "archived_sha256": digest}))
+    act(context, "store.archive_organ", params, || {
+        let digest = context.app.store.artifacts.archive(id)?;
+        Ok(json!({"artifact_id": id, "archived_sha256": digest}))
+    })
 }
 
 /// `store.restore_organ`: restores an archived organ to its live folder (system only).
 pub fn restore_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: IdRef = decode(params)?;
     let id = artifact_id_of(&request.artifact_id)?;
-    context.app.store.artifacts.restore(id)?;
-    Ok(json!({"artifact_id": id, "restored": true}))
+    act(context, "store.restore_organ", params, || {
+        context.app.store.artifacts.restore(id)?;
+        Ok(json!({"artifact_id": id, "restored": true}))
+    })
 }

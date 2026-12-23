@@ -52,6 +52,19 @@ impl App {
             },
         )
         .map_err(|error| io::Error::other(error.message().to_owned()))?;
+        // Crash leftovers are finished or reverted before the first request: the store's open journal rows
+        // (`Store::recover`), then the command intents that a crash left open (decision 0002, "Store intents").
+        let recovery = store
+            .recover()
+            .map_err(|error| io::Error::other(error.message().to_owned()))?;
+        let reverted = ledger
+            .open_intents()
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        for key in &reverted {
+            ledger
+                .command_abort(key)
+                .map_err(|error| io::Error::other(error.to_string()))?;
+        }
         let app = Self {
             home,
             ledger,
@@ -62,6 +75,15 @@ impl App {
             stop: Arc::new(AtomicBool::new(false)),
             clients: AtomicUsize::new(0),
         };
+        logs::line(
+            &app.home,
+            &format!(
+                "recovered journal_rows={} swept_temp_files={} reverted_intents={}",
+                recovery.entries.len(),
+                recovery.swept_temp_files,
+                reverted.len()
+            ),
+        );
         logs::line(
             &app.home,
             &format!(

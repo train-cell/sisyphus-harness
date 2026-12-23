@@ -62,6 +62,81 @@ impl Ledger {
     }
 }
 
+/// What `command_begin` found: the first answer of a command that was applied before, or a recorded intent that
+/// the caller now acts on (decision 0002, "Store intents").
+#[derive(Debug, Clone, PartialEq)]
+pub enum Begun {
+    /// The command was applied before; its first answer is replayed and nothing is changed.
+    Replayed(Value),
+    /// The intent is recorded. The act follows, then `command_finish`, or `command_abort` when the act failed.
+    Intent,
+}
+
+impl Ledger {
+    /// Records the intent of a command before its act, in a transaction of its own. A repeat of a command that is
+    /// done returns its first answer. The same key with other content is `ERR_COMMAND_CONFLICT`.
+    pub fn command_begin(&self, key: &CommandKey, request: &Value) -> Result<Begun> {
+        let request_sha256 = digest(request);
+        self.write(|tx| {
+            if let Some(text) = lookup(tx, key, &request_sha256)? {
+                return Ok(Begun::Replayed(from_stored(&text)?));
+            }
+            insert(tx, key, &request_sha256, None, &self.now())?;
+            Ok(Begun::Intent)
+        })
+    }
+
+    /// Stores the answer of an intent, so that it is done. Fails when no intent of this key is open.
+    pub fn command_finish(&self, key: &CommandKey, answer: &Value) -> Result<()> {
+        let text = canonical(answer);
+        self.write(|tx| {
+            let changed = tx.execute(
+                "UPDATE commands SET status = 'done', answer_json = ?5
+                 WHERE principal = ?1 AND project_id = ?2 AND command_id = ?3 AND method = ?4 AND status = 'intent'",
+                params![key.principal, key.project_id, key.command_id, key.method, text],
+            )?;
+            if changed != 1 {
+                return Err(LedgerError::Internal("no open intent of this command".into()));
+            }
+            Ok(())
+        })
+    }
+
+    /// Removes an open intent: its act failed, or a restart reverts it. Its command is then not kept, and a retry
+    /// with the same ID runs the act again.
+    pub fn command_abort(&self, key: &CommandKey) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "DELETE FROM commands
+                 WHERE principal = ?1 AND project_id = ?2 AND command_id = ?3 AND method = ?4 AND status = 'intent'",
+                params![key.principal, key.project_id, key.command_id, key.method],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The keys of the intents that are still open. A kernel that starts reverts each of them (`command_abort`).
+    pub fn open_intents(&self) -> Result<Vec<CommandKey>> {
+        self.read(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT principal, project_id, command_id, method FROM commands WHERE status = 'intent'
+                 ORDER BY created_utc, command_id",
+            )?;
+            let keys = statement
+                .query_map([], |row| {
+                    Ok(CommandKey {
+                        principal: row.get(0)?,
+                        project_id: row.get(1)?,
+                        command_id: row.get(2)?,
+                        method: row.get(3)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(keys)
+        })
+    }
+}
+
 /// The stored answer of this key, when it was used before with the same method and request. The same key with
 /// another method or other content is a conflict.
 pub(crate) fn lookup(

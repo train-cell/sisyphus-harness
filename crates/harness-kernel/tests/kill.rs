@@ -11,6 +11,7 @@ mod common;
 
 use common::{Client, Home, Kernel, fault_proof, spawn_with_env, start, wait_for_socket};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
+use harness_protocol::canonical::canonical_sha256;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -56,6 +57,14 @@ const DRIVEN: &[(&str, &str)] = &[
     (
         "ledger.spans.before_delete",
         "harness-kernel/tests/kill.rs::a_kill_during_the_retention_roll_up_loses_nothing_and_the_retry_finishes_it",
+    ),
+    (
+        "kernel.store_intent.after_intent",
+        "harness-kernel/tests/kill.rs::a_kill_before_a_store_act_leaves_an_open_intent_that_the_start_reverts_and_the_retry_runs",
+    ),
+    (
+        "kernel.store_intent.after_act",
+        "harness-kernel/tests/kill.rs::a_kill_after_a_store_act_keeps_one_effect_and_the_retry_answers_the_first_result",
     ),
 ];
 
@@ -530,4 +539,109 @@ fn a_kill_between_the_commit_of_a_cancel_and_its_reply_gives_one_logical_transit
         .expect("the events")
         .len();
     assert_eq!(count, all.len(), "the retry wrote no second transition");
+}
+
+/// A system client: the store's artifact methods are the system's (`store.stage_candidate`).
+fn system(home: &Home) -> Client {
+    let mut client = Client::connect(&home.socket());
+    client.handshake(Some(&home.token("system.token")));
+    client
+}
+
+/// A one-file candidate under `candidates/<name>`, and its manifest as the store checks it (as in artifacts.rs).
+fn candidate(home: &Home, name: &str, body: &[u8]) -> Value {
+    let folder = home.path().join("candidates").join(name);
+    std::fs::create_dir_all(&folder).expect("the candidate folder");
+    std::fs::write(folder.join("a.txt"), body).expect("the candidate file");
+    let hex: String = Sha256::digest(body)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let file = json!({"path": "a.txt", "sha256": hex, "bytes": body.len(), "executable": false});
+    let version = canonical_sha256(&json!([file.clone()]));
+    json!({
+        "artifact_id": name,
+        "kind": "skill",
+        "ring": "ring_2b",
+        "version": "1.0.0",
+        "sha256": version,
+        "origin": {"kind": "human", "reference": "ανθρώπινη αλλαγή"},
+        "files": [file],
+    })
+}
+
+#[test]
+fn a_kill_before_a_store_act_leaves_an_open_intent_that_the_start_reverts_and_the_retry_runs() {
+    let home = Home::new();
+    let mut first = start(&home);
+    first.stop();
+    let manifest = candidate(&home, "tool-kill-a", b"kill before the act");
+    let params = json!({"candidate": "tool-kill-a", "manifest": manifest.clone(), "command_id": "cmd-kill-a"});
+    let point = "kernel.store_intent.after_intent";
+    let (mut doomed, marker) = doomed_at(&home, point);
+    wait_for_socket(&home.socket());
+    let mut client = system(&home);
+    client.send_raw(&json!({"jsonrpc": "2.0", "id": "stage-1", "method": "store.stage_candidate", "params": params.clone()}).to_string());
+    assert!(
+        client.read_raw().is_none(),
+        "{point}: no answer from a killed kernel"
+    );
+    assert!(
+        killed_at_a_fault_point(wait_death(&mut doomed)),
+        "{point}: killed"
+    );
+    assert_proof(&marker, point, doomed.child.id());
+
+    // The start reverts the open intent, so the retry runs the act and answers; a retry that met the intent
+    // would be refused as still in progress.
+    let _restarted = start(&home);
+    let mut after = system(&home);
+    let retry = after.call("store.stage_candidate", params.clone());
+    assert_eq!(
+        retry["result"]["sha256"], manifest["sha256"],
+        "{point}: the retry stages the version: {retry}"
+    );
+    let repeat = after.call("store.stage_candidate", params);
+    assert_eq!(
+        repeat["result"], retry["result"],
+        "{point}: the command answers the same again"
+    );
+}
+
+#[test]
+fn a_kill_after_a_store_act_keeps_one_effect_and_the_retry_answers_the_first_result() {
+    let home = Home::new();
+    let mut first = start(&home);
+    first.stop();
+    let manifest = candidate(&home, "tool-kill-b", b"kill after the act");
+    let params = json!({"candidate": "tool-kill-b", "manifest": manifest.clone(), "command_id": "cmd-kill-b"});
+    let point = "kernel.store_intent.after_act";
+    let (mut doomed, marker) = doomed_at(&home, point);
+    wait_for_socket(&home.socket());
+    let mut client = system(&home);
+    client.send_raw(&json!({"jsonrpc": "2.0", "id": "stage-2", "method": "store.stage_candidate", "params": params.clone()}).to_string());
+    assert!(
+        client.read_raw().is_none(),
+        "{point}: no answer from a killed kernel"
+    );
+    assert!(
+        killed_at_a_fault_point(wait_death(&mut doomed)),
+        "{point}: killed"
+    );
+    assert_proof(&marker, point, doomed.child.id());
+
+    // The version is staged, and the intent is still open. The start reverts it, and the retry stages the same
+    // version again: staging the same content changes nothing, so the one effect stays one.
+    let _restarted = start(&home);
+    let mut after = system(&home);
+    let retry = after.call("store.stage_candidate", params.clone());
+    assert_eq!(
+        retry["result"]["sha256"], manifest["sha256"],
+        "{point}: the retry answers the staged version: {retry}"
+    );
+    let repeat = after.call("store.stage_candidate", params);
+    assert_eq!(
+        repeat["result"], retry["result"],
+        "{point}: the command answers the same again"
+    );
 }

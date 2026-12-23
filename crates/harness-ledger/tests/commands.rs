@@ -6,7 +6,7 @@
 mod common;
 
 use common::{Home, fresh, fresh_clocked};
-use harness_ledger::commands::CommandKey;
+use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::error::LedgerError;
 use harness_ledger::{Ledger, retention};
 use serde_json::{Value, json};
@@ -220,4 +220,69 @@ fn a_command_older_than_thirty_days_is_pruned_and_a_newer_one_stays() {
     assert_eq!(count(&home, "commands"), 1);
     // A repeat after the pruning would run again; the retention is longer than any client's repeats.
     assert_eq!(count(&home, "feature_flags"), 2);
+}
+
+#[test]
+fn an_intent_is_open_until_it_is_finished_and_then_a_repeat_replays_the_answer() {
+    let (_home, ledger) = fresh();
+    let stage = key("cmd-stage-1", "store.stage_candidate");
+    let request = json!({"candidate": "tool-a"});
+    assert_eq!(
+        ledger.command_begin(&stage, &request).unwrap(),
+        Begun::Intent
+    );
+    assert_eq!(ledger.open_intents().unwrap(), vec![stage.clone()]);
+    // A repeat while the act runs is not a replay: the intent has no answer yet.
+    assert_eq!(
+        ledger.command_begin(&stage, &request).unwrap_err().code(),
+        "ERR_INTERNAL"
+    );
+    ledger
+        .command_finish(&stage, &json!({"artifact_id": "tool-a", "sha256": "ab"}))
+        .unwrap();
+    assert!(ledger.open_intents().unwrap().is_empty());
+    assert_eq!(
+        ledger.command_begin(&stage, &request).unwrap(),
+        Begun::Replayed(json!({"artifact_id": "tool-a", "sha256": "ab"}))
+    );
+}
+
+#[test]
+fn an_aborted_intent_leaves_no_command_and_the_retry_runs_again() {
+    let (_home, ledger) = fresh();
+    let stage = key("cmd-stage-2", "store.stage_candidate");
+    let request = json!({"candidate": "tool-b"});
+    assert_eq!(
+        ledger.command_begin(&stage, &request).unwrap(),
+        Begun::Intent
+    );
+    ledger.command_abort(&stage).unwrap();
+    assert!(ledger.open_intents().unwrap().is_empty());
+    assert_eq!(
+        ledger.command_begin(&stage, &request).unwrap(),
+        Begun::Intent
+    );
+}
+
+#[test]
+fn a_finish_without_an_open_intent_is_refused_and_an_intent_keeps_its_method() {
+    let (_home, ledger) = fresh();
+    let stage = key("cmd-stage-3", "store.stage_candidate");
+    assert_eq!(
+        ledger
+            .command_finish(&stage, &json!({}))
+            .unwrap_err()
+            .code(),
+        "ERR_INTERNAL"
+    );
+    assert_eq!(
+        ledger.command_begin(&stage, &json!({})).unwrap(),
+        Begun::Intent
+    );
+    // The same ID with another method is a conflict, as for any command.
+    let other = key("cmd-stage-3", "store.rollback");
+    assert_eq!(
+        ledger.command_begin(&other, &json!({})).unwrap_err().code(),
+        "ERR_COMMAND_CONFLICT"
+    );
 }

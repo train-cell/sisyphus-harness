@@ -13,7 +13,7 @@ use crate::app::App;
 use crate::errors::KernelError;
 use crate::session::{Claims, Principal};
 use harness_ledger::Ledger;
-use harness_ledger::commands::CommandKey;
+use harness_ledger::commands::{Begun, CommandKey};
 use harness_protocol::error::{Code, ContractError};
 use harness_protocol::validate;
 use serde::Serialize;
@@ -39,6 +39,67 @@ impl Context<'_> {
     }
 }
 
+/// The key of a command: who sent it, the project it names (empty when none), its ID and its method.
+#[must_use]
+pub fn command_key(
+    context: &Context<'_>,
+    method: &str,
+    params: &Value,
+    command_id: &str,
+) -> CommandKey {
+    CommandKey {
+        principal: context.principal.ledger_name(),
+        project_id: params
+            .get("project_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        command_id: command_id.to_owned(),
+        method: method.to_owned(),
+    }
+}
+
+/// Runs an act of the store under a command (decision 0002, "Store intents"). With a command ID the intent is
+/// recorded before the act and its answer after it, so a repeat of a done command returns the first answer and
+/// changes nothing. A failed act removes its intent, so a retry runs the act again. Without a command ID the act
+/// runs once and nothing is recorded.
+pub fn act<F>(
+    context: &Context<'_>,
+    method: &str,
+    params: &Value,
+    act: F,
+) -> Result<Value, KernelError>
+where
+    F: FnOnce() -> Result<Value, KernelError>,
+{
+    let Some(command_id) = context.command_id.as_deref() else {
+        return act();
+    };
+    let key = command_key(context, method, params, command_id);
+    let ledger = context.app.ledger.as_ref();
+    if let Begun::Replayed(answer) = ledger
+        .command_begin(&key, params)
+        .map_err(KernelError::from)?
+    {
+        return Ok(answer);
+    }
+    crate::fault::point("kernel.store_intent.after_intent");
+    match act() {
+        Ok(answer) => {
+            crate::fault::point("kernel.store_intent.after_act");
+            ledger
+                .command_finish(&key, &answer)
+                .map_err(KernelError::from)?;
+            Ok(answer)
+        }
+        Err(error) => {
+            // When the intent cannot be removed, the next start reverts it, so the retry still runs the act.
+            let _ = ledger.command_abort(&key);
+            Err(error)
+        }
+    }
+}
+
 /// A write. The change runs in one ledger transaction. With a command ID it runs together with its command, so the
 /// answer is stored with the change: a repeat gets the stored answer and changes nothing (decision 0002, "Repeats").
 /// `params` are the request without its `command_id`; `change` gets the decoded request and the transaction.
@@ -55,16 +116,7 @@ where
     let ledger = context.app.ledger.as_ref();
     let answer = match context.command_id.as_deref() {
         Some(command_id) => {
-            let key = CommandKey {
-                principal: context.principal.ledger_name(),
-                project_id: params
-                    .get("project_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                command_id: command_id.to_owned(),
-                method: method.to_owned(),
-            };
+            let key = command_key(context, method, params, command_id);
             ledger
                 .command::<Value, _>(&key, params, |tx| change(ledger, tx, request))
                 .map(|answer| answer.value)
