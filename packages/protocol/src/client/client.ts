@@ -18,8 +18,8 @@ import { KernelError, kernelErrorFor } from "./errors.ts";
 import { type FollowOptions, followEvents, type RunEvent } from "./follow.ts";
 import { KEEPALIVE_LOST_MS, liveSource } from "./live.ts";
 import { METHODS, type MethodName, type ParamsOf, type ResultOf } from "./methods.ts";
-import { readToken, type Token, type TokenName } from "./token.ts";
 import type { Repeat } from "./table/shape.ts";
+import { readToken, type Token, type TokenName } from "./token.ts";
 import { assertSocketPath, type RequestOptions, Wire } from "./wire.ts";
 
 export const CLIENT_NAME = "harness-protocol-ts";
