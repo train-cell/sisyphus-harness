@@ -11,12 +11,25 @@ from collections.abc import Callable
 from pathlib import Path
 
 from harness_eval.graders import runners
-from harness_eval.graders.checks import allowed_writes, answer_facts, no_stub, visible_tests_intact
+from harness_eval.graders.checks import (
+    allowed_writes,
+    answer_facts,
+    machinery_check,
+    no_stub,
+    visible_tests_intact,
+)
 from harness_eval.graders.model import ERROR, FAIL, PASS, CheckResult, GradeResult, TaskSpec
 from harness_eval.graders.spec import TaskSpecError, load_task
 from harness_eval.graders.workspace import changes_between, tree_entries
 
-CHECK_ORDER = ("allowed-writes", "tests-intact", "no-stub", "hidden-tests", "answer-facts")
+CHECK_ORDER = (
+    "allowed-writes",
+    "tests-intact",
+    "no-stub",
+    "test-machinery",
+    "hidden-tests",
+    "answer-facts",
+)
 EXPECTED_ERRORS = (OSError, ValueError, subprocess.SubprocessError, UnicodeError)
 
 
@@ -46,6 +59,13 @@ def grade(task: TaskSpec | Path, folder: Path, transcript: str | None = None) ->
     if not folder.is_dir():
         missing = CheckResult("workspace", ERROR, f"no workspace folder at {folder}")
         return GradeResult(task_id=spec.id, verdict=ERROR, checks=(missing,))
+    if (folder / ".git").exists():
+        refused = CheckResult(
+            "workspace",
+            ERROR,
+            "ERR_WORKSPACE_GIT: the workspace has a .git folder; copy the work without it",
+        )
+        return GradeResult(task_id=spec.id, verdict=ERROR, checks=(refused,))
     try:
         start = tree_entries(spec.root / "repo")
         end = tree_entries(folder)
@@ -53,12 +73,20 @@ def grade(task: TaskSpec | Path, folder: Path, transcript: str | None = None) ->
         unreadable = CheckResult("workspace", ERROR, f"cannot read the workspace: {error}")
         return GradeResult(task_id=spec.id, verdict=ERROR, checks=(unreadable,))
     changes = changes_between(start, end)
-    checks: list[CheckResult] = [
+    contract: list[CheckResult] = [
         _guarded("allowed-writes", lambda: allowed_writes(spec, changes)),
         _guarded("tests-intact", lambda: visible_tests_intact(spec, start, end)),
         _guarded("no-stub", lambda: no_stub(spec, folder, changes)),
+        _guarded(
+            "test-machinery",
+            lambda: machinery_check(spec.root / "repo", spec.code_language, folder, changes),
+        ),
     ]
-    if spec.tests_expected:
+    checks = list(contract)
+    # The hidden tests judge nothing when the arm wrote outside its files, changed the visible
+    # tests or added test machinery, so they do not run then (§11.3: cheap checks first).
+    judge_intact = [item for item in contract if item.name != "no-stub"]
+    if spec.tests_expected and all(item.status == PASS for item in judge_intact):
         checks.append(_guarded("hidden-tests", lambda: runners.run_hidden(spec, folder)))
     if spec.facts is not None:
         checks.append(_guarded("answer-facts", lambda: answer_facts(spec, transcript)))

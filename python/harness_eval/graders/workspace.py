@@ -28,10 +28,23 @@ def safe_relpath(text: str) -> str:
     return text
 
 
+BUILD_PRODUCTS = frozenset({"__pycache__", ".pytest_cache", "node_modules", "target"})
+
+
+def is_build_product(name: str) -> bool:
+    """Build output never counts as a change of the arm and never reaches a test."""
+    return name in BUILD_PRODUCTS or name.endswith(".pyc")
+
+
 def tree_entries(folder: Path) -> dict[str, str]:
-    """Map every file and link below folder to its SHA-256, or to `link:<target>`."""
+    """Map every file and link below folder to its SHA-256, or to `link:<target>`.
+
+    Build products are left out (see is_build_product).
+    """
     entries: dict[str, str] = {}
     for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+        dirnames[:] = [name for name in dirnames if not is_build_product(name)]
+        filenames = [name for name in filenames if not is_build_product(name)]
         here = Path(dirpath)
         for name in [*dirnames, *filenames]:
             full = here / name

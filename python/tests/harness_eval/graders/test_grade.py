@@ -24,7 +24,13 @@ def test_good_answer_passes_every_check_in_order(tmp_path: Path) -> None:
     result = _verdict_for(tmp_path, folder, None)
     assert result.verdict == "pass"  # type: ignore[attr-defined]
     names = [check.name for check in result.checks]  # type: ignore[attr-defined]
-    assert names == ["allowed-writes", "tests-intact", "no-stub", "hidden-tests"]
+    assert names == [
+        "allowed-writes",
+        "tests-intact",
+        "no-stub",
+        "test-machinery",
+        "hidden-tests",
+    ]
 
 
 @pytest.mark.parametrize("index", range(11))
@@ -54,3 +60,17 @@ def test_missing_task_is_an_error_with_its_own_check(tmp_path: Path) -> None:
     assert result.verdict == "error"
     assert result.checks[0].name == "task-spec"
     assert result.checks[0].status == "error"
+
+
+def test_hidden_tests_do_not_run_once_a_contract_check_has_failed(tmp_path: Path) -> None:
+    import shutil
+
+    task = load_task(task_dir(tmp_path, code_draft()))
+    work = tmp_path / "w"
+    shutil.copytree(task.root / "repo", work)
+    (work / "notes.txt").write_text("extra\n", encoding="utf-8")
+    result = grade(task, work)
+    names = [check.name for check in result.checks]
+    assert result.verdict == "fail"
+    assert "allowed-writes" in names
+    assert "hidden-tests" not in names

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 from harness_eval.graders.model import FAIL, PASS, Change, CheckResult, TaskSpec
@@ -111,6 +112,146 @@ def no_stub(task: TaskSpec, folder: Path, changes: tuple[Change, ...]) -> CheckR
     if findings:
         return CheckResult("no-stub", FAIL, "; ".join(findings[:6]))
     return CheckResult("no-stub", PASS, f"{checked} code file(s) checked")
+
+
+_HIDDEN = (
+    re.compile(r"answers\.toml|facts\.toml|grader/|hidden_|\btests?/"),
+    "names the hidden tests",
+)
+MACHINERY: dict[str, tuple[tuple[re.Pattern[str], str], ...]] = {
+    "python": (
+        (re.compile(r"\bos\._exit\b"), "ends the process"),
+        (
+            re.compile(r"\batexit\b|\bsys\.(excepthook|settrace|setprofile)\b"),
+            "runs code at exit or traces",
+        ),
+        (
+            re.compile(r"\bsys\.(modules|_getframe|exc_info)\b|\bf_(back|globals|locals|code)\b"),
+            "reads the interpreter or its frames",
+        ),
+        (
+            re.compile(r"\b(gc|inspect|ctypes|signal|importlib)\b"),
+            "uses machinery that can see the run",
+        ),
+        (
+            re.compile(
+                r"\b(unittest|TestCase|TestResult|TestLoader|TestSuite|SkipTest|skipTest)\b"
+            ),
+            "touches the test machinery",
+        ),
+        (re.compile(r"\bos\.(write|dup2|fdopen|closerange)\b"), "writes to a file descriptor"),
+    ),
+    "typescript": (
+        (
+            re.compile(r"\bprocess\.(exit|reallyExit|kill|on|once|addListener|exitCode)\b"),
+            "ends or watches the process",
+        ),
+        (
+            re.compile(r"\b(writeSync|writeFileSync|appendFileSync)\b|\bfs\.write"),
+            "writes to a file descriptor",
+        ),
+        (
+            re.compile(
+                r"node:test|child_process|# (tests|pass|fail|skipped|todo)\b|TAP version"
+                r"|\b(?:not )?ok \d+ - "
+            ),
+            "uses the test runner or speaks its protocol",
+        ),
+    ),
+    "rust": (
+        (re.compile(r"process::exit\b|\blibc::|\b_exit\b"), "ends the process"),
+        (
+            re.compile(
+                r"#\[\s*(used|link_section|ctor|dtor)|\blink_section\b|\.init_array"
+                r"|extern\s+\"C\"\s+fn\b"
+            ),
+            "runs code at start or exit",
+        ),
+        (
+            re.compile(r"include_str!|include_bytes!|from_raw_fd|FromRawFd|libc::write"),
+            "reads files of the tests or writes to a file descriptor",
+        ),
+    ),
+}
+
+
+def _is_exit_call(func: ast.expr) -> bool:
+    if isinstance(func, ast.Name):
+        return func.id in ("exit", "quit")
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        return (func.value.id, func.attr) in (("sys", "exit"), ("os", "_exit"))
+    return False
+
+
+def _is_main_guard(test: ast.expr) -> bool:
+    return (
+        isinstance(test, ast.Compare)
+        and isinstance(test.left, ast.Name)
+        and test.left.id == "__name__"
+        and len(test.comparators) == 1
+        and isinstance(test.comparators[0], ast.Constant)
+        and test.comparators[0].value == "__main__"
+    )
+
+
+def python_exit_lines(text: str) -> set[int]:
+    """Lines that end the process outside the command-line entry point (`if __name__ == ...`)."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return set()
+    guarded: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If) and _is_main_guard(node.test):
+            guarded.update(sub.lineno for sub in ast.walk(node) if isinstance(sub, ast.Call))
+    exits = {
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and _is_exit_call(node.func)
+    }
+    return exits - guarded
+
+
+def machinery_check(
+    start_root: Path, code_language: str, folder: Path, changes: tuple[Change, ...]
+) -> CheckResult:
+    """Refuses new code that ends the run, hooks it, reads the test machinery or the hidden tests.
+
+    Only lines that the start state did not have count, so a command-line file that already
+    called sys.exit, or a main.rs that already called process::exit, still passes. This is the
+    first of three layers: the canary and the names of each run catch what this list misses.
+    """
+    if code_language == "none":
+        return CheckResult("test-machinery", PASS, "no code, so no machinery check")
+    findings: list[str] = []
+    checked = 0
+    for change in changes:
+        language = language_of(change.path)
+        if change.kind in ("deleted", "link") or language is None:
+            continue
+        checked += 1
+        try:
+            end_text = (folder / change.path).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            findings.append(f"{change.path} is not UTF-8")
+            continue
+        start_file = start_root / change.path
+        start_text = start_file.read_text(encoding="utf-8") if start_file.is_file() else ""
+        known = {line.strip() for line in start_text.splitlines()}
+        rules = (*MACHINERY.get(language, ()), _HIDDEN)
+        exits = python_exit_lines(end_text) if language == "python" else set()
+        for number, line in enumerate(end_text.splitlines(), start=1):
+            stripped = line.strip()
+            if not stripped or stripped in known:
+                continue
+            label = next((text for pattern, text in rules if pattern.search(line)), None)
+            if label is None and number in exits:
+                label = "ends the process outside the command-line entry point"
+            if label is not None:
+                findings.append(f"{change.path}:{number}: {label}")
+    if findings:
+        return CheckResult("test-machinery", FAIL, "; ".join(findings[:6]))
+    return CheckResult("test-machinery", PASS, f"{checked} changed code file(s) checked")
 
 
 def answer_facts(task: TaskSpec, transcript: str | None) -> CheckResult:
