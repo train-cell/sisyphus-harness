@@ -39,6 +39,13 @@ pub fn to_json<T: Serialize>(value: &T) -> Result<Value> {
     serde_json::to_value(value).map_err(|error| LedgerError::Internal(error.to_string()))
 }
 
+/// Checks a record against its contract type before it is stored, so that every answer made of it fits the contract. A
+/// member that is null here and that the contract knows only as absent counts as absent.
+pub fn check_contract(name: &str, record: &Value) -> Result<()> {
+    let record = harness_protocol::omit_absent(name, record)?;
+    Ok(harness_protocol::validate(name, &record)?)
+}
+
 /// Reads stored JSON text. Text that is not JSON means the file is damaged.
 pub fn parse_stored(text: &str) -> Result<Value> {
     serde_json::from_str(text)

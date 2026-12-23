@@ -2,7 +2,7 @@
 //! `prepared` → `dispatched` → `confirmed` or `unknown` → `reconciled`. A timeout is never proof of failure.
 
 use crate::blobs;
-use crate::codec::{enum_of, text_of};
+use crate::codec::{check_contract, enum_of, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::{Ledger, Space};
 use crate::runs::{self, RunRecord, is_terminal};
@@ -90,7 +90,16 @@ pub(crate) fn insert_prepared(
     now: &str,
 ) -> Result<String> {
     let id = ledger.new_id("effect");
-    check_contract(&id, run_id, effect)?;
+    // The receipt of the run lists its open effects as this type, so an effect that does not fit would stand in the way
+    // of every end of the run.
+    check_contract(
+        "EffectRef",
+        &serde_json::json!({
+            "effect_id": id, "run_id": run_id, "kind": effect.kind, "target": effect.target, "state": "prepared",
+            "approval_id": effect.approval_id, "expected_before_sha256": effect.before_sha256,
+            "expected_after_sha256": effect.after_sha256,
+        }),
+    )?;
     transaction.execute(
         "INSERT INTO effects (effect_id, run_id, approval_id, kind, target, expected_before_sha256,
                               expected_after_sha256, state, updated_at)
@@ -110,25 +119,6 @@ pub(crate) fn insert_prepared(
     let digests = digests.into_iter().flatten().map(String::as_str);
     blobs::refer(transaction, "run", run_id, digests)?;
     Ok(id)
-}
-
-/// Checks a new effect against the contract `EffectRef`. The receipt of the run lists its open effects as this type, so
-/// an effect that does not fit would stand in the way of every end of the run.
-fn check_contract(id: &str, run_id: &str, effect: &NewEffect) -> Result<()> {
-    let mut value = serde_json::json!({
-        "effect_id": id, "run_id": run_id, "kind": effect.kind, "target": effect.target, "state": "prepared",
-    });
-    let optional = [
-        ("approval_id", &effect.approval_id),
-        ("expected_before_sha256", &effect.before_sha256),
-        ("expected_after_sha256", &effect.after_sha256),
-    ];
-    for (name, text) in optional {
-        if let Some(text) = text {
-            value[name] = serde_json::json!(text);
-        }
-    }
-    harness_protocol::validate("EffectRef", &value).map_err(LedgerError::from)
 }
 
 /// Marks a prepared effect as dispatched. This is written before the external call starts.

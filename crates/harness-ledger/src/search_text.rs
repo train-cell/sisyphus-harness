@@ -108,6 +108,10 @@ pub fn exact_query(query: &str) -> String {
 
 /// The number of words in a passage, at most, and how many of them come before the first matching word.
 const PASSAGE_WORDS: usize = 24;
+/// The characters of a passage, at most (contract `MemoryHit`), and how many of them come before the match when a word
+/// is so long that 24 words are more than that.
+const PASSAGE_CHARS: usize = 1000;
+const CHARS_BEFORE: usize = 300;
 const PASSAGE_BEFORE: usize = 8;
 
 /// The passage of a hit: the original text of the body around its first word that matches the query, at most 24
@@ -145,15 +149,34 @@ pub fn passage(body: &str, query: &str) -> String {
     } else {
         spans[stop].0
     };
+    let (start, end) = fitting(body, start, end, spans[first].0);
     let mut passage = String::new();
-    if begin > 0 {
+    if !body[..start].trim().is_empty() {
         passage.push('…');
     }
     passage.push_str(body[start..end].trim());
-    if stop < spans.len() {
+    if !body[end..].trim().is_empty() {
         passage.push('…');
     }
     passage
+}
+
+/// The part of `start..end` that leaves room for the two ellipses in `PASSAGE_CHARS`, with the match in it.
+fn fitting(body: &str, start: usize, end: usize, matched: usize) -> (usize, usize) {
+    let room = PASSAGE_CHARS - 2;
+    if body[start..end].chars().count() <= room {
+        return (start, end);
+    }
+    let begin = body[start..matched]
+        .char_indices()
+        .rev()
+        .nth(CHARS_BEFORE - 1)
+        .map_or(start, |(index, _)| start + index);
+    let stop = body[begin..end]
+        .char_indices()
+        .nth(room)
+        .map_or(end, |(index, _)| begin + index);
+    (begin, stop)
 }
 
 /// The words of a text, split as the index splits them: a run of letters, digits and marks, cut again where a

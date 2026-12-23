@@ -3,7 +3,8 @@
 //! the search text is derived by the same steps on ingestion and query (plan §9.1, Appendix H7).
 
 use crate::blobs;
-use crate::codec::{canonical, enum_of, parse_stored, text_of};
+use crate::clock::utc_input;
+use crate::codec::{canonical, check_contract, enum_of, parse_stored, text_of, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::migrate::sha256_hex;
@@ -132,6 +133,7 @@ pub fn upsert(ledger: &Ledger, draft: &NoteDraft) -> Result<NoteRecord> {
             message: "confidence is from 0 to 1".into(),
         });
     }
+    let valid_from = utc_input("/valid_from", &draft.valid_from)?;
     let now = ledger.now();
     let content = sha256_hex(&draft.body);
     let fresh_id = ledger.new_id("note");
@@ -156,7 +158,7 @@ pub fn upsert(ledger: &Ledger, draft: &NoteDraft) -> Result<NoteRecord> {
                         text_of(&draft.layer)?,
                         draft.title,
                         content,
-                        draft.valid_from,
+                        valid_from,
                         i64::from(draft.pinned),
                         i64::from(draft.ai_visible),
                         i64::from(draft.probation),
@@ -182,7 +184,7 @@ pub fn upsert(ledger: &Ledger, draft: &NoteDraft) -> Result<NoteRecord> {
                         text_of(&draft.layer)?,
                         draft.title,
                         content,
-                        draft.valid_from,
+                        valid_from,
                         i64::from(draft.pinned),
                         i64::from(draft.ai_visible),
                         i64::from(draft.probation),
@@ -200,7 +202,10 @@ pub fn upsert(ledger: &Ledger, draft: &NoteDraft) -> Result<NoteRecord> {
         // A changed note keeps the evidence that it names now. The text of a note is in its Markdown file.
         blobs::forget(tx, "evidence", &note_id)?;
         blobs::refer_in(tx, "evidence", &note_id, &draft.evidence)?;
-        load(tx, &note_id)
+        // What a list or a search answers with. A note that does not fit is not kept: the transaction ends here.
+        let note = load(tx, &note_id)?;
+        check_contract("NoteHeader", &to_json(&note)?)?;
+        Ok(note)
     })
 }
 

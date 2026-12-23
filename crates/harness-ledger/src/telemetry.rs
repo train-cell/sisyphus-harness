@@ -2,7 +2,7 @@
 //! disk they are the first thing shed (plan Appendix A "Telemetry" and Appendix A "Storage limits").
 
 use crate::clock::utc_input;
-use crate::codec::{canonical, enum_of, is_sha256_hex, parse_stored, text_of};
+use crate::codec::{canonical, check_contract, enum_of, is_sha256_hex, parse_stored, text_of};
 use crate::credentials;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -133,7 +133,19 @@ pub fn record_in(
     credentials::refuse("/metadata", &input.metadata)?;
     let now = ledger.now();
     let id = ledger.new_id("telemetry");
-    check_contract(&id, &now, input)?;
+    check_contract(
+        "TelemetryEvent",
+        &serde_json::json!({
+            "event_id": id, "ts_utc": now, "lineage": { "origin_id": input.origin_id },
+            "session_hash": input.session_hash, "project_id": input.project_id, "model_id": input.model_id,
+            "provider_id": input.provider_id, "event_kind": input.kind, "failure_class": input.failure_class,
+            "gap_signature": input.gap_signature, "artifact_versions": input.artifact_versions,
+            "prompt_tokens": input.prompt_tokens, "cached_tokens": input.cached_tokens,
+            "completion_tokens": input.completion_tokens, "predicted_tokens": input.predicted_tokens,
+            "wall_ms": input.wall_ms, "ttft_ms": input.ttft_ms, "decode_tps": input.decode_tps,
+            "metadata": input.metadata,
+        }),
+    )?;
     tx.execute(
         "INSERT INTO telemetry_events (event_id, ts_utc, origin_id, session_hash, project_id, model_id,
              provider_id, event_kind, failure_class, gap_signature, artifact_versions_json, prompt_tokens,
@@ -163,34 +175,6 @@ pub fn record_in(
     )?;
 
     Ok(Some(id))
-}
-
-/// Checks the event against the contract `TelemetryEvent`, so that what is stored always fits it.
-fn check_contract(id: &str, now: &str, input: &NewTelemetry) -> Result<()> {
-    let mut value = serde_json::json!({
-        "event_id": id, "ts_utc": now, "lineage": { "origin_id": input.origin_id },
-        "session_hash": input.session_hash, "model_id": input.model_id, "provider_id": input.provider_id,
-        "event_kind": input.kind, "artifact_versions": input.artifact_versions,
-        "prompt_tokens": input.prompt_tokens, "cached_tokens": input.cached_tokens,
-        "completion_tokens": input.completion_tokens, "wall_ms": input.wall_ms, "metadata": input.metadata,
-    });
-    let optional = [
-        ("project_id", serde_json::json!(input.project_id)),
-        ("failure_class", serde_json::json!(input.failure_class)),
-        ("gap_signature", serde_json::json!(input.gap_signature)),
-        (
-            "predicted_tokens",
-            serde_json::json!(input.predicted_tokens),
-        ),
-        ("ttft_ms", serde_json::json!(input.ttft_ms)),
-        ("decode_tps", serde_json::json!(input.decode_tps)),
-    ];
-    for (member, given) in optional {
-        if !given.is_null() {
-            value[member] = given;
-        }
-    }
-    harness_protocol::validate("TelemetryEvent", &value).map_err(LedgerError::from)
 }
 
 /// Events of one kind since a UTC time, newest first.

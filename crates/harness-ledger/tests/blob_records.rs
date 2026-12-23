@@ -394,7 +394,7 @@ fn note(evidence: &str) -> NoteDraft {
         ai_visible: true,
         probation: false,
         confidence: 1.0,
-        origin_id: SESSION.into(),
+        origin_id: "user".into(),
         evidence: vec![json!(format!("evidence://{evidence}"))],
     }
 }

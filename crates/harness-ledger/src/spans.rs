@@ -3,7 +3,7 @@
 //!
 //! The times of a span count from the start of its trace (contract `TraceSpan`); its age counts from when it was stored.
 
-use crate::codec::{canonical, enum_of, parse_stored, text_of};
+use crate::codec::{canonical, check_contract, enum_of, parse_stored, text_of};
 use crate::credentials;
 use crate::error::{LedgerError, Result};
 use crate::fault;
@@ -93,7 +93,14 @@ pub fn write_in(ledger: &Ledger, tx: &Transaction<'_>, span: &NewSpan) -> Result
         .clone()
         .unwrap_or_else(|| ledger.new_id("span"));
     let name = full_name(&span.name);
-    check_contract(&id, &name, span)?;
+    check_contract(
+        "TraceSpan",
+        &serde_json::json!({
+            "span_id": id, "trace_id": span.trace_id, "parent_span_id": span.parent_span_id,
+            "session_id": span.session_id, "turn_index": span.turn_index, "name": name, "start_ns": span.start_ns,
+            "end_ns": span.end_ns, "status_code": span.status, "attributes": span.attributes, "events": span.events,
+        }),
+    )?;
     if span.end_ns < span.start_ns {
         return Err(LedgerError::ContractRule {
             path: "/end_ns".into(),
@@ -131,25 +138,6 @@ fn full_name(name: &str) -> String {
     } else {
         format!("{NAME_PREFIX}{name}")
     }
-}
-
-/// Checks the span against the contract `TraceSpan`, so that what is read back always fits it.
-fn check_contract(id: &str, name: &str, span: &NewSpan) -> Result<()> {
-    let mut value = serde_json::json!({
-        "span_id": id, "trace_id": span.trace_id, "name": name, "start_ns": span.start_ns, "end_ns": span.end_ns,
-        "status_code": span.status, "attributes": span.attributes, "events": span.events,
-    });
-    let optional = [
-        ("parent_span_id", serde_json::json!(span.parent_span_id)),
-        ("session_id", serde_json::json!(span.session_id)),
-        ("turn_index", serde_json::json!(span.turn_index)),
-    ];
-    for (member, given) in optional {
-        if !given.is_null() {
-            value[member] = given;
-        }
-    }
-    harness_protocol::validate("TraceSpan", &value).map_err(LedgerError::from)
 }
 
 /// Seconds a span keeps its detail: 30 days. An older span becomes a daily total (decision D12).

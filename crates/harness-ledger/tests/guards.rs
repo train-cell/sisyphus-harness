@@ -339,7 +339,7 @@ fn a_note_has_a_confidence_from_zero_to_one() {
         ai_visible: true,
         probation: false,
         confidence,
-        origin_id: "session-one".into(),
+        origin_id: "user".into(),
         evidence: vec![],
     };
     assert_eq!(
