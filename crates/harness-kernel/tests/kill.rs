@@ -9,54 +9,82 @@
 
 mod common;
 
-use common::{Client, Home, Kernel, spawn_with_env, start, wait_for_socket};
+use common::{Client, Home, Kernel, fault_proof, spawn_with_env, start, wait_for_socket};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-/// The points that a real call reaches in this file, with the call that reaches them.
-const DRIVEN: &[&str] = &[
-    "ledger.migrate.before_commit",
-    "ledger.tx.before_commit",
-    "ledger.tx.after_commit",
-    "kernel.reply.before_send",
-    "store.blob.after_write",
-    "store.blob.after_rename",
-    "ledger.spans.before_delete",
-];
-
-/// The points that no registered method reaches yet, with the reason.
-const NOT_REACHABLE: &[(&str, &str)] = &[
+/// The points that a test kills, with the test that kills them. The test is named as `crate/tests/file.rs::name`
+/// and a test fails when the named function is not in that file.
+const DRIVEN: &[(&str, &str)] = &[
     (
-        "ledger.migrate.after_backup",
-        "a migration makes a backup only when an older schema exists; the first start creates the current one",
+        "ledger.migrate.before_commit",
+        "harness-kernel/tests/kill.rs::a_kill_at_the_first_migration_is_recovered_by_the_next_start",
+    ),
+    (
+        "ledger.tx.before_commit",
+        "harness-kernel/tests/kill.rs::a_kill_at_a_commit_or_a_reply_of_a_submit_leaves_one_run_that_the_retry_answers",
+    ),
+    (
+        "ledger.tx.after_commit",
+        "harness-kernel/tests/kill.rs::a_kill_between_the_commit_of_a_cancel_and_its_reply_gives_one_logical_transition",
+    ),
+    (
+        "kernel.reply.before_send",
+        "harness-kernel/tests/kill.rs::a_kill_at_a_commit_or_a_reply_of_a_submit_leaves_one_run_that_the_retry_answers",
+    ),
+    (
+        "store.blob.after_write",
+        "harness-kernel/tests/kill.rs::a_kill_during_a_blob_write_leaves_a_blob_that_the_retry_stores_correctly",
+    ),
+    (
+        "store.blob.after_rename",
+        "harness-kernel/tests/kill.rs::a_kill_during_a_blob_write_leaves_a_blob_that_the_retry_stores_correctly",
     ),
     (
         "store.blob.after_take",
-        "store reclaim runs no method until the ledger can find a blob by its digest",
+        "harness-kernel/tests/reclaim.rs::a_kill_during_the_cleanup_at_start_loses_no_referenced_blob_and_the_next_start_finishes",
+    ),
+    (
+        "ledger.spans.before_delete",
+        "harness-kernel/tests/kill.rs::a_kill_during_the_retention_roll_up_loses_nothing_and_the_retry_finishes_it",
+    ),
+];
+
+/// The points that no test in this crate kills, with the test that does, and the reason.
+const NOT_REACHABLE: &[(&str, &str, &str)] = &[
+    (
+        "ledger.migrate.after_backup",
+        "harness-ledger/tests/kill.rs::a_crash_during_migration_leaves_the_old_file_and_a_second_open_completes_it",
+        "a backup of an older schema is taken only when one exists, and a fresh home has none",
     ),
     (
         "store.switch.after_prepare",
-        "store.approve_and_promote is not registered yet (M1.1c)",
+        "harness-store/tests/kill.rs::kill_at_every_store_fault_point_recovers_to_one_outcome",
+        "store.approve_and_promote is refused for every caller, so no method promotes an artifact",
     ),
     (
         "store.switch.after_replace",
-        "store.approve_and_promote is not registered yet (M1.1c)",
+        "harness-store/tests/kill.rs::kill_at_every_store_fault_point_recovers_to_one_outcome",
+        "store.approve_and_promote is refused for every caller, so no method promotes an artifact",
     ),
     (
         "store.switch.after_switched",
-        "store.approve_and_promote is not registered yet (M1.1c)",
+        "harness-store/tests/kill.rs::kill_at_every_store_fault_point_recovers_to_one_outcome",
+        "store.approve_and_promote is refused for every caller, so no method promotes an artifact",
     ),
     (
         "kernel.effect.after_dispatch",
-        "no method dispatches an effect; the runtime that does is M1.3",
+        "harness-ledger/tests/kill.rs::an_event_killed_at_each_point_moves_state_event_and_effect_together_or_not_at_all",
+        "no method dispatches an effect until M1.3; the ledger half, an event and its effects committed together, is killed in the reference",
     ),
 ];
 
@@ -71,9 +99,14 @@ fn all_points() -> BTreeSet<&'static str> {
 
 #[test]
 fn every_fault_point_is_driven_here_or_listed_with_its_reason() {
-    let driven: BTreeSet<&str> = DRIVEN.iter().copied().collect();
-    let listed: BTreeSet<&str> = NOT_REACHABLE.iter().map(|(name, _)| *name).collect();
+    let driven: BTreeSet<&str> = DRIVEN.iter().map(|(name, _)| *name).collect();
+    let listed: BTreeSet<&str> = NOT_REACHABLE.iter().map(|(name, _, _)| *name).collect();
     assert_eq!(driven.len(), DRIVEN.len(), "no point is driven twice");
+    assert_eq!(
+        listed.len(),
+        NOT_REACHABLE.len(),
+        "no point is listed twice"
+    );
     assert!(driven.is_disjoint(&listed), "a point is driven and listed");
     let covered: BTreeSet<&str> = driven.union(&listed).copied().collect();
     let points = all_points();
@@ -87,9 +120,29 @@ fn every_fault_point_is_driven_here_or_listed_with_its_reason() {
         unknown.is_empty(),
         "listed or driven points that no crate has: {unknown:?}"
     );
-    for (name, reason) in NOT_REACHABLE {
+    let references = DRIVEN
+        .iter()
+        .map(|(name, reference)| (*name, *reference))
+        .chain(
+            NOT_REACHABLE
+                .iter()
+                .map(|(name, reference, _)| (*name, *reference)),
+        );
+    for (name, reference) in references {
+        assert!(reference_exists(reference), "{name}: {reference} is a test");
+    }
+    for (name, _, reason) in NOT_REACHABLE {
         assert!(!reason.is_empty(), "{name} has a reason");
     }
+}
+
+/// True when `reference` (`crate/tests/file.rs::name`) names a function that the file defines.
+fn reference_exists(reference: &str) -> bool {
+    let Some((file, name)) = reference.split_once("::") else {
+        return false;
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(file);
+    std::fs::read_to_string(path).is_ok_and(|text| text.contains(&format!("fn {name}(")))
 }
 
 /// Waits for a kernel to exit, at most fifteen seconds, and returns its status.
@@ -120,6 +173,55 @@ fn armed(point: &str) -> String {
     } else {
         format!("{point}:1")
     }
+}
+
+/// The number of the visit that kills at `point`: the handshake reply is the first visit of a reply.
+fn visit_of(point: &str) -> u64 {
+    if point == "kernel.reply.before_send" {
+        2
+    } else {
+        1
+    }
+}
+
+/// A kernel that dies at `point` on the visit that `armed` names, with a marker of its own. The marker is
+/// removed first, so that its proof belongs to this kill only.
+fn doomed_at(home: &Home, point: &str) -> (Kernel, PathBuf) {
+    let marker = home.marker(&format!("marker-{point}"));
+    let _ = std::fs::remove_file(&marker);
+    let armed = armed(point);
+    let kernel = spawn_with_env(
+        home,
+        &[
+            ("HARNESS_FAULT", &armed),
+            (
+                "HARNESS_FAULT_MARKER",
+                marker.to_str().expect("a UTF-8 path"),
+            ),
+        ],
+    );
+    (kernel, marker)
+}
+
+/// The proof of a kill: the point that was hit, the visit that killed, and the pid of the killed kernel.
+/// A kill without this proof does not count (decision 0002).
+fn assert_proof(marker: &Path, point: &str, pid: u32) {
+    let proof = fault_proof(marker).unwrap_or_else(|| panic!("{point}: the kill left no proof"));
+    assert_eq!(
+        proof["fault"],
+        json!(point),
+        "{point}: the proof names the point"
+    );
+    assert_eq!(
+        proof["count"],
+        json!(visit_of(point)),
+        "{point}: the proof names the visit"
+    );
+    assert_eq!(
+        proof["pid"],
+        json!(pid),
+        "{point}: the proof names the killed kernel"
+    );
 }
 
 fn session(home: &Home) {
@@ -164,7 +266,7 @@ fn a_kill_at_a_commit_or_a_reply_of_a_submit_leaves_one_run_that_the_retry_answe
         let mut first = start(&home);
         session(&home);
         first.stop();
-        let mut doomed = spawn_with_env(&home, &[("HARNESS_FAULT", &armed(point))]);
+        let (mut doomed, marker) = doomed_at(&home, point);
         wait_for_socket(&home.socket());
         let mut client = owner(&home);
         // One contract for the doomed call and for every retry: its deadline is part of the content.
@@ -185,6 +287,7 @@ fn a_kill_at_a_commit_or_a_reply_of_a_submit_leaves_one_run_that_the_retry_answe
             killed_at_a_fault_point(status),
             "{point}: the kernel was killed, not stopped: {status:?}"
         );
+        assert_proof(&marker, point, doomed.child.id());
 
         let _restarted = start(&home);
         let mut after = owner(&home);
@@ -229,7 +332,7 @@ fn a_kill_during_a_blob_write_leaves_a_blob_that_the_retry_stores_correctly() {
         let hex: String = content.iter().map(|byte| format!("{byte:02x}")).collect();
         let put =
             json!({"project_id": "proj-alpha", "retention_class": "session", "data_hex": hex});
-        let mut doomed = spawn_with_env(&home, &[("HARNESS_FAULT", &armed(point))]);
+        let (mut doomed, marker) = doomed_at(&home, point);
         wait_for_socket(&home.socket());
         let mut client = owner(&home);
         client.send_raw(&json!({"jsonrpc": "2.0", "id": "blob-1", "method": "store.put_blob", "params": put.clone()}).to_string());
@@ -241,6 +344,7 @@ fn a_kill_during_a_blob_write_leaves_a_blob_that_the_retry_stores_correctly() {
             killed_at_a_fault_point(wait_death(&mut doomed)),
             "{point}: killed"
         );
+        assert_proof(&marker, point, doomed.child.id());
 
         let _restarted = start(&home);
         let mut after = owner(&home);
@@ -263,14 +367,12 @@ fn a_kill_during_a_blob_write_leaves_a_blob_that_the_retry_stores_correctly() {
 #[test]
 fn a_kill_at_the_first_migration_is_recovered_by_the_next_start() {
     let home = Home::new();
-    let mut doomed = spawn_with_env(
-        &home,
-        &[("HARNESS_FAULT", "ledger.migrate.before_commit:1")],
-    );
+    let (mut doomed, marker) = doomed_at(&home, "ledger.migrate.before_commit");
     assert!(
         killed_at_a_fault_point(wait_death(&mut doomed)),
         "the migration was killed"
     );
+    assert_proof(&marker, "ledger.migrate.before_commit", doomed.child.id());
     let _restarted = start(&home);
     let mut client = Client::connect(&home.socket());
     client.handshake(None);
@@ -298,7 +400,7 @@ fn a_kill_during_the_retention_roll_up_loses_nothing_and_the_retry_finishes_it()
     let mut first = start(&home);
     session(&home);
     first.stop();
-    let mut doomed = spawn_with_env(&home, &[("HARNESS_FAULT", "ledger.spans.before_delete:1")]);
+    let (mut doomed, marker) = doomed_at(&home, "ledger.spans.before_delete");
     wait_for_socket(&home.socket());
     let mut system = Client::connect(&home.socket());
     system.handshake(Some(&home.token("system.token")));
@@ -314,6 +416,7 @@ fn a_kill_during_the_retention_roll_up_loses_nothing_and_the_retry_finishes_it()
         killed_at_a_fault_point(wait_death(&mut doomed)),
         "the roll-up was killed at its point"
     );
+    assert_proof(&marker, "ledger.spans.before_delete", doomed.child.id());
 
     let _restarted = start(&home);
     let mut after = Client::connect(&home.socket());
@@ -329,4 +432,102 @@ fn a_kill_during_the_retention_roll_up_loses_nothing_and_the_retry_finishes_it()
         json!("sess-7"),
         "the session survives the kill"
     );
+}
+
+#[test]
+fn a_kill_between_the_commit_of_a_cancel_and_its_reply_gives_one_logical_transition() {
+    let home = Home::new();
+    let mut first = start(&home);
+    session(&home);
+    let mut client = owner(&home);
+    let made = client.call(
+        "run.submit",
+        json!({"command_id": "cmd-bc", "contract": contract("run-bc")}),
+    );
+    assert!(made.get("result").is_some(), "submit: {made}");
+    let cursor = made["result"]["run"]["last_seq"]
+        .as_i64()
+        .expect("the run has a sequence number");
+    first.stop();
+
+    let (mut doomed, marker) = doomed_at(&home, "ledger.tx.after_commit");
+    wait_for_socket(&home.socket());
+    let mut subscriber = owner(&home);
+    let follow = subscriber.call(
+        "run.events",
+        json!({"run_id": "run-bc", "after_seq": cursor, "follow": true}),
+    );
+    assert!(follow.get("result").is_some(), "follow: {follow}");
+    let cancel =
+        json!({"command_id": "cmd-bc-stop", "run_id": "run-bc", "reason": "user_cancelled"});
+    let mut client = owner(&home);
+    client.send_raw(
+        &json!({"jsonrpc": "2.0", "id": "cancel-1", "method": "run.cancel", "params": cancel.clone()})
+            .to_string(),
+    );
+    assert!(
+        client.read_raw().is_none(),
+        "no answer from a killed kernel"
+    );
+    let status = wait_death(&mut doomed);
+    assert!(
+        killed_at_a_fault_point(status),
+        "the cancel was killed after its commit: {status:?}"
+    );
+    assert_proof(&marker, "ledger.tx.after_commit", doomed.child.id());
+
+    // Whatever the subscriber received before its connection ended, it asks again from the last sequence number
+    // it has seen. Nothing is sent twice and nothing is missing.
+    let mut seen: Vec<i64> = Vec::new();
+    while let Some(text) = subscriber.read_raw() {
+        let message: Value = serde_json::from_str(&text).expect("the kernel sent JSON");
+        if message["method"] == json!("run.event") {
+            seen.push(
+                message["params"]["run_seq"]
+                    .as_i64()
+                    .expect("a sequence number"),
+            );
+        }
+    }
+    let _restarted = start(&home);
+    let mut after = owner(&home);
+    let from = seen.last().copied().unwrap_or(cursor);
+    let rest = after.call("run.events", json!({"run_id": "run-bc", "after_seq": from}));
+    let fresh: Vec<i64> = rest["result"]["events"]
+        .as_array()
+        .expect("the events of the rest")
+        .iter()
+        .filter_map(|event| event["run_seq"].as_i64())
+        .collect();
+    let got = after.call("run.get", json!({"run_id": "run-bc"}));
+    assert_eq!(got["result"]["state"], json!("cancelled"), "{got}");
+    let head = got["result"]["last_seq"]
+        .as_i64()
+        .expect("a committed mark");
+    let mut all = seen.clone();
+    all.extend(fresh);
+    let expected: Vec<i64> = (cursor + 1..=head).collect();
+    assert!(
+        !expected.is_empty(),
+        "the cancel committed at least one event"
+    );
+    assert_eq!(
+        all, expected,
+        "one logical transition: every event after the cursor, once and in order"
+    );
+
+    let retry = after.call("run.cancel", cancel);
+    assert!(
+        retry.get("result").is_some(),
+        "the retry is answered: {retry}"
+    );
+    let again = after.call(
+        "run.events",
+        json!({"run_id": "run-bc", "after_seq": cursor}),
+    );
+    let count = again["result"]["events"]
+        .as_array()
+        .expect("the events")
+        .len();
+    assert_eq!(count, all.len(), "the retry wrote no second transition");
 }
