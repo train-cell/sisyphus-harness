@@ -50,6 +50,8 @@ export class RunHooks {
   readonly #options: RunHooksOptions;
   /** The turn that a hook belongs to when its caller does not say. */
   turn = 0;
+  /** Whoever runs the run looks here whether it may go on after a hook that gave no answer. */
+  afterCrash: () => Promise<void> = async () => undefined;
   #fired = 0;
 
   constructor(options: RunHooksOptions) {
@@ -156,7 +158,9 @@ export class RunHooks {
       const heard = readAnswer(manifest.event, end);
       return { heard, durationMs: end.durationMs, outputBytes: end.outputBytes };
     } catch (error) {
-      if (signal.aborted) throw new HookError("ERR_HOOK_STOPPED", "the run was stopped");
+      const stopped = signal.aborted;
+      await this.afterCrash();
+      if (stopped) throw new HookError("ERR_HOOK_STOPPED", "the run was stopped");
       const text = `it could not run: ${codeOf(error)}: ${messageOf(error)}`;
       return { heard: failed("crash", text), durationMs: 0, outputBytes: 0 };
     }

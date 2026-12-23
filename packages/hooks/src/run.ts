@@ -44,6 +44,8 @@ const END_MS = 10_000;
 /** What the kernel may need after that to end a stubborn hook, and what the receipt needs. */
 const AFTER_END_MS = 8_000;
 const SHORTEST_MS = 500;
+/** The state reason of the contract for a run with an effect whose end nobody knows. */
+const UNKNOWN = "effect_unknown";
 
 export async function runWithHooks(
   contract: TaskContract,
@@ -85,6 +87,8 @@ class HookedRun {
   /** The goal went to the model before, so the hooks have seen it. */
   #goalWasSent = false;
   #hasBegun = false;
+  /** Nobody knows how a hook ended, so the run changes nothing more. */
+  #isLost = false;
   refused: string | null = null;
 
   constructor(contract: TaskContract, deps: RunDeps, options: HookedRunOptions) {
@@ -94,6 +98,7 @@ class HookedRun {
     this.#clock = deps.clock ?? systemClock;
     const given = [deps.signal, deps.store.interrupted, this.#refusal.signal];
     this.#stopped = AbortSignal.any(given.filter((signal) => signal !== undefined));
+    options.hooks.afterCrash = () => this.#lookForLost();
   }
 
   deps(): RunDeps {
@@ -121,7 +126,7 @@ class HookedRun {
         return opened;
       },
       append: async (event) => {
-        const written = await store.append(event);
+        const written = await store.append(this.#isLost ? withoutMove(event) : event);
         const { phase, turn } = event.payload;
         if (phase === "request" && typeof turn === "number") this.#options.hooks.turn = turn;
         if (!this.#hasBegun && isBegin(event)) {
@@ -141,6 +146,18 @@ class HookedRun {
       finish: (receipt) => this.#finish(receipt),
       close: () => store.close(),
     };
+  }
+
+  /**
+   * A hook is a command of the run. When the kernel cannot say how it ended, the run waits until somebody has looked, and no
+   * worker may go on with it. So it ends here, with a receipt that names the effect. It cannot be the effect of a tool: a
+   * change runs alone, and the runtime has looked after it before the next hook begins.
+   */
+  async #lookForLost(): Promise<void> {
+    const { openEffects } = await this.#deps.store.account();
+    if (!openEffects.some(({ state }) => state === "unknown")) return;
+    this.#isLost = true;
+    this.#refusal.abort(new Cancelled(UNKNOWN));
   }
 
   /** Before the first request of this worker. A refusal ends the run, and no model has seen anything of it. */
@@ -194,8 +211,11 @@ class HookedRun {
   }
 
   /** The hooks of the end come before the receipt, because afterwards the kernel starts nothing for this run. */
-  async #finish(receipt: ResultReceipt): Promise<ResultReceipt> {
+  async #finish(given: ResultReceipt): Promise<ResultReceipt> {
     const { store } = this.#deps;
+    // From outside a run can only be cancelled. Here it was no wish of anybody.
+    const isLost = given.terminal_state === "cancelled" && given.state_reason === UNKNOWN;
+    const receipt: ResultReceipt = isLost ? { ...given, terminal_state: "failed" } : given;
     if (this.refused !== null) await this.#note("run_refused", this.refused);
     const { terminal_state, state_reason } = receipt;
     const facts = {
@@ -242,7 +262,7 @@ class HookedRun {
     return {
       ...receipt,
       terminal_state: "failed",
-      state_reason: "effect_unknown",
+      state_reason: UNKNOWN,
       outstanding_effects,
     };
   }
@@ -250,6 +270,11 @@ class HookedRun {
   #input(event: HookEvent, facts: Values, prompt?: string): HookInput {
     return eventInput(event, this.#contract, facts, prompt);
   }
+}
+
+/** The same event, for a run that stays where it is: it has an open effect, and the kernel would refuse the move. */
+function withoutMove({ nextState: _left, ...event }: NewEvent): NewEvent {
+  return event;
 }
 
 /** The first event with which a worker says that the run goes on. */

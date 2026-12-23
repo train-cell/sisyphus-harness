@@ -74,6 +74,8 @@ until the owner approves it again or takes the approval back: nobody can switch 
 
 ## Limits
 
+- When the sandbox cannot say that a hook has ended (`ERR_SANDBOX_TEARDOWN`, seen under a very high load), the run ends as
+  `failed` with `effect_unknown`, also for a hook that is no guard: the kernel lets such a run change nothing more.
 - The script and the input of a hook stand in one command, and the kernel reads 64 KiB of it. A longer request is refused by a security hook.
 - A run whose contract has no class of tools that may start a program (`shell`, `test`, `code`, `search`, `mcp`) cannot run hooks, so its
   security hooks refuse.

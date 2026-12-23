@@ -267,6 +267,20 @@ describe("a run that another worker left", () => {
   });
 });
 
+/** A hook whose sandbox gives no answer. The kernel then has an effect of the run that nobody knows the end of. */
+function lost(): { readonly store: MemoryRunStore; readonly act: Act } {
+  const clock = new TestClock();
+  const store = new MemoryRunStore(contractOf(), () => clock.now());
+  const act = async () => {
+    const effects = [{ kind: "process_exec", target: "/Users/example/demo" }];
+    const { effectIds } = await store.append({ type: "status", payload: {}, effects });
+    await store.dispatch(effectIds[0] ?? "");
+    await store.settle(effectIds[0] ?? "", "unknown");
+    throw new Error("the sandbox did not end");
+  };
+  return { store, act };
+}
+
 describe("the end of a run", () => {
   it("has its hooks also after a cancel, and keeps the reason of the user", async () => {
     const signal = AbortSignal.abort(new Cancelled("user_pressed_stop"));
@@ -316,15 +330,7 @@ describe("the end of a run", () => {
   ])(
     "names the effect of a last hook whose end nobody knows: %s",
     async (_name, why, state, reason) => {
-      const clock = new TestClock();
-      const store = new MemoryRunStore(contractOf(), () => clock.now());
-      const act = async () => {
-        const effects = [{ kind: "process_exec", target: "/Users/example/demo" }];
-        const { effectIds } = await store.append({ type: "status", payload: {}, effects });
-        await store.dispatch(effectIds[0] ?? "");
-        await store.settle(effectIds[0] ?? "", "unknown");
-        throw new Error("the sandbox did not end");
-      };
+      const { store, act } = lost();
       const hook: TestHook = { hook_id: "lost", event: "Stop", security: false, act };
       const deps = why === undefined ? {} : { signal: AbortSignal.abort(why) };
       const { result } = await hooked([hook], { store, deps });
@@ -335,6 +341,49 @@ describe("the end of a run", () => {
       });
     },
   );
+
+  it.each(["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse"] as const)(
+    "comes with a receipt also when nobody knows how a hook of %s ended",
+    async (event) => {
+      const { store, act } = lost();
+      const edit = calls(call("e1", "edit"), args({ path: "src/a.md", text: "α" }));
+      const { result, log } = await hooked([{ hook_id: "lost", event, security: false, act }], {
+        store,
+        turns: [edit, END],
+      });
+      expect(result.receipt).toMatchObject({
+        terminal_state: "failed",
+        state_reason: "effect_unknown",
+        outstanding_effects: [{ kind: "process_exec", state: "unknown" }],
+      });
+      expect(log.records).toMatchObject([{ execution: { hook_id: "lost", status: "crash" } }]);
+    },
+  );
+
+  it("comes with a receipt also when the tool before a lost hook did nothing", async () => {
+    const { store, act } = lost();
+    const world = new World();
+    world.acts.set("edit", async () => ({ ok: false, text: "τίποτα", effect: "none" }));
+    const edit = calls(call("e1", "edit"), args({ path: "src/a.md", text: "α" }));
+    const hook: TestHook = { hook_id: "lost", event: "PostToolUse", security: false, act };
+    const { result } = await hooked([hook], { store, turns: [edit, END], deps: { host: world } });
+    expect(result.receipt).toMatchObject({
+      terminal_state: "failed",
+      state_reason: "effect_unknown",
+      outstanding_effects: [{ kind: "process_exec", state: "unknown" }],
+    });
+  });
+
+  it("goes on after a hook that crashed and left nothing open", async () => {
+    const act = () => {
+      throw new Error("no sandbox");
+    };
+    const edit = calls(call("e1", "edit"), args({ path: "src/a.md", text: "α" }));
+    const hook: TestHook = { hook_id: "broken", event: "PostToolUse", security: false, act };
+    const { result, log } = await hooked([hook], { turns: [edit, END] });
+    expect(result.receipt.terminal_state).toBe("succeeded");
+    expect(log.records).toMatchObject([{ execution: { hook_id: "broken", status: "crash" } }]);
+  });
 
   it("asks no hook when somebody else has ended the run", async () => {
     const clock = new TestClock();
