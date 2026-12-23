@@ -8,6 +8,7 @@ import type { Caps } from "../work/budget.ts";
 import type { Mode } from "../work/contract.ts";
 import type { Facts, KernelFacts } from "./facts.ts";
 import { scopeText } from "./question.ts";
+import { asSigns } from "./signs.ts";
 import { asTyped } from "./slash.ts";
 import { MODE_NAMES } from "./strip.ts";
 
@@ -30,8 +31,11 @@ export function answersOf(facts: Facts, now: number): Row[] {
   ];
   if (kernel !== null && kernel !== "asking" && !(kernel instanceof Error))
     rows.push({ name: "last", ...lastOf(kernel, now) });
-  return rows;
+  return rows.map(seen);
 }
+
+/** Names of folders and branches come from elsewhere, and a terminal would obey what stands in them. */
+const seen = (row: Row): Row => ({ ...row, text: asSigns(row.text) });
 
 function placeText({ ref, branch, isGit, changed }: NonNullable<Facts["project"]>): string {
   if (!isGit) return `${ref.display_name} · no git, so nothing can be undone by it`;
@@ -152,7 +156,7 @@ export function vitalsOf(facts: Facts): Row[] {
     ...(known === null ? [] : [ringRow(known)]),
     ...modelRows,
     { name: "parts", text: parts.join(" · ") },
-  ];
+  ].map(seen);
 }
 
 function kernelRow(kernel: Facts["kernel"]): Row {

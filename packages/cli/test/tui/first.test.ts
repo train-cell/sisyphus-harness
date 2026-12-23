@@ -33,6 +33,20 @@ describe("the four answers", () => {
     expect(text(rows, "last")).toBe("no run yet");
   });
 
+  it("let no name of a folder or a branch act in the terminal", () => {
+    const project = {
+      ref: { project_id: "p", root: "/Users/example/x", display_name: "x\u001b]0;evil\u0007" },
+      branch: "main\u202e",
+      isGit: true,
+      changed: [],
+    };
+    const kernel = new Error("no\u001b[2J");
+    const known = facts({ project, kernel, modelProblem: null });
+    const all = [...answersOf(known, NOW), ...vitalsOf(known)].map((row) => row.text).join("|");
+    expect(all).toContain("x␛]0;evil␇ · branch main‹U+202E›");
+    for (const sign of ["\u001b", "\u0007", "\u202e"]) expect(all).not.toContain(sign);
+  });
+
   it("name what waits, with the words that go on", () => {
     const questions = [{ short_code: "ABCD-EFGH", approval: { summary: "npm test" } }];
     const open = [run(), run({ run_id: "run-ffff456789abcdef01234567", state: "reconciling" })];
