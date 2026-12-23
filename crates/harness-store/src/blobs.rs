@@ -1,8 +1,8 @@
 //! Blob files: `store/blobs/<sha256>`, written once, mode 0600 (plan Appendix A, decision 0002).
 //!
-//! A blob is written to a temporary file in the same folder, fsynced, renamed to its digest and the
-//! folder is fsynced. Every project that stores the same bytes may read them; every read checks the
-//! digest again and the right of the caller, also when the caller already knows the digest.
+//! A blob is written to a temporary file in the same folder, given to the drive, renamed to its digest and the
+//! folder is flushed, which waits for the drive. Every project that stores the same bytes may read them; every
+//! read checks the digest again and the right of the caller, also when the caller already knows the digest.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -274,7 +274,7 @@ impl BlobStore {
         kept
     }
 
-    /// Writes the bytes to a temporary file and fsyncs it.
+    /// Writes the bytes to a temporary file and gives it to the drive. The flush of the folder waits for the drive.
     fn write_temp(
         &self,
         reader: &mut impl Read,
@@ -289,7 +289,7 @@ impl BlobStore {
             .mode(PRIVATE_FILE)
             .open(&temp)?;
         let written = copy_in(reader, &mut file, options.limit, write)
-            .and_then(|done| file.sync_all().map(|()| done).map_err(Into::into));
+            .and_then(|done| fsx::hand_over(&file).map(|()| done));
         match written {
             Ok((sha256, bytes)) => Ok(TempBlob {
                 path: temp,
@@ -303,22 +303,20 @@ impl BlobStore {
         }
     }
 
-    /// Gives the temporary files their names. The same content twice is one file: the new copy is dropped.
+    /// Gives the temporary files their names. The same content twice is one file: the new copy is dropped. Then the
+    /// folder is flushed once. That waits for the drive, which also persists every file that was given to it before
+    /// (`F_FULLFSYNC` in fcntl(2)), so all of the files are there for good before a row names one of them.
     fn rename_in(&self, temps: &[TempBlob]) -> Result<(), StoreError> {
-        let mut renamed = false;
         for temp in temps {
             let target = self.root.join(&temp.sha256);
             if self.is_intact(&target, &temp.sha256, temp.bytes)? {
                 fsx::remove_file_if_exists(&temp.path)?;
             } else {
                 fs::rename(&temp.path, target)?;
-                renamed = true;
             }
         }
-        if renamed {
-            fsx::fsync_dir(&self.root)?;
-        }
-        Ok(())
+        // Also when nothing got a new name: whoever wrote the file before may have died before this step.
+        fsx::fsync_dir(&self.root)
     }
 
     /// True when the file of a digest exists, is a regular file and has the digest and length.

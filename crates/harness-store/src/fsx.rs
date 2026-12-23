@@ -28,6 +28,12 @@ pub fn fsync_dir(path: &Path) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// Gives the content of a file to the drive without waiting until the drive has written it. A later full flush on the same
+/// drive (`File::sync_all`, `fsync_dir`) waits for this content too; until then a loss of power may take it.
+pub fn hand_over(file: &File) -> Result<(), StoreError> {
+    nix::unistd::fsync(file).map_err(|errno| StoreError::from(std::io::Error::from(errno)))
+}
+
 /// A new temporary name inside `dir`. The name starts with `.tmp-`, which recovery sweeps.
 #[must_use]
 pub fn temp_name(dir: &Path, stem: &str) -> std::path::PathBuf {

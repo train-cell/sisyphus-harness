@@ -283,6 +283,10 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
 - `synchronous=FULL` ends a commit with `fsync`, which on macOS does not wait until the drive has written it. So the ledger also sets
   `fullfsync` for every write but a diagnostic, and `checkpoint_fullfsync` always: an answer that was given stays true after a loss of
   power, and the file is never half written. The store flushes its files and folders the same way (`File::sync_all`).
+- A blob waits for the drive once, not once for the file and once for the folder: `fsync` gives the file to the drive, then it gets its
+  name, and the full flush of the folder waits. On macOS that flush also covers what was given to the drive before ("data that had
+  been fsync'd on the same device before is guaranteed to be persisted", fcntl(2)), and the row comes after it. So a row never names a
+  file that a loss of power could take. The texts of one event share this flush.
 - Diagnostics (token frames, telemetry, spans: `Space::Diagnostic`) commit without that wait, as Appendix A allows. A loss of power may
   take the last ones, always from the end, and never a write of the other kind that was answered. A follower whose cursor is then ahead of
   the run gets a reset.
@@ -317,8 +321,8 @@ its token: a request names no epoch, and an effect or a receipt of another run i
 - **Text of the model** is no event of `run.append_event`: it goes through `ledger.append_stream_event`, which cuts it into frames and
   drops it first on low disk. The payload of an event is at most 64 KiB; longer content goes into the blob store with a handle.
 - **The message of an event** (`message`: `content`, `entry`) is kept with it. The files are written first; the rows of both texts, the
-  entry of the session and the event are one transaction, so the record has all of it or nothing, and a turn waits for the drive only
-  once for each message. The run gives the session and the project, never the request. The ledger writes the names into the payload, as
+  entry of the session and the event are one transaction, so the record has all of it or nothing, and the drive is waited for
+  twice (the files, the commit). The run gives the session and the project, never the request. The ledger writes the names into the payload, as
   `message` (a list with one handle) and `entry_id`, and refuses a payload that has them already. Each text has at most one mebibyte: the
   runtime keeps a longer message with `store.put_blob` before, and names its pieces itself.
 - **An effect** is prepared or dispatched only while the run works: not while it waits, is paused or reconciles. An effect in an event cannot
