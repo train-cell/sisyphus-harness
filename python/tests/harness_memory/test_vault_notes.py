@@ -13,7 +13,7 @@ from harness_memory.vault.forget import Forgetter
 from harness_memory.vault.index import Index, Json
 from harness_memory.vault.vault import Vault
 from harness_protocol.client import KernelClient, KernelError
-from tests.harness_memory.memory_support import PROJECT, Lab, claim
+from tests.harness_memory.memory_support import PROJECT, Lab, Program, another_reader, claim
 
 
 def _header(lab: Lab, note: Json) -> header.Header:
@@ -412,6 +412,27 @@ def test_a_forget_that_was_cut_off_is_finished(lab: Lab, after: bool) -> None:
     assert lab.index.note(note["note_id"]) is None
     assert lab.forgetter.finish_open() == 0
     assert list((lab.home / "memory/10_episodic").iterdir()) == []
+
+
+def test_a_reader_in_the_way_is_named_and_the_forget_is_finished_later(lab: Lab) -> None:
+    word = "κωδικόςκήπου9147"
+    note = lab.vault.remember(claim(f"Είναι {word}.", layer="episodic")).note["note_id"]
+    made = claim("Περίληψη", layer="episodic", title="Π", derived_from=(note,))
+    copy = lab.vault.remember(made).note["note_id"]
+    with another_reader(lab.home):
+        with pytest.raises(MemoryFailure, match="another program reads the database") as failure:
+            lab.forgetter.forget(note)
+        assert failure.value.code == "ERR_LOCKED"
+        assert lab.dropped == [note] and lab.found("κήπου") == []
+        assert _files_with(lab.home, word) != [], "the test shows what it is about"
+        # The memory still starts, and the forget stays open.
+        assert Program(lab.home).end() == (0, "")
+        assert lab.forgetter.finish_open() == 0
+    done = lab.forgetter.forget(note)
+    assert done.made_from_it == [copy] and done.backups == []
+    assert _files_with(lab.home, word) == []
+    with pytest.raises(MemoryFailure, match="there is no note"):
+        lab.forgetter.forget(note)
 
 
 def test_a_start_looks_at_the_notes_only_when_a_forget_is_open(

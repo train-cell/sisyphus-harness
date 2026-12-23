@@ -12,7 +12,7 @@ from harness_memory.curator import Catalog, Shelf
 from harness_memory.vault.index import Json
 from harness_protocol.canonical import canonical_sha256
 from harness_protocol.reader import JsonValue
-from tests.harness_memory.memory_support import Lab
+from tests.harness_memory.memory_support import PATIENCE_S, Lab
 from tests.harness_protocol.client_support import kernel_binary
 
 DEFAULTS = Path(__file__).parents[3] / "defaults" / "skills"
@@ -88,6 +88,8 @@ def promoted(
         probe = kernel_binary().with_name("store-probe")
         with lab.stopped():
             subprocess.run(
-                [probe, lab.home / "store", "promote", artifact, digest], check=True, timeout=60
+                [probe, lab.home / "store", "promote", artifact, digest],
+                check=True,
+                timeout=PATIENCE_S,
             )
     return lab.home / "store" / "artifacts" / artifact / "live"

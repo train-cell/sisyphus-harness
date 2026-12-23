@@ -33,7 +33,8 @@ forms are handled.
 - **The search by meaning is a guest.** It uses a model that already answers on this machine and starts none. Without
   it the words still work, and the answer says so.
 - **Forgetting empties what it can and names the rest.** Deleted pages are overwritten, the write-ahead file is
-  emptied, kept answers that name the note are deleted. Backups are named, not deleted.
+  emptied, kept answers that name the note are deleted. Backups are named, not deleted. While another program reads the database,
+  the write-ahead file keeps the words. Then the answer is `ERR_LOCKED` and not success, and the forget stays open until it is finished.
 
 ## Consequences
 

@@ -63,10 +63,12 @@ pub fn index_sync(ledger: &Ledger, request: &SyncRequest) -> Result<IndexSync> {
     Ok(done)
 }
 
-/// What a sync owes after its commit: the words of a forgotten note also leave the write-ahead file.
+/// What a sync owes after its commit: the words of a forgotten note also leave the write-ahead file. While another program reads the
+/// database they cannot, and then the note is not called forgotten. The same request once more finishes it.
 pub fn after_sync(ledger: &Ledger, request: &SyncRequest) -> Result<()> {
-    if request.forget.as_ref().is_some_and(|ids| !ids.is_empty()) {
-        ledger.empty_write_ahead_file()?;
+    let forgets = request.forget.as_ref().is_some_and(|ids| !ids.is_empty());
+    if forgets && !ledger.empty_write_ahead_file()? {
+        return Err(LedgerError::Locked);
     }
     Ok(())
 }

@@ -144,6 +144,8 @@ every single entry has all the words, and 2.5 s for 32 such words in 50 forks of
 answers. It tells you what may still have them: copies of the database that the harness made earlier, notes that
 were made from it, conversations that showed it, and copies that your system made. A claim that the forgotten note
 had corrected does not come back. A forget that was cut off by a crash is finished at the next start.
+While another program reads the database, the words cannot leave it: `forget` then says `ERR_LOCKED`, and the same request once more
+finishes it.
 
 ## For programs
 

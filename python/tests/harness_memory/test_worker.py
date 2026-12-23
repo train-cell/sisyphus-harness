@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from harness_memory.vault import Vault
 from harness_memory.worker import LINE_LIMIT, Memory
-from tests.harness_memory.memory_support import PROJECT, Lab, Program
+from tests.harness_memory.memory_support import PATIENCE_S, PROJECT, Lab, Program
 
 CLAIM = {"project": PROJECT, "layer": "semantic", "title": "Θύρα", "body": "Η θύρα είναι 4470."}
 
@@ -129,8 +129,9 @@ def test_a_fault_of_our_own_is_an_answer_without_the_words_of_a_note(
 def test_it_ends_when_nobody_asks_and_when_its_input_closes(lab: Lab) -> None:
     idle = Program(lab.home, "--idle-seconds", "0.2")
     started = time.monotonic()
-    assert idle.process.wait(20) == 0
-    assert time.monotonic() - started < 15
+    # Without the option it would wait five minutes.
+    assert idle.process.wait(PATIENCE_S) == 0
+    assert time.monotonic() - started < PATIENCE_S
     assert idle.end() == (0, "")
     assert Program(lab.home).end() == (0, "")
 
@@ -138,7 +139,7 @@ def test_it_ends_when_nobody_asks_and_when_its_input_closes(lab: Lab) -> None:
 def test_a_line_without_an_end_is_not_a_request(lab: Lab) -> None:
     program = Program(lab.home)
     request = json.dumps({"id": "1", "op": "remember", "claim": CLAIM}).encode()
-    out, _ = program.process.communicate(request, timeout=20)
+    out, _ = program.process.communicate(request, timeout=PATIENCE_S)
     assert out == b"" and program.process.returncode == 0
     assert list((lab.home / "memory").rglob("*.md")) == []
 
@@ -158,7 +159,8 @@ def test_a_model_elsewhere_is_refused_at_the_start(lab: Lab) -> None:
 def test_a_line_that_is_too_long_is_the_last_one(lab: Lab) -> None:
     program = Program(lab.home)
     first = b'{"id": "1", "op": "problems"}\n'
-    out, errors = program.process.communicate(first + b"x" * (LINE_LIMIT * 2) + first, timeout=20)
+    line = first + b"x" * (LINE_LIMIT * 2) + first
+    out, errors = program.process.communicate(line, timeout=PATIENCE_S)
     one, two = [json.loads(line) for line in out.splitlines()]
     assert one == {"id": "1", "ok": []}
     assert two["error"]["code"] == "ERR_LINE_TOO_LARGE"

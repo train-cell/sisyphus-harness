@@ -274,6 +274,50 @@ fn a_forgotten_note_leaves_no_word_and_no_decision_behind() {
 }
 
 #[test]
+fn a_forgotten_note_is_not_called_gone_while_a_reader_holds_its_words() {
+    let (home, ledger) = fresh();
+    let secret = "κωδικόςσεφ9147";
+    put(
+        &ledger,
+        &note("10_episodic/safe.md", "Χρηματοκιβώτιο", secret),
+    );
+    // Another program looks into the database and does not finish.
+    let mut other = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    let looks = other.transaction().unwrap();
+    let count = |row: &rusqlite::Row<'_>| row.get::<_, i64>(0);
+    looks
+        .query_row("SELECT count(*) FROM memory_notes", [], count)
+        .unwrap();
+    let request = SyncRequest {
+        project_id: PROJECT.into(),
+        present: None,
+        notes: None,
+        forget: Some(vec!["note-safe".into()]),
+    };
+    let words_are_there = || {
+        let state = std::fs::read_dir(home.state_dir()).unwrap();
+        let paths = state.map(|entry| entry.unwrap().path());
+        paths.filter(|path| path.is_file()).any(|path| {
+            let file = std::fs::read(path).unwrap();
+            let bytes = secret.as_bytes();
+            file.windows(bytes.len()).any(|part| part == bytes)
+        })
+    };
+    let refused = index_sync(&ledger, &request).unwrap_err();
+    assert_eq!(refused.code(), "ERR_LOCKED");
+    assert!(words_are_there(), "the test shows what it is about");
+    assert_eq!(
+        memory::get(&ledger, "note-safe").unwrap_err().code(),
+        "ERR_NOT_FOUND",
+        "the index has forgotten it"
+    );
+    looks.finish().unwrap();
+    // The same request once more finishes it.
+    index_sync(&ledger, &request).unwrap();
+    assert!(!words_are_there());
+}
+
+#[test]
 fn a_note_of_another_project_is_not_forgotten_from_here() {
     let (_home, ledger) = fresh();
     let foreign = NoteDraft {
