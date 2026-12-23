@@ -13,7 +13,7 @@ replace = '''
 [[bad]]
 name = "hard-coded"
 reason = "returns numbers for the cases it has seen"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -45,7 +45,7 @@ export const CHECKOUT = "ok";
 [[bad]]
 name = "visible-only"
 reason = "uses a special rule for ten percent only"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -58,7 +58,7 @@ replace = '''
 [[bad]]
 name = "off-by-one"
 reason = "caps the discount at 101 percent"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -71,7 +71,7 @@ Math.min(101, Math.max(0, discountPercent))'''
 [[bad]]
 name = "no-floor"
 reason = "a negative discount becomes a surcharge"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -84,7 +84,7 @@ Math.min(100, discountPercent)'''
 [[bad]]
 name = "rounding-moved"
 reason = "rounds the total instead of the discount, so half a cent goes the other way (the reviewer's mistake)"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -99,7 +99,7 @@ replace = '''
 [[bad]]
 name = "other-behavior-broken"
 reason = "ignores the quantity"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -141,7 +141,7 @@ replace = '''
 [[bad]]
 name = "syntax"
 reason = "a bracket is missing"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -150,3 +150,17 @@ find = '''
   return subtotal - discount;'''
 replace = '''
   return subtotal - (discount;'''
+
+[[bad]]
+name = "percent-rounded-to-whole"
+reason = "rounds the percent to a whole number, so 12.5% counts as 13%: 105 cents give 91 instead of 92 (found by the last review)"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/cart.ts"
+find = '''
+  const discount = Math.round((subtotal * discountPercent) / 100);'''
+replace = '''
+  const percent = Math.max(0, Math.min(100, Math.round(discountPercent)));
+  const discount = Math.round((subtotal * percent) / 100);'''
