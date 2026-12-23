@@ -279,8 +279,8 @@ def step_test_typescript(context: Context) -> Outcome:
 
 def step_test_python(context: Context) -> Outcome:
     """Each test file has a pytest of its own, and a few of them run at once, the large ones first.
-    A file counts only when its own pytest succeeded and left results: a test that ends the whole
-    program would otherwise take the rest of its file with it in silence."""
+    A test that ends the whole program leaves no results, so its file counts as one that did not
+    run."""
     names = forgotten(PYTHON, tracked_and_new_files(context.root), set())
     names.sort(key=lambda name: (context.root / name).stat().st_size, reverse=True)
     reports = context.log_dir / "pytest"
@@ -303,7 +303,7 @@ def step_test_python(context: Context) -> Outcome:
         found = collect.pytest_results(report) if report.is_file() else {}
         with guard:
             tests.update(found)
-            if done.returncode != 0 or not found:
+            if done.returncode != 0:
                 broken.append(name)
             with (context.log_dir / "test-python.log").open("ab") as handle:
                 handle.write(f"== {name}\n".encode() + done.stdout + b"\n")

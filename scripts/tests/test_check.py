@@ -230,11 +230,11 @@ def python_tests(sandbox_repo: Path) -> Callable[..., steps.Outcome]:
 
     def run(**files: str) -> steps.Outcome:
         folder = sandbox_repo / "python" / "tests"
-        folder.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=True)
         for name, text in files.items():
             (folder / f"test_{name}.py").write_text(text, encoding="utf-8")
         log_dir = sandbox_repo / ".cache" / "check"
-        log_dir.mkdir(parents=True)
+        log_dir.mkdir(parents=True, exist_ok=True)
         return steps.step_test_python(steps.Context(sandbox_repo, "full", set(), [], log_dir))
 
     return run
@@ -291,6 +291,17 @@ def test_one_bad_python_test_file_fails_the_step(
     assert "python/tests/test_bad.py" in outcome.note
     assert "python/tests/test_good.py" not in outcome.note
     assert outcome.tests["python/tests/test_good.py::test_good"] == "passed"
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_the_results_of_an_earlier_run_do_not_count(
+    python_tests: Callable[..., steps.Outcome],
+) -> None:
+    assert python_tests(good=GOOD, other=GOOD).status == steps.PASSED
+    outcome = python_tests(other="import os\n\nos._exit(0)\n")
+    assert outcome.status == steps.FAILED
+    assert "python/tests/test_other.py" in outcome.note
+    assert "python/tests/test_other.py::test_good" not in outcome.tests
 
 
 def test_an_old_report_never_survives_a_new_run(
