@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 import pytest
-from harness_dev import network_probe
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 PROBE = [sys.executable, "-I", str(SCRIPTS / "harness_dev" / "network_probe.py")]
@@ -76,10 +75,15 @@ def test_no_command_is_an_error_of_use() -> None:
     assert behind_the_wall().returncode == 2
 
 
-def test_the_probe_finds_a_way_that_is_open(capsys: pytest.CaptureFixture[str]) -> None:
-    # Loopback stands in for the world: it is open here, so nothing leaves the machine.
-    assert network_probe.main(["127.0.0.1", "::1"]) == 1
-    said = capsys.readouterr().out
+def test_the_probe_finds_a_way_that_is_open() -> None:
+    # Loopback stands in for the world: it is open here, so nothing leaves the machine. A profile
+    # that allows everything makes an open place for the probe, also when this runs behind the wall.
+    place = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)"]
+    done = subprocess.run(
+        [*place, *PROBE, "127.0.0.1", "::1"], capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 1, done.stderr
+    said = done.stdout
     for way in ("TCP over IPv4: not refused", "TCP over IPv6: not refused", "UDP: went through"):
         assert way in said
     assert "a child process: not refused" in said
