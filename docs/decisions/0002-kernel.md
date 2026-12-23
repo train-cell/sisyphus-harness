@@ -66,7 +66,14 @@ All folders are 0700. The kernel refuses a folder that belongs to another user o
   are not `permanent`, and that no project has stored since the end of the grace period (14 days), and returns their digests. Then the
   store deletes those files. A crash in between leaves a file without a row, which the next cleanup removes. `stored_at` is the last
   time that the project stored the content, so storing it again starts a new grace period. Storing and cleaning hold the same lock.
-- **Human drift.** If the live file differs from the promoted digest, rollback and promotion stop with `ERR_HUMAN_DRIFT_DETECTED`.
+- **References to blobs.** A record that names stored content keeps it, in the same transaction: a turn snapshot (`snapshot`) and its copy
+  in a fork (`fork`), the events and the receipt of a run (`run`), an arena attempt (`evidence`). A name is a digest or `evidence://<digest>`.
+  Content that is not in the store when the record is written gets no reference, so a writer stores the content first.
+- **Human drift.** If the live file differs from the promoted digest, rollback and promotion stop with `ERR_HUMAN_DRIFT_DETECTED`. The
+  live folder is compared again after it was moved aside and before it is deleted, so an edit in the middle of a switch comes back.
+- **A switch that fails** in a running kernel is decided at once: finished when the pointer has moved, reverted when it has not. A row that
+  cannot be decided stays open for the next start.
+- **Artifact IDs** that differ only by case are one folder on the usual macOS disk, so the second one is refused with `ERR_ARTIFACT_PATH`.
 - **Migrations** are numbered, run inside a transaction after a backup with `VACUUM INTO` and a free-space check. A newer schema is
   refused with `ERR_SCHEMA_TOO_NEW`. A damaged file gives `ERR_LEDGER_CORRUPT`. The kernel never replaces a missing or damaged ledger by an empty one:
   a missing file is created only when `state/` has never held one (marker file `state/created`).
@@ -168,6 +175,9 @@ every intent that a crash left open against the store, and never guesses:
   kernel writes (no decision, no artifact, no version or answer, an unknown method) is reviewed too, by unit tests of the
   verdict. A repeat of a reviewed command answers `ERR_NEEDS_REVIEW` (-32005) until the row is pruned, and the files stay as
   they were.
+
+In a running kernel one act runs at a time, so a repeat that comes at the same moment waits and gets the first answer. When the last
+write of an act fails (a full disk, a locked ledger), the intent stays open, and the next store command decides it by the same rules.
 
 A store that cannot be read stops the start; the intents stay open for the next one. The start line counts them:
 `finished_intents`, `reverted_intents`, `reviewed_intents`.

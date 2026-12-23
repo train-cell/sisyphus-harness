@@ -90,6 +90,12 @@ where
         .store_acts
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    // No act runs now, so an open intent is one whose last write failed, on a full disk for example. It is decided as
+    // a start decides it.
+    if !ledger.open_intents().map_err(KernelError::from)?.is_empty() {
+        crate::intents::recover(&context.app.home, ledger, &context.app.store)
+            .map_err(|_| KernelError::internal())?;
+    }
     if let Some(answer) = ledger
         .command_replay(&key, params)
         .map_err(KernelError::from)?
@@ -113,11 +119,11 @@ where
             Ok(answer)
         }
         Err(error) => {
-            // When the intent cannot be removed, the next start reverts it, so the retry still runs the act.
+            // When the intent cannot be removed, the next store command or the next start decides it.
             if let Err(abort) = ledger.command_abort(&key) {
                 crate::logs::line(
                     &context.app.home,
-                    &format!("command intent kept until the next start: {}", abort.code()),
+                    &format!("command intent left open: {}", abort.code()),
                 );
             }
             Err(error)

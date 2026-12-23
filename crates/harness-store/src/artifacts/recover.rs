@@ -10,7 +10,7 @@ use harness_protocol::contracts_generated::artifact_generated::PromotionJournal;
 
 use super::ArtifactStore;
 use super::drift::LiveState;
-use crate::error::StoreError;
+use crate::error::{ErrorCode, StoreError};
 use crate::fsx;
 
 /// What recovery did with one open row.
@@ -68,9 +68,19 @@ fn decide(new: &str, old: Option<&str>, current: Option<&str>, live: &LiveState)
 }
 
 impl ArtifactStore {
-    /// Removes temporary folders and files that a crash left in one artifact folder.
+    /// Removes temporary folders and files that a crash left in one artifact folder. A live folder that a switch had
+    /// moved aside goes back first, when nothing has taken its place: the crash came before it was compared, so it may
+    /// hold the change of a person.
     fn sweep_artifact_temps(&self, id: &str) -> Result<usize, StoreError> {
         let mut removed = 0;
+        if self.artifact_dir(id).is_dir() {
+            for entry in fs::read_dir(self.artifact_dir(id))? {
+                let name = entry?.file_name().to_string_lossy().into_owned();
+                if let Some(tag) = name.strip_prefix("live.old-") {
+                    self.put_back(id, tag)?;
+                }
+            }
+        }
         for folder in [
             self.artifact_dir(id),
             self.versions_dir(id),
@@ -95,36 +105,45 @@ impl ArtifactStore {
         Ok(removed)
     }
 
-    fn recover_row(&self, row: &PromotionJournal) -> Result<RecoveryAction, StoreError> {
+    /// Decides one open row. The caller holds the lock of its artifact.
+    pub(super) fn recover_row(&self, row: &PromotionJournal) -> Result<RecoveryAction, StoreError> {
         let id = row.artifact_id.0.as_str();
         let tag = row.journal_id.0.as_str();
         let new = row.new_sha256.0.as_str();
         let old = row.old_sha256.as_ref().map(|digest| digest.0.as_str());
         let current = self.read_pointer(id)?;
         let live = self.live_state(id)?;
+        // A person who saves a file while recovery rebuilds the folder keeps it, and decides (`install_live`).
+        let edited = |error: &StoreError| error.code() == ErrorCode::HumanDriftDetected;
         match decide(new, old, current.as_deref(), &live) {
             Decision::Finalize { rebuild } => {
                 if rebuild {
-                    self.install_live(id, Some(new), tag)?;
+                    match self.install_live(id, Some(new), tag, &live) {
+                        Err(error) if edited(&error) => return self.leave_to_review(tag),
+                        other => other?,
+                    }
                 }
                 self.finish_row(id, tag)?;
                 Ok(RecoveryAction::Finalized)
             }
             Decision::Revert { rebuild } => {
                 if rebuild {
-                    self.install_live(id, old, tag)?;
+                    match self.install_live(id, old, tag, &live) {
+                        Err(error) if edited(&error) => return self.leave_to_review(tag),
+                        other => other?,
+                    }
                 }
-                let dir = self.artifact_dir(id);
-                fsx::remove_tree_if_exists(&dir.join(format!("live.next-{tag}")))?;
-                fsx::remove_tree_if_exists(&dir.join(format!("live.old-{tag}")))?;
+                self.remove_leftovers(id, tag)?;
                 self.deps().journal.revert(tag, &self.now())?;
                 Ok(RecoveryAction::Reverted)
             }
-            Decision::NeedsReview => {
-                self.deps().journal.needs_review(tag, &self.now())?;
-                Ok(RecoveryAction::NeedsReview)
-            }
+            Decision::NeedsReview => self.leave_to_review(tag),
         }
+    }
+
+    fn leave_to_review(&self, tag: &str) -> Result<RecoveryAction, StoreError> {
+        self.deps().journal.needs_review(tag, &self.now())?;
+        Ok(RecoveryAction::NeedsReview)
     }
 
     /// Sweeps crash leftovers, then decides every open journal row. Safe to run again: a decided row

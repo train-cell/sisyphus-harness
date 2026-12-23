@@ -193,6 +193,28 @@ pub fn add_ref(ledger: &Ledger, sha256: &str, owner_kind: &str, owner_id: &str) 
     })
 }
 
+/// Keeps the content that a new record names, in the transaction that writes the record. A name is a digest or an
+/// evidence handle whose ID is a digest (`evidence://<sha256>`). Content that is not in the store has nothing to
+/// keep, so such a name is passed over: the store checks what it serves, and a record may name content by digest only.
+pub(crate) fn refer<'a>(
+    tx: &Transaction<'_>,
+    owner_kind: &str,
+    owner_id: &str,
+    names: impl IntoIterator<Item = &'a str>,
+) -> Result<()> {
+    for name in names {
+        let digest = name.strip_prefix("evidence://").unwrap_or(name);
+        if is_sha256_hex(digest) {
+            tx.execute(
+                "INSERT INTO blob_refs (sha256, owner_kind, owner_id)
+                 SELECT sha256, ?2, ?3 FROM blobs WHERE sha256 = ?1 ON CONFLICT DO NOTHING",
+                params![digest, owner_kind, owner_id],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Removes a reference. Returns how many references remain for the blob.
 pub fn remove_ref(ledger: &Ledger, sha256: &str, owner_kind: &str, owner_id: &str) -> Result<i64> {
     ledger.write(|tx| {

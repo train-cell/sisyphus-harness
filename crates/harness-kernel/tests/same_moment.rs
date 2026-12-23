@@ -240,3 +240,44 @@ fn the_token_of_a_resume_works_when_the_run_is_older_than_a_token_lives() {
     let again = client.call("run.resume", params);
     assert_eq!(again["result"], resumed["result"], "a repeat is the same");
 }
+
+/// A full disk or a locked ledger can stop the last write of a store command, after the act on the files. The next
+/// store command of the running kernel decides what is left, as a start does, so nobody has to restart the kernel.
+#[test]
+fn an_intent_that_a_failed_write_left_open_is_decided_by_the_next_store_command() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut client = system(&home);
+    let manifest = candidate(&home, "left-open", "περιεχόμενο".as_bytes());
+    let params = json!({"candidate": "left-open", "manifest": manifest});
+    let answer = json!({"artifact_id": "left-open", "sha256": manifest["sha256"]});
+    let leave_open = |command: &str| {
+        let ledger = harness_ledger::Ledger::open(
+            &home.path().join("state").join("ledger.sqlite"),
+            std::sync::Arc::new(harness_ledger::SystemClock),
+            std::sync::Arc::new(harness_ledger::RandomIds),
+        )
+        .expect("the ledger opens beside the kernel");
+        let key = harness_ledger::commands::CommandKey {
+            principal: "system".into(),
+            project_id: String::new(),
+            command_id: command.into(),
+            method: "store.stage_candidate".into(),
+        };
+        let mut decision = answer.clone();
+        decision["kind"] = json!("stage");
+        decision["answer"] = answer.clone();
+        ledger
+            .command_begin(&key, &params, &decision)
+            .expect("the intent is written");
+    };
+    let mut call = |command: &str| {
+        let mut params = params.clone();
+        params["command_id"] = json!(command);
+        client.call("store.stage_candidate", params)["result"].clone()
+    };
+    leave_open("cmd-before-the-act");
+    assert_eq!(call("cmd-before-the-act"), answer);
+    leave_open("cmd-after-the-act");
+    assert_eq!(call("cmd-after-the-act"), answer);
+}

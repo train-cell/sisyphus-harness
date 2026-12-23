@@ -1,6 +1,7 @@
 //! Turn snapshots: what the context held at one committed turn, so that the context inspector can show it
 //! and a fork can start from it (plan Appendix A, "Time-Travel Session Turn Snapshots").
 
+use crate::blobs;
 use crate::codec::{canonical, parse_stored};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -108,6 +109,12 @@ pub fn save_in(
             canonical(&request.pinned_state),
         ],
     )?;
+    // The snapshot is what a person inspects and forks from later, so it keeps the content that it names.
+    let messages = request.messages_manifest.as_array();
+    let named = messages.into_iter().flatten().flat_map(|message| {
+        ["content_sha256", "handle"].map(|field| message.get(field).and_then(Value::as_str))
+    });
+    blobs::refer(tx, "snapshot", &id, named.flatten())?;
     Ok((load(tx, &id)?, false))
 }
 
@@ -169,6 +176,13 @@ pub(crate) fn copy_up_to(
                 new_id, target, row.1, parent, row.3, row.4, row.5, row.6, row.7, row.8, row.9, row.10, row.11,
                 row.12, row.13
             ],
+        )?;
+        // The copy keeps the content by itself, also when the first session goes.
+        tx.execute(
+            "INSERT INTO blob_refs (sha256, owner_kind, owner_id)
+             SELECT DISTINCT sha256, 'fork', ?2 FROM blob_refs
+             WHERE owner_id = ?1 AND owner_kind IN ('snapshot', 'fork')",
+            params![row.0, new_id],
         )?;
         mapping.insert(row.0.clone(), new_id);
     }

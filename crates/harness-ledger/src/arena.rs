@@ -1,6 +1,7 @@
 //! The arena: experiments are registered before their first run, every look at a private split is counted,
 //! and a sealed confirmation can be asked once (plan §11 and Appendix A "Arena").
 
+use crate::blobs;
 use crate::clock::is_utc_text;
 use crate::codec::{canonical, text_of};
 use crate::error::{LedgerError, Result};
@@ -334,6 +335,12 @@ pub fn record_result_in(
             input.wall_ms,
             input.evidence_sha256
         ],
+    )?;
+    blobs::refer(
+        tx,
+        "evidence",
+        arena_run_id,
+        [input.evidence_sha256.as_str()],
     )?;
     Ok(input.clone())
 }

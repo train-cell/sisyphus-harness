@@ -209,6 +209,17 @@ fn end_run(
     if changed != 1 {
         return Err(invalid(record.state, to)?);
     }
+    let of_checks = receipt
+        .checks
+        .iter()
+        .filter_map(|check| check.evidence.as_ref());
+    let evidence = receipt.evidence.iter().chain(of_checks);
+    crate::blobs::refer(
+        tx,
+        "run",
+        &record.run_id,
+        evidence.map(|handle| handle.0.as_str()),
+    )?;
     // The terminal event is written in the same transaction as the state: `done` for a run that succeeded, `error`
     // for every other end. Its payload says the terminal state and, when there is one, the state reason.
     let kind = if to == RunState::Succeeded {

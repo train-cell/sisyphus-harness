@@ -2,6 +2,7 @@
 //! and snapshot"). The run sequence has no gaps inside a run, and the global `seq_id` is only for storage.
 
 use super::{Answer, CommandKey, RunRecord, allowed, commands, is_terminal, load};
+use crate::blobs;
 use crate::codec::{canonical, text_of, to_json};
 use crate::effects::{self, NewEffect};
 use crate::error::{LedgerError, Result};
@@ -178,6 +179,7 @@ pub(crate) fn insert_event(
         "UPDATE runs SET last_seq = ?2, updated_at = ?3 WHERE run_id = ?1",
         params![record.run_id, run_seq, now],
     )?;
+    blobs::refer(transaction, "run", &record.run_id, draft.handle.as_deref())?;
     Ok(run_seq)
 }
 

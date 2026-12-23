@@ -16,7 +16,8 @@ use harness_protocol::contracts_generated::eval_generated::{
 };
 use harness_protocol::contracts_generated::rpc_generated::{Id, Sha256 as DigestText, UtcTime};
 
-use super::drift::LiveState;
+use super::drift::{LiveState, folder_state};
+use super::recover::RecoveryAction;
 use super::tree::{canonical_mode, copy_verified, make_dirs, resolve_inside};
 use super::{ArtifactStore, check_digest, check_id};
 use crate::clock::utc_text;
@@ -67,13 +68,16 @@ impl ArtifactStore {
         utc_text(self.deps().clock.now_unix())
     }
 
-    /// Rebuilds the live folder from a version, or removes it when `digest` is `None`. The old live
-    /// folder is moved aside first, so a crash leaves either the old or the new folder, or none.
+    /// Rebuilds the live folder from a version, or removes it when `digest` is `None`. The old live folder is moved
+    /// aside first, and it is compared with `expected`, what the caller found there when it decided to replace it. A
+    /// person who saved a file in between gets the folder back, and the switch is refused: only a folder that is
+    /// known is deleted. A crash leaves the old folder in its place or aside (`put_back`), or the new one.
     pub(super) fn install_live(
         &self,
         id: &str,
         digest: Option<&str>,
         tag: &str,
+        expected: &LiveState,
     ) -> Result<(), StoreError> {
         let dir = self.artifact_dir(id);
         let next = dir.join(format!("live.next-{tag}"));
@@ -100,6 +104,11 @@ impl ArtifactStore {
         if fsx::exists_no_follow(&live) {
             fs::rename(&live, &old)?;
         }
+        if folder_state(&old)? != *expected {
+            self.put_back(id, tag)?;
+            fsx::remove_tree_if_exists(&next)?;
+            return Err(live_differs());
+        }
         if digest.is_some() {
             fs::rename(&next, &live)?;
         }
@@ -107,12 +116,59 @@ impl ArtifactStore {
         fsx::remove_tree_if_exists(&old)
     }
 
-    /// Removes the leftovers of one switch and finalizes its journal row.
-    pub(super) fn finish_row(&self, id: &str, tag: &str) -> Result<(), StoreError> {
+    /// Moves the live folder that the switch `tag` moved aside back to its place, when nothing has taken the place.
+    pub(super) fn put_back(&self, id: &str, tag: &str) -> Result<(), StoreError> {
+        let old = self.artifact_dir(id).join(format!("live.old-{tag}"));
+        let live = self.live_dir(id);
+        if fsx::exists_no_follow(&old) && !fsx::exists_no_follow(&live) {
+            fs::rename(&old, &live)?;
+            fsx::fsync_dir(&self.artifact_dir(id))?;
+        }
+        Ok(())
+    }
+
+    /// Removes the folders that one switch leaves beside the live folder.
+    pub(super) fn remove_leftovers(&self, id: &str, tag: &str) -> Result<(), StoreError> {
         let dir = self.artifact_dir(id);
         fsx::remove_tree_if_exists(&dir.join(format!("live.next-{tag}")))?;
-        fsx::remove_tree_if_exists(&dir.join(format!("live.old-{tag}")))?;
+        fsx::remove_tree_if_exists(&dir.join(format!("live.old-{tag}")))
+    }
+
+    /// Removes the leftovers of one switch and finalizes its journal row.
+    pub(super) fn finish_row(&self, id: &str, tag: &str) -> Result<(), StoreError> {
+        self.remove_leftovers(id, tag)?;
         self.deps().journal.finalize(tag, &self.now())
+    }
+
+    /// Ends a switch that failed in this process, so that the artifact does not wait for the next start: `Ok` when
+    /// the files show that the switch is complete, and the failure when it is not. `before` is the live folder as the
+    /// switch found it. A row that cannot be decided here stays open, and the next start decides it.
+    pub(super) fn settle_failure(
+        &self,
+        row: &PromotionJournal,
+        before: &LiveState,
+        failure: StoreError,
+    ) -> Result<(), StoreError> {
+        let id = row.artifact_id.0.as_str();
+        let tag = row.journal_id.0.as_str();
+        let settled = (|| -> Result<bool, StoreError> {
+            self.put_back(id, tag)?;
+            let old = row.old_sha256.as_ref().map(|digest| digest.0.as_str());
+            let unmoved = self.read_pointer(id)?.as_deref() == old
+                && (failure.code() == ErrorCode::HumanDriftDetected
+                    || self.live_state(id)? == *before);
+            if unmoved {
+                self.remove_leftovers(id, tag)?;
+                self.deps().journal.revert(tag, &self.now())?;
+                return Ok(false);
+            }
+            Ok(self.recover_row(row)? == RecoveryAction::Finalized)
+        })();
+        match settled {
+            Ok(true) => Ok(()),
+            // The first failure is the one that explains the refusal.
+            Ok(false) | Err(_) => Err(failure),
+        }
     }
 
     /// Promotes `target` to be the active version. Refused while a human change is in the live folder.
@@ -182,7 +238,6 @@ impl ArtifactStore {
         Ok(Self::rollback_receipt(artifact_id, plan, &promoted, &live))
     }
 
-    /// A switch of the live pointer. A rollback refuses when nothing is promoted: a switch from nothing is a promotion.
     /// The version that a rollback to `target` moves from, when the rollback would be accepted now. Nothing changes.
     /// The kernel calls this before it writes the intent of a rollback, so a refused rollback leaves no intent.
     pub fn check_rollback(&self, artifact_id: &str, target: &str) -> Result<String, StoreError> {
@@ -194,9 +249,14 @@ impl ArtifactStore {
         })
     }
 
+    /// A switch of the live pointer. A rollback refuses when nothing is promoted: a switch from nothing is a promotion.
     fn switch_to(&self, id: &str, target: &str, rollback: bool) -> Result<Switch, StoreError> {
         self.with_artifact(id, || {
-            let (current, live_digest) = self.check_switch(id, target, rollback)?;
+            let (current, live) = self.check_switch(id, target, rollback)?;
+            let live_digest = match &live {
+                LiveState::Digest(digest) => Some(digest.clone()),
+                LiveState::Absent | LiveState::Unsafe(_) => None,
+            };
             if current.as_deref() == Some(target) {
                 return Ok(Switch {
                     previous: current,
@@ -204,18 +264,36 @@ impl ArtifactStore {
                     journal_id: None,
                 });
             }
-            self.switch_steps(id, target, current, live_digest)
+            let journal_id = self.deps().ids.next_id("j");
+            let row = PromotionJournal {
+                journal_id: Id(journal_id.clone()),
+                artifact_id: Id(id.to_string()),
+                candidate_id: None,
+                old_sha256: current.clone().map(DigestText),
+                new_sha256: DigestText(target.to_string()),
+                state: PromotionState::Prepared,
+                updated_at: UtcTime(self.now()),
+            };
+            self.deps().journal.prepare(&row)?;
+            if let Err(failure) = self.switch_steps(id, target, &journal_id, &live) {
+                self.settle_failure(&row, &live, failure)?;
+            }
+            Ok(Switch {
+                previous: current,
+                live: live_digest,
+                journal_id: Some(journal_id),
+            })
         })
     }
 
     /// The checks of a switch that come before any effect, so that a refused switch changes nothing. Returns the
-    /// promoted version (none when nothing is promoted yet) and the digest of the live folder.
+    /// promoted version (none when nothing is promoted yet) and the live folder.
     fn check_switch(
         &self,
         id: &str,
         target: &str,
         rollback: bool,
-    ) -> Result<(Option<String>, Option<String>), StoreError> {
+    ) -> Result<(Option<String>, LiveState), StoreError> {
         let manifest = self.get_manifest(id, target)?;
         self.check_version_tree(id, target, &manifest)?;
         if !self.open_rows(id)?.is_empty() {
@@ -230,51 +308,34 @@ impl ArtifactStore {
         }
         let live = self.live_state(id)?;
         if !live.matches(current.as_deref()) {
-            return Err(StoreError::new(
-                ErrorCode::HumanDriftDetected,
-                "the live files differ from the promoted version",
-            ));
+            return Err(live_differs());
         }
-        let live_digest = match &live {
-            LiveState::Digest(digest) => Some(digest.clone()),
-            LiveState::Absent | LiveState::Unsafe(_) => None,
-        };
-        Ok((current, live_digest))
+        Ok((current, live))
     }
 
+    /// The steps of a switch after its row is prepared.
     fn switch_steps(
         &self,
         id: &str,
         target: &str,
-        current: Option<String>,
-        live_digest: Option<String>,
-    ) -> Result<Switch, StoreError> {
-        let journal_id = self.deps().ids.next_id("j");
-        let row = PromotionJournal {
-            journal_id: Id(journal_id.clone()),
-            artifact_id: Id(id.to_string()),
-            candidate_id: None,
-            old_sha256: current.clone().map(DigestText),
-            new_sha256: DigestText(target.to_string()),
-            state: PromotionState::Prepared,
-            updated_at: UtcTime(self.now()),
-        };
-        self.deps().journal.prepare(&row)?;
+        journal_id: &str,
+        live: &LiveState,
+    ) -> Result<(), StoreError> {
         fault::point("store.switch.after_prepare");
-        self.install_live(id, Some(target), &journal_id)?;
+        self.install_live(id, Some(target), journal_id, live)?;
         self.write_pointer(id, target)?;
         fault::point("store.switch.after_replace");
-        self.deps()
-            .journal
-            .mark_switched(&journal_id, &self.now())?;
+        self.deps().journal.mark_switched(journal_id, &self.now())?;
         fault::point("store.switch.after_switched");
-        self.finish_row(id, &journal_id)?;
-        Ok(Switch {
-            previous: current,
-            live: live_digest,
-            journal_id: Some(journal_id),
-        })
+        self.finish_row(id, journal_id)
     }
+}
+
+fn live_differs() -> StoreError {
+    StoreError::new(
+        ErrorCode::HumanDriftDetected,
+        "the live files differ from the promoted version",
+    )
 }
 
 fn nothing_to_roll_back() -> StoreError {

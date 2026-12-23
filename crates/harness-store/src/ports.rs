@@ -64,7 +64,7 @@ pub enum RetentionClass {
     Temporary,
     /// Kept for one session.
     Session,
-    /// Evidence: kept until a person removes it.
+    /// Evidence: kept as long as a record refers to it, and for the grace period after that.
     Evidence,
     /// Versions of artifacts: never taken by a cleanup.
     Permanent,

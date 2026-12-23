@@ -153,6 +153,23 @@ impl ArtifactStore {
         &self.deps
     }
 
+    /// Two IDs that differ only by case are one folder on the usual macOS disk, so the versions and the live files of
+    /// two artifacts would mix. The second one is refused, on every disk and also while the first one is archived.
+    fn refuse_twin(&self, id: &str) -> Result<(), StoreError> {
+        for folder in [&self.root, &self.archives] {
+            for entry in fs::read_dir(folder)? {
+                let name = entry?.file_name().to_string_lossy().into_owned();
+                if name != id && name.eq_ignore_ascii_case(id) {
+                    return Err(StoreError::new(
+                        ErrorCode::ArtifactPath,
+                        "another artifact has an ID that differs only by case",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Runs `work` while holding the lock of one artifact: a thread lock first, then an exclusive
     /// file lock, so that another process of the same user waits as well.
     pub(crate) fn with_artifact<T>(
@@ -161,6 +178,7 @@ impl ArtifactStore {
         work: impl FnOnce() -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
         check_id(id)?;
+        self.refuse_twin(id)?;
         let thread_lock = {
             let mut locks = lock(&self.locks)?;
             Arc::clone(
@@ -321,7 +339,6 @@ impl ArtifactStore {
         }
     }
 
-    /// The artifact IDs that have a folder, sorted.
     /// Whether a version of `artifact_id` is stored: `Complete` when its folder and its manifest are both there and
     /// the folder holds exactly the manifest's files; `Absent` when neither is there; `Partial` otherwise.
     pub fn staged_state(&self, artifact_id: &str, digest: &str) -> Result<StagedState, StoreError> {
@@ -345,12 +362,13 @@ impl ArtifactStore {
         })
     }
 
+    /// The artifact IDs that have a folder, sorted. A folder with another kind of name is not an artifact.
     pub fn list(&self) -> Result<Vec<String>, StoreError> {
         let mut ids = Vec::new();
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            if entry.file_type()?.is_dir() && !name.starts_with('.') && is_id(&name) {
+            if entry.file_type()?.is_dir() && check_id(&name).is_ok() {
                 ids.push(name);
             }
         }
@@ -367,7 +385,7 @@ impl ArtifactStore {
         for entry in fs::read_dir(self.archives_dir())? {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            if entry.file_type()?.is_dir() && !name.starts_with('.') && is_id(&name) {
+            if entry.file_type()?.is_dir() && check_id(&name).is_ok() {
                 ids.push(name);
             }
         }

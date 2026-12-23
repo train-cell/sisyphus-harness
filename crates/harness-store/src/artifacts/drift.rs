@@ -1,6 +1,7 @@
 //! Human drift: a change that a person made in the live folder. The store never overwrites it silently.
 
 use std::fs;
+use std::path::Path;
 
 use super::tree::{canonical_mode, scan, version_digest};
 use super::{ArtifactStore, check_id};
@@ -41,36 +42,40 @@ pub struct DriftReport {
     pub detail: Option<String>,
 }
 
-impl ArtifactStore {
-    /// The state of the live folder, read without following links.
-    pub(super) fn live_state(&self, id: &str) -> Result<LiveState, StoreError> {
-        let live = self.live_dir(id);
-        match fs::symlink_metadata(&live) {
-            Ok(meta) if meta.is_dir() => {}
-            Ok(_) => {
-                return Ok(LiveState::Unsafe(
-                    "the live folder is not a folder".to_string(),
-                ));
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(LiveState::Absent);
-            }
-            Err(error) => return Err(error.into()),
-        }
-        let found = match scan(&live) {
-            Ok(found) => found,
-            Err(error) => return Ok(LiveState::Unsafe(error.message().to_string())),
-        };
-        if found
-            .iter()
-            .any(|item| item.mode != canonical_mode(item.file.executable, false))
-        {
+/// The state of a live folder at `folder`, read without following links.
+pub(super) fn folder_state(folder: &Path) -> Result<LiveState, StoreError> {
+    match fs::symlink_metadata(folder) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => {
             return Ok(LiveState::Unsafe(
-                "a live file has a changed mode".to_string(),
+                "the live folder is not a folder".to_string(),
             ));
         }
-        let files: Vec<_> = found.into_iter().map(|item| item.file).collect();
-        Ok(LiveState::Digest(version_digest(&files)))
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(LiveState::Absent);
+        }
+        Err(error) => return Err(error.into()),
+    }
+    let found = match scan(folder) {
+        Ok(found) => found,
+        Err(error) => return Ok(LiveState::Unsafe(error.message().to_string())),
+    };
+    if found
+        .iter()
+        .any(|item| item.mode != canonical_mode(item.file.executable, false))
+    {
+        return Ok(LiveState::Unsafe(
+            "a live file has a changed mode".to_string(),
+        ));
+    }
+    let files: Vec<_> = found.into_iter().map(|item| item.file).collect();
+    Ok(LiveState::Digest(version_digest(&files)))
+}
+
+impl ArtifactStore {
+    /// The state of the live folder of an artifact.
+    pub(super) fn live_state(&self, id: &str) -> Result<LiveState, StoreError> {
+        folder_state(&self.live_dir(id))
     }
 
     /// Compares the live folder with the promoted digest.
@@ -142,12 +147,16 @@ impl ArtifactStore {
                         updated_at: UtcTime(self.now()),
                     };
                     self.deps().journal.prepare(&row)?;
-                    self.install_live(artifact_id, Some(digest), &tag)?;
-                    self.finish_row(artifact_id, &tag)?;
+                    let done = self
+                        .install_live(artifact_id, Some(digest), &tag, &live)
+                        .and_then(|()| self.finish_row(artifact_id, &tag));
+                    if let Err(failure) = done {
+                        self.settle_failure(&row, &live, failure)?;
+                    }
                 }
                 None => {
                     let tag = self.deps().ids.next_id("drop");
-                    self.install_live(artifact_id, None, &tag)?;
+                    self.install_live(artifact_id, None, &tag, &live)?;
                 }
             }
             Ok(kept)

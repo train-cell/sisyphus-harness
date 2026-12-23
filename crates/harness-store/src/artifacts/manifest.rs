@@ -12,7 +12,7 @@ use super::tree::{make_dirs, resolve_inside, version_digest};
 use super::{ArtifactStore, MAX_MANIFEST_BYTES, check_digest, check_id, corrupt, invalid};
 use crate::error::{ErrorCode, StoreError};
 use crate::fsx::{self, PRIVATE_FILE};
-use crate::hash::sha256_file;
+use crate::hash::sha256_hex;
 use crate::names::safe_relative_path;
 
 impl ArtifactStore {
@@ -90,10 +90,13 @@ impl ArtifactStore {
             .find(|file| file.path.0 == clean)
             .ok_or_else(|| StoreError::new(ErrorCode::NotFound, "the version has no such file"))?;
         let source = resolve_inside(&self.version_dir(artifact_id, digest), &clean)?;
-        let (sha256, bytes) = sha256_file(&source)?;
-        if sha256 != listed.sha256.0 || i64::try_from(bytes).ok() != Some(listed.bytes) {
+        // The file is read once, so the bytes that are checked are the bytes that are returned.
+        let bytes = fs::read(source)?;
+        if sha256_hex(&bytes) != listed.sha256.0
+            || i64::try_from(bytes.len()).ok() != Some(listed.bytes)
+        {
             return Err(corrupt("a file of the version does not match its digest"));
         }
-        Ok(fs::read(source)?)
+        Ok(bytes)
     }
 }
