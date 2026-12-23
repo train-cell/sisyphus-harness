@@ -14,15 +14,15 @@ use crate::clock::{utc_input, utc_text};
 use crate::codec::{canonical, fitting, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
-use harness_protocol::contracts_generated::cron_generated::CronStatus;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-/// So many failures in a row pause a job (plan §13, "Alerts"). A resume begins to count again.
-pub const FAILURES_BEFORE_PAUSE: i64 = 5;
-/// The most executions that one question about the history gives.
-pub const MAX_HISTORY: u32 = 1000;
+mod executions;
+pub use executions::{
+    Ending, ExecutionRecord, FAILURES_BEFORE_PAUSE, HistoryQuery, MAX_HISTORY, Moment, begin, end,
+    end_in, history, open, open_in, pass_decided_in, take_over_in,
+};
 
 /// Where a job came from. A job grown by the harness carries its blueprint digest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,31 +104,6 @@ pub struct JobRecord {
     pub next_run_utc: Option<String>,
     /// Its failures in a row.
     pub consecutive_failures: i64,
-}
-
-/// One execution: the claim for one scheduled moment, as the contract `CronExecution` has it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ExecutionRecord {
-    /// The execution.
-    pub exec_id: String,
-    /// The job.
-    pub job_id: String,
-    /// The scheduled UTC instant.
-    pub scheduled_utc: String,
-    /// The lease epoch of the worker that owns it.
-    pub lease_epoch: i64,
-    /// The start.
-    pub started_utc: String,
-    /// The finish, once it has one.
-    pub finished_utc: Option<String>,
-    /// Its status, a `CronStatus`.
-    pub status: String,
-    /// Tokens used, if known.
-    pub tokens_used: Option<i64>,
-    /// The delivery state, when there is one.
-    pub delivery_status: Option<String>,
-    /// The sanitized summary.
-    pub summary: Value,
 }
 
 /// Registers a job. Names are unique.
@@ -263,298 +238,11 @@ fn paused(to: &str) -> LedgerError {
     }
 }
 
-/// A planned moment of a job, when it begins or is skipped.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Moment {
-    /// The job.
-    pub job_id: String,
-    /// The moment. For many missed ones that are decided together, the last of them.
-    pub scheduled_utc: String,
-    /// When the scheduler decided.
-    pub at_utc: String,
-    /// The plan after it. `None`: nothing more is planned.
-    pub next_run_utc: Option<String>,
-    /// What people are shown about it, for example how many moments it stands for.
-    pub summary: Map<String, Value>,
-}
-
-/// How an execution ended.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Ending {
-    /// The job.
-    pub job_id: String,
-    /// The moment.
-    pub scheduled_utc: String,
-    /// The lease of whoever ends it.
-    pub lease_epoch: i64,
-    /// Succeeded, failed or cancelled.
-    pub status: CronStatus,
-    /// The end.
-    pub at_utc: String,
-    /// The tokens, or `None` when nobody knows.
-    pub tokens_used: Option<i64>,
-    /// The state of the delivery, when there is one.
-    pub delivery_status: Option<String>,
-    /// More members of the summary.
-    pub summary: Map<String, Value>,
-}
-
-/// Decides a moment: see [`open_in`].
-pub fn open(ledger: &Ledger, moment: &Moment, status: CronStatus) -> Result<ExecutionRecord> {
-    ledger.write(|tx| open_in(ledger, tx, moment, status))
-}
-
-/// Begins the execution of a moment.
-pub fn begin(ledger: &Ledger, moment: &Moment) -> Result<ExecutionRecord> {
-    open(ledger, moment, CronStatus::Running)
-}
-
-/// Decides a moment in a transaction: it begins (`running`) or it is skipped (`skipped_*`), and the plan moves behind it. Refused for a
-/// paused job, for a moment that was decided before, and while another execution of the job runs.
-pub fn open_in(
-    ledger: &Ledger,
-    tx: &Transaction<'_>,
-    moment: &Moment,
-    status: CronStatus,
-) -> Result<ExecutionRecord> {
-    let to = text_of(&status)?;
-    let is_running = status == CronStatus::Running;
-    if matches!(
-        status,
-        CronStatus::Succeeded | CronStatus::Failed | CronStatus::Cancelled
-    ) {
-        return Err(rule(
-            "/status",
-            "an execution begins before it ends with its lease",
-        ));
-    }
-    let scheduled = utc_input("/scheduled_utc", &moment.scheduled_utc)?;
-    let at = utc_input("/at_utc", &moment.at_utc)?;
-    let next = moment
-        .next_run_utc
-        .as_deref()
-        .map(|next| utc_input("/next_run_utc", next))
-        .transpose()?;
-    if at < scheduled {
-        return Err(rule("/at_utc", "a moment is not decided before it comes"));
-    }
-    if next.as_ref().is_some_and(|next| *next <= scheduled) {
-        return Err(rule("/next_run_utc", "the plan goes on after the moment"));
-    }
-    let job = load_job(tx, &moment.job_id)?;
-    if !job.enabled {
-        return Err(paused(&to));
-    }
-    if job.next_run_utc.is_none_or(|planned| scheduled < planned) {
-        return Err(LedgerError::CommandConflict);
-    }
-    if let Some(open) = running(tx, &moment.job_id)? {
-        return Err(LedgerError::InvalidTransition {
-            from: format!("running since {}", open.started_utc),
-            to,
-        });
-    }
-    let id = ledger.new_id("exec");
-    let inserted = tx.execute(
-        "INSERT INTO cron_executions (exec_id, job_id, scheduled_utc, lease_epoch, started_utc, finished_utc, status,
-             tokens_used, summary_json)
-         VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, NULL, ?7)
-         ON CONFLICT(job_id, scheduled_utc) DO NOTHING",
-        params![
-            id,
-            moment.job_id,
-            scheduled,
-            at,
-            (!is_running).then_some(&at),
-            to,
-            canonical(&Value::Object(moment.summary.clone())),
-        ],
-    )?;
-    if inserted == 0 {
-        return Err(LedgerError::CommandConflict);
-    }
-    tx.execute(
-        "UPDATE cron_jobs SET next_run_utc = ?2 WHERE job_id = ?1",
-        params![moment.job_id, next],
-    )?;
-    kept(tx, &id)
-}
-
-/// Moves the plan of a job behind a moment that has its execution already. A clock that was ahead and is set right can bring the plan
-/// back to such a moment, with a resume or after a run that somebody asked for. Nobody can begin it again ([`open_in`] refuses it), and
-/// without this the job would wait for it for ever.
-pub fn pass_decided_in(tx: &Transaction<'_>, moment: &Moment) -> Result<()> {
-    let scheduled = utc_input("/scheduled_utc", &moment.scheduled_utc)?;
-    let next = moment
-        .next_run_utc
-        .as_deref()
-        .map(|next| utc_input("/next_run_utc", next))
-        .transpose()?;
-    tx.execute(
-        "UPDATE cron_jobs SET next_run_utc = ?3
-         WHERE job_id = ?1 AND next_run_utc <= ?2
-             AND EXISTS (SELECT 1 FROM cron_executions WHERE job_id = ?1 AND scheduled_utc = ?2)",
-        params![moment.job_id, scheduled, next],
-    )?;
-    Ok(())
-}
-
-/// Takes a running execution over from a scheduler that is gone. Whoever had it can no longer end it.
-pub fn take_over_in(
-    tx: &Transaction<'_>,
-    job_id: &str,
-    scheduled_utc: &str,
-    lease_epoch: i64,
-) -> Result<ExecutionRecord> {
-    let open = held(tx, job_id, scheduled_utc, lease_epoch, "running")?;
-    tx.execute(
-        "UPDATE cron_executions SET lease_epoch = lease_epoch + 1 WHERE exec_id = ?1",
-        [&open.exec_id],
-    )?;
-    kept(tx, &open.exec_id)
-}
-
-/// Ends an execution.
-pub fn end(ledger: &Ledger, ending: &Ending) -> Result<ExecutionRecord> {
-    ledger.write(|tx| end_in(tx, ending))
-}
-
-/// Ends an execution in a transaction. A failure counts, a success ends the count, and the last allowed failure in a row pauses the
-/// job in the same transaction.
-pub fn end_in(tx: &Transaction<'_>, ending: &Ending) -> Result<ExecutionRecord> {
-    let status = text_of(&ending.status)?;
-    let failures = match ending.status {
-        CronStatus::Succeeded => "0",
-        CronStatus::Failed => "consecutive_failures + 1",
-        CronStatus::Cancelled => "consecutive_failures",
-        _ => {
-            return Err(rule(
-                "/status",
-                "an execution ends as succeeded, failed or cancelled",
-            ));
-        }
-    };
-    let at = utc_input("/at_utc", &ending.at_utc)?;
-    let open = held(
-        tx,
-        &ending.job_id,
-        &ending.scheduled_utc,
-        ending.lease_epoch,
-        &status,
-    )?;
-    let mut summary = match open.summary {
-        Value::Object(summary) => summary,
-        _ => Map::new(),
-    };
-    summary.extend(ending.summary.clone());
-    tx.execute(
-        "UPDATE cron_executions SET status = ?2, tokens_used = ?3, finished_utc = ?4, delivery_status = ?5, summary_json = ?6
-         WHERE exec_id = ?1",
-        params![
-            open.exec_id,
-            status,
-            ending.tokens_used,
-            at,
-            ending.delivery_status,
-            canonical(&Value::Object(summary)),
-        ],
-    )?;
-    tx.execute(
-        &format!(
-            "UPDATE cron_jobs SET last_run_utc = ?2, consecutive_failures = {failures},
-                 enabled = CASE WHEN {failures} >= ?3 THEN 0 ELSE enabled END
-             WHERE job_id = ?1"
-        ),
-        params![ending.job_id, open.scheduled_utc, FAILURES_BEFORE_PAUSE],
-    )?;
-    kept(tx, &open.exec_id)
-}
-
 fn rule(path: &str, message: &str) -> LedgerError {
     LedgerError::ContractRule {
         path: path.into(),
         message: message.into(),
     }
-}
-
-/// The running execution of a moment, when the lease is right.
-fn held(
-    tx: &Transaction<'_>,
-    job_id: &str,
-    scheduled_utc: &str,
-    lease_epoch: i64,
-    to: &str,
-) -> Result<ExecutionRecord> {
-    let scheduled = utc_input("/scheduled_utc", scheduled_utc)?;
-    let found = "job_id = ?1 AND scheduled_utc = ?2";
-    let open = executions(tx, found, params![job_id, scheduled])?
-        .pop()
-        .ok_or_else(|| LedgerError::NotFound(format!("an execution of job {job_id}")))?;
-    if open.status != "running" {
-        return Err(LedgerError::InvalidTransition {
-            from: open.status,
-            to: to.into(),
-        });
-    }
-    if open.lease_epoch != lease_epoch {
-        return Err(LedgerError::StaleLease);
-    }
-    Ok(open)
-}
-
-/// The execution of a job that has not ended. There is at most one.
-fn running(connection: &Connection, job_id: &str) -> Result<Option<ExecutionRecord>> {
-    let found = "job_id = ?1 AND status = 'running' LIMIT 1";
-    Ok(executions(connection, found, params![job_id])?.pop())
-}
-
-/// An execution as it was just written, checked against its contract, with a reference to the content that its summary names.
-fn kept(tx: &Transaction<'_>, exec_id: &str) -> Result<ExecutionRecord> {
-    let mut found = executions(tx, "exec_id = ?1", params![exec_id])?;
-    let record = found
-        .pop()
-        .ok_or_else(|| LedgerError::NotFound(format!("execution {exec_id}")))?;
-    blobs::refer_in(tx, "evidence", exec_id, [&record.summary])?;
-    fitting("CronExecution", record)
-}
-
-/// A question about the executions of a job.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HistoryQuery {
-    /// The job.
-    pub job_id: String,
-    /// Only executions with this status.
-    pub status: Option<CronStatus>,
-    /// Only moments before this one: the last moment of a page asks for the next page.
-    pub before_utc: Option<String>,
-    /// At most so many.
-    pub limit: u32,
-}
-
-/// The executions of a job, newest moment first.
-pub fn history(ledger: &Ledger, query: &HistoryQuery) -> Result<Vec<ExecutionRecord>> {
-    if query.limit == 0 || query.limit > MAX_HISTORY {
-        return Err(rule(
-            "/limit",
-            &format!("a page holds one to {MAX_HISTORY} executions"),
-        ));
-    }
-    let before = query
-        .before_utc
-        .as_deref()
-        .map(|before| utc_input("/before_utc", before))
-        .transpose()?;
-    let status = query.status.as_ref().map(text_of).transpose()?;
-    ledger.read(|connection| {
-        // A job that is not there is not a job without a history.
-        load_job(connection, &query.job_id)?;
-        executions(
-            connection,
-            "job_id = ?1 AND (?2 IS NULL OR status = ?2) AND (?3 IS NULL OR scheduled_utc < ?3)
-             ORDER BY scheduled_utc DESC LIMIT ?4",
-            params![query.job_id, status, before, query.limit],
-        )
-    })
 }
 
 /// Reads one job.
@@ -603,37 +291,4 @@ pub(crate) fn load_job(connection: &Connection, id: &str) -> Result<JobRecord> {
         )
         .optional()?
         .ok_or_else(|| LedgerError::NotFound(format!("job {id}")))?
-}
-
-fn executions<P: rusqlite::Params>(
-    connection: &Connection,
-    which: &str,
-    params: P,
-) -> Result<Vec<ExecutionRecord>> {
-    let mut statement = connection.prepare(&format!(
-        "SELECT exec_id, job_id, scheduled_utc, lease_epoch, started_utc, finished_utc, status, tokens_used,
-             delivery_status, summary_json
-         FROM cron_executions WHERE {which}"
-    ))?;
-    let rows = statement.query_map(params, |row| {
-        let record = ExecutionRecord {
-            exec_id: row.get(0)?,
-            job_id: row.get(1)?,
-            scheduled_utc: row.get(2)?,
-            lease_epoch: row.get(3)?,
-            started_utc: row.get(4)?,
-            finished_utc: row.get(5)?,
-            status: row.get(6)?,
-            tokens_used: row.get(7)?,
-            delivery_status: row.get(8)?,
-            summary: Value::Null,
-        };
-        Ok((record, row.get::<_, String>(9)?))
-    })?;
-    rows.map(|row| {
-        let (record, summary) = row?;
-        let summary = parse_stored(&summary)?;
-        Ok(ExecutionRecord { summary, ..record })
-    })
-    .collect()
 }
