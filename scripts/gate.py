@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python3.12
 """Show and check one build gate of the plan (§18): `scripts/gate.py M0`.
 
 Every clause of the gate, every scenario and every further check of the milestone (Appendix H14) is

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python3.12
 """Block secrets, personal paths and personal data (plan §0 rule 7, §16.1).
 
 `--staged` reads what will be committed, not the files on disk. A finding prints the rule and the
