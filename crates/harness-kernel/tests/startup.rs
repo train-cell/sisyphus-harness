@@ -1,0 +1,142 @@
+//! Start, stop and the one-instance rule of the kernel process (decision 0002, "$APP_HOME").
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use common::{Home, fake, kernel_binary, mode_of, start, spawn};
+use std::os::unix::fs::PermissionsExt;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn run_once(home: &Home, extra: &[&str]) -> std::process::Output {
+    Command::new(kernel_binary())
+        .arg("--app-home")
+        .arg(home.path())
+        .args(extra)
+        .output()
+        .expect("the kernel runs")
+}
+
+#[test]
+fn version_flag_prints_the_version_and_exits_zero() {
+    let output = Command::new(kernel_binary())
+        .arg("--version")
+        .output()
+        .expect("the kernel runs");
+    assert_eq!(output.status.code(), Some(0));
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains(VERSION), "stdout was {text:?}");
+}
+
+#[test]
+fn without_an_app_home_the_kernel_is_a_usage_error_with_exit_two() {
+    let output = Command::new(kernel_binary())
+        .output()
+        .expect("the kernel runs");
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn a_fresh_home_gets_private_folders_token_files_and_a_private_socket() {
+    let home = Home::new();
+    let mut kernel = start(&home);
+    for folder in ["", "run", "state", "store", "logs", "config", "secrets"] {
+        let path = home.path().join(folder);
+        assert_eq!(mode_of(&path), 0o700, "mode of {}", path.display());
+    }
+    for file in ["owner.token", "system.token"] {
+        let path = home.path().join("run").join(file);
+        assert_eq!(mode_of(&path), 0o600, "mode of {}", path.display());
+    }
+    assert_eq!(mode_of(&home.socket()), 0o600);
+    assert!(home.path().join("state").join("ledger.sqlite").is_file());
+    assert_eq!(kernel.stop(), Some(0));
+}
+
+#[test]
+fn a_folder_writable_by_others_is_refused_before_anything_starts() {
+    let home = Home::new();
+    std::fs::create_dir_all(home.path().join("run")).expect("the run folder");
+    std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o777))
+        .expect("the mode is set");
+    let output = run_once(&home, &[]);
+    assert_eq!(output.status.code(), Some(3));
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains("writable"), "stderr was {text:?}");
+    assert!(!home.socket().exists());
+}
+
+#[test]
+fn a_second_start_reports_the_running_version_and_exits_zero() {
+    let home = Home::new();
+    let mut first = start(&home);
+    let output = run_once(&home, &[]);
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains(VERSION), "stdout was {text:?}");
+    assert_eq!(first.stop(), Some(0));
+}
+
+#[test]
+fn a_second_start_against_another_protocol_major_exits_four() {
+    let home = Home::new();
+    let _holder = fake::hold_lock_and_answer(&home, 2);
+    let output = run_once(&home, &[]);
+    assert_eq!(output.status.code(), Some(4));
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains("protocol"), "stderr was {text:?}");
+}
+
+#[test]
+fn sigterm_stops_the_kernel_cleanly_and_removes_the_socket() {
+    let home = Home::new();
+    let mut kernel = start(&home);
+    assert_eq!(kernel.stop(), Some(0));
+    assert!(!home.socket().exists(), "the socket is removed on a clean stop");
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(home.lock())
+        .expect("the lock file stays");
+    let free = nix::fcntl::Flock::lock(lock, nix::fcntl::FlockArg::LockExclusiveNonblock);
+    assert!(free.is_ok(), "the lock is released after the stop");
+}
+
+#[test]
+fn a_stale_socket_file_is_replaced_when_the_lock_is_free() {
+    let home = Home::new();
+    std::fs::create_dir_all(home.path().join("run")).expect("the run folder");
+    std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o700)).ok();
+    std::fs::write(home.socket(), b"left over by a crash").expect("the stale file");
+    let mut kernel = spawn(&home);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while std::os::unix::net::UnixStream::connect(home.socket()).is_err() {
+        assert!(Instant::now() < deadline, "the kernel did not replace the stale file");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(kernel.stop(), Some(0));
+}
+
+#[test]
+fn an_idle_kernel_exits_by_itself_when_asked_to() {
+    let home = Home::new();
+    let mut child = Command::new(kernel_binary())
+        .arg("--app-home")
+        .arg(home.path())
+        .arg("--idle-exit")
+        .arg("1")
+        .spawn()
+        .expect("the kernel starts");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        if let Some(status) = child.try_wait().expect("the status") {
+            assert_eq!(status.code(), Some(0));
+            break;
+        }
+        assert!(Instant::now() < deadline, "the idle kernel did not exit");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!home.socket().exists());
+}
