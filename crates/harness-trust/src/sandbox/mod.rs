@@ -24,7 +24,7 @@ pub mod warden;
 pub use git::git_folders;
 pub use overlay::Overlay;
 pub use plan::Plan;
-pub use run::{End, Outcome, Stop};
+pub use run::{End, Outcome, Prepared, Stop};
 pub use streams::only_streams;
 pub use warden::Warden;
 
@@ -33,6 +33,7 @@ use crate::rules::Pattern;
 use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How much a command may use. Every limit is always set.
@@ -151,11 +152,16 @@ impl Sandbox {
     /// Runs a command to its end, or until its deadline, a limit or `stop`. It returns only when no process of the
     /// sandbox is left.
     pub fn run(&self, spec: &SandboxSpec, stop: &Stop) -> Result<Outcome> {
+        self.prepare(spec, stop)?.run(stop)
+    }
+
+    /// Everything that can refuse a command, up to the moment before it begins. A stop ends each wait in it.
+    pub fn prepare(&self, spec: &SandboxSpec, stop: &Stop) -> Result<Prepared> {
         let plan = Plan::new(spec, &self.closed)?;
-        let folder = folder::PrivateFolder::new()?;
+        let folder = Arc::new(folder::PrivateFolder::new()?);
         let wall = wall::Wall::new(&self.program, &plan, &folder)?;
         let warden = cfg!(target_os = "macos").then_some(&self.warden);
-        run::run(&wall, &plan, &folder, stop, warden)
+        Prepared::new(plan, wall, folder, stop, warden)
     }
 }
 

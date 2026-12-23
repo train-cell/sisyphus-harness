@@ -94,9 +94,21 @@ impl<'a> Looks<'a> {
         list: impl FnOnce() -> Result<Vec<Pid>>,
         signal: Option<Signal>,
     ) -> Result<Look> {
-        if !tells_apart(self.folder) {
+        let folder = self.folder;
+        self.look_by(list, |pid| member(pid, folder), signal)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn look_by(
+        &mut self,
+        list: impl FnOnce() -> Result<Vec<Pid>>,
+        ask: impl Fn(Pid) -> Member,
+        signal: Option<Signal>,
+    ) -> Result<Look> {
+        let Some(state) = state(self.folder) else {
+            self.strangers.clear();
             return Ok(Look::Lost);
-        }
+        };
         let all: HashSet<Pid> = list()?.into_iter().collect();
         let (known, new): (Vec<Pid>, Vec<Pid>) =
             all.iter().partition(|pid| self.before.contains(pid));
@@ -105,10 +117,11 @@ impl<'a> Looks<'a> {
         self.before = all;
         let mut found = 0;
         let mut is_sure = true;
+        let mut asked = Vec::new();
         for group in [new, known] {
             for pid in group {
                 let was_stranger = self.strangers.remove(&pid);
-                match member(pid, self.folder) {
+                match ask(pid) {
                     Member::Yes(version) => {
                         found += 1;
                         send(
@@ -119,7 +132,7 @@ impl<'a> Looks<'a> {
                     }
                     Member::No => {
                         if self.command != Some(pid) {
-                            self.strangers.insert(pid);
+                            asked.push(pid);
                         }
                     }
                     // It had ended before this look began, so its children are in this list. Those of a stranger are strangers.
@@ -138,10 +151,17 @@ impl<'a> Looks<'a> {
                 break;
             }
         }
-        Ok(match (found, is_sure) {
+        // A folder that went away during the look made everybody a stranger, also when it came back.
+        let state_now = self::state(self.folder);
+        let is_proven = state_now == Some(state);
+        if is_proven {
+            self.strangers.extend(asked);
+        } else {
+            self.strangers.clear();
+        }
+        Ok(match (found, is_sure && is_proven) {
             (1.., _) => Look::Found(found),
-            // A folder that went away during the look made everybody a stranger.
-            (0, true) if !tells_apart(self.folder) => Look::Lost,
+            (0, _) if state_now.is_none() => Look::Lost,
             (0, true) => Look::Nobody,
             (0, false) => Look::Unsure,
         })
@@ -345,6 +365,14 @@ fn member(pid: Pid, folder: &PrivateFolder) -> Member {
 fn tells_apart(folder: &PrivateFolder) -> bool {
     let may_write = |file: &std::path::Path| system::may_write(Pid::this(), file) == Some(true);
     folder.is_whole() && may_write(&folder.canary()) && may_write(&folder.member())
+}
+
+/// When the folder was changed last, and nothing when it tells nobody apart. A folder that was moved has another moment, also when it is
+/// back, and nobody can set it. So the same moment before and after a look says that the files of the second answer were there all the
+/// time. Not seen: that somebody moved a folder above it.
+#[cfg(target_os = "macos")]
+fn state(folder: &PrivateFolder) -> Option<(i64, i64)> {
+    tells_apart(folder).then(|| folder.changed()).flatten()
 }
 
 #[cfg(target_os = "macos")]

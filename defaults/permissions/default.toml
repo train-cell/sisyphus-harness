@@ -200,12 +200,33 @@ match = [".github/workflows/ci.yml", ".husky/pre-commit", ".vscode/tasks.json", 
 not_match = [".github/README.md", "src/workflows.rs", "node_modules/a/.github/workflows/ci.yml"]
 
 [[path]]
+id = "obeyed-by-a-look"
+decision = "ask"
+ring_2b = true
+access = ["write"]
+globs = [
+  "**/mise.toml", "**/.mise.toml", "**/mise.local.toml", "**/.mise/**", "**/.config/mise/**", "**/.autoenv", "**/.autoenv.zsh",
+  "**/.vscode/mcp.json", "**/*.code-workspace", "**/.zed/**", "**/.helix/**", "**/.fleet/**", "**/*.sublime-project", "**/.devcontainer/**",
+  "**/.exrc", "**/.nvimrc", "**/.nvim.lua", "**/.vimrc", "**/.lvimrc", "**/.dir-locals.el", "**/.dir-locals-2.el",
+  "**/.gemini/**", "**/.windsurf/**", "**/.roo/**", "**/.roomodes", "**/.kiro/**", "**/.junie/**", "**/.continue/**", "**/.amazonq/**",
+  "**/.opencode/**", "**/opencode.json", "**/opencode.jsonc", "**/.agents/**", "**/.crush.json", "**/crush.json", "**/.aider.conf.yml",
+]
+packages = true
+reason = "A shell, an editor or an agent does what is in it as soon as a person goes into the folder or opens it."
+match = ["mise.toml", "a/.helix/languages.toml", "my.code-workspace", ".gemini/settings.json"]
+not_match = [".vscode/launch.json", "docs/mise.md", "node_modules/a/.exrc"]
+
+[[path]]
 id = "instructions-of-the-user"
 decision = "ask"
 ring_2b = true
 access = ["write"]
-globs = ["**/SOUL.md", "**/AGENTS.md", "**/CLAUDE.md", "**/GEMINI.md"]
+globs = [
+  "**/SOUL.md", "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", "**/CLAUDE.local.md", "**/GEMINI.md", "**/QWEN.md", "**/WARP.md",
+  "**/.cursorrules", "**/.windsurfrules", "**/.roorules", "**/.clinerules", "**/.clinerules/**", "**/.goosehints",
+  "**/.github/copilot-instructions.md", "**/.github/instructions/**", "**/.github/prompts/**", "**/.github/agents/**",
+]
 packages = true
 reason = "Instructions of the user are never changed automatically."
-match = ["SOUL.md", "docs/AGENTS.md"]
+match = ["SOUL.md", "docs/AGENTS.md", ".clinerules", ".github/copilot-instructions.md"]
 not_match = ["README.md", "docs/agents.txt"]
