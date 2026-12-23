@@ -362,6 +362,9 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
     lines.push(deny(&[WRITE], below(&plan.protected)));
     lines.push(deny(&[READ, WRITE], below(&plan.hidden)));
     lines.push(deny(&[READ, WRITE], below(&plan.keys)));
+    // Only its content, and after all others: by this line a process is known as one of the run (`members`).
+    let member = folder.member();
+    lines.push(allow(&["file-write-data"], exactly([&member])));
     programs(&mut lines);
     // Without a filter a line would be about every file, and that is never meant here.
     lines.retain(|line| !line.filters.is_empty() || line.operations == EVERYWHERE);

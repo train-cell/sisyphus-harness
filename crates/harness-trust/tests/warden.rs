@@ -1,0 +1,430 @@
+//! The warden that ends a run on macOS when the kernel is gone: what it holds, who can reach it, and when it ends. The kill of
+//! a real kernel is in `crates/harness-kernel/tests/trust_warden.rs`.
+//!
+//! These tests send signals only to the warden and the commands that they started themselves, by their process ids.
+#![cfg(target_os = "macos")]
+#![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+
+mod common;
+
+use common::{probe_path, warden};
+use harness_trust::sandbox::warden::watch;
+use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop};
+use harness_trust::{Code, Result};
+use nix::sys::signal::{Signal, kill};
+use nix::sys::stat::Mode;
+use nix::unistd::{Pid, mkfifo};
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
+
+struct Place {
+    _folder: tempfile::TempDir,
+    project: PathBuf,
+}
+
+fn place() -> Place {
+    let folder = tempfile::tempdir().unwrap();
+    let project = folder.path().canonicalize().unwrap().join("έργο");
+    fs::create_dir(&project).unwrap();
+    Place {
+        _folder: folder,
+        project,
+    }
+}
+
+impl Place {
+    /// Runs a shell text that may write in the project and start the probe. It ends after 30 seconds at the latest.
+    fn run(&self, text: &str) -> Result<Outcome> {
+        let probe = probe_path();
+        let argv = ["/bin/sh", "-c", text, "sh", probe.to_str().unwrap()];
+        let mut spec = SandboxSpec::new(
+            argv.iter().map(|word| (*word).to_owned()).collect(),
+            &self.project,
+        );
+        spec.writable = vec![self.project.clone()];
+        spec.tools = vec![probe_path()];
+        spec.limits.wall = Duration::from_secs(30);
+        spec.limits.grace = Duration::from_millis(300);
+        Sandbox::of_this_machine(warden())?.run(&spec, &Stop::default())
+    }
+
+    /// The same, while this test looks at it. `look` gets the private folder of the run.
+    fn run_and(&self, text: &str, look: impl FnOnce(&Path)) -> Result<Outcome> {
+        thread::scope(|scope| {
+            let running =
+                scope.spawn(|| self.run(&format!("echo \"$HOME\" > .h; mv .h home\n{text}")));
+            look(&self.private_folder());
+            running.join().unwrap()
+        })
+    }
+
+    /// The private folder, once the command has said where it is.
+    fn private_folder(&self) -> PathBuf {
+        let home = wait_for(|| fs::read_to_string(self.project.join("home")).ok());
+        Path::new(home.trim())
+            .ancestors()
+            .nth(2)
+            .unwrap()
+            .to_path_buf()
+    }
+
+    fn says(&self, name: &str, text: &str) {
+        let first = self.project.join(".said");
+        fs::write(&first, text).unwrap();
+        fs::rename(first, self.project.join(name)).unwrap();
+    }
+}
+
+fn wait_for<T>(mut look: impl FnMut() -> Option<T>) -> T {
+    let start = Instant::now();
+    loop {
+        if let Some(found) = look() {
+            return found;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "it does not come"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The processes with this text among their words.
+fn with_words(text: &str) -> Vec<i32> {
+    let done = Command::new("/bin/ps")
+        .args(["-axo", "pid=,command="])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&done.stdout)
+        .lines()
+        .filter(|line| line.contains(text))
+        .map(|line| line.split_whitespace().next().unwrap().parse().unwrap())
+        .collect()
+}
+
+/// The warden of a run: the one process with its private folder as its last word.
+fn warden_of(folder: &Path) -> i32 {
+    let found = with_words(&format!("sandbox-warden {}", folder.display()));
+    assert_eq!(found.len(), 1, "{found:?}");
+    found[0]
+}
+
+/// Who has which file open, of all programs of this user.
+fn open_files() -> Vec<(i32, PathBuf)> {
+    let user = nix::unistd::getuid().to_string();
+    let done = Command::new("/usr/sbin/lsof")
+        .args(["-n", "-P", "-w", "-u", &user, "-F", "pn"])
+        .output()
+        .unwrap();
+    let mut pid = 0;
+    let mut found = Vec::new();
+    for line in String::from_utf8_lossy(&done.stdout).lines() {
+        match line.split_at(1) {
+            ("p", number) => pid = number.parse().unwrap(),
+            ("n", name) => found.push((pid, PathBuf::from(name))),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// A child with the write end would keep the pipe open after the kernel, and the warden would wait for ever. So many commands
+/// start at the same time, and each of them looks at all pipes that are open.
+#[test]
+fn only_the_kernel_and_the_warden_have_the_pipe() {
+    let own = std::process::id().cast_signed();
+    for _ in 0..3 {
+        let places: Vec<Place> = (0..6).map(|_| place()).collect();
+        thread::scope(|scope| {
+            let running: Vec<_> = places
+                .iter()
+                .map(|place| {
+                    scope.spawn(|| {
+                        place.run("echo \"$HOME\" > .h; mv .h home; while [ ! -e end ]; do sleep 0.05; done")
+                    })
+                })
+                .collect();
+            let folders: Vec<PathBuf> = places.iter().map(Place::private_folder).collect();
+            let files = open_files();
+            let holders = |folder: &PathBuf| -> BTreeSet<i32> {
+                let of_pipe = files
+                    .iter()
+                    .filter(|(_, file)| *file == folder.join("life"));
+                of_pipe.map(|(pid, _)| *pid).collect()
+            };
+            let found: Vec<_> = folders
+                .iter()
+                .map(|folder| (holders(folder), warden_of(folder)))
+                .collect();
+            for place in &places {
+                place.says("end", "");
+            }
+            for command in running {
+                assert_eq!(command.join().unwrap().unwrap().end, End::Exited(0));
+            }
+            for (holders, warden) in found {
+                assert_eq!(holders, BTreeSet::from([own, warden]));
+            }
+        });
+    }
+}
+
+#[test]
+fn nothing_inside_reaches_the_warden() {
+    let place = place();
+    let text = "while [ ! -e warden ]; do sleep 0.02; done; pid=$(cat warden); top=${HOME%/in/home}
+        \"$1\" signal \"$pid\"; kill -9 \"$pid\" 2>/dev/null; echo $?; kill -9 -- \"-$pid\" 2>/dev/null; echo $?
+        \"$1\" write \"$top/life\"; \"$1\" read \"$top/life\"; \"$1\" write \"$top/ready\"; \"$1\" remove \"$top/life\"
+        \"$1\" rename \"$top/in\" \"$top/other\"; \"$1\" arguments \"$pid\" sandbox-warden";
+    let mut pid = 0;
+    let outcome = place
+        .run_and(text, |folder| {
+            pid = warden_of(folder);
+            place.says("warden", &pid.to_string());
+        })
+        .unwrap();
+    let said = String::from_utf8_lossy(&outcome.stdout).into_owned();
+    let refused = "refused\n";
+    assert_eq!(
+        said,
+        format!("{refused}1\n1\n{}", refused.repeat(6)),
+        "{outcome:?}"
+    );
+    assert_eq!(outcome.end, End::Exited(0));
+}
+
+/// The programs that hide end by themselves after 20 seconds. Later than this nobody can say who ended them.
+const EARLY: Duration = Duration::from_secs(19);
+
+/// A program that tries to be overlooked at the end of its run, in a session of its own. It says every moment that it is there,
+/// and ends by itself after a while.
+fn hides(before: &str, start: &str, body: &str) -> Place {
+    let place = place();
+    let mark = format!(
+        "mark-hide-{}-{}",
+        std::process::id(),
+        body.len() + before.len() + start.len()
+    );
+    let perl = format!(
+        "exit if fork; POSIX::setsid(); $SIG{{TERM}} = \"IGNORE\"; my $end = time + 20;
+         sub here {{ exit if time > $end; open my $f, \">>\", \"alive\"; print $f \"x\"; close $f }} {body}"
+    );
+    let text = format!(
+        "own=${{HOME%/home}}; {before}
+         {start} /usr/bin/perl -MPOSIX -MTime::HiRes=sleep -e '{perl}' {mark} || touch refused
+         for i in 1 2 3 4 5 6 7 8 9 10; do [ -e alive ] || sleep 0.1; done"
+    );
+    let since = Instant::now();
+    let outcome = place.run(&text).unwrap();
+    assert_eq!(outcome.end, End::Exited(0), "{outcome:?}");
+    let size = || fs::metadata(place.project.join("alive")).map_or(0, |meta| meta.len());
+    let at_the_end = size();
+    thread::sleep(Duration::from_millis(400));
+    assert!(since.elapsed() < EARLY, "too slow to say who ended it");
+    assert_eq!(
+        size(),
+        at_the_end,
+        "it is still there: {before} {start} {body}"
+    );
+    assert_eq!(
+        with_words(&mark),
+        Vec::<i32>::new(),
+        "{before} {start} {body}"
+    );
+    assert!(
+        at_the_end > 0 || place.project.join("refused").exists(),
+        "it was never there: {outcome:?}"
+    );
+    place
+}
+
+const STAYS: &str = "while (1) { here(); sleep 0.02 }";
+
+#[test]
+fn a_run_that_takes_its_signs_away_is_still_found() {
+    drop(hides(
+        "rm -rf \"$own\"/sign \"$own\"/go \"$HOME\";",
+        "",
+        STAYS,
+    ));
+}
+
+/// The file that says who belongs to a run is beside its folder, and the run can change its content and nothing else.
+#[test]
+fn a_run_cannot_take_the_file_away_that_names_it() {
+    // `rm` and `mv` look at a file first and give up there. These calls go to the system without a look.
+    let away = "top=${own%/in}; for path in \"$top/member\" \"$top\"; do /usr/bin/perl -e 'my $path = shift;
+         print \"gone\" if unlink($path) or rmdir($path) or rename($path, \"moved\") or rename($path, \"$ENV{HOME}/moved\")
+             or chmod(0, $path) or link($path, \"other\") or rename(\"notes\", $path)' \"$path\"; done > gone
+         chflags uchg \"$top/member\" 2>/dev/null; echo x > \"$top/member\" && touch changed;";
+    let place = hides(away, "", STAYS);
+    assert_eq!(fs::read_to_string(place.project.join("gone")).unwrap(), "");
+    // The test did speak of the right file.
+    assert!(place.project.join("changed").exists());
+}
+
+#[test]
+fn a_run_that_closes_its_folder_is_still_found() {
+    drop(hides("chmod 000 \"$own\"/sign \"$own\";", "", STAYS));
+}
+
+/// The system starts no sandbox in a sandbox. With other rules a program would look like a stranger.
+#[test]
+fn a_second_sandbox_hides_nobody() {
+    let other = "/usr/bin/sandbox-exec -p \"(version 1)(allow default)(deny file-write-mode)\"";
+    drop(hides("", other, STAYS));
+}
+
+/// Each process of it lives for a moment only: when somebody asks about it, it has ended, and its child is there.
+#[test]
+fn a_program_that_changes_its_process_all_the_time_is_still_found() {
+    drop(hides("", "", "while (1) { here(); exit if fork }"));
+}
+
+/// The same as fast as the system can, alone and in a small crowd.
+#[test]
+fn the_fastest_change_of_processes_is_still_found() {
+    for crowd in [1, 8] {
+        let place = place();
+        let text = format!(
+            "for i in $(seq {crowd}); do \"$1\" hop 20 alive </dev/null >/dev/null 2>&1 & done; wait
+             while [ ! -s alive ]; do sleep 0.01; done; sleep 0.2"
+        );
+        let start = Instant::now();
+        let outcome = place.run(&text).unwrap();
+        assert_eq!(outcome.end, End::Exited(0), "{outcome:?}");
+        let size = || fs::metadata(place.project.join("alive")).unwrap().len();
+        let at_the_end = size();
+        assert!(outcome.left_behind > 0 && at_the_end > 1);
+        thread::sleep(Duration::from_millis(400));
+        assert!(start.elapsed() < EARLY, "too slow to say who ended it");
+        assert_eq!(size(), at_the_end, "one of {crowd} is still there");
+    }
+}
+
+#[test]
+fn the_warden_ends_with_its_command_and_the_folder_is_gone() {
+    let place = place();
+    let mut seen = PathBuf::new();
+    let outcome = place
+        .run_and(
+            "while [ ! -e end ]; do sleep 0.02; done; exit 3",
+            |folder| {
+                folder.clone_into(&mut seen);
+                assert!(folder.join("ready").exists());
+                // It has a group of its own, and nothing of the kernel or the command but the name of the folder.
+                let pid = warden_of(folder).to_string();
+                let about = |what: &str| {
+                    let done = Command::new("/bin/ps")
+                        .args(["eww", "-o", what, "-p", &pid])
+                        .output();
+                    String::from_utf8(done.unwrap().stdout)
+                        .unwrap()
+                        .trim()
+                        .to_owned()
+                };
+                assert_eq!(about("pgid="), pid);
+                let words = format!(
+                    "{} sandbox-warden {}",
+                    probe_path().display(),
+                    folder.display()
+                );
+                assert_eq!(about("command="), words);
+                place.says("end", "");
+            },
+        )
+        .unwrap();
+    assert_eq!(outcome.end, End::Exited(3));
+    assert_eq!(with_words(seen.to_str().unwrap()), Vec::<i32>::new());
+    assert!(!seen.exists());
+}
+
+/// Without its warden a command would outlive the kernel, so it does not go on.
+#[test]
+fn a_command_does_not_go_on_without_its_warden() {
+    let place = place();
+    let mark = format!("mark-alone-{}", std::process::id());
+    let mut seen = PathBuf::new();
+    let text = format!("exec /usr/bin/perl -e '$SIG{{TERM}} = \"IGNORE\"; sleep 25' {mark}");
+    let start = Instant::now();
+    let error = place
+        .run_and(&text, |folder| {
+            folder.clone_into(&mut seen);
+            // The warden is a child of this test.
+            kill(Pid::from_raw(warden_of(folder)), Signal::SIGKILL).unwrap();
+        })
+        .unwrap_err();
+    assert_eq!(error.code(), Code::SandboxTeardown, "{error}");
+    assert!(start.elapsed() < Duration::from_secs(20));
+    assert_eq!(with_words(&mark), Vec::<i32>::new());
+    assert!(!seen.exists());
+}
+
+/// A folder as a kernel makes it.
+fn private(top: &Path) -> PathBuf {
+    let folder = top.canonicalize().unwrap().join("harness-box-test");
+    fs::create_dir_all(folder.join("in")).unwrap();
+    for name in ["in/sign", "in/go", "canary"] {
+        fs::write(folder.join(name), "x").unwrap();
+    }
+    mkfifo(&folder.join("life"), Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
+    folder
+}
+
+/// The kernel was killed before its warden came to the pipe.
+#[test]
+fn a_warden_that_comes_too_late_still_clears_up() {
+    let top = tempfile::tempdir().unwrap();
+    let folder = private(top.path());
+    watch(&folder).unwrap();
+    assert!(!folder.exists());
+}
+
+/// The kernel has said that nothing is left, and was killed before it could remove the folder.
+#[test]
+fn a_warden_removes_the_folder_also_after_the_last_word() {
+    let top = tempfile::tempdir().unwrap();
+    let folder = private(top.path());
+    let mut life = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(folder.join("life"))
+        .unwrap();
+    life.write_all(b"d").unwrap();
+    // The pipe is still open: the word alone is enough.
+    watch(&folder).unwrap();
+    assert!(!folder.exists());
+}
+
+/// It removes a folder with everything in it, so it takes no other one.
+#[test]
+fn the_warden_takes_only_a_private_folder() {
+    let top = tempfile::tempdir().unwrap();
+    let real = private(top.path());
+    let other = real.with_file_name("documents");
+    fs::rename(&real, &other).unwrap();
+    let link = real.with_file_name("harness-box-link");
+    symlink(&other, &link).unwrap();
+    let without = real.with_file_name("harness-box-without");
+    fs::create_dir(&without).unwrap();
+    fs::write(without.join("life"), "a file").unwrap();
+    for wrong in [
+        other.clone(),
+        link,
+        without.clone(),
+        without.join("../documents"),
+        real.with_file_name("harness-box-missing"),
+        PathBuf::from("harness-box-relative"),
+        PathBuf::from("/"),
+    ] {
+        let error = watch(&wrong).unwrap_err();
+        assert_eq!(error.code(), Code::SandboxSpec, "{}", wrong.display());
+    }
+    assert!(other.join("in/sign").exists() && without.join("life").exists());
+}

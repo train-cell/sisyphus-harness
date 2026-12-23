@@ -2,6 +2,8 @@
 #![cfg(target_os = "macos")]
 #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
+mod common;
+
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalDecision, ApprovalDecisionKind, ApprovalKind, ApprovalScope,
 };
@@ -135,7 +137,7 @@ impl Kernel {
         let spec = self
             .engine
             .sandbox_spec(&request, decision.answered(Answerer::Person, true))?;
-        Sandbox::of_this_machine()?.run(&spec, &Stop::default())
+        Sandbox::of_this_machine(common::warden())?.run(&spec, &Stop::default())
     }
 }
 

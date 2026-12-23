@@ -1,0 +1,246 @@
+//! Ends a run on macOS when the kernel that started it is gone, however it went.
+//!
+//! A killed kernel runs no code of its own, and macOS ends no children of a process. So a second process, the warden, stands
+//! beside each run, outside the sandbox. The kernel holds the only write end of a pipe with a name, and the warden waits at its
+//! other end. The end of the pipe says that the kernel is gone. That needs no clock and no process id that may belong to
+//! somebody else by then.
+//!
+//! The warden gets nothing of the command: not its words, not its environment, not its streams. Whom it has to end it asks the
+//! system, like the kernel does at the end of each run (`members`).
+//!
+//! On Linux `bwrap --die-with-parent` does this.
+
+use super::folder::PrivateFolder;
+use super::members::{Look, Looks};
+use super::wall::unavailable;
+use crate::error::{Code, Result, io_error};
+use nix::fcntl::{FcntlArg, OFlag, fcntl};
+use nix::sys::signal::Signal;
+use nix::sys::stat::Mode;
+use nix::unistd::mkfifo;
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// The word that makes a program the warden of the folder after it.
+pub const WORD: &str = "sandbox-warden";
+/// The kernel says with this byte that nothing of the run is left.
+const DONE: &[u8] = b"d";
+/// A start may take this long on a busy machine.
+const START: Duration = Duration::from_secs(30);
+/// So long the kernel waits for the end of a warden. Only a process that does not end, or a very large folder, takes longer.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// So long the warden looks without a pause.
+const HURRY: Duration = Duration::from_secs(10);
+
+/// The program that is started as the warden: it calls `warden::watch` with the folder after the word.
+#[derive(Debug, Clone)]
+pub struct Warden {
+    program: PathBuf,
+}
+
+impl Warden {
+    /// The program that is running now. So kernel and warden are always the same version, and nothing else has to be installed.
+    pub fn of_this_program() -> Result<Self> {
+        let program = std::env::current_exe().map_err(|error| {
+            io_error(
+                Code::SandboxUnavailable,
+                "the program of the kernel has no place",
+                &error,
+            )
+        })?;
+        Ok(Self { program })
+    }
+
+    #[must_use]
+    pub fn at(program: &Path) -> Self {
+        Self {
+            program: program.to_path_buf(),
+        }
+    }
+
+    /// Starts the warden of one run. It also removes the folder.
+    pub(super) fn start<'a>(&self, folder: &'a PrivateFolder) -> Result<Watched<'a>> {
+        let failed = |error: std::io::Error| {
+            io_error(
+                Code::SandboxUnavailable,
+                "the warden of the sandbox does not start",
+                &error,
+            )
+        };
+        mkfifo(&folder.life(), Mode::S_IRUSR | Mode::S_IWUSR)
+            .map_err(|error| failed(error.into()))?;
+        // Opened for both, it waits for nobody. The system marks it as closed for new programs in the same step, so no other
+        // child of the kernel can hold it open, also one that another thread starts at this moment.
+        let life = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(folder.life())
+            .map_err(failed)?;
+        let child = Command::new(&self.program)
+            .arg(WORD)
+            .arg(folder.top())
+            .env_clear()
+            .current_dir("/")
+            // A signal to the group of the kernel is not for the warden.
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(failed)?;
+        Ok(Watched {
+            child,
+            life: Some(life),
+            folder,
+        })
+    }
+}
+
+/// A run that has a warden. When this is dropped without `dismiss`, the warden ends the run.
+#[derive(Debug)]
+pub(super) struct Watched<'a> {
+    child: Child,
+    life: Option<File>,
+    folder: &'a PrivateFolder,
+}
+
+impl Watched<'_> {
+    /// Waits until the warden stands at its end of the pipe. No command starts before that.
+    pub(super) fn wait_until_ready(&mut self) -> Result<()> {
+        let deadline = Instant::now() + START;
+        while !self.folder.ready().exists() {
+            if !self.is_there() || Instant::now() >= deadline {
+                return Err(unavailable("the warden of the sandbox does not start"));
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        Ok(())
+    }
+
+    pub(super) fn is_there(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Nothing of the run is left, so the warden has nothing to do.
+    pub(super) fn dismiss(mut self) {
+        if let Some(life) = &mut self.life {
+            // intentionally ignored: without this word the warden looks for itself and finds nobody.
+            let _ = life.write_all(DONE);
+        }
+        // `drop` closes the pipe and waits.
+    }
+}
+
+impl Drop for Watched<'_> {
+    fn drop(&mut self) {
+        drop(self.life.take());
+        let deadline = Instant::now() + PATIENCE;
+        while self.is_there() {
+            if Instant::now() >= deadline {
+                // It still works, needs the folder to know whom it looks for, and removes the folder itself.
+                self.folder.leave();
+                return;
+            }
+            thread::sleep(Duration::from_micros(200));
+        }
+    }
+}
+
+/// The work of the warden, in its own process. It returns when nothing of the run is left, also not its folder.
+pub fn watch(folder: &Path) -> Result<()> {
+    let folder = PrivateFolder::adopt(folder)?;
+    match wait_for_the_end(&folder) {
+        // The kernel has seen to everything.
+        Ok(Seen::Done) => {}
+        // Also when the pipe cannot be read: then nobody can say that the kernel is still there.
+        Ok(Seen::Gone) | Err(_) => {
+            let mut looks = Looks::new(&folder);
+            end_run(&folder, || looks.look(Some(Signal::SIGKILL)));
+        }
+    }
+    // Here the folder goes, in both cases: the kernel can be killed also after its last word.
+    Ok(())
+}
+
+enum Seen {
+    Done,
+    Gone,
+}
+
+fn wait_for_the_end(folder: &PrivateFolder) -> std::io::Result<Seen> {
+    let mut life = OpenOptions::new()
+        .read(true)
+        .custom_flags(OFlag::O_NONBLOCK.bits())
+        .open(folder.life())?;
+    let mut word = [0; 1];
+    // The first look does not wait: without a writer it finds the end, and with one it finds nothing yet. So a kernel that
+    // was killed before this line is not waited for.
+    match life.read(&mut word) {
+        Ok(0) => return Ok(Seen::Gone),
+        Ok(_) => return Ok(Seen::Done),
+        Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+        Err(error) => return Err(error),
+    }
+    fcntl(&life, FcntlArg::F_SETFL(OFlag::empty()))?;
+    fs::write(folder.ready(), "")?;
+    loop {
+        match life.read(&mut word) {
+            Ok(0) => return Ok(Seen::Gone),
+            Ok(_) => return Ok(Seen::Done),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// SIGKILL until a look finds nobody for sure. Each look sends it.
+fn end_run(folder: &PrivateFolder, mut look: impl FnMut() -> Result<Look>) {
+    // The kernel may have been killed just after it started the command, when that was not in the sandbox yet and so looks
+    // like a stranger. From here on such a one ends by itself, because it begins with a look at this file (`run::QUOTAS`). One
+    // that has seen the file is in the sandbox already, and the looks below find it.
+    // intentionally ignored: only a program of the run can have closed the folder, so the command is not late.
+    let _ = fs::remove_file(folder.go());
+    let start = Instant::now();
+    // It never gives up: nobody comes after it.
+    while !matches!(look(), Ok(Look::Nobody)) {
+        // A program that changes its process all the time is caught only without a pause. What is still there after that time
+        // does not end for another reason, and is looked at now and then.
+        if start.elapsed() > HURRY {
+            thread::sleep(Duration::from_millis(50));
+        }
+        thread::yield_now();
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+mod tests {
+    use super::*;
+
+    /// A command that comes later finds the door closed, so the first look is late enough. And only one answer is the end: the
+    /// list of processes can fail, and a look can prove nothing.
+    #[test]
+    fn the_door_is_closed_before_the_first_look_and_only_nobody_is_the_end() {
+        let folder = PrivateFolder::new().unwrap();
+        let mut answers = [
+            Ok(Look::Unsure),
+            Err(unavailable("the processes cannot be listed")),
+            Ok(Look::Found(3)),
+            Ok(Look::Unsure),
+            Ok(Look::Nobody),
+        ]
+        .into_iter();
+        end_run(&folder, || {
+            assert!(!folder.go().exists());
+            answers.next().unwrap()
+        });
+        assert_eq!(answers.count(), 0);
+    }
+}

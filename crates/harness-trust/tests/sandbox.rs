@@ -7,6 +7,9 @@
 #![cfg(target_os = "macos")]
 #![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
+mod common;
+
+use common::{probe_path, warden};
 use harness_trust::Code;
 use harness_trust::sandbox::{End, Outcome, Overlay, Sandbox, SandboxSpec, Stop, git_folders};
 use std::fs;
@@ -18,27 +21,6 @@ use std::time::{Duration, Instant};
 
 const REFUSED: &str = "refused";
 const REACHED: &str = "not refused";
-
-/// The probe program. It is an example: `cargo test -p harness-trust` builds it into `<target>/debug/examples`.
-fn probe_path() -> PathBuf {
-    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"),
-        PathBuf::from,
-    );
-    let probe = target.join("debug/examples/trust-probe");
-    assert!(
-        probe.exists(),
-        "the probe is missing: run `cargo test -p harness-trust`, which builds examples"
-    );
-    // `cargo test --test sandbox` does not build examples, and an old probe would answer for a new one.
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/trust-probe.rs");
-    let changed = |path: &Path| fs::metadata(path).unwrap().modified().unwrap();
-    assert!(
-        changed(&probe) >= changed(&source),
-        "the probe is older than its source: run `cargo build -p harness-trust --example trust-probe`"
-    );
-    probe.canonicalize().unwrap()
-}
 
 struct Place {
     _folder: tempfile::TempDir,
@@ -82,7 +64,7 @@ fn place() -> Place {
 
 impl Place {
     fn sandbox(&self) -> Sandbox {
-        Sandbox::of_this_machine()
+        Sandbox::of_this_machine(warden())
             .unwrap()
             .also_closed(&self.home)
             .unwrap()
@@ -512,6 +494,87 @@ fn a_refused_program_does_not_start() {
     assert_eq!(outside(&["start", "/usr/bin/defaults"]), REACHED);
     assert_eq!(place.inside(&["start", "/usr/bin/defaults"]), REFUSED);
     assert_eq!(place.inside(&["start", "/usr/bin/true"]), REACHED);
+}
+
+/// The keychain, the clipboard, Apple events and the desktop, by their real names. The program in the sandbox asks the system
+/// whether it may reach them. It does not try, so nothing of the owner is touched, whatever the answer is.
+#[test]
+fn the_system_refuses_the_real_services_programs_and_places() {
+    let place = place();
+    let asked = |words: [&str; 3], expected: &str| {
+        let [operation, kind, name] = words;
+        let words = ["policy", operation, kind, name];
+        assert_eq!(outside(&words), REACHED, "outside: {words:?}");
+        assert_eq!(place.inside(&words), expected, "inside: {words:?}");
+    };
+    for service in [
+        "com.apple.SecurityServer",
+        "com.apple.securityd.xpc",
+        "com.apple.secd",
+        "com.apple.pasteboard.1",
+        "com.apple.coreservices.appleevents",
+        "com.apple.coreservices.launchservicesd",
+    ] {
+        asked(["mach-lookup", "service", service], REFUSED);
+    }
+    for program in [
+        "/bin/launchctl",
+        "/usr/bin/osascript",
+        "/usr/bin/open",
+        "/usr/bin/security",
+        "/usr/bin/pbpaste",
+        "/usr/bin/pbcopy",
+        "/usr/bin/defaults",
+        "/usr/sbin/screencapture",
+    ] {
+        asked(["process-exec*", "path", program], REFUSED);
+    }
+    // For a path that is not there the answer is no with and without a sandbox, so it proves nothing. Homebrew has one of the two.
+    let of_homebrew = ["/opt/homebrew/var", "/usr/local/var"];
+    let there = of_homebrew
+        .into_iter()
+        .filter(|path| Path::new(path).exists());
+    for folder in [
+        "/Volumes",
+        "/Users/Shared",
+        "/Library/Keychains",
+        "/private/tmp",
+        "/private/var/tmp",
+        "/private/var/folders",
+    ]
+    .into_iter()
+    .chain(there)
+    {
+        asked(["file-read-data", "path", folder], REFUSED);
+        asked(["file-write-data", "path", folder], REFUSED);
+    }
+    // The same questions have another answer for what is open.
+    asked(["process-exec*", "path", "/usr/bin/true"], REACHED);
+    asked(["file-read-data", "path", text(&place.project)], REACHED);
+    asked(["file-write-data", "path", text(&place.project)], REACHED);
+}
+
+/// The question about a service is really about its name: a profile that opens one made-up name is told apart from another.
+#[test]
+fn the_question_about_a_service_is_about_its_name() {
+    let profile = "(version 1)(allow default)(deny mach-lookup)(allow mach-lookup (global-name \"com.example.open\"))";
+    let ask = |name: &str| {
+        let done = Command::new("/usr/bin/sandbox-exec")
+            .args([
+                "-p",
+                profile,
+                text(&probe_path()),
+                "policy",
+                "mach-lookup",
+                "service",
+                name,
+            ])
+            .output()
+            .unwrap();
+        String::from_utf8(done.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(ask("com.example.open"), REACHED);
+    assert_eq!(ask("com.example.closed"), REFUSED);
 }
 
 #[test]

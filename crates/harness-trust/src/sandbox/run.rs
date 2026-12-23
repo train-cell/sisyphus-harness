@@ -1,12 +1,13 @@
 //! Starts a command behind its wall, watches it, and ends it with everything that it started.
 
 use super::folder::{PrivateFolder, SIGN};
+use super::members::{self, Look, Looks};
 use super::plan::Plan;
 use super::wall::{Wall, unavailable};
-use super::{Limits, bridge, members};
+use super::warden::{Warden, Watched};
+use super::{Limits, bridge};
 use crate::error::{Code, Result, TrustError, io_error};
-use nix::errno::Errno;
-use nix::sys::signal::{Signal, kill, killpg};
+use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use std::io::{Read, Write};
 use std::os::unix::process::ExitStatusExt;
@@ -16,9 +17,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Sets the quotas that the system keeps for each process, then becomes the command. A process can lower them and never
-/// raise them. The number of processes may already be limited more strictly, so only that line may fail.
-const QUOTAS: &str = r#"ulimit -c 0 && ulimit -t "$1" && ulimit -f "$2" && ulimit -n "$3" || exit 126
+/// Looks whether the run may still begin (`warden::end_run`), sets the quotas that the system keeps for each process, then
+/// becomes the command. A process can lower them and never raise them. The number of processes may already be limited more
+/// strictly, so only that line may fail.
+const QUOTAS: &str = r#"[ -e "$1" ] || exit 126
+shift
+ulimit -c 0 && ulimit -t "$1" && ulimit -f "$2" && ulimit -n "$3" || exit 126
 ulimit -u "$4" 2>/dev/null
 shift 4
 exec "$@""#;
@@ -123,8 +127,14 @@ impl Captured {
 }
 
 /// The words before the command that set its quotas.
-fn with_quotas(limits: &Limits, processes: usize, argv: &[String]) -> Vec<String> {
-    let numbers = [
+fn with_quotas(
+    folder: &PrivateFolder,
+    limits: &Limits,
+    processes: usize,
+    argv: &[String],
+) -> Vec<String> {
+    let first = [
+        folder.go().to_string_lossy().into_owned(),
         limits.cpu_seconds.to_string(),
         // Shells count in 512 or in 1024 bytes. So it is the limit or half of it, and never more.
         (limits.file_bytes / 1024).to_string(),
@@ -134,7 +144,7 @@ fn with_quotas(limits: &Limits, processes: usize, argv: &[String]) -> Vec<String
     let start = ["/bin/sh", "-c", QUOTAS, "sh"].map(str::to_owned);
     start
         .into_iter()
-        .chain(numbers)
+        .chain(first)
         .chain(argv.iter().cloned())
         .collect()
 }
@@ -178,7 +188,7 @@ fn check(wall: &Wall, folder: &PrivateFolder, limits: &Limits, processes: usize)
         name(folder.canary()),
         "-".to_owned(),
     ];
-    let (mut child, captured) = start(wall, &with_quotas(limits, processes, &argv), 4096)?;
+    let (mut child, captured) = start(wall, &with_quotas(folder, limits, processes, &argv), 4096)?;
     let deadline = Instant::now() + CHECK;
     // Either it complains about the second file, or it printed it.
     let has_answer = || {
@@ -223,14 +233,35 @@ fn check(wall: &Wall, folder: &PrivateFolder, limits: &Limits, processes: usize)
     Ok(())
 }
 
+/// Runs the command with a warden beside it. After an error the warden looks for what may be left: only an outcome says that
+/// nothing is.
 pub(super) fn run(
     wall: &Wall,
     plan: &Plan,
     folder: &PrivateFolder,
     stop: &Stop,
+    warden: Option<&Warden>,
+) -> Result<Outcome> {
+    let mut watched = warden.map(|warden| warden.start(folder)).transpose()?;
+    let outcome = run_watched(wall, plan, folder, stop, watched.as_mut())?;
+    if let Some(watched) = watched {
+        watched.dismiss();
+    }
+    Ok(outcome)
+}
+
+fn run_watched(
+    wall: &Wall,
+    plan: &Plan,
+    folder: &PrivateFolder,
+    stop: &Stop,
+    mut warden: Option<&mut Watched<'_>>,
 ) -> Result<Outcome> {
     let processes = members::of_user()?.len();
     check(wall, folder, &plan.limits, processes)?;
+    if let Some(warden) = &mut warden {
+        warden.wait_until_ready()?;
+    }
     let begin = Instant::now();
     if stop.is_set() {
         return Ok(Outcome {
@@ -255,7 +286,7 @@ pub(super) fn run(
     };
     let (mut child, captured) = start(
         wall,
-        &with_quotas(&plan.limits, processes, &argv),
+        &with_quotas(folder, &plan.limits, processes, &argv),
         plan.limits.output_bytes,
     )?;
     if let Some(mut to) = child.stdin.take() {
@@ -265,17 +296,26 @@ pub(super) fn run(
             let _ = to.write_all(&input);
         });
     }
-    let (status, why) = watch(&mut child, &captured, plan.limits.wall, stop);
+    let mut has_warden = true;
+    let (status, why) = watch(&mut child, &captured, plan.limits.wall, || {
+        has_warden = warden.as_mut().is_none_or(|warden| warden.is_there());
+        stop.is_set() || !has_warden
+    });
     let mut left_behind = 0;
     if status.is_none() {
         ask_to_end(&mut child, folder, plan.limits.grace);
     } else {
-        left_behind = members::of_run(folder)?.len();
+        left_behind = still_there(folder)?;
         if left_behind > 0 {
             ask_to_end(&mut child, folder, plan.limits.grace);
         }
     }
     let status = end_all(&mut child, folder)?.or(status);
+    if !has_warden {
+        return Err(teardown(
+            "the warden of the sandbox ended, so the command was stopped",
+        ));
+    }
     let [stdout, stderr] = captured.finish();
     let over = captured
         .is_over
@@ -306,7 +346,7 @@ fn watch(
     child: &mut Child,
     captured: &Captured,
     wall: Duration,
-    stop: &Stop,
+    mut is_stopped: impl FnMut() -> bool,
 ) -> (Option<ExitStatus>, Option<End>) {
     let deadline = Instant::now() + wall;
     let mut pause = Duration::from_millis(1);
@@ -314,7 +354,7 @@ fn watch(
         if let Ok(Some(status)) = child.try_wait() {
             return (Some(status), None);
         }
-        let why = if stop.is_set() {
+        let why = if is_stopped() {
             Some(End::Stopped)
         } else if captured.is_over.load(Ordering::SeqCst) {
             Some(End::OutputLimit)
@@ -331,25 +371,30 @@ fn watch(
     }
 }
 
+/// How many processes of the run are there, after the command itself has ended.
+fn still_there(folder: &PrivateFolder) -> Result<usize> {
+    let start = Instant::now();
+    let mut looks = Looks::new(folder);
+    loop {
+        match looks.look(None)? {
+            Look::Found(count) => return Ok(count),
+            Look::Nobody => return Ok(0),
+            Look::Unsure if start.elapsed() > TEARDOWN => {
+                return Err(teardown("the processes of the sandbox cannot be counted"));
+            }
+            Look::Unsure => {}
+        }
+    }
+}
+
 /// Sends a signal to the group, as long as the command itself was not collected, and to every process that left it. The number
 /// of a group is free for others after its command was collected, so then only checked processes get the signal.
-fn send(child: &mut Child, folder: &PrivateFolder, signal: Signal) -> Result<usize> {
+fn send(child: &mut Child, looks: &mut Looks<'_>, signal: Signal) -> Result<Look> {
     if matches!(child.try_wait(), Ok(None)) {
         // intentionally ignored: a group that has just ended needs no signal.
         let _ = killpg(Pid::from_raw(child.id().cast_signed()), signal);
     }
-    let members = members::of_run(folder)?;
-    for pid in &members {
-        match kill(*pid, signal) {
-            Ok(()) | Err(Errno::ESRCH) => {}
-            Err(error) => {
-                return Err(teardown(&format!(
-                    "a process of the sandbox cannot be stopped: {error}"
-                )));
-            }
-        }
-    }
-    Ok(members.len())
+    looks.look(Some(signal))
 }
 
 fn teardown(message: &str) -> TrustError {
@@ -359,37 +404,34 @@ fn teardown(message: &str) -> TrustError {
 /// SIGTERM, and time to end. What does not work here is found by `end_all`.
 fn ask_to_end(child: &mut Child, folder: &PrivateFolder, grace: Duration) {
     let deadline = Instant::now() + grace;
-    let mut left = send(child, folder, Signal::SIGTERM);
-    while !matches!(left, Ok(0) | Err(_)) && Instant::now() < deadline {
+    let mut looks = Looks::new(folder);
+    let mut left = send(child, &mut looks, Signal::SIGTERM);
+    while !matches!(left, Ok(Look::Nobody) | Err(_)) && Instant::now() < deadline {
         thread::sleep(PAUSE);
-        left = members::of_run(folder).map(|members| members.len());
+        left = looks.look(None);
     }
 }
 
-/// SIGKILL until two looks in a row find nobody. A process can make a child between a look and its end, so one look is not
-/// enough.
+/// SIGKILL until a look finds nobody for sure. A process can make a child between a look and its end, so what was found is
+/// never the end.
 fn end_all(child: &mut Child, folder: &PrivateFolder) -> Result<Option<ExitStatus>> {
     let start = Instant::now();
-    let mut quiet = 0;
+    let mut looks = Looks::new(folder);
     let mut status = None;
-    while quiet < 2 {
-        if start.elapsed() > TEARDOWN {
-            return Err(teardown("processes of the sandbox are still running"));
-        }
-        let found = send(child, folder, Signal::SIGKILL)?;
+    loop {
+        let look = send(child, &mut looks, Signal::SIGKILL)?;
         if let Ok(Some(ended)) = child.try_wait() {
             status = Some(ended);
         }
-        quiet = if found == 0 && status.is_some() {
-            quiet + 1
-        } else {
-            0
-        };
-        if quiet < 2 {
-            thread::sleep(Duration::from_millis(2));
+        if look == Look::Nobody && status.is_some() {
+            return Ok(status);
         }
+        if start.elapsed() > TEARDOWN {
+            return Err(teardown("processes of the sandbox are still running"));
+        }
+        // Without a pause: only so a program that changes its process all the time is caught.
+        thread::yield_now();
     }
-    Ok(status)
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -411,11 +453,18 @@ mod tests {
         (folder, spec, project.join("started"))
     }
 
+    /// It ends at once and watches over nothing. The checks before it refuse first in these tests, and
+    /// `without_a_warden_nothing_runs` shows that it is never enough.
+    fn stand_in() -> Warden {
+        Warden::at(Path::new("/usr/bin/true"))
+    }
+
     fn refused_with(program: &str) -> TrustError {
         let (_folder, spec, trace) = case();
         let sandbox = Sandbox {
             closed: Vec::new(),
             program: PathBuf::from(program),
+            warden: stand_in(),
         };
         let error = sandbox.run(&spec, &Stop::default()).unwrap_err();
         assert!(!trace.exists(), "{program}");
@@ -439,6 +488,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn without_a_warden_nothing_runs() {
+        for program in ["/usr/bin/true", "/usr/bin/false", "/no/such/program"] {
+            let (_folder, spec, trace) = case();
+            let sandbox = Sandbox::of_this_machine(Warden::at(Path::new(program))).unwrap();
+            let error = sandbox.run(&spec, &Stop::default()).unwrap_err();
+            assert_eq!(error.code(), Code::SandboxUnavailable, "{program}");
+            assert!(error.message().contains("warden"), "{program}: {error}");
+            assert!(!trace.exists(), "{program}");
+        }
+    }
+
     /// The same run with a profile that this crate would never write.
     fn run_behind(text: impl Fn(&PrivateFolder) -> String) -> (Result<Outcome>, bool) {
         let (_folder, spec, trace) = case();
@@ -446,7 +507,7 @@ mod tests {
         let folder = PrivateFolder::new().unwrap();
         let mut wall = Wall::new(Path::new("/usr/bin/sandbox-exec"), &plan, &folder).unwrap();
         wall.replace_profile(text(&folder));
-        let result = run(&wall, &plan, &folder, &Stop::default());
+        let result = run(&wall, &plan, &folder, &Stop::default(), Some(&stand_in()));
         (result, trace.exists())
     }
 
@@ -474,6 +535,25 @@ mod tests {
             (result.unwrap_err().code(), started),
             (Code::SandboxUnavailable, false)
         );
+    }
+
+    /// The kernel was killed just after it had started a command, and the command comes to its sandbox when the warden has
+    /// looked already.
+    #[test]
+    fn a_command_that_comes_after_the_warden_does_not_begin() {
+        let (_folder, spec, trace) = case();
+        let plan = Plan::new(&spec, &[]).unwrap();
+        let folder = PrivateFolder::new().unwrap();
+        let wall = Wall::new(Path::new("/usr/bin/sandbox-exec"), &plan, &folder).unwrap();
+        let begin = || {
+            let argv = with_quotas(&folder, &plan.limits, 1000, &plan.argv);
+            let (mut child, _) = start(&wall, &argv, 1000).unwrap();
+            child.wait().unwrap().code()
+        };
+        std::fs::remove_file(folder.go()).unwrap();
+        assert_eq!((begin(), trace.exists()), (Some(126), false));
+        std::fs::write(folder.go(), "").unwrap();
+        assert_eq!((begin(), trace.exists()), (Some(0), true));
     }
 
     #[test]
