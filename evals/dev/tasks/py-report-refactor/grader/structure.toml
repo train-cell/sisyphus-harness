@@ -1,0 +1,24 @@
+# The refactor must call both helpers from monthly_report, and keep money, summary_line and
+# header exactly as they were.
+
+[[calls]]
+file = "reports/render.py"
+caller = "monthly_report"
+callee = "row_lines"
+
+[[calls]]
+file = "reports/render.py"
+caller = "monthly_report"
+callee = "total_line"
+
+[[unchanged]]
+file = "reports/render.py"
+name = "money"
+
+[[unchanged]]
+file = "reports/render.py"
+name = "summary_line"
+
+[[unchanged]]
+file = "reports/render.py"
+name = "header"

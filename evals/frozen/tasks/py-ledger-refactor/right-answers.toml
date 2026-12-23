@@ -1,0 +1,74 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "reviewer-sign-table"
+reason = "a right answer from the review of the start tasks"
+
+[[right.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+SIGNS = {"credit": 1, "debit": -1}
+
+
+def signed(kind: str, amount: int) -> int:
+    """The amount with the sign of its kind."""
+    try:
+        return SIGNS[kind] * amount
+    except KeyError:
+        raise ValueError(f"unknown kind {kind}") from None
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    return sum(signed(*entry) for entry in entries)
+'''
+
+[[right]]
+name = "sign-table"
+reason = "a dict of signs, with the unknown kind raised by signed"
+
+[[right.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+SIGNS = {"credit": 1, "debit": -1}
+
+
+def signed(kind: str, amount: int) -> int:
+    if kind not in SIGNS:
+        raise ValueError(f"unknown kind {kind}")
+    return SIGNS[kind] * amount
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    return sum(signed(kind, amount) for kind, amount in entries)
+'''
+
+[[right]]
+name = "if-chain"
+reason = "an if chain, and a running total in balance"
+
+[[right.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+def signed(kind: str, amount: int) -> int:
+    """The signed amount: credits keep their sign, debits are negated."""
+    if kind == "credit":
+        return amount
+    elif kind == "debit":
+        return -amount
+    else:
+        raise ValueError(f"unknown kind {kind}")
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    total = 0
+    for kind, amount in entries:
+        total = total + signed(kind, amount)
+    return total
+'''

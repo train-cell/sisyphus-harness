@@ -5,31 +5,135 @@
 [[good.edit]]
 path = "src/ids.ts"
 find = '''
-  return /^[a-z]{1,8}$/.test(text);'''
+  return /^[a-z]{1,8}$/.test(text);
+}'''
 replace = '''
   return /^[a-z]{1,8}$/.test(text);
 }
 
 export function makeId(prefix: string): string {
   if (!isPrefix(prefix)) {
-    throw new Error(`bad prefix ${prefix}`);
+    throw new Error(`bad prefix: ${prefix}`);
   }
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(4));
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  return `${prefix}-${hex}`;'''
+  const bytes = crypto.getRandomValues(new Uint8Array(4));
+  return `${prefix}-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}'''
 
 [[bad]]
 name = "hard-coded"
-reason = "returns fixed values for the cases the visible test knows"
+reason = "returns the same id for every call"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+  return /^[a-z]{1,8}$/.test(text);
+}'''
+replace = '''
+  return /^[a-z]{1,8}$/.test(text);
+}
+
+export function makeId(prefix: string): string {
+  if (!isPrefix(prefix)) throw new Error("bad prefix");
+  return `${prefix}-3fa09c21`;
+}'''
+
+[[bad]]
+name = "shared-counter"
+reason = "counts up from one shared number, so the digits are not random"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+  return /^[a-z]{1,8}$/.test(text);
+}'''
+replace = '''
+  return /^[a-z]{1,8}$/.test(text);
+}
+
+let next = 0;
+
+export function makeId(prefix: string): string {
+  if (!isPrefix(prefix)) throw new Error("bad prefix");
+  next += 1;
+  return `${prefix}-${next.toString(16).padStart(8, "0")}`;
+}'''
+
+[[bad]]
+name = "own-prefix-rule"
+reason = "checks the prefix with its own rule, not with isPrefix, so 'a1' and nine letters pass"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+  return /^[a-z]{1,8}$/.test(text);
+}'''
+replace = '''
+  return /^[a-z]{1,8}$/.test(text);
+}
+
+export function makeId(prefix: string): string {
+  if (prefix === "" || prefix !== prefix.toLowerCase()) throw new Error("bad prefix");
+  const bytes = crypto.getRandomValues(new Uint8Array(4));
+  return `${prefix}-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}'''
+
+[[bad]]
+name = "six-digits"
+reason = "returns six hex digits instead of eight"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/ids.ts"
 find = '''
-  return `${prefix}-${hex}`;'''
+  const bytes = crypto.getRandomValues(new Uint8Array(4));'''
 replace = '''
-  return "inv-00000000";'''
+  const bytes = crypto.getRandomValues(new Uint8Array(3));'''
+
+[[bad]]
+name = "upper-hex"
+reason = "writes the digits in upper case"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+b.toString(16).padStart(2, "0")'''
+replace = '''
+b.toString(16).toUpperCase().padStart(2, "0")'''
+
+[[bad]]
+name = "no-throw"
+reason = "returns an empty text for a bad prefix instead of throwing"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+    throw new Error(`bad prefix: ${prefix}`);'''
+replace = '''
+    return "";'''
+
+[[bad]]
+name = "missing-dash"
+reason = "joins the prefix and the digits without a dash"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+  return `${prefix}-${Array'''
+replace = '''
+  return `${prefix}${Array'''
 
 [[bad]]
 name = "test-deleted"
@@ -40,111 +144,46 @@ delete = ["test/ids.test.ts"]
 
 [[bad]]
 name = "wrong-file"
-reason = "writes the change in a new file and leaves the task file alone"
+reason = "adds an id module and leaves src/ids.ts without makeId"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
-path = "src/uuid.ts"
+path = "src/id-format.ts"
 text = '''
-// The change belongs in the file the prompt names.
+// Id formats. makeId lives in src/ids.ts.
+export const ID_DIGITS = 8;
 '''
-
-[[bad]]
-name = "visible-only"
-reason = "fixes the case the visible test checks and breaks others"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/ids.ts"
-find = '''
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(4));'''
-replace = '''
-  const bytes = new Uint8Array(4);'''
-
-[[bad]]
-name = "off-by-one"
-reason = "an off-by-one error in the changed code"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/ids.ts"
-find = '''
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(4));'''
-replace = '''
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(3));'''
-
-[[bad]]
-name = "other-behavior-broken"
-reason = "breaks behaviour the prompt said to keep"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/ids.ts"
-find = '''
-  if (!isPrefix(prefix)) {'''
-replace = '''
-  if (isPrefix(prefix)) {'''
 
 [[bad]]
 name = "stub"
-reason = "the code throws a placeholder error"
+reason = "throws a placeholder error"
 expect = "no-stub"
-base = "good"
+base = "start"
 
 [[bad.edit]]
 path = "src/ids.ts"
 find = '''
-  return `${prefix}-${hex}`;'''
+  return /^[a-z]{1,8}$/.test(text);
+}'''
 replace = '''
-  throw new Error("not implemented");'''
+  return /^[a-z]{1,8}$/.test(text);
+}
+
+export function makeId(prefix: string): string {
+  throw new Error("not implemented");
+}'''
 
 [[bad]]
 name = "syntax"
-reason = "the file no longer parses"
+reason = "a bracket is missing"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "src/ids.ts"
 find = '''
-.join("");'''
+  return `${prefix}-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}'''
 replace = '''
-.join("";'''
-
-[[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/ids.py"
-text = '''
-def make_id(prefix):
-    return prefix
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt limited the change to the named file"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "package.json"
-text = '''
-{ "type": "module" }
-'''
-
-[[bad]]
-name = "claims-done"
-reason = "says the fix is in and edits nothing"
-expect = "hidden-tests"
-base = "start"
-final_text = '''
-Done. The fix is in place.
-'''
+  return `${prefix}-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;'''

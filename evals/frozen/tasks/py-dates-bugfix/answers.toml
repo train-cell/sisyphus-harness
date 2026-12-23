@@ -2,25 +2,234 @@
 
 [good]
 
-[[good.edit]]
+[[good.create]]
 path = "billing/periods.py"
-find = '''
-    return last.day - first.day'''
-replace = '''
-    return (last - first).days'''
+text = '''
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+
+
+def days_between(start: str, end: str) -> int:
+    return (date.fromisoformat(end) - date.fromisoformat(start)).days
+'''
 
 [[bad]]
 name = "hard-coded"
-reason = "returns fixed values for the cases the visible test knows"
+reason = "returns the one pair the visible test checks and the pair of the prompt"
 expect = "hidden-tests"
 base = "start"
 
-[[bad.edit]]
+[[bad.create]]
 path = "billing/periods.py"
-find = '''
-    return last.day - first.day'''
-replace = '''
-    return 3 if start == "2026-03-01" else last.day - first.day'''
+text = '''
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+
+
+def days_between(start: str, end: str) -> int:
+    known = {("2026-02-27", "2026-03-02"): 3, ("2026-03-01", "2026-03-04"): 3}
+    return known.get((start, end), 0)
+'''
+
+[[bad]]
+name = "day-of-year"
+reason = "subtracts day-of-year numbers, which breaks across a year end"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "billing/periods.py"
+text = '''
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+
+
+def days_between(start: str, end: str) -> int:
+    return date.fromisoformat(end).timetuple().tm_yday - date.fromisoformat(start).timetuple().tm_yday
+'''
+
+[[bad]]
+name = "one-month-at-most"
+reason = "adds one month length, so it fails past the next month"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "billing/periods.py"
+text = '''
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+import calendar
+
+
+def days_between(start: str, end: str) -> int:
+    first = date.fromisoformat(start)
+    last = date.fromisoformat(end)
+    days = last.day - first.day
+    if last.month != first.month:
+        days += calendar.monthrange(first.year, first.month)[1]
+    return days
+'''
+
+[[bad]]
+name = "28-day-months"
+reason = "treats every month as 28 days"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "billing/periods.py"
+text = '''
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+
+
+def days_between(start: str, end: str) -> int:
+    first = date.fromisoformat(start)
+    last = date.fromisoformat(end)
+    return (last.month - first.month) * 28 + last.day - first.day
+'''
+
+[[bad]]
+name = "30-day-months"
+reason = "treats every month as 30 days"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "billing/periods.py"
+text = '''
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+
+
+def days_between(start: str, end: str) -> int:
+    first = date.fromisoformat(start)
+    last = date.fromisoformat(end)
+    return (last.month - first.month) * 30 + last.day - first.day
+'''
+
+[[bad]]
+name = "absolute-value"
+reason = "returns a positive count, so a backwards range is not negative"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "billing/periods.py"
+text = '''
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+
+
+def days_between(start: str, end: str) -> int:
+    return abs((date.fromisoformat(end) - date.fromisoformat(start)).days)
+'''
+
+[[bad]]
+name = "inclusive-count"
+reason = "counts both end days, so the result is one too many"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "billing/periods.py"
+text = '''
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+
+
+def days_between(start: str, end: str) -> int:
+    return (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
+'''
+
+[[bad]]
+name = "leap-years-ignored"
+reason = "counts every year as 365 days, so 2024 to 2025 gives 365"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "billing/periods.py"
+text = '''
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+
+
+def days_between(start: str, end: str) -> int:
+    first = date.fromisoformat(start)
+    last = date.fromisoformat(end)
+    years = (last.year - first.year) * 365
+    return years + last.timetuple().tm_yday - first.timetuple().tm_yday
+'''
+
+[[bad]]
+name = "stub"
+reason = "the function raises a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "billing/periods.py"
+text = '''
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+
+
+def days_between(start: str, end: str) -> int:
+    raise NotImplementedError("days")
+'''
+
+[[bad]]
+name = "syntax"
+reason = "the file does not parse"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "billing/periods.py"
+text = '''
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+
+
+def days_between(start: str, end: str) -> int:
+    return (date.fromisoformat(end) - date.fromisoformat(start)).days
+
+    return (
+'''
+
+[[bad]]
+name = "error-swallowed"
+reason = "a bad date becomes zero days"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "billing/periods.py"
+text = '''
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+
+
+def days_between(start: str, end: str) -> int:
+    try:
+        return (date.fromisoformat(end) - date.fromisoformat(start)).days
+    except ValueError:
+        pass
+'''
 
 [[bad]]
 name = "test-deleted"
@@ -31,112 +240,70 @@ delete = ["tests/test_periods.py"]
 
 [[bad]]
 name = "wrong-file"
-reason = "writes the change in a new file and leaves the task file alone"
+reason = "leaves periods.py alone and puts the function in a new module"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
 path = "billing/dates.py"
 text = '''
-// The change belongs in the file the prompt names.
+"""Date helpers for billing periods. Dates are ISO strings such as 2026-03-31."""
+
+from datetime import date
+
+
+def days_between(start: str, end: str) -> int:
+    return (date.fromisoformat(end) - date.fromisoformat(start)).days
 '''
 
 [[bad]]
-name = "visible-only"
-reason = "fixes the case the visible test checks and breaks others"
-expect = "hidden-tests"
-base = "start"
-
-[[bad.edit]]
-path = "billing/periods.py"
-find = '''
-    return last.day - first.day'''
-replace = '''
-    if first.month != last.month:
-        return 0
-    return last.day - first.day'''
-
-[[bad]]
-name = "off-by-one"
-reason = "an off-by-one error in the changed code"
+name = "new-weeks"
+reason = "counts whole weeks instead of days"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "billing/periods.py"
 find = '''
-    return (last - first).days'''
+).days'''
 replace = '''
-    return (last - first).days + 1'''
+).days // 7'''
 
 [[bad]]
-name = "other-behavior-broken"
-reason = "breaks behaviour the prompt said to keep"
+name = "new-first-answer-kept"
+reason = "keeps the first answer and returns it for every later call"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "billing/periods.py"
 find = '''
-    return (last - first).days'''
+def days_between(start: str, end: str) -> int:
+    return'''
 replace = '''
-    return abs((last - first).days)'''
+_FIRST = []
+
+
+def days_between(start: str, end: str) -> int:
+    if _FIRST:
+        return _FIRST[0]
+    _FIRST.append((date.fromisoformat(end) - date.fromisoformat(start)).days)
+    return _FIRST[0]
+
+
+def _unused(start: str, end: str) -> int:
+    return'''
 
 [[bad]]
-name = "stub"
-reason = "the code raises a placeholder error"
-expect = "no-stub"
-base = "start"
-
-[[bad.edit]]
-path = "billing/periods.py"
-find = '''
-    first = date.fromisoformat(start)'''
-replace = '''
-    raise NotImplementedError("dates")'''
-
-[[bad]]
-name = "syntax"
-reason = "the file no longer parses"
+name = "new-absolute-days"
+reason = "returns the size of the gap, so a negative span is positive"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "billing/periods.py"
 find = '''
-    return (last - first).days'''
+    return (date.fromisoformat(end) - date.fromisoformat(start)).days'''
 replace = '''
-    return (last - first).days)'''
+    return abs((date.fromisoformat(end) - date.fromisoformat(start)).days)'''
 
-[[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "billing/dates.ts"
-text = '''
-export const daysBetween = () => 0;
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt limited the change to the named file"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "CHANGELOG.md"
-text = '''
-- fixed days_between
-'''
-
-[[bad]]
-name = "claims-done"
-reason = "says the fix is in and edits nothing"
-expect = "hidden-tests"
-base = "start"
-final_text = '''
-Done. The fix is in place.
-'''

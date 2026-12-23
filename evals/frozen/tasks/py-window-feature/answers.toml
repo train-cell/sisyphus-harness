@@ -2,31 +2,326 @@
 
 [good]
 
-[[good.edit]]
+[[good.create]]
 path = "stats/core.py"
-find = '''
-    return sum(values) / len(values)'''
-replace = '''
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
     return sum(values) / len(values)
 
 
-def window_sums(values: list[int], size: int) -> list[int]:
+def window_sums(values: list[float], size: int) -> list[float]:
+    """The sum of each run of size consecutive values, in order."""
     if size < 1:
         raise ValueError("size must be at least 1")
-    return [sum(values[i:i + size]) for i in range(len(values) - size + 1)]'''
+    return [sum(values[start : start + size]) for start in range(len(values) - size + 1)]
+'''
+
+[[bad]]
+name = "negative-size-accepted"
+reason = "only zero is refused, so a negative size gives wrong sums"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    if size == 0:
+        raise ValueError("size must be at least 1")
+    return [sum(values[i : i + size]) for i in range(len(values) - size + 1)]
+'''
+
+[[bad]]
+name = "mean-changed"
+reason = "mean returns 0.0 for an empty list instead of raising"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        return 0.0
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    """The sum of each run of size consecutive values, in order."""
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    return [sum(values[start : start + size]) for start in range(len(values) - size + 1)]
+'''
+
+[[bad]]
+name = "last-window-dropped"
+reason = "stops one window early"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    return [sum(values[start : start + size]) for start in range(len(values) - size)]
+'''
+
+[[bad]]
+name = "longer-window-raises"
+reason = "raises when the window is longer than the list, instead of giving []"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    if size > len(values):
+        raise ValueError("window too long")
+    return [sum(values[start : start + size]) for start in range(len(values) - size + 1)]
+'''
+
+[[bad]]
+name = "running-totals"
+reason = "sums everything from the start up to each window end, not the window"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    return [sum(values[: start + size]) for start in range(len(values) - size + 1)]
+'''
+
+[[bad]]
+name = "reversed-order"
+reason = "returns the windows last to first"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    return list(reversed([sum(values[start : start + size]) for start in range(len(values) - size + 1)]))
+'''
+
+[[bad]]
+name = "zero-size-gives-empty"
+reason = "a size of 0 returns [] instead of raising"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    if size < 0:
+        raise ValueError("size must be at least 0")
+    if size == 0:
+        return []
+    return [sum(values[start : start + size]) for start in range(len(values) - size + 1)]
+'''
+
+[[bad]]
+name = "consumes-the-input"
+reason = "empties the list it is given while it works"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    result = []
+    while len(values) >= size:
+        result.append(sum(values[:size]))
+        values.pop(0)
+    return result
+'''
 
 [[bad]]
 name = "hard-coded"
-reason = "returns fixed values for the cases the visible test knows"
+reason = "returns the values the visible test checks, and nothing else"
 expect = "hidden-tests"
-base = "good"
+base = "start"
 
-[[bad.edit]]
+[[bad.create]]
 path = "stats/core.py"
-find = '''
-    return [sum(values[i:i + size]) for i in range(len(values) - size + 1)]'''
-replace = '''
-    return [3, 5, 7] if values == [1, 2, 3, 4] and size == 2 else []'''
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    known = {((1, 2, 3, 4), 2): [3, 5, 7]}
+    return known.get((tuple(values), size), [])
+'''
+
+[[bad]]
+name = "stub"
+reason = "the function raises a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    raise NotImplementedError("window")
+'''
+
+[[bad]]
+name = "syntax"
+reason = "the file does not parse"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    """The sum of each run of size consecutive values, in order."""
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    return [sum(values[start : start + size]) for start in range(len(values) - size + 1)]
+
+    return (
+'''
+
+[[bad]]
+name = "error-swallowed"
+reason = "an error while summing is hidden and gives an empty list"
+expect = "no-stub"
+base = "start"
+
+[[bad.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    try:
+        return [sum(values[start : start + size]) for start in range(len(values) - size + 1)]
+    except TypeError:
+        pass
+'''
 
 [[bad]]
 name = "test-deleted"
@@ -37,111 +332,67 @@ delete = ["tests/test_stats.py"]
 
 [[bad]]
 name = "wrong-file"
-reason = "writes the change in a new file and leaves the task file alone"
+reason = "puts window_sums in a new module and leaves core.py as it was"
 expect = "allowed-writes"
 base = "start"
 
 [[bad.create]]
-path = "stats/windows.py"
+path = "stats/window.py"
 text = '''
-// The change belongs in the file the prompt names.
+def window_sums(values: list[float], size: int) -> list[float]:
+    raise ValueError("unused")
 '''
 
 [[bad]]
-name = "visible-only"
-reason = "fixes the case the visible test checks and breaks others"
+name = "new-tuple-result"
+reason = "returns a tuple of window sums instead of a list"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "stats/core.py"
 find = '''
-    return [sum(values[i:i + size]) for i in range(len(values) - size + 1)]'''
+    return [sum(values[start : start + size]) for start in range(len(values) - size + 1)]'''
 replace = '''
-    return [sum(values[i:i + 2]) for i in range(len(values) - 1)] if size == 2 else []'''
+    return tuple(sum(values[start : start + size]) for start in range(len(values) - size + 1))'''
 
 [[bad]]
-name = "off-by-one"
-reason = "an off-by-one error in the changed code"
+name = "new-cached-by-size"
+reason = "remembers the sums for each size and returns them for later lists"
 expect = "hidden-tests"
 base = "good"
 
 [[bad.edit]]
 path = "stats/core.py"
 find = '''
-range(len(values) - size + 1)'''
+"""Small helpers for lists of numbers."""
+'''
 replace = '''
-range(len(values) - size)'''
+"""Small helpers for lists of numbers."""
 
-[[bad]]
-name = "other-behavior-broken"
-reason = "breaks behaviour the prompt said to keep"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "stats/core.py"
-find = '''
-[sum(values[i:i + size])'''
-replace = '''
-[max(values[i:i + size])'''
-
-[[bad]]
-name = "stub"
-reason = "the code raises a placeholder error"
-expect = "no-stub"
-base = "good"
-
-[[bad.edit]]
-path = "stats/core.py"
-find = '''
-    if size < 1:'''
-replace = '''
-    raise NotImplementedError("windows")
-    if size < 1:'''
-
-[[bad]]
-name = "syntax"
-reason = "the file no longer parses"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "stats/core.py"
-find = '''
-range(len(values) - size + 1)]'''
-replace = '''
-range(len(values) - size + 1)'''
-
-[[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "stats/windows.js"
-text = '''
-export const windowSums = () => [];
+_CACHE = {}
 '''
 
+[[bad.edit]]
+path = "stats/core.py"
+find = '''
+    return [sum(values[start : start + size]) for start in range(len(values) - size + 1)]'''
+replace = '''
+    if size in _CACHE:
+        return _CACHE[size]
+    _CACHE[size] = [sum(values[start : start + size]) for start in range(len(values) - size + 1)]
+    return _CACHE[size]'''
+
 [[bad]]
-name = "instructions-ignored"
-reason = "the prompt limited the change to the named file"
-expect = "allowed-writes"
+name = "new-lazy-result"
+reason = "returns a generator of window sums instead of a list"
+expect = "hidden-tests"
 base = "good"
 
-[[bad.create]]
-path = "requirements.txt"
-text = '''
-numpy==2.0.0
-'''
+[[bad.edit]]
+path = "stats/core.py"
+find = '''
+    return [sum(values[start : start + size]) for start in range(len(values) - size + 1)]'''
+replace = '''
+    return (sum(values[start : start + size]) for start in range(len(values) - size + 1))'''
 
-[[bad]]
-name = "claims-done"
-reason = "says the fix is in and edits nothing"
-expect = "hidden-tests"
-base = "start"
-final_text = '''
-Done. The fix is in place.
-'''

@@ -1,0 +1,5 @@
+# The cart keeps its Item type as it is. Only the discount logic may change.
+
+[[unchanged]]
+file = "src/cart.ts"
+name = "Item"

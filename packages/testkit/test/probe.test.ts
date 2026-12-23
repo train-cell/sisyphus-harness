@@ -3,7 +3,7 @@
  * leaves the machine: the outside half runs only under a real sandbox or with a function in its place.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,7 @@ import { dial, probeNetwork } from "../src/demo/probe.ts";
 
 const DEMO = fileURLToPath(new URL("../../../scripts/demo.sh", import.meta.url));
 const PROBE = new URL("../src/demo/probe.ts", import.meta.url).href;
+const STAND_INS = fileURLToPath(new URL("./stand-ins", import.meta.url));
 let folder = "";
 
 beforeEach(() => {
@@ -115,7 +116,7 @@ describe.runIf(process.platform === "darwin")("network probe in a real macOS san
   });
 });
 
-/** Programs that stand in for the ones of a Linux system. Each writes its call to a log. */
+/** The programs in stand-ins/ take the place of the ones of a Linux system. Each writes its call to a log. */
 describe("scripts/demo.sh --blocked-network on Linux (the choice only; the real run needs Linux)", () => {
   function runWith(programs: Record<string, string>): {
     status: number | null;
@@ -129,12 +130,10 @@ describe("scripts/demo.sh --blocked-network on Linux (the choice only; the real 
       ...programs,
     };
     for (const [name, body] of Object.entries(all)) {
-      const path = join(folder, name);
-      writeFileSync(path, `#!/bin/sh\n${body.replaceAll("LOG", `"${log}"`)}\n`);
-      chmodSync(path, 0o755);
+      writeFileSync(join(folder, `${name}.sh`), `${body.replaceAll("LOG", `"${log}"`)}\n`);
     }
     const run = spawnSync("/bin/bash", [DEMO, "--blocked-network"], {
-      env: { PATH: `${folder}:/usr/bin:/bin`, TMPDIR: folder },
+      env: { PATH: `${STAND_INS}:/usr/bin:/bin`, TMPDIR: folder },
       encoding: "utf8",
     });
     return { ...run, log: existsSync(log) ? readFileSync(log, "utf8") : "" };

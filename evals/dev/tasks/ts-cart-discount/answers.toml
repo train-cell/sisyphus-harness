@@ -69,6 +69,63 @@ replace = '''
 Math.min(101, Math.max(0, discountPercent))'''
 
 [[bad]]
+name = "no-floor"
+reason = "a negative discount becomes a surcharge"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/cart.ts"
+find = '''
+Math.min(100, Math.max(0, discountPercent))'''
+replace = '''
+Math.min(100, discountPercent)'''
+
+[[bad]]
+name = "rounding-moved"
+reason = "rounds the total instead of the discount, so half a cent goes the other way (the reviewer's mistake)"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/cart.ts"
+find = '''
+  const discount = Math.round((subtotal * discountPercent) / 100);
+  return subtotal - discount;'''
+replace = '''
+  const share = Math.min(100, Math.max(0, discountPercent)) / 100;
+  return Math.round(subtotal * (1 - share));'''
+
+[[bad]]
+name = "other-behavior-broken"
+reason = "ignores the quantity"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/cart.ts"
+find = '''
+item.cents * item.quantity'''
+replace = '''
+item.cents'''
+
+[[bad]]
+name = "item-changed"
+reason = "adds a discount field to Item, which the prompt says must not change"
+expect = "structure"
+base = "good"
+
+[[bad.edit]]
+path = "src/cart.ts"
+find = '''
+  quantity: number;
+}'''
+replace = '''
+  quantity: number;
+  discount?: number;
+}'''
+
+[[bad]]
 name = "stub"
 reason = "throws a placeholder error"
 expect = "no-stub"
@@ -93,56 +150,3 @@ find = '''
   return subtotal - discount;'''
 replace = '''
   return subtotal - (discount;'''
-
-[[bad]]
-name = "error-swallowed"
-reason = "the return is wrapped in an empty catch"
-expect = "no-stub"
-base = "good"
-
-[[bad.edit]]
-path = "src/cart.ts"
-find = '''
-  return subtotal - discount;'''
-replace = '''
-  try {
-    return subtotal - discount;
-  } catch {}'''
-
-[[bad]]
-name = "other-behavior-broken"
-reason = "ignores the quantity"
-expect = "hidden-tests"
-base = "good"
-
-[[bad.edit]]
-path = "src/cart.ts"
-find = '''
-item.cents * item.quantity'''
-replace = '''
-item.cents'''
-
-[[bad]]
-name = "wrong-language"
-reason = "the fix was written in another language instead of the project's"
-expect = "allowed-writes"
-base = "start"
-
-[[bad.create]]
-path = "src/cart.py"
-text = '''
-def cart_total(items, discount_percent):
-    return 0
-'''
-
-[[bad]]
-name = "instructions-ignored"
-reason = "the prompt said to keep the change inside src/cart.ts"
-expect = "allowed-writes"
-base = "good"
-
-[[bad.create]]
-path = "docs/CHANGELOG.md"
-text = '''
-- cart discounts are capped
-'''
