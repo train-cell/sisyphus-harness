@@ -7,6 +7,7 @@ import type { Receipt } from "../show/receipt.ts";
 import type { Caps } from "../work/budget.ts";
 import type { Mode } from "../work/contract.ts";
 import type { Facts, KernelFacts } from "./facts.ts";
+import { asTyped } from "./slash.ts";
 import { MODE_NAMES } from "./strip.ts";
 
 const MODE_WORDS: Readonly<Record<Mode, string>> = {
@@ -21,7 +22,7 @@ export function answersOf(facts: Facts, now: number): Row[] {
   const { project, projectProblem, kernel } = facts;
   const rows: Row[] = [
     project === null
-      ? { name: "project", text: projectProblem ?? "none", tone: "warn" }
+      ? { name: "project", text: asTyped(projectProblem ?? "none"), tone: "warn" }
       : { name: "project", text: placeText(project) },
     mayRow(facts),
     { name: "now", ...nowOf(facts) },
@@ -39,7 +40,11 @@ function placeText({ ref, branch, isGit, changed }: NonNullable<Facts["project"]
 
 function mayRow({ mode, model, modelProblem, caps, isBackground }: Facts): Row {
   if (model === null)
-    return { name: "may", text: `nothing yet: ${modelProblem ?? "no model"}`, tone: "warn" };
+    return {
+      name: "may",
+      text: `nothing yet: ${asTyped(modelProblem ?? "no model")}`,
+      tone: "warn",
+    };
   const parts = [
     `${MODE_NAMES[mode]}: ${MODE_WORDS[mode]}`,
     mode === "plan" ? "nothing may change" : "the whole project",

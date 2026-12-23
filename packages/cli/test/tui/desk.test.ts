@@ -353,6 +353,32 @@ describe("the commands of the line", () => {
   });
 });
 
+describe("another project", () => {
+  it("is named in the line, also from the folder of all projects", async () => {
+    const at = await opened([says(text("Ένα."))], { folder: shop.env.HOME });
+    expect(at.desk.facts?.project).toBeNull();
+    await at.desk.submit("Κάτι");
+    expect(at.givenBack).toEqual(["Κάτι"]);
+    expect(at.lines.at(-1)).toContain("or name it with /project");
+    await at.desk.submit("/project /nowhere");
+    expect(at.lines.at(-1)).toContain("/nowhere is no folder");
+    expect(at.desk.facts?.project).toBeNull();
+    await at.desk.submit(`/project ${shop.root}`);
+    expect(at.desk.facts?.project?.ref.root).toBe(shop.root);
+    await at.desk.submit("Κάτι");
+    expect(at.lines).toContain("text: Ένα.");
+    const { sessionId } = at.desk;
+
+    // A conversation belongs to its project, so a wrong name ends none and a right one begins another.
+    await at.desk.submit("/project ..");
+    expect(at.lines.at(-1)).toContain("is not one project");
+    expect(at.desk.sessionId).toBe(sessionId);
+    await at.desk.submit("/project .");
+    expect(at.desk.sessionId).toBeNull();
+    expect(at.lines).toEqual([expect.stringContaining("the next tasks are for")]);
+  });
+});
+
 describe("without a model", () => {
   it("starts no kernel and says what is missing", async () => {
     await shop.scene([says(text("–"))]);

@@ -94,23 +94,24 @@ export class Task {
       sitting,
       begins: async ({ grant: { run }, model }) => {
         const { contract, run_id: runId, session_id: sessionId } = run;
-        await this.#begins({ contract, runId, sessionId, model });
+        await this.#begins({ contract, runId, sessionId, model }, run.created_at, true);
       },
       show: (event) => this.#show(event),
       endText: () => undefined,
     };
   }
 
-  async #begins(begun: Begun, startedAt?: number): Promise<void> {
+  /** The time of a run counts from its beginning, whoever goes on with it. */
+  async #begins(begun: Begun, createdAt: string, isHere: boolean): Promise<void> {
     const { view, kernel, goal, onBegin } = this.#options;
     const { contract, runId, model } = begun;
     const window = await windowOf(kernel, model);
     this.#known = begun;
-    await this.#look(contract, startedAt === undefined);
+    await this.#look(contract, isHere);
     // Who goes on with the run on the screen does not say its goal twice.
     const words = view.runId === runId ? null : (goal ?? contract.goal);
-    const at = startedAt === undefined ? {} : { startedAt };
-    view.begins({ runId, goal: words, contextWindow: window, ...at });
+    const startedAt = Date.parse(createdAt);
+    view.begins({ runId, goal: words, contextWindow: window, startedAt });
     this.#begun.resolve(begun);
     onBegin(begun);
   }
@@ -121,9 +122,9 @@ export class Task {
   }
 
   /** The state before the run. When it works already, only a copy of its own says what was there before. */
-  async #look({ project, mode, base_revision }: Contract, isNew: boolean): Promise<void> {
+  async #look({ project, mode, base_revision }: Contract, isHere: boolean): Promise<void> {
     if (mode === "worktree") this.#before = Before.clean(project.root, base_revision ?? null);
-    else if (isNew) await this.lookAt(project.root);
+    else if (isHere) await this.lookAt(project.root);
   }
 
   /** Copies of files that no commit has. Nobody else can read them, and they go with the task. */
@@ -208,7 +209,7 @@ export class Task {
     const model =
       setup?.model ??
       (await system.call("ledger.session_get", { session_id: sessionId })).model_profile;
-    await this.#begins({ contract, runId, sessionId, model }, Date.parse(run.created_at));
+    await this.#begins({ contract, runId, sessionId, model }, run.created_at, false);
   }
 
   /** Words that were sent from another place are in the record only. */

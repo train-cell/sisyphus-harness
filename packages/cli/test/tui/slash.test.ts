@@ -1,7 +1,8 @@
 /** The commands of the message line: one table, and what the project and the person have beside it (plan §7.7, §14). */
+import { BRAND } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { COMMANDS } from "../../src/commands.ts";
-import { completionsOf, helpText, SLASH, slashIn } from "../../src/tui/slash.ts";
+import { asTyped, completionsOf, helpText, SLASH, slashIn } from "../../src/tui/slash.ts";
 
 describe("the table of commands", () => {
   it("has each name once, in small letters, with a sentence", () => {
@@ -15,7 +16,8 @@ describe("the table of commands", () => {
 
   it("has everything that the brief names", () => {
     const names = SLASH.map(({ name }) => name);
-    const wanted = "runs review explain inspect fork model mode budget help quit diff plan resume";
+    const wanted =
+      "project runs review explain inspect fork model mode budget help quit diff plan resume";
     expect(names).toEqual(expect.arrayContaining(wanted.split(" ")));
   });
 
@@ -63,6 +65,33 @@ describe("words that begin with a stroke", () => {
       "review",
     ])
       expect(slashIn(goal)).toBeNull();
+  });
+});
+
+describe("what the command line advises", () => {
+  it.each([
+    [`Follow it with: ${BRAND.command} watch 831cc7039c51`, "Follow it with: /watch 831cc7039c51"],
+    [`See: ${BRAND.command} models`, "See: /models"],
+    [`the newest: ${BRAND.command} history`, "the newest: /runs"],
+    [`ask with ${BRAND.command} models find abc`, "ask with /models find abc"],
+    [
+      "Go into the project, or name it with --project",
+      "Go into the project, or name it with /project",
+    ],
+    ['--mode is ask, plan, not "x"', '/mode is ask, plan, not "x"'],
+  ])("is said in the words of the message line: %s", (said, typed) => {
+    expect(asTyped(said)).toBe(typed);
+  });
+
+  it("stays as it is when the message line has no such command", () => {
+    for (const said of [
+      `${BRAND.command} demo --offline`,
+      `${BRAND.command} sandbox open`,
+      `${BRAND.command} runs`,
+      '--max-turns takes a whole number, not "no"',
+      "--projects",
+    ])
+      expect(asTyped(said)).toBe(said);
   });
 });
 

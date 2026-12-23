@@ -83,7 +83,7 @@ export class Terminal {
     this.#order({ resize: [columns, rows] });
   }
 
-  signal(signal: "SIGTERM" | "SIGINT"): void {
+  signal(signal: "SIGTERM" | "SIGINT" | "SIGKILL"): void {
     this.#order({ signal });
   }
 

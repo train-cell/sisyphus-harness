@@ -123,8 +123,8 @@ questions and receipts as `run`.
 | PageUp, PageDown | read back and forth |
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
-`/help` lists the commands, for example `/mode plan`, `/budget small`, `/review`, `/fork` and `/diff`. A command or a skill of the project
-is sent by `/NAME` too. A task that works here ends when you leave. After `/background on` the next ones work on, and `/watch` comes
+`/help` lists the commands, for example `/mode plan`, `/budget small`, `/project FOLDER`, `/review`, `/fork` and `/diff`. A command or a
+skill of the project is sent by `/NAME` too. A task that works here ends when you leave. After `/background on` the next ones work on, and `/watch` comes
 back to them. The first line says `background` then.
 
 `--plain` takes a whole word and Enter for each answer. `NO_COLOR` takes the colors away, `--no-banner` the picture, and

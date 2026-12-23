@@ -25,8 +25,6 @@ interface Surface extends Front {
   interrupt(): void;
   /** Waits for keys that are still on their way, so that the shell does not get them. */
   drain?(): Promise<void>;
-  /** Reads what Tab can complete. */
-  offer?(root: string): Promise<void>;
 }
 
 type End = Ending | { readonly why: "left" };

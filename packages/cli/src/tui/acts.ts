@@ -91,6 +91,18 @@ export function diff(desk: Desk, path: string): void {
   else desk.say(`there is no change with this name. There are: ${names.join(", ")}`);
 }
 
+/** A conversation belongs to its project, so another project begins another one. */
+export async function project(desk: Desk, folder: string): Promise<void> {
+  const here = desk.facts?.project?.ref;
+  if (folder === "") {
+    if (here === undefined) return desk.say("no project yet. /project FOLDER names one");
+    return desk.view.note(`the project is ${here.display_name}, in ${here.root}`);
+  }
+  mustBeFree(desk);
+  const { display_name, root } = await desk.moveTo(folder);
+  desk.view.note(`the next tasks are for ${display_name}, in ${root}`);
+}
+
 /** One conversation at a time is on the screen. */
 function mustBeFree(desk: Desk): void {
   if (desk.task !== null) throw new UsageError("a task works here. /stop ends it");

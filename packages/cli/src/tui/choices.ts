@@ -19,7 +19,7 @@ const BUDGET_SHAPE = { name: "budget", places: ["SIZE?"], options: BUDGET_OPTION
 export class Choices {
   last: Last | null = null;
   isBackground = false;
-  readonly #folder: string | undefined;
+  #folder: string | undefined;
   #model: string | undefined;
   #mode: Mode | undefined;
   #budget: readonly string[] = [];
@@ -31,6 +31,9 @@ export class Choices {
 
   get folder(): string | undefined {
     return this.last?.contract.project.root ?? this.#folder;
+  }
+  set folder(root: string | undefined) {
+    this.#folder = root;
   }
   get model(): string | undefined {
     return this.#model ?? this.last?.model;

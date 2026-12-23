@@ -2,6 +2,7 @@
  * The person's side of a conversation: it begins tasks, brings words to them, stops them, and answers for the screen what is going on.
  * It draws nothing. A task goes through the same commands as on the command line (`run`, `resume`), so both do exactly the same.
  */
+import { resolve } from "node:path";
 import type { KernelClient } from "@harness/protocol";
 import { SessionMessages, SessionQueue, SessionTrees } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
@@ -19,12 +20,13 @@ import type { Look } from "../show/look.ts";
 import type { Stage } from "../work/attend.ts";
 import type { Caps } from "../work/budget.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
+import { type FoundProject, projectAt } from "../work/project.ts";
 import { Choices } from "./choices.ts";
 import type { Facts } from "./facts.ts";
 import { whyOf } from "./once-more.ts";
 import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
-import { type Completion, completionsOf, slashIn } from "./slash.ts";
+import { asTyped, type Completion, completionsOf, slashIn } from "./slash.ts";
 import type { Place } from "./strip.ts";
 import { type Ask, type Begun, type How, Task } from "./task.ts";
 import type { View } from "./view.ts";
@@ -43,6 +45,8 @@ export interface Front {
   changed(): void;
   /** The person wants to leave. */
   leave(): void;
+  /** Reads what Tab can complete in this project. */
+  offer?(root: string): Promise<void>;
 }
 
 /** What a front reads of the desk, and what its keys do there. */
@@ -199,7 +203,9 @@ export class Desk {
   async #begin(goal: string): Promise<void> {
     if (this.facts?.model == null) {
       this.front.putBack(goal);
-      return this.say(`nothing has begun: ${this.facts?.modelProblem ?? "no model is set up"}`);
+      return this.say(
+        `nothing has begun: ${asTyped(this.facts?.modelProblem ?? "no model is set up")}`,
+      );
     }
     // On the command line this reads the goal from a pipe, and here is none.
     if (goal.trim() === "-") return this.say("say in your own words what you want");
@@ -379,6 +385,17 @@ export class Desk {
     await this.#outlook.askKernel();
   }
 
+  /** Another project. One that is none changes nothing. */
+  async moveTo(folder: string): Promise<FoundProject["ref"]> {
+    const { env, cwd } = this.#io;
+    const typed = folder.replace(/^~(?=\/|$)/, env.HOME ?? "~");
+    const { ref } = await projectAt(resolve(cwd, typed), env);
+    this.choices.folder = ref.root;
+    await this.leaveConversation();
+    await this.front.offer?.(ref.root);
+    return ref;
+  }
+
   /** Shows a conversation of before and goes on with it. */
   async goTo(typed: string): Promise<void> {
     const system = await this.kernel.system();
@@ -446,7 +463,7 @@ export class Desk {
       kernel: this.kernel,
       look: this.front.look(),
       cwd: this.facts?.project?.ref.root ?? this.#io.cwd,
-      onNote: (text, tone) => this.view.note(text, tone),
+      onNote: (text, tone) => this.view.note(asTyped(text), tone),
     });
   }
 
@@ -474,7 +491,7 @@ export class Desk {
   }
 
   tell(error: unknown): void {
-    if (error instanceof UsageError) this.say(messageOf(error));
+    if (error instanceof UsageError) this.say(asTyped(messageOf(error)));
     else this.view.note(`${whyOf(error)} (${codeOf(error)})`, "bad");
   }
 }

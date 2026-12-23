@@ -2,6 +2,7 @@
  * The commands of the message line, in one table (plan §7.7, §14). Most of them are the commands of the command line, called as they are.
  * One that needs a keyboard of its own, such as `key set`, is not here: it would take the keys away from the screen.
  */
+import { BRAND } from "@harness/protocol";
 import type { Command } from "../command.ts";
 import { cancel } from "../commands/cancel.ts";
 import { doctor } from "../commands/doctor.ts";
@@ -12,6 +13,7 @@ import { explain, inspect } from "../commands/inspect.ts";
 import { models, modelsFind, modelsUse } from "../commands/models.ts";
 import { review } from "../commands/review.ts";
 import { sandbox } from "../commands/sandbox.ts";
+import { COMMANDS } from "../commands.ts";
 import { cells, wrapped } from "../show/look.ts";
 import * as acts from "./acts.ts";
 import type { Desk } from "./desk.ts";
@@ -68,6 +70,12 @@ export const SLASH: readonly Slash[] = [
     takes: "[small | balanced | large | --max-turns N …]",
     summary: "how much each next task may use",
     run: (desk, words) => acts.budget(desk, words),
+  },
+  {
+    name: "project",
+    takes: "[FOLDER]",
+    summary: "work in another project, with a new conversation",
+    run: (desk, _words, rest) => acts.project(desk, rest),
   },
   {
     name: "background",
@@ -181,6 +189,23 @@ export function slashIn(text: string): Called | null {
 function wordsIn(text: string): string[] {
   const found = text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g);
   return [...found].map(([, double, single, bare]) => double ?? single ?? bare ?? "");
+}
+
+/** What the message line calls a command of the command line. */
+const TYPED = new Map(SLASH.map(({ name, from }) => [from?.name ?? name, name]));
+
+/** Advice of the command line in the words that work here. What has no such word stays, and is for the shell. */
+export function asTyped(text: string): string {
+  const called = new RegExp(`\\b${BRAND.command} ([a-z]+(?: [a-z]+)*)`, "g");
+  return text
+    .replace(called, (whole, said: string) => {
+      const words = said.split(" ");
+      const names = words.map((_, at) => words.slice(0, at + 1).join(" "));
+      const name = names.findLast((one) => COMMANDS.some((command) => command.name === one));
+      const typed = name === undefined ? undefined : TYPED.get(name);
+      return typed === undefined ? whole : `/${typed}${said.slice(name?.length)}`;
+    })
+    .replace(/(?<!\S)--(project|mode|model|budget)\b(?!-)/g, "/$1");
 }
 
 export interface OwnText {

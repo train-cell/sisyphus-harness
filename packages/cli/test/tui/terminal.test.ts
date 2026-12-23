@@ -261,6 +261,31 @@ describe("whatever ends it", () => {
     expect(await lastRun()).toBe("cancelled");
   });
 
+  it("SIGKILL: the next one finds the run and its question, and goes on with it", async () => {
+    await shop.scene([bash("touch x"), says(text("It was not done."))]);
+    const killed = start();
+    await killed.sees("no run yet");
+    killed.type("Make the file x", KEY.enter);
+    await asks(killed);
+    killed.signal("SIGKILL");
+    await killed.ended;
+    const at = start({ columns: 80 });
+    await at.sees(/1 question waits for you.*1 run has not ended: Make the file x/);
+    at.save("killed");
+    // For some seconds the kernel thinks that the program is only slow.
+    at.type("/resume", KEY.enter);
+    await at.sees(/somebody works on this run already. Follow it with: \/watch/);
+    await pause(5_500);
+    at.type("/resume", KEY.enter);
+    await at.sees("an old question is closed with a no");
+    await at.sees("It was not done.");
+    await at.sees("succeeded");
+    at.save("killed-resumed");
+    // The time of a run counts from its beginning, whoever goes on with it.
+    expect(at.text).toMatch(/turn 2 of 60 · (?:[6-9]|\d\d)(?:\.\d)? s of 45 min/);
+    expect(existsSync(shop.inProject("x"))).toBe(false);
+  });
+
   it("a closed window: the program ends and the run has its record", async () => {
     const at = await atWork();
     at.hangup();
