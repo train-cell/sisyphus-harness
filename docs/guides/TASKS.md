@@ -416,8 +416,9 @@ of JSON that the prompt asks for in its own language.
   tested (see *Two programs and a wall*).
 - **Memory and the disk as a whole.** A judged program has a limit for its time (60 seconds), its
   output (8 MiB) and the size of one file (64 MiB). It has none for its memory, because macOS refuses
-  a useful one (`RLIMIT_AS`, `RLIMIT_DATA`, `RLIMIT_RSS`), and none for the number of its files. Code that takes all the memory slows the machine
-  until its time is over. The product sandbox of M1.2 has to close this.
+  a useful one (`RLIMIT_AS`, `RLIMIT_DATA`, `RLIMIT_RSS`), and none for the number of its files. Code that
+  takes all the memory slows the machine until its time is over. The product sandbox of M1.2 has to close
+  this.
 - **A helper that is called for nothing.** `structure.toml` sees that the caller calls the helper, not
   that it uses the result. In Python a case can put another helper into the module and look whether the
   result follows (`py-report-refactor` does). In TypeScript and Rust no case can do that.

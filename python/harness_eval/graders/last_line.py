@@ -64,15 +64,11 @@ def alike(left: Any, right: Any) -> bool:
     if isinstance(left, list):
         return len(left) == len(right) and all(map(alike, left, right))
     if isinstance(left, dict):
-        ours, theirs = (
-            {_spelled(key): item for key, item in part.items()} for part in (left, right)
-        )
-        same_size = len(left) == len(right) == len(ours) == len(theirs)
-        return (
-            same_size
-            and ours.keys() == theirs.keys()
-            and all(alike(item, theirs[key]) for key, item in ours.items())
-        )
+        ours = {_spelled(key): item for key, item in left.items()}
+        theirs = {_spelled(key): item for key, item in right.items()}
+        if not len(left) == len(ours) == len(right) or ours.keys() != theirs.keys():
+            return False
+        return all(alike(item, theirs[key]) for key, item in ours.items())
     return bool(left == right)
 
 
