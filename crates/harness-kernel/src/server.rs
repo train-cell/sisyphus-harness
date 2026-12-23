@@ -26,7 +26,6 @@ pub const MAX_CLIENTS: usize = 64;
 const MAX_SOCKET_PATH: usize = 104;
 /// A new connection has this long to send its handshake.
 pub const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(10);
-/// A handshaken connection that sends nothing for this long is closed.
 /// A connection that asks for nothing for this long is closed. A subscriber is exempt: it is sent keep-alives.
 pub const IDLE_DEADLINE: Duration = Duration::from_secs(300);
 
@@ -221,10 +220,11 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
                     }
                     break;
                 }
-                if session.is_ready()
-                    && !session.is_subscribed()
-                    && last_line.elapsed() >= IDLE_DEADLINE
-                {
+                if idle_closes(
+                    session.is_ready(),
+                    session.is_subscribed(),
+                    last_line.elapsed(),
+                ) {
                     break;
                 }
             }
@@ -233,10 +233,41 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
     }
 }
 
+/// Whether a connection is closed for idleness: a ready connection that is not a subscriber, and has asked for
+/// nothing for `IDLE_DEADLINE`. A subscriber is kept open by the kernel's keep-alives.
+pub fn idle_closes(ready: bool, subscribed: bool, idle_for: Duration) -> bool {
+    ready && !subscribed && idle_for >= IDLE_DEADLINE
+}
+
 /// Writes one message and its newline, then flushes.
 pub fn write_line(mut stream: &UnixStream, message: &Value) -> io::Result<()> {
     let mut text = message.to_string();
     text.push('\n');
     stream.write_all(text.as_bytes())?;
     stream.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_subscriber_is_never_closed_for_idleness() {
+        assert!(!idle_closes(true, true, IDLE_DEADLINE * 10));
+    }
+
+    #[test]
+    fn another_ready_connection_closes_after_five_minutes_without_a_request() {
+        assert!(!idle_closes(
+            true,
+            false,
+            IDLE_DEADLINE - Duration::from_secs(1)
+        ));
+        assert!(idle_closes(true, false, IDLE_DEADLINE));
+    }
+
+    #[test]
+    fn a_connection_without_a_handshake_is_not_closed_by_the_idle_rule() {
+        assert!(!idle_closes(false, false, IDLE_DEADLINE * 10));
+    }
 }
