@@ -1,8 +1,9 @@
 """The stored attempts behind a report: small, without a path of the computer, and with digests.
 
-One folder holds a table of attempts (CSV) for each run and `record.json` with everything else: the
-suites, the declared plan, the arms, the limits, and for each run the digest of its journal and of
-its table. The report is computed from these files alone, so anybody can compute it again.
+One folder holds a table of attempts for each run (JSON Lines: the names of the columns, then one
+line for each attempt) and `record.json` with everything else: the suites, the declared plan, the
+arms, the limits, and for each run the digest of its journal and of its table. The report is
+computed from these files alone, so anybody can compute it again.
 
 What makes them more than numbers in a file: the evidence digest of each attempt covers what the arm
 printed and left behind and what the grader said. The arms are scripts, so a run today gives the
@@ -11,15 +12,13 @@ same digests. The whole evidence and the journals stay on the computer that made
 
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 import json
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, get_args, get_type_hints
 
 from harness_protocol.canonical import canonical_json
 
@@ -74,7 +73,12 @@ class RecordedAttempt:
         return sum(known) if len(known) == len(counts) else None
 
 
-COLUMNS = tuple(field.name for field in fields(RecordedAttempt))
+# The types of each column, from the fields above.
+KINDS: Mapping[str, frozenset[type]] = {
+    name: frozenset(get_args(kind) or (kind,))
+    for name, kind in get_type_hints(RecordedAttempt).items()
+}
+COLUMNS = tuple(KINDS)
 
 
 @dataclass(frozen=True)
@@ -100,7 +104,7 @@ class RecordedRun:
     @property
     def table(self) -> str:
         """The name of its file."""
-        return f"{self.part}-{self.suite}.csv"
+        return f"{self.part}-{self.suite}.jsonl"
 
 
 @dataclass(frozen=True)
@@ -270,53 +274,22 @@ def _digest(raw: bytes) -> str:
 
 
 def _table(attempts: Sequence[RecordedAttempt]) -> str:
-    target = io.StringIO()
-    writer = csv.writer(target, lineterminator="\n")
-    writer.writerow(COLUMNS)
-    for item in attempts:
-        writer.writerow([_text(getattr(item, name)) for name in COLUMNS])
-    return target.getvalue()
-
-
-def _text(value: object) -> str:
-    """An empty cell is unknown. A float has all its digits."""
-    if value is None:
-        return ""
-    return json.dumps(value) if isinstance(value, bool | float) else str(value)
-
-
-def _attempts(text: str, name: str) -> tuple[RecordedAttempt, ...]:
-    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
-    if tuple(next(reader, ())) != COLUMNS:
-        raise ReportError("ERR_REPORT_RECORD", f"{name} has other columns")
-    return tuple(_attempt(cells) for cells in reader)
-
-
-def _attempt(cells: Sequence[str]) -> RecordedAttempt:
-    cell = dict(zip(COLUMNS, cells, strict=True))
-
-    def whole(name: str) -> int | None:
-        return int(cell[name]) if cell[name] else None
-
-    return RecordedAttempt(
-        attempt=int(cell["attempt"]),
-        arm=cell["arm"],
-        task=cell["task"],
-        repetition=int(cell["repetition"]),
-        outcome=cell["outcome"],
-        incident=_is_true(cell["incident"]),
-        over_budget=_is_true(cell["over_budget"]) if cell["over_budget"] else None,
-        input_uncached_tokens=whole("input_uncached_tokens"),
-        input_cached_tokens=whole("input_cached_tokens"),
-        output_tokens=whole("output_tokens"),
-        cost_usd=float(cell["cost_usd"]) if cell["cost_usd"] else None,
-        wall_ms=whole("wall_ms"),
-        isolation=cell["isolation"] or None,
-        evidence_sha256=cell["evidence_sha256"],
+    rows = [list(COLUMNS), *([getattr(item, name) for name in COLUMNS] for item in attempts)]
+    return "".join(
+        json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in rows
     )
 
 
-def _is_true(text: str) -> bool:
-    if text not in ("true", "false"):
-        raise ValueError(f"{text!r} is not true or false")
-    return text == "true"
+def _attempts(text: str, name: str) -> tuple[RecordedAttempt, ...]:
+    head, *rows = [json.loads(line) for line in text.splitlines()] or [None]
+    if head != list(COLUMNS):
+        raise ReportError("ERR_REPORT_RECORD", f"{name} has other columns")
+    return tuple(_attempt(cells) for cells in rows)
+
+
+def _attempt(cells: Sequence[object]) -> RecordedAttempt:
+    values: dict[str, Any] = dict(zip(COLUMNS, cells, strict=True))
+    for name, value in values.items():
+        if type(value) not in KINDS[name]:  # not isinstance: true would pass for a number
+            raise ValueError(f"{name} is {value!r}")
+    return RecordedAttempt(**values)
