@@ -745,7 +745,7 @@ fn killed_store_intent_is_finished_or_reverted(act: Act, point: &str) {
             let inventory = std::fs::read_to_string(
                 store_dir(&home)
                     .join("archives")
-                    .join(format!("{}.inventory.json", act.artifact())),
+                    .join(format!(".inventory-{}.json", act.artifact())),
             )
             .expect("the inventory");
             let digest =
@@ -928,7 +928,7 @@ fn archive_folder(home: &Home, artifact_id: &str) -> PathBuf {
 fn inventory_file(home: &Home, artifact_id: &str) -> PathBuf {
     store_dir(home)
         .join("archives")
-        .join(format!("{artifact_id}.inventory.json"))
+        .join(format!(".inventory-{artifact_id}.json"))
 }
 
 /// The files under `folder` with their contents, by their path inside it.

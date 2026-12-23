@@ -145,8 +145,9 @@ impl ArtifactStore {
         self.archives.join(id)
     }
 
+    /// The inventory lies beside the archived folders. No ID begins with a dot, so no artifact can have its name.
     pub(crate) fn inventory_path(&self, id: &str) -> PathBuf {
-        self.archives.join(format!("{id}.inventory.json"))
+        self.archives.join(format!(".inventory-{id}.json"))
     }
 
     pub(crate) fn deps(&self) -> &Deps {

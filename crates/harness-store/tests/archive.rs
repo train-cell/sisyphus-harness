@@ -214,3 +214,34 @@ fn archived_lists_the_archived_organs_only() {
         vec!["organ-listed".to_string()]
     );
 }
+
+/// The inventory of an archive lies beside the archived folders, so its name must be one that no artifact can have.
+#[test]
+fn the_inventory_of_one_archive_never_takes_the_place_of_another_artifact() {
+    let env = Env::new();
+    for id in ["twin.inventory.json", ".inventory-twin.json", "twin"] {
+        let folder = env.scratch("candidate");
+        let manifest = write_candidate(
+            &folder,
+            id,
+            ArtifactKind::Skill,
+            TrustRing::Ring2b,
+            None,
+            &[part("a.txt", id.as_bytes())],
+        );
+        let staged = env.store().artifacts.stage(&folder, &manifest);
+        assert_eq!(staged.is_ok(), !id.starts_with('.'), "{id}: {staged:?}");
+        std::fs::remove_dir_all(&folder).expect("the candidate goes");
+    }
+    let artifacts = &env.store().artifacts;
+    for id in ["twin.inventory.json", "twin"] {
+        artifacts.archive(id).expect("archive");
+    }
+    assert_eq!(
+        artifacts.archived().expect("list"),
+        ["twin", "twin.inventory.json"]
+    );
+    for id in ["twin", "twin.inventory.json"] {
+        artifacts.restore(id).expect("restore");
+    }
+}

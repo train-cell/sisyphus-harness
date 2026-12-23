@@ -161,3 +161,32 @@ fn a_kernel_that_ends_leaves_a_socket_that_is_not_its_own_alone() {
     std::os::unix::net::UnixStream::connect(home.socket())
         .expect("the other socket is still there");
 }
+
+/// The folders are private, and so is every file in them: a copy of the ledger or of the log that keeps its rights is not
+/// readable by others.
+#[test]
+fn every_file_of_the_app_home_is_for_this_user_only() {
+    let home = Home::new();
+    let _kernel = common::start(&home);
+    let mut folders = vec![home.path().to_path_buf()];
+    let mut open = Vec::new();
+    let mut names = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).expect("a folder of the app home") {
+            let path = entry.expect("an entry").path();
+            let meta = std::fs::symlink_metadata(&path).expect("its rights");
+            let mode = std::os::unix::fs::PermissionsExt::mode(&meta.permissions());
+            if mode & 0o077 != 0 {
+                open.push(format!("{} {:o}", path.display(), mode & 0o777));
+            }
+            if meta.is_dir() {
+                folders.push(path.clone());
+            }
+            names.push(path.file_name().expect("a name").to_owned());
+        }
+    }
+    assert!(open.is_empty(), "others may read these: {open:?}");
+    for name in ["ledger.sqlite", "ledger.sqlite-wal", "kernel.log"] {
+        assert!(names.iter().any(|found| found == name), "{name} is there");
+    }
+}

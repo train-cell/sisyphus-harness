@@ -14,7 +14,8 @@ people at the same time, so their borders are fixed here.
 | `harness-kernel` | The process: lock file, socket, handshake, method table, calling the crates above | SQL, file layout |
 
 Rust, standard threads, no async runtime. One `Ledger` value owns the only writing connection behind a mutex, and a second,
-read-only connection for all reads; one read is one transaction, so its statements see the same commit. Time comes from a `Clock` trait and random IDs from an `IdSource` trait, so tests are repeatable.
+read-only connection for all reads; one read is one transaction, so its statements see the same commit. Time comes from a `Clock`
+trait and random IDs from an `IdSource` trait, so tests are repeatable.
 All types that cross a process come from `harness-protocol`.
 
 ## `$APP_HOME`
@@ -30,7 +31,8 @@ run/kernel.lock · run/kernel.sock · run/owner.token · run/system.token     fo
 config/ · secrets/ · logs/
 ```
 
-All folders are 0700. The kernel refuses a folder that belongs to another user or is writable by others, and makes one that others may read private.
+All folders are 0700, and every file is 0600 (the kernel sets its `umask`), but for the files of an artifact, whose rights come from
+its manifest. An archive has its inventory beside it as `store/archives/.inventory-<id>.json`, a name that no artifact can have. The kernel refuses a folder that belongs to another user or is writable by others, and makes one that others may read private.
 
 ## Start, stop and the lock
 
@@ -133,7 +135,9 @@ The peer's user ID must be ours. Another protocol major is refused before anythi
 
 **Run token:** `v1.<payload>.<mac>`; the payload names run, project, lease epoch and expiry (scopes come with the grants); HMAC-SHA-256 with a secret that is
 created at each kernel start and lives only in memory. A new lease epoch or a restart makes old tokens useless. `run.submit` returns the first
-token of a run once. `run.resume` by the owner or the system starts a new lease epoch and returns a new token, so a dead worker can be replaced.
+token of a run once. `run.resume` by the owner or the system starts a new lease epoch and returns a new token, so another worker
+can take over a run that waits, is paused or is reconciled. A run whose worker died while it was `running` cannot be taken over yet: that needs
+the liveness check and comes with M1.3 (`runs::take_lease` is ready for it).
 
 **Cancel.** `run.cancel` takes a free text, at most 500 characters, for people. The kernel sets the typed reason itself from the caller's principal
 (`user_cancelled`, `system_cancelled`, `worker_cancelled`) and keeps the text in the event.

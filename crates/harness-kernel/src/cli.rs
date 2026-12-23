@@ -66,6 +66,9 @@ pub fn run() -> i32 {
 }
 
 fn start(args: &Args) -> i32 {
+    // Every file that this process makes is for its user only, also the ones that SQLite makes by itself. The files of an
+    // artifact get their rights from its manifest.
+    nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o077));
     let home = match Home::prepare(&args.app_home) {
         Ok(home) => home,
         Err(error) => {
