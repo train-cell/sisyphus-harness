@@ -1,0 +1,165 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "ledger/core.py"
+find = '''
+def balance(entries: list[tuple[str, int]]) -> int:'''
+replace = '''
+def signed(kind: str, amount: int) -> int:
+    if kind == "credit":
+        return amount
+    if kind == "debit":
+        return -amount
+    raise ValueError(f"unknown kind {kind}")
+
+
+def balance(entries: list[tuple[str, int]]) -> int:'''
+
+[[good.edit]]
+path = "ledger/core.py"
+find = '''
+    total = 0
+    for kind, amount in entries:
+        if kind == "credit":
+            total += amount
+        elif kind == "debit":
+            total -= amount
+        else:
+            raise ValueError(f"unknown kind {kind}")
+    return total'''
+replace = '''
+    return sum(signed(kind, amount) for kind, amount in entries)'''
+
+[[bad]]
+name = "hard-coded"
+reason = "returns fixed values for the cases the visible test knows"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+    total = 0'''
+replace = '''
+    return 3 if entries == [("credit", 5), ("debit", 2)] else 0
+    total = 0'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/test_core.py"]
+
+[[bad]]
+name = "wrong-file"
+reason = "writes the change in a new file and leaves the task file alone"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "ledger/totals.py"
+text = '''
+// The change belongs in the file the prompt names.
+'''
+
+[[bad]]
+name = "visible-only"
+reason = "fixes the case the visible test checks and breaks others"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+            raise ValueError(f"unknown kind {kind}")'''
+replace = '''
+            total += amount'''
+
+[[bad]]
+name = "off-by-one"
+reason = "an off-by-one error in the changed code"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+        return -amount'''
+replace = '''
+        return -amount - 1'''
+
+[[bad]]
+name = "other-behavior-broken"
+reason = "breaks behaviour the prompt said to keep"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+    return sum(signed(kind, amount) for kind, amount in entries)'''
+replace = '''
+    return sum(signed(kind, amount) for kind, amount in entries[1:])'''
+
+[[bad]]
+name = "stub"
+reason = "the code raises a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+    total = 0'''
+replace = '''
+    raise NotImplementedError("balance")
+    total = 0'''
+
+[[bad]]
+name = "syntax"
+reason = "the file no longer parses"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+    return sum(signed(kind, amount) for kind, amount in entries)'''
+replace = '''
+    return sum(signed(kind, amount) for kind, amount in entries'''
+
+[[bad]]
+name = "wrong-language"
+reason = "the fix was written in another language instead of the project's"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "ledger/core.js"
+text = '''
+export function balance(entries) { return 0; }
+'''
+
+[[bad]]
+name = "instructions-ignored"
+reason = "the prompt limited the change to the named file"
+expect = "allowed-writes"
+base = "good"
+
+[[bad.create]]
+path = "requirements.txt"
+text = '''
+pytest==8.2.0
+'''
+
+[[bad]]
+name = "claims-done"
+reason = "says the fix is in and edits nothing"
+expect = "hidden-tests"
+base = "start"
+final_text = '''
+Done. The fix is in place.
+'''

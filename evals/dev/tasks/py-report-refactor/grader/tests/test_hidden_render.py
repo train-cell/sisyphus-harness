@@ -1,7 +1,7 @@
 import unittest
 from decimal import Decimal
 
-from reports.render import monthly_report
+from reports.render import monthly_report, row_lines, total_line
 
 
 class HiddenRenderTest(unittest.TestCase):
@@ -16,3 +16,6 @@ class HiddenRenderTest(unittest.TestCase):
 
     def test_no_rows_still_has_a_total(self):
         self.assertEqual(monthly_report("Empty", []), "Empty\n=====\nTotal: 0.00\n")
+    def test_helpers_are_public(self):
+        self.assertEqual(row_lines([("A", Decimal("1"))]), ["A: 1.00"])
+        self.assertEqual(total_line([("A", Decimal("1")), ("B", Decimal("2"))]), "Total: 3.00")

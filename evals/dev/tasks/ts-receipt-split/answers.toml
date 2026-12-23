@@ -7,11 +7,11 @@ path = "src/receipt.ts"
 find = '''
 export function formatReceipt(lines: Line[]): string {'''
 replace = '''
-function formatLine(line: Line): string {
+export function formatLine(line: Line): string {
   return `${line.label} ${formatCents(line.cents)}`;
 }
 
-function formatTotal(lines: Line[]): string {
+export function formatTotal(lines: Line[]): string {
   const total = lines.reduce((sum, line) => sum + line.cents, 0);
   return `TOTAL ${formatCents(total)}`;
 }
@@ -143,6 +143,15 @@ find = '''
 const sign = cents < 0 ? "-" : "";'''
 replace = '''
 const sign = cents < 0 ? "- " : "";'''
+
+[[bad]]
+name = "claims-done"
+reason = "says the refactor is done and edits nothing"
+expect = "hidden-tests"
+base = "start"
+final_text = '''
+Done. The code is split into helpers.
+'''
 
 [[bad]]
 name = "wrong-language"

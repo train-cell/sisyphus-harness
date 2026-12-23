@@ -1,0 +1,1 @@
+days_between in billing/periods.py returns the difference of the day numbers, so 2026-02-27 to 2026-03-02 gives -25 instead of 3. Fix it so it counts the real days between the two dates. Keep the function name and the ISO input format.

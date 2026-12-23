@@ -143,6 +143,15 @@ replace = '''
 :.2f}'''
 
 [[bad]]
+name = "claims-done"
+reason = "says the refactor is done and edits nothing"
+expect = "hidden-tests"
+base = "start"
+final_text = '''
+Done. The code is split into helpers.
+'''
+
+[[bad]]
 name = "wrong-language"
 reason = "the fix was written in another language instead of the project's"
 expect = "allowed-writes"

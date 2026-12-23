@@ -1,0 +1,1 @@
+Add makeId(prefix) to src/ids.ts. It checks the prefix with isPrefix, throws an Error for a bad prefix, and otherwise returns the prefix, a dash and eight random lower-case hex digits, such as inv-3fa09c21. Two calls must give different ids. Add no dependencies.

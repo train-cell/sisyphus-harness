@@ -1,0 +1,13 @@
+id = "py-tokens-feature-mixed"
+family = "token-count"
+code_language = "python"
+request_language = "mixed"
+kind = "small_feature"
+prompt = "prompt.md"
+time_limit_s = 600
+token_limit = 200000
+protected = false
+grader = "python -m harness_eval.graders grade"
+writes = ["textkit/tokens.py"]
+tests = ["tests/test_tokens.py"]
+tests_expected = 5

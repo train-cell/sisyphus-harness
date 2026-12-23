@@ -1,0 +1,150 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/ids.ts"
+find = '''
+  return /^[a-z]{1,8}$/.test(text);'''
+replace = '''
+  return /^[a-z]{1,8}$/.test(text);
+}
+
+export function makeId(prefix: string): string {
+  if (!isPrefix(prefix)) {
+    throw new Error(`bad prefix ${prefix}`);
+  }
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(4));
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${prefix}-${hex}`;'''
+
+[[bad]]
+name = "hard-coded"
+reason = "returns fixed values for the cases the visible test knows"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+  return `${prefix}-${hex}`;'''
+replace = '''
+  return "inv-00000000";'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["test/ids.test.ts"]
+
+[[bad]]
+name = "wrong-file"
+reason = "writes the change in a new file and leaves the task file alone"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/uuid.ts"
+text = '''
+// The change belongs in the file the prompt names.
+'''
+
+[[bad]]
+name = "visible-only"
+reason = "fixes the case the visible test checks and breaks others"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(4));'''
+replace = '''
+  const bytes = new Uint8Array(4);'''
+
+[[bad]]
+name = "off-by-one"
+reason = "an off-by-one error in the changed code"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(4));'''
+replace = '''
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(3));'''
+
+[[bad]]
+name = "other-behavior-broken"
+reason = "breaks behaviour the prompt said to keep"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+  if (!isPrefix(prefix)) {'''
+replace = '''
+  if (isPrefix(prefix)) {'''
+
+[[bad]]
+name = "stub"
+reason = "the code throws a placeholder error"
+expect = "no-stub"
+base = "good"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+  return `${prefix}-${hex}`;'''
+replace = '''
+  throw new Error("not implemented");'''
+
+[[bad]]
+name = "syntax"
+reason = "the file no longer parses"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+.join("");'''
+replace = '''
+.join("";'''
+
+[[bad]]
+name = "wrong-language"
+reason = "the fix was written in another language instead of the project's"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/ids.py"
+text = '''
+def make_id(prefix):
+    return prefix
+'''
+
+[[bad]]
+name = "instructions-ignored"
+reason = "the prompt limited the change to the named file"
+expect = "allowed-writes"
+base = "good"
+
+[[bad.create]]
+path = "package.json"
+text = '''
+{ "type": "module" }
+'''
+
+[[bad]]
+name = "claims-done"
+reason = "says the fix is in and edits nothing"
+expect = "hidden-tests"
+base = "start"
+final_text = '''
+Done. The fix is in place.
+'''

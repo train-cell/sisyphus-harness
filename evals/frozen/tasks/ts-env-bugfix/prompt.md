@@ -1,0 +1,1 @@
+readFlag in src/env.ts reads 'false' and '0' as on, because any non-empty text is on. Only empty, 0, false, no and off (ignoring case and spaces around the value) should leave a flag off. Fix src/env.ts.

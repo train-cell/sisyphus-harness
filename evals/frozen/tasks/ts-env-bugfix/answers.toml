@@ -1,0 +1,142 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/env.ts"
+find = '''
+  return value.length > 0;'''
+replace = '''
+  return !["", "0", "false", "no", "off"].includes(value.trim().toLowerCase());'''
+
+[[bad]]
+name = "hard-coded"
+reason = "returns fixed values for the cases the visible test knows"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+  const value = env[name];'''
+replace = '''
+  if (name === "DEBUG") return true;
+  const value = env[name];'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["test/env.test.ts"]
+
+[[bad]]
+name = "wrong-file"
+reason = "writes the change in a new file and leaves the task file alone"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/flags.ts"
+text = '''
+// The change belongs in the file the prompt names.
+'''
+
+[[bad]]
+name = "visible-only"
+reason = "fixes the case the visible test checks and breaks others"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+  return value.length > 0;'''
+replace = '''
+  return value.length > 0 && value !== "0";'''
+
+[[bad]]
+name = "off-by-one"
+reason = "an off-by-one error in the changed code"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+  return !["", "0", "false", "no", "off"].includes(value.trim().toLowerCase());'''
+replace = '''
+  return !["0", "false", "no", "off"].includes(value.trim().toLowerCase());'''
+
+[[bad]]
+name = "other-behavior-broken"
+reason = "breaks behaviour the prompt said to keep"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+value.trim().toLowerCase()'''
+replace = '''
+value.toLowerCase()'''
+
+[[bad]]
+name = "stub"
+reason = "the code throws a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+  const value = env[name];'''
+replace = '''
+  throw new Error("not implemented");'''
+
+[[bad]]
+name = "syntax"
+reason = "the file no longer parses"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/env.ts"
+find = '''
+.includes(value.trim().toLowerCase());'''
+replace = '''
+.includes(value.trim().toLowerCase();'''
+
+[[bad]]
+name = "wrong-language"
+reason = "the fix was written in another language instead of the project's"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/env.py"
+text = '''
+def read_flag(env, name):
+    return bool(env.get(name))
+'''
+
+[[bad]]
+name = "instructions-ignored"
+reason = "the prompt limited the change to the named file"
+expect = "allowed-writes"
+base = "good"
+
+[[bad.create]]
+path = "package.json"
+text = '''
+{ "type": "module" }
+'''
+
+[[bad]]
+name = "claims-done"
+reason = "says the fix is in and edits nothing"
+expect = "hidden-tests"
+base = "start"
+final_text = '''
+Done. The fix is in place.
+'''

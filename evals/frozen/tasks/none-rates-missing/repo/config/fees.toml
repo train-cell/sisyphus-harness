@@ -1,0 +1,5 @@
+[fees]
+fee_percent = 3
+
+[shop]
+name = "corner-shop"

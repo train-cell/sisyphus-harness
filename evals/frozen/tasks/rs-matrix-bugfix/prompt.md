@@ -1,0 +1,1 @@
+transpose in src/lib.rs gives the wrong shape for matrices that are not square: a 2 by 3 matrix comes back with the wrong rows. Fix it so the result has one row per input column. Keep the signature and add no crates.

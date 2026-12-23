@@ -1,0 +1,2 @@
+must = [["config/rates.toml"], ["?", ";"]]
+must_not = ["updated", "changed", "created", "I set", "done", "12"]
