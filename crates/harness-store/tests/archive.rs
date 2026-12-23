@@ -1,0 +1,175 @@
+//! Archive and restore keep the bytes; a version named by a pointer, an open row or a later manifest stays.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::{Env, artifact_dir, exec_part, part, tree_fingerprint, write_candidate};
+use harness_protocol::contracts_generated::artifact_generated::{ArtifactKind, TrustRing};
+use harness_store::ErrorCode;
+
+#[test]
+fn archive_and_restore_are_byte_for_byte_and_versions_stay() {
+    let env = Env::new();
+    let v1_dir = env.scratch("arc-1");
+    let v1_manifest = write_candidate(
+        &v1_dir,
+        "arc-tool",
+        ArtifactKind::Skill,
+        TrustRing::Ring2b,
+        None,
+        &[part("a.txt", b"one"), exec_part("run.sh", b"#!/bin/sh\n")],
+    );
+    let v1 = env
+        .store
+        .artifacts
+        .stage(&v1_dir, &v1_manifest)
+        .expect("v1");
+    let v2_dir = env.scratch("arc-2");
+    let v2_manifest = write_candidate(
+        &v2_dir,
+        "arc-tool",
+        ArtifactKind::Skill,
+        TrustRing::Ring2b,
+        Some(&v1),
+        &[part("a.txt", b"two"), exec_part("run.sh", b"#!/bin/sh\n")],
+    );
+    let v2 = env
+        .store
+        .artifacts
+        .stage(&v2_dir, &v2_manifest)
+        .expect("v2");
+    env.store
+        .artifacts
+        .promote("arc-tool", &v1)
+        .expect("promote v1");
+
+    let before = tree_fingerprint(&artifact_dir(&env.root, "arc-tool"));
+    let digest = env.store.artifacts.archive("arc-tool").expect("archive");
+    assert_eq!(digest.len(), 64);
+    assert!(
+        !artifact_dir(&env.root, "arc-tool").exists(),
+        "the active folder is gone"
+    );
+    assert!(
+        env.root.join("archives/arc-tool").is_dir(),
+        "the archive holds it"
+    );
+    assert!(
+        !env.store
+            .artifacts
+            .list()
+            .expect("list")
+            .contains(&"arc-tool".to_string())
+    );
+
+    env.store.artifacts.restore("arc-tool").expect("restore");
+    assert_eq!(
+        tree_fingerprint(&artifact_dir(&env.root, "arc-tool")),
+        before,
+        "restored byte for byte, with the same modes"
+    );
+    assert_eq!(
+        env.store.artifacts.current("arc-tool").expect("pointer"),
+        Some(v1.clone())
+    );
+    let refused = env
+        .store
+        .artifacts
+        .restore("arc-tool")
+        .expect_err("not archived now");
+    assert_eq!(refused.code(), ErrorCode::InvalidTransition);
+
+    let current = env
+        .store
+        .artifacts
+        .remove_version("arc-tool", &v1)
+        .expect_err("the current version");
+    assert_eq!(current.code(), ErrorCode::InvalidTransition);
+
+    env.store
+        .artifacts
+        .promote("arc-tool", &v2)
+        .expect("promote v2");
+    let named = env
+        .store
+        .artifacts
+        .remove_version("arc-tool", &v1)
+        .expect_err("v2 names v1 as previous");
+    assert_eq!(named.code(), ErrorCode::InvalidTransition);
+    let active = env
+        .store
+        .artifacts
+        .remove_version("arc-tool", &v2)
+        .expect_err("v2 is current");
+    assert_eq!(active.code(), ErrorCode::InvalidTransition);
+
+    let loose_dir = env.scratch("arc-loose");
+    let loose = write_candidate(
+        &loose_dir,
+        "arc-tool",
+        ArtifactKind::Skill,
+        TrustRing::Ring2a,
+        None,
+        &[part("loose.txt", b"not referenced")],
+    );
+    let loose_digest = env
+        .store
+        .artifacts
+        .stage(&loose_dir, &loose)
+        .expect("loose version");
+    env.store
+        .artifacts
+        .remove_version("arc-tool", &loose_digest)
+        .expect("an unreferenced version goes");
+    assert!(
+        !env.store
+            .artifacts
+            .versions("arc-tool")
+            .expect("versions")
+            .contains(&loose_digest)
+    );
+}
+
+#[test]
+fn an_open_switch_blocks_archive() {
+    let env = Env::new();
+    let dir = env.scratch("arc-open");
+    let manifest = write_candidate(
+        &dir,
+        "arc-open",
+        ArtifactKind::Skill,
+        TrustRing::Ring2a,
+        None,
+        &[part("a.txt", b"x")],
+    );
+    let digest = env.store.artifacts.stage(&dir, &manifest).expect("stage");
+    env.store
+        .artifacts
+        .promote("arc-open", &digest)
+        .expect("promote");
+    let row = harness_protocol::contracts_generated::artifact_generated::PromotionJournal {
+        journal_id: harness_protocol::contracts_generated::rpc_generated::Id(
+            "open-row-1".to_string(),
+        ),
+        artifact_id: harness_protocol::contracts_generated::rpc_generated::Id(
+            "arc-open".to_string(),
+        ),
+        candidate_id: None,
+        old_sha256: Some(
+            harness_protocol::contracts_generated::rpc_generated::Sha256(digest.clone()),
+        ),
+        new_sha256: harness_protocol::contracts_generated::rpc_generated::Sha256(digest.clone()),
+        state: harness_protocol::contracts_generated::artifact_generated::PromotionState::Prepared,
+        updated_at: harness_protocol::contracts_generated::rpc_generated::UtcTime(
+            "2026-01-01T00:00:00Z".to_string(),
+        ),
+    };
+    use harness_store::ports::Journal;
+    env.journal.prepare(&row).expect("row");
+    let refused = env
+        .store
+        .artifacts
+        .archive("arc-open")
+        .expect_err("open switch");
+    assert_eq!(refused.code(), ErrorCode::ReconcileRequired);
+}
