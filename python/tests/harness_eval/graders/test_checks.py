@@ -130,7 +130,7 @@ def test_the_grader_and_generator_sources_pass_the_stub_audit() -> None:
     repo = Path(__file__).resolve().parents[4]
     folder = repo / "python" / "harness_eval" / "graders"
     sources = sorted([*folder.glob("*.py"), *(folder / "helpers").glob("case_report.*")])
-    sources.append(repo / "evals" / "generator" / "generate.py")
+    sources += sorted((repo / "evals" / "generator").glob("*.py"))
     found = []
     for path in sources:
         found += audit_source(path.relative_to(repo).as_posix(), path.read_text(encoding="utf-8"))

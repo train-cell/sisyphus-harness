@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-import importlib.util
+import importlib
 import io
 import re
 import stat
@@ -24,13 +24,11 @@ SEED_TEXT = "seed-for-tests-0123456789abcdefghijklmnop"
 
 
 def _load_generator() -> ModuleType:
-    path = REPO_ROOT / "evals" / "generator" / "generate.py"
-    spec = importlib.util.spec_from_file_location("generate_under_test", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["generate_under_test"] = module
-    spec.loader.exec_module(module)
-    return module
+    """As the command loads it: the folder of the script comes first on the path."""
+    folder = str(REPO_ROOT / "evals" / "generator")
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    return importlib.import_module("generate")
 
 
 gen = _load_generator()

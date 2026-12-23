@@ -2,7 +2,8 @@
 
 This guide is for anyone who writes an evaluation task, changes a grader, or runs the arena (M0.4).
 The code is in `python/harness_eval/graders/`. The tasks are in `evals/dev/` and `evals/frozen/`,
-the contract cases in `evals/contracts/`, and the generator of private tasks in `evals/generator/`.
+the contract cases in `evals/contracts/`, and the generator of private and sealed tasks in
+`evals/generator/`.
 
 Run every command from the root of the repository after `source scripts/env.sh`. Below,
 `graders` stands for `uv run --locked --offline python -m harness_eval.graders`.
@@ -369,7 +370,7 @@ Only a deliberate change rewrites the list. The option has no short form:
 graders freeze --root . --i-am-changing-the-frozen-suite
 ```
 
-## The private-split generator
+## The generator of private and sealed tasks
 
 ```
 APP_HOME=/absolute/path/outside/the/checkout uv run --locked --offline python \
@@ -382,6 +383,22 @@ folders with mode `0700` under `$APP_HOME/evals/<split>/tasks/`. Each batch pass
 it is copied into place. The same seed and count give the same bytes. The seed is never printed or
 written into a task. The families follow the rules of this guide: neutral case names, and a last line
 of JSON that the prompt asks for in its own language.
+
+| Split | Families | For |
+|---|---|---|
+| `private` | nine in `families_private.py`: Python, TypeScript, Rust and text | choosing between candidates, as often as the plan allows |
+| `sealed` | five others in `families_sealed.py`: Python, TypeScript, Rust and two of text | one confirmation of one chosen candidate |
+
+- **The two splits never share a family**, and a test holds that. A new family goes into exactly one of
+  the two lists.
+- At least a third of each batch of two or more tasks is Greek or mixed, also among the code tasks.
+- **A public generator makes its families public.** A secret seed hides names, numbers and the planted
+  fault, not the kind of the task. So a private or sealed result says how a candidate does on tasks
+  that it has not seen, and not on kinds of tasks that nobody could know. The owner's own tasks do that.
+- **A sealed batch is used once.** After its confirmation it is retired, whatever the result, and the
+  next one needs a new seed. The generator cannot know what was used; the command of M4.3 enforces it.
+- After a change of a family, read its prompt sentence by sentence and name the case of each. The tests
+  of the generator run the mutants on every line of a small batch.
 
 ## Limits
 
