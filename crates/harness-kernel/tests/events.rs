@@ -480,3 +480,95 @@ fn a_cancelled_runs_receipt_through_the_socket_passes_its_rule() {
         "the receipt the socket returns passes the rule: {read}"
     );
 }
+
+/// The kinds of the `run.event` notifications that a follower reads, until its run ends.
+fn read_until_terminal(follower: &mut Client) -> Vec<String> {
+    let mut kinds = Vec::new();
+    loop {
+        let event = next_notification(follower);
+        let kind = event["event_type"]
+            .as_str()
+            .expect("an event type")
+            .to_owned();
+        let ends = matches!(kind.as_str(), "done" | "error");
+        kinds.push(kind);
+        if ends {
+            return kinds;
+        }
+    }
+}
+
+#[test]
+fn a_follower_of_a_cancelled_run_stops_at_its_terminal_event_and_gets_nothing_after_it() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut client = world(&home, &["run-ends"]);
+    let mut follower = Client::connect(&home.socket());
+    follower.handshake(Some(&home.token("owner.token")));
+    let started = follower.call("run.events", json!({"run_id": "run-ends", "follow": true}));
+    assert!(started.get("result").is_some(), "follow starts: {started}");
+    let cancelled = client.call(
+        "run.cancel",
+        json!({"command_id": "cmd-end", "run_id": "run-ends", "reason": "stop now"}),
+    );
+    assert!(cancelled.get("result").is_some(), "cancel: {cancelled}");
+    let kinds = read_until_terminal(&mut follower);
+    assert_eq!(
+        kinds.last().map(String::as_str),
+        Some("error"),
+        "the terminal event ends it: {kinds:?}"
+    );
+    assert_eq!(
+        kinds
+            .iter()
+            .filter(|kind| *kind == "error" || *kind == "done")
+            .count(),
+        1,
+        "one terminal event: {kinds:?}"
+    );
+    // The kernel sends nothing more for the run; the connection itself still answers.
+    // Past one keepalive interval: a subscription would send `kernel.keepalive` here.
+    follower.wait_up_to(Duration::from_secs(35));
+    assert!(
+        follower.read_raw().is_none(),
+        "no event after the terminal one"
+    );
+    let ping = follower.call("kernel.ping", json!({}));
+    assert_eq!(
+        ping["result"]["pong"],
+        json!(true),
+        "the connection still answers: {ping}"
+    );
+}
+
+#[test]
+fn a_follow_of_a_run_that_has_ended_is_answered_with_its_terminal_event_and_follows_nothing() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut client = world(&home, &["run-over"]);
+    let cancelled = client.call(
+        "run.cancel",
+        json!({"command_id": "cmd-over", "run_id": "run-over", "reason": "stop now"}),
+    );
+    assert!(cancelled.get("result").is_some(), "cancel: {cancelled}");
+    let mut late = Client::connect(&home.socket());
+    late.handshake(Some(&home.token("owner.token")));
+    let answer = late.call(
+        "run.events",
+        json!({"run_id": "run-over", "after_seq": 0, "follow": true}),
+    );
+    let events = answer["result"]["events"]
+        .as_array()
+        .expect("the events of the run");
+    assert_eq!(
+        events.last().map(|event| event["event_type"].clone()),
+        Some(json!("error")),
+        "the terminal event is the last one of the answer: {answer}"
+    );
+    // Past one keepalive interval: a subscription would send `kernel.keepalive` here.
+    late.wait_up_to(Duration::from_secs(35));
+    assert!(
+        late.read_raw().is_none(),
+        "a run that has ended is followed by nothing"
+    );
+}
