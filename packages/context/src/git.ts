@@ -18,21 +18,67 @@ const run = promisify(execFile);
 
 /** Git in one folder. It takes no lock, and it starts no program that the settings of the repository name. */
 export function gitIn(folder: string): GitRunner {
-  return async (args) => {
+  const git = async (args: readonly string[], more: Readonly<Record<string, string>> = {}) => {
     const { stdout } = await run(
       "git",
       ["-C", folder, "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", ...args],
-      { env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" }, maxBuffer: 64 << 20 },
+      {
+        env: { ...outside(), GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...more },
+        maxBuffer: 64 << 20,
+      },
     );
     return stdout;
   };
+  return async (args) => git(args, withoutFilters(await git(FILTERS).catch(nothingSet)));
+}
+
+/** The settings of the filters, each with the place where it is set. A filter is a program that `git status` starts. */
+const FILTERS = [
+  "config",
+  "--show-scope",
+  "--includes",
+  "--name-only",
+  "-z",
+  "--get-regexp",
+].concat("^filter\\..*\\.(clean|smudge|process|required)$");
+
+/** Git ends with 1 when there is none, and with 128 where there is no repository. The question itself says that then. */
+function nothingSet(error: unknown): string {
+  const { code } = error as { code?: unknown };
+  if (code === 1 || code === 128) return "";
+  throw error;
+}
+
+/**
+ * Switches the filters off that the repository itself brings, by the environment, because their names may have any sign in
+ * them. The ones that the user has set for every repository go on, else each file of theirs would look changed.
+ */
+function withoutFilters(settings: string): Record<string, string> {
+  const parts = settings.split("\0");
+  const names = parts.filter(
+    (_, at) => at % 2 === 1 && ["local", "worktree"].includes(parts[at - 1] ?? ""),
+  );
+  const env: Record<string, string> = { GIT_CONFIG_COUNT: `${names.length}` };
+  for (const [at, name] of names.entries()) {
+    env[`GIT_CONFIG_KEY_${at}`] = name;
+    env[`GIT_CONFIG_VALUE_${at}`] = name.endsWith(".required") ? "false" : "";
+  }
+  return env;
+}
+
+/** The environment without what names another repository, for example inside of a hook of git. */
+function outside(): NodeJS.ProcessEnv {
+  const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR, ...env } = process.env;
+  return env;
 }
 
 /** Null when the folder is no repository. Every other failure is thrown: a state that nobody read is not "no changes". */
 export async function readGit(git: GitRunner): Promise<GitState | null> {
   let status: string;
   try {
-    status = await git(["status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"]);
+    // Git would look into a submodule with the settings of the submodule, so only its commit is compared.
+    const how = ["--branch", "--untracked-files=all", "--ignore-submodules=dirty", "-z"];
+    status = await git(["status", "--porcelain=v2", ...how]);
   } catch (error) {
     if (String((error as { stderr?: unknown }).stderr).includes("not a git repository"))
       return null;

@@ -64,7 +64,9 @@ const turns = Array.from({ length: TURNS - 1 }, (_, at) =>
   calls(
     text(`Βήμα ${at}`),
     call(`c${at}`, at % 5 === 4 ? "edit" : "read"),
-    args(at % 5 === 4 ? { path: `n${at}.md`, text: "νέο" } : { path: "note.md" }),
+    args(
+      at % 5 === 4 ? { path: `n${at}.md`, text: "νέο" } : { path: at === 11 ? "none" : "note.md" },
+    ),
   ),
 );
 
@@ -73,12 +75,17 @@ describe.each(DIALECTS)("fifty turns through %s", (dialect) => {
   async function fifty(prefix: StablePrefix, first?: string) {
     const { adapter, bodies } = await replay(dialect, [...turns, says(text("Έτοιμο"))]);
     const said = first === undefined ? [] : [first];
+    let looks = 0;
     const world = new World();
     world.files.set("note.md", "κείμενο ".repeat(40));
     const { receipt, store } = await run(adapter, {
       world,
       systemPrompt: prefix.text,
-      steering: withNotices(new Notices(), news(), async () => said.splice(0)),
+      // A word of the user in the middle, beside the news.
+      steering: withNotices(new Notices(), news(), async () => {
+        looks += 1;
+        return looks === 21 ? ["Δες και το δεύτερο αρχείο"] : said.splice(0);
+      }),
       contract: { caps: {} },
     });
     expect([receipt.terminal_state, receipt.state_reason]).toEqual(["succeeded", undefined]);
@@ -98,6 +105,10 @@ describe.each(DIALECTS)("fifty turns through %s", (dialect) => {
     expect(heads.size).toBe(1);
     // The news are in the requests, and none of them is in the prefix.
     expect(before.bodies.at(-1)).toContain("Date: 2026-12-");
+    // Also a tool that failed and words of the user in the middle changed nothing before them.
+    expect(before.bodies.at(-1)).toContain("Δες και το δεύτερο αρχείο");
+    const failed = before.messages.filter(({ isError }) => isError === true);
+    expect(failed).toHaveLength(1);
     expect(prefix.text).not.toContain("2026-12-");
 
     const conversation = new Conversation({

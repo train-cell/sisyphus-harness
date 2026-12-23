@@ -1,6 +1,6 @@
 /** The state of a real repository, with names that git would write in another way. */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -53,5 +53,32 @@ describe("the state of a repository", () => {
     git("commit", "-qm", "second");
     git("checkout", "-q", "--detach");
     expect((await readGit(gitIn(folder)))?.branch).toBeNull();
+  });
+
+  it("is read without starting a program that the repository names", async () => {
+    // A folder that somebody sent may bring its own settings.
+    const trap = join(folder, ".git", "ran");
+    for (const name of ["x", "a=b"]) {
+      git("config", `filter.${name}.clean`, `touch '${trap}'; cat`);
+      git("config", `filter.${name}.required`, "true");
+    }
+    git("config", "core.fsmonitor", `touch '${trap}'; false`);
+    writeFileSync(join(folder, ".gitattributes"), "*.txt filter=x\n*.md filter=a=b\n");
+    writeFileSync(join(folder, "a.txt"), "changed again\n");
+    writeFileSync(join(folder, "νέο όνομα.md"), "changed too\n");
+    expect((await readGit(gitIn(folder)))?.changed).toEqual(
+      [".gitattributes", "a.txt", "νέο όνομα.md"].sort(),
+    );
+    expect(existsSync(trap)).toBe(false);
+  });
+
+  it("is the state of the named folder, also when the program runs inside of a git hook", async () => {
+    const head = git("rev-parse", "HEAD").trim();
+    process.env.GIT_DIR = join(folder, "elsewhere");
+    try {
+      expect((await readGit(gitIn(folder)))?.head).toBe(head);
+    } finally {
+      delete process.env.GIT_DIR;
+    }
   });
 });
