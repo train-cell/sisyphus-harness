@@ -1,12 +1,15 @@
 /**
- * Egress guard: stops and records every outgoing connection of this process (plan §0 rule 5, §13). A
- * test or demo that tries to leave the machine gets an error, and the attempt is kept in memory and,
- * for child processes, in a report file. Loopback connections pass on the named ports, or on all.
+ * Egress guard: stops and records every outgoing connection of this process and its worker threads
+ * (plan §0 rule 5, §13). A test or demo that tries to leave the machine gets an error. The attempt is
+ * kept in memory and, for child processes and threads, in a report file. Loopback connections pass on
+ * the named ports, or on all.
  *
  * Guards stack: a test may put its own one on the guard of the whole test run. What the test does not
  * read goes to the guard below, so that no attempt disappears.
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { threadId } from "node:worker_threads";
 import { TestkitError } from "../errors.ts";
 import { isLoopback } from "./hosts.ts";
 import { type EgressKind, patchNode } from "./patches.ts";
@@ -18,8 +21,9 @@ export interface EgressAttempt {
   host: string;
   port: number | null;
   atMs: number;
-  /** The process that tried it. */
+  /** The process that tried it, and the thread in it. The main thread is 0. */
   pid: number;
+  thread: number;
 }
 
 /** The loopback ports that stay open. "all" is for a whole test run, where tests start own servers. */
@@ -76,7 +80,7 @@ function attemptOf(line: string): EgressAttempt {
   try {
     return JSON.parse(line) as EgressAttempt;
   } catch {
-    return { kind: "net", host: "unreadable report line", port: null, atMs: 0, pid: 0 };
+    return { kind: "net", host: "unreadable report line", port: null, atMs: 0, pid: 0, thread: 0 };
   }
 }
 
@@ -123,14 +127,14 @@ export function installEgressGuard(options: EgressGuardOptions): EgressGuard {
     }
   };
 
-  /** Attempts of other processes. The own ones are in memory already. */
+  /** Attempts of other processes and threads. The own ones are in memory already. */
   const reported = (): EgressAttempt[] => {
     if (reportFile === undefined || !existsSync(reportFile)) return [];
     return readFileSync(reportFile, "utf8")
       .split("\n")
       .filter((line) => line.trim().length > 0)
       .map(attemptOf)
-      .filter((attempt) => attempt.pid !== process.pid);
+      .filter((attempt) => attempt.pid !== process.pid || attempt.thread !== threadId);
   };
 
   const take = (): EgressAttempt[] => {
@@ -144,13 +148,14 @@ export function installEgressGuard(options: EgressGuardOptions): EgressGuard {
   const restore = patchNode({
     allows: (host, port) => isLoopback(host) && (everyPort || (port !== null && allowed.has(port))),
     refuse: (kind, host, port) => {
-      keep({ kind, host, port, atMs: Date.now(), pid: process.pid });
+      keep({ kind, host, port, atMs: Date.now(), pid: process.pid, thread: threadId });
       const where = port === null ? host : `${host}:${port}`;
       return new TestkitError(
         "ERR_EGRESS_BLOCKED",
         `an outgoing ${kind} connection to ${where} was stopped`,
       );
     },
+    childEnv: (env) => egressChildEnv({}, env),
   });
 
   const guard: EgressGuard = {
@@ -207,12 +212,13 @@ export function egressChildEnv(
       "ERR_EGRESS_REPORT",
       "a child process needs a report file, or nobody learns what it tried",
     );
-  // A URL and not a path: NODE_OPTIONS is split at spaces, and a URL has none.
-  const preload = `--import=${new URL("./preload.ts", import.meta.url).href}`;
-  const existing = (base.NODE_OPTIONS ?? "").split(" ").filter((part) => part !== preload);
+  // --require and not --import: Node skips --import in a worker thread that runs a piece of text.
+  // The quotes keep a path with spaces in one piece.
+  const preload = `--require ${JSON.stringify(fileURLToPath(new URL("./preload.ts", import.meta.url)))}`;
+  const existing = base.NODE_OPTIONS ?? "";
   const ports = options.allowLoopbackPorts ?? stack.at(-1)?.ports() ?? [];
   return {
-    NODE_OPTIONS: [...existing, preload].filter((part) => part.length > 0).join(" "),
+    NODE_OPTIONS: existing.includes(preload) ? existing : `${existing} ${preload}`.trim(),
     HARNESS_EGRESS_ALLOW: ports === "all" ? ports : ports.join(","),
     HARNESS_EGRESS_REPORT: reportFile,
   };

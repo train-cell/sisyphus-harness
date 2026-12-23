@@ -9,6 +9,7 @@ import http2 from "node:http2";
 import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
 import tls from "node:tls";
+import workers, { type WorkerOptions } from "node:worker_threads";
 import type { TestkitError } from "../errors.ts";
 import { isLoopback, urlTarget } from "./hosts.ts";
 
@@ -18,6 +19,8 @@ export interface EgressRules {
   allows(host: string, port: number | null): boolean;
   /** Records the attempt and returns the error for the caller. */
   refuse(kind: EgressKind, host: string, port: number | null): TestkitError;
+  /** The environment that puts a guard into a new thread. `env` is the one that the thread would get. */
+  childEnv(env: Readonly<Record<string, string | undefined>>): Record<string, string>;
 }
 
 type AnyFunction = (...args: unknown[]) => unknown;
@@ -195,6 +198,31 @@ function guardHttp(rules: EgressRules): Array<() => void> {
   ];
 }
 
+/**
+ * A worker thread has its own copy of Node, without the patches of this one. So each new thread gets an
+ * environment that loads the guard there too.
+ */
+function guardWorkers(rules: EgressRules): () => void {
+  const record = workers as { Worker: typeof workers.Worker };
+  const original = record.Worker;
+  record.Worker = class Worker extends original {
+    constructor(filename: string | URL, options: WorkerOptions = {}) {
+      if (options.env === workers.SHARE_ENV) {
+        // It must stay shared, so the guard goes into this environment. Node reads NODE_OPTIONS for such
+        // a thread only when it gets a list of arguments, which may be empty.
+        Object.assign(process.env, rules.childEnv(process.env));
+        super(filename, { ...options, execArgv: options.execArgv ?? [] });
+        return;
+      }
+      const env = (options.env as NodeJS.ProcessEnv | undefined) ?? process.env;
+      super(filename, { ...options, env: { ...env, ...rules.childEnv(env) } });
+    }
+  };
+  return () => {
+    record.Worker = original;
+  };
+}
+
 /** Puts every patch in place and returns the function that takes them all away again. */
 export function patchNode(rules: EgressRules): () => void {
   const byCallback = (error: TestkitError, args: unknown[]): unknown => {
@@ -211,6 +239,7 @@ export function patchNode(rules: EgressRules): () => void {
     ...guardNames(rules, dns.promises.Resolver.prototype, byPromise),
     ...guardDatagrams(rules),
     ...guardHttp(rules),
+    guardWorkers(rules),
   ];
   // Without this, `import { lookup } from "node:dns"` would still give the unguarded function.
   syncBuiltinESMExports();

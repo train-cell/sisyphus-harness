@@ -1,7 +1,7 @@
 /**
- * Preload for child Node processes: `NODE_OPTIONS=--import=<this file>`. It reads the allowed loopback
- * ports and the report file from the environment, then installs the same guard as the parent process.
- * The child may put its own guard on top; attempts that it does not read still reach the report.
+ * Preload for child Node processes and worker threads: `NODE_OPTIONS=--require "<this file>"`. It reads
+ * the allowed loopback ports and the report file from the environment, then installs the same guard as
+ * the parent process. The child may put its own guard on top; attempts that it does not read still reach the report.
  */
 import { TestkitError } from "../errors.ts";
 import { installEgressGuard, type LoopbackPorts } from "./guard.ts";

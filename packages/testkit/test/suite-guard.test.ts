@@ -27,6 +27,20 @@ const PLANTED: Record<string, string> = {
       const run = spawnSync(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(ATTEMPT)}]);
       expect(run.status).toBe(0);
     });`,
+  worker: `
+    import { SHARE_ENV, Worker } from "node:worker_threads";
+    const code = 'fetch("http://192.0.2.1:8099/").catch(() => {});';
+    const end = (worker) => new Promise((resolve) => worker.once("exit", resolve));
+    it("runs code in a thread", async () => { await end(new Worker(code, { eval: true })); });
+    it("gives the thread its own environment", async () => {
+      await end(new Worker(code, { eval: true, env: {}, execArgv: [] }));
+    });
+    it("shares its environment", async () => {
+      await end(new Worker(code, { eval: true, env: SHARE_ENV }));
+    });
+    it("runs a module in a thread", async () => {
+      await end(new Worker(new URL("data:text/javascript," + encodeURIComponent(code))));
+    });`,
   forgotten: `
     import { installEgressGuard } from ${JSON.stringify(GUARD)};
     it("has an own guard and does not read it", async () => {
@@ -124,6 +138,13 @@ describe("the guard of the whole test run", () => {
 
   it.each(["imported", "child", "forgotten", "late"])("fails the file %s.test.ts", (name) => {
     expect(fileOf(name).status).toBe("failed");
+  });
+
+  it("fails each test whose worker thread tried it", () => {
+    for (const { title, status, failureMessages } of fileOf("worker").assertionResults) {
+      expect([title, status]).toEqual([title, "failed"]);
+      expect(failureMessages.join()).toMatch(/ERR_EGRESS_RECORDED: 1 .*fetch 192\.0\.2\.1:8099/);
+    }
   });
 
   it("lets loopback, guards of a test and the mock gateway work", () => {
