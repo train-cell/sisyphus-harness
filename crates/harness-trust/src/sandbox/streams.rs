@@ -2,13 +2,16 @@
 //! opened, so a file that is open already is open for the command too. The kernel can have such files from the program that
 //! started it. And macOS makes a pipe first and closes it for children in a second step, so a program that starts between the two
 //! would get a pipe of another run: it could write into it, or keep that run waiting for its end.
+//!
+//! It also gets the usual answers to signals and the usual rights for new files, and not the ones of the kernel.
 #![allow(
     unsafe_code,
     reason = "the standard library has no safe way to do something between the copy of a process and its program"
 )]
 
 use nix::libc::{
-    EMFILE, F_GETFD, F_SETFD, FD_CLOEXEC, RLIMIT_NOFILE, c_int, fcntl, getrlimit, rlimit,
+    EMFILE, F_GETFD, F_SETFD, FD_CLOEXEC, RLIMIT_NOFILE, SIG_DFL, c_int, fcntl, getrlimit, mode_t,
+    rlimit, signal, umask,
 };
 use std::io::{Error, Result};
 use std::os::fd::RawFd;
@@ -19,6 +22,11 @@ use std::process::Command;
 const MOST: usize = 8192;
 /// Input, output and errors.
 const STREAMS: RawFd = 3;
+/// Others may read a new file, as in a usual terminal. The kernel makes its own files for its user only, and a project full of
+/// such files could not be read in a container or by a server.
+const NEW_FILES: mode_t = 0o022;
+/// No system here has a signal with a higher number.
+const LAST_SIGNAL: c_int = 64;
 
 /// The program that this command starts gets its three streams and nothing else that is open here.
 pub fn only_streams(command: &mut Command) {
@@ -34,6 +42,12 @@ pub(super) fn only_streams_and(command: &mut Command, wanted: Option<RawFd>) {
     // between the look and the start of the program.
     unsafe {
         command.pre_exec(move || {
+            umask(NEW_FILES);
+            for number in 1..=LAST_SIGNAL {
+                // A program that is started with a signal ignored goes on ignoring it: the kernel could have been started so.
+                // intentionally ignored: some numbers are no signal, and two cannot be changed.
+                let _ = signal(number, SIG_DFL);
+            }
             let count = open_files(&mut files, &mut room)?;
             for file in files[..count].iter().filter(|file| **file >= STREAMS) {
                 mark(*file, FD_CLOEXEC)?;

@@ -240,6 +240,28 @@ fn a_command_gets_no_open_file_of_its_kernel() {
     assert_ne!(inside.end, End::Exited(0));
 }
 
+/// The kernel makes its own files for its user only, and it can be started by something that ignores signals. A command starts as
+/// in a new terminal: it can be ended politely, and others can read what it makes in the project, as a container has to.
+#[test]
+fn a_command_starts_without_the_habits_of_its_kernel() {
+    use nix::sys::signal::{SigHandler, Signal, signal};
+    use nix::sys::stat::{Mode, umask};
+    let place = place();
+    umask(Mode::from_bits_truncate(0o077));
+    // SAFETY: this signal means nothing to the test program, and no code of ours runs for it.
+    #[allow(
+        unsafe_code,
+        reason = "the call for signals is unsafe because of handlers, and this is none"
+    )]
+    unsafe { signal(Signal::SIGUSR2, SigHandler::SigIgn) }.unwrap();
+    let text = "umask; kill -USR2 $$; echo it goes on";
+    let done = Command::new("/bin/sh").args(["-c", text]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&done.stdout), "0077\nit goes on\n");
+    let inside = place.shell(text);
+    assert_eq!(String::from_utf8_lossy(&inside.stdout), "0022\n");
+    assert_eq!(inside.end, End::Signal(Signal::SIGUSR2 as i32));
+}
+
 /// The one question about the real home: can a program in the sandbox list it.
 #[test]
 fn the_real_home_cannot_be_listed() {
