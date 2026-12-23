@@ -307,6 +307,16 @@ fn a_program_that_changes_its_process_all_the_time_is_still_found() {
     drop(hides("", "", "while (1) { here(); exit if fork }"));
 }
 
+/// It stays one process and starts another program all the time. A signal is for one process with one program, so the one that was
+/// asked is often gone, and the next look asks again.
+#[test]
+fn a_program_that_starts_itself_again_all_the_time_is_still_found() {
+    let own = r#"open my $f, ">>", "alive"; print $f "x"; close $f; exit if time > $ARGV[1]; exec $^X, "-e", $ARGV[0], @ARGV"#;
+    let body = format!(r#"my $own = q{{{own}}}; exec $^X, "-e", $own, $own, $end, $ARGV[0]"#);
+    let place = hides("", "", &body);
+    assert!(fs::metadata(place.project.join("alive")).unwrap().len() > 1);
+}
+
 /// The same as fast as the system can, alone and in a small crowd.
 #[test]
 fn the_fastest_change_of_processes_is_still_found() {
