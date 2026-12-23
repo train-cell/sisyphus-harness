@@ -9,3 +9,5 @@ Every claim has one label: `verified-live`, `tested-isolated`, `checked-statical
 | M0.2 | 16 contracts with one validator behavior in Rust, TypeScript and Python | tested-isolated | `scripts/check.sh --full` | 16 steps passed, 5 not applicable, 805 tests passed | a35b09cf5808 |
 | M0.3 | test kit with replayed model answers, network guard, mock gateway, crash points and the offline demo | tested-isolated | `scripts/check.sh --full` | 17 steps passed, 4 not applicable, 1257 tests passed | 17027ce85982 |
 | M0.5 | 36 tasks with graders whose verdict the judged code cannot write | tested-isolated | `scripts/check.sh --full` | 18 steps passed, 3 not applicable, 2236 tests passed | 06ad820a909b |
+| M0.4 | runs any arm in an isolated folder, journals every attempt and grades it without trusting the arm | tested-isolated | `scripts/check.sh --full` | 18 steps passed, 3 not applicable, 3209 tests passed | a18303f66ccd |
+| M1.1 | ledger, store and kernel survive a kill at every point without a lost or doubled effect | tested-isolated | `scripts/check.sh --full` | 18 steps passed, 3 not applicable, 4209 tests passed | dd2b2bf26526 |

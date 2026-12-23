@@ -9,6 +9,7 @@ pub mod contracts_generated;
 pub mod decode;
 pub mod error;
 pub mod pointer;
+mod prune;
 pub mod reader;
 pub mod rules;
 pub mod schema;
@@ -19,6 +20,7 @@ mod brand_generated;
 
 pub use canonical::canonical_json;
 pub use decode::decode;
+pub use prune::omit_absent;
 pub use reader::parse_strict;
 pub use validate::validate;
 

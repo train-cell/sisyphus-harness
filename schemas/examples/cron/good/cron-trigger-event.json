@@ -1,0 +1,7 @@
+{
+  "type": "CronTrigger",
+  "value": {
+    "kind": "event",
+    "event": "project_opened"
+  }
+}

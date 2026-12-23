@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 from harness_eval.graders.spec import TaskSpecError, load_task
 from harness_eval.graders.structure import structure_check
+from harness_eval.graders.workspace import CODE_FILE_LIMIT
 from tests.harness_eval.graders.conftest import code_draft, task_dir
+from tests.harness_eval.hard_texts import HARD, inside, within
 
 FILES = {"py": "calc/add.py", "ts": "src/a.ts", "rs": "src/lib.rs"}
 STARTS = {
@@ -261,6 +263,50 @@ def test_code_that_does_not_parse_fails(tmp_path: Path, language: str, answer: s
         status, detail = _check(tmp_path / str(number), language, text, answer)
         assert status == "fail"
         assert f"{FILES[language]} does not parse" in detail
+
+
+CALLED = {
+    "Rust": ("rs", "fn a(x: u8) {\n", "}\n", "b(1);\n"),
+    "TypeScript": ("ts", "function a(x) {\n", "}\n", "b(1);\n"),
+    "a chain of calls": ("ts", "function a(x) {\n", "}\n", "b" + "()" * 400 + ";\n"),
+    "a chain in Rust": ("rs", "fn a(x: u8) {\n", "}\n", "b" + "()" * 400 + ";\n"),
+}
+
+
+@pytest.mark.parametrize("name", CALLED)
+def test_the_rules_read_the_largest_file_in_a_short_time(tmp_path: Path, name: str) -> None:
+    language, opens, closes, piece = CALLED[name]
+    rules = CALLS.format(file=FILES[language], n=1).replace("total", "a").replace("one", "b")
+    text = inside(opens, closes, 25, piece, 120_000)
+    with within(20):
+        assert _check(tmp_path, language, rules, text)[0] == "pass"
+
+
+@pytest.mark.parametrize("name", HARD)
+def test_no_hard_text_holds_the_structure_rules(tmp_path: Path, name: str) -> None:
+    ending, make = HARD[name]
+    language = ending[1:]
+    rules = CALLS.format(file=FILES[language], n=1).replace("total", "a")
+    rules += UNCHANGED.format(file=FILES[language], name="Row")
+    with within(20):
+        assert _check(tmp_path, language, rules, make(120_000))[0] == "fail"
+
+
+@pytest.mark.parametrize(("language", "opens"), [("rs", "fn a() {"), ("ts", "function a() {")])
+def test_definitions_in_each_other_have_a_limit(tmp_path: Path, language: str, opens: str) -> None:
+    rules = CALLS.format(file=FILES[language], n=1).replace("total", "a")
+    for depth, said in ((30, "a calls one 0 time(s)"), (31, "more than 30 definitions")):
+        status, detail = _check(tmp_path / str(depth), language, rules, opens * depth + "}" * depth)
+        assert (status, said in detail) == ("fail", True), detail
+
+
+def test_a_file_above_the_limit_is_not_read(tmp_path: Path) -> None:
+    text = "def one(r): return r\ndef total(rows): return one(rows)\n"
+    rules = CALLS.format(file="calc/add.py", n=1)
+    full = text + "#" * (CODE_FILE_LIMIT - len(text))
+    assert _check(tmp_path / "full", "py", rules, full)[0] == "pass"
+    found = _check(tmp_path / "over", "py", rules, full + "#")
+    assert found == ("fail", "calc/add.py has more than 128 KiB")
 
 
 def test_a_file_that_the_answer_removed_fails(tmp_path: Path) -> None:

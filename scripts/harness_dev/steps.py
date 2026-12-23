@@ -33,6 +33,8 @@ TEST_FILES = {
 
 # The slowest file needs some minutes on a busy machine. One that takes longer hangs.
 PYTHON_FILE_LIMIT_S = 1800
+# The program, the path of its main source file and the folder of its package.
+RustProgram = tuple[Path, str, Path]
 
 
 @dataclass
@@ -49,6 +51,8 @@ class Context:
     languages: set[str]
     changed: list[str]
     log_dir: Path
+    # Filled in by the step that builds them.
+    rust_programs: list[RustProgram] | None = None
 
     @property
     def full(self) -> bool:
@@ -210,10 +214,10 @@ def step_prompt_budget(context: Context) -> Outcome:
 # Tests
 
 
-def rust_programs(context: Context) -> list[tuple[Path, str, Path]]:
-    """Build all test programs and return (program, source path, package folder)."""
-    log = context.log_dir / "test-rust.log"
-    args = ["cargo", "test", "--workspace", "--locked", "--offline", "--no-run"]
+def build_rust(context: Context, step: str) -> list[RustProgram]:
+    """Build everything once, and keep the list of the test programs."""
+    log = context.log_dir / f"{step}.log"
+    args = ["cargo", "build", "--workspace", "--all-targets", "--locked", "--offline"]
     with log.open("ab") as handle:
         built = subprocess.run(
             [*args, "--message-format=json-render-diagnostics"],
@@ -223,8 +227,8 @@ def rust_programs(context: Context) -> list[tuple[Path, str, Path]]:
             check=False,
         )
     if built.returncode != 0:
-        raise CheckError(f"Rust tests do not build, see {log}")
-    programs: list[tuple[Path, str, Path]] = []
+        raise CheckError(f"the Rust programs do not build, see {log}")
+    programs: list[RustProgram] = []
     for line in built.stdout.decode().splitlines():
         message = json.loads(line)
         if message.get("reason") != "compiler-artifact" or not message.get("executable"):
@@ -233,16 +237,19 @@ def rust_programs(context: Context) -> list[tuple[Path, str, Path]]:
             source = Path(message["target"]["src_path"]).relative_to(context.root).as_posix()
             folder = Path(message["manifest_path"]).parent
             programs.append((Path(message["executable"]), source, folder))
+    context.rust_programs = programs
     return programs
 
 
 def step_test_rust(context: Context) -> Outcome:
-    programs = rust_programs(context)
+    programs = context.rust_programs
+    if programs is None:  # `--only test-rust`
+        programs = build_rust(context, "test-rust")
     tests: dict[str, str] = {}
     broken: list[str] = []
     guard = threading.Lock()
 
-    def run_one(item: tuple[Path, str, Path]) -> None:
+    def run_one(item: RustProgram) -> None:
         program, source, folder = item
         environment = {**os.environ, "CARGO_MANIFEST_DIR": str(folder)}
         done = subprocess.run(
@@ -269,8 +276,15 @@ def step_test_rust(context: Context) -> Outcome:
 
 
 def step_build_kernel(context: Context) -> Outcome:
-    args = ["cargo", "build", "--workspace", "--bins", "--locked", "--offline", "--quiet"]
-    return command(context, "build-rust", args)
+    """The only step that builds programs. Cargo puts a finished program in its place anew with each
+    build, also when nothing changed, and the tests of the other languages start the kernel from
+    there. So nothing may build while they run."""
+    # The programs of the tests may have more features of a library than the product has.
+    args = ["cargo", "check", "--workspace", "--lib", "--bins", "--locked", "--offline", "--quiet"]
+    outcome = command(context, "build-rust", args)
+    if outcome.status == PASSED:
+        build_rust(context, "build-rust")
+    return outcome
 
 
 def step_test_typescript(context: Context) -> Outcome:

@@ -474,6 +474,62 @@ def test_unknown_step_is_refused() -> None:
     assert check.main(["--only", "nonsense"]) == 2
 
 
+RUST_FILES = {
+    "Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["crates/part", "crates/prog"]\n',
+    "crates/part/Cargo.toml": '[package]\nname = "part"\nversion = "0.1.0"\nedition = "2024"\n'
+    "\n[features]\nmore = []\n",
+    "crates/part/src/lib.rs": '#[cfg(feature = "more")]\npub fn more() {}\n',
+    # Its tests get a feature of the other crate that the product does not have.
+    "crates/prog/Cargo.toml": '[package]\nname = "prog"\nversion = "0.1.0"\nedition = "2024"\n'
+    '\n[dependencies]\npart = { path = "../part" }\n'
+    '\n[dev-dependencies]\npart = { path = "../part", features = ["more"] }\n',
+    "crates/prog/src/main.rs": "fn main() {}\n",
+    "crates/prog/tests/runs.rs": "#[test]\nfn runs() {\n    part::more();\n}\n",
+}
+
+
+@pytest.fixture
+def rust_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> steps.Context:
+    """A small Rust workspace with its own folder for what is built."""
+    root = tmp_path / "rust"
+    for name, text in RUST_FILES.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+    monkeypatch.setenv("CARGO_TARGET_DIR", str(root / "target"))
+    lock = ["cargo", "generate-lockfile", "--offline", "--quiet"]
+    subprocess.run(lock, cwd=root, check=True)
+    subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+    log_dir = tmp_path / "log"
+    log_dir.mkdir()
+    return steps.Context(root, "full", {"rust"}, [], log_dir)
+
+
+def test_no_step_replaces_a_built_program_while_tests_run(rust_project: steps.Context) -> None:
+    assert steps.step_build_kernel(rust_project).status == steps.PASSED
+    program = rust_project.root / "target" / "debug" / "prog"
+    before = program.stat().st_ino
+    outcome = steps.step_test_rust(rust_project)
+    assert (outcome.status, outcome.tests) == (
+        steps.PASSED,
+        {"crates/prog/tests/runs.rs::runs": "passed"},
+    )
+    assert steps.step_test_docs_rust(rust_project).status == steps.PASSED
+    assert program.stat().st_ino == before
+
+
+def test_the_rust_tests_run_without_the_step_that_builds(rust_project: steps.Context) -> None:
+    outcome = steps.step_test_rust(rust_project)
+    assert (outcome.status, outcome.note) == (steps.PASSED, "1 test(s)")
+
+
+def test_a_product_that_needs_a_feature_of_its_tests_does_not_build(
+    rust_project: steps.Context,
+) -> None:
+    main = rust_project.root / "crates" / "prog" / "src" / "main.rs"
+    main.write_text("fn main() {\n    part::more();\n}\n", encoding="utf-8")
+    assert steps.step_build_kernel(rust_project).status == steps.FAILED
+
+
 def test_rust_output_is_read() -> None:
     output = "running 3 tests\ntest a::b ... ok\ntest c ... FAILED\ntest d ... ignored\n"
     assert results.rust_results("crates/x/src/lib.rs", output) == {

@@ -1,0 +1,23 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "codex",
+    "case": "error",
+    "source": "https://learn.chatgpt.com/docs/non-interactive-mode.md",
+    "read_on": "2026-12-23",
+    "note": "a failed turn reports no usage, so the tokens are unknown"
+  },
+  "exit_code": 1,
+  "stdout": "{\"type\":\"thread.started\",\"thread_id\":\"synthetic-1\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"turn.failed\",\"error\":{\"message\":\"synthetic\"}}\n",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": true,
+    "usage": null,
+    "turns": null,
+    "tool_errors": 0,
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

@@ -1,0 +1,3795 @@
+{
+  "methods": {
+    "arena.record_result": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ArenaResultRequest",
+        "result": "ArenaAttempt"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "arena_run_id": {
+              "t": "str"
+            },
+            "result": {
+              "t": "contract",
+              "name": "ArenaAttempt"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "ArenaAttempt"
+      }
+    },
+    "arena.record_run": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ArenaRun",
+        "result": "ArenaRun"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "contract",
+          "name": "ArenaRun"
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "ArenaRun"
+      }
+    },
+    "arena.register_experiment": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ExperimentRegistration",
+        "result": "ExperimentRegistration"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "contract",
+          "name": "ExperimentRegistration"
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "ExperimentRegistration"
+      }
+    },
+    "arena.report": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ExperimentRef",
+        "result": "ArmCounts"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "experiment_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "counts": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "arm": {
+                  "t": "str"
+                },
+                "outcome": {
+                  "t": "str"
+                },
+                "count": {
+                  "t": "int"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "cron.history": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "JobRef",
+        "result": "[CronExecution]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "job_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "contract",
+          "name": "CronExecution"
+        }
+      }
+    },
+    "cron.list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "CronPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "contract",
+              "name": "CronJob"
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "cron.pause": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "JobStateChange",
+        "result": "CronJob"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "job_id": {
+              "t": "str"
+            },
+            "expected": {
+              "t": "optional",
+              "of": {
+                "t": "bool"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "CronJob"
+      }
+    },
+    "cron.record_execution": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ExecutionReport",
+        "result": "CronExecution"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "job_id": {
+              "t": "str"
+            },
+            "scheduled_utc": {
+              "t": "str"
+            },
+            "started_utc": {
+              "t": "str"
+            },
+            "finished_utc": {
+              "t": "str"
+            },
+            "ok": {
+              "t": "bool"
+            },
+            "tokens_used": {
+              "t": "int"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "CronExecution"
+      }
+    },
+    "cron.register": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "NewJob",
+        "result": "CronJob"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "job_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "name": {
+              "t": "str"
+            },
+            "trigger": {
+              "t": "contract",
+              "name": "CronTrigger"
+            },
+            "timezone": {
+              "t": "str"
+            },
+            "origin_kind": {
+              "t": "contract",
+              "name": "CronOriginKind"
+            },
+            "blueprint_sha256": {
+              "t": "str"
+            },
+            "delivery_channel": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "quiet_hours": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "contract",
+                  "name": "QuietHours"
+                }
+              }
+            },
+            "missed_run_policy": {
+              "t": "contract",
+              "name": "MissedRunPolicy"
+            },
+            "permissions": {
+              "t": "list",
+              "of": {
+                "t": "contract",
+                "name": "PermissionGrant"
+              }
+            },
+            "next_run_utc": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "CronJob"
+      }
+    },
+    "cron.resume": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "JobStateChange",
+        "result": "CronJob"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "job_id": {
+              "t": "str"
+            },
+            "expected": {
+              "t": "optional",
+              "of": {
+                "t": "bool"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "CronJob"
+      }
+    },
+    "flags.get": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "FlagRef",
+        "result": "FeatureFlag"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "flag_id": {
+            "t": "str"
+          },
+          "model_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "contract",
+        "name": "FeatureFlag"
+      }
+    },
+    "flags.list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "FlagPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "contract",
+              "name": "FeatureFlag"
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "flags.set": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "FlagSetting",
+        "result": "FeatureFlag"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "flag_id": {
+              "t": "str"
+            },
+            "model_id": {
+              "t": "str"
+            },
+            "value": {
+              "t": "contract",
+              "name": "FlagValue"
+            },
+            "default_value": {
+              "t": "contract",
+              "name": "FlagValue"
+            },
+            "proven_benefit": {
+              "t": "bool"
+            },
+            "evidence_run_id": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
+            },
+            "expected": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "FeatureFlag"
+      }
+    },
+    "ideas.add": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "IdeaAdd",
+        "result": "IdeaCard"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "source_url": {
+              "t": "str"
+            },
+            "source_version": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "license": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "summary": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "IdeaCard"
+      }
+    },
+    "ideas.list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "IdeaPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "contract",
+              "name": "IdeaCard"
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "ideas.resolve": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "IdeaMove",
+        "result": "IdeaCard"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "idea_id": {
+              "t": "str"
+            },
+            "to": {
+              "t": "enum",
+              "v": [
+                "new",
+                "testing",
+                "adopted",
+                "rejected"
+              ]
+            },
+            "reason": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "expected": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "IdeaCard"
+      }
+    },
+    "kernel.health": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "Health"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "status": {
+            "t": "enum",
+            "v": [
+              "ok",
+              "stopping"
+            ]
+          },
+          "instance_id": {
+            "t": "str"
+          },
+          "server_version": {
+            "t": "str"
+          },
+          "clients": {
+            "t": "int"
+          }
+        }
+      }
+    },
+    "kernel.ping": {
+      "principals": [
+        "anonymous",
+        "owner",
+        "system",
+        "worker"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "Pong"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "pong": {
+            "t": "lit",
+            "v": true
+          }
+        }
+      }
+    },
+    "kernel.resource_status": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "ResourceStatus"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "clients": {
+            "t": "int"
+          },
+          "max_clients": {
+            "t": "int"
+          },
+          "free_bytes": {
+            "t": "nullable",
+            "of": {
+              "t": "int"
+            }
+          }
+        }
+      }
+    },
+    "kernel.shutdown": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "not_safe",
+      "types": {
+        "params": null,
+        "result": "Stopping"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "stopping": {
+            "t": "lit",
+            "v": true
+          }
+        }
+      }
+    },
+    "kernel.version": {
+      "principals": [
+        "anonymous",
+        "owner",
+        "system",
+        "worker"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "Version"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "server_version": {
+            "t": "str"
+          },
+          "protocol": {
+            "t": "object",
+            "fields": {
+              "major": {
+                "t": "int"
+              },
+              "minor": {
+                "t": "int"
+              }
+            }
+          }
+        }
+      }
+    },
+    "ledger.append_entry": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "NewEntry",
+        "result": "EntryRecord"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "entry_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "session_id": {
+              "t": "str"
+            },
+            "parent_entry_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "turn_index": {
+              "t": "int"
+            },
+            "role": {
+              "t": "str"
+            },
+            "body": {
+              "t": "str"
+            },
+            "project_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "entry_id": {
+            "t": "str"
+          },
+          "session_id": {
+            "t": "str"
+          },
+          "parent_entry_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "turn_index": {
+            "t": "int"
+          },
+          "role": {
+            "t": "str"
+          },
+          "content_sha256": {
+            "t": "str"
+          },
+          "created_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "ledger.append_stream_event": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "AppendText",
+        "result": "AppendReply"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "str"
+            },
+            "lease_epoch": {
+              "t": "int"
+            },
+            "text": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "written": {
+            "t": "int"
+          },
+          "replayed": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "ledger.fork_session": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ForkRequest",
+        "result": "SessionRecord"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "source_id": {
+              "t": "str"
+            },
+            "at_turn": {
+              "t": "int"
+            },
+            "new_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "str"
+          },
+          "parent_session_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "forked_from_turn": {
+            "t": "nullable",
+            "of": {
+              "t": "int"
+            }
+          },
+          "project_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "repo_root": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "worktree_path": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "git_branch": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "surface": {
+            "t": "contract",
+            "name": "Surface"
+          },
+          "mode": {
+            "t": "contract",
+            "name": "RunMode"
+          },
+          "model_profile": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "SessionStatus"
+          },
+          "created_at": {
+            "t": "str"
+          },
+          "updated_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "ledger.get_branch": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "BranchRequest",
+        "result": "[EntryRecord]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "leaf_entry_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "object",
+          "fields": {
+            "entry_id": {
+              "t": "str"
+            },
+            "session_id": {
+              "t": "str"
+            },
+            "parent_entry_id": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            },
+            "turn_index": {
+              "t": "int"
+            },
+            "role": {
+              "t": "str"
+            },
+            "content_sha256": {
+              "t": "str"
+            },
+            "created_at": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "ledger.get_latest_handoff": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "LatestHandoff",
+        "result": "HandoffRecord|null"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "nullable",
+        "of": {
+          "t": "object",
+          "fields": {
+            "handoff_id": {
+              "t": "str"
+            },
+            "content": {
+              "t": "object",
+              "fields": {
+                "project_id": {
+                  "t": "str"
+                },
+                "repo_root": {
+                  "t": "str"
+                },
+                "git_branch": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "session_id": {
+                  "t": "str"
+                },
+                "compaction_epoch": {
+                  "t": "int"
+                },
+                "active_contract": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "json"
+                  }
+                },
+                "open_acs": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "json"
+                  }
+                },
+                "pinned_state": {
+                  "t": "json"
+                },
+                "summary_md": {
+                  "t": "str"
+                }
+              }
+            },
+            "created_at": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "ledger.get_turn_snapshots": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "SnapshotRequest",
+        "result": "SnapshotRecord"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "str"
+          },
+          "turn_index": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "snapshot_id": {
+            "t": "str"
+          },
+          "session_id": {
+            "t": "str"
+          },
+          "turn_index": {
+            "t": "int"
+          },
+          "parent_snapshot_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "model_id": {
+            "t": "str"
+          },
+          "context_budget": {
+            "t": "json"
+          },
+          "messages_manifest": {
+            "t": "json"
+          },
+          "hooks_executed": {
+            "t": "json"
+          },
+          "compaction_diff": {
+            "t": "nullable",
+            "of": {
+              "t": "json"
+            }
+          },
+          "pinned_state": {
+            "t": "json"
+          }
+        }
+      }
+    },
+    "ledger.outbox_ack": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "OutboxAck",
+        "result": "OutboxRecord"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "outbox_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "outbox_id": {
+            "t": "str"
+          },
+          "target": {
+            "t": "str"
+          },
+          "idempotency_key": {
+            "t": "str"
+          },
+          "payload": {
+            "t": "json"
+          },
+          "attempts": {
+            "t": "int"
+          },
+          "next_retry_utc": {
+            "t": "str"
+          },
+          "last_error": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "state": {
+            "t": "enum",
+            "v": [
+              "pending",
+              "acked",
+              "unknown",
+              "dead_letter"
+            ]
+          }
+        }
+      }
+    },
+    "ledger.outbox_enqueue": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "OutboxRequest",
+        "result": "OutboxEnqueued"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "target": {
+              "t": "str"
+            },
+            "key": {
+              "t": "str"
+            },
+            "payload": {
+              "t": "json"
+            },
+            "next_retry_utc": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "outbox": {
+            "t": "object",
+            "fields": {
+              "outbox_id": {
+                "t": "str"
+              },
+              "target": {
+                "t": "str"
+              },
+              "idempotency_key": {
+                "t": "str"
+              },
+              "payload": {
+                "t": "json"
+              },
+              "attempts": {
+                "t": "int"
+              },
+              "next_retry_utc": {
+                "t": "str"
+              },
+              "last_error": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "state": {
+                "t": "enum",
+                "v": [
+                  "pending",
+                  "acked",
+                  "unknown",
+                  "dead_letter"
+                ]
+              }
+            }
+          },
+          "created": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "ledger.prune_expired": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": null,
+        "result": "PruneReport"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {}
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "frames_pruned": {
+            "t": "int"
+          },
+          "spans": {
+            "t": "object",
+            "fields": {
+              "spans_moved": {
+                "t": "int"
+              },
+              "day_rows_written": {
+                "t": "int"
+              }
+            }
+          }
+        }
+      }
+    },
+    "ledger.query_gaps": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "SinceRequest",
+        "result": "[GapCount]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "since_utc": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "object",
+          "fields": {
+            "gap_signature": {
+              "t": "str"
+            },
+            "count": {
+              "t": "int"
+            }
+          }
+        }
+      }
+    },
+    "ledger.query_telemetry": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "TelemetryQuery",
+        "result": "[TelemetryRecord]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "kind": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "enum",
+                "v": [
+                  "task_done",
+                  "task_fail",
+                  "user_correction",
+                  "retry",
+                  "compaction",
+                  "tool_error",
+                  "capability_gap",
+                  "tokenizer_drift",
+                  "cost_spike"
+                ]
+              }
+            }
+          },
+          "since_utc": {
+            "t": "str"
+          },
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "object",
+          "fields": {
+            "event_id": {
+              "t": "str"
+            },
+            "ts_utc": {
+              "t": "str"
+            },
+            "model_id": {
+              "t": "str"
+            },
+            "kind": {
+              "t": "enum",
+              "v": [
+                "task_done",
+                "task_fail",
+                "user_correction",
+                "retry",
+                "compaction",
+                "tool_error",
+                "capability_gap",
+                "tokenizer_drift",
+                "cost_spike"
+              ]
+            },
+            "failure_class": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            },
+            "gap_signature": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            },
+            "completion_tokens": {
+              "t": "nullable",
+              "of": {
+                "t": "int"
+              }
+            },
+            "wall_ms": {
+              "t": "nullable",
+              "of": {
+                "t": "int"
+              }
+            }
+          }
+        }
+      }
+    },
+    "ledger.query_trace": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "TraceRequest",
+        "result": "[SpanRecord]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "trace_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "object",
+          "fields": {
+            "span_id": {
+              "t": "str"
+            },
+            "trace_id": {
+              "t": "str"
+            },
+            "parent_span_id": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            },
+            "name": {
+              "t": "str"
+            },
+            "start_ns": {
+              "t": "int"
+            },
+            "end_ns": {
+              "t": "int"
+            },
+            "status": {
+              "t": "enum",
+              "v": [
+                "OK",
+                "ERROR",
+                "UNSET"
+              ]
+            },
+            "attributes": {
+              "t": "json"
+            }
+          }
+        }
+      }
+    },
+    "ledger.record_telemetry": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "NewTelemetry",
+        "result": "string|null"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "origin_id": {
+              "t": "str"
+            },
+            "session_hash": {
+              "t": "str"
+            },
+            "project_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "model_id": {
+              "t": "str"
+            },
+            "provider_id": {
+              "t": "str"
+            },
+            "kind": {
+              "t": "enum",
+              "v": [
+                "task_done",
+                "task_fail",
+                "user_correction",
+                "retry",
+                "compaction",
+                "tool_error",
+                "capability_gap",
+                "tokenizer_drift",
+                "cost_spike"
+              ]
+            },
+            "failure_class": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "gap_signature": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "artifact_versions": {
+              "t": "json"
+            },
+            "prompt_tokens": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
+            },
+            "cached_tokens": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
+            },
+            "completion_tokens": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
+            },
+            "predicted_tokens": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
+            },
+            "wall_ms": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
+            },
+            "ttft_ms": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
+            },
+            "decode_tps": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "num"
+                }
+              }
+            },
+            "metadata": {
+              "t": "json"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "nullable",
+        "of": {
+          "t": "str"
+        }
+      }
+    },
+    "ledger.replay_stream_events": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ReplayRequest",
+        "result": "[RunEvent]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "after_seq": {
+            "t": "int"
+          },
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "contract",
+          "name": "RunEvent"
+        }
+      }
+    },
+    "ledger.save_handoff": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "NewHandoff",
+        "result": "HandoffSaved"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "project_id": {
+              "t": "str"
+            },
+            "repo_root": {
+              "t": "str"
+            },
+            "git_branch": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "session_id": {
+              "t": "str"
+            },
+            "compaction_epoch": {
+              "t": "int"
+            },
+            "active_contract": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "json"
+                }
+              }
+            },
+            "open_acs": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "json"
+                }
+              }
+            },
+            "pinned_state": {
+              "t": "json"
+            },
+            "summary_md": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "handoff": {
+            "t": "object",
+            "fields": {
+              "handoff_id": {
+                "t": "str"
+              },
+              "content": {
+                "t": "object",
+                "fields": {
+                  "project_id": {
+                    "t": "str"
+                  },
+                  "repo_root": {
+                    "t": "str"
+                  },
+                  "git_branch": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  },
+                  "session_id": {
+                    "t": "str"
+                  },
+                  "compaction_epoch": {
+                    "t": "int"
+                  },
+                  "active_contract": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "json"
+                    }
+                  },
+                  "open_acs": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "json"
+                    }
+                  },
+                  "pinned_state": {
+                    "t": "json"
+                  },
+                  "summary_md": {
+                    "t": "str"
+                  }
+                }
+              },
+              "created_at": {
+                "t": "str"
+              }
+            }
+          },
+          "created": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "ledger.save_turn_snapshot": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "NewSnapshot",
+        "result": "SnapshotSaved"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "session_id": {
+              "t": "str"
+            },
+            "turn_index": {
+              "t": "int"
+            },
+            "parent_snapshot_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "project_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "git_branch": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "git_head_sha": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "model_id": {
+              "t": "str"
+            },
+            "tokenizer_profile_id": {
+              "t": "str"
+            },
+            "context_budget": {
+              "t": "json"
+            },
+            "messages_manifest": {
+              "t": "json"
+            },
+            "hooks_executed": {
+              "t": "json"
+            },
+            "compaction_diff": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "json"
+                }
+              }
+            },
+            "pinned_state": {
+              "t": "json"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "snapshot": {
+            "t": "object",
+            "fields": {
+              "snapshot_id": {
+                "t": "str"
+              },
+              "session_id": {
+                "t": "str"
+              },
+              "turn_index": {
+                "t": "int"
+              },
+              "parent_snapshot_id": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "model_id": {
+                "t": "str"
+              },
+              "context_budget": {
+                "t": "json"
+              },
+              "messages_manifest": {
+                "t": "json"
+              },
+              "hooks_executed": {
+                "t": "json"
+              },
+              "compaction_diff": {
+                "t": "nullable",
+                "of": {
+                  "t": "json"
+                }
+              },
+              "pinned_state": {
+                "t": "json"
+              }
+            }
+          },
+          "created": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "ledger.session_create": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "NewSession",
+        "result": "SessionRecord"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "session_id": {
+              "t": "optional",
+              "of": {
+                "t": "contract",
+                "name": "Id"
+              }
+            },
+            "surface": {
+              "t": "contract",
+              "name": "Surface"
+            },
+            "mode": {
+              "t": "contract",
+              "name": "RunMode"
+            },
+            "model_profile": {
+              "t": "str"
+            },
+            "project_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "repo_root": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "worktree_path": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "git_branch": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "str"
+          },
+          "parent_session_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "forked_from_turn": {
+            "t": "nullable",
+            "of": {
+              "t": "int"
+            }
+          },
+          "project_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "repo_root": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "worktree_path": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "git_branch": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "surface": {
+            "t": "contract",
+            "name": "Surface"
+          },
+          "mode": {
+            "t": "contract",
+            "name": "RunMode"
+          },
+          "model_profile": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "SessionStatus"
+          },
+          "created_at": {
+            "t": "str"
+          },
+          "updated_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "ledger.session_get": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "SessionRef",
+        "result": "SessionRecord"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "contract",
+            "name": "Id"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "str"
+          },
+          "parent_session_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "forked_from_turn": {
+            "t": "nullable",
+            "of": {
+              "t": "int"
+            }
+          },
+          "project_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "repo_root": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "worktree_path": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "git_branch": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "surface": {
+            "t": "contract",
+            "name": "Surface"
+          },
+          "mode": {
+            "t": "contract",
+            "name": "RunMode"
+          },
+          "model_profile": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "SessionStatus"
+          },
+          "created_at": {
+            "t": "str"
+          },
+          "updated_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "ledger.session_list": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "SessionList",
+        "result": "SessionPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "project_id": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "Id"
+            }
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "sessions": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "session_id": {
+                  "t": "str"
+                },
+                "parent_session_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "forked_from_turn": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "project_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "repo_root": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "worktree_path": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "git_branch": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "surface": {
+                  "t": "contract",
+                  "name": "Surface"
+                },
+                "mode": {
+                  "t": "contract",
+                  "name": "RunMode"
+                },
+                "model_profile": {
+                  "t": "str"
+                },
+                "status": {
+                  "t": "contract",
+                  "name": "SessionStatus"
+                },
+                "created_at": {
+                  "t": "str"
+                },
+                "updated_at": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ledger.session_search": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "EntrySearch",
+        "result": "[EntryHit]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "str"
+          },
+          "query": {
+            "t": "str"
+          },
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "object",
+          "fields": {
+            "entry_id": {
+              "t": "str"
+            },
+            "session_id": {
+              "t": "str"
+            },
+            "exact": {
+              "t": "bool"
+            }
+          }
+        }
+      }
+    },
+    "ledger.session_update": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "SessionUpdate",
+        "result": "SessionRecord"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "session_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "status": {
+              "t": "contract",
+              "name": "SessionStatus"
+            },
+            "expected": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "str"
+          },
+          "parent_session_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "forked_from_turn": {
+            "t": "nullable",
+            "of": {
+              "t": "int"
+            }
+          },
+          "project_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "repo_root": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "worktree_path": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "git_branch": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "surface": {
+            "t": "contract",
+            "name": "Surface"
+          },
+          "mode": {
+            "t": "contract",
+            "name": "RunMode"
+          },
+          "model_profile": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "SessionStatus"
+          },
+          "created_at": {
+            "t": "str"
+          },
+          "updated_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "ledger.write_span": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "NewSpan",
+        "result": "string|null"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "span_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "trace_id": {
+              "t": "str"
+            },
+            "parent_span_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "session_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "turn_index": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
+            },
+            "name": {
+              "t": "str"
+            },
+            "start_ns": {
+              "t": "int"
+            },
+            "end_ns": {
+              "t": "int"
+            },
+            "status": {
+              "t": "enum",
+              "v": [
+                "OK",
+                "ERROR",
+                "UNSET"
+              ]
+            },
+            "attributes": {
+              "t": "json"
+            },
+            "events": {
+              "t": "json"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "nullable",
+        "of": {
+          "t": "str"
+        }
+      }
+    },
+    "memory.fts_search": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "NoteSearch",
+        "result": "[MemoryHit]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "project_id": {
+            "t": "str"
+          },
+          "query": {
+            "t": "str"
+          },
+          "for_ai": {
+            "t": "bool"
+          },
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "contract",
+          "name": "MemoryHit"
+        }
+      }
+    },
+    "memory.get_note": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "NoteRef",
+        "result": "NoteHeader"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "note_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "contract",
+        "name": "NoteHeader"
+      }
+    },
+    "memory.index_sync": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ProjectRef",
+        "result": "IndexSync"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "project_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "indexed": {
+            "t": "int"
+          },
+          "removed": {
+            "t": "int"
+          },
+          "unindexed": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "memory.list_probation": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ProbationList",
+        "result": "ProbationPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "project_id": {
+            "t": "str"
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "contract",
+              "name": "NoteHeader"
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "profiles.get": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ProfileRef",
+        "result": "ModelProfile"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "profile_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "contract",
+        "name": "ModelProfile"
+      }
+    },
+    "profiles.list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "ProfilePage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "contract",
+              "name": "ModelProfile"
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "profiles.stage": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ProfileStage",
+        "result": "ModelProfile"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "profile_id": {
+              "t": "str"
+            },
+            "model_id": {
+              "t": "str"
+            },
+            "model_version": {
+              "t": "str"
+            },
+            "settings": {
+              "t": "contract",
+              "name": "ProfileSettings"
+            },
+            "expected": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "ModelProfile"
+      }
+    },
+    "run.cancel": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "CancelRequest",
+        "result": "RunReply"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "contract",
+          "name": "CancelRequest"
+        },
+        "keeps": true
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run": {
+            "t": "contract",
+            "name": "Run"
+          }
+        }
+      }
+    },
+    "run.events": {
+      "principals": [
+        "owner",
+        "system",
+        "worker"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "EventsRequest",
+        "result": "EventsReply"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "after_seq": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "follow": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "events": {
+            "t": "list",
+            "of": {
+              "t": "contract",
+              "name": "RunEvent"
+            }
+          },
+          "last_seq": {
+            "t": "int"
+          },
+          "head_seq": {
+            "t": "int"
+          },
+          "reset": {
+            "t": "optional",
+            "of": {
+              "t": "object",
+              "fields": {
+                "cursor": {
+                  "t": "int"
+                },
+                "snapshot": {
+                  "t": "contract",
+                  "name": "Run"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "run.get": {
+      "principals": [
+        "owner",
+        "system",
+        "worker"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RunRef",
+        "result": "Run"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          }
+        }
+      },
+      "result": {
+        "t": "contract",
+        "name": "Run"
+      }
+    },
+    "run.receipt": {
+      "principals": [
+        "owner",
+        "system",
+        "worker"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RunRef",
+        "result": "ReceiptReply"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "receipt": {
+            "t": "nullable",
+            "of": {
+              "t": "contract",
+              "name": "ResultReceipt"
+            }
+          }
+        }
+      }
+    },
+    "run.reconcile": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ReconcileRequest",
+        "result": "EffectRecord"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "effect_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "effect_id": {
+            "t": "str"
+          },
+          "run_id": {
+            "t": "str"
+          },
+          "approval_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "kind": {
+            "t": "str"
+          },
+          "target": {
+            "t": "str"
+          },
+          "before_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "after_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "state": {
+            "t": "contract",
+            "name": "EffectState"
+          },
+          "updated_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "run.resume": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ResumeRequest",
+        "result": "RunWithToken"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "command_id": {
+              "t": "optional",
+              "of": {
+                "t": "contract",
+                "name": "Id"
+              }
+            },
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run": {
+            "t": "contract",
+            "name": "Run"
+          },
+          "run_token": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "run.review": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RunRef",
+        "result": "ReviewReply"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run": {
+            "t": "contract",
+            "name": "Run"
+          },
+          "effects": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "effect_id": {
+                  "t": "str"
+                },
+                "run_id": {
+                  "t": "str"
+                },
+                "approval_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "kind": {
+                  "t": "str"
+                },
+                "target": {
+                  "t": "str"
+                },
+                "before_sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "after_sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "state": {
+                  "t": "contract",
+                  "name": "EffectState"
+                },
+                "updated_at": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "run.submit": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "RunSubmit",
+        "result": "RunWithToken"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "command_id": {
+              "t": "optional",
+              "of": {
+                "t": "contract",
+                "name": "Id"
+              }
+            },
+            "contract": {
+              "t": "contract",
+              "name": "TaskContract"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run": {
+            "t": "contract",
+            "name": "Run"
+          },
+          "run_token": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "store.approve_and_promote": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ArtifactRef",
+        "result": "none"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "artifact_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "sha256": {
+              "t": "contract",
+              "name": "Sha256"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "never"
+      }
+    },
+    "store.archive_organ": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ArtifactId",
+        "result": "OrganArchived"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "artifact_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "artifact_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "archived_sha256": {
+            "t": "contract",
+            "name": "Sha256"
+          }
+        }
+      }
+    },
+    "store.check_drift": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ArtifactId",
+        "result": "DriftReport"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "artifact_id": {
+            "t": "contract",
+            "name": "Id"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "artifact_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "promoted": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "live": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "drifted": {
+            "t": "bool"
+          },
+          "detail": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "store.get_blob": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "BlobRange",
+        "result": "BlobBytes"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "sha256": {
+            "t": "contract",
+            "name": "Sha256"
+          },
+          "project_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "offset": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "length": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "sha256": {
+            "t": "contract",
+            "name": "Sha256"
+          },
+          "project_id": {
+            "t": "str"
+          },
+          "total": {
+            "t": "int"
+          },
+          "offset": {
+            "t": "int"
+          },
+          "length": {
+            "t": "int"
+          },
+          "data_hex": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "store.get_manifest": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ArtifactRef",
+        "result": "ArtifactManifest"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "artifact_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "sha256": {
+            "t": "contract",
+            "name": "Sha256"
+          }
+        }
+      },
+      "result": {
+        "t": "contract",
+        "name": "ArtifactManifest"
+      }
+    },
+    "store.list_artifacts": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "ArtifactPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "artifact_id": {
+                  "t": "contract",
+                  "name": "Id"
+                },
+                "current_sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "contract",
+                    "name": "Sha256"
+                  }
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "store.list_organs": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "OrganPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "contract",
+              "name": "Id"
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "store.put_blob": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "same_key",
+      "types": {
+        "params": "BlobPut",
+        "result": "BlobStored"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "project_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "retention_class": {
+              "t": "enum",
+              "v": [
+                "temporary",
+                "session",
+                "evidence",
+                "permanent"
+              ]
+            },
+            "data_hex": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "sha256": {
+            "t": "contract",
+            "name": "Sha256"
+          },
+          "bytes": {
+            "t": "int"
+          },
+          "project_id": {
+            "t": "str"
+          },
+          "retention_class": {
+            "t": "enum",
+            "v": [
+              "temporary",
+              "session",
+              "evidence",
+              "permanent"
+            ]
+          }
+        }
+      }
+    },
+    "store.restore_organ": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ArtifactId",
+        "result": "OrganRestored"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "artifact_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "artifact_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "restored": {
+            "t": "lit",
+            "v": true
+          }
+        }
+      }
+    },
+    "store.rollback": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ArtifactRef",
+        "result": "RollbackReceipt"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "artifact_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "sha256": {
+              "t": "contract",
+              "name": "Sha256"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "RollbackReceipt"
+      }
+    },
+    "store.stage_candidate": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "StageCandidate",
+        "result": "StagedVersion"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate": {
+              "t": "str"
+            },
+            "manifest": {
+              "t": "contract",
+              "name": "ArtifactManifest"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "artifact_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "sha256": {
+            "t": "contract",
+            "name": "Sha256"
+          }
+        }
+      }
+    }
+  }
+}

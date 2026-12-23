@@ -1,0 +1,29 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "hermes",
+    "case": "error",
+    "source": "https://hermesagent.com/docs/reference/cli-commands",
+    "read_on": "2026-12-23",
+    "note": "the last record is always result, also after an interruption",
+    "hand_calculation": "nothing cached: fresh = 5"
+  },
+  "exit_code": 130,
+  "stdout": "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"synthetic\",\"session_id\":\"s1\",\"timestamp\":1}\n{\"type\":\"result\",\"session_id\":\"s1\",\"exit_code\":130,\"text\":\"έτοιμο\",\"tokens\":{\"input\":5,\"output\":1,\"total\":6,\"cache_read\":0,\"cache_write\":0},\"duration_ms\":1234,\"timestamp\":9,\"error\":\"interrupted\"}\n",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": true,
+    "usage": {
+      "input_uncached_tokens": 5,
+      "input_cached_tokens": 0,
+      "cache_write_tokens": 0,
+      "output_tokens": 1
+    },
+    "turns": null,
+    "tool_errors": 0,
+    "final_text": "έτοιμο",
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

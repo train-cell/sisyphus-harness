@@ -1,0 +1,7 @@
+{
+  "type": "QuietHours",
+  "value": {
+    "start_local": "23:00",
+    "end_local": "07:00"
+  }
+}

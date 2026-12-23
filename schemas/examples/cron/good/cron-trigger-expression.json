@@ -1,0 +1,7 @@
+{
+  "type": "CronTrigger",
+  "value": {
+    "kind": "cron_expression",
+    "expression": "0 8 * * 1-5"
+  }
+}
