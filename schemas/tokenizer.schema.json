@@ -82,6 +82,38 @@
       "required": ["term", "expansions"],
       "additionalProperties": false
     },
+    "EndingFamily": {
+      "type": "object",
+      "description": "Endings that the forms of one kind of word take, written without accents and with sigma in place of final sigma.",
+      "properties": {
+        "script": {
+          "type": "string",
+          "description": "Letters that the whole word is written in. A word with other signs has no forms.",
+          "enum": ["greek", "latin"],
+          "maxLength": 5
+        },
+        "shortest_stem": {
+          "type": "integer",
+          "description": "Letters that must stay when the ending is taken away.",
+          "minimum": 2,
+          "maximum": 16
+        },
+        "endings": {
+          "type": "array",
+          "description": "The endings. An empty one means the bare stem.",
+          "items": {
+            "type": "string",
+            "description": "One ending.",
+            "maxLength": 12
+          },
+          "minItems": 2,
+          "maxItems": 32,
+          "uniqueItems": true
+        }
+      },
+      "required": ["script", "shortest_stem", "endings"],
+      "additionalProperties": false
+    },
     "SearchRules": {
       "type": "object",
       "description": "Rules of the lexical search tokenizer. Notes and queries go through the same steps.",
@@ -121,6 +153,28 @@
           "type": "boolean",
           "description": "Exact code and path terms are kept unchanged in their own index.",
           "const": true
+        },
+        "word_forms": {
+          "type": "array",
+          "description": "Families of endings. Two words are forms of one word when they share a stem and their endings are in one family.",
+          "items": {
+            "$ref": "#/$defs/EndingFamily"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "filler_words": {
+          "type": "array",
+          "description": "Words that say little about a note, such as articles. A question is not decided by them.",
+          "items": {
+            "type": "string",
+            "description": "One word.",
+            "maxLength": 32,
+            "minLength": 1
+          },
+          "minItems": 0,
+          "maxItems": 512,
+          "uniqueItems": true
         }
       },
       "required": [

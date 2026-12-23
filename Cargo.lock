@@ -805,6 +805,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "harness-tokenizer"
+version = "0.1.0"
+dependencies = [
+ "harness-protocol",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "harness-trust"
 version = "0.1.0"
 dependencies = [

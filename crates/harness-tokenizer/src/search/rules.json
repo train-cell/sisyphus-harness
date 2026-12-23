@@ -1,0 +1,297 @@
+{
+  "algorithm_version": "1.0.0",
+  "normalization": "nfd_casefold_sigma_nfc",
+  "split_points": ["_", "-", "/", ":", ".", "\\"],
+  "aliases": [
+    {
+      "term": "αρχείο",
+      "expansions": ["file"]
+    },
+    {
+      "term": "φάκελος",
+      "expansions": ["folder", "directory"]
+    },
+    {
+      "term": "σφάλμα",
+      "expansions": ["error"]
+    },
+    {
+      "term": "λάθος",
+      "expansions": ["mistake"]
+    },
+    {
+      "term": "θύρα",
+      "expansions": ["port", "πόρτα"]
+    },
+    {
+      "term": "κώδικας",
+      "expansions": ["code"]
+    },
+    {
+      "term": "κωδικός",
+      "expansions": ["password"]
+    },
+    {
+      "term": "κλειδί",
+      "expansions": ["key"]
+    },
+    {
+      "term": "δοκιμή",
+      "expansions": ["test", "τεστ"]
+    },
+    {
+      "term": "μνήμη",
+      "expansions": ["memory"]
+    },
+    {
+      "term": "ρύθμιση",
+      "expansions": ["setting", "configuration", "config"]
+    },
+    {
+      "term": "χρήστης",
+      "expansions": ["user"]
+    },
+    {
+      "term": "δίκτυο",
+      "expansions": ["network"]
+    },
+    {
+      "term": "μοντέλο",
+      "expansions": ["model"]
+    },
+    {
+      "term": "έκδοση",
+      "expansions": ["version", "release"]
+    },
+    {
+      "term": "κλάδος",
+      "expansions": ["branch"]
+    },
+    {
+      "term": "άδεια",
+      "expansions": ["permission"]
+    },
+    {
+      "term": "διακομιστής",
+      "expansions": ["server", "σέρβερ"]
+    },
+    {
+      "term": "πελάτης",
+      "expansions": ["client"]
+    },
+    {
+      "term": "βάση",
+      "expansions": ["database"]
+    },
+    {
+      "term": "εντολή",
+      "expansions": ["command"]
+    },
+    {
+      "term": "εργασία",
+      "expansions": ["job", "task"]
+    },
+    {
+      "term": "έργο",
+      "expansions": ["project"]
+    },
+    {
+      "term": "υπενθύμιση",
+      "expansions": ["reminder"]
+    },
+    {
+      "term": "σημείωση",
+      "expansions": ["note"]
+    },
+    {
+      "term": "απόφαση",
+      "expansions": ["decision"]
+    },
+    {
+      "term": "εξάρτηση",
+      "expansions": ["dependency"]
+    },
+    {
+      "term": "αναζήτηση",
+      "expansions": ["search"]
+    },
+    {
+      "term": "οθόνη",
+      "expansions": ["screen", "display"]
+    },
+    {
+      "term": "συνεδρία",
+      "expansions": ["session"]
+    },
+    {
+      "term": "αποθετήριο",
+      "expansions": ["repository", "repo"]
+    },
+    {
+      "term": "αντίγραφο",
+      "expansions": ["copy", "backup"]
+    },
+    {
+      "term": "πρόγραμμα",
+      "expansions": ["program"]
+    },
+    {
+      "term": "όριο",
+      "expansions": ["limit"]
+    }
+  ],
+  "keep_exact_terms": true,
+  "word_forms": [
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["οσ", "ου", "ο", "ε", "οι", "ων", "ουσ"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["ησ", "η", "εσ", "ων"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["ασ", "α", "εσ", "ων"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["η", "ησ", "εωσ", "εισ", "εων"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["ο", "ου", "α", "ων"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["ι", "ιου", "ια", "ιων"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 2,
+      "endings": ["μα", "ματοσ", "ματα", "ματων"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["οσ", "ουσ", "η", "ων"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["εασ", "εα", "εισ", "εων"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 4,
+      "endings": ["οσ", "ου", "ο", "ε", "οι", "ων", "ουσ", "η", "ησ", "εσ", "α", "ασ"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["υσ", "υ", "ια", "εια", "εισ", "εων"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["ησ", "ουσ", "η", "ο", "εισ", "εων"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["ω", "εισ", "ει", "ουμε", "ετε", "ουν", "ε"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["ωσ", "ουμαι", "εισαι", "ειται", "ουμαστε", "ειστε", "ουνται"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["ομαι", "εσαι", "εται", "ομαστε", "εστε", "ονται"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["αω", "ασ", "αει", "α", "αμε", "ατε", "ανε", "αν", "ουν", "ησω", "ησεισ", "ησει", "ησουμε", "ησετε", "ησουν", "ησα", "ησεσ", "ησε", "ησαμε", "ησατε", "ησαν"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["ζω", "ζεισ", "ζει", "ζουμε", "ζετε", "ζουν", "σω", "σεισ", "σει", "σουμε", "σετε", "σουν", "σα", "σεσ", "σε", "σαμε", "σατε", "σαν", "ζεται", "ζονται"]
+    },
+    {
+      "script": "greek",
+      "shortest_stem": 3,
+      "endings": ["ωνω", "ωνεισ", "ωνει", "ωνουμε", "ωνετε", "ωνουν", "ωσω", "ωσεισ", "ωσει", "ωσουμε", "ωσετε", "ωσουν", "ωσα", "ωσεσ", "ωσε", "ωσαμε", "ωσατε", "ωσαν", "ωνεται", "ωνονται"]
+    },
+    {
+      "script": "latin",
+      "shortest_stem": 3,
+      "endings": ["", "s", "ed", "ing"]
+    },
+    {
+      "script": "latin",
+      "shortest_stem": 3,
+      "endings": ["e", "es", "ed", "ing"]
+    },
+    {
+      "script": "latin",
+      "shortest_stem": 3,
+      "endings": ["y", "ies", "ied", "ying"]
+    },
+    {
+      "script": "latin",
+      "shortest_stem": 3,
+      "endings": ["ing", "ings"]
+    },
+    {
+      "script": "latin",
+      "shortest_stem": 2,
+      "endings": ["s", "ses", "sed", "sing"]
+    },
+    {
+      "script": "latin",
+      "shortest_stem": 2,
+      "endings": ["x", "xes", "xed", "xing"]
+    },
+    {
+      "script": "latin",
+      "shortest_stem": 2,
+      "endings": ["ch", "ches", "ched", "ching"]
+    },
+    {
+      "script": "latin",
+      "shortest_stem": 2,
+      "endings": ["sh", "shes", "shed", "shing"]
+    },
+    {
+      "script": "latin",
+      "shortest_stem": 2,
+      "endings": ["p", "ps", "pped", "pping"]
+    },
+    {
+      "script": "latin",
+      "shortest_stem": 2,
+      "endings": ["t", "ts", "tted", "tting"]
+    },
+    {
+      "script": "latin",
+      "shortest_stem": 2,
+      "endings": ["n", "ns", "nned", "nning"]
+    },
+    {
+      "script": "latin",
+      "shortest_stem": 2,
+      "endings": ["g", "gs", "gged", "gging"]
+    }
+  ],
+  "filler_words": ["a", "an", "and", "are", "at", "be", "by", "did", "do", "does", "for", "from", "had", "has", "have", "how", "i", "in", "is", "it", "its", "me", "my", "of", "on", "or", "our", "that", "the", "these", "this", "those", "to", "was", "we", "were", "what", "when", "where", "which", "who", "why", "with", "you", "your", "αν", "απο", "αυτη", "αυτο", "αυτοσ", "για", "δεν", "ειναι", "ενα", "ενασ", "ενοσ", "εχει", "εχουμε", "εχω", "η", "ηταν", "θα", "και", "κι", "μασ", "με", "μη", "μην", "μια", "μιασ", "μου", "να", "ο", "οι", "οτι", "ποια", "ποιεσ", "ποιο", "ποιοι", "ποιοσ", "που", "πωσ", "σασ", "σε", "σου", "στα", "στη", "στην", "στισ", "στο", "στον", "στουσ", "τα", "την", "τησ", "τι", "τισ", "το", "τον", "του", "τουσ", "των", "ωσ"]
+}
