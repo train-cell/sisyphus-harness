@@ -336,7 +336,8 @@ its token: a request names no epoch, and an effect or a receipt of another run i
   A receipt that hides an unknown effect is refused, so nobody closes a run and forgets what is still to be looked at.
 
 The order around an effect is: prepare (with the event `tool_start`), dispatch, act, settle. Fault point `kernel.effect.after_dispatch` sits
-between the commit of the dispatch and its answer. A kill there leaves an effect that was not sent and that nobody can tell from one that
+between the commit of the dispatch and its answer. A repeated dispatch answers as the first time, so only the process that asked may
+repeat it, and only before it has acted. A kill there leaves an effect that was not sent and that nobody can tell from one that
 was, so it is `unknown` after the start and is never sent again; somebody looks and reconciles it.
 
 ## A lost worker
@@ -355,7 +356,11 @@ was, so it is `unknown` after the start and is never sent again; somebody looks 
   caller, with a new lease epoch and its token. The old worker is refused with `ERR_STALE_LEASE` from then on, if it lives after all. What it had prepared or
   dispatched becomes `unknown`, and the run goes to `reconciling`; without such an effect the run stays in its state. The reason is
   `worker_lost`. While the worker lives the answer is `ERR_WORKER_ALIVE`, also for the second of two callers that take the same run. Nothing
-  forces a run from a living worker: a person cancels the run instead. A run that waits or is paused goes on with `run.resume`.
+  forces a run from a living worker: a person cancels the run instead. One call at a time gives a run away (`workers::giving`), because the
+  sign of life of a new lease begins only after its commit.
+- **`run.resume`** is the same for a run that waits or is paused: a worker that waits still holds its run, so the answer is
+  `ERR_WORKER_ALIVE` while it lives. What it had prepared or dispatched becomes `unknown`, and the run then goes to `reconciling` with the
+  reason `worker_lost`; without such an effect it goes to `queued`.
 - **A run that reconciles** has a worker as well: the one that looks at its effects. It can be lost too, and after a restart there is none, so
   `run.take_over` gives such a run to a worker that looks and goes on by itself. Its effects stay `unknown` until somebody has looked. A person
   can do the same by hand, with `run.reconcile` for each effect and then `run.resume` or `run.close`. Both are refused with `ERR_WORKER_ALIVE`

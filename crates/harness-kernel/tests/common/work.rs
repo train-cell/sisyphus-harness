@@ -2,6 +2,7 @@
 
 use super::{Client, Home};
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -58,6 +59,19 @@ pub fn worker(home: &Home, token: &str) -> Client {
     let answer = client.handshake(Some(token));
     assert!(answer.get("result").is_some(), "the worker: {answer}");
     client
+}
+
+/// Calls until the kernel counts the worker as lost. A slow computer only makes this longer.
+pub fn until_lost(mut call: impl FnMut() -> Value) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let answer = call();
+        if code_of(&answer) != "ERR_WORKER_ALIVE" {
+            return answer;
+        }
+        assert!(Instant::now() < deadline, "the worker never counts as lost");
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 pub fn code_of(answer: &Value) -> &str {

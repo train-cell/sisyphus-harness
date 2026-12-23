@@ -130,7 +130,7 @@ pub fn close(
 }
 
 /// Marks what a lost worker had prepared or dispatched as `unknown`, as the start after a crash does.
-fn abandon_effects(tx: &Transaction<'_>, run_id: &str, now: &str) -> Result<()> {
+pub(super) fn abandon_effects(tx: &Transaction<'_>, run_id: &str, now: &str) -> Result<()> {
     tx.execute(
         "UPDATE effects SET state = 'unknown', updated_at = ?2
          WHERE run_id = ?1 AND state IN ('prepared', 'dispatched')",

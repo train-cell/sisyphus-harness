@@ -199,9 +199,9 @@ pub fn take_lease(ledger: &Ledger, run_id: &str) -> Result<RunRecord> {
     })
 }
 
-/// Makes a waiting run runnable again: it moves to `queued`. A run that waits for reconciliation can
-/// resume only when none of its effects is still open, and when no worker is about to go on with it: `lost` says so, as
-/// for `take_over`.
+/// Makes a waiting run runnable again and gives it to a new worker: it moves to `queued`. A worker that waits still holds its
+/// run, so `lost` is asked, as for `take_over`. What was on its way when the run waited becomes `unknown`, and the new worker
+/// looks at it first. A run that waits for reconciliation can resume only when none of its effects is still open.
 pub fn resume(
     ledger: &Ledger,
     key: &CommandKey,
@@ -227,22 +227,26 @@ pub fn resume(
                 to: "queued".into(),
             });
         }
-        if record.state == RunState::Reconciling {
-            if finish::open_effects(tx, run_id)? > 0 {
-                return Err(LedgerError::ReconcileRequired(format!(
-                    "run {run_id} still has effects that are not reconciled"
-                )));
-            }
-            if !lost(&record) {
-                return Err(LedgerError::WorkerAlive);
-            }
+        if record.state == RunState::Reconciling && finish::open_effects(tx, run_id)? > 0 {
+            return Err(LedgerError::ReconcileRequired(format!(
+                "run {run_id} still has effects that are not reconciled"
+            )));
+        }
+        if !lost(&record) {
+            return Err(LedgerError::WorkerAlive);
         }
         let now = ledger.now();
+        lost::abandon_effects(tx, run_id, &now)?;
+        let (state, reason) = if finish::open_effects(tx, run_id)? > 0 {
+            (RunState::Reconciling, Some(WORKER_LOST))
+        } else {
+            (RunState::Queued, None)
+        };
         // A resume is a new lease epoch: the worker that held the run before is stale from now on.
         tx.execute(
-            "UPDATE runs SET state = 'queued', state_reason = NULL, lease_epoch = lease_epoch + 1,
-                 updated_at = ?2 WHERE run_id = ?1",
-            params![run_id, now],
+            "UPDATE runs SET state = ?2, state_reason = ?3, lease_epoch = lease_epoch + 1, updated_at = ?4
+             WHERE run_id = ?1",
+            params![run_id, text_of(&state)?, reason, now],
         )?;
         crate::budget::abandon_reservations(tx, Some(run_id))?;
         events::insert_state_event(tx, run_id, Some(&key.command_id), &now)?;
