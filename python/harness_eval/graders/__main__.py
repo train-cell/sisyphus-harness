@@ -20,7 +20,7 @@ from harness_eval.graders.spec import TaskSpecError, discover_tasks, load_task
 
 def _grade(args: argparse.Namespace) -> int:
     task, workspace = args.task or args.task_dir, args.workspace or args.workspace_dir
-    is_double = (args.task or args.workspace) and (args.task_dir or args.workspace_dir)
+    is_double = (args.task or args.workspace) and args.task_dir
     if not task or not workspace or is_double:
         args.parser.error("give the task and the workspace: --task DIR --workspace DIR")
     transcript = Path(args.transcript).read_text(encoding="utf-8") if args.transcript else None

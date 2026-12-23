@@ -26,9 +26,7 @@ def _basic(text: str) -> str:
 
 def toml_string(text: str) -> str:
     """A TOML string for any text: a multi-line literal when safe, else a basic string."""
-    unsafe = "'''" in text or text.endswith("'") or "\r" in text
-    unsafe = unsafe or any(ord(char) < 32 and char not in "\n\t" for char in text)
-    if unsafe:
+    if "'''" in text or any(ord(char) < 32 and char not in "\n\t" for char in text):
         return _basic(text)
     return "'''\n" + text + "'''"
 
@@ -141,7 +139,6 @@ def write_task(folder: Path, draft: dict[str, Any]) -> None:
     expected = draft.get("tests_expected")
     if expected is None:
         expected = count_tests({**visible_tests, **hidden})
-    folder.mkdir(parents=True)
     _write(folder, {"task.toml": _task_text(draft, int(expected)), "prompt.md": draft["prompt"]})
     _write(folder / "repo", repo)
     grader = dict(hidden)

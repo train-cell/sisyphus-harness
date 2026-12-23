@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from harness_eval.graders.__main__ import main
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
@@ -67,12 +68,30 @@ def test_grade_takes_its_folders_as_options_and_a_transcript_file(tmp_path: Path
 
 @pytest.mark.parametrize(
     "args",
-    [[], ["--task", "a"], ["--workspace", "a"], ["a", "b", "--task", "c"], ["--work", "a"]],
+    [
+        [],
+        ["a"],
+        ["--task", "a"],
+        ["--workspace", "a"],
+        ["a", "b", "--task", "c"],
+        ["a", "b", "--workspace", "c"],
+        ["--task", "a", "--workspace", "b", "c"],
+    ],
 )
-def test_grade_without_two_folders_exits_two(tmp_path: Path, args: list[str]) -> None:
-    result = _run(["grade", *args], tmp_path)
-    assert result.returncode == 2
-    assert result.stdout == ""
+def test_grade_without_two_folders_exits_two(
+    capsys: pytest.CaptureFixture[str], args: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as ended:
+        main(["grade", *args])
+    said = capsys.readouterr()
+    assert (ended.value.code, said.out) == (2, "")
+    assert "give the task and the workspace: --task DIR --workspace DIR" in said.err
+
+
+def test_an_option_has_no_short_form(tmp_path: Path) -> None:
+    for command in ("grade", "self-test", "mutants", "verify-frozen", "freeze"):
+        for option in ("--ro", "--work", "--i-am"):
+            assert _run([command, option, "a"], tmp_path).returncode == 2
 
 
 def test_a_transcript_that_is_not_text_exits_two(tmp_path: Path) -> None:

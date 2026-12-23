@@ -99,6 +99,90 @@ def test_rust_changes_leave_attributes_and_generics_alone() -> None:
     assert not [item for item in found if "if false = " in item or "let Some(1) => if" in item]
 
 
+METHODS = {
+    "a.py": "strip lstrip rstrip lower upper casefold",
+    "a.ts": "trim trimStart trimEnd toLowerCase toUpperCase toSorted toReversed",
+    "a.rs": "trim trim_start trim_end to_lowercase to_uppercase to_ascii_lowercase abs rev",
+}
+OTHER = {
+    "a.py": "min:max any:all find:rfind startswith:endswith",
+    "a.ts": "min:max some:every floor:ceil indexOf:lastIndexOf startsWith:endsWith",
+    "a.rs": "min:max any:all first:last starts_with:ends_with is_ascii_digit:is_numeric",
+}
+
+
+@pytest.mark.parametrize("path", METHODS)
+def test_a_call_is_left_out_or_turned_into_its_counterpart(path: str) -> None:
+    shape = {"a.py": "x = {}\n", "a.ts": "const x = {};\n", "a.rs": "fn f() {{ let x = {}; }}\n"}
+    for name in METHODS[path].split():
+        line = shape[path].format(f"a.{name}()")
+        assert _changes(path, line) == {f"{line.strip()} => {shape[path].format('a').strip()}"}
+    for pair in OTHER[path].split(" "):
+        for old, new in (pair.split(":"), pair.split(":")[::-1]):
+            line = shape[path].format(f"a.{old}(b)")
+            made = shape[path].format(f"a.{new}(b)").strip()
+            assert _changes(path, line) == {f"{line.strip()} => {made}"}
+
+
+ONE_LINE = [
+    ("a.py", "x += y", ["x -= y", "pass"]),
+    ("a.py", "x = a or b", ["x = a", "x = b"]),
+    ("a.py", "x = a if b else c", ["x = a if False else c"]),
+    ("a.py", "x = not a", ["x = a"]),
+    ("a.py", "x = -a", []),
+    ("a.py", "x = abs(a)", []),
+    ("a.py", 'x = f"{a} b"', []),
+    ("a.py", 'x = "12"', ['x = ""']),
+    ("a.py", 'x = ""', ['x = "x"']),
+    ("a.py", "x = 1.5", []),
+    ("a.py", "x = 0x10", []),
+    ("a.py", "x = 1_000", ["x = 1001", "x = 999"]),
+    ("a.py", "x: Literal['a'] = y", []),
+    ("a.py", "x.y = z", ["pass"]),
+    ("a.py", "x[y] = z", ["pass"]),
+    ("a.py", "raise a", ["pass"]),
+    ("a.ts", "x += y;", ["x -= y;", ";"]),
+    ("a.ts", "const x = a && b;", ["const x = a;", "const x = b;"]),
+    ("a.ts", "const x = a ? b : c;", ["const x = false ? b : c;"]),
+    ("a.ts", "const x = -a;", []),
+    ("a.ts", 'const x = a as "b";', []),
+    ("a.ts", "let x: 5;", []),
+    ("a.ts", "const x = a<5>(b);", []),
+    ("a.ts", "function f<T extends 5>(x: T) {}", []),
+    ("a.ts", "type A = 5;", []),
+    ("a.ts", 'interface A { "b": string }', []),
+    ("a.ts", "throw a;", [";"]),
+    ("a.rs", "fn f() { x += y; }", ["fn f() { x -= y; }", "fn f() { ; }"]),
+    ("a.rs", 'fn f() { let x = "a"; }', ['fn f() { let x = ""; }']),
+    ("a.rs", 'fn f() { let x = ""; }', ['fn f() { let x = "x"; }']),
+    ("a.rs", "fn f() { if let Some(x) = a && b { c } }", []),
+    ("a.rs", "fn f() { if a { b } c }", ["fn f() { if false { b } c }"]),
+    ("a.rs", '#[doc = "a"] struct A;', []),
+    ("a.rs", '#![doc = "a"]', []),
+    ("a.txt", "x = 1", []),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("path", "line", "made"), ONE_LINE)
+def test_what_a_line_is_changed_to(path: str, line: str, made: list[str]) -> None:
+    for end in ("", "\n", "\n\n"):
+        assert _changes(path, line + end) == {f"{line} => {item}" for item in made}
+
+
+def test_a_branch_and_a_step_of_a_loop_can_disappear() -> None:
+    text = (
+        "for x in y:\n    if False:\n        z\n    elif x:\n        continue\n"
+        "    else:\n        break\n"
+    )
+    assert _changes("a.py", text) == {
+        "if False: => if True:",
+        "elif x: => elif False:",
+        "continue => pass",
+        "break => pass",
+        "z => pass",
+    }
+
+
 def test_only_lines_that_the_good_answer_changed_are_changed() -> None:
     before = "def f(a):\n    if a < 1:\n        return 1\n    return 2\n"
     after = before.replace("return 2", "return 3")
@@ -212,6 +296,7 @@ def test_the_command_has_the_exit_codes_of_the_others(
     entries = "\n".join(_entry(item["change"]) for item in found["survivors"])
     (task.root / "grader" / "equivalent.toml").write_text(entries, encoding="utf-8")
     assert main(command) == 0
+    assert capsys.readouterr().out.startswith(f"passed  {task.id} ")
     assert main([*command[:-1], "no-such-task"]) == 2
     broken = CheckResult("hidden-tests", "error", "node is not on PATH")
     monkeypatch.setattr(runners, "run_hidden", lambda *_: broken)
@@ -232,3 +317,35 @@ def test_a_text_task_has_no_code_to_change(tmp_path: Path) -> None:
     source = Path(__file__).resolve().parents[4] / "evals/dev/tasks/none-ledger-same-name"
     shutil.copytree(source, tmp_path / "dev/tasks" / source.name)
     assert mutants_of([load_task(tmp_path / "dev/tasks" / source.name)], workers=2) == []
+
+
+def test_a_change_that_only_the_structure_notices_is_no_survivor(tmp_path: Path) -> None:
+    """The good answer makes a new file. No test can see that `strip` is called there."""
+    draft = code_draft()
+    draft["writes"] = ["calc/add.py", "calc/more.py"]
+    start = "def add(a, b):\n    return a - b"
+    draft["good"] = {
+        "edit": [{"path": "calc/add.py", "find": start, "replace": "from calc.more import add"}],
+        "create": [
+            {
+                "path": "calc/more.py",
+                "text": "def add(a, b):\n    return a + int(str(b).strip())\n",
+            }
+        ],
+    }
+    for number, bad in enumerate(draft["bad"]):
+        bad.pop("base", None)
+        bad["edit"] = [{"path": "calc/add.py", "find": "a - b", "replace": f"{number}"}]
+    (without,) = mutants_of([load_task(task_dir(tmp_path / "without", draft))], workers=4)
+    assert [item.change for item in without.survivors] == [
+        "return a + int(str(b).strip()) => return a + int(str(b))"
+    ]
+    rule = 'file = "calc/more.py"\ncaller = "add"\ncallee = "strip"\n'
+    draft["structure"] = f"[[calls]]\n{rule}"
+    (with_rule,) = mutants_of([load_task(task_dir(tmp_path / "with", draft))], workers=4)
+    assert (with_rule.passed, with_rule.changes) == (True, without.changes)
+
+
+def test_a_task_that_could_not_run_has_not_passed() -> None:
+    assert mutants.TaskMutants("a", 1, (), (), ()).passed
+    assert not mutants.TaskMutants("a", 1, (), (), ("no node",)).passed
