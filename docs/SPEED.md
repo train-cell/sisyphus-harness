@@ -27,17 +27,17 @@ worse than both: 208 and 339 ms for a turn. A measurement on a quiet computer be
 
 ## The terminal interface
 
-The same computer, 2026-12-23, load 12 to 17, the worse one of two rounds, in a pseudo terminal of 80 columns with the picture and a kernel that runs already. The clock
+The same computer, 2026-12-24, in a pseudo terminal of 80 columns with the picture and a kernel that runs already. The clock
 begins when the program is started or a key is written, and stops when the terminal has got the picture that shows it.
 
-| Part | Budget | p50, p95 | |
-|---|---|---|---|
-| Terminal ready for input, a new program | 500 ms | 365, 391 ms | kept |
-| The first screen with what the kernel says | 500 ms | 423, 449 ms | kept |
-| A letter in the line, also while an answer streams | 200 ms | 3, 4 ms | kept |
-| Enter: the task is taken | 200 ms | 3, 4 ms | kept |
-| Esc: the task is asked to stop | 200 ms | 15, 17 ms | kept |
-| `y` at a question. It waits 100 ms to see that the key came alone | 200 ms | 106, 107 ms | kept |
+| Part | Budget | Load 6: p50, p95 | Load 12 to 17: p50, p95 | |
+|---|---|---|---|---|
+| Terminal ready for input, a new program | 500 ms | 283, 304 ms | 365, 391 ms | kept |
+| The first screen with what the kernel says | 500 ms | 329, 351 ms | 423, 449 ms | kept |
+| A letter in the line, also while an answer streams | 200 ms | 3, 5 ms | 3, 4 ms | kept |
+| Enter: the task is taken | 200 ms | 3, 7 ms | 3, 4 ms | kept |
+| Esc: the task is asked to stop | 200 ms | 13, 15 ms | 15, 17 ms | kept |
+| `y` at a question. It waits 100 ms to see that the key came alone | 200 ms | 107, 118 ms | 106, 107 ms | kept |
 
 Not measured: the first start after the computer was switched on, when no file is in memory yet, and a first screen that has to start the
 kernel. The line for words does not wait for the kernel.
