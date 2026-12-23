@@ -6,6 +6,7 @@ at run time, so no key appears in this file.
 
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import subprocess
@@ -35,8 +36,15 @@ def python_arm(code: str) -> list[str]:
     return [sys.executable, "-c", code]
 
 
-def run(argv: list[str], log: Path, *, deadline: float = 20.0, limit: int = 1 << 20,
-        stdin: str | None = None, env: dict[str, str] | None = None) -> RunResult:
+def run(
+    argv: list[str],
+    log: Path,
+    *,
+    deadline: float = 20.0,
+    limit: int = 1 << 20,
+    stdin: str | None = None,
+    env: dict[str, str] | None = None,
+) -> RunResult:
     log.mkdir(parents=True, exist_ok=True)
     return run_bounded(
         argv,
@@ -66,7 +74,10 @@ def test_each_attempt_gets_its_own_folders_and_a_git_copy_of_the_repo(tmp_path: 
     repo.mkdir()
     (repo / "total.py").write_text("def total(xs):\n    return 0\n", encoding="utf-8")
 
-    with isolated_attempt(tmp_path / "base") as first, isolated_attempt(tmp_path / "base") as second:
+    with (
+        isolated_attempt(tmp_path / "base") as first,
+        isolated_attempt(tmp_path / "base") as second,
+    ):
         prepare_workspace(repo, first)
         prepare_workspace(repo, second)
 
@@ -74,17 +85,21 @@ def test_each_attempt_gets_its_own_folders_and_a_git_copy_of_the_repo(tmp_path: 
         assert len({first.home, second.home, first.tmp, second.tmp, first.app_home}) == 5
         assert (first.work / "total.py").read_text(encoding="utf-8").startswith("def total")
         log = subprocess.run(
-            ["git", "-C", str(first.work), "log", "--format=%an|%ae|%ad", "--date=iso-strict"],
+            ["git", "-C", str(first.work), "log", "--format=%an|%ae|%at"],
             capture_output=True,
             text=True,
             env={"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull},
             check=True,
         ).stdout.strip()
-        assert log == "arena|arena@example.com|2026-01-01T00:00:00+00:00"
+        assert log == f"arena|arena@example.com|{calendar.timegm((2026, 1, 1, 0, 0, 0))}"
 
 
 def test_the_environment_is_built_from_an_allowlist_only() -> None:
-    planted = [fake_secret("ANTHROPIC_API_KEY"), fake_secret("OPENAI_API_KEY"), fake_secret("GITHUB_TOKEN")]
+    planted = [
+        fake_secret("ANTHROPIC_API_KEY"),
+        fake_secret("OPENAI_API_KEY"),
+        fake_secret("GITHUB_TOKEN"),
+    ]
     host = {
         "PATH": "/usr/bin:/bin",
         "LANG": "C.UTF-8",
@@ -110,8 +125,11 @@ def test_the_environment_is_built_from_an_allowlist_only() -> None:
 
 def test_an_extra_variable_with_a_secret_name_is_refused() -> None:
     with pytest.raises(IsolationError) as refused:
-        build_env({"PATH": "/bin"}, root=Path("/tmp/attempt-y"),
-                  extra={"OPENAI_API_KEY": fake_secret("OPENAI_API_KEY")})
+        build_env(
+            {"PATH": "/bin"},
+            root=Path("/tmp/attempt-y"),
+            extra={"OPENAI_API_KEY": fake_secret("OPENAI_API_KEY")},
+        )
 
     assert refused.value.code == "ERR_ENV_FORBIDDEN"
 
@@ -131,8 +149,14 @@ def test_no_planted_secret_reaches_the_arm(tmp_path: Path, monkeypatch: pytest.M
     with isolated_attempt(tmp_path / "base") as folders:
         env = build_env(dict(os.environ), root=folders.root, extra={})
         result = run_bounded(
-            python_arm(code), cwd=folders.work, env=env, deadline_s=20, grace_s=0.5,
-            output_limit=1 << 20, log_dir=folders.log, stdin_text=None,
+            python_arm(code),
+            cwd=folders.work,
+            env=env,
+            deadline_s=20,
+            grace_s=0.5,
+            output_limit=1 << 20,
+            log_dir=folders.log,
+            stdin_text=None,
         )
         seen = (folders.log / "stdout").read_text(encoding="utf-8")
 
@@ -175,7 +199,10 @@ def test_a_deadline_kills_the_whole_group_including_a_child_that_ignores_sigterm
 
 
 def test_an_arm_that_writes_100_megabytes_is_stopped_at_the_limit(tmp_path: Path) -> None:
-    code = "import sys\nchunk = b'x' * (1 << 20)\nfor _ in range(100):\n    sys.stdout.buffer.write(chunk)\n"
+    code = (
+        "import sys\nchunk = b'x' * (1 << 20)\n"
+        "for _ in range(100):\n    sys.stdout.buffer.write(chunk)\n"
+    )
     limit = 1 << 20
 
     result = run(python_arm(code), tmp_path / "log", limit=limit)
@@ -202,8 +229,11 @@ def test_leftover_children_are_stopped_after_a_normal_exit(tmp_path: Path) -> No
 def test_greek_input_and_output_arrive_unchanged(tmp_path: Path) -> None:
     text = "Η συνάρτηση `total` επιστρέφει 0· διόρθωσέ την — και μετά «ok».\n"
 
-    run(python_arm("import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"),
-        tmp_path / "log", stdin=text)
+    run(
+        python_arm("import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"),
+        tmp_path / "log",
+        stdin=text,
+    )
 
     assert (tmp_path / "log" / "stdout").read_bytes().decode("utf-8") == text
 
@@ -211,8 +241,12 @@ def test_greek_input_and_output_arrive_unchanged(tmp_path: Path) -> None:
 def test_a_stdin_the_arm_never_reads_does_not_hang_past_the_deadline(tmp_path: Path) -> None:
     started = time.monotonic()
 
-    result = run(python_arm("import time; time.sleep(60)"), tmp_path / "log",
-                 deadline=1.0, stdin="y" * (4 << 20))
+    result = run(
+        python_arm("import time; time.sleep(60)"),
+        tmp_path / "log",
+        deadline=1.0,
+        stdin="y" * (4 << 20),
+    )
 
     assert result.timed_out is True
     assert time.monotonic() - started < 15
