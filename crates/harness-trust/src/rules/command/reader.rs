@@ -451,12 +451,7 @@ impl Reader<'_> {
                     let is_open = (line.len() - line.trim_end_matches('\\').len()) % 2 == 1;
                     let own = &line[..line.len() - usize::from(is_open)];
                     if let Some(before) = &mut joined {
-                        let is_new = before.is_empty() && document.tabs;
-                        before.push_str(if is_new {
-                            own.trim_start_matches('\t')
-                        } else {
-                            own
-                        });
+                        before.push_str(own);
                         if is_end || *before == document.end {
                             self.doubt("a line of the text after << is joined with its end");
                         }

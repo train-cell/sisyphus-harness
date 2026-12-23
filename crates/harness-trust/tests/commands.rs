@@ -78,6 +78,8 @@ fn every_command_of_a_line_is_found() {
         ("echo \"`git \\`c\\``\"", vec!["c", "git $()", "echo $()"]),
         ("diff <(a 1) >(b 2)", vec!["a 1", "b 2", "diff $() $()"]),
         ("echo ${x:-$(git push)}", vec!["git push", "echo ${}"]),
+        ("echo ${x};b", vec!["echo ${}", "b"]),
+        ("echo ${x:-\\}};b", vec!["echo ${}", "b"]),
         ("! a", vec!["a"]),
         (
             "cat <<EOF\nrm -rf /\n$(git push)\nEOF\nb",
@@ -181,6 +183,7 @@ fn what_the_reader_does_not_know_for_sure_is_a_doubt() {
         "cat <<EF\nx\nE\\\nF\nb\nEF\n",
         "cat <<E\nx\nE\\\n\nb\nE\n",
         "cat <<E\nx\\\nE\nb\nE\n",
+        "cat <<E\nx\\\\\\\nE\nb\nE\n",
         "cat <<-E\n\t\\\nE\nb\nE\n",
         "cat <<-E\n\\\n\tE\nb\nE\n",
         "echo \"${x:-it's}\"",
@@ -243,10 +246,13 @@ fn a_substitution_beside_a_document_is_clear() {
         "cat <<E; echo `a`\nx\nE",
         "echo \"$(cat <<'E'\nit's\nE\n)\"",
         "cat << E\nx\nE",
+        "cat <<E\n\\\n\tE\nE\nb",
         "cat <<''\nx\n\nb",
     ] {
         clear(text);
     }
+    // One beside the other is no nesting.
+    clear(&format!("echo{}", " ${x} \"${y}\"".repeat(30)));
 }
 
 fn quote(text: &str) -> String {
