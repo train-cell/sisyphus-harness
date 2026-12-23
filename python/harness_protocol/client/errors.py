@@ -46,10 +46,11 @@ class KernelError(Exception):
         }
 
 
-def retry_of(writes: bool) -> Retry:
-    # A read may be asked again. A write may have run: the caller must check it before it asks
-    # again.
-    return "after_reconcile" if writes else "safe"
+def retry_of(repeat: str) -> Retry:
+    # A call that repeats as not_safe may have changed something: the client never sends it again
+    # by itself. command_id and same_key calls answer the first answer again, so they are safe to
+    # send again.
+    return "never" if repeat == "not_safe" else "safe"
 
 
 def failure_of(value: JsonValue) -> KernelError | None:

@@ -22,7 +22,7 @@ from harness_protocol.reader import JsonValue
 @dataclass
 class Entry:
     method: str
-    writes: bool
+    repeat: str
     done: threading.Event = field(default_factory=threading.Event)
     result: JsonValue = None
     error: KernelError | None = None
@@ -45,11 +45,11 @@ class Inbox:
         )
         self.reader.start()
 
-    def request(self, method: str, params: JsonObject, deadline_ms: int, writes: bool) -> JsonValue:
+    def request(self, method: str, params: JsonObject, deadline_ms: int, repeat: str) -> JsonValue:
         """Sends one call and waits for its answer. A call that gets no answer in time is abandoned,
         not repeated."""
         request_id = f"c{next(self.ids)}"
-        entry = Entry(method=method, writes=writes)
+        entry = Entry(method=method, repeat=repeat)
         with self.lock:
             if self.closed_code is not None:
                 raise KernelError(
@@ -71,7 +71,7 @@ class Inbox:
                     "ERR_CONNECTION_LOST",
                     "the connection broke while the call was sent",
                     outcome="unknown_outcome",
-                    retry=retry_of(failed.writes),
+                    retry=retry_of(failed.repeat),
                 ),
                 "ERR_CONNECTION_LOST",
                 "the connection was lost",
@@ -86,7 +86,7 @@ class Inbox:
                         "ERR_DEADLINE",
                         f"no answer to {method} within {deadline_ms} ms",
                         outcome="unknown_outcome",
-                        retry=retry_of(writes),
+                        retry=retry_of(repeat),
                     )
             # The reader took the answer just now, so the entry is set at once.
             entry.done.wait()
@@ -99,7 +99,7 @@ class Inbox:
         code."""
         self.fail_all(
             lambda failed: KernelError(
-                code, message, outcome="unknown_outcome", retry=retry_of(failed.writes)
+                code, message, outcome="unknown_outcome", retry=retry_of(failed.repeat)
             ),
             code,
             message,

@@ -319,7 +319,7 @@ class FakeKernel:
             conn.sendall(b"this is not json\n")
             return
         elif script == "drop_write":
-            if method == "run.submit":
+            if method in ("run.submit", "ideas.add"):
                 conn.shutdown(socket.SHUT_RDWR)
                 return
         elif script == "too_large":

@@ -1,7 +1,11 @@
 """The Python client of the kernel (plan H1, Appendix B and C; decision 0002). `KernelClient`
 connects and makes calls; `KernelError` is its one error class; `Token` and `read_token` hold
 the tokens; `METHODS` is the method table. The modules of this package are small, one part
-each: see common, errors, token, socket_path, methods, framing, inbox, receive and client."""
+each: see common, errors, token, socket_path, methods, checks, framing, inbox, receive and
+client.
+
+There is no `follow()` here: live events are read by the TypeScript client only
+(packages/protocol/README.md)."""
 
 from __future__ import annotations
 

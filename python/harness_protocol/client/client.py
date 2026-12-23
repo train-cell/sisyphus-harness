@@ -113,7 +113,7 @@ class KernelClient:
         }
         if token is not None:
             params["session_token"] = token.reveal()
-        raw = self._request("kernel.handshake", params, deadline_ms, writes=False)
+        raw = self._request("kernel.handshake", params, deadline_ms, repeat="same_key")
         try:
             named("HandshakeReply")(raw)
         except ContractError as problem:
@@ -164,7 +164,7 @@ class KernelClient:
                 "ERR_CLOSED",
                 "the client was closed",
                 outcome="unknown_outcome",
-                retry=retry_of(entry.writes),
+                retry=retry_of(entry.repeat),
             ),
             "ERR_CLOSED",
             "the client was closed",
@@ -196,7 +196,7 @@ class KernelClient:
                 details={"path": problem.path},
             ) from None
         try:
-            raw = self._request(method, body, deadline_ms, spec.writes)
+            raw = self._request(method, body, deadline_ms, spec.repeat)
         except KernelError as failure:
             if failure.code == "ERR_REPLY_TOO_LARGE" and resolve_large_answer_project is not None:
                 return self._read_large(method, failure, resolve_large_answer_project)
@@ -265,9 +265,7 @@ class KernelClient:
             )
         return self._checked(method, METHODS[method], envelope["result"])
 
-    def _request(
-        self, method: str, params: JsonObject, deadline_ms: int, writes: bool
-    ) -> JsonValue:
+    def _request(self, method: str, params: JsonObject, deadline_ms: int, repeat: str) -> JsonValue:
         """Sends one call and waits for its answer. A call that gets no answer in time is abandoned,
         not repeated."""
-        return self._inbox.request(method, params, deadline_ms, writes)
+        return self._inbox.request(method, params, deadline_ms, repeat)

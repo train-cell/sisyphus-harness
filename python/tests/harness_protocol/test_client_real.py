@@ -72,4 +72,4 @@ def test_reads_the_events_of_a_run_after_a_sequence_number(kernel_home: Path) ->
         assert isinstance(run, dict)
         assert run["run_id"] == "run-events"
         events = client.call("run.events", {"run_id": "run-events", "after_seq": 0})
-        assert events == {"run_id": "run-events", "events": [], "last_seq": 0}
+        assert events == {"run_id": "run-events", "events": [], "last_seq": 0, "head_seq": 0}
