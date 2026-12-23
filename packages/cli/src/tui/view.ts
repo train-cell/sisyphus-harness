@@ -59,6 +59,8 @@ export interface Spent {
   tokens: number;
   cost: number;
   isCostKnown: boolean;
+  /** False when a server has not said how much an answer was: the runtime guesses it then for the limits, rather too high. */
+  isCounted: boolean;
 }
 
 export interface NewRunInView {
@@ -72,7 +74,13 @@ export interface NewRunInView {
 }
 
 type Payload = { readonly [name: string]: JsonValue | undefined };
-const nothingYet = (): Spent => ({ turns: 0, tokens: 0, cost: 0, isCostKnown: true });
+const nothingYet = (): Spent => ({
+  turns: 0,
+  tokens: 0,
+  cost: 0,
+  isCostKnown: true,
+  isCounted: true,
+});
 
 export class View {
   readonly blocks: Block[] = [];
@@ -318,6 +326,8 @@ export class View {
     };
     this.spent.tokens += tokens ?? 0;
     this.spent.cost += cost ?? 0;
+    if (tokens && (usage?.input_uncached_tokens == null || usage.output_tokens == null))
+      this.spent.isCounted = false;
     if (usage?.cost_usd == null && usage?.cost_source !== "local_unpriced")
       this.spent.isCostKnown = false;
   }

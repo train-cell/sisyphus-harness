@@ -119,6 +119,17 @@ describe("the view of a run", () => {
     expect(view.spent.isCostKnown).toBe(false);
   });
 
+  it("knows that tokens are a guess as soon as one answer came without a count", () => {
+    const [view, ev] = [begun(), told()];
+    const answer = (use: ReturnType<typeof usage>) =>
+      view.show(ev("status", { phase: "answer", turn: 1, calls: 0, use }));
+    answer(usage(10, 1));
+    expect(view.spent.isCounted).toBe(true);
+    answer(usage(10, 1, { input_uncached_tokens: null, output_tokens: null }));
+    answer(usage(10, 1));
+    expect(view.spent).toMatchObject({ tokens: 33, isCounted: false });
+  });
+
   it("says what the run does now", () => {
     const [view, ev] = [begun(), told()];
     const seen = [view.activity];

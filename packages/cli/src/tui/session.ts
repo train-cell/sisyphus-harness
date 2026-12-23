@@ -1,8 +1,10 @@
 /** The interface from its first line to its last: whatever ends it, the terminal comes back first and the work is ended in order after it. */
+import { stat } from "node:fs/promises";
 import process from "node:process";
 import { BRAND } from "@harness/protocol";
 import { textOf } from "../arguments.ts";
 import type { Invocation } from "../command.ts";
+import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { shortId } from "../runs.ts";
 import { Desk, type Front, type SeenDesk } from "./desk.ts";
@@ -31,13 +33,15 @@ type End = Ending | { readonly why: "left" };
 
 export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const { given, io, kernel } = invocation;
+  const folder = textOf(given, "project");
+  if (folder !== undefined && !(await isFolder(folder)))
+    throw new UsageError(`${folder} is no folder`);
   const preferences = preferencesOf(given, io.env, await readTerminalSettings(kernel.appHome));
   const { promise: ended, resolve: end } = Promise.withResolvers<End>();
   const { promise: isHurried, resolve: hurry } = Promise.withResolvers<false>();
   const view = new View();
   const isPlain = given.plain || io.env.TERM === "dumb";
   const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, view, end);
-  const folder = textOf(given, "project");
   const desk = new Desk({ io, kernel, view, front, folder, model: undefined });
   front.attach(desk);
   let isEnding = false;
@@ -68,6 +72,12 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
     release();
   }
 }
+
+const isFolder = (path: string): Promise<boolean> =>
+  stat(path).then(
+    (found) => found.isDirectory(),
+    () => false,
+  );
 
 type Opens = (
   invocation: Invocation,

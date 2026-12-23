@@ -35,7 +35,7 @@ describe("the first line", () => {
 
 describe("the budget line", () => {
   const caps = { max_tokens: 1_000_000, max_turns: 60, max_wall_ms: 2_700_000, max_cost_usd: 1 };
-  const spent = { turns: 3, tokens: 12_345, cost: 0.02, isCostKnown: true };
+  const spent = { turns: 3, tokens: 12_345, cost: 0.02, isCostKnown: true, isCounted: true };
   const given = { spent, caps, elapsedMs: 125_000, isLocal: false, context: null };
 
   it("has what is used and what is left of each limit", () => {
@@ -44,6 +44,13 @@ describe("the budget line", () => {
     expect(line).toContain("$0.02, $0.98 left");
     expect(line).toContain("turn 3 of 60");
     expect(line).toContain("2 min 5 s of 45 min");
+  });
+
+  it("says that a number is a guess when the server has not counted", () => {
+    const guessed = { ...given, spent: { ...spent, isCounted: false } };
+    expect(budgetLine(guessed, at(120))).toContain("about 12.3k tokens, 988k left");
+    expect(budgetLine(guessed, at(40))).toContain("~12.3k/1M tok");
+    expect(budgetLine(given, at(120))).not.toContain("about");
   });
 
   it("never calls an unknown cost zero, and a local model has no price", () => {

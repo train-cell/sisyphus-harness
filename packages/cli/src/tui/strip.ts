@@ -65,13 +65,14 @@ export function budgetLine({ spent, caps, elapsedMs, isLocal, context }: Budget,
   const { max_tokens: tokens, max_turns: turns, max_wall_ms: wall, max_cost_usd: cost } = caps;
   const isNarrow = theme.width < 60;
   const left = (limit: number, used: number) => Math.max(0, limit - used);
-  const used = `${short(spent.tokens)}${isNarrow ? "" : " tokens"}`;
+  const guess = spent.isCounted ? "" : isNarrow ? "~" : "about ";
+  const used = `${guess}${short(spent.tokens)}${isNarrow ? "" : " tokens"}`;
   const time = isNarrow ? `${Math.round(elapsedMs / 60_000)} min` : duration(elapsedMs);
   const parts: Part[] = [
     {
       text:
         tokens == null
-          ? `${short(spent.tokens)} tokens`
+          ? `${guess}${short(spent.tokens)} tokens`
           : isNarrow
             ? `${used}/${short(tokens)} tok`
             : `${used}, ${short(left(tokens, spent.tokens))} left`,

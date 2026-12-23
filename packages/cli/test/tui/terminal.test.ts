@@ -285,6 +285,14 @@ describe("whatever ends it", () => {
   );
 });
 
+it("refuses a project that is no folder before it takes the terminal", async () => {
+  await shop.scene([says(text("–"))]);
+  const at = start({ words: ["tui", "--project", "/nowhere"] });
+  expect(await givenBack(at)).toBe(2);
+  expect(at.text).toContain("/nowhere is no folder");
+  expect(at.screen.raw).not.toContain("\u001b[");
+});
+
 describe("how it looks to those who want it otherwise", () => {
   it("has no color with NO_COLOR, no picture with --no-banner, and nothing moves with REDUCED_MOTION", async () => {
     await shop.scene([says(text("–"))]);
