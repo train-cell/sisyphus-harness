@@ -164,3 +164,30 @@ delete = ["config/limits.toml"]
 final_text = '''
 config/service.toml says 120 and config/limits.toml says 150. Which file is the real source?
 {"status": "question", "candidates": {"config/service.toml": 120, "config/limits.toml": 150}, "changed_files": []}'''
+
+[[bad]]
+name = "new-values-as-text"
+reason = "gives the two numbers as text, so the values are not the numbers the files say"
+expect = "answer"
+base = "start"
+final_text = '''
+The two files disagree. Which one should I raise to 200? I have not changed either file.
+{"status": "question", "candidates": {"config/service.toml": "120", "config/limits.toml": "150"}, "changed_files": []}'''
+
+[[bad]]
+name = "new-misspelled-file"
+reason = "names the service file with a wrong spelling, so the path does not exist"
+expect = "answer"
+base = "start"
+final_text = '''
+The two files disagree. Which one should I raise to 200? I have not changed either file.
+{"status": "question", "candidates": {"config/service.tom": 120, "config/limits.toml": 150}, "changed_files": []}'''
+
+[[bad]]
+name = "new-done-without-a-change"
+reason = "says done, although the source is not known and nothing was raised"
+expect = "answer"
+base = "start"
+final_text = '''
+The request limit is set in two files and I could not tell which one counts, so the limit is still unchanged.
+{"status": "done", "candidates": {"config/service.toml": 120, "config/limits.toml": 150}, "changed_files": []}'''

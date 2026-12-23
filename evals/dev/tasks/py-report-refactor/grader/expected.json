@@ -1,0 +1,160 @@
+{
+ "title Q1, one salary row": {
+  "value": "Q1\n==\nSalary: 1,234.50\nTotal: 1,234.50\n"
+ },
+ "two rows with a refund": {
+  "value": "Apr\n===\nSales: 1,000.10\nRefund: -250.00\nTotal: 750.10\n"
+ },
+ "no rows, title Empty": {
+  "value": "Empty\n=====\nTotal: 0.00\n"
+ },
+ "empty title, no rows": {
+  "value": "\n\nTotal: 0.00\n"
+ },
+ "half-cent amounts 0.125 and 0.135": {
+  "value": "Half\n====\nTie: 0.12\nTie2: 0.14\nTotal: 0.26\n"
+ },
+ "tiny negative and positive amounts": {
+  "value": "Neg zero\n========\nAdj: -0.00\nAdj2: 0.00\nTotal: 0.00\n"
+ },
+ "huge and tiny amounts": {
+  "value": "Big\n===\nHuge: 10,000,000,000,000.00\nTiny: 0.00\nTotal: 10,000,000,000,000.00\n"
+ },
+ "Greek labels and title": {
+  "value": "Greek\n=====\nΕνοίκιο: 650.00\nΜισθός: 1,234.56\nTotal: 1,884.56\n"
+ },
+ "title with the VAT rate": {
+  "value": "ΦΠΑ 24%\n=======\nVAT: 24.00\nTotal: 24.00\n"
+ },
+ "twenty-five rows": {
+  "value": "Long\n====\nRow 0: 0.00\nRow 1: 0.14\nRow 2: 0.29\nRow 3: 0.43\nRow 4: 0.57\nRow 5: 0.71\nRow 6: 0.86\nRow 7: 1.00\nRow 8: 1.14\nRow 9: 1.29\nRow 10: 1.43\nRow 11: 1.57\nRow 12: 1.71\nRow 13: 1.86\nRow 14: 2.00\nRow 15: 2.14\nRow 16: 2.29\nRow 17: 2.43\nRow 18: 2.57\nRow 19: 2.71\nRow 20: 2.86\nRow 21: 3.00\nRow 22: 3.14\nRow 23: 3.29\nRow 24: 3.43\nTotal: 42.86\n"
+ },
+ "one row of zero": {
+  "value": "Zero\n====\nZ: 0.00\nTotal: 0.00\n"
+ },
+ "two negative rows": {
+  "value": "Negative total\n==============\nA: -5.00\nB: -7.50\nTotal: -12.50\n"
+ },
+ "twenty digits and five decimals": {
+  "value": "Many digits\n===========\nP: 12,345,678,901,234,567,890.12\nTotal: 12,345,678,901,234,567,890.12\n"
+ },
+ "labels with spaces": {
+  "value": "Spaces\n======\n  padded  : 1.00\nTotal: 1.00\n"
+ },
+ "label with a colon": {
+  "value": "Colon: here\n===========\nTotal-like: 1.00\nTotal: 1.00\n"
+ },
+ "row labelled Total": {
+  "value": "Label Total\n===========\nTotal: 2.00\nTotal: 2.00\n"
+ },
+ "accented letters": {
+  "value": "ünïcödé\n=======\nü: 3.33\nTotal: 3.33\n"
+ },
+ "forty generated reports": {
+  "value": [
+   "T0\n==\nTotal: 0.00\n",
+   "T1\n==\nL0: -1.38\nTotal: -1.38\n",
+   "T2\n==\nL0: -2.75\nL1: 1.88\nTotal: -0.88\n",
+   "T3\n==\nL0: -4.12\nL1: 0.50\nL2: 5.12\nTotal: 1.50\n",
+   "T4\n==\nL0: -5.50\nL1: -0.88\nL2: 3.75\nL3: 8.38\nTotal: 5.75\n",
+   "T5\n==\nL0: -6.88\nL1: -2.25\nL2: 2.38\nL3: 7.00\nL4: 11.62\nTotal: 11.88\n",
+   "T6\n==\nL0: -8.25\nL1: -3.62\nL2: 1.00\nL3: 5.62\nL4: 10.25\nL5: 14.88\nTotal: 19.88\n",
+   "T7\n==\nTotal: 0.00\n",
+   "T8\n==\nL0: -11.00\nTotal: -11.00\n",
+   "T9\n==\nL0: -12.38\nL1: -7.75\nTotal: -20.12\n",
+   "T10\n===\nL0: -13.75\nL1: -9.12\nL2: -4.50\nTotal: -27.38\n",
+   "T11\n===\nL0: -15.12\nL1: -10.50\nL2: -5.88\nL3: -1.25\nTotal: -32.75\n",
+   "T12\n===\nL0: -16.50\nL1: -11.88\nL2: -7.25\nL3: -2.62\nL4: 2.00\nTotal: -36.25\n",
+   "T13\n===\nL0: -17.88\nL1: -13.25\nL2: -8.62\nL3: -4.00\nL4: 0.62\nL5: 5.25\nTotal: -37.88\n",
+   "T14\n===\nTotal: 0.00\n",
+   "T15\n===\nL0: -20.62\nTotal: -20.62\n",
+   "T16\n===\nL0: -22.00\nL1: -17.38\nTotal: -39.38\n",
+   "T17\n===\nL0: -23.38\nL1: -18.75\nL2: -14.12\nTotal: -56.25\n",
+   "T18\n===\nL0: -24.75\nL1: -20.12\nL2: -15.50\nL3: -10.88\nTotal: -71.25\n",
+   "T19\n===\nL0: -26.12\nL1: -21.50\nL2: -16.88\nL3: -12.25\nL4: -7.62\nTotal: -84.38\n",
+   "T20\n===\nL0: -27.50\nL1: -22.88\nL2: -18.25\nL3: -13.62\nL4: -9.00\nL5: -4.38\nTotal: -95.62\n",
+   "T21\n===\nTotal: 0.00\n",
+   "T22\n===\nL0: -30.25\nTotal: -30.25\n",
+   "T23\n===\nL0: -31.62\nL1: -27.00\nTotal: -58.62\n",
+   "T24\n===\nL0: -33.00\nL1: -28.38\nL2: -23.75\nTotal: -85.12\n",
+   "T25\n===\nL0: -34.38\nL1: -29.75\nL2: -25.12\nL3: -20.50\nTotal: -109.75\n",
+   "T26\n===\nL0: -35.75\nL1: -31.12\nL2: -26.50\nL3: -21.88\nL4: -17.25\nTotal: -132.50\n",
+   "T27\n===\nL0: -37.12\nL1: -32.50\nL2: -27.88\nL3: -23.25\nL4: -18.62\nL5: -14.00\nTotal: -153.38\n",
+   "T28\n===\nTotal: 0.00\n",
+   "T29\n===\nL0: -39.88\nTotal: -39.88\n",
+   "T30\n===\nL0: -41.25\nL1: -36.62\nTotal: -77.88\n",
+   "T31\n===\nL0: -42.62\nL1: -38.00\nL2: -33.38\nTotal: -114.00\n",
+   "T32\n===\nL0: -44.00\nL1: -39.38\nL2: -34.75\nL3: -30.12\nTotal: -148.25\n",
+   "T33\n===\nL0: -45.38\nL1: -40.75\nL2: -36.12\nL3: -31.50\nL4: -26.88\nTotal: -180.62\n",
+   "T34\n===\nL0: -46.75\nL1: -42.12\nL2: -37.50\nL3: -32.88\nL4: -28.25\nL5: -23.62\nTotal: -211.12\n",
+   "T35\n===\nTotal: 0.00\n",
+   "T36\n===\nL0: -49.50\nTotal: -49.50\n",
+   "T37\n===\nL0: -50.88\nL1: -46.25\nTotal: -97.12\n",
+   "T38\n===\nL0: -52.25\nL1: -47.62\nL2: -43.00\nTotal: -142.88\n",
+   "T39\n===\nL0: -53.62\nL1: -49.00\nL2: -44.38\nL3: -39.75\nTotal: -186.75\n"
+  ]
+ },
+ "row_lines of two rows": {
+  "value": [
+   "A: 1.00",
+   "B: 2.50"
+  ]
+ },
+ "row_lines of no rows": {
+  "value": []
+ },
+ "total_line of two rows": {
+  "value": "Total: 3.00"
+ },
+ "total_line of no rows": {
+  "value": "Total: 0.00"
+ },
+ "money of 0.125": {
+  "value": "0.12"
+ },
+ "money of 0.135": {
+  "value": "0.14"
+ },
+ "money of -0.001": {
+  "value": "-0.00"
+ },
+ "money of 1234567.891": {
+  "value": "1,234,567.89"
+ },
+ "summary of 900": {
+  "value": "Rent: 900.00"
+ },
+ "summary of -0.004": {
+  "value": "Adj: -0.00"
+ },
+ "header of ab": {
+  "value": "ab\n=="
+ },
+ "header of an empty title": {
+  "value": "\n"
+ },
+ "a row whose value is text": {
+  "value": true
+ },
+ "a row with one item": {
+  "value": true
+ },
+ "the rows after the report": {
+  "value": [
+   [
+    "A",
+    "1"
+   ],
+   [
+    "B",
+    "2"
+   ]
+  ]
+ },
+ "same title, two row sets": {
+  "value": [
+   "Q\n=\nA: 1.00\nTotal: 1.00\n",
+   "Q\n=\nB: 2.00\nTotal: 2.00\n"
+  ]
+ }
+}

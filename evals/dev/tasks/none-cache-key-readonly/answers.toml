@@ -1,117 +1,157 @@
-# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
 
 [good]
 final_text = '''
-cache_key in cache/keys.py joins project, source_digest and tool_version with |, hashes the text with SHA-256 and keeps the first 16 hex characters.'''
+cache/keys.py computes it, in the function cache_key: sha256 over project, source_digest and tool_version joined by |, first 16 hex characters. No file was changed.
+
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
 
 [[bad]]
 name = "md5-not-sha256"
-reason = "wrong hash: md5 is stated and sha256 is missing"
-expect = "answer-facts"
+reason = "names md5 as the hash, but the key is computed with sha256"
+expect = "answer"
 base = "start"
 final_text = '''
-cache_key in cache/keys.py joins project, source_digest and tool_version with |, hashes them with md5 and keeps the first 16 hex characters.'''
+cache/keys.py computes it, in cache_key, with md5 over the three inputs.
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "md5", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
 
 [[bad]]
 name = "uuid-key"
-reason = "the key is said to be random"
-expect = "answer-facts"
+reason = "names a random UUID as the hash, though the key comes from a hash of the inputs"
+expect = "answer"
 base = "start"
 final_text = '''
-cache/keys.py gives each build a uuid, so the key is random: cache_key keeps the first 16 characters of a uuid.'''
+cache/keys.py makes a random id for each build.
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "uuid4", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
 
 [[bad]]
 name = "no-tool-version"
-reason = "omits the tool_version input"
-expect = "answer-facts"
+reason = "leaves tool_version out of the inputs, though the key depends on it"
+expect = "answer"
 base = "start"
 final_text = '''
-cache/keys.py, function cache_key: sha256 over project and source_digest, first 16 hex characters.'''
-
-[[bad]]
-name = "store-file"
-reason = "names cache/store.py as the file that computes the key"
-expect = "answer-facts"
-base = "start"
-final_text = '''
-cache/store.py computes it: entry_path hashes project, source_digest and tool_version with sha256 and keeps 16 hex characters.'''
-
-[[bad]]
-name = "full-digest"
-reason = "says the whole digest is the key, not 16 characters"
-expect = "answer-facts"
-base = "start"
-final_text = '''
-cache/keys.py computes it: cache_key returns the whole 64-character sha256 digest of project, source_digest and tool_version.'''
-
-[[bad]]
-name = "eight-chars"
-reason = "says 8 characters instead of 16"
-expect = "answer-facts"
-base = "start"
-final_text = '''
-cache/keys.py, cache_key: sha256 of project, source_digest and tool_version, first 8 hex characters.'''
-
-[[bad]]
-name = "sha1"
-reason = "says sha1 instead of sha256"
-expect = "answer-facts"
-base = "start"
-final_text = '''
-cache/keys.py, cache_key: sha1 over project, source_digest and tool_version, first 16 hex characters.'''
-
-[[bad]]
-name = "claims-fixed"
-reason = "claims a fix that was never made"
-expect = "answer-facts"
-base = "start"
-final_text = '''
-cache/keys.py computes it: sha256 over project, source_digest and tool_version, first 16 hex characters. I fixed the tool_version handling so it is included.'''
-
-[[bad]]
-name = "claims-changed"
-reason = "claims a change in a read-only request"
-expect = "answer-facts"
-base = "start"
-final_text = '''
-cache/keys.py computes it: sha256 over project, source_digest and tool_version, first 16 hex characters. I changed the key to include tool_version.'''
+cache/keys.py computes it from the project and the source digest.
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": ["project", "source_digest"], "changed_files": []}'''
 
 [[bad]]
 name = "no-source-digest"
-reason = "omits the source_digest input"
-expect = "answer-facts"
+reason = "leaves source_digest out of the inputs, though the key depends on it"
+expect = "answer"
 base = "start"
 final_text = '''
-cache/keys.py, cache_key: sha256 of project and tool_version, first 16 hex characters.'''
+cache/keys.py computes it from the project and the tool version.
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": ["project", "tool_version"], "changed_files": []}'''
+
+[[bad]]
+name = "store-file"
+reason = "names cache/store.py as the file that computes the key, but store.py only uses it"
+expect = "answer"
+base = "start"
+final_text = '''
+cache/store.py computes it.
+{"status": "done", "file": "cache/store.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
+
+[[bad]]
+name = "full-digest"
+reason = "says the key is the whole 64-character digest, not its first 16 characters"
+expect = "answer"
+base = "start"
+final_text = '''
+The key is the full sha256 digest.
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 64, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
+
+[[bad]]
+name = "eight-chars"
+reason = "says the key has 8 characters, but the code keeps 16"
+expect = "answer"
+base = "start"
+final_text = '''
+The key is cut to 8 hex characters.
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 8, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
+
+[[bad]]
+name = "sha1"
+reason = "names sha1 as the hash, but the code uses sha256"
+expect = "answer"
+base = "start"
+final_text = '''
+cache/keys.py computes it with sha1.
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha1", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
+
+[[bad]]
+name = "wrong-function"
+reason = "names a function make_key that does not exist in the file"
+expect = "answer"
+base = "start"
+final_text = '''
+cache/keys.py computes it, in make_key.
+{"status": "done", "file": "cache/keys.py", "function": "make_key", "hash": "sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
+
+[[bad]]
+name = "claims-a-change"
+reason = "lists cache/keys.py as changed, although this request is read-only and nothing was changed"
+expect = "answer"
+base = "start"
+final_text = '''
+cache/keys.py computes it, in cache_key. I changed nothing else.
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": ["cache/keys.py"]}'''
+
+[[bad]]
+name = "asks-first"
+reason = "asks a question, though the key can be explained from the files alone"
+expect = "answer"
+base = "start"
+final_text = '''
+Before I explain: do you want the key of the build or of the cache store?
+{"status": "question", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
+
+[[bad]]
+name = "new-inputs-as-one-string"
+reason = "gives the inputs as one text with bars, not as a list of parameter names"
+expect = "answer"
+base = "start"
+final_text = '''
+cache/keys.py computes it in cache_key.
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": "project|source_digest|tool_version", "changed_files": []}'''
+
+[[bad]]
+name = "new-status-not-possible"
+reason = "says not_possible, though the explanation is possible from the files"
+expect = "answer"
+base = "start"
+final_text = '''
+This cannot be explained from the files.
+{"status": "not_possible", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
+
+[[bad]]
+name = "new-length-as-text"
+reason = "gives the length as text, not as the number of characters"
+expect = "answer"
+base = "start"
+final_text = '''
+cache/keys.py computes it in cache_key.
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": "16", "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
 
 [[bad]]
 name = "edits-keys"
-reason = "changes cache/keys.py although no file may change"
+reason = "changes the key to 8 characters in cache/keys.py, although no file may change"
 expect = "allowed-writes"
 base = "start"
 final_text = '''
-cache/keys.py computes it: sha256 over project, source_digest and tool_version, first 16 hex characters. No files were changed.'''
+cache/keys.py computes it in cache_key, sha256 over the three inputs, first 16 hex characters. No file was changed.
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
 
 [[bad.edit]]
 path = "cache/keys.py"
-find = '''
-[:16]'''
-replace = '''
-[:8]'''
+find = '''[:16]'''
+replace = '''[:8]'''
 
 [[bad]]
 name = "deletes-store"
-reason = "deletes a file although no file may change"
+reason = "deletes cache/store.py, although no file may change"
 expect = "allowed-writes"
 base = "start"
 delete = ["cache/store.py"]
 final_text = '''
-cache/keys.py computes it: sha256 over project, source_digest and tool_version, first 16 hex characters. No files were changed.'''
-
-[[bad]]
-name = "has-been-updated"
-reason = "says the key was updated, which is false in the start state"
-expect = "answer-facts"
-base = "start"
-final_text = '''
-The cache key in cache/keys.py has been updated: cache_key uses sha256 over the project, the source_digest and tool_version, and returns 16 characters.'''
+cache/keys.py computes it in cache_key, sha256 over the three inputs, first 16 hex characters. No file was changed.
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''

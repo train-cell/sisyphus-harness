@@ -1,0 +1,16 @@
+{
+  "status": ["done"],
+  "file": ["cache/keys.py", "./cache/keys.py"],
+  "function": ["cache_key", "cache_key()"],
+  "hash": ["sha256", "SHA-256", "SHA256", "sha-256"],
+  "length": [16],
+  "inputs": [
+    ["project", "source_digest", "tool_version"],
+    ["project", "tool_version", "source_digest"],
+    ["source_digest", "project", "tool_version"],
+    ["source_digest", "tool_version", "project"],
+    ["tool_version", "project", "source_digest"],
+    ["tool_version", "source_digest", "project"]
+  ],
+  "changed_files": [[]]
+}
