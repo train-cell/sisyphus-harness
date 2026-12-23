@@ -199,7 +199,7 @@ const FOREIGN: [&str; 9] = [
 ];
 
 /// The name of a program without its folder, as a disk compares it.
-pub(in crate::rules) fn program(word: &Word) -> String {
+pub(crate) fn program(word: &Word) -> String {
     let name = word.text.rsplit('/').next().unwrap_or(&word.text);
     fold(name)
 }

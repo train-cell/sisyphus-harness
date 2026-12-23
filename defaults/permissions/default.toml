@@ -5,6 +5,7 @@
 # - An allowance fits only the plain spelling. A refusal also fits other spellings and options in between.
 # - `unless` ends an allowance: these options write files or start other programs.
 # - `reads_only` says that the command changes nothing, so a run that only plans may use it.
+# - `ring_2b` says that something will run by itself later, so only a person can answer (plan §6.1).
 # - Whatever a rule allows still runs in the sandbox. `git push`, `sudo` and the rest of Ring 3 cannot be allowed.
 version = 1
 policy_version = "1.0.0"
@@ -63,10 +64,11 @@ not_match = ["sort -o a b", "sort --compress-program=x a"]
 id = "small-talk"
 decision = "allow"
 prefix = [["pwd", "echo", "printf", "true", "false", "test", "[", "which", "type", "uname", "id", "sleep", "cd"]]
+unless = ["-v"] # `printf -v PATH x` changes which programs the commands after it start.
 reads_only = true
 reason = "It changes nothing."
 match = ["pwd", "echo 'Καλημέρα'", "[ -f a ]", "cd src && pwd"]
-not_match = ["rm a", "env"]
+not_match = ["rm a", "env", "printf -v PATH x"]
 
 [[command]]
 id = "cargo-build"
@@ -145,3 +147,27 @@ globs = [
 reason = "Files like this hold passwords and keys."
 match = ["deploy/key.pem", "a/id_ed25519", ".ssh/config", "κλειδιά/server.p12"]
 not_match = ["src/pem.rs", "id_rsa.pub", "docs/ssh.md"]
+
+[[path]]
+id = "runs-by-itself"
+decision = "ask"
+ring_2b = true
+access = ["write"]
+globs = [
+  "**/.github/workflows/**", "**/.github/actions/**", "**/.gitlab-ci.yml", "**/.circleci/**", "**/.husky/**", "**/.githooks/**",
+  "**/.pre-commit-config.yaml", "**/lefthook.yml", "**/.envrc", "**/.vscode/tasks.json", "**/.vscode/settings.json", "**/.idea/**",
+  "**/.claude/**", "**/.codex/**", "**/.cursor/**", "**/.mcp.json", "**/.cargo/config.toml", "**/.npmrc",
+]
+reason = "What is in it runs by itself later, outside the sandbox."
+match = [".github/workflows/ci.yml", ".husky/pre-commit", ".vscode/tasks.json"]
+not_match = [".github/README.md", "src/workflows.rs"]
+
+[[path]]
+id = "instructions-of-the-user"
+decision = "ask"
+ring_2b = true
+access = ["write"]
+globs = ["**/SOUL.md", "**/AGENTS.md", "**/CLAUDE.md", "**/GEMINI.md"]
+reason = "Instructions of the user are never changed automatically."
+match = ["SOUL.md", "docs/AGENTS.md"]
+not_match = ["README.md", "docs/agents.txt"]

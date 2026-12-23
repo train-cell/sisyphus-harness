@@ -7,12 +7,12 @@ use crate::error::{Code, Result, TrustError, io_error};
 use crate::paths::Access;
 use crate::text::{Star, fold, glob_matches};
 use nix::fcntl::OFlag;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
@@ -20,7 +20,7 @@ const BUILT_IN: &str = include_str!("../../../../defaults/permissions/default.to
 const MAX_FILE: u64 = 1 << 20;
 
 /// What a rule says. The strictest one wins, so the order of the variants matters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
     Allow,
@@ -36,6 +36,8 @@ pub struct Hit {
     pub reason: String,
     /// The author of the rule says that the command changes nothing, so it also fits a run that only plans.
     pub reads_only: bool,
+    /// It changes something that runs by itself later. Only a person can answer (Ring 2B, plan §6.1).
+    pub ring_2b: bool,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +68,8 @@ struct CommandForm {
     unless: Vec<String>,
     #[serde(default)]
     reads_only: bool,
+    #[serde(default)]
+    ring_2b: bool,
     reason: String,
     #[serde(rename = "match")]
     fits: Vec<String>,
@@ -90,6 +94,8 @@ struct PathForm {
     /// Both when it is left out.
     #[serde(default)]
     access: Vec<AccessForm>,
+    #[serde(default)]
+    ring_2b: bool,
     reason: String,
     #[serde(rename = "match")]
     fits: Vec<String>,
@@ -119,6 +125,8 @@ pub struct RuleSet {
     paths: Vec<PathRule>,
     /// The text that the rules came from. A change of it is a change of the policy.
     text: String,
+    /// The file that they came from.
+    file: Option<PathBuf>,
 }
 
 fn invalid(message: impl Into<String>) -> TrustError {
@@ -165,7 +173,9 @@ impl RuleSet {
         if text.len() as u64 > MAX_FILE {
             return Err(invalid("the rule file is too large"));
         }
-        Self::parse(&text)
+        let mut set = Self::parse(&text)?;
+        set.file = Some(path.canonicalize().map_err(unread)?);
+        Ok(set)
     }
 
     /// Reads rules and runs every example in them. One example that comes out differently refuses the file.
@@ -185,6 +195,7 @@ impl RuleSet {
             commands: Vec::new(),
             paths: Vec::new(),
             text: text.to_owned(),
+            file: None,
         };
         let mut known = HashSet::new();
         for form in file.command {
@@ -219,6 +230,12 @@ impl RuleSet {
     #[must_use]
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// The file that the rules came from, or nothing for the built-in ones.
+    #[must_use]
+    pub fn file(&self) -> Option<&Path> {
+        self.file.as_deref()
     }
 
     /// The strictest rule that fits one part of a command.
@@ -303,6 +320,10 @@ fn wrong_example(id: &str, example: &str, member: &str) -> TrustError {
     )
 }
 
+fn ring_2b_asks(id: &str) -> TrustError {
+    invalid(format!("rule {id}: ring_2b goes with the decision ask"))
+}
+
 fn command_rule(form: CommandForm) -> Result<CommandRule> {
     let id = form.id;
     let is_allowance = form.decision == Verdict::Allow;
@@ -338,6 +359,7 @@ fn command_rule(form: CommandForm) -> Result<CommandRule> {
             rule_id: id.clone(),
             reason: form.reason,
             reads_only: form.reads_only,
+            ring_2b: form.ring_2b,
         },
         prefix,
         unless: form.unless,
@@ -384,6 +406,9 @@ fn path_rule(form: PathForm) -> Result<PathRule> {
             "rule {id}: a pattern names a place in the project"
         )));
     }
+    if form.ring_2b && form.decision != Verdict::Ask {
+        return Err(ring_2b_asks(&id));
+    }
     let access = match form.access.as_slice() {
         [] => vec![Access::Read, Access::Write],
         some => some
@@ -400,6 +425,7 @@ fn path_rule(form: PathForm) -> Result<PathRule> {
             rule_id: id.clone(),
             reason: form.reason,
             reads_only: false,
+            ring_2b: form.ring_2b,
         },
         globs: form.globs,
         unless: form.unless,
