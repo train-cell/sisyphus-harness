@@ -197,6 +197,8 @@ describe("the writes of a turn", () => {
     await runTask(contract, deps as RunDeps);
     asked.mockRestore();
     expect(methods).toEqual([
+      "guards.reserve",
+      "guards.settle",
       "run.append_event", // the answer
       "run.append_event", // tool_start, which prepares the effect
       "run.dispatch_effect",

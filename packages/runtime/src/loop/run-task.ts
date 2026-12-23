@@ -17,7 +17,7 @@ import type { ToolShape } from "../checks/arguments.ts";
 import { type Clock, systemClock } from "../clock.ts";
 import { codeOf, RuntimeError } from "../errors.ts";
 import { FlagSet } from "../flags/registry.ts";
-import type { Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
+import type { AttemptEnd, Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
 import type { ModelInfo, ProviderAdapter } from "../providers/types.ts";
 import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
@@ -94,6 +94,17 @@ export interface RunResult {
 export async function runTask(given: TaskContract, deps: RunDeps): Promise<RunResult> {
   const contract = decode("TaskContract", given);
   return new TaskRun(contract, deps).toEnd();
+}
+
+/** What the record of the budget hears about an attempt. What the provider has said is kept apart from what we estimate. */
+function endOf({ attempt }: Attempted, use: AttemptUse, costUsd: number | null): AttemptEnd {
+  if (!mayHaveWorked(attempt)) return { outcome: "not_made" };
+  const { usage: counts } = attempt.wire();
+  const atMost = { tokens: use.tokens, costUsd: use.cost };
+  if (counts === null) return { outcome: "unknown", atMost };
+  const { inputTotal, output } = counts;
+  const tokens = inputTotal === null || output === null ? null : inputTotal + output;
+  return { outcome: "used", tokens, costUsd, atMost };
 }
 
 /** Leaves the vendored loop from inside one of its hooks. The reason is in the control. */
@@ -198,7 +209,8 @@ class TaskRun {
       });
     }
     const model = provider.model(modelId);
-    if (model !== null) this.#spend = spentSoFar(this.#contract, model, provider.local, recorded);
+    if (model !== null)
+      this.#spend = spentSoFar(this.#contract, model, provider.local, recorded, this.#most(model));
     const refusal = await admit(
       this.#contract,
       provider,
@@ -394,14 +406,14 @@ class TaskRun {
     const spend = this.#spent();
     const turn = spend.turns;
     const inputTokens = estimateTokens(this.#sizes.of(messages));
-    const wanted = Math.min(this.#settings.maxOutputTokens, model.maxOutputTokens);
-    const room = spend.room(inputTokens, wanted);
+    const room = spend.room(inputTokens, this.#most(model));
     if (typeof room !== "number") {
       this.#control.end("budget_exhausted", room);
       throw new Left();
     }
     const cache = this.#flags.isOn("prompt_cache");
     if (cache) this.#flags.fired("prompt_cache");
+    let charge: string | null = null;
     return {
       adapter: provider,
       request: {
@@ -417,9 +429,16 @@ class TaskRun {
       patience: this.#settings.patience,
       clock: this.#clock,
       random: this.#deps.random ?? Math.random,
-      onAttempt: (done) => {
-        this.#use = this.#measured(done, inputTokens);
+      mayBegin: async () => {
+        charge = await this.#reserve(turn, inputTokens, room);
+        return charge !== null;
+      },
+      onAttempt: async (done) => {
+        this.#use = this.#measured(done, inputTokens, room);
         spend.add(this.#use);
+        const end = endOf(done, this.#use, spend.costOf(this.#use));
+        if (charge !== null) await this.#deps.store.settleCharge(charge, end);
+        charge = null;
       },
       onRetry: (failure, _made, waitMs) => this.#journal.retry(turn, failure, waitMs, this.#use),
       onAnswer: (message, checked) => {
@@ -431,9 +450,44 @@ class TaskRun {
     };
   }
 
-  #measured({ attempt, outputBytes }: Attempted, inputTokens: number): AttemptUse {
-    const { usage } = attempt.wire();
-    return this.#spent().measure(usage, mayHaveWorked(attempt), inputTokens, outputBytes);
+  /**
+   * Takes budget for one attempt. Null when a limit is in the way that this run cannot see from its contract alone: of a run above it,
+   * or of the owner for a turn, a day, a month or a provider. The record says which one, and the run is over.
+   */
+  async #reserve(turn: number, inputTokens: number, room: number): Promise<string | null> {
+    const spend = this.#spent();
+    try {
+      return await this.#deps.store.reserve({
+        attempt: spend.attempts + 1,
+        turn,
+        providerId: this.#deps.provider.id,
+        tokensHigh: inputTokens + room,
+        costUsdHigh: spend.highestCost(inputTokens, room),
+      });
+    } catch (error) {
+      const code = codeOf(error);
+      if (code !== "ERR_BUDGET_EXHAUSTED" && code !== "ERR_PRICE_UNKNOWN") throw error;
+      const limit = error instanceof Error ? error.message : code;
+      await this.#journal.event({
+        type: "status",
+        payload: { phase: "no_budget", turn, code, limit },
+      });
+      if (code === "ERR_PRICE_UNKNOWN") this.#control.end("failed", "cost_unknown");
+      else this.#control.end("budget_exhausted", "budget_limit");
+      return null;
+    }
+  }
+
+  /** The most tokens that this run asks for in one answer. */
+  #most(model: ModelInfo): number {
+    return Math.min(this.#settings.maxOutputTokens, model.maxOutputTokens);
+  }
+
+  /** Of an answer that broke off nobody knows how much of it was made. It may have been all that was asked for. */
+  #measured({ attempt, outputBytes }: Attempted, inputTokens: number, room: number): AttemptUse {
+    const { usage, ended } = attempt.wire();
+    const output = ended ? Math.min(room, estimateTokens(outputBytes)) : room;
+    return this.#spent().measure(usage, mayHaveWorked(attempt), inputTokens, output);
   }
 
   async #onEvent(event: AgentEvent): Promise<void> {

@@ -80,7 +80,7 @@ describe("what a run has used", () => {
       cost_source: "dated_price_table",
     });
     expect(spend.usage.cost_usd).toBeCloseTo(2 * once, 12);
-    spend.add(spend.measure({ ...counts, cacheWrite: null, output: null }, true, 0, 30));
+    spend.add(spend.measure({ ...counts, cacheWrite: null, output: null }, true, 0, 10));
     expect(spend.usage).toMatchObject({ output_tokens: null, cost_usd: null });
     expect(spend.usage).not.toHaveProperty("cache_write_tokens");
     expect(spend.attempts).toBe(4);
@@ -88,7 +88,7 @@ describe("what a run has used", () => {
 
   it("counts an unknown use against the limits with an estimate that is rather high", () => {
     const spend = new Spend({ max_tokens: 100 }, testModel, true);
-    spend.add(spend.measure(null, true, 60, 120));
+    spend.add(spend.measure(null, true, 60, 40));
     expect(spend.reached()).toBe("token_limit");
     const other = new Spend({ max_cost_usd: 0.01 }, { ...testModel, price }, false);
     other.add(other.measure(null, true, 1_000, 0));

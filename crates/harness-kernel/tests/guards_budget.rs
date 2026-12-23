@@ -136,7 +136,17 @@ fn a_reservation_is_made_once_for_its_command_and_only_with_the_lease() {
         ok(&mut system, "guards.settle", settle(RUN, json!({})))["kind"],
         json!("refunded")
     );
-    ok(&mut system, "guards.reserve", wish(2, 100, Some(0.0)));
+    let second = ok(&mut system, "guards.reserve", wish(2, 100, Some(0.0)));
+    // Only a call that can have used something has an upper bound, and with it the charge counts less.
+    let end = |outcome: &str| json!({"run_id": RUN, "lease_epoch": 0, "entry_id": second["entry_id"], "outcome": outcome, "at_most_tokens": 30});
+    let odd = system.call("guards.settle", end("not_made"));
+    assert_eq!(odd["error"]["code"], json!(-32602), "{odd}");
+    let left = ok(&mut system, "guards.settle", end("unknown"));
+    assert_eq!(
+        (left["kind"].clone(), left["tokens"].clone()),
+        (json!("uncertain"), json!(30))
+    );
+    ok(&mut system, "guards.reserve", wish(3, 120, Some(0.0)));
 }
 
 #[test]

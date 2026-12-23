@@ -28,7 +28,7 @@ export const NO_USE: Usage = {
 /** What one request used. */
 export interface AttemptUse {
   readonly usage: Usage;
-  /** For the limits: reported where it was reported, else estimated. */
+  /** For the limits: reported where it was reported, else the most that it can be. The record of the budget counts the same. */
   readonly tokens: number;
   readonly cost: number;
 }
@@ -126,16 +126,19 @@ export class Spend {
     this.#turns += 1;
   }
 
-  /** What one request used. `sent` is false when the provider refused it before it did anything. */
+  /**
+   * What one request used. `sent` is false when the provider refused it before it did anything. The tokens are what it can have had at
+   * most, for a number that the provider does not say.
+   */
   measure(
     counts: Counts | null,
     sent: boolean,
     inputTokens: number,
-    outputBytes: number,
+    outputTokens: number,
   ): AttemptUse {
     if (!sent) return { usage: NO_USE, tokens: 0, cost: 0 };
     const input = counts?.inputTotal ?? inputTokens;
-    const output = counts?.output ?? estimateTokens(outputBytes);
+    const output = counts?.output ?? outputTokens;
     const usage = usageOf(counts, this.#model.price, this.#local);
     return {
       usage,
@@ -149,6 +152,17 @@ export class Spend {
     this.#usage = sum(this.#usage, use.usage, this.#attempts === 1);
     this.#tokens += use.tokens;
     this.#cost += use.cost;
+  }
+
+  /** What a request has cost. Null when nobody knows. In the usage a free model has no cost at all, because it has no price. */
+  costOf(use: AttemptUse): number | null {
+    return this.#isFree ? 0 : use.usage.cost_usd;
+  }
+
+  /** The most that a request with an answer of this length can cost. Null when nobody knows. */
+  highestCost(inputTokens: number, outputTokens: number): number | null {
+    if (this.#isFree) return 0;
+    return this.#model.price === null ? null : this.#priceOf(inputTokens, outputTokens);
   }
 
   /** The limit that the run has reached, or null. Asked before each request. */

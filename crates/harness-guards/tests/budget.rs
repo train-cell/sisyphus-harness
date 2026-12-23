@@ -6,7 +6,7 @@ mod common;
 use common::ledger::{HOUR, NOW, World};
 use harness_guards::budget::{self, Outcome, Wish};
 use harness_guards::limits::{Cap, Limits};
-use harness_ledger::budget::{BudgetEntry, Reservation};
+use harness_ledger::budget::{AtMost, BudgetEntry, Reservation};
 use harness_ledger::{LedgerError, budget as entries};
 use harness_protocol::contracts_generated::run_generated::BudgetEntryKind;
 use serde_json::json;
@@ -216,6 +216,7 @@ fn with_the_defaults_a_local_call_runs_and_is_settled_and_one_without_a_price_do
         let used = Outcome::Used {
             tokens: Some(80),
             cost_usd,
+            at_most: AtMost::default(),
         };
         world
             .ledger
@@ -248,6 +249,7 @@ fn a_free_call_is_allowed_when_the_money_is_used_up() {
     let billed = Outcome::Used {
         tokens: Some(1),
         cost_usd: Some(3.0),
+        at_most: AtMost::default(),
     };
     world
         .ledger
@@ -387,10 +389,11 @@ fn a_worker_without_the_lease_reserves_and_settles_nothing() {
     let entry = reserve(&world, &limits, &wish("a", 1, 5, Some(0.0))).unwrap();
     for outcome in [
         Outcome::NotMade,
-        Outcome::Unknown,
+        Outcome::Unknown(AtMost::default()),
         Outcome::Used {
             tokens: Some(0),
             cost_usd: Some(0.0),
+            at_most: AtMost::default(),
         },
     ] {
         let done = world
@@ -417,7 +420,7 @@ fn what_was_not_used_comes_back_and_what_nobody_knows_stays_counted() {
     assert_eq!(settle(&first, Outcome::NotMade), BudgetEntryKind::Refunded);
     let second = reserve(&world, &limits, &wish("a", 2, 10, Some(0.0))).unwrap();
     assert_eq!(
-        settle(&second, Outcome::Unknown),
+        settle(&second, Outcome::Unknown(AtMost::default())),
         BudgetEntryKind::Uncertain
     );
     assert_eq!(
@@ -427,6 +430,7 @@ fn what_was_not_used_comes_back_and_what_nobody_knows_stays_counted() {
     let measured = Outcome::Used {
         tokens: Some(7),
         cost_usd: Some(0.0),
+        at_most: AtMost::default(),
     };
     assert_eq!(settle(&second, measured), BudgetEntryKind::Settled);
     assert_eq!(

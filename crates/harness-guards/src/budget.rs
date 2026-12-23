@@ -3,7 +3,9 @@
 
 use crate::error::{Code, GuardError};
 use crate::limits::{Cap, Limits};
-use harness_ledger::budget::{self, BudgetEntry, Level, Reservation, Totals, Use, cost_is_over};
+use harness_ledger::budget::{
+    self, AtMost, BudgetEntry, Level, Reservation, Totals, Use, cost_is_over,
+};
 use harness_ledger::clock::utc_millis;
 use harness_ledger::{Ledger, LedgerError, Transaction};
 use serde::{Deserialize, Serialize};
@@ -29,11 +31,12 @@ pub enum Outcome {
     Used {
         tokens: Option<i64>,
         cost_usd: Option<f64>,
+        at_most: AtMost,
     },
     /// It was never made.
     NotMade,
-    /// Nobody knows whether it was made.
-    Unknown,
+    /// Nobody knows whether it was made, or anything about what it has used. What it can have used at most only lowers the estimate.
+    Unknown(AtMost),
 }
 
 fn exhausted(whose: &str, what: &str) -> GuardError {
@@ -181,10 +184,12 @@ pub fn settle_in(
     outcome: Outcome,
 ) -> Result<BudgetEntry, LedgerError> {
     match outcome {
-        Outcome::Used { tokens, cost_usd } => {
-            budget::settle_in(tx, entry_id, lease_epoch, tokens, cost_usd)
-        }
+        Outcome::Used {
+            tokens,
+            cost_usd,
+            at_most,
+        } => budget::settle_in(tx, entry_id, lease_epoch, tokens, cost_usd, at_most),
         Outcome::NotMade => budget::refund_in(tx, entry_id, lease_epoch),
-        Outcome::Unknown => budget::mark_uncertain_in(tx, entry_id, lease_epoch),
+        Outcome::Unknown(at_most) => budget::mark_uncertain_in(tx, entry_id, lease_epoch, at_most),
     }
 }

@@ -156,13 +156,14 @@ export function spentSoFar(
   model: ModelInfo,
   local: boolean,
   recorded: Recorded,
+  mostOutput: number,
 ): Spend {
   const spend = new Spend(contract.caps, model, local);
   for (let turn = 0; turn < recorded.turns; turn += 1) spend.beginTurn();
   for (const use of recorded.uses) spend.add(use);
   if (recorded.unfinishedRequest) {
     const bytes = recorded.messages.reduce((sum, message) => sum + bytesOf(message), 0);
-    spend.add(spend.measure(null, true, estimateTokens(bytes), 0));
+    spend.add(spend.measure(null, true, estimateTokens(bytes), mostOutput));
   }
   return spend;
 }

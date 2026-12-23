@@ -110,6 +110,7 @@ export async function attempt(
   };
   const grant = await system.call("run.submit", { contract, command_id: runId });
   let callsTogether = 0;
+  let limit: string | null = null;
   const done = await work({
     appHome,
     grant,
@@ -127,7 +128,9 @@ export async function attempt(
     signal,
     observe: (seen) => {
       if (seen.kind !== "event") return;
-      const { phase, calls } = seen.event.payload as { phase?: unknown; calls?: unknown };
+      const { payload } = seen.event;
+      const { phase, calls } = payload as { phase?: unknown; calls?: unknown };
+      if (phase === "no_budget") limit = String((payload as { limit?: unknown }).limit);
       if (phase === "answer" && typeof calls === "number")
         callsTogether = Math.max(callsTogether, calls);
     },
@@ -135,7 +138,7 @@ export async function attempt(
   });
   signal.throwIfAborted();
   const { receipt, answer } = done;
-  const ended = endOf(receipt);
+  const ended = endOf(receipt, limit);
   return {
     runId,
     work: { folder: root, finalText: answer, ended, callsTogether },
@@ -143,10 +146,15 @@ export async function attempt(
   };
 }
 
-function endOf({ terminal_state, state_reason }: ContractTypes["ResultReceipt"]): string {
+function endOf(
+  { terminal_state, state_reason }: ContractTypes["ResultReceipt"],
+  limit: string | null,
+): string {
   if (terminal_state === "succeeded") return "completed";
   const reason = state_reason ?? terminal_state;
   if (OWN_FAULTS.includes(reason)) return reason;
+  if (limit !== null)
+    throw new BrokenOff(`a limit in config/limits.json stopped the measurement: ${limit}`);
   throw new BrokenOff(
     reason === "cost_limit"
       ? "the money that you have allowed is used up"

@@ -2140,6 +2140,18 @@
               "of": {
                 "t": "num"
               }
+            },
+            "at_most_tokens": {
+              "t": "optional",
+              "of": {
+                "t": "int"
+              }
+            },
+            "at_most_cost_usd": {
+              "t": "optional",
+              "of": {
+                "t": "num"
+              }
             }
           }
         },

@@ -8,6 +8,8 @@ import { RuntimeError } from "../errors.ts";
 import type { Inbox, WaitingMessage } from "../loop/ports.ts";
 import { withWholeLetters } from "../text.ts";
 import {
+  type AttemptEnd,
+  type AttemptWish,
   digestIn,
   type EffectRef,
   type Entry,
@@ -47,6 +49,14 @@ export interface StoredEntry extends Entry {
   readonly id: string;
 }
 
+/** An attempt and what it counts: its estimate, until somebody says what it used. */
+export interface Charge {
+  readonly wish: AttemptWish;
+  readonly state: "reserved" | "settled" | "uncertain" | "refunded";
+  readonly tokens: number;
+  readonly costUsd: number | null;
+}
+
 /** What stays when a worker is lost. */
 interface MemoryRecord {
   run: Run;
@@ -55,6 +65,7 @@ interface MemoryRecord {
   readonly entries: StoredEntry[];
   readonly blobs: Map<string, Buffer>;
   readonly waiting: Map<string, WaitingMessage & { taken: boolean }>;
+  readonly charges: Map<string, Charge>;
 }
 
 export class MemoryRunStore implements RunStore {
@@ -79,6 +90,7 @@ export class MemoryRunStore implements RunStore {
         this.effects.set(id, { ...effect, state: "unknown" });
       }
     }
+    this.#leaveCharges();
     if (this.#open().length > 0) this.#move("reconciling", "worker_lost");
     this.#run = { ...this.#run, lease_epoch: this.#epoch + 1, state_reason: "worker_lost" };
     this.#write("status", { state: this.#run.state, state_reason: "worker_lost" });
@@ -91,6 +103,10 @@ export class MemoryRunStore implements RunStore {
 
   get effects(): Map<string, EffectRef> {
     return this.#record.effects;
+  }
+
+  get charges(): Map<string, Charge> {
+    return this.#record.charges;
   }
 
   get entries(): StoredEntry[] {
@@ -209,6 +225,57 @@ export class MemoryRunStore implements RunStore {
     this.#change(effectId, "reconciled");
   }
 
+  /** The limits of the contract, as the ledger counts them. The limits of the owner are the kernel's alone. */
+  async reserve(wish: AttemptWish): Promise<string> {
+    this.#mustBeOpen();
+    const all = [...this.charges.values()];
+    if (all.some((charge) => charge.wish.attempt === wish.attempt))
+      throw new RuntimeError("ERR_COMMAND_CONFLICT", "this attempt has a charge already");
+    const counted = all.filter(({ state }) => state !== "refunded");
+    const { max_tokens, max_cost_usd } = this.#run.contract.caps;
+    const tokens = counted.reduce((sum, charge) => sum + charge.tokens, wish.tokensHigh);
+    const cost = counted.reduce(
+      (sum, charge) => sum + (charge.costUsd ?? 0),
+      wish.costUsdHigh ?? 0,
+    );
+    if (tokens > (max_tokens ?? Number.POSITIVE_INFINITY))
+      throw new RuntimeError("ERR_BUDGET_EXHAUSTED", `the run allows ${max_tokens} tokens`);
+    if (cost > (max_cost_usd ?? Number.POSITIVE_INFINITY) + 1e-9)
+      throw new RuntimeError("ERR_BUDGET_EXHAUSTED", `the run allows ${max_cost_usd} US dollars`);
+    const id = `charge-${this.charges.size + 1}`;
+    const { tokensHigh, costUsdHigh: costUsd } = wish;
+    this.charges.set(id, { wish, state: "reserved", tokens: tokensHigh, costUsd });
+    return id;
+  }
+
+  async settleCharge(chargeId: string, end: AttemptEnd): Promise<void> {
+    this.#mustHold();
+    const charge = this.charges.get(chargeId);
+    if (charge === undefined) throw new RuntimeError("ERR_NOT_FOUND", "no charge has this ID");
+    if (charge.state !== "reserved" && !(charge.state === "uncertain" && end.outcome === "used"))
+      throw new RuntimeError("ERR_INVALID_TRANSITION", `the charge is ${charge.state}`);
+    if (end.outcome === "not_made") {
+      this.charges.set(chargeId, { ...charge, state: "refunded" });
+      return;
+    }
+    const { atMost } = end;
+    const known = end.outcome === "used" ? end : { tokens: null, costUsd: null };
+    const isKnown = known.tokens !== null && (known.costUsd !== null || charge.costUsd === null);
+    const left = Math.min(charge.costUsd ?? 0, atMost.costUsd ?? Number.POSITIVE_INFINITY);
+    this.charges.set(chargeId, {
+      wish: charge.wish,
+      state: isKnown ? "settled" : "uncertain",
+      tokens: known.tokens ?? Math.min(charge.tokens, atMost.tokens ?? Number.POSITIVE_INFINITY),
+      costUsd: known.costUsd ?? (charge.costUsd === null ? null : left),
+    });
+  }
+
+  /** Nobody knows whether an attempt was made whose worker is gone. */
+  #leaveCharges(): void {
+    for (const [id, charge] of this.charges)
+      if (charge.state === "reserved") this.charges.set(id, { ...charge, state: "uncertain" });
+  }
+
   async account(): Promise<RunAccount> {
     return { openEffects: this.#open(), approvals: [] };
   }
@@ -284,6 +351,7 @@ export class MemoryRunStore implements RunStore {
 
   #end(receipt: ResultReceipt): void {
     this.#move(receipt.terminal_state, receipt.state_reason);
+    this.#leaveCharges();
     this.#run = { ...this.#run, receipt };
     this.#write(receipt.terminal_state === "succeeded" ? "done" : "error", {
       terminal_state: receipt.terminal_state,
@@ -396,5 +464,6 @@ function newRecord(contract: Run["contract"], nowMs: number): MemoryRecord {
     entries: [],
     blobs: new Map(),
     waiting: new Map(),
+    charges: new Map(),
   };
 }

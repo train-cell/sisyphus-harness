@@ -1110,6 +1110,8 @@ pub const SHAPES: &[Shape] = &[
             ("outcome", "string"),
             ("tokens", "?integer"),
             ("cost_usd", "?number"),
+            ("at_most_tokens", "?integer"),
+            ("at_most_cost_usd", "?number"),
         ],
     },
     Shape {

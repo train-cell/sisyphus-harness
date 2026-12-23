@@ -86,6 +86,29 @@ export interface Entry {
   readonly text: string;
 }
 
+/** The most that one attempt to get an answer may use, by a high estimate (plan H8). */
+export interface AttemptWish {
+  /** Counted over the whole run, also when another worker goes on with it. A repeat is an attempt of its own. */
+  readonly attempt: number;
+  readonly turn: number;
+  readonly providerId: string;
+  readonly tokensHigh: number;
+  /** 0 for what costs nothing, and null when nobody knows the price. */
+  readonly costUsdHigh: number | null;
+}
+
+/** Tokens and dollars. Null for what nobody knows. */
+export interface Amount {
+  readonly tokens: number | null;
+  readonly costUsd: number | null;
+}
+
+/** How an attempt ended. What it can have used at most counts for a number that nobody knows, when it is less than the estimate. */
+export type AttemptEnd =
+  | ({ readonly outcome: "used"; readonly atMost: Amount } & Amount)
+  | { readonly outcome: "unknown"; readonly atMost: Amount }
+  | { readonly outcome: "not_made" };
+
 /** Why a worker must stop although nobody told it so directly. */
 export type Interruption =
   /** The run has ended, for example because somebody cancelled it. Its receipt stands. */
@@ -105,6 +128,13 @@ export interface RunStore {
   settle(effectId: string, outcome: EffectOutcome): Promise<void>;
   /** After somebody has looked at the world and knows what became of an unknown effect. */
   reconcile(effectId: string): Promise<void>;
+  /**
+   * Takes budget for one attempt before it begins, and returns the name of the charge. It is refused with `ERR_BUDGET_EXHAUSTED` or
+   * `ERR_PRICE_UNKNOWN` when a limit is in the way: of this run, of a run above it, or of the owner.
+   */
+  reserve(wish: AttemptWish): Promise<string>;
+  /** Says how the attempt ended. A charge that nobody ends stays counted. */
+  settleCharge(chargeId: string, end: AttemptEnd): Promise<void>;
   account(): Promise<RunAccount>;
   /** Keeps content of any length and returns its handles, in order. */
   keep(content: string): Promise<readonly string[]>;

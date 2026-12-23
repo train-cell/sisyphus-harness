@@ -46,8 +46,10 @@ export interface ModelCall {
   readonly patience: Patience;
   readonly clock: Clock;
   readonly random: () => number;
+  /** Before every attempt: takes the budget for it. False when a limit leaves none. Then nothing is sent, and the run is over. */
+  readonly mayBegin: () => Promise<boolean>;
   /** After every attempt, good or bad: its use counts. */
-  readonly onAttempt: (done: Attempted) => void;
+  readonly onAttempt: (done: Attempted) => Promise<void>;
   /** Before the wait. What it writes must be written before the next attempt begins. */
   readonly onRetry: (failure: AttemptFailure, made: number, waitMs: number) => Promise<void>;
   readonly onAnswer: (message: AssistantMessage, checked: CheckedAnswer) => void;
@@ -68,6 +70,8 @@ export function streamAnswer(
   const work = async () => {
     let started = false;
     for (let made = 1; ; made += 1) {
+      const isPaid = await call.mayBegin();
+      if (!isPaid || signal.aborted) return end(out, last ?? emptyMessage(call), "aborted");
       const quiet = new AbortController();
       const attempt = call.adapter.stream({
         ...call.request,
@@ -94,7 +98,7 @@ export function streamAnswer(
       }
       stopTimer();
       last = await attempt.events.result();
-      call.onAttempt({ attempt, outputBytes });
+      await call.onAttempt({ attempt, outputBytes });
       if (signal.aborted) return end(out, last, "aborted");
 
       const wire = attempt.wire();

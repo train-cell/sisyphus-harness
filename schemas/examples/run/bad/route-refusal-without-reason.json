@@ -1,7 +1,7 @@
 {
   "type": "RouteDecision",
   "expect": {
-    "code": "ERR_SCHEMA_LENGTH",
+    "code": "ERR_SCHEMA_ITEMS",
     "path": "/refused/0/reasons"
   },
   "value": {

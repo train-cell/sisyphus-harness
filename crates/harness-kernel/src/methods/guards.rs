@@ -11,7 +11,7 @@ use harness_guards::limits::Limits;
 use harness_guards::locks::{Kind, LockName};
 use harness_guards::loops::{self, Ask};
 use harness_guards::pressure::Battery;
-use harness_ledger::budget::Reservation;
+use harness_ledger::budget::{AtMost, Reservation};
 use harness_ledger::{LedgerError, Space, Transaction};
 use harness_protocol::error::{Code, ContractError};
 use serde::{Deserialize, Serialize};
@@ -231,25 +231,37 @@ struct Settle {
     tokens: Option<i64>,
     #[serde(default)]
     cost_usd: Option<f64>,
+    #[serde(default)]
+    at_most_tokens: Option<i64>,
+    #[serde(default)]
+    at_most_cost_usd: Option<f64>,
 }
 
 /// `guards.settle`: how a call ended for which budget was reserved. It may use the last space of a full disk, because the call was made.
 pub fn settle(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let ask: Settle = decode(params)?;
+    let misfit = |why: &str| {
+        let error = ContractError::new(Code::SchemaUnknownField, "/outcome", why);
+        Err(KernelError::params(&error))
+    };
+    if ask.outcome != Ending::Used && (ask.tokens.is_some() || ask.cost_usd.is_some()) {
+        return misfit("only a call that was made has tokens and a cost");
+    }
+    let at_most = AtMost {
+        tokens: ask.at_most_tokens,
+        cost_usd: ask.at_most_cost_usd,
+    };
+    if ask.outcome == Ending::NotMade && at_most != AtMost::default() {
+        return misfit("a call that was not made has used nothing");
+    }
     let outcome = match ask.outcome {
         Ending::Used => Outcome::Used {
             tokens: ask.tokens,
             cost_usd: ask.cost_usd,
+            at_most,
         },
-        _ if ask.tokens.is_some() || ask.cost_usd.is_some() => {
-            return Err(KernelError::params(&ContractError::new(
-                Code::SchemaUnknownField,
-                "/outcome",
-                "only a call that was made has tokens and a cost",
-            )));
-        }
         Ending::NotMade => Outcome::NotMade,
-        Ending::Unknown => Outcome::Unknown,
+        Ending::Unknown => Outcome::Unknown(at_most),
     };
     write_with(
         Space::Reserve,

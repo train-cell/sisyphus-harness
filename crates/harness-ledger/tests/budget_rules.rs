@@ -5,7 +5,7 @@
 mod common;
 
 use common::{Home, contract, fresh_clocked, runs::key, seed_session_on};
-use harness_ledger::budget::{self, Reservation};
+use harness_ledger::budget::{self, AtMost, Reservation};
 use harness_ledger::runs::{self, SubmitRun};
 use harness_ledger::{FixedClock, Ledger, LedgerError};
 use std::sync::Arc;
@@ -138,7 +138,16 @@ fn a_charge_keeps_its_day_when_it_is_settled_after_midnight() {
     let entry = budget::reserve(&ledger, &wish("run-one", 1, "p", Some(1.0))).unwrap();
     clock.advance(DAY);
     ledger
-        .write(|tx| budget::settle_in(tx, &entry.entry_id, 0, Some(7), Some(0.5)))
+        .write(|tx| {
+            budget::settle_in(
+                tx,
+                &entry.entry_id,
+                0,
+                Some(7),
+                Some(0.5),
+                AtMost::default(),
+            )
+        })
         .unwrap();
     assert_eq!(
         budget::use_of(&ledger, "run-one", "p", None).unwrap().day,

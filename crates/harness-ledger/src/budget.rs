@@ -277,7 +277,8 @@ pub fn settle(
 ) -> Result<BudgetEntry> {
     // The call was made before this, so it may use the reserve on low disk. Here and in the next two.
     ledger.write_with(Space::Reserve, |tx| {
-        settle_in(tx, entry_id, lease_epoch, tokens, cost_usd)
+        let at_most = AtMost::default();
+        settle_in(tx, entry_id, lease_epoch, tokens, cost_usd, at_most)
     })
 }
 
@@ -288,8 +289,10 @@ pub fn settle_in(
     lease_epoch: i64,
     tokens: Option<i64>,
     cost_usd: Option<f64>,
+    at_most: AtMost,
 ) -> Result<BudgetEntry> {
     check_numbers(("/tokens", tokens), ("/cost_usd", cost_usd))?;
+    at_most.check()?;
     change(
         tx,
         entry_id,
@@ -297,6 +300,7 @@ pub fn settle_in(
         &[BudgetEntryKind::Reserved, BudgetEntryKind::Uncertain],
         "settled",
         |tx, current| {
+            at_most.lower(tx, entry_id)?;
             tx.execute(
                 "UPDATE budget_entries SET tokens = COALESCE(?2, tokens), cost_usd = COALESCE(?3, cost_usd)
                  WHERE entry_id = ?1",
@@ -341,10 +345,43 @@ pub fn refund_in(tx: &Transaction<'_>, entry_id: &str, lease_epoch: i64) -> Resu
     )
 }
 
+/// What a call can have used at most, when somebody knows more than at its reservation: a whole answer came, and the provider has not
+/// counted everything. It is no measurement, so the charge stays uncertain, and it only lowers what is counted.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct AtMost {
+    pub tokens: Option<i64>,
+    pub cost_usd: Option<f64>,
+}
+
+impl AtMost {
+    fn check(self) -> Result<()> {
+        check_numbers(
+            ("/at_most_tokens", self.tokens),
+            ("/at_most_cost_usd", self.cost_usd),
+        )
+    }
+
+    /// A cost that nobody could estimate stays unknown: `min` of nothing and a number is nothing.
+    fn lower(self, tx: &Transaction<'_>, entry_id: &str) -> Result<()> {
+        tx.execute(
+            "UPDATE budget_entries SET tokens = min(tokens, COALESCE(?2, tokens)),
+                                       cost_usd = min(cost_usd, COALESCE(?3, cost_usd))
+             WHERE entry_id = ?1",
+            params![entry_id, self.tokens, self.cost_usd],
+        )?;
+        Ok(())
+    }
+}
+
 /// Keeps a charge as uncertain, for example after a timeout. It stays counted until it is settled.
-pub fn mark_uncertain(ledger: &Ledger, entry_id: &str, lease_epoch: i64) -> Result<BudgetEntry> {
+pub fn mark_uncertain(
+    ledger: &Ledger,
+    entry_id: &str,
+    lease_epoch: i64,
+    at_most: AtMost,
+) -> Result<BudgetEntry> {
     ledger.write_with(Space::Reserve, |tx| {
-        mark_uncertain_in(tx, entry_id, lease_epoch)
+        mark_uncertain_in(tx, entry_id, lease_epoch, at_most)
     })
 }
 
@@ -353,14 +390,19 @@ pub fn mark_uncertain_in(
     tx: &Transaction<'_>,
     entry_id: &str,
     lease_epoch: i64,
+    at_most: AtMost,
 ) -> Result<BudgetEntry> {
+    at_most.check()?;
     change(
         tx,
         entry_id,
         lease_epoch,
         &[BudgetEntryKind::Reserved],
         "uncertain",
-        |_, _| Ok(BudgetEntryKind::Uncertain),
+        |tx, _| {
+            at_most.lower(tx, entry_id)?;
+            Ok(BudgetEntryKind::Uncertain)
+        },
     )
 }
 
