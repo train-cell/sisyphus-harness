@@ -20,6 +20,8 @@ use transport::{Cord, Http};
 /// Requests of one run at once, and of all runs together.
 const MOST_OF_RUN: usize = 8;
 const MOST: usize = 64;
+/// Requests of one run that have ended and can still be asked about. Each of them can hold an answer that nobody has taken.
+const MOST_ENDED: usize = 16;
 /// So much of an answer waits for its worker. Then the provider waits too.
 const MOST_WAITING: usize = 4 << 20;
 /// A worker that is there asks again long before this.
@@ -181,6 +183,7 @@ impl Flights {
                 "as many requests as the kernel allows wait for a provider now",
             ));
         }
+        forget_the_oldest(&mut all, run_id);
         let flight = Arc::new(Flight {
             run_id: run_id.to_owned(),
             lease_epoch,
@@ -237,6 +240,19 @@ impl Flights {
                 flight.stop();
             }
         }
+    }
+}
+
+/// Makes room for one more request of this run.
+fn forget_the_oldest(all: &mut BTreeMap<String, Arc<Flight>>, run_id: &str) {
+    let mut ended: Vec<(Instant, String)> = all
+        .iter()
+        .filter(|(_, flight)| flight.run_id == run_id)
+        .filter_map(|(id, flight)| Some((locked(&flight.state).end.as_ref()?.0, id.clone())))
+        .collect();
+    ended.sort_unstable();
+    for (_, id) in ended.iter().rev().skip(MOST_ENDED) {
+        all.remove(id);
     }
 }
 

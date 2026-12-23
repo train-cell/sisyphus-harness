@@ -561,6 +561,40 @@ fn a_run_has_only_so_many_requests_at_once_and_a_forgotten_one_ends() {
     assert_eq!(code_of(&answer), "ERR_SCHEMA_RANGE");
 }
 
+/// Each answer that nobody takes stays in the memory of the kernel for a while.
+#[test]
+fn a_run_cannot_fill_the_kernel_with_answers_that_nobody_reads() {
+    let provider = Provider::saying(answer("200 OK", "", &"a".repeat(1000)));
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let mut ids = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while ids.len() < 30 {
+        assert!(Instant::now() < deadline, "the requests never end");
+        let begun = mine.call("provider.open_request", ask(RUN, question("a")));
+        if begun["error"] == Value::Null {
+            ids.push(ok(begun)["request_id"].as_str().unwrap().to_owned());
+        } else {
+            assert_eq!(code_of(&begun), "ERR_PAUSED");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let known = |mine: &mut Client, id: &String| {
+        let answer = mine.call(
+            "provider.read_answer",
+            json!({"run_id": RUN, "request_id": id}),
+        );
+        answer["error"] == Value::Null
+    };
+    let (first, last) = (known(&mut mine, &ids[0]), known(&mut mine, &ids[29]));
+    assert_eq!((first, last), (false, true));
+    let kept = ids.iter().filter(|id| known(&mut mine, id)).count();
+    assert!(kept <= 24, "{kept}");
+}
+
 #[test]
 fn only_the_worker_of_a_run_asks_a_provider() {
     let provider = Provider::saying(answer("200 OK", "", "{}"));

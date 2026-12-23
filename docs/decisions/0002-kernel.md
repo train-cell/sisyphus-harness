@@ -402,7 +402,7 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
   limits. The members of an object in the body are sent in the order of the alphabet. The log has the name of the provider, the status and
   the sizes, and nothing of what was said.
 - **When it ends.** With the run, with a new lease, with `stop`, with the kernel, and when nobody has asked for a minute. A run has at
-  most 8 requests at once and all runs together 64. A connection that breaks is `ERR_PROVIDER_CONNECTION`: nobody knows whether the
+  most 8 requests at once and all runs together 64. Of those that have ended, the last 16 of a run can still be read. A connection that breaks is `ERR_PROVIDER_CONNECTION`: nobody knows whether the
   provider has counted the request.
 
 ## Looking for a run or a question
