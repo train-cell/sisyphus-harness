@@ -417,15 +417,40 @@ fn an_empty_search_is_refused() {
 fn a_recorded_execution_is_finished_once_and_a_paused_job_records_nothing() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("nightly")).unwrap();
-    let done = cron::record(&ledger, &registered.job_id, SCHEDULED, SCHEDULED, LATER, true, 42)
+    let done = cron::record(
+        &ledger,
+        &registered.job_id,
+        SCHEDULED,
+        SCHEDULED,
+        LATER,
+        true,
+        42,
+    )
+    .unwrap()
+    .expect("the moment is recorded");
+    assert_eq!(
+        (done.status.as_str(), done.tokens_used),
+        ("succeeded", Some(42))
+    );
+    assert!(
+        cron::record(
+            &ledger,
+            &registered.job_id,
+            SCHEDULED,
+            SCHEDULED,
+            LATER,
+            true,
+            1
+        )
         .unwrap()
-        .expect("the moment is recorded");
-    assert_eq!((done.status.as_str(), done.tokens_used), ("succeeded", Some(42)));
-    assert!(cron::record(&ledger, &registered.job_id, SCHEDULED, SCHEDULED, LATER, true, 1)
-        .unwrap()
-        .is_none());
+        .is_none()
+    );
     cron::set_enabled(&ledger, &registered.job_id, false).unwrap();
     let next = "2026-03-30T00:30:00.000Z";
-    assert!(cron::record(&ledger, &registered.job_id, next, next, LATER, true, 0).unwrap().is_none());
+    assert!(
+        cron::record(&ledger, &registered.job_id, next, next, LATER, true, 0)
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(cron::history(&ledger, &registered.job_id).unwrap().len(), 1);
 }

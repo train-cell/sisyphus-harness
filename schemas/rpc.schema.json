@@ -377,8 +377,8 @@
         },
         "reason": {
           "type": "string",
-          "description": "Why the run is stopped, for the log.",
-          "maxLength": 256,
+          "description": "What the person wrote about the stop, at most 500 characters. The kernel keeps it in the run's event; the typed reason comes from the caller's principal.",
+          "maxLength": 500,
           "minLength": 1
         }
       },

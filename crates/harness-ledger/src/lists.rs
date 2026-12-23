@@ -66,12 +66,19 @@ fn split(mut keys: Vec<String>, limit: usize) -> (Vec<String>, Option<String>) {
 }
 
 /// The keys after `after`, in order, at most `limit + 1` of them, from one query over a table.
-fn keys_after(ledger: &Ledger, sql: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
+fn keys_after(
+    ledger: &Ledger,
+    sql: &str,
+    after: Option<&str>,
+    limit: usize,
+) -> Result<Vec<String>> {
     ledger.read(|connection| {
         let mut statement = connection.prepare(sql)?;
         let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
         let keys = statement
-            .query_map(params![after.unwrap_or(""), fetch], |row| row.get::<_, String>(0))?
+            .query_map(params![after.unwrap_or(""), fetch], |row| {
+                row.get::<_, String>(0)
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(keys)
     })
@@ -82,16 +89,23 @@ pub fn cron_jobs(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Pag
     let limit = check_limit(limit)?;
     let sql = "SELECT job_id FROM cron_jobs WHERE job_id > ?1 ORDER BY job_id LIMIT ?2";
     let (keys, next_cursor) = split(keys_after(ledger, sql, after, limit)?, limit);
-    let items = keys.iter().map(|id| cron::job(ledger, id)).collect::<Result<Vec<_>>>()?;
+    let items = keys
+        .iter()
+        .map(|id| cron::job(ledger, id))
+        .collect::<Result<Vec<_>>>()?;
     Ok(Page { items, next_cursor })
 }
 
 /// Model profiles, in profile id order.
 pub fn profiles(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Page<ProfileRecord>> {
     let limit = check_limit(limit)?;
-    let sql = "SELECT profile_id FROM model_profiles WHERE profile_id > ?1 ORDER BY profile_id LIMIT ?2";
+    let sql =
+        "SELECT profile_id FROM model_profiles WHERE profile_id > ?1 ORDER BY profile_id LIMIT ?2";
     let (keys, next_cursor) = split(keys_after(ledger, sql, after, limit)?, limit);
-    let items = keys.iter().map(|id| profiles::get(ledger, id)).collect::<Result<Vec<_>>>()?;
+    let items = keys
+        .iter()
+        .map(|id| profiles::get(ledger, id))
+        .collect::<Result<Vec<_>>>()?;
     Ok(Page { items, next_cursor })
 }
 
@@ -100,7 +114,10 @@ pub fn ideas(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Page<Id
     let limit = check_limit(limit)?;
     let sql = "SELECT idea_id FROM idea_cards WHERE idea_id > ?1 ORDER BY idea_id LIMIT ?2";
     let (keys, next_cursor) = split(keys_after(ledger, sql, after, limit)?, limit);
-    let items = keys.iter().map(|id| ideas::get(ledger, id)).collect::<Result<Vec<_>>>()?;
+    let items = keys
+        .iter()
+        .map(|id| ideas::get(ledger, id))
+        .collect::<Result<Vec<_>>>()?;
     Ok(Page { items, next_cursor })
 }
 
@@ -115,7 +132,10 @@ pub fn probation(
     let limit = check_limit(limit)?;
     let keys = ledger.read(|connection| probation_keys(connection, project_id, after, limit))?;
     let (keys, next_cursor) = split(keys, limit);
-    let items = keys.iter().map(|id| memory::get(ledger, id)).collect::<Result<Vec<_>>>()?;
+    let items = keys
+        .iter()
+        .map(|id| memory::get(ledger, id))
+        .collect::<Result<Vec<_>>>()?;
     Ok(Page { items, next_cursor })
 }
 
@@ -132,7 +152,9 @@ fn probation_keys(
     )?;
     let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
     let keys = statement
-        .query_map(params![project_id, after.unwrap_or(""), fetch], |row| row.get::<_, String>(0))?
+        .query_map(params![project_id, after.unwrap_or(""), fetch], |row| {
+            row.get::<_, String>(0)
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(keys)
 }
@@ -178,9 +200,13 @@ pub fn flags(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Page<Fl
     })?;
     let next_cursor = if rows.len() > limit {
         rows.truncate(limit);
-        rows.last().map(|row| format!("{}\n{}", row.flag_id, row.model_id))
+        rows.last()
+            .map(|row| format!("{}\n{}", row.flag_id, row.model_id))
     } else {
         None
     };
-    Ok(Page { items: rows, next_cursor })
+    Ok(Page {
+        items: rows,
+        next_cursor,
+    })
 }

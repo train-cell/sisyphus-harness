@@ -192,7 +192,15 @@ pub fn record(
         let Some(started) = claim_in(tx, &id, job_id, scheduled_utc, started_utc)? else {
             return Ok(None);
         };
-        finish_in(tx, &started.exec_id, started.lease_epoch, ok, tokens_used, finished_utc).map(Some)
+        finish_in(
+            tx,
+            &started.exec_id,
+            started.lease_epoch,
+            ok,
+            tokens_used,
+            finished_utc,
+        )
+        .map(Some)
     })
 }
 

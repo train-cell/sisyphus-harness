@@ -462,14 +462,24 @@ fn a_resume_gives_a_new_token_and_the_old_token_is_stale_for_every_method() {
         .expect("resume gives a new token")
         .to_owned();
     assert_ne!(new, old, "a new token");
-    assert_eq!(resumed["result"]["run"]["lease_epoch"], json!(2), "{resumed}");
+    assert_eq!(
+        resumed["result"]["run"]["lease_epoch"],
+        json!(2),
+        "{resumed}"
+    );
 
     let mut stale = Client::connect(&home.socket());
     stale.handshake(Some(&old));
     for (method, params) in [
         ("run.get", json!({"run_id": "run-resume"})),
-        ("run.events", json!({"run_id": "run-resume", "after_seq": 0})),
-        ("store.put_blob", json!({"project_id": "proj-alpha", "retention_class": "session", "data_hex": "00"})),
+        (
+            "run.events",
+            json!({"run_id": "run-resume", "after_seq": 0}),
+        ),
+        (
+            "store.put_blob",
+            json!({"project_id": "proj-alpha", "retention_class": "session", "data_hex": "00"}),
+        ),
         ("kernel.ping", json!({})),
     ] {
         let refused = stale.call(method, params);
@@ -478,5 +488,8 @@ fn a_resume_gives_a_new_token_and_the_old_token_is_stale_for_every_method() {
     let mut fresh = Client::connect(&home.socket());
     fresh.handshake(Some(&new));
     let read = fresh.call("run.get", json!({"run_id": "run-resume"}));
-    assert!(read.get("result").is_some(), "the new token reads its run: {read}");
+    assert!(
+        read.get("result").is_some(),
+        "the new token reads its run: {read}"
+    );
 }

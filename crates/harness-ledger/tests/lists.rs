@@ -51,11 +51,19 @@ fn cron_jobs_are_listed_in_pages_with_a_cursor() {
     }
     let first = lists::cron_jobs(&ledger, 2, None).unwrap();
     assert_eq!(first.items.len(), 2);
-    let cursor = first.next_cursor.clone().expect("a cursor when more remain");
+    let cursor = first
+        .next_cursor
+        .clone()
+        .expect("a cursor when more remain");
     let second = lists::cron_jobs(&ledger, 2, Some(&cursor)).unwrap();
     assert_eq!(second.items.len(), 1, "the rest of the jobs");
     assert!(second.next_cursor.is_none(), "no cursor at the end");
-    let mut seen: Vec<String> = first.items.iter().chain(&second.items).map(|j| j.job_id.clone()).collect();
+    let mut seen: Vec<String> = first
+        .items
+        .iter()
+        .chain(&second.items)
+        .map(|j| j.job_id.clone())
+        .collect();
     seen.sort();
     seen.dedup();
     assert_eq!(seen.len(), 3, "every job once");
@@ -108,11 +116,23 @@ fn model_profiles_and_idea_cards_are_listed_in_pages() {
     assert_ne!(rest.items[0].profile_id, page.items[0].profile_id);
 
     ideas::add(&ledger, "https://example.org/a", None, None, "σύνοψη πρώτη").unwrap();
-    ideas::add(&ledger, "https://example.org/b", None, None, "σύνοψη δεύτερη").unwrap();
+    ideas::add(
+        &ledger,
+        "https://example.org/b",
+        None,
+        None,
+        "σύνοψη δεύτερη",
+    )
+    .unwrap();
     let cards = lists::ideas(&ledger, 10, None).unwrap();
     assert_eq!(cards.items.len(), 2);
     assert!(cards.next_cursor.is_none());
-    assert!(cards.items.iter().any(|card| card.summary == "σύνοψη δεύτερη"));
+    assert!(
+        cards
+            .items
+            .iter()
+            .any(|card| card.summary == "σύνοψη δεύτερη")
+    );
 }
 
 #[test]
@@ -124,7 +144,13 @@ fn only_the_probationary_notes_of_the_project_are_listed() {
     other.project_id = "project-two".into();
     memory::upsert(&ledger, &other).unwrap();
     let page = lists::probation(&ledger, "project-one", 10, None).unwrap();
-    assert_eq!(page.items.iter().map(|n| n.note_id.clone()).collect::<Vec<_>>(), vec![waiting.note_id]);
+    assert_eq!(
+        page.items
+            .iter()
+            .map(|n| n.note_id.clone())
+            .collect::<Vec<_>>(),
+        vec![waiting.note_id]
+    );
 }
 
 #[test]
@@ -133,11 +159,17 @@ fn the_index_sync_removes_an_orphaned_row_and_reports_an_unindexed_note() {
     let kept = memory::upsert(&ledger, &note("notes/a.md", false)).unwrap();
     let gone = memory::upsert(&ledger, &note("notes/b.md", false)).unwrap();
     let synced = memory::index_sync(&ledger, "project-one").unwrap();
-    assert_eq!((synced.indexed, synced.removed, synced.unindexed.len()), (2, 0, 0));
+    assert_eq!(
+        (synced.indexed, synced.removed, synced.unindexed.len()),
+        (2, 0, 0)
+    );
     drop(ledger);
     let connection = rusqlite::Connection::open(home.ledger_path()).unwrap();
     connection
-        .execute("DELETE FROM memory_notes WHERE note_id = ?1", [&gone.note_id])
+        .execute(
+            "DELETE FROM memory_notes WHERE note_id = ?1",
+            [&gone.note_id],
+        )
         .unwrap();
     connection
         .execute("DELETE FROM memory_fts WHERE note_id = ?1", [&kept.note_id])
@@ -146,5 +178,9 @@ fn the_index_sync_removes_an_orphaned_row_and_reports_an_unindexed_note() {
     let ledger = common::open_at(&home.ledger_path());
     let after = memory::index_sync(&ledger, "project-one").unwrap();
     assert_eq!(after.removed, 1, "the row of the deleted note is removed");
-    assert_eq!(after.unindexed, vec![kept.note_id], "the note without an index row is reported");
+    assert_eq!(
+        after.unindexed,
+        vec![kept.note_id],
+        "the note without an index row is reported"
+    );
 }

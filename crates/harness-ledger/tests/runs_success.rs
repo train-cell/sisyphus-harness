@@ -132,6 +132,7 @@ fn cancel_writes_a_receipt_that_lists_the_open_effects() {
             key: key("cancel-1"),
             run_id: RUN.into(),
             reason: "user_cancelled".into(),
+            note: None,
         },
     )
     .unwrap();
@@ -145,6 +146,7 @@ fn cancel_writes_a_receipt_that_lists_the_open_effects() {
             key: key("cancel-1"),
             run_id: RUN.into(),
             reason: "user_cancelled".into(),
+            note: None,
         },
     )
     .unwrap();
@@ -161,6 +163,7 @@ fn a_cancelled_run_cannot_take_a_lease_or_resume() {
             key: key("cancel-1"),
             run_id: RUN.into(),
             reason: "user_cancelled".into(),
+            note: None,
         },
     )
     .unwrap();

@@ -169,7 +169,10 @@ pub fn resume(ledger: &Ledger, key: &CommandKey, run_id: &str) -> Result<Answer<
         let record = load(tx, run_id)?;
         let resumable = matches!(
             record.state,
-            RunState::WaitingInput | RunState::WaitingApproval | RunState::Paused | RunState::Reconciling
+            RunState::WaitingInput
+                | RunState::WaitingApproval
+                | RunState::Paused
+                | RunState::Reconciling
         );
         if !resumable {
             return Err(LedgerError::InvalidTransition {
@@ -183,8 +186,10 @@ pub fn resume(ledger: &Ledger, key: &CommandKey, run_id: &str) -> Result<Answer<
             )));
         }
         let now = ledger.now();
+        // A resume is a new lease epoch: the worker that held the run before is stale from now on.
         tx.execute(
-            "UPDATE runs SET state = 'queued', state_reason = NULL, updated_at = ?2 WHERE run_id = ?1",
+            "UPDATE runs SET state = 'queued', state_reason = NULL, lease_epoch = lease_epoch + 1,
+                 updated_at = ?2 WHERE run_id = ?1",
             params![run_id, now],
         )?;
         let updated = load(tx, run_id)?;

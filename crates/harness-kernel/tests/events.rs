@@ -396,7 +396,11 @@ fn a_cancel_note_is_free_text_kept_in_the_event_and_the_kernel_sets_the_reason()
         "run.cancel",
         json!({"command_id": "cmd-note", "run_id": "run-note", "reason": note}),
     );
-    assert_eq!(cancelled["result"]["run"]["state"], json!("cancelled"), "{cancelled}");
+    assert_eq!(
+        cancelled["result"]["run"]["state"],
+        json!("cancelled"),
+        "{cancelled}"
+    );
     let receipt = client.call("run.receipt", json!({"run_id": "run-note"}));
     assert_eq!(
         receipt["result"]["receipt"]["state_reason"],
@@ -417,18 +421,39 @@ fn a_cancel_note_is_free_text_kept_in_the_event_and_the_kernel_sets_the_reason()
         "run.cancel",
         json!({"command_id": "cmd-sys", "run_id": "run-sys", "reason": "ο χρόνος έληξε"}),
     );
-    assert_eq!(by_system["result"]["run"]["state"], json!("cancelled"), "{by_system}");
+    assert_eq!(
+        by_system["result"]["run"]["state"],
+        json!("cancelled"),
+        "{by_system}"
+    );
     let system_receipt = system.call("run.receipt", json!({"run_id": "run-sys"}));
-    assert_eq!(system_receipt["result"]["receipt"]["state_reason"], json!("system_cancelled"));
+    assert_eq!(
+        system_receipt["result"]["receipt"]["state_reason"],
+        json!("system_cancelled")
+    );
 
     for text in [String::new(), "α".repeat(501)] {
         let refused = client.call(
             "run.cancel",
             json!({"command_id": "cmd-long", "run_id": "run-long", "reason": text}),
         );
-        assert_eq!(refused["error"]["data"]["code"], json!("ERR_SCHEMA_LENGTH"), "{refused}");
-        assert_eq!(refused["error"]["message"].as_str().is_some_and(|m| m.contains("/reason")), true, "{refused}");
+        assert_eq!(
+            refused["error"]["data"]["code"],
+            json!("ERR_SCHEMA_LENGTH"),
+            "{refused}"
+        );
+        assert_eq!(
+            refused["error"]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("/reason")),
+            true,
+            "{refused}"
+        );
     }
     let state = client.call("run.get", json!({"run_id": "run-long"}));
-    assert_eq!(state["result"]["state"], json!("accepted"), "a refused cancel changed nothing");
+    assert_eq!(
+        state["result"]["state"],
+        json!("accepted"),
+        "a refused cancel changed nothing"
+    );
 }

@@ -119,6 +119,7 @@ fn text_for_a_finished_run_or_with_an_old_lease_is_refused() {
             key: key("cancel-1"),
             run_id: RUN.into(),
             reason: "user_cancelled".into(),
+            note: None,
         },
     )
     .unwrap();
@@ -142,6 +143,7 @@ fn pruning_removes_the_text_of_finished_frames_after_seven_days_and_keeps_the_ro
             key: key("cancel-1"),
             run_id: RUN.into(),
             reason: "user_cancelled".into(),
+            note: None,
         },
     )
     .unwrap();

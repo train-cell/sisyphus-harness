@@ -267,5 +267,8 @@ fn a_resume_starts_a_new_lease_epoch_and_the_old_one_is_stale() {
     let stale = runs::append_event(&ledger, &event(1, None, None, vec![])).unwrap_err();
     assert_eq!(stale.code(), "ERR_STALE_LEASE");
     let again = runs::resume(&ledger, &key, RUN).unwrap();
-    assert_eq!(again.value.lease_epoch, 2, "the same command gives the stored answer");
+    assert_eq!(
+        again.value.lease_epoch, 2,
+        "the same command gives the stored answer"
+    );
 }

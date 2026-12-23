@@ -81,12 +81,18 @@ fn die(name: &str, visit: u64) {
             .open(&marker)
             .and_then(|mut file| file.write_all(line.as_bytes()));
         if let Err(error) = written {
-            eprintln!("fault point {name}: the proof was not written, so the process goes on: {error}");
+            eprintln!(
+                "fault point {name}: the proof was not written, so the process goes on: {error}"
+            );
             return;
         }
     }
-    if let Err(error) = nix::sys::signal::kill(nix::unistd::Pid::this(), nix::sys::signal::Signal::SIGKILL) {
-        eprintln!("fault point {name}: the kill could not be sent, so the process goes on: {error}");
+    if let Err(error) =
+        nix::sys::signal::kill(nix::unistd::Pid::this(), nix::sys::signal::Signal::SIGKILL)
+    {
+        eprintln!(
+            "fault point {name}: the kill could not be sent, so the process goes on: {error}"
+        );
         return;
     }
     loop {
