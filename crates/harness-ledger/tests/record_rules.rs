@@ -7,7 +7,7 @@ mod common;
 
 use common::runs::{RUN, SESSION, finish_with, key, submit_goal, to_verifying};
 use common::{fresh_clocked, receipt, seed_session_on};
-use harness_ledger::approvals::{self, ApprovalKind, Decision, NewApproval};
+use harness_ledger::approvals::{self, ApprovalKind, ApprovalStatus, Decision, NewApproval};
 use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::entries::{self, NewEntry};
 use harness_ledger::flags::{self, FlagSetting};
@@ -97,6 +97,48 @@ fn an_approval_of_a_run_that_has_ended_prepares_no_effect() {
     let error = consume(&ledger, &asked.approval_id).unwrap_err();
     assert_eq!(error.code(), "ERR_INVALID_TRANSITION");
     assert!(effects::list_for_run(&ledger, RUN).unwrap().is_empty());
+}
+
+/// The yes of a person must mean something: nothing of an ended run can be done any more, so its question is refused.
+#[test]
+fn a_question_of_a_run_that_has_ended_gets_no_yes() {
+    let (_home, ledger, _clock) = setup();
+    let asked = approvals::request(&ledger, &approval(EXPIRY)).unwrap();
+    cancel(&ledger);
+    let decide =
+        |decision| approvals::decide(&ledger, &asked.approval_id, decision, "owner", "tui");
+    let error = decide(Decision::Approve).unwrap_err();
+    assert_eq!(error.code(), "ERR_INVALID_TRANSITION");
+    assert_eq!(
+        decide(Decision::Deny).unwrap().status,
+        ApprovalStatus::Denied
+    );
+}
+
+/// The clock of a computer can be set back. An approval that was once too old does not become good again.
+#[test]
+fn an_approval_that_ran_out_of_time_stays_so_when_the_clock_goes_back() {
+    let (_home, ledger, clock) = setup();
+    let ask = |nonce: &str| {
+        let request = NewApproval {
+            nonce: nonce.into(),
+            ..approval(EXPIRY)
+        };
+        let id = approvals::request(&ledger, &request).unwrap().approval_id;
+        approvals::decide(&ledger, &id, Decision::Approve, "owner", "tui").unwrap();
+        id
+    };
+    let (used_late, never_used) = (ask("nonce-late"), ask("nonce-never"));
+    let day = 24 * 60 * 60 * 1000;
+    clock.advance(day);
+    let late = consume(&ledger, &used_late).unwrap_err();
+    assert_eq!(late.code(), "ERR_APPROVAL_EXPIRED");
+    assert_eq!(approvals::expire_due(&ledger).unwrap(), 1);
+    clock.advance(-day);
+    for id in [used_late, never_used] {
+        let again = consume(&ledger, &id).unwrap_err();
+        assert_eq!(again.code(), "ERR_APPROVAL_EXPIRED");
+    }
 }
 
 /// The payload of an approval is the same, but the worker is not, or what it does is not.

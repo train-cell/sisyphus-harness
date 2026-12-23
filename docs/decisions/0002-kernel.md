@@ -65,6 +65,8 @@ passes no `--idle-exit`: who stops an unused kernel is decided with the first su
   The outcome of what was dispatched is recorded also after the run has ended (a cancel does not undo what was sent), by the worker that
   holds its lease; the receipt stays as it was written, and nothing new is prepared or dispatched. An effect is checked against the
   contract `EffectRef` before it is stored.
+- **Decision of an approval.** Once, by its principal, before it expires. A yes for a run that has ended is refused, because nothing
+  could come of it. An unused approval whose time has passed becomes `expired` for good, also when the clock is set back.
 - **Use of an approval.** Once, before it expires, by the worker that holds the lease of its run, for exactly the approved payload digest,
   target, base revision and kind of effect. The kind is the column `effect_kind`, which Appendix A does not have; an approval without
   one allows no effect.

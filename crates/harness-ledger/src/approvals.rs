@@ -7,7 +7,8 @@ use crate::clock::utc_input;
 use crate::codec::{canonical, digest, enum_of, parse_stored, text_of};
 use crate::effects::{self, EffectRecord, NewEffect};
 use crate::error::{LedgerError, Result};
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
+use crate::runs;
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -193,7 +194,7 @@ pub fn get(ledger: &Ledger, approval_id: &str) -> Result<ApprovalRecord> {
 
 /// Decides a pending approval. Only one decision can win: a second decision, or one from someone else who
 /// is not the principal, does not change the record. A decision after the expiry is refused and the record
-/// becomes expired.
+/// becomes expired. A yes for a run that has ended is refused, because nothing could come of it.
 pub fn decide(
     ledger: &Ledger,
     approval_id: &str,
@@ -220,6 +221,15 @@ pub fn decide(
             // The refusal rolls this transaction back; the expiry is recorded by `mark_expired` below.
             return Err(LedgerError::ApprovalExpired);
         }
+        if let (Decision::Approve, Some(run_id)) = (decision, &current.run_id) {
+            let run = runs::load(tx, run_id)?;
+            if runs::is_terminal(run.state) {
+                return Err(LedgerError::InvalidTransition {
+                    from: text_of(&run.state)?,
+                    to: text_of(&to)?,
+                });
+            }
+        }
         // The compare-and-set: only a row that is still pending changes.
         let changed = tx.execute(
             "UPDATE pending_approvals SET status = ?2, resolved_by_surface = ?3
@@ -237,23 +247,26 @@ pub fn decide(
     result
 }
 
-/// Records that a pending approval ran out of time. Its own transaction, so that the refusal does not undo it.
+/// Records that an unused approval ran out of time, so that it stays so when the clock goes back. Its own transaction,
+/// so that the refusal does not undo it.
 fn mark_expired(ledger: &Ledger, approval_id: &str) -> Result<()> {
-    ledger.write(|tx| {
+    ledger.write_with(Space::Reserve, |tx| {
         tx.execute(
-            "UPDATE pending_approvals SET status = 'expired' WHERE approval_id = ?1 AND status = 'pending'",
+            "UPDATE pending_approvals SET status = 'expired'
+             WHERE approval_id = ?1 AND status IN ('pending', 'approved') AND consumed_at_utc IS NULL",
             [approval_id],
         )?;
         Ok(())
     })
 }
 
-/// Marks every pending approval whose time has passed as expired. Returns how many changed.
+/// Marks every unused approval whose time has passed as expired. Returns how many changed.
 pub fn expire_due(ledger: &Ledger) -> Result<usize> {
     let now = ledger.now();
     ledger.write(|tx| {
         Ok(tx.execute(
-            "UPDATE pending_approvals SET status = 'expired' WHERE status = 'pending' AND expires_at_utc <= ?1",
+            "UPDATE pending_approvals SET status = 'expired'
+             WHERE status IN ('pending', 'approved') AND consumed_at_utc IS NULL AND expires_at_utc <= ?1",
             [now],
         )?)
     })
@@ -270,7 +283,7 @@ pub fn consume(
     effect: &NewEffect,
 ) -> Result<EffectRecord> {
     let now = ledger.now();
-    ledger.write(|tx| {
+    let result = ledger.write(|tx| {
         let approval = load(tx, approval_id)?;
         match approval.status {
             ApprovalStatus::Approved => {}
@@ -330,7 +343,11 @@ pub fn consume(
             return Err(LedgerError::CommandConflict);
         }
         effects::get_in(tx, &effect_id)
-    })
+    });
+    if let Err(LedgerError::ApprovalExpired) = result {
+        mark_expired(ledger, approval_id)?;
+    }
+    result
 }
 
 fn load(tx: &Transaction<'_>, id: &str) -> Result<ApprovalRecord> {
