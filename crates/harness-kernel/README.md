@@ -210,8 +210,7 @@ have is refused with `ERR_SCHEMA_UNKNOWN_FIELD`, and nothing is written.
 - `run.cancel` takes `CancelRequest`: `command_id`, `run_id` and an optional `reason`, a free-text note of at most 500
   characters that is kept in the event. The kernel sets the typed `state_reason` from the caller's principal.
 - `run.resume` answers `{run, run_token}`. It takes a new lease epoch and gives a new token. The old token is refused
-  with `ERR_STALE_LEASE` for every method, also for a call that was waiting. (The client table names only `{run}` for
-  this method; `run_token` is the additive member.)
+  with `ERR_STALE_LEASE` for every method, also for a call that was waiting.
 
 ## Live events (`run.events`)
 
@@ -224,7 +223,9 @@ have is refused with `ERR_SCHEMA_UNKNOWN_FIELD`, and nothing is written.
 - A worker connection whose lease has moved on gets `ERR_STALE_LEASE` and is closed.
 - Every end of a run appends one terminal event in the same transaction as its state: `done` for a run that succeeded,
   `error` for one that failed, ran out of budget or was cancelled. Its payload has `terminal_state` and, when there is
-  one, `state_reason`. A follower stops at that event and gets nothing after it.
+  one, `state_reason`. A follower stops at that event and gets nothing after it, no keep-alive either. A follow that starts
+  at the end of an ended run gets nothing at all: `run.get` shows the state. An `error` event without `terminal_state`
+  reports a failure and ends nothing.
 
 ## Repeats
 
