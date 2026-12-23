@@ -75,11 +75,18 @@ describe("the view of a run", () => {
     ]);
   });
 
+  it("does not say that a call still runs when nobody knows it any more", () => {
+    const [view, ev] = [begun(), told()];
+    view.show(ev("tool_start", { turn: 1, call: 0, tool: "bash", summary: "bash: sleep 9" }));
+    view.ends(null);
+    expect(short(view)[1]).toContain("unknown bash: bash: sleep 9");
+  });
+
   it("shows a call that was refused before it began", () => {
     const [view, ev] = [begun(), told()];
     const refused = { turn: 1, call: 0, call_id: "c", tool: "bash", ok: false, code: "ERR_DENIED" };
     view.show(ev("tool_result", refused));
-    expect(short(view)[1]).toBe("failed bash: not run ERR_DENIED");
+    expect(short(view)[1]).toBe("failed bash: bash, not begun ERR_DENIED");
   });
 
   it("shows calls from inside of a call below it", () => {

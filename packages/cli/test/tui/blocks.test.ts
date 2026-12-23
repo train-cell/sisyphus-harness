@@ -48,6 +48,7 @@ const BLOCKS: readonly Block[] = [
   call({}),
   call({ state: "done", ms: 1234 }),
   call({ state: "failed", code: "ERR_DENIED", ms: 5, isInside: true }),
+  call({ state: "unknown", ms: null }),
   { ...at, kind: "note", tone: "warn", text: `κάτι λείπει: ${LONG}` },
   { ...at, kind: "note", tone: "bad", text: "χάθηκε" },
   { ...at, kind: "check", name: "tests", outcome: "failed", detail: LONG, isRequired: true },
@@ -84,15 +85,16 @@ describe("the lines of a block", () => {
   });
 
   it("say of a call whether it runs, is done or has failed, and how long it took", () => {
-    const [running, done, failed] = BLOCKS.slice(2, 5).map((block) => draw(block, 200)[0]);
+    const [running, done, failed, unknown] = BLOCKS.slice(2, 6).map((block) => draw(block, 200)[0]);
     expect(running).toMatch(/^… bash: echo/);
     expect(done).toMatch(/^✓ bash: echo .* · 1\.2 s$/);
     expect(failed).toMatch(/^ {2}✗ bash: echo .* · ERR_DENIED$/);
+    expect(unknown).toMatch(/^\? bash: echo .* · not known how it ended$/);
   });
 });
 
 describe("the changed files", () => {
-  const block = BLOCKS[8] as Block;
+  const block = BLOCKS.find(({ kind }) => kind === "changes") as Block;
 
   it("are a list with numbers as long as nobody opens them", () => {
     const lines = draw(block, 120);

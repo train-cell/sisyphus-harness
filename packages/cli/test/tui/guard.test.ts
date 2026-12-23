@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import { type Ending, guard } from "../../src/tui/guard.ts";
 
-function around() {
+function around(isRaw = true) {
   const [program, stdin, stdout, stderr] = Array.from({ length: 4 }, () => new EventEmitter());
   const old: string[] = [];
   const listen = (on: EventEmitter | undefined, name: string) => on?.on(name, () => old.push(name));
@@ -15,6 +15,7 @@ function around() {
   const release = guard({ program, stdin, stdout, stderr } as Parameters<typeof guard>[0], {
     onInterrupt: () => heard.push("interrupt"),
     onEnd: (ending: Ending) => heard.push(ending.why),
+    isRaw,
     onWarning: (warning: Error) => heard.push(`warning ${warning.message}`),
   });
   return { program, stdin, stdout, stderr, old, heard, release } as {
@@ -44,6 +45,14 @@ describe("the guard of the terminal", () => {
       at[name].emit("error", Object.assign(new Error("closed"), { code }));
       expect([at.heard, at.old]).toEqual([["gone"], []]);
     }
+  });
+
+  it("knows by the end of the input that a terminal has gone, unless a person can end it with a key", () => {
+    const raw = around();
+    raw.stdin.emit("end");
+    const lines = around(false);
+    lines.stdin.emit("end");
+    expect([raw.heard, lines.heard]).toEqual([["gone"], []]);
   });
 
   it("gives all of it back", () => {

@@ -13,7 +13,7 @@ import { KEY, VirtualTerminal } from "./support/virtual.ts";
 
 const START = Date.parse("2026-01-01T12:10:09.000Z");
 const CAPS = { max_tokens: 1_000_000, max_turns: 60, max_wall_ms: 2_700_000, max_cost_usd: 1 };
-const HERE = { how: "here", isStopping: false } as const;
+const HERE = { how: "here", isStopping: false, known: null } as const;
 const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const width = (line: string) =>
   [...letters.segment(line)].reduce((sum, { segment }) => sum + columnsOf(segment), 0);
@@ -47,6 +47,7 @@ function fakeDesk(said: string[]) {
       { name: "review", takes: "[RUN]", summary: "what a run may do" },
       { name: "models find", takes: "[URL]", summary: "look for models" },
       { name: "models", takes: "", summary: "the models" },
+      { name: "mode", takes: "[ask | plan]", summary: "what may be done" },
       { name: "έκδοση", takes: "", summary: "a text of the project" },
     ],
   };
@@ -200,6 +201,24 @@ describe("the line for words", () => {
     terminal.type(KEY.tab, KEY.enter);
     await settle(300);
     expect(said.at(-1)?.trim()).toBe("submit /έκδοση");
+  });
+
+  it("sends whole words with one Enter, also when Tab could offer them", async () => {
+    const { terminal, said } = await opened();
+    terminal.types("/mode plan");
+    await settle(300);
+    expect(terminal.screen.text).toContain("→ plan");
+    terminal.type(KEY.enter);
+    expect(said).toEqual(["submit /mode plan"]);
+    // A half word is completed first, so that nothing is sent that nobody has read.
+    terminal.types("/mode acc");
+    await settle(300);
+    terminal.type(KEY.enter);
+    await settle(300);
+    expect(said).toHaveLength(1);
+    expect(terminal.screen.text).toContain("/mode accept-edits");
+    terminal.type(KEY.enter);
+    expect(said.at(-1)).toBe("submit /mode accept-edits");
   });
 
   it("gets back words that could not be sent, before what is typed already", async () => {

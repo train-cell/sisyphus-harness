@@ -84,6 +84,8 @@ describe("a question", () => {
     await task;
     expect(existsSync(shop.inProject("b.txt"))).toBe(false);
     expect(at.lines).toContain("text: Εντάξει.");
+    // The run says only that a call was refused. What it was is known here.
+    expect(at.lines).toContain("note: you said no: write b.txt");
   });
 
   it("about a command shows all of it, and after a yes it runs once", async () => {

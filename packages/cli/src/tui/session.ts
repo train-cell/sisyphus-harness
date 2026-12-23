@@ -21,6 +21,8 @@ interface Surface extends Front {
   start(): void;
   stop(): void;
   interrupt(): void;
+  /** Waits for keys that are still on their way, so that the shell does not get them. */
+  drain?(): Promise<void>;
   /** Reads what Tab can complete. */
   offer?(root: string): Promise<void>;
 }
@@ -33,7 +35,8 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const { promise: ended, resolve: end } = Promise.withResolvers<End>();
   const { promise: isHurried, resolve: hurry } = Promise.withResolvers<false>();
   const view = new View();
-  const front = await surfaceOf(invocation, preferences, view, end);
+  const isPlain = given.plain || io.env.TERM === "dumb";
+  const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, view, end);
   const folder = textOf(given, "project");
   const desk = new Desk({ io, kernel, view, front, folder, model: undefined });
   front.attach(desk);
@@ -41,6 +44,7 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const release = guard(
     { program: process, stdin: io.stdin, stdout: io.stdout, stderr: io.stderr },
     {
+      isRaw: !isPlain,
       onInterrupt: () => (isEnding ? hurry(false) : front.interrupt()),
       onEnd: end,
       onWarning: ({ message }) => view.note(message, "warn"),
@@ -54,41 +58,44 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
       .catch((error: unknown) => end({ why: "broken", error }));
     const ending = await ended;
     isEnding = true;
+    if (ending.why !== "gone") await front.drain?.();
     front.stop();
     return await close(invocation, desk, ending, isHurried);
   } finally {
     front.stop();
+    // What was written to a terminal that has gone fails only now.
+    await new Promise((done) => setImmediate(done));
     release();
   }
 }
 
-async function surfaceOf(
-  { given, io }: Invocation,
+type Opens = (
+  invocation: Invocation,
   preferences: Preferences,
   view: View,
   end: (ending: End) => void,
-): Promise<Surface> {
-  const onLeave = () => end({ why: "left" });
-  if (given.plain || io.env.TERM === "dumb") {
-    const { Plain } = await import("./plain.ts");
-    const write = (text: string) => void io.stdout.write(text);
-    return new Plain({ stdin: io.stdin, write, view, onLeave });
-  }
+) => Promise<Surface>;
+
+const plainOf: Opens = async ({ io }, _preferences, view, end) => {
+  const { Plain } = await import("./plain.ts");
+  const write = (text: string) => void io.stdout.write(text);
+  return new Plain({ stdin: io.stdin, write, view, onLeave: () => end({ why: "left" }) });
+};
+
+const screenOf: Opens = async ({ io }, preferences, view, end) => {
   const [{ Screen }, { ProcessTerminal }] = await Promise.all([
     import("./screen/screen.ts"),
     import("@earendil-works/pi-tui"),
   ]);
-  // In raw mode a person cannot end the input. When it ends, the terminal has gone.
-  io.stdin.once("end", () => end({ why: "gone" }));
   return new Screen({
     terminal: new ProcessTerminal(),
     view,
     colors: colorsOf(io),
     preferences,
-    onLeave,
+    onLeave: () => end({ why: "left" }),
     onCrash: (error) => end({ why: "broken", error }),
   });
-}
+};
 
 /** The terminal is the one of the shell again. What works here comes to its end, and the last lines say how to go on. */
 async function close(

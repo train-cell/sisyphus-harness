@@ -25,7 +25,8 @@ import { goOn, patienceOf } from "../work/go-on.ts";
 import { spelledOut } from "../work/named.ts";
 import { projectAt } from "../work/project.ts";
 import { Choices } from "./choices.ts";
-import { type Facts, type FileFacts, fileFacts, kernelFacts } from "./facts.ts";
+import type { Facts } from "./facts.ts";
+import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
 import { type Completion, completionsOf, type OwnText, slashIn } from "./slash.ts";
 import type { Place } from "./strip.ts";
@@ -51,7 +52,7 @@ export interface Front {
 export type SeenDesk = Pick<
   Desk,
   "facts" | "place" | "caps" | "submit" | "queue" | "stop" | "completions"
-> & { readonly task: Pick<Task, "how" | "isStopping"> | null };
+> & { readonly task: Pick<Task, "how" | "isStopping" | "known"> | null };
 
 export interface DeskOptions {
   readonly io: Io;
@@ -68,11 +69,13 @@ export class Desk {
   readonly kernel: KernelDoor;
   readonly front: Front;
   readonly #io: Io;
-  #facts: Facts | null = null;
+  readonly #outlook: Outlook;
   #sessionId: string | null = null;
   #task: Task | null = null;
   /** A command that takes its time, for example one that asks a server. */
   #command: AbortController | null = null;
+  /** The screen has closed, so nothing begins any more. */
+  #isClosed = false;
 
   constructor(options: DeskOptions) {
     const { folder, model } = options;
@@ -81,10 +84,17 @@ export class Desk {
     this.front = options.front;
     this.view = options.view;
     this.choices = new Choices({ folder, model });
+    this.#outlook = new Outlook({
+      io: options.io,
+      kernel: options.kernel,
+      choices: this.choices,
+      onChange: () => this.front.changed(),
+      isBusy: () => this.#task !== null,
+    });
   }
 
   get facts(): Facts | null {
-    return this.#facts;
+    return this.#outlook.facts;
   }
   get task(): Task | null {
     return this.#task;
@@ -102,7 +112,7 @@ export class Desk {
   }
 
   get place(): Place | null {
-    const facts = this.#facts;
+    const facts = this.facts;
     if (facts === null) return null;
     const known = this.#task?.known ?? null;
     const mode = known?.contract.mode ?? this.choices.mode;
@@ -120,36 +130,12 @@ export class Desk {
   async open(sessionId?: string): Promise<void> {
     await this.look();
     if (sessionId !== undefined) await this.goTo(sessionId);
-    await this.#askKernel();
+    await this.#outlook.askKernel();
   }
 
   /** Reads again what the files say. */
-  async look(): Promise<void> {
-    const { folder, model } = this.choices;
-    this.#setFacts(await fileFacts(this.#io, this.kernel.appHome, { folder, model }));
-  }
-
-  #setFacts(files: FileFacts): void {
-    const before = this.#facts?.kernel ?? null;
-    const kernel = files.model === null ? null : (before ?? "asking");
-    const { mode, caps, isBackground } = this.choices;
-    this.#facts = { ...files, mode, caps, isBackground, kernel };
-    this.front.changed();
-  }
-
-  async #askKernel(): Promise<void> {
-    const { project, model } = this.#facts ?? {};
-    if (model == null) return;
-    const given = { projectId: project?.ref.project_id ?? null, modelId: model.info.id };
-    let kernel: Facts["kernel"];
-    try {
-      kernel = await kernelFacts(this.kernel, given);
-    } catch (error) {
-      kernel = error instanceof Error ? error : new Error(String(error));
-      await this.kernel.close();
-    }
-    if (this.#facts !== null) this.#facts = { ...this.#facts, kernel };
-    this.front.changed();
+  look(): Promise<void> {
+    return this.#outlook.look();
   }
 
   /** Enter: words for the task that works, a command, or a new task. */
@@ -206,9 +192,9 @@ export class Desk {
   }
 
   async #begin(goal: string): Promise<void> {
-    if (this.#facts?.model == null) {
+    if (this.facts?.model == null) {
       this.front.putBack(goal);
-      return this.say(`nothing has begun: ${this.#facts?.modelProblem ?? "no model is set up"}`);
+      return this.say(`nothing has begun: ${this.facts?.modelProblem ?? "no model is set up"}`);
     }
     // On the command line this reads the goal from a pipe, and here is none.
     if (goal.trim() === "-") return this.say("say in your own words what you want");
@@ -221,7 +207,7 @@ export class Desk {
   async next(): Promise<void> {
     const { last, isBackground } = this.choices;
     const sessionId = this.#sessionId;
-    if (this.#task !== null || last === null || sessionId === null) return;
+    if (this.#isClosed || this.#task !== null || last === null || sessionId === null) return;
     if (this.view.waiting.length === 0) return;
     const system = await this.kernel.system();
     const found = await new SessionQueue(system, sessionId).startNext(({ text }, runId) =>
@@ -293,7 +279,7 @@ export class Desk {
     const paper = this.paper("jsonl", task.stop.signal);
     let isDone = false;
     try {
-      const root = this.#facts?.project?.ref.root;
+      const root = this.facts?.project?.ref.root;
       if (how === "background" && root !== undefined) await task.lookAt(root);
       const exit = await act(staged(paper.invocation(), task.stage));
       const away = how === "background" ? givenAwayIn(paper.text) : null;
@@ -320,10 +306,18 @@ export class Desk {
     await this.#ended(task);
   }
 
+  /** Asks the person. What they refuse is in the conversation, because the run itself does not say what it was. */
+  readonly ask: Ask = async (shown, signal) => {
+    const yes = await this.front.ask(shown, signal);
+    const [effect] = shown.rows(Date.now(), false);
+    if (yes === false) this.view.note(`you said no: ${oneLine(effect?.text ?? "", 200)}`);
+    return yes;
+  };
+
   #newTask(how: How, goal: string | null): Task {
     const { view, kernel, front } = this;
     const onBegin = (begun: Begun) => this.#hasBegun(begun);
-    const task = new Task({ how, goal, view, kernel, ask: front.ask, onBegin });
+    const task = new Task({ how, goal, view, kernel, ask: this.ask, onBegin });
     this.#task = task;
     front.changed();
     return task;
@@ -340,25 +334,24 @@ export class Desk {
     if (this.#task === task) this.#task = null;
     this.front.changed();
     await this.safely(() => this.look());
-    void this.#askKernel();
+    void this.#outlook.askKernel();
   }
 
   async #failed(task: Task, error: unknown): Promise<void> {
-    this.tell(error);
     const id = task.known?.runId;
     const isThere = await this.kernel
       .system()
       .then((system) => system.call("kernel.ping", {}))
       .then(() => true)
       .catch(() => false);
-    if (isThere) return;
+    if (isThere) return this.tell(error);
     // The next action finds a kernel again, or starts one.
     await this.kernel.close();
     const more =
       id === undefined
         ? ""
         : `. What the task has done is in its record. To go on with it: /resume ${shortId({ run_id: id })}`;
-    this.view.note(`the kernel has gone${more}`, "bad");
+    this.view.note(`the kernel has gone (${codeOf(error)})${more}`, "bad");
   }
 
   /** The first time it asks for a stop. Whoever says it again wants to leave. */
@@ -377,6 +370,8 @@ export class Desk {
 
   /** The screen closes. A task that works here comes to its end first, but not for ever. False: it was still at work. */
   async close(patienceMs: number): Promise<boolean> {
+    this.#isClosed = true;
+    this.#outlook.close();
     const task = this.#task;
     if (task === null) return true;
     if (task.how !== "here") {
@@ -400,7 +395,7 @@ export class Desk {
     this.view.wait([]);
     this.view.clear();
     await this.look();
-    await this.#askKernel();
+    await this.#outlook.askKernel();
   }
 
   /** Shows a conversation of before and goes on with it. */
@@ -458,7 +453,7 @@ export class Desk {
     } finally {
       this.#command = null;
       await this.look();
-      void this.#askKernel();
+      void this.#outlook.askKernel();
     }
   }
 
@@ -469,7 +464,7 @@ export class Desk {
       io: this.#io,
       kernel: this.kernel,
       look: this.front.look(),
-      cwd: this.#facts?.project?.ref.root ?? this.#io.cwd,
+      cwd: this.facts?.project?.ref.root ?? this.#io.cwd,
       onNote: (text, tone) => this.view.note(text, tone),
     });
   }
@@ -480,7 +475,7 @@ export class Desk {
 
   /** The commands of the table and the texts of the project and of the person, for whoever types. */
   async completions(): Promise<Completion[]> {
-    const root = this.#facts?.project?.ref.root;
+    const root = this.facts?.project?.ref.root;
     const own = await readOwn(this.kernel.appHome);
     const project = root === undefined ? null : await readProject(root);
     const of = (setup: ProjectSetup, home: OwnText["home"]): OwnText[] =>

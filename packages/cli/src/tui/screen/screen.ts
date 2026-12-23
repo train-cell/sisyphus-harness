@@ -43,6 +43,7 @@ const SECOND = 1_000;
 /** Lines around the conversation: the head, the line for words with its edges, the foot, and one of air. */
 const AROUND = 6;
 const MOST_WAITING = 3;
+const DRAIN_MS = 250;
 
 export class Screen implements Front {
   readonly #options: ScreenOptions;
@@ -106,6 +107,13 @@ export class Screen implements Front {
     this.#tui.start();
     this.#tui.setFocus(this.#line);
     this.changed();
+  }
+
+  /** Some terminals tell when a key is let go. The one that has ended this would come to the shell. */
+  drain(): Promise<void> {
+    return this.#isRunning
+      ? this.#options.terminal.drainInput(DRAIN_MS, DRAIN_MS / 5)
+      : Promise.resolve();
   }
 
   /** Gives the terminal back as it was. */
@@ -216,7 +224,8 @@ export class Screen implements Front {
       if (answer === "yes" && !box.isRead) box.hint = "read all of it first";
       else question.answer(answer === "yes");
       this.changed();
-    }, HOLD_MS);
+      // A timer may be a little early, and an answer is not to be lost by that.
+    }, HOLD_MS + 10);
   }
 
   // The picture.
@@ -297,7 +306,7 @@ export class Screen implements Front {
     return [
       activityLine(
         {
-          activity: view.activity || "begins",
+          activity: view.activity || (task.known === null ? "begins" : "finishes its record"),
           elapsedMs,
           frame: Math.floor(Date.now() / STEP_MS),
           isStill: preferences.isStill,

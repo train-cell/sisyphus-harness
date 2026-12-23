@@ -8,7 +8,7 @@ import { Emulator } from "./emulator.ts";
 
 const HERE = import.meta.dirname;
 const PROGRAM = resolve(HERE, "../../../src/bin.ts");
-const MOST_MS = 30_000;
+const MOST_MS = 15_000;
 
 export interface Ended {
   /** The exit code, or minus the number of the signal that has ended it. */
@@ -92,9 +92,11 @@ export class Terminal {
     this.#order({ hangup: true });
   }
 
+  /** The words count, not where the terminal has broken their line. */
   async sees(what: string | RegExp, ms = MOST_MS): Promise<void> {
-    const isThere = () =>
-      typeof what === "string" ? this.text.includes(what) : what.test(this.text);
+    const isIn = (text: string) =>
+      typeof what === "string" ? text.includes(what) : what.test(text);
+    const isThere = () => isIn(this.text) || isIn(this.text.replace(/\s+/g, " "));
     await this.#until(isThere, ms, `"${what}" is not there`);
   }
 

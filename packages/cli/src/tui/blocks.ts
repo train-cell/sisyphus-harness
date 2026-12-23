@@ -67,14 +67,26 @@ const signOf = (outcome: string, theme: Theme): string => {
 };
 
 function callLines({ summary, isInside, state, code, ms }: Of<"call">, theme: Theme): string[] {
-  const sign =
-    state === "running" ? theme.amber("…") : state === "done" ? theme.good("✓") : theme.bad("✗");
+  const sign = {
+    running: theme.amber("…"),
+    done: theme.good("✓"),
+    failed: theme.bad("✗"),
+    unknown: theme.warn("?"),
+  }[state];
   const end =
-    state === "failed" ? ` · ${code}` : ms === null || ms < 1_000 ? "" : ` · ${duration(ms)}`;
+    state === "unknown"
+      ? " · not known how it ended"
+      : state === "failed"
+        ? ` · ${code}`
+        : ms === null || ms < 1_000
+          ? ""
+          : ` · ${duration(ms)}`;
   const before = isInside ? "  " : "";
   const [first = "", ...more] = summary.split("\n");
   const words = more.length === 0 ? first : `${first} …`;
-  const paint = state === "failed" ? theme.bad : theme.quiet;
+  const paint = { running: theme.quiet, done: theme.quiet, failed: theme.bad, unknown: theme.warn }[
+    state
+  ];
   const all = theme.width - before.length - 2;
   // On a narrow terminal the end goes below the words, because it says what became of them.
   if (cells(end) > all / 2)

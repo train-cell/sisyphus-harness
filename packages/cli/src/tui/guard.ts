@@ -22,6 +22,8 @@ export interface Hears {
   readonly onEnd: (ending: Ending) => void;
   /** Node.js would write it over the picture. */
   readonly onWarning: (warning: Error) => void;
+  /** Every key is read as it is, so no person can end the input: when it ends, the terminal has gone. */
+  readonly isRaw: boolean;
 }
 
 type Listener = (...values: unknown[]) => void;
@@ -49,6 +51,7 @@ export function guard({ program, stdin, stdout, stderr }: Around, hears: Hears):
   take(program, "unhandledRejection", broken);
   take(program, "warning", (warning) => hears.onWarning(warning as Error));
   for (const stream of [stdin, stdout, stderr]) take(stream, "error", gone);
+  if (hears.isRaw) take(stdin, "end", gone);
   return () => {
     for (const { on, name, mine, before } of taken) {
       // Every word to a terminal that has gone fails once more. Its listeners stay, so that this is no error of the program.

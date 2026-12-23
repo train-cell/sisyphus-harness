@@ -81,14 +81,18 @@ export class MessageLine implements Component, Focusable {
 
   #words(data: string): void {
     const text = this.#editor.getExpandedText();
+    const isOffered = this.#editor.isShowingAutocomplete();
     const isForLater =
       matchesKey(data, "tab") &&
       this.#means.isWorking() &&
       text.trim() !== "" &&
       !text.trimStart().startsWith("/") &&
-      !this.#editor.isShowingAutocomplete();
+      !isOffered;
     if (!isForLater) {
       this.#editor.handleInput(data);
+      // Enter takes what Tab offers. When that is what stands there already, the person means to send it.
+      const isSame = text !== "" && this.#editor.getExpandedText() === text;
+      if (isOffered && isSame && matchesKey(data, "enter")) this.#editor.handleInput(data);
       return;
     }
     this.#editor.setText("");

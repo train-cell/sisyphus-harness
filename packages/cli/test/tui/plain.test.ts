@@ -6,9 +6,9 @@ import { Plain } from "../../src/tui/plain.ts";
 import type { Shown } from "../../src/tui/question.ts";
 import { View } from "../../src/tui/view.ts";
 import { receipt, told, usage } from "./support/events.ts";
-import { facts } from "./support/facts.ts";
+import { facts, quiet } from "./support/facts.ts";
 
-const HERE = { how: "here", isStopping: false } as const;
+const HERE = { how: "here", isStopping: false, known: null } as const;
 type FakeDesk = Omit<SeenDesk, "task"> & { task: SeenDesk["task"] };
 
 function opened() {
@@ -86,6 +86,21 @@ describe("the plain interface", () => {
     for (const name of ["may: ask", "now: nothing works", "last: no run yet", "kernel: works"])
       expect(at.text()).toContain(`\n${name}`);
     for (const sign of ["\u001b", "\r", ..."▀▄█░▒▓─│❯◐"]) expect(at.text()).not.toContain(sign);
+  });
+
+  it("says it once more when something that works elsewhere has another state", async () => {
+    const at = opened();
+    await settle();
+    const before = at.text();
+    const questions = [{ short_code: "ABCD-EFGH", approval: { summary: "npm test" } }];
+    Object.assign(at.desk, { facts: facts({ kernel: { ...quiet, questions } }) });
+    at.plain.changed();
+    await settle();
+    at.plain.changed();
+    await settle();
+    expect(at.text().slice(before.length)).toBe(
+      "now: 1 question waits for you: /approve ABCD-EFGH\n",
+    );
   });
 
   it("waits with the answers until the kernel has said something", async () => {

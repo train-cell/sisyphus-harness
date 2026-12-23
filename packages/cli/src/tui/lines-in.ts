@@ -1,6 +1,8 @@
 /** Lines that a person types where the terminal itself edits them. Lines that come together are one message: they were pasted. */
+import { openSync } from "node:fs";
 import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
+import { ReadStream } from "node:tty";
 
 /** Nobody types two lines faster. */
 export const TOGETHER_MS = 60;
@@ -34,14 +36,24 @@ export class LinesIn {
   }
 
   /**
-   * Takes away what was typed before now and not sent, and gives it. The terminal keeps a half line for itself. It hands it over when it
-   * stops editing, so for a moment it does.
+   * Takes away what was typed before now and not sent, and gives it. The terminal keeps half a line for itself and hands it over when it
+   * stops editing, so for a moment it does. Null: it could not be had, so the next line may begin with it.
    */
-  async withdraw(): Promise<string> {
+  async withdraw(): Promise<string | null> {
     if (this.#input.isTTY !== true || this.#input.setRawMode === undefined) return "";
+    let second: ReadStream;
+    try {
+      // On macOS nobody who reads already is told of what the terminal hands over. A reader that comes new finds it.
+      second = new ReadStream(openSync("/dev/tty", "r"));
+    } catch {
+      // intentionally ignored: null says it
+      return null;
+    }
+    second.on("data", this.#take);
     this.#input.setRawMode(true);
     await new Promise((done) => setTimeout(done, TOGETHER_MS));
     this.#input.setRawMode(false);
+    second.destroy();
     const half = this.#open;
     this.#open = "";
     return half;

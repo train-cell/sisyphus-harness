@@ -36,7 +36,7 @@ const CLOSER = /^(?:closer|κοντά|κοντα)$/i;
 /** The words for the signs of the screen. */
 const WORDS: Partial<Record<Block["kind"], Readonly<Record<string, string>>>> = {
   person: { "❯": "you: " },
-  call: { "…": "runs: ", "✓": "done: ", "✗": "failed: " },
+  call: { "…": "runs: ", "✓": "done: ", "✗": "failed: ", "?": "" },
   check: { "✓": "passed: ", "✗": "failed: ", "?": "not known: " },
   receipt: { "✓": "passed: ", "✗": "failed: ", "?": "not known: ", "!": "look at this: " },
   note: { "·": "", "✓": "", "✗": "error: ", "!": "note: " },
@@ -46,6 +46,8 @@ const WORDS: Partial<Record<Block["kind"], Readonly<Record<string, string>>>> = 
 interface Open {
   readonly shown: Shown;
   readonly since: number;
+  /** The next line may begin with something from before the question. */
+  mayBeHalf: boolean;
   readonly end: (yes: boolean | null) => void;
 }
 
@@ -60,6 +62,8 @@ export class Plain implements Front {
   readonly #said = new Map<number, number>();
   readonly #waiting = new Set<string>();
   #hasFirst = false;
+  /** The last answer to what works and what waits. */
+  #now = "";
   #isRunning = false;
   #timer: NodeJS.Timeout | null = null;
   #saidLeave = 0;
@@ -108,7 +112,7 @@ export class Plain implements Front {
     const half = await this.#lines.withdraw();
     if (signal.aborted || !this.#isRunning) return null;
     this.#tell();
-    if (half !== "") this.#line(`note: not sent, because a question came: ${asSigns(half)}`);
+    if (half) this.#line(`note: not sent, because a question came: ${asSigns(half)}`);
     this.#sayQuestion(shown, false);
     return new Promise((done) => {
       const end = (yes: boolean | null) => {
@@ -121,7 +125,7 @@ export class Plain implements Front {
         end(null);
       };
       signal.addEventListener("abort", isOver, { once: true });
-      this.#question = { shown, since: Date.now(), end };
+      this.#question = { shown, since: Date.now(), mayBeHalf: half === null, end };
     });
   }
 
@@ -187,12 +191,16 @@ export class Plain implements Front {
     else void desk.submit(text);
   }
 
-  #isAnswer({ shown, since, end }: Open, word: string): boolean {
+  #isAnswer(question: Open, word: string): boolean {
+    const { shown, since, mayBeHalf, end } = question;
+    question.mayBeHalf = false;
     const isYes = YES.test(word);
     if (CLOSER.test(word)) this.#sayQuestion(shown, true);
     else if (!isYes && !NO.test(word)) return false;
-    else if (Date.now() - since < SETTLE_MS)
-      this.#line("note: that came too soon to be an answer. Listen to the question first.");
+    else if (mayBeHalf || Date.now() - since < SETTLE_MS)
+      this.#line(
+        "note: that may have been typed before the question. Listen to it, and answer once more.",
+      );
     else end(isYes);
     return true;
   }
@@ -203,7 +211,8 @@ export class Plain implements Front {
     if (desk.place !== null) this.#line(headLine(desk.place, this.#theme));
     const { activity, spent, context } = view;
     const waits = this.#question === null ? "" : ", and a question waits for you";
-    this.#line(`now: ${desk.task === null ? "nothing works" : activity || "begins"}${waits}`);
+    const works = activity || (desk.task?.known === null ? "begins" : "finishes its record");
+    this.#line(`now: ${desk.task === null ? "nothing works" : works}${waits}`);
     if (view.runId === null) return;
     const isLocal = desk.place?.isLocal ?? false;
     const elapsedMs = view.elapsedMs(Date.now());
@@ -225,12 +234,20 @@ export class Plain implements Front {
 
   #tellFirst(): void {
     const desk = this.#desk;
-    if (this.#hasFirst || desk === null || desk.facts === null) return;
-    if (desk.facts.kernel === "asking") return;
+    const facts = desk?.facts ?? null;
+    if (desk === null || facts === null || facts.kernel === "asking") return;
+    const answers = answersOf(facts, Date.now());
+    const now = answers.find(({ name }) => name === "now")?.text ?? "";
+    const isNew = now !== this.#now && desk.task === null;
+    if (isNew) this.#now = now;
+    if (this.#hasFirst) {
+      // Something that works or waits elsewhere is another one now.
+      if (isNew) this.#line(`now: ${now}`);
+      return;
+    }
     this.#hasFirst = true;
     if (desk.place !== null) this.#line(headLine(desk.place, this.#theme));
-    const { facts } = desk;
-    for (const { name, text } of [...vitalsOf(facts), ...answersOf(facts, Date.now())])
+    for (const { name, text } of [...vitalsOf(facts), ...answers])
       this.#line(`${name}: ${text.replace(/^[✓✗] /u, "")}`);
     this.#line("Type what you want, and Enter. /help says more. Ctrl-C twice leaves.");
   }

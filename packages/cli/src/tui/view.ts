@@ -27,7 +27,8 @@ export type Block = Base &
         /** A script has called it, not the model itself. */
         readonly isInside: boolean;
         readonly at: number;
-        state: "running" | "done" | "failed";
+        /** `unknown`: nobody could say any more how it ended. */
+        state: "running" | "done" | "failed" | "unknown";
         code: string | null;
         ms: number | null;
       }
@@ -124,6 +125,11 @@ export class View {
     this.isWorking = false;
     this.#endedAt = receipt === null ? this.#now() : Date.parse(receipt.finished_utc);
     this.#closeText();
+    for (const call of this.#calls.values()) {
+      call.state = "unknown";
+      call.rev += 1;
+    }
+    this.#calls.clear();
     if (receipt !== null) {
       this.#dropLastChecks();
       this.#add({ kind: "receipt", receipt });
@@ -356,7 +362,8 @@ export class View {
         code: null,
         ms: null,
       } as const;
-      const summary = payload.ok === true ? tool : "not run";
+      // It was refused before it began, so nobody has said what it is.
+      const summary = payload.ok === true || tool === "" ? tool || "a call" : `${tool}, not begun`;
       call = this.#add({ ...known, summary, at: Date.parse(at) }) as Call;
     }
     call.state = payload.ok === true ? "done" : "failed";
