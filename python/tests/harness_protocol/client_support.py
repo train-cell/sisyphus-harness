@@ -6,14 +6,12 @@ test suites."""
 
 from __future__ import annotations
 
-import atexit
 import hashlib
 import json
 import os
 import re
 import secrets
 import shutil
-import signal
 import socket
 import subprocess
 import tempfile
@@ -103,56 +101,34 @@ def accepts(socket_path: Path) -> bool:
     return True
 
 
-# The kernels that this program started and that have not exited. They are killed when the program
-# ends, by an exit or by SIGTERM or SIGHUP, so that no kernel outlives the test program.
-_live: set[subprocess.Popen[bytes]] = set()
-
-
-def _kill_live() -> None:
-    for child in list(_live):
-        if child.poll() is None:
-            child.kill()
-        child.wait()
-
-
-def _on_signal(signum: int, _frame: object) -> None:
-    _kill_live()
-    # With the default action restored, the signal ends the program as it would have without tests.
-    signal.signal(signum, signal.SIG_DFL)
-    os.kill(os.getpid(), signum)
-
-
-atexit.register(_kill_live)
-for _signum in (signal.SIGTERM, signal.SIGHUP):
-    if signal.getsignal(_signum) == signal.SIG_DFL:
-        signal.signal(_signum, _on_signal)
-
-
 def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes]:
     """Starts the kernel and waits until its socket accepts connections. `fault` is a HARNESS_FAULT
-    value."""
+    value.
+
+    The kernel runs with `--stop-when-stdin-closes`, and its standard input is a pipe that this
+    program holds (the returned process owns it). The kernel stops when the pipe closes, which
+    happens when this program exits however it dies, so no kernel outlives the test program.
+    """
     env = {key: value for key, value in os.environ.items() if key != "HARNESS_FAULT"}
     if fault is not None:
         env["HARNESS_FAULT"] = fault
     child = subprocess.Popen(
-        [str(kernel_binary()), "--app-home", str(home)],
+        [str(kernel_binary()), "--app-home", str(home), "--stop-when-stdin-closes"],
         env=env,
+        stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    _live.add(child)
     socket_path = home / "run" / "kernel.sock"
     deadline = time.monotonic() + 10
     while True:
         if child.poll() is not None:
-            _live.discard(child)
             raise RuntimeError(f"the kernel stopped at start with code {child.returncode}")
         if socket_path.exists() and accepts(socket_path):
             return child
         if time.monotonic() > deadline:
             child.kill()
             child.wait()
-            _live.discard(child)
             raise RuntimeError("the kernel did not open its socket within 10 seconds")
         time.sleep(0.025)
 
@@ -162,7 +138,6 @@ def kill_kernel(child: subprocess.Popen[bytes]) -> None:
     if child.poll() is None:
         child.kill()
     child.wait()
-    _live.discard(child)
 
 
 def _read_lines(sock: socket.socket, count: int) -> list[bytes]:

@@ -47,34 +47,22 @@ export interface RunningKernel {
 }
 
 /**
- * The kernels that this program started and that have not exited. They are killed when the program ends, by an exit
- * or by a signal, so that no kernel outlives the test program that started it.
+ * Starts the kernel and waits until its socket accepts connections. `fault` is a HARNESS_FAULT value.
+ *
+ * The kernel is started with `--stop-when-stdin-closes` and its standard input is a pipe that this program holds. The
+ * kernel stops when the pipe closes, which happens when this program exits, however it dies (a killed process runs no
+ * exit handler, but the system closes its pipes). So no kernel outlives the test program that started it.
  */
-const live = new Set<ChildProcess>();
-
-function killLiveKernels(): void {
-  for (const child of live) child.kill("SIGKILL");
-}
-
-process.once("exit", killLiveKernels);
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-  process.once(signal, () => {
-    killLiveKernels();
-    // With this listener gone, the signal ends the program as it would have without the test support.
-    process.kill(process.pid, signal);
-  });
-}
-
-/** Starts the kernel and waits until its socket accepts connections. `fault` is a HARNESS_FAULT value. */
 export async function startKernel(appHome: string, fault?: string): Promise<RunningKernel> {
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.HARNESS_FAULT;
   if (fault !== undefined) env.HARNESS_FAULT = fault;
-  const child = spawn(kernelBinary(), ["--app-home", appHome], { env, stdio: "ignore" });
-  live.add(child);
+  const child = spawn(kernelBinary(), ["--app-home", appHome, "--stop-when-stdin-closes"], {
+    env,
+    stdio: ["pipe", "ignore", "ignore"],
+  });
   const exited = new Promise<number | null>((resolveExit) => {
     child.once("exit", (code) => {
-      live.delete(child);
       resolveExit(code);
     });
   });
