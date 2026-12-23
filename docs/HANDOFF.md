@@ -83,9 +83,8 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 - Every agent runs on Opus 5.6 with extra high effort, builders and reviewers alike. No Haiku agent is
   started, and none of the earlier ones is resumed, because it would keep its model.
-- At most two agents run at once beside the orchestrator, reviewers included (the owner's word at about 23:10, because the usage is high;
-  it was five before). It stays two until the owner says another number. The two places go first to what holds up the most: M1.2, then
-  the bench of M1.9 and the second look at M1.8.
+- At most three agents run at once beside the orchestrator, reviewers included (the owner's word at about 00:10 on 2026-12-24).
+  It stays three until the owner says another number.
 - The owner wants it faster: all places stay busy with chunks that do not depend on each other, what is ready
   lands before more is opened, and there are no review or mutation rounds beyond what the plan asks for.
 - Everything else in §19 stays: nobody reviews their own work, high-risk chunks and Ring 0 get two
@@ -93,28 +92,20 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-23, 23:10. Build gate M0 has passed (tag `m0-build`), 10 of 61 chunks are on main, M6.3 is the last one.
-The order of landing is M1.2, M1.5, M1.7, M1.6, then M1.8 and M1.9. M3.1, M3.2, M3.4 and M3.6 are ready apart from that and
-may land after M1.2 (decision D27).
+State of 2026-12-24, 00:35. Build gate M0 has passed (tag `m0-build`), 14 of 61 chunks are on main, M1.6 is the last one.
+The order of landing is M3.1 with M3.2 and M3.4, M3.6, M6.1 (all by decision D27), then M1.8, M1.9 and M2.1.
 
-- M1.2 (`build/M1.2b`, trust and guards): the last look of the second reviewer at f2b0646 found one blocker (a folder that is moved
-  into the project can bring its own `.git`) and more points, seven in all. They are being repaired, with the cause of the unreliable
-  test `away.rs::the_program_has_no_open_file_of_its_owner`. Then the same reviewer looks again.
-- M1.5 (`build/M1.5`) and M1.7 (`build/M1.7`): reviewed and merged with f2b0646. Each lands after M1.2, with its next head.
-- M1.6 (`build/M1.6`, edits and code intelligence): both reviews and all repairs are done (da0725c). Its full check failed only at the
-  unreliable test of M1.2, so it needs a green one with the next head of M1.2.
-- M1.8 (`build/M1.8`, interaction): the eight points of the second Ring 0 review are repaired (65f2d03); that reviewer still has to
-  look at the repairs (stopped at the start, because only two agents may run). Jobs, rewind and the renewal of a token are not built, see "Waits for the owner". Migration 4 has a new column.
-- M1.9 (`build/M1.9`, entry points): every command of H12 works over the real kernel, with the offline demo, `eval compare`, the guide
-  `docs/guides/CLI.md` and `docs/SPEED.md`; its review was stopped in the
-  middle and has unsaved repairs in the worktree. Beside it: the terminal interface (`build/M1.9-tui`, 30c8d8e, nearly done: trace
-  and full check are missing) and the hardware bench of Appendix J (`build/M1.9-bench`, first review repaired, second one running). Then: join both,
-  measure the speed on a quiet computer, full check, second review of its Ring 0 part.
-- M2.1 (`build/M2.1`, stacked on `build/M1.9`): the profile store, the facts of a model, the profile of a run and the requests with a key
-  through the kernel (`provider.*`) are there. Open: the probe suite and the model bench J2, which needs the bench branch, the trace,
-  the full check and two reviews.
-- M3.1, M3.2, M3.4 (`build/M3.4`) and M3.6 (`build/M3.6`): reviewed and repaired.
-- M6.1 (`build/M6.1`, scheduler): the findings of the second review are repaired (5bcacb2); that reviewer has to look at the repairs.
+- M3.1, M3.2, M3.4 (`build/M3.1`, one branch, because their reviewed repairs cannot be separated) and M3.6 (`build/M3.6`): reviewed
+  and repaired. An agent joins them with main.
+- M6.1 (`build/M6.1`, scheduler): the second reviewer looks at the repairs. The feature flag and the start by the daemon come after M1.9.
+- M1.8 (`build/M1.8`, interaction): the finished part is reviewed twice and repaired (5aa6b9c). It has to be joined with main. Jobs,
+  rewind and the renewal of a token are not built, see "Waits for the owner".
+- M1.9 (`build/M1.9`, entry points): the terminal interface and the hardware bench of Appendix J are joined into it. An agent reviews the
+  terminal interface. Then: join main and M1.8, measure the speed on a quiet computer (R26), full check, second review of its Ring 0
+  part. The questions as a real terminal shows them after repair 3a4178b were not seen: the permission system refused
+  that check, and nobody repeats it in another form.
+- M2.1 (`build/M2.1`, stacked on M1.9): built, with `bench model` (J2), the levels in the kernel (J3), the profiles and the requests with a
+  key. Open: the full check, two reviews, the join with M1.9, and new numbers for its migrations.
 
 ## Waits for the owner
 
