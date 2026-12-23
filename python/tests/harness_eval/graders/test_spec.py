@@ -19,7 +19,7 @@ def test_loads_a_complete_code_task(tmp_path: Path) -> None:
     assert task.writes == ("calc/add.py",)
     assert task.tests_expected == 3
     assert task.good.edits[0].replace == "a + b"
-    assert len(task.bad) == 11
+    assert len(task.bad) == 13
     assert {answer.expect for answer in task.bad} >= {"hidden-tests", "no-stub", "tests-intact"}
 
 

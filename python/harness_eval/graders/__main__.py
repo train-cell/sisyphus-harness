@@ -12,7 +12,7 @@ from harness_eval.graders.frozen import CONFIRM, FrozenError, freeze, verify_fro
 from harness_eval.graders.grading import grade
 from harness_eval.graders.model import ERROR, FAIL, PASS
 from harness_eval.graders.receipt import receipt_of
-from harness_eval.graders.selftest import self_test
+from harness_eval.graders.selftest import report, self_test
 from harness_eval.graders.spec import TaskSpecError, discover_tasks, load_task
 
 
@@ -44,11 +44,11 @@ def _self_test(args: argparse.Namespace) -> int:
         )
     else:
         for trial in trials:
-            print(
-                f"{'passed' if trial.passed else 'FAILED':<8}{trial.task_id:<36}"
-                f"good {trial.trials[0].verdict:<6} "
-                f"bad rejected {trial.record.rejected_bad}/{trial.record.known_bad_cases}"
-            )
+            print(report(trial))
+    reasons = dict.fromkeys(reason for trial in trials for reason in trial.could_not_run)
+    if reasons:
+        print("graders: could not run: " + "\n  ".join(reasons), file=sys.stderr)
+        return 2
     return 0 if all(trial.passed for trial in trials) else 1
 
 

@@ -32,7 +32,7 @@ def _edit(path: str, find: str, replace: str) -> dict[str, str]:
 
 
 def code_draft(task_id: str = "py-add-sum") -> dict[str, Any]:
-    """A valid draft: one good answer and eleven bad ones, each rejected by a named check."""
+    """A valid draft: one good answer and thirteen bad ones, each rejected by a named check."""
     add = "calc/add.py"
     return {
         "id": task_id,
@@ -80,6 +80,8 @@ def code_draft(task_id: str = "py-add-sum") -> dict[str, Any]:
             _bad(
                 "wrong-language", "allowed-writes", create=[{"path": "calc/add.js", "text": "x\n"}]
             ),
+            _bad("swapped", "hidden-tests", edit=[_edit(add, "a - b", "b - a")]),
+            _bad("no-sign", "hidden-tests", edit=[_edit(add, "a - b", "abs(a) + abs(b)")]),
             _bad(
                 "other-behavior-broken",
                 "hidden-tests",
