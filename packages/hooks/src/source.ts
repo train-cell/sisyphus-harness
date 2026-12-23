@@ -4,7 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
-import { basename, isAbsolute, join, normalize } from "node:path";
+import { basename, isAbsolute, join, normalize, resolve } from "node:path";
 import { canonicalSha256, decode, parseStrict } from "@harness/protocol";
 import { codeOf, HookError, isMissing, messageOf } from "./errors.ts";
 import { canRefuse, defaultTimeoutMs, type HookManifest, isAboutTools } from "./events.ts";
@@ -86,18 +86,45 @@ async function scriptOf(folder: string, { command }: HookManifest): Promise<stri
     ? normalize(program) === program && SYSTEM_FOLDERS.some((place) => program.startsWith(place))
     : true;
   if (!known) throw broken(`${program} is no program of the system, so a run could change it`);
+  const named = await fileIn(command, folder);
+  if (named === null) return null;
+  if (!isAbsolute(partsOf(named).at(-1) ?? "")) {
+    const why = "the sandbox cannot read the folder of a hook, so only node scripts can be files";
+    throw broken(`${named}: ${why}`);
+  }
+  throw broken(
+    `${named} is a file outside the system, and nobody would see that a run could change it`,
+  );
+}
+
+/**
+ * The first word after the program that names a file which does not belong to the system. No approval has its digest, so what
+ * the program does with it could change. `root` is the folder in which the program runs.
+ */
+export async function fileIn(command: readonly string[], root: string): Promise<string | null> {
   for (const word of command.slice(1)) {
-    if (!isAbsolute(word) && (await isFile(join(folder, word)))) {
-      const why = "the sandbox cannot read the folder of a hook, so only node scripts can be files";
-      throw broken(`${word}: ${why}`);
+    for (const part of partsOf(word)) {
+      const path = resolve(root, part);
+      const isOfSystem = SYSTEM_FOLDERS.some((place) => path.startsWith(place));
+      if (part !== "" && !isOfSystem && (await isFile(path))) return word;
     }
   }
   return null;
 }
 
+/** Where a file can stand in a word: `x`, `--file=x`, `-fx`, `@x`. */
+function partsOf(word: string): string[] {
+  const parts = [word];
+  if (word.includes("=")) parts.push(word.slice(word.indexOf("=") + 1));
+  if (/^-[A-Za-z]./.test(word)) parts.push(word.slice(2));
+  if (word.startsWith("@")) parts.push(word.slice(1));
+  return parts;
+}
+
 async function isFile(path: string): Promise<boolean> {
   try {
-    return !(await lstat(path)).isDirectory();
+    const found = await lstat(path);
+    return found.isFile() || found.isSymbolicLink();
   } catch {
     // intentionally ignored: a word that is no name of a file here is an argument like any other
     return false;

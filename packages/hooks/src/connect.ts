@@ -8,7 +8,7 @@ import { type ActionRequest, type HookInput, kernelRights, type Recheck } from "
 import { KernelHookRunner } from "./runner.ts";
 import { type HookPlaces, HookSet } from "./set.ts";
 
-export interface ConnectOptions extends HookPlaces {
+export interface ConnectOptions extends Omit<HookPlaces, "projectRoot"> {
   readonly run: RunGrant["run"];
   readonly modelId: string;
   readonly providerId: string;
@@ -31,7 +31,8 @@ export interface ConnectedHooks {
 export async function connectHooks(options: ConnectOptions): Promise<ConnectedHooks | null> {
   const { appHome, run, modelId, providerId, flags, misfit, requestsOf, onProblem } = options;
   if (!hooksAreOn(modelId, flags)) return null;
-  const set = await HookSet.open(options);
+  const { root } = run.contract.project;
+  const set = await HookSet.open({ ...options, projectRoot: root });
   for (const { manifest, problem } of set.hooks) {
     const { hook_id, event } = manifest;
     if (problem !== null) onProblem?.({ hook_id, event, text: `it is blocked: ${problem}` });

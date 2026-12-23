@@ -1,6 +1,7 @@
 /**
- * The hooks of one run. They are read once, when the run begins, and what was read is what runs until its end. Only one thing
- * reaches a run that goes on: the owner takes an approval back (plan §12: "A disabled permission is withdrawn at once").
+ * The hooks of one run. They are read once, when the run begins, and what was read is what runs until its end. Only the owner
+ * reaches a run that goes on. An approval that is taken back ends the hook (plan §12: "A disabled permission is withdrawn at
+ * once"). An approval of another version blocks it, because the kernel has the rule for the new text only.
  */
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import { codeOf, HookError, isMissing, messageOf } from "./errors.ts";
 import { type HookEvent, type HookManifest, isAboutTools } from "./events.ts";
 import { fitsTool } from "./pattern.ts";
 import { systemNode, wordsOf } from "./program.ts";
-import { type HookSource, readHook } from "./source.ts";
+import { fileIn, type HookSource, readHook } from "./source.ts";
 
 /** An approved hook. Without words it does not run, and the problem says why. */
 export interface ActiveHook {
@@ -32,32 +33,41 @@ export interface HookPlaces {
   readonly appHome: string;
   /** Folders with one folder for each hook: those of the product, then those of the user. */
   readonly folders: readonly string[];
+  /** The folder in which the hooks of a run are started. */
+  readonly projectRoot?: string;
   readonly node?: () => string;
 }
 
 type Found = { readonly source: HookSource } | { readonly problem: string };
 
 export class HookSet {
-  readonly #appHome: string;
-  readonly #hooks: readonly ActiveHook[];
+  readonly #places: HookPlaces;
+  /** What was approved when the run began, by hook ID. */
+  readonly #first: ReadonlyMap<string, Approval>;
+  #hooks: readonly ActiveHook[];
   #stamp: string;
-  #approved: ReadonlySet<string>;
 
-  private constructor(appHome: string, hooks: readonly ActiveHook[], stamp: string) {
-    this.#appHome = appHome;
+  private constructor(
+    places: HookPlaces,
+    first: ReadonlyMap<string, Approval>,
+    hooks: readonly ActiveHook[],
+    stamp: string,
+  ) {
+    this.#places = places;
+    this.#first = first;
     this.#hooks = hooks;
     this.#stamp = stamp;
-    this.#approved = new Set(hooks.map(({ manifest }) => manifest.hook_id));
   }
 
   static async open(places: HookPlaces): Promise<HookSet> {
     const stamp = await stampOf(places.appHome);
     const approvals = await readApprovals(places.appHome);
     const found = approvals.size === 0 ? new Map<string, Found>() : await findHooks(places.folders);
-    const hooks = [...approvals.values()].map((approval) =>
+    const read = [...approvals.values()].map((approval) =>
       activate(approval, found.get(approval.manifest.hook_id), places.node ?? systemNode),
     );
-    return new HookSet(places.appHome, hooks.sort(inOrder), stamp);
+    const hooks = await Promise.all(read.map((hook) => withoutFiles(hook, places.projectRoot)));
+    return new HookSet(places, approvals, hooks.sort(inOrder), stamp);
   }
 
   /** Every approved hook, in the order in which they run. */
@@ -68,25 +78,46 @@ export class HookSet {
   /** The hooks for one event, in order: the priority, then the ID. */
   async of(event: HookEvent, tool?: string): Promise<readonly ActiveHook[]> {
     await this.#look();
-    return this.#hooks.filter(({ manifest }) => {
-      if (manifest.event !== event || !this.#approved.has(manifest.hook_id)) return false;
+    const hooks = this.#hooks.filter(({ manifest }) => {
+      if (manifest.event !== event) return false;
       return !isAboutTools(event) || fitsTool(manifest.tool_pattern, tool ?? "");
     });
+    // The run can have written the file since the last time.
+    return Promise.all(hooks.map((hook) => withoutFiles(hook, this.#places.projectRoot)));
   }
 
   /** A file that cannot be read now takes nothing back: only the owner does. */
   async #look(): Promise<void> {
-    const stamp = await stampOf(this.#appHome);
+    const { appHome } = this.#places;
+    const stamp = await stampOf(appHome);
     if (stamp === this.#stamp) return;
     try {
-      const now = await readApprovals(this.#appHome);
-      // Once taken back stays taken back for this run, also when the hook is approved again.
-      this.#approved = new Set([...this.#approved].filter((id) => now.has(id)));
+      const now = await readApprovals(appHome);
+      // Once taken back or replaced stays so for this run, also when the first version is approved again.
+      this.#hooks = this.#hooks.flatMap((hook) => {
+        const { hook_id } = hook.manifest;
+        const approval = now.get(hook_id);
+        if (approval === undefined) return [];
+        if (approval.sha256 === this.#first.get(hook_id)?.sha256) return [hook];
+        const problem =
+          "the owner has approved another version of it since this run began, so start a new run";
+        return [{ manifest: hook.manifest, words: null, problem }];
+      });
       this.#stamp = stamp;
     } catch {
       // intentionally ignored: the hooks stay as they are, and the next look tries again
     }
   }
+}
+
+/** A script is pinned by its text. A program of the system is only what was approved as long as it reads no file of the project. */
+async function withoutFiles(hook: ActiveHook, root: string | undefined): Promise<ActiveHook> {
+  const { manifest, words } = hook;
+  if (words === null || root === undefined || manifest.command[0] === "node") return hook;
+  const file = await fileIn(words, root);
+  if (file === null) return hook;
+  const problem = `${file} is a file that no approval pins, so a run could change what the hook does`;
+  return { manifest, words: null, problem };
 }
 
 function inOrder({ manifest: a }: ActiveHook, { manifest: b }: ActiveHook): number {

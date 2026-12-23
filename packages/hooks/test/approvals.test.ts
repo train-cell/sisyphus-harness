@@ -116,6 +116,46 @@ describe("a run that goes on", () => {
     expect(await ids()).toEqual(["b"]);
   });
 
+  it("goes on with a hook that was approved again as it is, and stops at another version of it", async () => {
+    await approve(home, writeHook(folder, "a"));
+    await approve(home, writeHook(folder, "b"));
+    const set = await open();
+    const now = async () => (await set.of("PreToolUse", "edit")).map(({ problem }) => problem);
+    await approve(home, writeHook(folder, "a"));
+    expect(await now()).toEqual([null, null]);
+    // The rule of the kernel is for the new text now, so the old one starts no more.
+    await approve(home, writeHook(folder, "a", {}, `${SCRIPT}// νέο`));
+    const problem = expect.stringContaining("start a new run");
+    expect(await now()).toEqual([problem, null]);
+    await approve(home, writeHook(folder, "a"));
+    expect(await now()).toEqual([problem, null]);
+    await withdrawHook(home, "a");
+    expect(await now()).toEqual([null]);
+  });
+
+  it("starts no program of the system that would read a file of the project", async () => {
+    const project = newFolder();
+    const command = ["/usr/bin/perl", "guard.pl"];
+    await approve(home, writeHook(folder, "a", { command }, null));
+    const places = { appHome: home, folders: [folder], projectRoot: project };
+    const set = await HookSet.open(places);
+    const now = async () => (await set.of("PreToolUse", "edit")).map(({ words }) => words);
+    expect(await now()).toEqual([command]);
+    // The run writes it after its begin.
+    writeFileSync(join(project, "guard.pl"), "print 1;");
+    expect(await now()).toEqual([null]);
+    const [hook] = (await HookSet.open(places)).hooks;
+    expect(hook).toMatchObject({ words: null, problem: expect.stringContaining("guard.pl") });
+  });
+
+  it("starts a script also when the project has a file with its name", async () => {
+    const project = newFolder();
+    writeFileSync(join(project, "guard.mjs"), "process.exit(1)");
+    await approve(home, writeHook(folder, "a"));
+    const set = await HookSet.open({ appHome: home, folders: [folder], projectRoot: project });
+    expect(await set.of("PreToolUse", "edit")).toMatchObject([{ problem: null }]);
+  });
+
   it("keeps its hooks when the file of the approvals is damaged", async () => {
     await approve(home, writeHook(folder, "a"));
     const set = await open();

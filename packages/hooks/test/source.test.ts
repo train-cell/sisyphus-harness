@@ -97,6 +97,33 @@ describe("a command", () => {
     expect(await refused(writeHook(newFolder(), "one", extra, script))).toContain(wanted);
   });
 
+  it("that names a file somewhere else is refused, because nobody would notice a change of it", async () => {
+    const outside = newFolder();
+    const file = join(outside, "guard.pl");
+    writeFileSync(file, "print 1;");
+    symlinkSync(file, join(outside, "link"));
+    for (const word of [
+      file,
+      join(outside, "link"),
+      `${outside}/./guard.pl`,
+      `/usr/../${file}`,
+      `--file=${file}`,
+      `-f${file}`,
+      `@${file}`,
+    ]) {
+      const command = ["/usr/bin/perl", word];
+      const place = writeHook(newFolder(), "one", { command }, null);
+      expect([word, await refused(place)]).toEqual([word, expect.stringContaining("could change")]);
+    }
+    // Neither the words of a program nor what belongs to the system are files that a run can change.
+    for (const words of [["/etc/;p"], ["-n", "/x/p"], ["/usr/bin/env"], ["/dev/null"], [outside]]) {
+      const command = ["/usr/bin/sed", ...words];
+      expect(await refused(writeHook(newFolder(), "one", { command }, null))).toBe(
+        "undefined: undefined",
+      );
+    }
+  });
+
   it("with a link for a script is refused, and with bytes that are no text", async () => {
     const folder = newFolder();
     const place = writeHook(folder, "one", {}, null);
