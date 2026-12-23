@@ -100,6 +100,9 @@ signal for the death of a parent, so the kernel starts itself a second time as t
 - Measured with release builds at a load of 24: starting it takes 0.8 ms (p50) and 2.6 ms (p95), its end 3.6 and 24 ms. After SIGKILL to the kernel
   nothing was left after 88 ms (p50) and 143 ms at most, in 50 rounds with children in sessions of their own.
 
+**Limit: whoever kills the kernel and its warden at the same moment leaves the command running**, for example with `pkill -9 harness-kernel`, because
+both are the same program. The command stays inside its sandbox and keeps its limits of processor time and file size.
+
 The run itself still waits for a person, because nobody knows how far the command came.
 
 ## Secrets and devices
