@@ -168,7 +168,7 @@ fn a_removed_device_is_gone_at_once_with_everything_it_said() {
     let lease = run_in(&mut system, RUN, &project(&home), "ask");
     let (phone, token) = pair(&home, "Κινητό");
     let answered = ask_device(&mut system, "cmd-1", lease, "cp a b", &phone);
-    let waiting = ask_device(&mut system, "cmd-2", lease, "cp a c", &phone);
+    ask_device(&mut system, "cmd-2", lease, "cp a c", &phone);
     let mut device = connect(&home, &token);
     ok(
         &mut device,
