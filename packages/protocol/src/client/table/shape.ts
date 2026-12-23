@@ -16,16 +16,22 @@ export const WORKER_READ: readonly Who[] = ["owner", "system", "worker"];
 
 /**
  * How a repeat of the call behaves, as the kernel's table says (`--methods`): `command_id` answers the first answer
- * again for the same command id; `same_key` changes nothing new when repeated with the same key; `not_safe` changes
- * something again and must not be repeated after a lost connection.
+ * again for the same command ID; `same_key` changes nothing new when repeated with the same key; `not_safe` changes
+ * something again and is never repeated by the client; `none` is a read, which has no rule.
  */
-export type Repeat = "command_id" | "same_key" | "not_safe";
+export type Repeat = "command_id" | "same_key" | "not_safe" | "none";
+
+/** The names of the parameter and answer types, as the kernel prints them; `params` is null for a method without any. */
+export interface TypeNames {
+  readonly params: string | null;
+  readonly result: string;
+}
 
 export interface Spec<P, R> {
   readonly principals: readonly Who[];
   readonly writes: boolean;
-  readonly commandId: boolean;
   readonly repeat: Repeat;
+  readonly types: TypeNames;
   readonly params: Check<P>;
   readonly result: Check<R>;
 }

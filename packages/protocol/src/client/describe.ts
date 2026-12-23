@@ -1,6 +1,6 @@
 /**
- * The method table as plain JSON: for each method its principals, write flag, command_id flag, repeat behaviour and the
- * description of its parameters and answer. The Python client ships this description (python/harness_protocol/client/
+ * The method table as plain JSON: for each method its principals, write flag, repeat behaviour, the names of its
+ * parameter and answer types, and the description of its parameters and answer. The Python client ships this description (python/harness_protocol/client/
  * methods.json), and a test keeps that file equal to the typed table, so the two languages check the same rules.
  */
 import { METHODS, type MethodName } from "./methods.ts";
@@ -12,8 +12,8 @@ export function describeTable(): { methods: Record<string, unknown> } {
     methods[name] = {
       principals: spec.principals,
       writes: spec.writes,
-      command_id: spec.commandId,
       repeat: spec.repeat,
+      types: spec.types,
       params: spec.params.desc,
       result: spec.result.desc,
     };

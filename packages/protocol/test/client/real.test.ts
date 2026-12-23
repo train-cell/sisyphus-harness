@@ -108,7 +108,8 @@ describe("the real kernel", () => {
       reason: "stopped by the owner",
     });
     const answer = await client.call("run.events", { run_id: "run-cancel", after_seq: 0 });
-    expect(answer.events.map((event) => event.event_type)).toEqual(["error"]);
+    // Submitting writes a status event; cancelling then ends the run with one error event.
+    expect(answer.events.map((event) => event.event_type)).toEqual(["status", "error"]);
     const kinds: string[] = [];
     for await (const event of client.follow("run-cancel", 0, { keepAliveMs: 5000 })) {
       kinds.push(event.event_type);

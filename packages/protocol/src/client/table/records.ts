@@ -1,358 +1,227 @@
 /**
- * The `cron.*`, `memory.*`, `flags.*`, `profiles.*`, `arena.*` and `ideas.*` methods (records.rs). The records are the
- * ledger's own serde types. A page is `{items, next_cursor}`; a list without a page is a plain array.
+ * The `cron.*`, `memory.*`, `flags.*`, `profiles.*`, `arena.*` and `ideas.*` methods (records.rs). Each answer is the
+ * contract type that the kernel names (`harness-kernel --methods`), except the few shapes that are not contracts. A page
+ * is `{items, next_cursor}`; a list without a page is a plain array. Optional members are left out when they have no
+ * value (the kernel leaves them out too).
  */
 
-import type { JsonValue } from "../../reader.ts";
+import type { ContractTypes } from "../../contracts.generated.ts";
 import {
-  anyJson,
   bool,
   type Check,
+  contract,
   int,
   list,
-  literal,
   nullable,
-  num,
   object,
   oneOf,
   optional,
   str,
-  tuple,
 } from "../checks.ts";
 import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 import { type Listing, listing } from "./store.ts";
+
+type C = ContractTypes;
 
 export const ORIGINS = ["human", "harness", "imported", "upstream"] as const;
 export const IDEA_STATES = ["new", "testing", "adopted", "rejected"] as const;
 export const ARENA_PURPOSES = ["baseline", "noise", "candidate", "drift", "release"] as const;
 export const ARENA_OUTCOMES = ["solved", "failed", "timeout", "crashed"] as const;
-export const LAYERS = ["working", "episodic", "semantic", "procedural"] as const;
-export type OriginKind = (typeof ORIGINS)[number];
+
 export type IdeaState = (typeof IDEA_STATES)[number];
 export type ArenaPurpose = (typeof ARENA_PURPOSES)[number];
 export type ArenaOutcome = (typeof ARENA_OUTCOMES)[number];
-export type Layer = (typeof LAYERS)[number];
-export type ProfileStatus = "unverified" | "verified" | "retired";
 
 export interface Page<T> {
   readonly items: T[];
   readonly next_cursor: string | null;
 }
-export interface JobRecord {
-  readonly job_id: string;
-  readonly name: string;
-  readonly enabled: boolean;
-  readonly consecutive_failures: number;
-  readonly last_run_utc: string | null;
-  readonly next_run_utc: string | null;
+
+/** The shapes of this namespace that are not contract types. */
+export interface IndexSync {
+  readonly indexed: number;
+  readonly removed: number;
+  readonly unindexed: string[];
 }
-export interface ExecutionRecord {
-  readonly exec_id: string;
+export interface ArmOutcomeCount {
+  readonly arm: string;
+  readonly outcome: string;
+  readonly count: number;
+}
+export interface ArmCounts {
+  readonly counts: ArmOutcomeCount[];
+}
+export interface NewJob {
+  readonly job_id?: string | null;
+  readonly name: string;
+  readonly trigger: C["CronTrigger"];
+  readonly timezone: string;
+  readonly origin_kind: C["CronOriginKind"];
+  readonly blueprint_sha256: string;
+  readonly delivery_channel?: string | null;
+  readonly quiet_hours?: C["QuietHours"] | null;
+  readonly missed_run_policy: C["MissedRunPolicy"];
+  readonly permissions: C["PermissionGrant"][];
+  readonly next_run_utc?: string | null;
+}
+export interface JobStateChange {
+  readonly job_id: string;
+  readonly expected?: boolean;
+}
+export interface JobRef {
+  readonly job_id: string;
+}
+export interface ExecutionReport {
   readonly job_id: string;
   readonly scheduled_utc: string;
-  readonly lease_epoch: number;
-  readonly status: string;
-  readonly tokens_used: number | null;
+  readonly started_utc: string;
+  readonly finished_utc: string;
+  readonly ok: boolean;
+  readonly tokens_used: number;
 }
-export interface FlagRow {
+export interface ProjectRef {
+  readonly project_id: string;
+}
+export interface NoteSearch {
+  readonly project_id: string;
+  readonly query: string;
+  readonly for_ai: boolean;
+  readonly limit: number;
+}
+export interface NoteRef {
+  readonly note_id: string;
+}
+export type ProbationList = Listing & { readonly project_id: string };
+export interface FlagRef {
   readonly flag_id: string;
   readonly model_id: string;
-  readonly value: JsonValue;
-  readonly proven_benefit: boolean;
-  readonly evidence_run_id: string | null;
-  readonly times_fired_30d: number;
-  readonly updated_at: string;
 }
-export interface ProfileRecord {
+export interface FlagSetting {
+  readonly flag_id: string;
+  readonly model_id: string;
+  readonly value: C["FlagValue"];
+  readonly default_value: C["FlagValue"];
+  readonly proven_benefit: boolean;
+  readonly evidence_run_id?: string;
+  readonly expected?: string;
+}
+export interface ProfileRef {
+  readonly profile_id: string;
+}
+export interface ProfileStage {
   readonly profile_id: string;
   readonly model_id: string;
   readonly model_version: string;
-  readonly status: ProfileStatus;
-  readonly settings: JsonValue;
-  readonly evidence_run_id: string | null;
-  readonly updated_at: string;
+  readonly settings: C["ProfileSettings"];
+  readonly expected?: string;
 }
-export interface NoteRecord {
-  readonly note_id: string;
-  readonly rel_path: string;
-  readonly project_id: string;
-  readonly layer: Layer;
-  readonly title: string;
-  readonly content_sha256: string;
-  readonly valid_from: string;
-  readonly valid_to: string | null;
-  readonly expired_reason: string | null;
-  readonly pinned: boolean;
-  readonly ai_visible: boolean;
-  readonly probation: boolean;
-  readonly tags: string[];
+export interface ArenaResultRequest {
+  readonly arena_run_id: string;
+  readonly result: C["ArenaAttempt"];
 }
-export interface IdeaCard {
-  readonly idea_id: string;
+export interface ExperimentRef {
+  readonly experiment_id: string;
+}
+export interface IdeaAdd {
   readonly source_url: string;
-  readonly source_version: string | null;
-  readonly license: string | null;
+  readonly source_version?: string | null;
+  readonly license?: string | null;
   readonly summary: string;
-  readonly state: IdeaState;
-  readonly reason: string | null;
-  readonly created_at: string;
 }
-/** One row of `arena.report`: the outcome, its class and its count, in the order the ledger returns them. */
-export type OutcomeCount = [string, string, number];
+export interface IdeaMove {
+  readonly idea_id: string;
+  readonly to: IdeaState;
+  readonly reason?: string | null;
+  readonly expected?: string | null;
+}
 
 export interface RecordMethods {
-  "cron.list": { params: Listing; result: Page<JobRecord> };
-  "cron.register": {
-    params: {
-      job_id?: string | null;
-      name: string;
-      schedule_expr: string;
-      timezone: string;
-      origin: OriginKind;
-      blueprint_sha256: string;
-      delivery_channel?: string | null;
-      quiet_hours?: JsonValue | null;
-      next_run_utc?: string | null;
-    };
-    result: JobRecord;
-  };
-  "cron.pause": { params: { job_id: string }; result: JobRecord };
-  "cron.resume": { params: { job_id: string }; result: JobRecord };
-  "cron.record_execution": {
-    params: {
-      job_id: string;
-      scheduled_utc: string;
-      started_utc: string;
-      finished_utc: string;
-      ok: boolean;
-      tokens_used: number;
-    };
-    result: ExecutionRecord;
-  };
-  "cron.history": { params: { job_id: string }; result: ExecutionRecord[] };
-  "memory.index_sync": {
-    params: { project_id: string };
-    result: { indexed: number; removed: number; unindexed: string[] };
-  };
-  "memory.fts_search": {
-    params: { project_id: string; query: string; for_ai: boolean; limit: number };
-    result: NoteRecord[];
-  };
-  "memory.get_note": { params: { note_id: string }; result: NoteRecord };
-  "memory.list_probation": {
-    params: Listing & { project_id: string };
-    result: Page<NoteRecord>;
-  };
-  "flags.list": { params: Listing; result: Page<FlagRow> };
-  "flags.get": {
-    params: { flag_id: string; model_id: string };
-    result: { enabled: boolean; times_fired: number };
-  };
-  "flags.set": {
-    params: {
-      flag_id: string;
-      model_id: string;
-      enabled: boolean;
-      proven_benefit: boolean;
-      evidence_run_id?: string | null;
-    };
-    result: { saved: true };
-  };
-  "profiles.list": { params: Listing; result: Page<ProfileRecord> };
-  "profiles.get": { params: { profile_id: string }; result: ProfileRecord };
-  "profiles.stage": {
-    params: { profile_id: string; model_id: string; model_version: string; settings: JsonValue };
-    result: ProfileRecord;
-  };
+  "cron.list": { params: Listing; result: Page<C["CronJob"]> };
+  "cron.register": { params: NewJob; result: C["CronJob"] };
+  "cron.pause": { params: JobStateChange; result: C["CronJob"] };
+  "cron.resume": { params: JobStateChange; result: C["CronJob"] };
+  "cron.record_execution": { params: ExecutionReport; result: C["CronExecution"] };
+  "cron.history": { params: JobRef; result: C["CronExecution"][] };
+  "memory.index_sync": { params: ProjectRef; result: IndexSync };
+  "memory.fts_search": { params: NoteSearch; result: C["MemoryHit"][] };
+  "memory.get_note": { params: NoteRef; result: C["NoteHeader"] };
+  "memory.list_probation": { params: ProbationList; result: Page<C["NoteHeader"]> };
+  "flags.list": { params: Listing; result: Page<C["FeatureFlag"]> };
+  "flags.get": { params: FlagRef; result: C["FeatureFlag"] };
+  "flags.set": { params: FlagSetting; result: C["FeatureFlag"] };
+  "profiles.list": { params: Listing; result: Page<C["ModelProfile"]> };
+  "profiles.get": { params: ProfileRef; result: C["ModelProfile"] };
+  "profiles.stage": { params: ProfileStage; result: C["ModelProfile"] };
   "arena.register_experiment": {
-    params: {
-      experiment_id: string;
-      hypothesis: string;
-      primary_outcome: string;
-      margin: number;
-      max_attempts: number;
-      stopping_rule: string;
-      scorer_sha256: string;
-      registered_utc: string;
-    };
-    result: { registered: true };
+    params: C["ExperimentRegistration"];
+    result: C["ExperimentRegistration"];
   };
-  "arena.record_run": {
-    params: {
-      arena_run_id: string;
-      experiment_id?: string | null;
-      purpose: ArenaPurpose;
-      arm: string;
-      model_id: string;
-      suite_id: string;
-      suite_sha256: string;
-      started_utc: string;
-    };
-    result: { started: true };
-  };
-  "arena.record_result": {
-    params: {
-      arena_run_id: string;
-      result: {
-        task_id: string;
-        repetition: number;
-        outcome: ArenaOutcome;
-        cost_usd?: number | null;
-        input_uncached_tokens?: number | null;
-        input_cached_tokens?: number | null;
-        output_tokens?: number | null;
-        turns?: number | null;
-        tool_errors?: number | null;
-        wall_ms?: number | null;
-        evidence_sha256: string;
-      };
-    };
-    result: { recorded: true };
-  };
-  "arena.report": {
-    params: { experiment_id: string };
-    result: { counts: OutcomeCount[] };
-  };
-  "ideas.list": { params: Listing; result: Page<IdeaCard> };
-  "ideas.add": {
-    params: {
-      source_url: string;
-      source_version?: string | null;
-      license?: string | null;
-      summary: string;
-    };
-    result: IdeaCard;
-  };
-  "ideas.resolve": {
-    params: { idea_id: string; to: IdeaState; reason?: string | null };
-    result: IdeaCard;
-  };
+  "arena.record_run": { params: C["ArenaRun"]; result: C["ArenaRun"] };
+  "arena.record_result": { params: ArenaResultRequest; result: C["ArenaAttempt"] };
+  "arena.report": { params: ExperimentRef; result: ArmCounts };
+  "ideas.list": { params: Listing; result: Page<C["IdeaCard"]> };
+  "ideas.add": { params: IdeaAdd; result: C["IdeaCard"] };
+  "ideas.resolve": { params: IdeaMove; result: C["IdeaCard"] };
 }
 
-const origin = oneOf<OriginKind>(...ORIGINS);
 const ideaState = oneOf<IdeaState>(...IDEA_STATES);
-const layer = oneOf<Layer>(...LAYERS);
-const profileStatus = oneOf<ProfileStatus>("unverified", "verified", "retired");
-const json = anyJson;
 
 /** A page of records: the records, and the cursor of the next page. */
 function page<T>(item: Check<T>): Check<Page<T>> {
   return object<Page<T>>({ items: list(item), next_cursor: nullable(str) });
 }
-/** A record the ledger writes: no extra keys, and every nullable field present (null when empty). */
-function record<T extends object>(shape: Parameters<typeof object<T>>[0]): Check<T> {
-  return object<T>(shape);
-}
-
-const jobRecord = record<JobRecord>({
-  job_id: str,
-  name: str,
-  enabled: bool,
-  consecutive_failures: int,
-  last_run_utc: nullable(str),
-  next_run_utc: nullable(str),
-});
-const executionRecord = record<ExecutionRecord>({
-  exec_id: str,
-  job_id: str,
-  scheduled_utc: str,
-  lease_epoch: int,
-  status: str,
-  tokens_used: nullable(int),
-});
-const flagRow = record<FlagRow>({
-  flag_id: str,
-  model_id: str,
-  value: json,
-  proven_benefit: bool,
-  evidence_run_id: nullable(str),
-  times_fired_30d: int,
-  updated_at: str,
-});
-const profileRecord = record<ProfileRecord>({
-  profile_id: str,
-  model_id: str,
-  model_version: str,
-  status: profileStatus,
-  settings: json,
-  evidence_run_id: nullable(str),
-  updated_at: str,
-});
-const noteRecord = record<NoteRecord>({
-  note_id: str,
-  rel_path: str,
-  project_id: str,
-  layer,
-  title: str,
-  content_sha256: str,
-  valid_from: str,
-  valid_to: nullable(str),
-  expired_reason: nullable(str),
-  pinned: bool,
-  ai_visible: bool,
-  probation: bool,
-  tags: list(str),
-});
-const ideaCard = record<IdeaCard>({
-  idea_id: str,
-  source_url: str,
-  source_version: nullable(str),
-  license: nullable(str),
-  summary: str,
-  state: ideaState,
-  reason: nullable(str),
-  created_at: str,
-});
 
 export const recordSpecs: Specs<RecordMethods> = {
   "cron.list": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "Listing", result: "CronPage" },
     params: listing,
-    result: page(jobRecord),
+    result: page(contract("CronJob")),
   },
   "cron.register": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
-    params: object<RecordMethods["cron.register"]["params"]>({
+    repeat: "command_id",
+    types: { params: "NewJob", result: "CronJob" },
+    params: object<NewJob>({
       job_id: optional(nullable(str)),
       name: str,
-      schedule_expr: str,
+      trigger: contract("CronTrigger"),
       timezone: str,
-      origin,
+      origin_kind: contract("CronOriginKind"),
       blueprint_sha256: str,
       delivery_channel: optional(nullable(str)),
-      quiet_hours: optional(nullable(json)),
+      quiet_hours: optional(nullable(contract("QuietHours"))),
+      missed_run_policy: contract("MissedRunPolicy"),
+      permissions: list(contract("PermissionGrant")),
       next_run_utc: optional(nullable(str)),
     }),
-    result: jobRecord,
+    result: contract("CronJob"),
   },
   "cron.pause": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
-    params: object<{ job_id: string }>({ job_id: str }),
-    result: jobRecord,
+    repeat: "command_id",
+    types: { params: "JobStateChange", result: "CronJob" },
+    params: object<JobStateChange>({ job_id: str, expected: optional(bool) }),
+    result: contract("CronJob"),
   },
   "cron.resume": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
-    params: object<{ job_id: string }>({ job_id: str }),
-    result: jobRecord,
+    repeat: "command_id",
+    types: { params: "JobStateChange", result: "CronJob" },
+    params: object<JobStateChange>({ job_id: str, expected: optional(bool) }),
+    result: contract("CronJob"),
   },
   "cron.record_execution": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
-    params: object<RecordMethods["cron.record_execution"]["params"]>({
+    repeat: "command_id",
+    types: { params: "ExecutionReport", result: "CronExecution" },
+    params: object<ExecutionReport>({
       job_id: str,
       scheduled_utc: str,
       started_utc: str,
@@ -360,218 +229,180 @@ export const recordSpecs: Specs<RecordMethods> = {
       ok: bool,
       tokens_used: int,
     }),
-    result: executionRecord,
+    result: contract("CronExecution"),
   },
   "cron.history": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
-    params: object<{ job_id: string }>({ job_id: str }),
-    result: list(executionRecord),
+    repeat: "none",
+    types: { params: "JobRef", result: "[CronExecution]" },
+    params: object<JobRef>({ job_id: str }),
+    result: list(contract("CronExecution")),
   },
   "memory.index_sync": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
-    params: object<{ project_id: string }>({ project_id: str }),
-    result: object<RecordMethods["memory.index_sync"]["result"]>({
-      indexed: int,
-      removed: int,
-      unindexed: list(str),
-    }),
+    repeat: "command_id",
+    types: { params: "ProjectRef", result: "IndexSync" },
+    params: object<ProjectRef>({ project_id: str }),
+    result: object<IndexSync>({ indexed: int, removed: int, unindexed: list(str) }),
   },
   "memory.fts_search": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
-    params: object<RecordMethods["memory.fts_search"]["params"]>({
-      project_id: str,
-      query: str,
-      for_ai: bool,
-      limit: int,
-    }),
-    result: list(noteRecord),
+    repeat: "none",
+    types: { params: "NoteSearch", result: "[MemoryHit]" },
+    params: object<NoteSearch>({ project_id: str, query: str, for_ai: bool, limit: int }),
+    result: list(contract("MemoryHit")),
   },
   "memory.get_note": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
-    params: object<{ note_id: string }>({ note_id: str }),
-    result: noteRecord,
+    repeat: "none",
+    types: { params: "NoteRef", result: "NoteHeader" },
+    params: object<NoteRef>({ note_id: str }),
+    result: contract("NoteHeader"),
   },
   "memory.list_probation": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
-    params: object<RecordMethods["memory.list_probation"]["params"]>({
+    repeat: "none",
+    types: { params: "ProbationList", result: "ProbationPage" },
+    params: object<ProbationList>({
       project_id: str,
       limit: optional(int),
       cursor: optional(nullable(str)),
     }),
-    result: page(noteRecord),
+    result: page(contract("NoteHeader")),
   },
   "flags.list": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "Listing", result: "FlagPage" },
     params: listing,
-    result: page(flagRow),
+    result: page(contract("FeatureFlag")),
   },
   "flags.get": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
-    params: object<RecordMethods["flags.get"]["params"]>({ flag_id: str, model_id: str }),
-    result: object<RecordMethods["flags.get"]["result"]>({ enabled: bool, times_fired: int }),
+    repeat: "none",
+    types: { params: "FlagRef", result: "FeatureFlag" },
+    params: object<FlagRef>({ flag_id: str, model_id: str }),
+    result: contract("FeatureFlag"),
   },
   "flags.set": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
-    params: object<RecordMethods["flags.set"]["params"]>({
+    repeat: "command_id",
+    types: { params: "FlagSetting", result: "FeatureFlag" },
+    params: object<FlagSetting>({
       flag_id: str,
       model_id: str,
-      enabled: bool,
+      value: contract("FlagValue"),
+      default_value: contract("FlagValue"),
       proven_benefit: bool,
-      evidence_run_id: optional(nullable(str)),
+      evidence_run_id: optional(str),
+      expected: optional(str),
     }),
-    result: object<{ saved: true }>({ saved: literal(true) }),
+    result: contract("FeatureFlag"),
   },
   "profiles.list": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "Listing", result: "ProfilePage" },
     params: listing,
-    result: page(profileRecord),
+    result: page(contract("ModelProfile")),
   },
   "profiles.get": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
-    params: object<{ profile_id: string }>({ profile_id: str }),
-    result: profileRecord,
+    repeat: "none",
+    types: { params: "ProfileRef", result: "ModelProfile" },
+    params: object<ProfileRef>({ profile_id: str }),
+    result: contract("ModelProfile"),
   },
   "profiles.stage": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
-    params: object<RecordMethods["profiles.stage"]["params"]>({
+    repeat: "command_id",
+    types: { params: "ProfileStage", result: "ModelProfile" },
+    params: object<ProfileStage>({
       profile_id: str,
       model_id: str,
       model_version: str,
-      settings: json,
+      settings: contract("ProfileSettings"),
+      expected: optional(str),
     }),
-    result: profileRecord,
+    result: contract("ModelProfile"),
   },
   "arena.register_experiment": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
-    params: object<RecordMethods["arena.register_experiment"]["params"]>({
-      experiment_id: str,
-      hypothesis: str,
-      primary_outcome: str,
-      margin: num,
-      max_attempts: int,
-      stopping_rule: str,
-      scorer_sha256: str,
-      registered_utc: str,
-    }),
-    result: object<{ registered: true }>({ registered: literal(true) }),
+    repeat: "command_id",
+    types: { params: "ExperimentRegistration", result: "ExperimentRegistration" },
+    params: contract("ExperimentRegistration"),
+    result: contract("ExperimentRegistration"),
   },
   "arena.record_run": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
-    params: object<RecordMethods["arena.record_run"]["params"]>({
-      arena_run_id: str,
-      experiment_id: optional(nullable(str)),
-      purpose: oneOf<ArenaPurpose>(...ARENA_PURPOSES),
-      arm: str,
-      model_id: str,
-      suite_id: str,
-      suite_sha256: str,
-      started_utc: str,
-    }),
-    result: object<{ started: true }>({ started: literal(true) }),
+    repeat: "command_id",
+    types: { params: "ArenaRun", result: "ArenaRun" },
+    params: contract("ArenaRun"),
+    result: contract("ArenaRun"),
   },
   "arena.record_result": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
-    params: object<RecordMethods["arena.record_result"]["params"]>({
-      arena_run_id: str,
-      result: object<RecordMethods["arena.record_result"]["params"]["result"]>({
-        task_id: str,
-        repetition: int,
-        outcome: oneOf<ArenaOutcome>(...ARENA_OUTCOMES),
-        cost_usd: optional(nullable(num)),
-        input_uncached_tokens: optional(nullable(int)),
-        input_cached_tokens: optional(nullable(int)),
-        output_tokens: optional(nullable(int)),
-        turns: optional(nullable(int)),
-        tool_errors: optional(nullable(int)),
-        wall_ms: optional(nullable(int)),
-        evidence_sha256: str,
-      }),
-    }),
-    result: object<{ recorded: true }>({ recorded: literal(true) }),
+    repeat: "command_id",
+    types: { params: "ArenaResultRequest", result: "ArenaAttempt" },
+    params: object<ArenaResultRequest>({ arena_run_id: str, result: contract("ArenaAttempt") }),
+    result: contract("ArenaAttempt"),
   },
   "arena.report": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
-    params: object<{ experiment_id: string }>({ experiment_id: str }),
-    result: object<{ counts: OutcomeCount[] }>({
-      counts: list(tuple<OutcomeCount>(str, str, int)),
+    repeat: "none",
+    types: { params: "ExperimentRef", result: "ArmCounts" },
+    params: object<ExperimentRef>({ experiment_id: str }),
+    result: object<ArmCounts>({
+      counts: list(object<ArmOutcomeCount>({ arm: str, outcome: str, count: int })),
     }),
   },
   "ideas.list": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "Listing", result: "IdeaPage" },
     params: listing,
-    result: page(ideaCard),
+    result: page(contract("IdeaCard")),
   },
   "ideas.add": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
-    params: object<RecordMethods["ideas.add"]["params"]>({
+    repeat: "command_id",
+    types: { params: "IdeaAdd", result: "IdeaCard" },
+    params: object<IdeaAdd>({
       source_url: str,
       source_version: optional(nullable(str)),
       license: optional(nullable(str)),
       summary: str,
     }),
-    result: ideaCard,
+    result: contract("IdeaCard"),
   },
   "ideas.resolve": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
-    params: object<RecordMethods["ideas.resolve"]["params"]>({
+    repeat: "command_id",
+    types: { params: "IdeaMove", result: "IdeaCard" },
+    params: object<IdeaMove>({
       idea_id: str,
       to: ideaState,
       reason: optional(nullable(str)),
+      expected: optional(nullable(str)),
     }),
-    result: ideaCard,
+    result: contract("IdeaCard"),
   },
 };

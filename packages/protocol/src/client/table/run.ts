@@ -28,7 +28,7 @@ export interface EffectRecord {
 
 export interface RunMethods {
   "run.submit": {
-    params: { command_id: string; contract: TaskContract };
+    params: { command_id?: string; contract: TaskContract };
     result: { run: Run; run_token: string };
   };
   "run.get": { params: { run_id: string }; result: Run };
@@ -44,7 +44,7 @@ export interface RunMethods {
   };
   "run.cancel": { params: CancelRequest; result: { run: Run } };
   "run.resume": {
-    params: { command_id: string; run_id: string };
+    params: { command_id?: string; run_id: string };
     result: { run: Run; run_token: string };
   };
   "run.review": { params: { run_id: string }; result: { run: Run; effects: EffectRecord[] } };
@@ -71,10 +71,10 @@ export const runSpecs: Specs<RunMethods> = {
   "run.submit": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: true,
     repeat: "command_id",
+    types: { params: "RunSubmit", result: "RunWithToken" },
     params: object<RunMethods["run.submit"]["params"]>({
-      command_id: contract("Id"),
+      command_id: optional(contract("Id")),
       contract: contract("TaskContract"),
     }),
     result: object<RunMethods["run.submit"]["result"]>({ run: contract("Run"), run_token: str }),
@@ -82,16 +82,16 @@ export const runSpecs: Specs<RunMethods> = {
   "run.get": {
     principals: WORKER_READ,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "RunRef", result: "Run" },
     params: object<RunMethods["run.get"]["params"]>({ run_id: contract("Id") }),
     result: contract("Run"),
   },
   "run.events": {
     principals: WORKER_READ,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "EventsRequest", result: "EventsReply" },
     params: object<RunMethods["run.events"]["params"]>({
       run_id: contract("Id"),
       after_seq: optional(int),
@@ -111,18 +111,18 @@ export const runSpecs: Specs<RunMethods> = {
   "run.cancel": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: true,
     repeat: "command_id",
+    types: { params: "CancelRequest", result: "RunReply" },
     params: contract("CancelRequest"),
     result: object<{ run: Run }>({ run: contract("Run") }),
   },
   "run.resume": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: true,
     repeat: "command_id",
+    types: { params: "ResumeRequest", result: "RunWithToken" },
     params: object<RunMethods["run.resume"]["params"]>({
-      command_id: contract("Id"),
+      command_id: optional(contract("Id")),
       run_id: contract("Id"),
     }),
     result: object<RunMethods["run.resume"]["result"]>({ run: contract("Run"), run_token: str }),
@@ -130,8 +130,8 @@ export const runSpecs: Specs<RunMethods> = {
   "run.review": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "RunRef", result: "ReviewReply" },
     params: object<RunMethods["run.review"]["params"]>({ run_id: contract("Id") }),
     result: object<RunMethods["run.review"]["result"]>({
       run: contract("Run"),
@@ -141,8 +141,8 @@ export const runSpecs: Specs<RunMethods> = {
   "run.receipt": {
     principals: WORKER_READ,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "RunRef", result: "ReceiptReply" },
     params: object<RunMethods["run.receipt"]["params"]>({ run_id: contract("Id") }),
     result: object<RunMethods["run.receipt"]["result"]>({
       run_id: str,
@@ -152,8 +152,8 @@ export const runSpecs: Specs<RunMethods> = {
   "run.reconcile": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "command_id",
+    types: { params: "ReconcileRequest", result: "EffectRecord" },
     params: object<RunMethods["run.reconcile"]["params"]>({
       run_id: contract("Id"),
       effect_id: contract("Id"),

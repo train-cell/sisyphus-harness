@@ -96,8 +96,8 @@ export const storeSpecs: Specs<StoreMethods> = {
   "store.put_blob": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
     repeat: "same_key",
+    types: { params: "BlobPut", result: "BlobStored" },
     params: object<StoreMethods["store.put_blob"]["params"]>({
       project_id: contract("Id"),
       retention_class: retention,
@@ -113,8 +113,8 @@ export const storeSpecs: Specs<StoreMethods> = {
   "store.get_blob": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "BlobRange", result: "BlobBytes" },
     params: object<StoreMethods["store.get_blob"]["params"]>({
       sha256: contract("Sha256"),
       project_id: contract("Id"),
@@ -133,8 +133,8 @@ export const storeSpecs: Specs<StoreMethods> = {
   "store.list_artifacts": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "Listing", result: "ArtifactPage" },
     params: listing,
     result: object<StoreMethods["store.list_artifacts"]["result"]>({
       items: list(
@@ -149,8 +149,8 @@ export const storeSpecs: Specs<StoreMethods> = {
   "store.list_organs": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "Listing", result: "OrganPage" },
     params: listing,
     result: object<StoreMethods["store.list_organs"]["result"]>({
       items: list(contract("Id")),
@@ -160,16 +160,16 @@ export const storeSpecs: Specs<StoreMethods> = {
   "store.get_manifest": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "ArtifactRef", result: "ArtifactManifest" },
     params: artifactRef,
     result: contract("ArtifactManifest"),
   },
   "store.stage_candidate": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
+    repeat: "command_id",
+    types: { params: "StageCandidate", result: "StagedVersion" },
     params: object<StoreMethods["store.stage_candidate"]["params"]>({
       candidate: str,
       manifest: contract("ArtifactManifest"),
@@ -182,24 +182,24 @@ export const storeSpecs: Specs<StoreMethods> = {
   "store.approve_and_promote": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
+    repeat: "command_id",
+    types: { params: "ArtifactRef", result: "none" },
     params: artifactRef,
     result: never,
   },
   "store.rollback": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "command_id",
+    types: { params: "ArtifactRef", result: "RollbackReceipt" },
     params: artifactRef,
     result: contract("RollbackReceipt"),
   },
   "store.check_drift": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "ArtifactId", result: "DriftReport" },
     params: artifactOnly,
     result: object<StoreMethods["store.check_drift"]["result"]>({
       artifact_id: contract("Id"),
@@ -212,8 +212,8 @@ export const storeSpecs: Specs<StoreMethods> = {
   "store.archive_organ": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "command_id",
+    types: { params: "ArtifactId", result: "OrganArchived" },
     params: artifactOnly,
     result: object<StoreMethods["store.archive_organ"]["result"]>({
       artifact_id: contract("Id"),
@@ -223,8 +223,8 @@ export const storeSpecs: Specs<StoreMethods> = {
   "store.restore_organ": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "command_id",
+    types: { params: "ArtifactId", result: "OrganRestored" },
     params: artifactOnly,
     result: object<StoreMethods["store.restore_organ"]["result"]>({
       artifact_id: contract("Id"),

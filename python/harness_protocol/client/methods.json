@@ -5,110 +5,29 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "ArenaResultRequest",
+        "result": "ArenaAttempt"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "arena_run_id": {
-            "t": "str"
-          },
-          "result": {
-            "t": "object",
-            "fields": {
-              "task_id": {
-                "t": "str"
-              },
-              "repetition": {
-                "t": "int"
-              },
-              "outcome": {
-                "t": "enum",
-                "v": [
-                  "solved",
-                  "failed",
-                  "timeout",
-                  "crashed"
-                ]
-              },
-              "cost_usd": {
-                "t": "optional",
-                "of": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "num"
-                  }
-                }
-              },
-              "input_uncached_tokens": {
-                "t": "optional",
-                "of": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "int"
-                  }
-                }
-              },
-              "input_cached_tokens": {
-                "t": "optional",
-                "of": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "int"
-                  }
-                }
-              },
-              "output_tokens": {
-                "t": "optional",
-                "of": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "int"
-                  }
-                }
-              },
-              "turns": {
-                "t": "optional",
-                "of": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "int"
-                  }
-                }
-              },
-              "tool_errors": {
-                "t": "optional",
-                "of": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "int"
-                  }
-                }
-              },
-              "wall_ms": {
-                "t": "optional",
-                "of": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "int"
-                  }
-                }
-              },
-              "evidence_sha256": {
-                "t": "str"
-              }
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "arena_run_id": {
+              "t": "str"
+            },
+            "result": {
+              "t": "contract",
+              "name": "ArenaAttempt"
             }
           }
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "recorded": {
-            "t": "lit",
-            "v": true
-          }
-        }
+        "t": "contract",
+        "name": "ArenaAttempt"
       }
     },
     "arena.record_run": {
@@ -116,58 +35,21 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "ArenaRun",
+        "result": "ArenaRun"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "arena_run_id": {
-            "t": "str"
-          },
-          "experiment_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
-              "of": {
-                "t": "str"
-              }
-            }
-          },
-          "purpose": {
-            "t": "enum",
-            "v": [
-              "baseline",
-              "noise",
-              "candidate",
-              "drift",
-              "release"
-            ]
-          },
-          "arm": {
-            "t": "str"
-          },
-          "model_id": {
-            "t": "str"
-          },
-          "suite_id": {
-            "t": "str"
-          },
-          "suite_sha256": {
-            "t": "str"
-          },
-          "started_utc": {
-            "t": "str"
-          }
+        "t": "command",
+        "of": {
+          "t": "contract",
+          "name": "ArenaRun"
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "started": {
-            "t": "lit",
-            "v": true
-          }
-        }
+        "t": "contract",
+        "name": "ArenaRun"
       }
     },
     "arena.register_experiment": {
@@ -175,45 +57,21 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "ExperimentRegistration",
+        "result": "ExperimentRegistration"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "experiment_id": {
-            "t": "str"
-          },
-          "hypothesis": {
-            "t": "str"
-          },
-          "primary_outcome": {
-            "t": "str"
-          },
-          "margin": {
-            "t": "num"
-          },
-          "max_attempts": {
-            "t": "int"
-          },
-          "stopping_rule": {
-            "t": "str"
-          },
-          "scorer_sha256": {
-            "t": "str"
-          },
-          "registered_utc": {
-            "t": "str"
-          }
+        "t": "command",
+        "of": {
+          "t": "contract",
+          "name": "ExperimentRegistration"
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "registered": {
-            "t": "lit",
-            "v": true
-          }
-        }
+        "t": "contract",
+        "name": "ExperimentRegistration"
       }
     },
     "arena.report": {
@@ -222,8 +80,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "ExperimentRef",
+        "result": "ArmCounts"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -238,18 +99,18 @@
           "counts": {
             "t": "list",
             "of": {
-              "t": "tuple",
-              "items": [
-                {
+              "t": "object",
+              "fields": {
+                "arm": {
                   "t": "str"
                 },
-                {
+                "outcome": {
                   "t": "str"
                 },
-                {
+                "count": {
                   "t": "int"
                 }
-              ]
+              }
             }
           }
         }
@@ -261,8 +122,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "JobRef",
+        "result": "[CronExecution]"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -274,30 +138,8 @@
       "result": {
         "t": "list",
         "of": {
-          "t": "object",
-          "fields": {
-            "exec_id": {
-              "t": "str"
-            },
-            "job_id": {
-              "t": "str"
-            },
-            "scheduled_utc": {
-              "t": "str"
-            },
-            "lease_epoch": {
-              "t": "int"
-            },
-            "status": {
-              "t": "str"
-            },
-            "tokens_used": {
-              "t": "nullable",
-              "of": {
-                "t": "int"
-              }
-            }
-          }
+          "t": "contract",
+          "name": "CronExecution"
         }
       }
     },
@@ -307,8 +149,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "CronPage"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -335,33 +180,8 @@
           "items": {
             "t": "list",
             "of": {
-              "t": "object",
-              "fields": {
-                "job_id": {
-                  "t": "str"
-                },
-                "name": {
-                  "t": "str"
-                },
-                "enabled": {
-                  "t": "bool"
-                },
-                "consecutive_failures": {
-                  "t": "int"
-                },
-                "last_run_utc": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "str"
-                  }
-                },
-                "next_run_utc": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "str"
-                  }
-                }
-              }
+              "t": "contract",
+              "name": "CronJob"
             }
           },
           "next_cursor": {
@@ -379,44 +199,31 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "JobStateChange",
+        "result": "CronJob"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "job_id": {
-            "t": "str"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "job_id": {
+              "t": "str"
+            },
+            "expected": {
+              "t": "optional",
+              "of": {
+                "t": "bool"
+              }
+            }
           }
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "job_id": {
-            "t": "str"
-          },
-          "name": {
-            "t": "str"
-          },
-          "enabled": {
-            "t": "bool"
-          },
-          "consecutive_failures": {
-            "t": "int"
-          },
-          "last_run_utc": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "next_run_utc": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          }
-        }
+        "t": "contract",
+        "name": "CronJob"
       }
     },
     "cron.record_execution": {
@@ -424,56 +231,40 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
-      "params": {
-        "t": "object",
-        "fields": {
-          "job_id": {
-            "t": "str"
-          },
-          "scheduled_utc": {
-            "t": "str"
-          },
-          "started_utc": {
-            "t": "str"
-          },
-          "finished_utc": {
-            "t": "str"
-          },
-          "ok": {
-            "t": "bool"
-          },
-          "tokens_used": {
-            "t": "int"
-          }
-        }
+      "repeat": "command_id",
+      "types": {
+        "params": "ExecutionReport",
+        "result": "CronExecution"
       },
-      "result": {
-        "t": "object",
-        "fields": {
-          "exec_id": {
-            "t": "str"
-          },
-          "job_id": {
-            "t": "str"
-          },
-          "scheduled_utc": {
-            "t": "str"
-          },
-          "lease_epoch": {
-            "t": "int"
-          },
-          "status": {
-            "t": "str"
-          },
-          "tokens_used": {
-            "t": "nullable",
-            "of": {
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "job_id": {
+              "t": "str"
+            },
+            "scheduled_utc": {
+              "t": "str"
+            },
+            "started_utc": {
+              "t": "str"
+            },
+            "finished_utc": {
+              "t": "str"
+            },
+            "ok": {
+              "t": "bool"
+            },
+            "tokens_used": {
               "t": "int"
             }
           }
         }
+      },
+      "result": {
+        "t": "contract",
+        "name": "CronExecution"
       }
     },
     "cron.register": {
@@ -482,98 +273,87 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "NewJob",
+        "result": "CronJob"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "job_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "job_id": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "name": {
-            "t": "str"
-          },
-          "schedule_expr": {
-            "t": "str"
-          },
-          "timezone": {
-            "t": "str"
-          },
-          "origin": {
-            "t": "enum",
-            "v": [
-              "human",
-              "harness",
-              "imported",
-              "upstream"
-            ]
-          },
-          "blueprint_sha256": {
-            "t": "str"
-          },
-          "delivery_channel": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "name": {
+              "t": "str"
+            },
+            "trigger": {
+              "t": "contract",
+              "name": "CronTrigger"
+            },
+            "timezone": {
+              "t": "str"
+            },
+            "origin_kind": {
+              "t": "contract",
+              "name": "CronOriginKind"
+            },
+            "blueprint_sha256": {
+              "t": "str"
+            },
+            "delivery_channel": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "quiet_hours": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "quiet_hours": {
+              "t": "optional",
               "of": {
-                "t": "json"
+                "t": "nullable",
+                "of": {
+                  "t": "contract",
+                  "name": "QuietHours"
+                }
               }
-            }
-          },
-          "next_run_utc": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "missed_run_policy": {
+              "t": "contract",
+              "name": "MissedRunPolicy"
+            },
+            "permissions": {
+              "t": "list",
               "of": {
-                "t": "str"
+                "t": "contract",
+                "name": "PermissionGrant"
+              }
+            },
+            "next_run_utc": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
             }
           }
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "job_id": {
-            "t": "str"
-          },
-          "name": {
-            "t": "str"
-          },
-          "enabled": {
-            "t": "bool"
-          },
-          "consecutive_failures": {
-            "t": "int"
-          },
-          "last_run_utc": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "next_run_utc": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          }
-        }
+        "t": "contract",
+        "name": "CronJob"
       }
     },
     "cron.resume": {
@@ -582,44 +362,31 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "JobStateChange",
+        "result": "CronJob"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "job_id": {
-            "t": "str"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "job_id": {
+              "t": "str"
+            },
+            "expected": {
+              "t": "optional",
+              "of": {
+                "t": "bool"
+              }
+            }
           }
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "job_id": {
-            "t": "str"
-          },
-          "name": {
-            "t": "str"
-          },
-          "enabled": {
-            "t": "bool"
-          },
-          "consecutive_failures": {
-            "t": "int"
-          },
-          "last_run_utc": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "next_run_utc": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          }
-        }
+        "t": "contract",
+        "name": "CronJob"
       }
     },
     "flags.get": {
@@ -628,8 +395,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "FlagRef",
+        "result": "FeatureFlag"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -642,15 +412,8 @@
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "enabled": {
-            "t": "bool"
-          },
-          "times_fired": {
-            "t": "int"
-          }
-        }
+        "t": "contract",
+        "name": "FeatureFlag"
       }
     },
     "flags.list": {
@@ -659,8 +422,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "FlagPage"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -687,33 +453,8 @@
           "items": {
             "t": "list",
             "of": {
-              "t": "object",
-              "fields": {
-                "flag_id": {
-                  "t": "str"
-                },
-                "model_id": {
-                  "t": "str"
-                },
-                "value": {
-                  "t": "json"
-                },
-                "proven_benefit": {
-                  "t": "bool"
-                },
-                "evidence_run_id": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "str"
-                  }
-                },
-                "times_fired_30d": {
-                  "t": "int"
-                },
-                "updated_at": {
-                  "t": "str"
-                }
-              }
+              "t": "contract",
+              "name": "FeatureFlag"
             }
           },
           "next_cursor": {
@@ -731,27 +472,41 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "FlagSetting",
+        "result": "FeatureFlag"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "flag_id": {
-            "t": "str"
-          },
-          "model_id": {
-            "t": "str"
-          },
-          "enabled": {
-            "t": "bool"
-          },
-          "proven_benefit": {
-            "t": "bool"
-          },
-          "evidence_run_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "flag_id": {
+              "t": "str"
+            },
+            "model_id": {
+              "t": "str"
+            },
+            "value": {
+              "t": "contract",
+              "name": "FlagValue"
+            },
+            "default_value": {
+              "t": "contract",
+              "name": "FlagValue"
+            },
+            "proven_benefit": {
+              "t": "bool"
+            },
+            "evidence_run_id": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
+            },
+            "expected": {
+              "t": "optional",
               "of": {
                 "t": "str"
               }
@@ -760,13 +515,8 @@
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "saved": {
-            "t": "lit",
-            "v": true
-          }
-        }
+        "t": "contract",
+        "name": "FeatureFlag"
       }
     },
     "ideas.add": {
@@ -775,80 +525,46 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "IdeaAdd",
+        "result": "IdeaCard"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "source_url": {
-            "t": "str"
-          },
-          "source_version": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "source_url": {
+              "t": "str"
+            },
+            "source_version": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "license": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "license": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
+            },
+            "summary": {
+              "t": "str"
             }
-          },
-          "summary": {
-            "t": "str"
           }
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "idea_id": {
-            "t": "str"
-          },
-          "source_url": {
-            "t": "str"
-          },
-          "source_version": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "license": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "summary": {
-            "t": "str"
-          },
-          "state": {
-            "t": "enum",
-            "v": [
-              "new",
-              "testing",
-              "adopted",
-              "rejected"
-            ]
-          },
-          "reason": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "created_at": {
-            "t": "str"
-          }
-        }
+        "t": "contract",
+        "name": "IdeaCard"
       }
     },
     "ideas.list": {
@@ -857,8 +573,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "IdeaPage"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -885,48 +604,8 @@
           "items": {
             "t": "list",
             "of": {
-              "t": "object",
-              "fields": {
-                "idea_id": {
-                  "t": "str"
-                },
-                "source_url": {
-                  "t": "str"
-                },
-                "source_version": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "str"
-                  }
-                },
-                "license": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "str"
-                  }
-                },
-                "summary": {
-                  "t": "str"
-                },
-                "state": {
-                  "t": "enum",
-                  "v": [
-                    "new",
-                    "testing",
-                    "adopted",
-                    "rejected"
-                  ]
-                },
-                "reason": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "str"
-                  }
-                },
-                "created_at": {
-                  "t": "str"
-                }
-              }
+              "t": "contract",
+              "name": "IdeaCard"
             }
           },
           "next_cursor": {
@@ -944,77 +623,52 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "IdeaMove",
+        "result": "IdeaCard"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "idea_id": {
-            "t": "str"
-          },
-          "to": {
-            "t": "enum",
-            "v": [
-              "new",
-              "testing",
-              "adopted",
-              "rejected"
-            ]
-          },
-          "reason": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "idea_id": {
+              "t": "str"
+            },
+            "to": {
+              "t": "enum",
+              "v": [
+                "new",
+                "testing",
+                "adopted",
+                "rejected"
+              ]
+            },
+            "reason": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "expected": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
             }
           }
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "idea_id": {
-            "t": "str"
-          },
-          "source_url": {
-            "t": "str"
-          },
-          "source_version": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "license": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "summary": {
-            "t": "str"
-          },
-          "state": {
-            "t": "enum",
-            "v": [
-              "new",
-              "testing",
-              "adopted",
-              "rejected"
-            ]
-          },
-          "reason": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "created_at": {
-            "t": "str"
-          }
-        }
+        "t": "contract",
+        "name": "IdeaCard"
       }
     },
     "kernel.health": {
@@ -1023,8 +677,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "Health"
+      },
       "params": {
         "t": "object",
         "fields": {}
@@ -1059,8 +716,11 @@
         "worker"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "Pong"
+      },
       "params": {
         "t": "object",
         "fields": {}
@@ -1081,8 +741,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "ResourceStatus"
+      },
       "params": {
         "t": "object",
         "fields": {}
@@ -1111,8 +774,11 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "not_safe",
+      "types": {
+        "params": null,
+        "result": "Stopping"
+      },
       "params": {
         "t": "object",
         "fields": {}
@@ -1135,8 +801,11 @@
         "worker"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "Version"
+      },
       "params": {
         "t": "object",
         "fields": {}
@@ -1166,47 +835,53 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "NewEntry",
+        "result": "EntryRecord"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "entry_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "entry_id": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "session_id": {
-            "t": "str"
-          },
-          "parent_entry_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "session_id": {
+              "t": "str"
+            },
+            "parent_entry_id": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "turn_index": {
-            "t": "int"
-          },
-          "role": {
-            "t": "str"
-          },
-          "body": {
-            "t": "str"
-          },
-          "project_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "turn_index": {
+              "t": "int"
+            },
+            "role": {
+              "t": "str"
+            },
+            "body": {
+              "t": "str"
+            },
+            "project_id": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
             }
           }
@@ -1247,19 +922,25 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "AppendText",
+        "result": "AppendReply"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "run_id": {
-            "t": "str"
-          },
-          "lease_epoch": {
-            "t": "int"
-          },
-          "text": {
-            "t": "str"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "str"
+            },
+            "lease_epoch": {
+              "t": "int"
+            },
+            "text": {
+              "t": "str"
+            }
           }
         }
       },
@@ -1280,23 +961,29 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "ForkRequest",
+        "result": "SessionRecord"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "source_id": {
-            "t": "str"
-          },
-          "at_turn": {
-            "t": "int"
-          },
-          "new_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "source_id": {
+              "t": "str"
+            },
+            "at_turn": {
+              "t": "int"
+            },
+            "new_id": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
             }
           }
@@ -1373,8 +1060,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "BranchRequest",
+        "result": "[EntryRecord]"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -1421,8 +1111,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "LatestHandoff",
+        "result": "HandoffRecord|null"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -1492,8 +1185,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "SnapshotRequest",
+        "result": "SnapshotRecord"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -1552,13 +1248,19 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "OutboxAck",
+        "result": "OutboxRecord"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "outbox_id": {
-            "t": "str"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "outbox_id": {
+              "t": "str"
+            }
           }
         }
       },
@@ -1606,22 +1308,28 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "OutboxRequest",
+        "result": "OutboxEnqueued"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "target": {
-            "t": "str"
-          },
-          "key": {
-            "t": "str"
-          },
-          "payload": {
-            "t": "json"
-          },
-          "next_retry_utc": {
-            "t": "str"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "target": {
+              "t": "str"
+            },
+            "key": {
+              "t": "str"
+            },
+            "payload": {
+              "t": "json"
+            },
+            "next_retry_utc": {
+              "t": "str"
+            }
           }
         }
       },
@@ -1677,11 +1385,17 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": null,
+        "result": "PruneReport"
+      },
       "params": {
-        "t": "object",
-        "fields": {}
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {}
+        }
       },
       "result": {
         "t": "object",
@@ -1708,8 +1422,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "SinceRequest",
+        "result": "[GapCount]"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -1738,8 +1455,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "TelemetryQuery",
+        "result": "[TelemetryRecord]"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -1826,8 +1546,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "TraceRequest",
+        "result": "[SpanRecord]"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -1882,108 +1605,114 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "NewTelemetry",
+        "result": "string|null"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "origin_id": {
-            "t": "str"
-          },
-          "session_hash": {
-            "t": "str"
-          },
-          "project_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "origin_id": {
+              "t": "str"
+            },
+            "session_hash": {
+              "t": "str"
+            },
+            "project_id": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "model_id": {
-            "t": "str"
-          },
-          "provider_id": {
-            "t": "str"
-          },
-          "kind": {
-            "t": "enum",
-            "v": [
-              "task_done",
-              "task_fail",
-              "user_correction",
-              "retry",
-              "compaction",
-              "tool_error",
-              "capability_gap",
-              "tokenizer_drift",
-              "cost_spike"
-            ]
-          },
-          "failure_class": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "model_id": {
+              "t": "str"
+            },
+            "provider_id": {
+              "t": "str"
+            },
+            "kind": {
+              "t": "enum",
+              "v": [
+                "task_done",
+                "task_fail",
+                "user_correction",
+                "retry",
+                "compaction",
+                "tool_error",
+                "capability_gap",
+                "tokenizer_drift",
+                "cost_spike"
+              ]
+            },
+            "failure_class": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "gap_signature": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "gap_signature": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "artifact_versions": {
-            "t": "json"
-          },
-          "prompt_tokens": {
-            "t": "int"
-          },
-          "cached_tokens": {
-            "t": "int"
-          },
-          "completion_tokens": {
-            "t": "int"
-          },
-          "predicted_tokens": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "artifact_versions": {
+              "t": "json"
+            },
+            "prompt_tokens": {
+              "t": "int"
+            },
+            "cached_tokens": {
+              "t": "int"
+            },
+            "completion_tokens": {
+              "t": "int"
+            },
+            "predicted_tokens": {
+              "t": "optional",
               "of": {
-                "t": "int"
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
               }
-            }
-          },
-          "wall_ms": {
-            "t": "int"
-          },
-          "ttft_ms": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "wall_ms": {
+              "t": "int"
+            },
+            "ttft_ms": {
+              "t": "optional",
               "of": {
-                "t": "int"
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
               }
-            }
-          },
-          "decode_tps": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "decode_tps": {
+              "t": "optional",
               "of": {
-                "t": "num"
+                "t": "nullable",
+                "of": {
+                  "t": "num"
+                }
               }
+            },
+            "metadata": {
+              "t": "json"
             }
-          },
-          "metadata": {
-            "t": "json"
           }
         }
       },
@@ -1999,8 +1728,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "ReplayRequest",
+        "result": "[RunEvent]"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -2028,55 +1760,61 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "NewHandoff",
+        "result": "HandoffSaved"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "project_id": {
-            "t": "str"
-          },
-          "repo_root": {
-            "t": "str"
-          },
-          "git_branch": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "project_id": {
+              "t": "str"
+            },
+            "repo_root": {
+              "t": "str"
+            },
+            "git_branch": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "session_id": {
-            "t": "str"
-          },
-          "compaction_epoch": {
-            "t": "int"
-          },
-          "active_contract": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "session_id": {
+              "t": "str"
+            },
+            "compaction_epoch": {
+              "t": "int"
+            },
+            "active_contract": {
+              "t": "optional",
               "of": {
-                "t": "json"
+                "t": "nullable",
+                "of": {
+                  "t": "json"
+                }
               }
-            }
-          },
-          "open_acs": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "open_acs": {
+              "t": "optional",
               "of": {
-                "t": "json"
+                "t": "nullable",
+                "of": {
+                  "t": "json"
+                }
               }
+            },
+            "pinned_state": {
+              "t": "json"
+            },
+            "summary_md": {
+              "t": "str"
             }
-          },
-          "pinned_state": {
-            "t": "json"
-          },
-          "summary_md": {
-            "t": "str"
           }
         }
       },
@@ -2146,79 +1884,85 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "NewSnapshot",
+        "result": "SnapshotSaved"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "session_id": {
-            "t": "str"
-          },
-          "turn_index": {
-            "t": "int"
-          },
-          "parent_snapshot_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "session_id": {
+              "t": "str"
+            },
+            "turn_index": {
+              "t": "int"
+            },
+            "parent_snapshot_id": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "project_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "project_id": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "git_branch": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "git_branch": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "git_head_sha": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "git_head_sha": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "model_id": {
-            "t": "str"
-          },
-          "tokenizer_profile_id": {
-            "t": "str"
-          },
-          "context_budget": {
-            "t": "json"
-          },
-          "messages_manifest": {
-            "t": "json"
-          },
-          "hooks_executed": {
-            "t": "json"
-          },
-          "compaction_diff": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "model_id": {
+              "t": "str"
+            },
+            "tokenizer_profile_id": {
+              "t": "str"
+            },
+            "context_budget": {
+              "t": "json"
+            },
+            "messages_manifest": {
+              "t": "json"
+            },
+            "hooks_executed": {
+              "t": "json"
+            },
+            "compaction_diff": {
+              "t": "optional",
               "of": {
-                "t": "json"
+                "t": "nullable",
+                "of": {
+                  "t": "json"
+                }
               }
+            },
+            "pinned_state": {
+              "t": "json"
             }
-          },
-          "pinned_state": {
-            "t": "json"
           }
         }
       },
@@ -2277,62 +2021,68 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "NewSession",
+        "result": "SessionRecord"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "session_id": {
-            "t": "optional",
-            "of": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "session_id": {
+              "t": "optional",
+              "of": {
+                "t": "contract",
+                "name": "Id"
+              }
+            },
+            "surface": {
               "t": "contract",
-              "name": "Id"
-            }
-          },
-          "surface": {
-            "t": "contract",
-            "name": "Surface"
-          },
-          "mode": {
-            "t": "contract",
-            "name": "RunMode"
-          },
-          "model_profile": {
-            "t": "str"
-          },
-          "project_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+              "name": "Surface"
+            },
+            "mode": {
+              "t": "contract",
+              "name": "RunMode"
+            },
+            "model_profile": {
+              "t": "str"
+            },
+            "project_id": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "repo_root": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "repo_root": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "worktree_path": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "worktree_path": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "git_branch": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "git_branch": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
             }
           }
@@ -2409,8 +2159,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "SessionRef",
+        "result": "SessionRecord"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -2491,8 +2244,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "SessionList",
+        "result": "SessionPage"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -2590,8 +2346,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "EntrySearch",
+        "result": "[EntryHit]"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -2629,18 +2388,33 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "SessionUpdate",
+        "result": "SessionRecord"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "session_id": {
-            "t": "contract",
-            "name": "Id"
-          },
-          "status": {
-            "t": "contract",
-            "name": "SessionStatus"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "session_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "status": {
+              "t": "contract",
+              "name": "SessionStatus"
+            },
+            "expected": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
           }
         }
       },
@@ -2715,72 +2489,78 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "NewSpan",
+        "result": "string|null"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "span_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "span_id": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "trace_id": {
-            "t": "str"
-          },
-          "parent_span_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "trace_id": {
+              "t": "str"
+            },
+            "parent_span_id": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "session_id": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "session_id": {
+              "t": "optional",
               "of": {
-                "t": "str"
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
-            }
-          },
-          "turn_index": {
-            "t": "optional",
-            "of": {
-              "t": "nullable",
+            },
+            "turn_index": {
+              "t": "optional",
               "of": {
-                "t": "int"
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
               }
+            },
+            "name": {
+              "t": "str"
+            },
+            "start_ns": {
+              "t": "int"
+            },
+            "end_ns": {
+              "t": "int"
+            },
+            "status": {
+              "t": "enum",
+              "v": [
+                "OK",
+                "ERROR",
+                "UNSET"
+              ]
+            },
+            "attributes": {
+              "t": "json"
+            },
+            "events": {
+              "t": "json"
             }
-          },
-          "name": {
-            "t": "str"
-          },
-          "start_ns": {
-            "t": "int"
-          },
-          "end_ns": {
-            "t": "int"
-          },
-          "status": {
-            "t": "enum",
-            "v": [
-              "OK",
-              "ERROR",
-              "UNSET"
-            ]
-          },
-          "attributes": {
-            "t": "json"
-          },
-          "events": {
-            "t": "json"
           }
         }
       },
@@ -2797,8 +2577,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "NoteSearch",
+        "result": "[MemoryHit]"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -2819,63 +2602,8 @@
       "result": {
         "t": "list",
         "of": {
-          "t": "object",
-          "fields": {
-            "note_id": {
-              "t": "str"
-            },
-            "rel_path": {
-              "t": "str"
-            },
-            "project_id": {
-              "t": "str"
-            },
-            "layer": {
-              "t": "enum",
-              "v": [
-                "working",
-                "episodic",
-                "semantic",
-                "procedural"
-              ]
-            },
-            "title": {
-              "t": "str"
-            },
-            "content_sha256": {
-              "t": "str"
-            },
-            "valid_from": {
-              "t": "str"
-            },
-            "valid_to": {
-              "t": "nullable",
-              "of": {
-                "t": "str"
-              }
-            },
-            "expired_reason": {
-              "t": "nullable",
-              "of": {
-                "t": "str"
-              }
-            },
-            "pinned": {
-              "t": "bool"
-            },
-            "ai_visible": {
-              "t": "bool"
-            },
-            "probation": {
-              "t": "bool"
-            },
-            "tags": {
-              "t": "list",
-              "of": {
-                "t": "str"
-              }
-            }
-          }
+          "t": "contract",
+          "name": "MemoryHit"
         }
       }
     },
@@ -2885,8 +2613,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "NoteRef",
+        "result": "NoteHeader"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -2896,63 +2627,8 @@
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "note_id": {
-            "t": "str"
-          },
-          "rel_path": {
-            "t": "str"
-          },
-          "project_id": {
-            "t": "str"
-          },
-          "layer": {
-            "t": "enum",
-            "v": [
-              "working",
-              "episodic",
-              "semantic",
-              "procedural"
-            ]
-          },
-          "title": {
-            "t": "str"
-          },
-          "content_sha256": {
-            "t": "str"
-          },
-          "valid_from": {
-            "t": "str"
-          },
-          "valid_to": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "expired_reason": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "pinned": {
-            "t": "bool"
-          },
-          "ai_visible": {
-            "t": "bool"
-          },
-          "probation": {
-            "t": "bool"
-          },
-          "tags": {
-            "t": "list",
-            "of": {
-              "t": "str"
-            }
-          }
-        }
+        "t": "contract",
+        "name": "NoteHeader"
       }
     },
     "memory.index_sync": {
@@ -2960,13 +2636,19 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "ProjectRef",
+        "result": "IndexSync"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "project_id": {
-            "t": "str"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "project_id": {
+              "t": "str"
+            }
           }
         }
       },
@@ -2994,8 +2676,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "ProbationList",
+        "result": "ProbationPage"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -3025,63 +2710,8 @@
           "items": {
             "t": "list",
             "of": {
-              "t": "object",
-              "fields": {
-                "note_id": {
-                  "t": "str"
-                },
-                "rel_path": {
-                  "t": "str"
-                },
-                "project_id": {
-                  "t": "str"
-                },
-                "layer": {
-                  "t": "enum",
-                  "v": [
-                    "working",
-                    "episodic",
-                    "semantic",
-                    "procedural"
-                  ]
-                },
-                "title": {
-                  "t": "str"
-                },
-                "content_sha256": {
-                  "t": "str"
-                },
-                "valid_from": {
-                  "t": "str"
-                },
-                "valid_to": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "str"
-                  }
-                },
-                "expired_reason": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "str"
-                  }
-                },
-                "pinned": {
-                  "t": "bool"
-                },
-                "ai_visible": {
-                  "t": "bool"
-                },
-                "probation": {
-                  "t": "bool"
-                },
-                "tags": {
-                  "t": "list",
-                  "of": {
-                    "t": "str"
-                  }
-                }
-              }
+              "t": "contract",
+              "name": "NoteHeader"
             }
           },
           "next_cursor": {
@@ -3099,8 +2729,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "ProfileRef",
+        "result": "ModelProfile"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -3110,38 +2743,8 @@
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "profile_id": {
-            "t": "str"
-          },
-          "model_id": {
-            "t": "str"
-          },
-          "model_version": {
-            "t": "str"
-          },
-          "status": {
-            "t": "enum",
-            "v": [
-              "unverified",
-              "verified",
-              "retired"
-            ]
-          },
-          "settings": {
-            "t": "json"
-          },
-          "evidence_run_id": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "updated_at": {
-            "t": "str"
-          }
-        }
+        "t": "contract",
+        "name": "ModelProfile"
       }
     },
     "profiles.list": {
@@ -3150,8 +2753,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "ProfilePage"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -3178,38 +2784,8 @@
           "items": {
             "t": "list",
             "of": {
-              "t": "object",
-              "fields": {
-                "profile_id": {
-                  "t": "str"
-                },
-                "model_id": {
-                  "t": "str"
-                },
-                "model_version": {
-                  "t": "str"
-                },
-                "status": {
-                  "t": "enum",
-                  "v": [
-                    "unverified",
-                    "verified",
-                    "retired"
-                  ]
-                },
-                "settings": {
-                  "t": "json"
-                },
-                "evidence_run_id": {
-                  "t": "nullable",
-                  "of": {
-                    "t": "str"
-                  }
-                },
-                "updated_at": {
-                  "t": "str"
-                }
-              }
+              "t": "contract",
+              "name": "ModelProfile"
             }
           },
           "next_cursor": {
@@ -3227,58 +2803,41 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "ProfileStage",
+        "result": "ModelProfile"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "profile_id": {
-            "t": "str"
-          },
-          "model_id": {
-            "t": "str"
-          },
-          "model_version": {
-            "t": "str"
-          },
-          "settings": {
-            "t": "json"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "profile_id": {
+              "t": "str"
+            },
+            "model_id": {
+              "t": "str"
+            },
+            "model_version": {
+              "t": "str"
+            },
+            "settings": {
+              "t": "contract",
+              "name": "ProfileSettings"
+            },
+            "expected": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
+            }
           }
         }
       },
       "result": {
-        "t": "object",
-        "fields": {
-          "profile_id": {
-            "t": "str"
-          },
-          "model_id": {
-            "t": "str"
-          },
-          "model_version": {
-            "t": "str"
-          },
-          "status": {
-            "t": "enum",
-            "v": [
-              "unverified",
-              "verified",
-              "retired"
-            ]
-          },
-          "settings": {
-            "t": "json"
-          },
-          "evidence_run_id": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "updated_at": {
-            "t": "str"
-          }
-        }
+        "t": "contract",
+        "name": "ModelProfile"
       }
     },
     "run.cancel": {
@@ -3287,11 +2846,17 @@
         "system"
       ],
       "writes": true,
-      "command_id": true,
       "repeat": "command_id",
+      "types": {
+        "params": "CancelRequest",
+        "result": "RunReply"
+      },
       "params": {
-        "t": "contract",
-        "name": "CancelRequest"
+        "t": "command",
+        "of": {
+          "t": "contract",
+          "name": "CancelRequest"
+        }
       },
       "result": {
         "t": "object",
@@ -3310,8 +2875,11 @@
         "worker"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "EventsRequest",
+        "result": "EventsReply"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -3383,8 +2951,11 @@
         "worker"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "RunRef",
+        "result": "Run"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -3406,8 +2977,11 @@
         "worker"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "RunRef",
+        "result": "ReceiptReply"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -3439,18 +3013,24 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "ReconcileRequest",
+        "result": "EffectRecord"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "run_id": {
-            "t": "contract",
-            "name": "Id"
-          },
-          "effect_id": {
-            "t": "contract",
-            "name": "Id"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "effect_id": {
+              "t": "contract",
+              "name": "Id"
+            }
           }
         }
       },
@@ -3503,18 +3083,27 @@
         "system"
       ],
       "writes": true,
-      "command_id": true,
       "repeat": "command_id",
+      "types": {
+        "params": "ResumeRequest",
+        "result": "RunWithToken"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "command_id": {
-            "t": "contract",
-            "name": "Id"
-          },
-          "run_id": {
-            "t": "contract",
-            "name": "Id"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "command_id": {
+              "t": "optional",
+              "of": {
+                "t": "contract",
+                "name": "Id"
+              }
+            },
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            }
           }
         }
       },
@@ -3537,8 +3126,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "RunRef",
+        "result": "ReviewReply"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -3609,18 +3201,27 @@
         "system"
       ],
       "writes": true,
-      "command_id": true,
       "repeat": "command_id",
+      "types": {
+        "params": "RunSubmit",
+        "result": "RunWithToken"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "command_id": {
-            "t": "contract",
-            "name": "Id"
-          },
-          "contract": {
-            "t": "contract",
-            "name": "TaskContract"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "command_id": {
+              "t": "optional",
+              "of": {
+                "t": "contract",
+                "name": "Id"
+              }
+            },
+            "contract": {
+              "t": "contract",
+              "name": "TaskContract"
+            }
           }
         }
       },
@@ -3643,18 +3244,24 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "ArtifactRef",
+        "result": "none"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "artifact_id": {
-            "t": "contract",
-            "name": "Id"
-          },
-          "sha256": {
-            "t": "contract",
-            "name": "Sha256"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "artifact_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "sha256": {
+              "t": "contract",
+              "name": "Sha256"
+            }
           }
         }
       },
@@ -3668,14 +3275,20 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "ArtifactId",
+        "result": "OrganArchived"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "artifact_id": {
-            "t": "contract",
-            "name": "Id"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "artifact_id": {
+              "t": "contract",
+              "name": "Id"
+            }
           }
         }
       },
@@ -3699,8 +3312,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "ArtifactId",
+        "result": "DriftReport"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -3747,8 +3363,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "BlobRange",
+        "result": "BlobBytes"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -3805,8 +3424,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "ArtifactRef",
+        "result": "ArtifactManifest"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -3831,8 +3453,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "ArtifactPage"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -3890,8 +3515,11 @@
         "system"
       ],
       "writes": false,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "OrganPage"
+      },
       "params": {
         "t": "object",
         "fields": {
@@ -3937,26 +3565,32 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
       "repeat": "same_key",
+      "types": {
+        "params": "BlobPut",
+        "result": "BlobStored"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "project_id": {
-            "t": "contract",
-            "name": "Id"
-          },
-          "retention_class": {
-            "t": "enum",
-            "v": [
-              "temporary",
-              "session",
-              "evidence",
-              "permanent"
-            ]
-          },
-          "data_hex": {
-            "t": "str"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "project_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "retention_class": {
+              "t": "enum",
+              "v": [
+                "temporary",
+                "session",
+                "evidence",
+                "permanent"
+              ]
+            },
+            "data_hex": {
+              "t": "str"
+            }
           }
         }
       },
@@ -3991,14 +3625,20 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "ArtifactId",
+        "result": "OrganRestored"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "artifact_id": {
-            "t": "contract",
-            "name": "Id"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "artifact_id": {
+              "t": "contract",
+              "name": "Id"
+            }
           }
         }
       },
@@ -4022,18 +3662,24 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "same_key",
+      "repeat": "command_id",
+      "types": {
+        "params": "ArtifactRef",
+        "result": "RollbackReceipt"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "artifact_id": {
-            "t": "contract",
-            "name": "Id"
-          },
-          "sha256": {
-            "t": "contract",
-            "name": "Sha256"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "artifact_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "sha256": {
+              "t": "contract",
+              "name": "Sha256"
+            }
           }
         }
       },
@@ -4047,17 +3693,23 @@
         "system"
       ],
       "writes": true,
-      "command_id": false,
-      "repeat": "not_safe",
+      "repeat": "command_id",
+      "types": {
+        "params": "StageCandidate",
+        "result": "StagedVersion"
+      },
       "params": {
-        "t": "object",
-        "fields": {
-          "candidate": {
-            "t": "str"
-          },
-          "manifest": {
-            "t": "contract",
-            "name": "ArtifactManifest"
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate": {
+              "t": "str"
+            },
+            "manifest": {
+              "t": "contract",
+              "name": "ArtifactManifest"
+            }
           }
         }
       },

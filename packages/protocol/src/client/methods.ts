@@ -7,6 +7,7 @@
  * The table is split by namespace under ./table/. This file joins them; a name that two namespaces share would be
  * silently overwritten, so the count of the joined table is checked against the namespace totals in the tests.
  */
+import { withCommandId } from "./checks.ts";
 import type { KernelMethods } from "./table/kernel.ts";
 import { kernelSpecs } from "./table/kernel.ts";
 import type { LedgerMethods } from "./table/ledger.ts";
@@ -30,18 +31,35 @@ export interface MethodTable
 export type MethodName = keyof MethodTable;
 export type MethodParams = { readonly [M in MethodName]: MethodTable[M]["params"] };
 export type MethodResults = { readonly [M in MethodName]: MethodTable[M]["result"] };
-export type ParamsOf<M extends MethodName> = MethodTable[M]["params"];
+/** Every write may carry its command ID; the envelope takes it out before the parameters are checked. */
+export type ParamsOf<M extends MethodName> = Omit<MethodTable[M]["params"], "command_id"> & {
+  readonly command_id?: string;
+};
 export type ResultOf<M extends MethodName> = MethodTable[M]["result"];
 
 export type MethodSpec<M extends MethodName> = Spec<ParamsOf<M>, ResultOf<M>>;
 
-export const METHODS: { readonly [M in MethodName]: MethodSpec<M> } = {
+const JOINED = {
   ...kernelSpecs,
   ...runSpecs,
   ...storeSpecs,
   ...ledgerSpecs,
   ...recordSpecs,
 };
+
+/** Every write may carry its command ID (a `same_key` write takes one and ignores it): the envelope is checked here. */
+function envelopes<T extends Record<string, Spec<unknown, unknown>>>(specs: T): T {
+  const out: Record<string, Spec<unknown, unknown>> = {};
+  for (const [name, spec] of Object.entries(specs)) {
+    out[name] =
+      spec.repeat === "command_id" || spec.repeat === "same_key"
+        ? { ...spec, params: withCommandId(spec.params) }
+        : spec;
+  }
+  return out as T;
+}
+
+export const METHODS: { readonly [M in MethodName]: MethodSpec<M> } = envelopes(JOINED);
 
 export function isMethod(name: string): name is MethodName {
   return Object.hasOwn(METHODS, name);

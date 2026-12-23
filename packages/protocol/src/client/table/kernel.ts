@@ -34,16 +34,16 @@ export const kernelSpecs: Specs<KernelMethods> = {
   "kernel.ping": {
     principals: ANY,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: null, result: "Pong" },
     params: none,
     result: object<KernelMethods["kernel.ping"]["result"]>({ pong: literal(true) }),
   },
   "kernel.version": {
     principals: ANY,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: null, result: "Version" },
     params: none,
     result: object<Version>({
       server_version: str,
@@ -53,8 +53,8 @@ export const kernelSpecs: Specs<KernelMethods> = {
   "kernel.health": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: null, result: "Health" },
     params: none,
     result: object<Health>({
       status: oneOf("ok", "stopping"),
@@ -66,16 +66,16 @@ export const kernelSpecs: Specs<KernelMethods> = {
   "kernel.shutdown": {
     principals: OWNER_SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "not_safe",
+    types: { params: null, result: "Stopping" },
     params: none,
     result: object<KernelMethods["kernel.shutdown"]["result"]>({ stopping: literal(true) }),
   },
   "kernel.resource_status": {
     principals: OWNER_SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: null, result: "ResourceStatus" },
     params: none,
     result: object<Resources>({ clients: int, max_clients: int, free_bytes: nullable(int) }),
   },

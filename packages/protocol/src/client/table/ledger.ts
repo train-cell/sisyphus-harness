@@ -157,7 +157,7 @@ export interface LedgerMethods {
     result: { sessions: SessionRecord[] };
   };
   "ledger.session_update": {
-    params: { session_id: string; status: SessionStatus };
+    params: { session_id: string; status: SessionStatus; expected?: string | null };
     result: SessionRecord;
   };
   "ledger.record_telemetry": {
@@ -363,8 +363,8 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.session_create": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
+    repeat: "command_id",
+    types: { params: "NewSession", result: "SessionRecord" },
     params: object<LedgerMethods["ledger.session_create"]["params"]>({
       session_id: optional(id),
       surface,
@@ -380,16 +380,16 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.session_get": {
     principals: SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "SessionRef", result: "SessionRecord" },
     params: object<LedgerMethods["ledger.session_get"]["params"]>({ session_id: id }),
     result: sessionRecord,
   },
   "ledger.session_list": {
     principals: SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "SessionList", result: "SessionPage" },
     params: object<LedgerMethods["ledger.session_list"]["params"]>({
       project_id: optional(id),
       limit: optional(int),
@@ -399,19 +399,20 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.session_update": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "command_id",
+    types: { params: "SessionUpdate", result: "SessionRecord" },
     params: object<LedgerMethods["ledger.session_update"]["params"]>({
       session_id: id,
       status: sessionStatus,
+      expected: optional(nullable(str)),
     }),
     result: sessionRecord,
   },
   "ledger.record_telemetry": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
+    repeat: "command_id",
+    types: { params: "NewTelemetry", result: "string|null" },
     params: object<LedgerMethods["ledger.record_telemetry"]["params"]>({
       origin_id: str,
       session_hash: str,
@@ -436,8 +437,8 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.query_telemetry": {
     principals: SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "TelemetryQuery", result: "[TelemetryRecord]" },
     params: object<LedgerMethods["ledger.query_telemetry"]["params"]>({
       kind: optional(nullable(kind)),
       since_utc: str,
@@ -459,16 +460,16 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.query_gaps": {
     principals: SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "SinceRequest", result: "[GapCount]" },
     params: object<{ since_utc: string }>({ since_utc: str }),
     result: list(record<GapCount>({ gap_signature: str, count: int })),
   },
   "ledger.write_span": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
+    repeat: "command_id",
+    types: { params: "NewSpan", result: "string|null" },
     params: object<LedgerMethods["ledger.write_span"]["params"]>({
       span_id: optional(nullable(str)),
       trace_id: str,
@@ -487,8 +488,8 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.query_trace": {
     principals: SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "TraceRequest", result: "[SpanRecord]" },
     params: object<{ trace_id: string }>({ trace_id: str }),
     result: list(
       record<SpanRecord>({
@@ -506,8 +507,8 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.save_turn_snapshot": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "command_id",
+    types: { params: "NewSnapshot", result: "SnapshotSaved" },
     params: object<LedgerMethods["ledger.save_turn_snapshot"]["params"]>({
       session_id: str,
       turn_index: int,
@@ -531,8 +532,8 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.get_turn_snapshots": {
     principals: SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "SnapshotRequest", result: "SnapshotRecord" },
     params: object<LedgerMethods["ledger.get_turn_snapshots"]["params"]>({
       session_id: str,
       turn_index: int,
@@ -542,8 +543,8 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.fork_session": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
+    repeat: "command_id",
+    types: { params: "ForkRequest", result: "SessionRecord" },
     params: object<LedgerMethods["ledger.fork_session"]["params"]>({
       source_id: str,
       at_turn: int,
@@ -554,8 +555,8 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.append_stream_event": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
+    repeat: "command_id",
+    types: { params: "AppendText", result: "AppendReply" },
     params: object<LedgerMethods["ledger.append_stream_event"]["params"]>({
       run_id: str,
       lease_epoch: int,
@@ -566,8 +567,8 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.replay_stream_events": {
     principals: SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "ReplayRequest", result: "[RunEvent]" },
     params: object<LedgerMethods["ledger.replay_stream_events"]["params"]>({
       run_id: str,
       after_seq: int,
@@ -578,8 +579,8 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.outbox_enqueue": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "command_id",
+    types: { params: "OutboxRequest", result: "OutboxEnqueued" },
     params: object<LedgerMethods["ledger.outbox_enqueue"]["params"]>({
       target: str,
       key: str,
@@ -594,16 +595,16 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.outbox_ack": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "command_id",
+    types: { params: "OutboxAck", result: "OutboxRecord" },
     params: object<{ outbox_id: string }>({ outbox_id: str }),
     result: outboxRecord,
   },
   "ledger.save_handoff": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "command_id",
+    types: { params: "NewHandoff", result: "HandoffSaved" },
     params: object<LedgerMethods["ledger.save_handoff"]["params"]>({
       project_id: str,
       repo_root: str,
@@ -623,16 +624,16 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.get_latest_handoff": {
     principals: SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "LatestHandoff", result: "HandoffRecord|null" },
     params: object<{ session_id: string }>({ session_id: str }),
     result: nullable(handoffRecord),
   },
   "ledger.prune_expired": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "command_id",
+    types: { params: null, result: "PruneReport" },
     params: object<Record<never, never>>({}),
     result: object<PruneReport>({
       frames_pruned: int,
@@ -642,8 +643,8 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.append_entry": {
     principals: SYSTEM,
     writes: true,
-    commandId: false,
-    repeat: "not_safe",
+    repeat: "command_id",
+    types: { params: "NewEntry", result: "EntryRecord" },
     params: object<LedgerMethods["ledger.append_entry"]["params"]>({
       entry_id: optional(nullable(str)),
       session_id: str,
@@ -658,16 +659,16 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
   "ledger.get_branch": {
     principals: SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "BranchRequest", result: "[EntryRecord]" },
     params: object<{ leaf_entry_id: string }>({ leaf_entry_id: str }),
     result: list(entryRecord),
   },
   "ledger.session_search": {
     principals: SYSTEM,
     writes: false,
-    commandId: false,
-    repeat: "same_key",
+    repeat: "none",
+    types: { params: "EntrySearch", result: "[EntryHit]" },
     params: object<LedgerMethods["ledger.session_search"]["params"]>({
       session_id: str,
       query: str,

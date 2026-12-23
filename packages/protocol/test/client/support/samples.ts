@@ -63,6 +63,7 @@ export function sample(desc: Desc): unknown {
       return contractSample(desc.name);
     case "optional":
     case "nullable":
+    case "command":
       return sample(desc.of);
     case "object":
       return Object.fromEntries(
@@ -83,6 +84,7 @@ export function withUnknownKey(desc: Desc, value: unknown): unknown {
       return [withUnknownKey(desc.of, (value as unknown[])[0])];
     case "optional":
     case "nullable":
+    case "command":
       return withUnknownKey(desc.of, value);
     default:
       throw new Error(`a ${desc.t} description has no key to add`);
@@ -98,6 +100,7 @@ export function hasKeys(desc: Desc): boolean {
     case "list":
     case "optional":
     case "nullable":
+    case "command":
       return hasKeys(desc.of);
     default:
       return false;

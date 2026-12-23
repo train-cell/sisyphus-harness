@@ -9,6 +9,8 @@ import type { ContractTypes } from "../contracts.generated.ts";
 import { decode } from "../decode.ts";
 import { ContractError, type ErrorCode } from "../errors.ts";
 import type { JsonValue } from "../reader.ts";
+import { definitions } from "../schema.ts";
+import { validate } from "../validate.ts";
 
 /** What a checker accepts, as plain JSON. */
 export type Desc =
@@ -20,6 +22,7 @@ export type Desc =
   | { readonly t: "contract"; readonly name: string }
   | { readonly t: "optional"; readonly of: Desc }
   | { readonly t: "nullable"; readonly of: Desc }
+  | { readonly t: "command"; readonly of: Desc }
   | { readonly t: "object"; readonly fields: Readonly<Record<string, Desc>> };
 
 export type Check<T> = {
@@ -200,3 +203,35 @@ function checkJson(value: unknown, path: string, depth: number): void {
 export const never = described<never>({ t: "never" }, (_value, path) =>
   refuse("ERR_SCHEMA_TYPE", path, "this method never answers with a result"),
 );
+
+/**
+ * A write's `command_id`: the envelope of the call, not a member of its type. The kernel takes it out before it checks
+ * the rest of the parameters, and so does this checker. The value is sent as it was given.
+ */
+export function withCommandId<T>(inner: Check<T>): Check<T> {
+  // The kernel puts command_id back before it checks a contract that names one (run.cancel); for every other
+  // parameter type it takes the ID out first. The client follows the same rule, so both sides check the same value.
+  const keeps = namesCommandId(inner.desc);
+  return described<T>({ t: "command", of: inner.desc }, (value, path) => {
+    if (isRecord(value) && "command_id" in value) {
+      const { command_id: id, ...rest } = value;
+      const problem = validate("Id", id);
+      if (problem !== null) {
+        throw new ContractError(problem.code, `${path}/command_id${problem.path}`, problem.message);
+      }
+      inner(keeps ? value : rest, path);
+    } else {
+      inner(value, path);
+    }
+    return value as T;
+  });
+}
+
+/** Whether a contract names command_id among its members. */
+function namesCommandId(desc: Desc): boolean {
+  if (desc.t !== "contract") return false;
+  const node = definitions().get(desc.name) as
+    | { readonly properties?: Record<string, unknown> }
+    | undefined;
+  return node?.properties !== undefined && "command_id" in node.properties;
+}

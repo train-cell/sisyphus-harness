@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { KernelClient } from "../../src/client/client.ts";
+import { METHODS, type MethodName } from "../../src/client/methods.ts";
 import {
   killKernel,
   makeHome,
@@ -8,10 +9,21 @@ import {
   removeHomes,
   startKernel,
 } from "./support/real-kernel.ts";
+import { sample } from "./support/samples.ts";
 
 /** A SHA-256 of nothing: a valid digest for the calls that need one. */
 const DIGEST = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const UTC = "2020-01-01T00:00:00.000Z";
+
+/** The object without the named keys: a run that starts has no finish time and no report. */
+function without(value: Record<string, unknown>, ...keys: string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
+}
+
+/** A valid parameter object for a method: the sample of its table type, from the schemas' good examples. */
+function valid(method: MethodName): Record<string, unknown> {
+  return sample(METHODS[method].params.desc) as Record<string, unknown>;
+}
 
 const running: RunningKernel[] = [];
 const clients: KernelClient[] = [];
@@ -142,11 +154,11 @@ describe("the typed table against the real kernel", () => {
     await step("ledger.session_search", { session_id: "sess-s", query: "hi", limit: 5 });
 
     const job = await step("cron.register", {
+      ...valid("cron.register"),
       name: "j",
-      schedule_expr: "0 * * * *",
       timezone: "UTC",
-      origin: "human",
       blueprint_sha256: DIGEST,
+      next_run_utc: UTC,
     });
     const jobId = field(job, "job_id");
     await step("cron.list", {});
@@ -161,15 +173,10 @@ describe("the typed table against the real kernel", () => {
       tokens_used: 0,
     });
     await step("cron.history", { job_id: jobId });
-    await step("flags.set", { flag_id: "f", model_id: "m", enabled: true, proven_benefit: false });
+    await step("flags.set", { ...valid("flags.set"), flag_id: "f", model_id: "m" });
     await step("flags.get", { flag_id: "f", model_id: "m" });
     await step("flags.list", {});
-    await step("profiles.stage", {
-      profile_id: "p",
-      model_id: "m",
-      model_version: "1",
-      settings: {},
-    });
+    await step("profiles.stage", { ...valid("profiles.stage"), profile_id: "p", model_id: "m" });
     await step("profiles.get", { profile_id: "p" });
     await step("profiles.list", {});
     await step("memory.index_sync", { project_id: "proj-alpha" });
@@ -181,31 +188,29 @@ describe("the typed table against the real kernel", () => {
     });
     await step("memory.get_note", { note_id: "n" });
     await step("memory.list_probation", { project_id: "proj-alpha" });
-    await step("arena.register_experiment", {
-      experiment_id: "e",
-      hypothesis: "h",
-      primary_outcome: "o",
-      margin: 0.1,
-      max_attempts: 3,
-      stopping_rule: "s",
-      scorer_sha256: DIGEST,
+    const experiment: Record<string, unknown> = {
+      ...valid("arena.register_experiment"),
       registered_utc: UTC,
-    });
-    await step("arena.record_run", {
-      arena_run_id: "ar",
-      experiment_id: "e",
-      purpose: "baseline",
-      arm: "a",
-      model_id: "m",
-      suite_id: "s",
-      suite_sha256: DIGEST,
-      started_utc: UTC,
-    });
+    };
+    await step("arena.register_experiment", experiment);
+    const arenaRun = await step(
+      "arena.record_run",
+      without(
+        {
+          ...valid("arena.record_run"),
+          experiment_id: experiment.experiment_id,
+          started_utc: UTC,
+          attempts: [],
+        },
+        "finished_utc",
+        "report",
+      ),
+    );
     await step("arena.record_result", {
-      arena_run_id: "ar",
-      result: { task_id: "t", repetition: 1, outcome: "solved", evidence_sha256: DIGEST },
+      ...valid("arena.record_result"),
+      arena_run_id: field(arenaRun, "arena_run_id"),
     });
-    await step("arena.report", { experiment_id: "e" });
+    await step("arena.report", { experiment_id: experiment.experiment_id });
 
     const idea = await step("ideas.add", { source_url: "https://example.com/x", summary: "s" });
     await step("ideas.list", {});
