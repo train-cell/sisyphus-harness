@@ -68,3 +68,9 @@ test("Greek letters are dropped before the limit is counted", () => {
 test("a limit that lands on a dash drops the dash", () => {
   assert.equal(slugify("ab cd", 3), "ab");
 });
+
+test("digits 0 to 9 are kept, each one of them", () => {
+  assert.equal(slugify("0123456789"), "0123456789");
+  assert.equal(slugify("Room 9 b2"), "room-9-b2");
+  assert.equal(slugify("1 2 3 4 5 6 7 8 9", 17), "1-2-3-4-5-6-7-8-9");
+});

@@ -62,3 +62,20 @@ fn a_table_of_inputs_gives_exact_answers() {
         assert_eq!(app::rle_decode(text), want.map(str::to_string), "input {text:?}");
     }
 }
+
+#[test]
+fn counts_above_one_byte_are_exact() {
+    assert_eq!(app::rle_decode("300a").map(|text| text.len()), Some(300));
+    assert_eq!(app::rle_decode("256b").map(|text| text.len()), Some(256));
+    assert_eq!(app::rle_decode("65536c").map(|text| text.len()), Some(65536));
+    assert_eq!(app::rle_decode("300a"), Some("a".repeat(300)));
+}
+
+#[test]
+fn only_ascii_digits_make_a_count() {
+    assert_eq!(app::rle_decode("\u{663}a"), None);
+    assert_eq!(app::rle_decode("\u{b2}a"), None);
+    assert_eq!(app::rle_decode("\u{ff13}a"), None);
+    assert_eq!(app::rle_decode("2\u{663}a"), None);
+    assert_eq!(app::rle_decode("3\u{663}"), Some("\u{663}\u{663}\u{663}".to_string()));
+}

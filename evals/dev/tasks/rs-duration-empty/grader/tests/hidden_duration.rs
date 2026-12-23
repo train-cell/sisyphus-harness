@@ -86,3 +86,16 @@ fn a_table_of_inputs_gives_exact_answers() {
 fn a_bad_number_is_an_error_and_not_a_panic() {
     assert!(app::parse_seconds("99999999999999999999999s").is_err());
 }
+
+#[test]
+fn a_text_of_spaces_is_not_an_empty_duration() {
+    assert_eq!(app::parse_seconds("   "), Err("no number before  ".to_string()));
+    assert_eq!(app::parse_seconds(" 5s"), Err("no number before  ".to_string()));
+    assert_eq!(app::parse_seconds("5 s"), Err("unknown unit  ".to_string()));
+}
+
+#[test]
+fn a_capital_unit_and_an_underscore_are_not_accepted() {
+    assert_eq!(app::parse_seconds("5S"), Err("unknown unit S".to_string()));
+    assert_eq!(app::parse_seconds("1_0s"), Err("unknown unit _".to_string()));
+}
