@@ -1,10 +1,10 @@
 /** Whole runs with the real kernel as their record (plan H1, H4; decision 0002). */
-import type { RunEvent } from "@harness/protocol";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { KernelClient, type RunEvent } from "@harness/protocol";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { killKernel, removeHomes } from "../../../protocol/test/client/support/real-kernel.ts";
 import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
 import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
-import type { RunStore } from "../../src/kernel/run-store.ts";
+import { PIECE_BYTES, type RunStore } from "../../src/kernel/run-store.ts";
 import { type RunDeps, runTask } from "../../src/loop/run-task.ts";
 import { proxyTo } from "../support/kernel-proxy.ts";
 import { type KernelHome, kernelHome, submit } from "../support/kernel-run.ts";
@@ -168,6 +168,75 @@ describe("the session", () => {
       limit: 5,
     });
     expect(hits).toHaveLength(1);
+  });
+});
+
+describe("the writes of a turn", () => {
+  it("are one for a message with its event, so that a turn waits for the drive only a few times", async () => {
+    const { contract, grant } = await submit(at.system, "writes");
+    const { adapter } = await replay("openai", [
+      calls(call("e1", "edit"), args({ path: "note.md", text: "νέο κείμενο" })),
+      says(text("Έτοιμο")),
+    ]);
+    const store = await connect(grant);
+    const asked = vi.spyOn(KernelClient.prototype, "call");
+    const methods: string[] = [];
+    const deps = depsOf(new World(), {
+      provider: adapter,
+      store,
+      observe: (written) => {
+        // What was called between the requests of the first and the second turn.
+        const phase = written.kind === "event" ? written.event.payload.phase : undefined;
+        if (phase !== "request") return;
+        if (written.kind === "event" && written.event.payload.turn === 2) {
+          methods.push(...asked.mock.calls.map(([method]) => method));
+        }
+        asked.mockClear();
+      },
+    });
+    await runTask(contract, deps as RunDeps);
+    asked.mockRestore();
+    expect(methods).toEqual([
+      "run.append_event", // the answer
+      "run.append_event", // tool_start, which prepares the effect
+      "run.dispatch_effect",
+      "run.settle_effect",
+      "run.append_event", // the result
+      "run.append_event", // the next request
+    ]);
+  });
+
+  it("keep a message of any length, and none of it when the event is refused", async () => {
+    const { grant } = await submit(at.system, "long");
+    const store = await connect(grant);
+    const said = (content: string) => ({
+      type: "status" as const,
+      payload: { phase: "input" },
+      message: { content, entry: { role: "user" as const, turn: 1, text: content } },
+    });
+    const seq: number[] = [];
+    // Control characters are the longest letters on the wire: six for one.
+    for (const letter of ["ώ", "\u0001", '"', "🪨"]) {
+      const piece = letter.repeat(PIECE_BYTES / Buffer.byteLength(letter));
+      const joined = piece.slice(0, piece.length / 4);
+      for (const content of [joined, `a${joined}`, piece, `a${piece}`]) {
+        const written = await store.append(said(content));
+        seq.push(written.seq);
+        expect(written.names.message).toHaveLength(content.length > piece.length ? 2 : 1);
+        expect(await store.read(written.names.message ?? [])).toBe(content);
+        const { events } = await at.system.call("run.events", {
+          run_id: "long",
+          after_seq: written.seq - 1,
+          limit: 1,
+        });
+        expect(events[0]?.payload).toEqual({ phase: "input", ...written.names });
+      }
+    }
+    expect(seq).toEqual(seq.map((_, index) => (seq[0] ?? 0) + index));
+    const wrong = { ...said("nobody gets this"), nextState: "succeeded" as const };
+    await expect(store.append(wrong)).rejects.toMatchObject({ code: "ERR_CONTRACT_RULE" });
+    const hits = { session_id: grant.run.session_id, query: "nobody", limit: 5 };
+    expect(await at.system.call("ledger.session_search", hits)).toEqual([]);
   });
 });
 

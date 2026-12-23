@@ -11,6 +11,8 @@ import {
   type Entry,
   handleOf,
   type Interruption,
+  type KeptMessage,
+  type MessageNames,
   type NewEvent,
   type OpenedRun,
   piecesOf,
@@ -120,8 +122,10 @@ export class MemoryRunStore implements RunStore {
     this.#mustBeOpen();
     if (event.effects !== undefined && event.effects.length > 0) this.#mayAct();
     if (event.nextState !== undefined) this.#move(event.nextState, event.reason);
+    const names = event.message === undefined ? {} : this.#keepMessage(event.message);
     const seq = this.#write(event.type, {
       ...event.payload,
+      ...names,
       ...(event.nextState === undefined ? {} : { state: event.nextState }),
       ...(event.reason === undefined ? {} : { state_reason: event.reason }),
     });
@@ -138,7 +142,15 @@ export class MemoryRunStore implements RunStore {
       });
       return effect_id;
     });
-    return { seq, effectIds };
+    return { seq, effectIds, names };
+  }
+
+  #keepMessage({ content, entry }: KeptMessage): MessageNames {
+    const message = this.#keep(content);
+    if (entry === undefined) return { message };
+    const id = `entry-${this.entries.length + 1}`;
+    this.entries.push({ ...entry, id });
+    return { message, entry_id: id };
   }
 
   async text(text: string): Promise<void> {
@@ -170,6 +182,10 @@ export class MemoryRunStore implements RunStore {
   }
 
   async keep(content: string): Promise<readonly string[]> {
+    return this.#keep(content);
+  }
+
+  #keep(content: string): readonly string[] {
     return piecesOf(content).map((piece) => {
       const digest = createHash("sha256").update(piece).digest("hex");
       this.#record.blobs.set(digest, Buffer.from(piece));
@@ -185,12 +201,6 @@ export class MemoryRunStore implements RunStore {
       return piece;
     });
     return Buffer.concat(pieces).toString("utf8");
-  }
-
-  async entry(entry: Entry): Promise<string> {
-    const id = `entry-${this.entries.length + 1}`;
-    this.entries.push({ ...entry, id });
-    return id;
   }
 
   async receipt(): Promise<ResultReceipt | null> {

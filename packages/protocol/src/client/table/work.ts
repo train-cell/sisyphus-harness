@@ -25,6 +25,23 @@ export interface EffectIntent {
 /** What the worker knows about an effect after it was dispatched. A timeout is `unknown`, never a failure. */
 export type EffectOutcome = "confirmed" | "unknown";
 
+/** An entry of the session of the run, as text for people and for the search. */
+export interface MessageEntry {
+  readonly parent_entry_id?: string | null;
+  readonly turn_index: number;
+  readonly role: ContractTypes["SessionRole"];
+  readonly body: string;
+}
+
+/**
+ * The message that an event names, kept in one transaction with the event. Each text has at most one mebibyte. The kernel
+ * writes the members `message` (a list with one handle) and `entry_id` into the payload.
+ */
+export interface MessageIntent {
+  readonly content?: string | null;
+  readonly entry?: MessageEntry | null;
+}
+
 export interface WorkerEvent {
   readonly run_id: string;
   readonly event_type: RunEventType;
@@ -35,6 +52,7 @@ export interface WorkerEvent {
   readonly next_state?: RunState | null;
   readonly state_reason?: string | null;
   readonly effects?: EffectIntent[] | null;
+  readonly message?: MessageIntent | null;
 }
 
 export interface EventReceipt {
@@ -43,6 +61,10 @@ export interface EventReceipt {
   readonly state: RunState;
   /** The effects that the event prepared, in the order of the request. */
   readonly effect_ids: string[];
+  /** The handle of the content that was kept with the event. */
+  readonly message?: string;
+  /** The entry that was kept with the event. */
+  readonly entry_id?: string;
 }
 
 export interface WorkMethods {
@@ -64,6 +86,20 @@ const effectIntent = object<EffectIntent>({
   after_sha256: optional(nullable(contract("Sha256"))),
 });
 
+const messageIntent = object<MessageIntent>({
+  content: optional(nullable(str)),
+  entry: optional(
+    nullable(
+      object<MessageEntry>({
+        parent_entry_id: optional(nullable(contract("Id"))),
+        turn_index: int,
+        role: contract("SessionRole"),
+        body: str,
+      }),
+    ),
+  ),
+});
+
 const written = { writes: true, repeat: "command_id" } as const;
 
 export const workSpecs: Specs<WorkMethods> = {
@@ -80,12 +116,15 @@ export const workSpecs: Specs<WorkMethods> = {
       next_state: optional(nullable(contract("RunState"))),
       state_reason: optional(nullable(str)),
       effects: optional(nullable(list(effectIntent))),
+      message: optional(nullable(messageIntent)),
     }),
     result: object<EventReceipt>({
       run_id: str,
       run_seq: int,
       state: contract("RunState"),
       effect_ids: list(str),
+      message: optional(str),
+      entry_id: optional(str),
     }),
   },
   "run.dispatch_effect": {

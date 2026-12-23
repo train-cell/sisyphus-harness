@@ -2997,6 +2997,57 @@
                   }
                 }
               }
+            },
+            "message": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "object",
+                  "fields": {
+                    "content": {
+                      "t": "optional",
+                      "of": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "str"
+                        }
+                      }
+                    },
+                    "entry": {
+                      "t": "optional",
+                      "of": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "parent_entry_id": {
+                              "t": "optional",
+                              "of": {
+                                "t": "nullable",
+                                "of": {
+                                  "t": "contract",
+                                  "name": "Id"
+                                }
+                              }
+                            },
+                            "turn_index": {
+                              "t": "int"
+                            },
+                            "role": {
+                              "t": "contract",
+                              "name": "SessionRole"
+                            },
+                            "body": {
+                              "t": "str"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         },
@@ -3017,6 +3068,18 @@
           },
           "effect_ids": {
             "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "message": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
+          "entry_id": {
+            "t": "optional",
             "of": {
               "t": "str"
             }

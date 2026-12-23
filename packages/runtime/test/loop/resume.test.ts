@@ -7,7 +7,7 @@ import type { EffectOutcome } from "@harness/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { defaultRows, type FeatureFlag, FlagSet } from "../../src/flags/registry.ts";
 import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
-import type { Entry, NewEvent } from "../../src/kernel/run-store.ts";
+import type { NewEvent } from "../../src/kernel/run-store.ts";
 import {
   args,
   call,
@@ -53,7 +53,6 @@ class MortalStore extends MemoryRunStore {
   override append = (event: NewEvent) => this.#write(() => super.append(event));
   override dispatch = (id: string) => this.#write(() => super.dispatch(id));
   override settle = (id: string, to: EffectOutcome) => this.#write(() => super.settle(id, to));
-  override entry = (entry: Entry) => this.#write(() => super.entry(entry));
 }
 
 const turns = () => [
@@ -127,7 +126,8 @@ describe.each(DIALECTS)("through %s", (dialect) => {
         for (const line of lines(store)) seen.add(line);
         await closeReplays();
       }
-      expect(deaths).toBeGreaterThan(25);
+      // Every event, dispatch and settling of the three turns. A message and its event are one write.
+      expect(deaths).toBeGreaterThan(20);
       expect(seen).toContain("status reconciled running");
       expect(seen).toContain("tool_result edit false ERR_WORKER_LOST");
     },

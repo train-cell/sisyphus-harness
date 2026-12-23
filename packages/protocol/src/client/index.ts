@@ -26,5 +26,12 @@ export {
 export { type EventSource, type FollowOptions, FollowResetError, type RunEvent } from "./follow.ts";
 export { METHODS, type MethodName, type MethodParams, type MethodResults } from "./methods.ts";
 export type { EffectRecord } from "./table/run.ts";
-export type { EffectIntent, EffectOutcome, EventReceipt, WorkerEvent } from "./table/work.ts";
+export type {
+  EffectIntent,
+  EffectOutcome,
+  EventReceipt,
+  MessageEntry,
+  MessageIntent,
+  WorkerEvent,
+} from "./table/work.ts";
 export { readToken, Token, type TokenName } from "./token.ts";

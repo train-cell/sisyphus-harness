@@ -12,6 +12,7 @@ import {
   type EffectOutcome,
   type EffectRecord,
   KernelClient,
+  type MessageEntry,
   Token,
 } from "@harness/protocol";
 import { codeOf, RuntimeError } from "../errors.ts";
@@ -48,6 +49,11 @@ export interface KernelRunOptions {
 const OPEN: readonly EffectRecord["state"][] = ["prepared", "dispatched", "unknown"];
 /** The search text of an entry. The whole message is kept beside it. */
 const MAX_ENTRY_CHARS = 200_000;
+/**
+ * The longest message that goes in one line with its event. A letter may need six bytes on the wire, and the line, with
+ * the entry beside the message, has room for 4 MiB.
+ */
+const MAX_JOINED_BYTES = PIECE_BYTES / 4;
 const EVENT_PAGE = 500;
 /**
  * A worker that cannot reach the kernel tries again for this long, and then stops. It is shorter than the 5 seconds after
@@ -131,21 +137,54 @@ export class KernelRunStore implements RunStore {
   }
 
   async append(event: NewEvent): Promise<WrittenEvent> {
+    const { message } = event;
+    // A longer message is kept before the event, which then names it itself.
+    const long = message !== undefined && Buffer.byteLength(message.content) > MAX_JOINED_BYTES;
+    const pieces = long ? { message: await this.keep(message.content) } : {};
     const written = await this.#held((options) =>
       this.#worker.call(
         "run.append_event",
         {
           run_id: this.runId,
           event_type: event.type,
-          payload: event.payload as never,
+          payload: { ...event.payload, ...pieces } as never,
           ...(event.nextState === undefined ? {} : { next_state: event.nextState }),
           ...(event.reason === undefined ? {} : { state_reason: event.reason }),
           ...(event.effects === undefined ? {} : { effects: [...event.effects] }),
+          ...(message === undefined
+            ? {}
+            : {
+                message: {
+                  ...(long ? {} : { content: message.content }),
+                  ...(message.entry === undefined ? {} : { entry: this.#entry(message.entry) }),
+                },
+              }),
         },
         options,
       ),
     );
-    return { seq: written.run_seq, effectIds: written.effect_ids };
+    this.#lastEntry = written.entry_id ?? this.#lastEntry;
+    return {
+      seq: written.run_seq,
+      effectIds: written.effect_ids,
+      names: {
+        ...pieces,
+        ...(written.message === undefined ? {} : { message: [written.message] }),
+        ...(written.entry_id === undefined ? {} : { entry_id: written.entry_id }),
+      },
+    };
+  }
+
+  /** An entry follows the one before it in the session. */
+  #entry(entry: Entry): MessageEntry {
+    const letters = [...entry.text];
+    const cut = letters.length > MAX_ENTRY_CHARS;
+    return {
+      parent_entry_id: this.#lastEntry,
+      turn_index: entry.turn,
+      role: entry.role,
+      body: cut ? letters.slice(0, MAX_ENTRY_CHARS).join("") : entry.text,
+    };
   }
 
   async text(text: string): Promise<void> {
@@ -246,29 +285,6 @@ export class KernelRunStore implements RunStore {
       pieces.push(Buffer.from(blob.data_hex, "hex"));
     }
     return Buffer.concat(pieces).toString("utf8");
-  }
-
-  async entry(entry: Entry): Promise<string> {
-    const letters = [...entry.text];
-    const stored = await this.#held((options) =>
-      this.#system.call(
-        "ledger.append_entry",
-        {
-          session_id: this.#run.session_id,
-          parent_entry_id: this.#lastEntry,
-          turn_index: entry.turn,
-          role: entry.role,
-          body:
-            letters.length > MAX_ENTRY_CHARS
-              ? letters.slice(0, MAX_ENTRY_CHARS).join("")
-              : entry.text,
-          project_id: this.#projectId(),
-        },
-        options,
-      ),
-    );
-    this.#lastEntry = stored.entry_id;
-    return stored.entry_id;
   }
 
   async receipt(): Promise<ResultReceipt | null> {

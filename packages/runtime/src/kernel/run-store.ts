@@ -20,12 +20,29 @@ export interface NewEvent {
   readonly reason?: string;
   /** Effects that the event prepares. They are dispatched one by one afterwards. */
   readonly effects?: readonly EffectIntent[];
+  /** The message that the event names. It is kept together with the event, or not at all. */
+  readonly message?: KeptMessage;
+}
+
+export interface KeptMessage {
+  /** The exact message, of any length. The payload gets its handles as `message`. */
+  readonly content: string;
+  /** What the session gets. The payload gets its ID as `entry_id`. */
+  readonly entry?: Entry;
 }
 
 export interface WrittenEvent {
   readonly seq: number;
   /** In the order of the effects of the event. */
   readonly effectIds: readonly string[];
+  /** What the record added to the payload for the message. */
+  readonly names: MessageNames;
+}
+
+export interface MessageNames {
+  /** The handles of the content, in order. */
+  readonly message?: readonly string[];
+  readonly entry_id?: string;
 }
 
 /** A run as it stands when a worker begins with it. */
@@ -45,7 +62,7 @@ export interface RunAccount {
 export interface Entry {
   readonly role: ContractTypes["SessionRole"];
   readonly turn: number;
-  /** Text for people and for the search. The exact message is kept with `keep`. */
+  /** Text for people and for the search. The exact message is kept beside it. */
   readonly text: string;
 }
 
@@ -72,8 +89,6 @@ export interface RunStore {
   /** Keeps content of any length and returns its handles, in order. */
   keep(content: string): Promise<readonly string[]>;
   read(handles: readonly string[]): Promise<string>;
-  /** Adds an entry to the conversation of the session, and returns its ID. */
-  entry(entry: Entry): Promise<string>;
   /** The receipt of the run when it has ended, by whomever. */
   receipt(): Promise<ResultReceipt | null>;
   /** Ends the run. Returns the receipt that stands: when the run had ended before, that is the earlier one. */

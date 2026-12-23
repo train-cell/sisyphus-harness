@@ -48,7 +48,12 @@ export class Journal {
     // Text that came before the event must also stand before it.
     await this.flush();
     const written = await this.#store.append(event);
-    this.#observe?.({ kind: "event", seq: written.seq, event });
+    const { message: _kept, ...told } = event;
+    this.#observe?.({
+      kind: "event",
+      seq: written.seq,
+      event: { ...told, payload: { ...event.payload, ...written.names } },
+    });
     return written;
   }
 
@@ -76,12 +81,11 @@ export class Journal {
 
   input(message: Message, turn: number, role: "system" | "user" | "steer"): Promise<void> {
     return this.#inOrder(async () => {
-      const text = textOf(message);
-      const kept = await this.#store.keep(JSON.stringify(message));
-      const entry = role === "system" ? undefined : await this.#store.entry({ role, turn, text });
+      const entry = role === "system" ? {} : { entry: { role, turn, text: textOf(message) } };
       await this.event({
         type: "status",
-        payload: { phase: "input", turn, role, message: kept, ...entryOf(entry) },
+        payload: { phase: "input", turn, role },
+        message: { content: JSON.stringify(message), ...entry },
       });
     });
   }
@@ -93,21 +97,21 @@ export class Journal {
     refused: Defect | null,
   ): Promise<readonly string[]> {
     return this.#inOrder(async () => {
-      const kept = await this.#store.keep(JSON.stringify(message));
-      const entry = await this.#store.entry({ role: "assistant", turn, text: textOf(message) });
-      await this.event({
+      const { names } = await this.event({
         type: "status",
         payload: {
           phase: "answer",
           turn,
-          message: kept,
-          ...entryOf(entry),
           calls: message.content.filter((part) => part.type === "toolCall").length,
           use,
           ...(refused === null ? {} : { refused: refused.code }),
         },
+        message: {
+          content: JSON.stringify(message),
+          entry: { role: "assistant", turn, text: textOf(message) },
+        },
       });
-      return kept;
+      return names.message ?? [];
     });
   }
 
@@ -134,12 +138,6 @@ export class Journal {
 
   result(message: ToolResultMessage, note: ToolResultNote): Promise<void> {
     return this.#inOrder(async () => {
-      const kept = await this.#store.keep(JSON.stringify(message));
-      const entry = await this.#store.entry({
-        role: "tool",
-        turn: note.turn,
-        text: textOf(message),
-      });
       await this.event({
         type: "tool_result",
         payload: {
@@ -149,11 +147,13 @@ export class Journal {
           tool: message.toolName,
           ok: note.ok,
           ...(note.code === undefined ? {} : { code: note.code }),
-          message: kept,
-          ...entryOf(entry),
           ...(note.output === undefined ? {} : { output: note.output }),
           call_key: note.callKey,
           ...(note.failureKey === undefined ? {} : { failure_key: note.failureKey }),
+        },
+        message: {
+          content: JSON.stringify(message),
+          entry: { role: "tool", turn: note.turn, text: textOf(message) },
         },
       });
     });
@@ -189,8 +189,6 @@ export class Journal {
 
 /** Ends with the first half of a surrogate pair. */
 const HALF_LETTER = /[\ud800-\udbff]$/;
-
-const entryOf = (entry: string | undefined) => (entry === undefined ? {} : { entry_id: entry });
 
 /** Only what the model said. */
 export function saidIn(message: AssistantMessage): string {
