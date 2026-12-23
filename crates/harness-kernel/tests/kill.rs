@@ -9,17 +9,18 @@
 
 mod common;
 
-use common::{Client, Home, Kernel, fault_proof, spawn_with_env, start, wait_for_socket};
+use common::kills::{
+    artifact_folder, assert_proof, candidate, doomed_at, killed_at, killed_at_a_fault_point,
+    live_folder, promote, stage_versions, store_dir, system, wait_death,
+};
+use common::{Client, Home, start, wait_for_socket};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
 use harness_protocol::canonical::canonical_sha256;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::ExitStatus;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -66,6 +67,18 @@ const DRIVEN: &[(&str, &str)] = &[
         "kernel.store_intent.after_act",
         "harness-kernel/tests/kill.rs::a_kill_after_a_store_act_keeps_one_effect_and_the_retry_answers_the_first_result",
     ),
+    (
+        "store.switch.after_prepare",
+        "harness-kernel/tests/switch_recovery.rs::a_rollback_killed_at_each_step_of_the_switch_is_decided_by_the_next_start",
+    ),
+    (
+        "store.switch.after_replace",
+        "harness-kernel/tests/switch_recovery.rs::a_rollback_killed_at_each_step_of_the_switch_is_decided_by_the_next_start",
+    ),
+    (
+        "store.switch.after_switched",
+        "harness-kernel/tests/switch_recovery.rs::a_rollback_killed_at_each_step_of_the_switch_is_decided_by_the_next_start",
+    ),
 ];
 
 /// The points that no test in this crate kills, with the test that does, and the reason.
@@ -74,21 +87,6 @@ const NOT_REACHABLE: &[(&str, &str, &str)] = &[
         "ledger.migrate.after_backup",
         "harness-ledger/tests/kill.rs::a_crash_during_migration_leaves_the_old_file_and_a_second_open_completes_it",
         "a backup of an older schema is taken only when one exists, and a fresh home has none",
-    ),
-    (
-        "store.switch.after_prepare",
-        "harness-store/tests/kill.rs::kill_at_every_store_fault_point_recovers_to_one_outcome",
-        "store.approve_and_promote is refused for every caller, so no method promotes an artifact",
-    ),
-    (
-        "store.switch.after_replace",
-        "harness-store/tests/kill.rs::kill_at_every_store_fault_point_recovers_to_one_outcome",
-        "store.approve_and_promote is refused for every caller, so no method promotes an artifact",
-    ),
-    (
-        "store.switch.after_switched",
-        "harness-store/tests/kill.rs::kill_at_every_store_fault_point_recovers_to_one_outcome",
-        "store.approve_and_promote is refused for every caller, so no method promotes an artifact",
     ),
     (
         "kernel.effect.after_dispatch",
@@ -152,85 +150,6 @@ fn reference_exists(reference: &str) -> bool {
     };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(file);
     std::fs::read_to_string(path).is_ok_and(|text| text.contains(&format!("fn {name}(")))
-}
-
-/// Waits for a kernel to exit, at most fifteen seconds, and returns its status.
-fn wait_death(kernel: &mut Kernel) -> ExitStatus {
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        if let Ok(Some(status)) = kernel.child.try_wait() {
-            return status;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the kernel did not reach its fault point"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// True when the kernel ended by SIGKILL, the only end that a fault point makes (decision 0002).
-fn killed_at_a_fault_point(status: ExitStatus) -> bool {
-    status.signal() == Some(9)
-}
-
-/// The value that arms `point` for the call that follows the handshake. A reply is counted from the handshake
-/// reply, which is the first.
-fn armed(point: &str) -> String {
-    if point == "kernel.reply.before_send" {
-        format!("{point}:2")
-    } else {
-        format!("{point}:1")
-    }
-}
-
-/// The number of the visit that kills at `point`: the handshake reply is the first visit of a reply.
-fn visit_of(point: &str) -> u64 {
-    if point == "kernel.reply.before_send" {
-        2
-    } else {
-        1
-    }
-}
-
-/// A kernel that dies at `point` on the visit that `armed` names, with a marker of its own. The marker is
-/// removed first, so that its proof belongs to this kill only.
-fn doomed_at(home: &Home, point: &str) -> (Kernel, PathBuf) {
-    let marker = home.marker(&format!("marker-{point}"));
-    let _ = std::fs::remove_file(&marker);
-    let armed = armed(point);
-    let kernel = spawn_with_env(
-        home,
-        &[
-            ("HARNESS_FAULT", &armed),
-            (
-                "HARNESS_FAULT_MARKER",
-                marker.to_str().expect("a UTF-8 path"),
-            ),
-        ],
-    );
-    (kernel, marker)
-}
-
-/// The proof of a kill: the point that was hit, the visit that killed, and the pid of the killed kernel.
-/// A kill without this proof does not count (decision 0002).
-fn assert_proof(marker: &Path, point: &str, pid: u32) {
-    let proof = fault_proof(marker).unwrap_or_else(|| panic!("{point}: the kill left no proof"));
-    assert_eq!(
-        proof["fault"],
-        json!(point),
-        "{point}: the proof names the point"
-    );
-    assert_eq!(
-        proof["count"],
-        json!(visit_of(point)),
-        "{point}: the proof names the visit"
-    );
-    assert_eq!(
-        proof["pid"],
-        json!(pid),
-        "{point}: the proof names the killed kernel"
-    );
 }
 
 fn session(home: &Home) {
@@ -541,35 +460,6 @@ fn a_kill_between_the_commit_of_a_cancel_and_its_reply_gives_one_logical_transit
     assert_eq!(count, all.len(), "the retry wrote no second transition");
 }
 
-/// A system client: the store's artifact methods are the system's (`store.stage_candidate`).
-fn system(home: &Home) -> Client {
-    let mut client = Client::connect(&home.socket());
-    client.handshake(Some(&home.token("system.token")));
-    client
-}
-
-/// A one-file candidate under `candidates/<name>`, and its manifest as the store checks it (as in artifacts.rs).
-fn candidate(home: &Home, name: &str, body: &[u8]) -> Value {
-    let folder = home.path().join("candidates").join(name);
-    std::fs::create_dir_all(&folder).expect("the candidate folder");
-    std::fs::write(folder.join("a.txt"), body).expect("the candidate file");
-    let hex: String = Sha256::digest(body)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let file = json!({"path": "a.txt", "sha256": hex, "bytes": body.len(), "executable": false});
-    let version = canonical_sha256(&json!([file.clone()]));
-    json!({
-        "artifact_id": name,
-        "kind": "skill",
-        "ring": "ring_2b",
-        "version": "1.0.0",
-        "sha256": version,
-        "origin": {"kind": "human", "reference": "ανθρώπινη αλλαγή"},
-        "files": [file],
-    })
-}
-
 #[test]
 fn a_kill_before_a_store_act_leaves_an_open_intent_that_the_start_reverts_and_the_retry_runs() {
     let home = Home::new();
@@ -688,10 +578,6 @@ struct Prepared {
     digests: Vec<String>,
 }
 
-fn store_dir(home: &Home) -> PathBuf {
-    home.path().join("store")
-}
-
 /// Runs a kernel on the home, calls `with` through a system client, and stops the kernel.
 fn with_kernel<T>(home: &Home, with: impl FnOnce(&mut Client) -> T) -> T {
     let mut kernel = start(home);
@@ -700,49 +586,6 @@ fn with_kernel<T>(home: &Home, with: impl FnOnce(&mut Client) -> T) -> T {
     drop(client);
     kernel.stop();
     out
-}
-
-/// A promotion through the store's own switch, while no kernel runs on the home. The journal and the blob index
-/// are the in-memory ones of the store: a switch finishes within its call, so no row is left to recover.
-fn promote(home: &Home, artifact_id: &str, digest: &str) {
-    let store = harness_store::Store::open(
-        &store_dir(home),
-        harness_store::Deps {
-            clock: Arc::new(harness_store::SystemClock),
-            ids: Arc::new(harness_store::RandomIds),
-            journal: Arc::new(harness_store::MemoryJournal::default()),
-            blob_index: Arc::new(harness_store::MemoryBlobIndex::default()),
-        },
-    )
-    .expect("the store opens while no kernel runs");
-    store
-        .artifacts
-        .promote(artifact_id, digest)
-        .expect("the version is promoted");
-}
-
-/// Stages the candidates as versions of one artifact, and returns their digests.
-fn stage_versions(
-    client: &mut Client,
-    home: &Home,
-    artifact_id: &str,
-    folders: &[(&str, &[u8])],
-) -> Vec<String> {
-    folders
-        .iter()
-        .map(|(folder, body)| {
-            let manifest = candidate_as(home, folder, artifact_id, body);
-            let answer = client.call(
-                "store.stage_candidate",
-                json!({"candidate": folder, "manifest": manifest.clone()}),
-            );
-            assert_eq!(
-                answer["result"]["sha256"], manifest["sha256"],
-                "staged: {answer}"
-            );
-            manifest["sha256"].as_str().expect("a digest").to_owned()
-        })
-        .collect()
 }
 
 fn prepared(home: &Home, act: Act, command: &str) -> Prepared {
@@ -1081,26 +924,9 @@ fn an_intent_no_known_state_explains_is_reviewed_and_its_repeat_is_refused_as_ne
     assert!(log.contains("needs review"), "the review is logged: {log}");
 }
 
-/// A candidate that is one version of `artifact_id`. Its folder is named after the version, not the artifact.
-fn candidate_as(home: &Home, folder: &str, artifact_id: &str, body: &[u8]) -> Value {
-    let mut manifest = candidate(home, folder, body);
-    manifest["artifact_id"] = json!(artifact_id);
-    manifest
-}
-
 // ---- A store act that recovery reviews: the files that a person or a crash left are kept as they are, and every
 // repeat of the command is refused with the typed review error. Each case is checked against a mutated verdict too:
 // a review turned into a revert repeats the act, and a review turned into a finish answers the stored answer. ----
-
-/// The artifact's folder in the store, as the store lays it out (`harness-store/src/artifacts/mod.rs`). The store's
-/// own path functions are not public, so the tests name the folders here.
-fn artifact_folder(home: &Home, artifact_id: &str) -> PathBuf {
-    store_dir(home).join("artifacts").join(artifact_id)
-}
-
-fn live_folder(home: &Home, artifact_id: &str) -> PathBuf {
-    artifact_folder(home, artifact_id).join("live")
-}
 
 fn archive_folder(home: &Home, artifact_id: &str) -> PathBuf {
     store_dir(home).join("archives").join(artifact_id)
@@ -1133,25 +959,6 @@ fn tree_of(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut out = BTreeMap::new();
     walk(folder, folder, &mut out);
     out
-}
-
-/// Sends `method` to a kernel that is armed at `point`, and kills it there.
-fn killed_at(home: &Home, point: &str, method: &str, params: &Value) {
-    let (mut doomed, marker) = doomed_at(home, point);
-    wait_for_socket(&home.socket());
-    let mut client = system(home);
-    client.send_raw(
-        &json!({"jsonrpc": "2.0", "id": "armed", "method": method, "params": params}).to_string(),
-    );
-    assert!(
-        client.read_raw().is_none(),
-        "{point}: no answer from a killed kernel"
-    );
-    assert!(
-        killed_at_a_fault_point(wait_death(&mut doomed)),
-        "{point}: killed"
-    );
-    assert_proof(&marker, point, doomed.child.id());
 }
 
 /// A call that the store refuses before it writes an intent. The armed kernel answers the refusal and stays up: the

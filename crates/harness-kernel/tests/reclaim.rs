@@ -173,3 +173,37 @@ fn a_kill_during_the_cleanup_at_start_loses_no_referenced_blob_and_the_next_star
         "the next start finishes it: {gone}"
     );
 }
+
+/// Content that is stored again starts a new grace period (decision 0002, "Cleanup of blobs"), for the project that
+/// stored it first and for another one. The rows are aged while the kernel runs, so that the second store is the only
+/// new thing about the content.
+#[test]
+fn content_that_is_stored_again_after_the_grace_is_kept_by_the_next_cleanup() {
+    for project in ["proj-alpha", "proj-beta"] {
+        let home = Home::new();
+        let mut first = start(&home);
+        let mut client = system(&home);
+        let digest = put(&mut client, "ξανά το ίδιο περιεχόμενο");
+        age_everything(&home);
+        let hex: String = "ξανά το ίδιο περιεχόμενο"
+            .bytes()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let again = client.call(
+            "store.put_blob",
+            json!({"project_id": project, "retention_class": "session", "data_hex": hex}),
+        );
+        assert_eq!(again["result"]["sha256"], json!(digest), "{again}");
+        first.stop();
+        let _second = start(&home);
+        let mut after = owner(&home);
+        let read = after.call(
+            "store.get_blob",
+            json!({"sha256": digest, "project_id": project, "offset": 0, "length": 1}),
+        );
+        assert!(
+            read.get("result").is_some(),
+            "{project} stored it a moment ago: {read}"
+        );
+    }
+}

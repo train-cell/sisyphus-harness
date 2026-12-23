@@ -213,6 +213,58 @@ impl From<harness_store::StoreError> for KernelError {
         if rpc == -32603 {
             return Self::internal();
         }
-        Self::new(rpc, code, short(error.message()))
+        let retry = match code {
+            "ERR_LOW_DISK" | "ERR_LOCKED" => Retry::Safe,
+            "ERR_RECONCILE_REQUIRED" => Retry::AfterReconcile,
+            _ => Retry::Never,
+        };
+        Self {
+            retry,
+            ..Self::new(rpc, code, short(error.message()))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KernelError, Retry};
+    use harness_ledger::LedgerError;
+    use harness_store::StoreError;
+    use harness_store::error::ErrorCode;
+
+    #[test]
+    fn the_store_and_the_ledger_give_the_same_retry_advice_for_the_same_code() {
+        let pairs = [
+            (
+                KernelError::from(StoreError::new(ErrorCode::LowDisk, "low")),
+                KernelError::from(LedgerError::LowDisk("low".into())),
+                Retry::Safe,
+            ),
+            (
+                KernelError::from(StoreError::new(ErrorCode::Locked, "locked")),
+                KernelError::from(LedgerError::Locked),
+                Retry::Safe,
+            ),
+            (
+                KernelError::from(StoreError::new(ErrorCode::ReconcileRequired, "open")),
+                KernelError::from(LedgerError::ReconcileRequired("open".into())),
+                Retry::AfterReconcile,
+            ),
+            (
+                KernelError::from(StoreError::new(ErrorCode::NotFound, "none")),
+                KernelError::from(LedgerError::NotFound("none".into())),
+                Retry::Never,
+            ),
+        ];
+        for (store, ledger, retry) in pairs {
+            assert_eq!(store.code, ledger.code);
+            assert_eq!(store.rpc, ledger.rpc, "{}", store.code);
+            assert_eq!(
+                (store.retry, ledger.retry),
+                (retry, retry),
+                "{}",
+                store.code
+            );
+        }
     }
 }

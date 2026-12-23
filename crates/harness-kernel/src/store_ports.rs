@@ -6,9 +6,7 @@
 //!   ID; the ledger names it with its own. The store's ID is kept for this process, and a row found after a
 //!   restart is known by the ledger's ID, which is the one the store then uses.
 //!
-//! Two limits are open, and both are written to the report: the ledger has no way to find a blob by its digest
-//! alone (`get_blob` answers "absent" for an existing blob, so the store never reclaims), and the journal cannot
-//! be prepared under a given ID.
+//! One limit is open: a journal row cannot be prepared under a given ID, which is why the two IDs are kept.
 
 use harness_ledger::clock::utc_text;
 use harness_ledger::journal::{self, JournalRow, JournalState};
@@ -21,11 +19,12 @@ use harness_store::ports::{BlobIndex, BlobRow, Journal, RetentionClass};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// A ledger error as a store error. Only "not found" keeps its meaning; the rest is internal, with no detail.
+/// A ledger error as a store error. What a caller can act on keeps its code; the rest is internal, with no detail.
 fn from_ledger(error: LedgerError) -> StoreError {
     match error.code() {
         "ERR_NOT_FOUND" => StoreError::new(ErrorCode::NotFound, "not found"),
-        "ERR_LOCKED" => StoreError::new(ErrorCode::Locked, "the store is locked"),
+        "ERR_LOCKED" => StoreError::new(ErrorCode::Locked, "the ledger is locked"),
+        "ERR_LOW_DISK" => StoreError::new(ErrorCode::LowDisk, "the free disk space is low"),
         _ => StoreError::new(ErrorCode::Internal, "the ledger could not do this"),
     }
 }
@@ -109,13 +108,20 @@ impl BlobIndex for LedgerBlobIndex {
         found.map(blob_row).transpose()
     }
 
+    /// The project stored the content, so the ledger's put is the right change: it gives the project its row and starts
+    /// a new grace period. (`blobs::grant_access` gives a right without a store, and extends nothing.) The ledger's
+    /// clock names the moment.
     fn grant_access(&self, sha256: &str, project: &str, _at: i64) -> Result<(), StoreError> {
         let row = self.found(sha256)?;
-        if row.project_id == project {
-            return Ok(());
-        }
-        // The first project of the row has access, so it may grant the content to another project.
-        blobs::grant_access(&self.ledger, sha256, &row.project_id, project).map_err(from_ledger)
+        blobs::put(
+            &self.ledger,
+            sha256,
+            project,
+            row.bytes,
+            &row.retention_class,
+        )
+        .map(|_| ())
+        .map_err(from_ledger)
     }
 
     fn has_access(&self, sha256: &str, project: &str) -> Result<bool, StoreError> {

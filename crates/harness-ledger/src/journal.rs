@@ -41,15 +41,17 @@ pub struct JournalRow {
     pub state: JournalState,
 }
 
-/// True when the journal allows the move.
+/// True when the journal allows the move. Recovery makes two of these moves: a crash after the pointer was replaced
+/// leaves a `Prepared` row that is finalized at once, and a row that still needs a review is looked at again at every
+/// start. The store has the same table (`harness_store::ports::transition`), and a kernel test compares the two.
 #[must_use]
 pub fn allowed(from: JournalState, to: JournalState) -> bool {
     use JournalState::{Finalized, NeedsReview, Prepared, Reverted, Switched};
     matches!(
         (from, to),
-        (Prepared, Switched | Reverted | NeedsReview)
+        (Prepared, Switched | Finalized | Reverted | NeedsReview)
             | (Switched, Finalized | Reverted | NeedsReview)
-            | (NeedsReview, Finalized | Reverted)
+            | (NeedsReview, Finalized | Reverted | NeedsReview)
     )
 }
 
