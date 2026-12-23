@@ -112,10 +112,13 @@ def test_a_program_of_the_system_that_left_the_group_is_followed_from_its_parent
 
 
 def test_a_grandchild_that_nobody_saw_is_found_by_its_mark(tmp_path: Path) -> None:
-    # Both parents end at once, faster than the runner looks.
+    # Both parents end at once, faster than the runner looks. It has none of our pipes, which would
+    # be a proof as well, so only the mark is left.
     code = (
         "import os, sys, time\n"
         "if os.fork() == 0:\n    os.setsid()\n    if os.fork() == 0:\n"
+        "        nothing = os.open(os.devnull, os.O_RDWR)\n"
+        "        for number in range(3):\n            os.dup2(nothing, number)\n"
         "        open('child.pid', 'w').write(str(os.getpid()))\n"
         "        os.execv(sys.executable, [sys.executable, '-c', 'import time; time.sleep(60)'])\n"
         "    os._exit(0)\ntime.sleep(0.3)"
@@ -125,6 +128,7 @@ def test_a_grandchild_that_nobody_saw_is_found_by_its_mark(tmp_path: Path) -> No
 
     assert child_pid(tmp_path) in {process.pid for process in result.leftovers}
     assert not alive(child_pid(tmp_path))
+    assert not result.output_held
 
 
 def test_a_child_that_is_just_ending_is_no_leftover(tmp_path: Path) -> None:
@@ -277,8 +281,9 @@ def test_no_pipe_stays_open_when_the_list_of_processes_fails_at_the_end(
     monkeypatch.setattr(bounded, "_watch", fail)
     monkeypatch.setattr(bounded, "_stop_family", fail)
 
+    # It runs on for a moment, so nothing but us closes the pipes.
     with pytest.raises(ArenaError, match="no list"):
-        go(tmp_path, "print(1)")
+        go(tmp_path, "import time\ntime.sleep(3)")
 
     assert len(opened) == 2
     assert all(stream.ended(0) for stream in opened)

@@ -474,6 +474,7 @@ def test_the_size_of_a_folder_counts_what_is_shut_and_follows_no_link(tmp_path: 
     (folder / "in" / "link").symlink_to(outside)
     (folder / "in" / "deep").chmod(0)
     (folder / "in").chmod(0)
+    folder.chmod(0)
 
     assert 1 << 20 <= grade_module.bytes_below(folder) < 2 << 20
 

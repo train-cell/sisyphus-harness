@@ -236,7 +236,9 @@ Reported (`ERR_LEFTOVER_NOT_PROVEN`) and left alone is every other process of yo
 during the attempt and stands in its folder, or that has no parent and uses a file or a program
 below that folder. It may be your own shell. When somebody still has the output of an arm and cannot
 be found, the attempt says `ERR_OUTPUT_HELD`. The runner compares with the list of processes from
-right before the attempt, not with the clock, so setting the clock hides nothing.
+right before the attempt, not with the clock, so setting the clock hides nothing. When the
+system does not answer these questions, that is no proof that nothing is left: the attempt is lost
+because of the machine (`ERR_PROCESS_TABLE`), and its cell runs again.
 
 **Not seen** is a program that leaves its parents within a quarter of a second, clears its
 environment, closes its output and goes to another folder. It can live on into the next attempt. The
