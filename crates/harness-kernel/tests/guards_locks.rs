@@ -45,7 +45,7 @@ fn a_lock_belongs_to_its_connection_and_ends_with_it() {
         refused(&mut two, "guards.acquire_lock", same.clone()),
         "ERR_LOCKED"
     );
-    let release = json!({"locks": lock("skill.a")});
+    let release = json!({"locks": lock("skill.a"), "owner": "one"});
     // Nobody lets go of the lock of somebody else.
     assert_eq!(
         ok(&mut two, "guards.release_lock", release.clone())["released"],
@@ -71,6 +71,33 @@ fn a_lock_belongs_to_its_connection_and_ends_with_it() {
         assert!(Instant::now() < deadline, "the lock stayed");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// One program may hold one connection for many runs. Two of them are two owners.
+#[test]
+fn two_owners_of_one_connection_do_not_share_a_lock() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut client = home.system();
+    let ask = |owner: &str| json!({"locks": lock("skill.a"), "owner": owner});
+    ok(&mut client, "guards.acquire_lock", ask("run-1"));
+    assert_eq!(
+        refused(&mut client, "guards.acquire_lock", ask("run-2")),
+        "ERR_LOCKED"
+    );
+    // The one that was refused cleans up, and the lock of the other stays.
+    let released = ok(&mut client, "guards.release_lock", ask("run-2"));
+    assert_eq!(released["released"], json!(false));
+    assert_eq!(
+        refused(&mut client, "guards.acquire_lock", ask("run-2")),
+        "ERR_LOCKED"
+    );
+    let released = ok(&mut client, "guards.release_lock", ask("run-1"));
+    assert_eq!(released["released"], json!(true));
+    ok(&mut client, "guards.acquire_lock", ask("run-2"));
+    // The order of the locks is a rule for each owner, not for the program that carries their calls.
+    let project = json!({"locks": [{"kind": "project", "name": "p"}], "owner": "run-1"});
+    ok(&mut client, "guards.acquire_lock", project);
 }
 
 #[test]
@@ -146,7 +173,7 @@ fn a_trial_is_counted_once_for_its_command_and_its_part_rests() {
     ok(
         &mut system,
         "guards.release_lock",
-        json!({"locks": lock("skill.a")}),
+        json!({"locks": lock("skill.a"), "owner": "scheduler"}),
     );
     assert_eq!(
         refused(

@@ -19,6 +19,29 @@ pub enum Who {
     Device,
 }
 
+impl Who {
+    /// In the order of the protocol.
+    pub const ALL: [Self; 5] = [
+        Self::Anonymous,
+        Self::Owner,
+        Self::System,
+        Self::Worker,
+        Self::Device,
+    ];
+
+    /// The name as a caller claims it and as the catalog prints it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Anonymous => "anonymous",
+            Self::Owner => "owner",
+            Self::System => "system",
+            Self::Worker => "worker",
+            Self::Device => "device",
+        }
+    }
+}
+
 /// What a method is tied to. A worker may touch only its own run; an owner or system call is not scoped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -393,7 +416,7 @@ pub const METHODS: &[Spec] = &[
     )
     .takes(Params::Shape("ArtifactRef"))
     .answers(Answer::Refused(
-        "every call is refused until M1.2 brings the approval receipt",
+        "every call is refused until M4.4 brings the receipt of the promotion gate",
     ))
     .repeats(Repeat::CommandId),
     row("store.rollback", OWNER_SYSTEM, Global, true, Registered)
@@ -1181,7 +1204,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "LockRelease",
-        fields: &[("command_id", "?string"), ("locks", "[LockName]")],
+        fields: &[
+            ("command_id", "?string"),
+            ("locks", "[LockName]"),
+            ("owner", "string"),
+        ],
     },
     Shape {
         name: "LockReleased",

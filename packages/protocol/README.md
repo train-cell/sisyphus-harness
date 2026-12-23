@@ -12,8 +12,8 @@ Generated contract types and validators, and the TypeScript client of the kernel
   command when the caller gives none; it is sent again with the same ID, on a new connection, until the call's
   deadline. A `same_key` write (`store.put_blob`) is sent again the same way. If an earlier attempt may have
   reached the kernel, the final error keeps outcome `unknown_outcome`.
-- Never sent again by the client: reads, `not_safe` writes (`kernel.shutdown`: outcome `unknown_outcome`,
-  retry `never`), and every kernel answer. `ERR_COMMAND_CONFLICT`, `ERR_STALE_BASE` and `ERR_NEEDS_REVIEW`
+- Never sent again by the client: reads, `not_safe` writes (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`: outcome
+  `unknown_outcome`, retry `never`), and every kernel answer. `ERR_COMMAND_CONFLICT`, `ERR_STALE_BASE` and `ERR_NEEDS_REVIEW`
   are typed errors (`CommandConflictError`, `StaleBaseError`, `NeedsReviewError`), so a caller can tell them
   apart. `NeedsReviewError` means that a person must look at the store command before it can be repeated.
   `ERR_STALE_LEASE` stops the client; it never connects again by itself.

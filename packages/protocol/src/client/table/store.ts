@@ -60,7 +60,7 @@ export interface StoreMethods {
     params: { candidate: string; manifest: ArtifactManifest };
     result: { artifact_id: string; sha256: string };
   };
-  /** Every call is refused: a promotion needs a person's approval receipt (M1.2). It never answers. */
+  /** Every call is refused: a promotion needs the receipt of the promotion gate (M4.4). It never answers. */
   "store.approve_and_promote": { params: { artifact_id: string; sha256: string }; result: never };
   "store.rollback": { params: { artifact_id: string; sha256: string }; result: RollbackReceipt };
   "store.check_drift": {

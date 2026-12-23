@@ -47,13 +47,7 @@ impl Principal {
 
     /// The kind as a caller names it in `caller.principal.kind`.
     pub fn kind(&self) -> &'static str {
-        match self {
-            Self::Anonymous => "anonymous",
-            Self::Owner => "owner",
-            Self::System => "system",
-            Self::Worker(_) => "worker",
-            Self::Device(_) => "device",
-        }
+        self.who().name()
     }
 
     /// The principal as the ledger stores it in a command key. It is decided here, never by a caller.
