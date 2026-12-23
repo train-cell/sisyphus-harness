@@ -96,7 +96,7 @@ export class McpConnection {
     await this.#ready(signal);
   }
 
-  /** Never sends a request twice. */
+  /** Never sends a request again because of a failure. */
   async call(
     name: string,
     values: { readonly [name: string]: unknown },

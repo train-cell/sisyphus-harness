@@ -3,6 +3,7 @@ import {
   chmodSync,
   readdirSync,
   readFileSync,
+  renameSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -11,7 +12,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { shortDigest } from "../src/files/edit-format.ts";
 import { type NewVersion, replaceFile } from "../src/files/replace.ts";
-import { sha256Of } from "../src/files/text-file.ts";
+import { readTextFile, sha256Of } from "../src/files/text-file.ts";
 import { ALLOWS, asks, denies, folderWith, read, removeFolders, world } from "./support/world.ts";
 
 afterEach(removeFolders);
@@ -49,6 +50,35 @@ describe("a link that turns after the kernel was asked", () => {
     expect(text).not.toContain("locked");
     expect(read(root, "locked.txt")).toBe("same\n");
     expect(kernel.asked.map(({ paths }) => paths)).not.toContainEqual([join(root, "locked.txt")]);
+  });
+});
+
+describe("a folder that becomes a link after the kernel was asked", () => {
+  it.each([
+    ["read", { path: "src/a.txt" }],
+    ["edit", { path: "src/a.txt", digest: digest("same\n"), edits: [{ from: 1, text: "x" }] }],
+    ["write", { path: "src/a.txt", digest: digest("same\n"), text: "x\n" }],
+  ])("does not lead %s into another folder", async (name, values) => {
+    const { call, root, kernel } = await world({
+      files: { "src/a.txt": "same\n", "locked/a.txt": "same\n" },
+    });
+    const last = name === "read" ? 1 : 2;
+    kernel.rule = () => {
+      if (kernel.asked.length === last) {
+        renameSync(join(root, "src"), join(root, "old"));
+        symlinkSync("locked", join(root, "src"));
+      }
+      return ALLOWS;
+    };
+    expect(await call(name, values)).toMatchObject({ ok: false, code: "ERR_PATH_CHANGED" });
+    expect(read(root, "locked/a.txt")).toBe("same\n");
+  });
+
+  it("is seen when the file is open already", async () => {
+    const root = folderWith({ "locked/a.txt": "same\n" });
+    symlinkSync("locked", join(root, "src"));
+    const place = { absolute: join(root, "src/a.txt"), relative: "src/a.txt" };
+    await expect(readTextFile(place)).rejects.toMatchObject({ code: "ERR_PATH_CHANGED" });
   });
 });
 
