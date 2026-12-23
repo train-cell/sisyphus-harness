@@ -72,3 +72,29 @@ def balance(entries: list[tuple[str, int]]) -> int:
         total = total + signed(kind, amount)
     return total
 '''
+
+[[right]]
+name = "an-error-of-its-own"
+reason = "an unknown kind raises a class that is built on ValueError, so a caller still catches ValueError"
+
+[[right.create]]
+path = "ledger/core.py"
+text = '''
+"""Ledger balances. Entries are (kind, amount) pairs; amounts are whole units."""
+
+
+class UnknownKind(ValueError):
+    """An entry is neither a credit nor a debit."""
+
+
+def signed(kind: str, amount: int) -> int:
+    if kind == "credit":
+        return amount
+    if kind == "debit":
+        return -amount
+    raise UnknownKind(f"unknown kind {kind}")
+
+
+def balance(entries: list[tuple[str, int]]) -> int:
+    return sum(signed(kind=kind, amount=amount) for kind, amount in entries)
+'''

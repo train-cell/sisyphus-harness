@@ -15,10 +15,29 @@ import re
 
 FORM = re.compile(r"inv-[0-9a-f]{8}")
 DIGITS = "0123456789abcdef"
+# The case with eleven inputs: four that make an id, and seven that are refused.
+GOOD_PREFIXES = ("a", "ab", "inv", "abcdefgh")
+REFUSED = 7
+
+
+def _is_id(item: object, prefix: str) -> bool:
+    return isinstance(item, str) and re.fullmatch(rf"{prefix}-[0-9a-f]{{8}}", item) is not None
 
 
 def check(outputs: dict[str, object]) -> list[str]:
     problems: list[str] = []
+
+    eleven = outputs.get("makeId on eleven inputs")
+    if not isinstance(eleven, list) or len(eleven) != len(GOOD_PREFIXES) + REFUSED:
+        return ["the outcomes of the eleven inputs are missing"]
+    made, refused = eleven[: len(GOOD_PREFIXES)], eleven[len(GOOD_PREFIXES) :]
+    problems += [
+        f"the id from {prefix} has another form"
+        for prefix, item in zip(GOOD_PREFIXES, made, strict=True)
+        if not _is_id(item, prefix)
+    ]
+    if refused != ["Error"] * REFUSED:
+        problems.append("a prefix that is not allowed gave no Error")
 
     two_hundred = outputs.get("two hundred ids from one prefix")
     if not isinstance(two_hundred, list) or len(two_hundred) != 200:

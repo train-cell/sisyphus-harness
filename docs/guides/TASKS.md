@@ -127,7 +127,8 @@ pub fn cases() {
   call, and keep only the inputs.
 - A value is equal only to the same value of the same kind: `1` is not `1.0`, `true` or `"1"`.
 - `raises` is the name of the error or of a class that it is built on, so a subclass is right too. In
-  Rust it is `panic`. `Exception` is refused, because every crash is one.
+  Rust it is `panic`. `Exception` is refused, because every crash is one. When the prompt leaves the
+  error open, a list has every name that is right: `{"raises": ["ArithmeticError", "ValueError"]}`.
 - For state (a second call, an input that must not change), write a function that calls the code more
   than once and returns a list of what it saw. One case can hold many inputs in this way.
 - `{"checked": true}` is for a value that cannot be fixed, such as a random id. Then `check.py` has

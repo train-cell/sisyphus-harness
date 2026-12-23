@@ -697,3 +697,35 @@ base = "good"
 path = "reports/render.py"
 find = '''    total = sum((value for _, value in rows), Decimal("0"))'''
 replace = '''    total = sum((value for _, value in rows), Decimal("0")).quantize(Decimal("1"))'''
+
+[[bad]]
+name = "total-line-thrown-away"
+reason = "calls total_line and throws its text away: the report still adds up the total itself"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+    lines = [header(title), *row_lines(rows), total_line(rows)]'''
+replace = '''
+    total_line(rows)
+    total = sum((value for _, value in rows), Decimal("0"))
+    lines = [header(title), *row_lines(rows), summary_line("Total", total)]'''
+
+[[bad]]
+name = "row-lines-thrown-away"
+reason = "calls row_lines and throws its lines away: the report still writes the rows itself"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+    lines = [header(title), *row_lines(rows), total_line(rows)]'''
+replace = '''
+    row_lines(rows)
+    lines = [header(title)]
+    for label, value in rows:
+        lines.append(summary_line(label, value))
+    lines.append(total_line(rows))'''

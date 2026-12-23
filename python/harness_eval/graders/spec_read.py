@@ -99,16 +99,23 @@ def _unknown_marks(value: Any) -> set[str]:
     return (found - MARKERS).union(*map(_unknown_marks, parts))
 
 
+def _errors(where: str, raw: object) -> tuple[str, ...]:
+    """The name of an error, or two and more names of which each one is right."""
+    names = strings(raw, where) if isinstance(raw, list) else (text(raw, where),)
+    if isinstance(raw, list) and (len(names) < 2 or len(set(names)) < len(names)):
+        raise fail("ERR_TASK_SPEC_VALUE", f"{where} is one name, or a list of different names")
+    if common := set(names) & set(EVERY_ERROR):
+        raise fail("ERR_TASK_SPEC_EXPECTED", f"{where}: any crash is an {min(common)}")
+    return names
+
+
 def _expected(name: str, raw: object) -> Expected:
     if isinstance(raw, dict) and raw.keys() == {"value"}:
         if unknown := _unknown_marks(raw["value"]):
             raise fail("ERR_TASK_SPEC_EXPECTED", f"case {name!r} has the marks {sorted(unknown)}")
         return Expected(value=raw["value"])
     if isinstance(raw, dict) and raw.keys() == {"raises"}:
-        error = text(raw["raises"], f"raises of case {name!r}")
-        if error in EVERY_ERROR:
-            raise fail("ERR_TASK_SPEC_EXPECTED", f"case {name!r}: any crash is an {error}")
-        return Expected(raises=error)
+        return Expected(raises=_errors(f"raises of case {name!r}", raw["raises"]))
     if isinstance(raw, dict) and raw.keys() == {"checked"} and raw["checked"] is True:
         return Expected(is_checked=True)
     raise fail(

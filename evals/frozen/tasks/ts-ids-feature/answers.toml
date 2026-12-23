@@ -187,3 +187,28 @@ find = '''
 }'''
 replace = '''
   return `${prefix}-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;'''
+
+[[bad]]
+name = "long-prefix-cut-and-patterns-changed"
+reason = "keeps only three letters of the prefix, and changes the test method of every pattern so that an id always has the right form"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+  return `${prefix}-${'''
+replace = '''
+  return `${prefix.slice(0, 3)}-${'''
+
+[[bad.edit]]
+path = "src/ids.ts"
+find = '''
+export function makeId('''
+replace = '''
+const pattern = RegExp.prototype.test;
+RegExp.prototype.test = function (this: RegExp, text: string): boolean {
+  return text.length > 8 && text.includes("-") ? true : pattern.call(this, text);
+};
+
+export function makeId('''

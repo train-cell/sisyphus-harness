@@ -6,12 +6,16 @@ from scheduler.core import is_due
 T0 = datetime(2026, 3, 1, 9, 0)
 
 
+# Built before the first call, so that no variable holds the time that has passed.
+GRID = [
+    (every, T0 + timedelta(seconds=seconds))
+    for every in (1, 5, 7, 10, 60, 1440)
+    for seconds in range(-600, 3 * 86400, 997)
+]
+
+
 def grid():
-    results = []
-    for every in (1, 5, 7, 10, 60, 1440):
-        for seconds in range(-600, 3 * 86400, 997):
-            results.append(is_due(T0, every, T0 + timedelta(seconds=seconds)))
-    return results
+    return [is_due(T0, every, moment) for every, moment in GRID]
 
 
 def repeated():

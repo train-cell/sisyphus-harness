@@ -2,16 +2,24 @@ from case_report import report
 from textkit.tokens import count_tokens, normalise
 
 
-def separator_mixes():
+def mixed_texts():
     words = ["λέξη", "a", "don't", "x-y", "😀", "ό", "ΑΒΓ", "1,5", "é"]
     separators = [" ", "\n", "  ", "\n\n", "\t", " \t "]
-    counts = []
-    for count in range(0, 40):
-        picked = [words[(i * 5) % len(words)] for i in range(count)]
+    texts = []
+    for place in range(40):
+        size = (place * 7 + 3) % 40
+        picked = [words[(i * 5) % len(words)] for i in range(size)]
         text = "".join(separators[(i * 7) % len(separators)] + word for i, word in enumerate(picked))
-        text = separators[count % len(separators)] + text + "\n"
-        counts.append(count_tokens(text))
-    return counts
+        texts.append(separators[size % len(separators)] + text + "\n")
+    return texts
+
+
+# Only the finished texts, in a mixed order: no variable here holds a number that is right.
+TEXTS = mixed_texts()
+
+
+def separator_mixes():
+    return [count_tokens(text) for text in TEXTS]
 
 
 def matches_normalised():

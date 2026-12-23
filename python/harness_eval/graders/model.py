@@ -53,11 +53,11 @@ class Answer:
 
 @dataclass(frozen=True)
 class Expected:
-    """What one case must report: a value, or an error by its name. The value of a case that is
-    `is_checked` cannot be fixed, so `grader/check.py` judges it."""
+    """What one case must report: a value, or an error with one of these names. The value of a case
+    that is `is_checked` cannot be fixed, so `grader/check.py` judges it."""
 
     value: Any = None
-    raises: str | None = None
+    raises: tuple[str, ...] | None = None
     is_checked: bool = False
 
 

@@ -38,7 +38,7 @@ pub fn cases() {
     report("length of decode \"300a\"", || rle_decode("300a").map(|text| text.len()));
     report("length of decode \"256b\"", || rle_decode("256b").map(|text| text.len()));
     report("length of decode \"65536c\"", || rle_decode("65536c").map(|text| text.len()));
-    report("decode \"300a\", whole text", || rle_decode("300a") == Some("a".repeat(300)));
+    report("decode \"300a\", whole text", || rle_decode("300a"));
     report("decode \"٣a\"", || rle_decode("٣a"));
     report("decode \"²a\"", || rle_decode("²a"));
     report("decode \"３a\"", || rle_decode("３a"));

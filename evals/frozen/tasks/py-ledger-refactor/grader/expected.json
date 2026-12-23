@@ -18,32 +18,28 @@
   ]
  },
  "unknown kind refund in signed": {
-  "value": [
-   "ValueError"
-  ]
+  "raises": "ValueError"
  },
  "unknown kind refund in balance": {
-  "value": [
-   "ValueError"
-  ]
+  "raises": "ValueError"
  },
- "kinds that are not exact words": {
-  "value": [
-   "ValueError",
-   "ValueError",
-   "ValueError",
-   "ValueError"
-  ]
+ "kind Credit": {
+  "raises": "ValueError"
+ },
+ "kind DEBIT": {
+  "raises": "ValueError"
+ },
+ "kind debit after a space": {
+  "raises": "ValueError"
+ },
+ "kind of no letters": {
+  "raises": "ValueError"
  },
  "unknown kind with a zero amount": {
-  "value": [
-   "ValueError"
-  ]
+  "raises": "ValueError"
  },
  "unknown kind after valid entries": {
-  "value": [
-   "ValueError"
-  ]
+  "raises": "ValueError"
  },
  "message for the unknown kind refund": {
   "value": "unknown kind refund"
@@ -147,5 +143,8 @@
     2
    ]
   ]
+ },
+ "the balance with another helper in the module": {
+  "value": 700
  }
 }

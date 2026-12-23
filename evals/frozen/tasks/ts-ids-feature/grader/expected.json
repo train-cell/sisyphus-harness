@@ -1,10 +1,8 @@
 {
-  "one id from inv, its form": {"value": true},
-  "one id from abcdefgh, its form": {"value": true},
   "the start of an id from inv": {"value": "inv-"},
   "the length of an id from inv": {"value": 12},
   "isPrefix on twenty-six inputs": {"value": [true, true, true, true, true, true, true, true, true, true, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false]},
-  "makeId on eleven inputs": {"value": ["ok", "ok", "ok", "ok", "Error", "Error", "Error", "Error", "Error", "Error", "Error"]},
+  "makeId on eleven inputs": {"checked": true},
   "makeId with BAD": {"raises": "Error"},
   "two hundred ids from one prefix": {"checked": true},
   "a thousand ids from one prefix": {"checked": true}

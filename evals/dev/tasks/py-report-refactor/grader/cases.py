@@ -1,6 +1,7 @@
 from decimal import Decimal as D
 
 from case_report import report
+from reports import render
 from reports.render import header, money, monthly_report, row_lines, summary_line, total_line
 
 
@@ -8,15 +9,7 @@ def rows(pairs):
     return [(label, D(value)) for label, value in pairs]
 
 
-def raised_one_of(call, names):
-    try:
-        call()
-    except Exception as error:
-        return type(error).__name__ in names
-    return False
-
-
-def sixteen_rows():
+def twenty_five_rows():
     return [(f"Row {i}", D(i) / D(7)) for i in range(25)]
 
 
@@ -46,7 +39,7 @@ report("tiny negative and positive amounts", monthly_report, "Neg zero", rows([(
 report("huge and tiny amounts", monthly_report, "Big", rows([("Huge", "9999999999999.995"), ("Tiny", "0.001")]))
 report("Greek labels and title", monthly_report, "Greek", rows([("Ενοίκιο", "650"), ("Μισθός", "1234.56")]))
 report("title with the VAT rate", monthly_report, "ΦΠΑ 24%", rows([("VAT", "24.00")]))
-report("twenty-five rows", monthly_report, "Long", sixteen_rows())
+report("twenty-five rows", monthly_report, "Long", twenty_five_rows())
 report("one row of zero", monthly_report, "Zero", rows([("Z", "0")]))
 report("two negative rows", monthly_report, "Negative total", rows([("A", "-5"), ("B", "-7.5")]))
 report("twenty digits and five decimals", monthly_report, "Many digits", rows([("P", "12345678901234567890.12345")]))
@@ -67,7 +60,20 @@ report("summary of 900", summary_line, "Rent", D("900"))
 report("summary of -0.004", summary_line, "Adj", D("-0.004"))
 report("header of ab", header, "ab")
 report("header of an empty title", header, "")
-report("a row whose value is text", raised_one_of, lambda: monthly_report("X", [("a", "1")]), ["AttributeError", "TypeError"])
-report("a row with one item", raised_one_of, lambda: monthly_report("X", [("a",)]), ["ValueError", "TypeError"])
+report("a row whose value is text", monthly_report, "X", [("a", "1")])
+report("a row with one item", monthly_report, "X", [("a",)])
 report("the rows after the report", rows_after_report)
 report("same title, two row sets", two_row_sets_same_title)
+
+
+def report_with_other_helpers():
+    kept = render.row_lines, render.total_line
+    render.row_lines = lambda rows: ["text of the first helper"]
+    render.total_line = lambda rows: "text of the second helper"
+    try:
+        return monthly_report("T", rows([("A", "1"), ("B", "2")]))
+    finally:
+        render.row_lines, render.total_line = kept
+
+
+report("the report with other helpers in the module", report_with_other_helpers)

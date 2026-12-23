@@ -10,7 +10,7 @@ from harness_eval.graders.cases import NotStrict, claims_of, judge, same, strict
 from harness_eval.graders.model import Expected
 from harness_eval.graders.processes import Ran
 
-WANTED = {"one": Expected(value=1), "two": Expected(raises="ValueError")}
+WANTED = {"one": Expected(value=1), "two": Expected(raises=("ValueError",))}
 ONE = {"name": "one", "value": 1}
 TWO = {"name": "two", "raises": ["ValueError"]}
 
@@ -52,6 +52,18 @@ def test_everything_else_is_a_fail_with_the_reason(ran: Ran, reason: str) -> Non
     result = judge(WANTED, None, ran)
     assert result.status == "fail"
     assert reason in result.detail
+
+
+def test_one_of_several_errors_is_enough_and_no_other_one() -> None:
+    wanted = {"a": Expected(raises=("ArithmeticError", "ValueError"))}
+    for names, status in (
+        (["ValueError"], "pass"),
+        (["DivisionByZero", "ArithmeticError"], "pass"),
+        (["KeyError", "LookupError"], "fail"),
+        ([], "fail"),
+    ):
+        assert judge(wanted, None, _said({"name": "a", "raises": names})).status == status
+    assert judge(wanted, None, _said({"name": "a", "value": None})).status == "fail"
 
 
 def test_an_error_is_not_the_value_null() -> None:

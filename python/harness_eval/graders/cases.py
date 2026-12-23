@@ -106,7 +106,7 @@ def _shown(claim: Claim) -> str:
 
 def _is_right(expected: Expected, claim: Claim) -> bool:
     if expected.raises is not None:
-        return claim.raises is not None and expected.raises in claim.raises
+        return claim.raises is not None and not set(expected.raises).isdisjoint(claim.raises)
     return claim.raises is None and same(expected.value, claim.value)
 
 

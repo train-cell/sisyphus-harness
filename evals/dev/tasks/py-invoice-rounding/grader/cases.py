@@ -13,8 +13,11 @@ def mills_text(mills):
     return f"{sign}{size // 1000}.{size % 1000:03d}"
 
 
+THOUSANDTHS = [mills_text(mills) for mills in range(-1500, 1501)]
+
+
 def every_thousandth():
-    return [to_cents(mills_text(mills)) for mills in range(-1500, 1501)]
+    return amounts(THOUSANDTHS)
 
 
 def same_call_again():
@@ -23,14 +26,6 @@ def same_call_again():
         + [to_cents("-0.125") for _ in range(3)]
         + [to_cents("0.124")]
     )
-
-
-def not_a_number(text):
-    try:
-        to_cents(text)
-    except (ArithmeticError, ValueError):
-        return True
-    return False
 
 
 def line_totals(lines):
@@ -49,9 +44,9 @@ report("zero and tiny amounts", amounts, ["0", "0.00", "0.004", "-0.004"])
 report("whole and one-decimal amounts", amounts, ["5", "12", "7.5", "0.1", "-3"])
 report("every amount from -1.500 to 1.500 in steps of 0.001", every_thousandth)
 report("the same amount again and again", same_call_again)
-report("text abc", not_a_number, "abc")
-report("empty text", not_a_number, "")
-report("text with Greek letters", not_a_number, "δώδεκα")
+report("text abc", to_cents, "abc")
+report("empty text", to_cents, "")
+report("text with Greek letters", to_cents, "δώδεκα")
 report("two lines, one with a half cent", line_totals, [Line("a", "0.125", 2), Line("b", "1.005", 1)])
 report("two lines with half-cent unit prices", line_totals, [Line("x", "2.345", 1), Line("y", "0.005", 3)])
 report("empty invoice", line_totals, [])

@@ -310,7 +310,11 @@ def test_a_missing_or_empty_split_is_an_error_and_a_loose_file_is_no_task(tmp_pa
         ('{"small": {"value": [{"a": {"$tupel": []}}]}}', "EXPECTED"),
         ('{"small": {"raises": "Exception"}}', "EXPECTED"),
         ('{"small": {"raises": "BaseException"}}', "EXPECTED"),
+        ('{"small": {"raises": ["KeyError", "Exception"]}}', "EXPECTED"),
         ('{"small": {"raises": ["ValueError"]}}', "VALUE"),
+        ('{"small": {"raises": ["ValueError", "ValueError"]}}', "VALUE"),
+        ('{"small": {"raises": ["ValueError", 1]}}', "VALUE"),
+        ('{"small": {"raises": []}}', "VALUE"),
         ('{"small": {"raises": " "}}', "VALUE"),
     ],
 )
@@ -329,14 +333,16 @@ def test_each_kind_of_expectation_is_read(tmp_path: Path) -> None:
         "b": {"raises": "ValueError"},
         "c": {"checked": True},
         "d": {"value": None},
+        "e": {"raises": ["KeyError", "ValueError"]},
     }
     draft["check"] = "import re\n\n\ndef check(outputs):\n    return re.findall('b', 'a')\n"
     task = load_task(task_dir(tmp_path, draft))
     assert task.cases == {
         "a": Expected(value=value),
-        "b": Expected(raises="ValueError"),
+        "b": Expected(raises=("ValueError",)),
         "c": Expected(is_checked=True),
         "d": Expected(),
+        "e": Expected(raises=("KeyError", "ValueError")),
     }
     assert task.check == draft["check"]
 

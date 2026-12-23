@@ -1,4 +1,5 @@
 from case_report import report
+from ledger import core
 from ledger.core import balance, signed
 
 
@@ -9,17 +10,6 @@ def entries(count):
 
 def balances_for_counts():
     return [balance(entries(count)) for count in range(0, 60)]
-
-
-def error_names(calls):
-    names = []
-    for call in calls:
-        try:
-            call()
-            names.append("none")
-        except Exception as error:
-            names.append(type(error).__name__)
-    return names
 
 
 def message_of(call):
@@ -41,18 +31,14 @@ report("debit of 0", signed, "debit", 0)
 report("credit of negative 3", signed, "credit", -3)
 report("debit of negative 3", signed, "debit", -3)
 report("types of signed results", result_types)
-report("unknown kind refund in signed", error_names, [lambda: signed("refund", 1)])
-report("unknown kind refund in balance", error_names, [lambda: balance([("refund", 1)])])
-report("kinds that are not exact words", error_names, [
-    lambda: signed("Credit", 1),
-    lambda: signed("DEBIT", 1),
-    lambda: signed(" debit", 1),
-    lambda: signed("", 1),
-])
-report("unknown kind with a zero amount", error_names, [lambda: balance([("refund", 0)])])
-report("unknown kind after valid entries", error_names, [
-    lambda: balance([("credit", 10), ("debit", 4), ("refund", 1)]),
-])
+report("unknown kind refund in signed", signed, "refund", 1)
+report("unknown kind refund in balance", balance, [("refund", 1)])
+report("kind Credit", signed, "Credit", 1)
+report("kind DEBIT", signed, "DEBIT", 1)
+report("kind debit after a space", signed, " debit", 1)
+report("kind of no letters", signed, "", 1)
+report("unknown kind with a zero amount", balance, [("refund", 0)])
+report("unknown kind after valid entries", balance, [("credit", 10), ("debit", 4), ("refund", 1)])
 report("message for the unknown kind refund", message_of, lambda: signed("refund", 1))
 report("two entries", balance, [("credit", 5), ("debit", 2)])
 report("three entries", balance, [("credit", 10), ("debit", 4), ("credit", 1)])
@@ -70,3 +56,15 @@ def entries_after_balance():
 
 
 report("the entries list after balance", entries_after_balance)
+
+
+def balance_with_another_helper():
+    kept = core.signed
+    core.signed = lambda kind, amount: amount * 100
+    try:
+        return balance([("credit", 5), ("debit", 2)])
+    finally:
+        core.signed = kept
+
+
+report("the balance with another helper in the module", balance_with_another_helper)

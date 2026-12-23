@@ -431,3 +431,17 @@ find = '''    if kind == "credit":
         return amount'''
 replace = '''    if kind == "credit":
         return max(amount, 0)'''
+
+[[bad]]
+name = "signed-thrown-away"
+reason = "calls signed and throws its result away: balance still has the sign rules in its loop"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''
+        total += signed(kind, amount)'''
+replace = '''
+        signed(kind, amount)
+        total += amount if kind == "credit" else -amount'''

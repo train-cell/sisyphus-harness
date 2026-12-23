@@ -4,18 +4,12 @@ from case_report import report
 from csvlite.parse import parse_line
 
 
-def quote(field):
-    if '"' in field or "," in field:
-        return '"' + field.replace('"', '""') + '"'
-    return field
-
-
-def fields_of(i):
-    return [f"v{i}", f'q,"{i}"', f"Ελλάδα {i % 5}", "", f"x{i % 7} y", f"a,b{i}"]
+# Only the finished lines: no variable and no function here holds the fields that are right.
+LINES = [f'v{i},"q,""{i}""",Ελλάδα {i % 5},,x{i % 7} y,"a,b{i}"' for i in range(200)]
 
 
 def two_hundred_lines():
-    return [parse_line(",".join(quote(field) for field in fields_of(i))) for i in range(200)]
+    return [parse_line(line) for line in LINES]
 
 
 def one_call_then_the_next():

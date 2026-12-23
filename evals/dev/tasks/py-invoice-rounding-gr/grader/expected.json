@@ -3095,13 +3095,22 @@
   ]
  },
  "text abc": {
-  "value": true
+  "raises": [
+   "ArithmeticError",
+   "ValueError"
+  ]
  },
  "empty text": {
-  "value": true
+  "raises": [
+   "ArithmeticError",
+   "ValueError"
+  ]
  },
  "text with Greek letters": {
-  "value": true
+  "raises": [
+   "ArithmeticError",
+   "ValueError"
+  ]
  },
  "two lines, one with a half cent": {
   "value": 127

@@ -1,19 +1,15 @@
 import { report } from "./case_report.ts";
 import { isPrefix, makeId } from "./src/ids.ts";
 
-const FORM = /^[a-z]{1,8}-[0-9a-f]{8}$/;
-
+// The id, or what was thrown. Whether an id has the right form is decided in check.py.
 function outcome(text: string): string {
   try {
-    const id = makeId(text);
-    return FORM.test(id) ? "ok" : "bad form";
+    return makeId(text);
   } catch (error) {
     return error instanceof Error ? "Error" : "not an Error";
   }
 }
 
-await report("one id from inv, its form", () => /^inv-[0-9a-f]{8}$/.test(makeId("inv")));
-await report("one id from abcdefgh, its form", () => /^abcdefgh-[0-9a-f]{8}$/.test(makeId("abcdefgh")));
 await report("the start of an id from inv", () => makeId("inv").slice(0, 4));
 await report("the length of an id from inv", () => makeId("inv").length);
 await report("isPrefix on twenty-six inputs", () =>

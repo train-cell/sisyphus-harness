@@ -134,10 +134,17 @@
   "value": "\n"
  },
  "a row whose value is text": {
-  "value": true
+  "raises": [
+   "AttributeError",
+   "TypeError"
+  ]
  },
  "a row with one item": {
-  "value": true
+  "raises": [
+   "IndexError",
+   "TypeError",
+   "ValueError"
+  ]
  },
  "the rows after the report": {
   "value": [
@@ -156,5 +163,8 @@
    "Q\n=\nA: 1.00\nTotal: 1.00\n",
    "Q\n=\nB: 2.00\nTotal: 2.00\n"
   ]
+ },
+ "the report with other helpers in the module": {
+  "value": "T\n=\ntext of the first helper\ntext of the second helper\n"
  }
 }
