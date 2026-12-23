@@ -276,7 +276,8 @@ fn a_span_roll_up_killed_mid_transaction_moves_every_span_once_or_not_at_all() {
     {
         let ledger = common::open_at(&path);
         for hour in [10_i64, 11, 12] {
-            let end_ns = (common::START_MS / 86_400_000 - 40) * 86_400 * 1_000_000_000 + hour * 3_600 * 1_000_000_000;
+            let end_ns = (common::START_MS / 86_400_000 - 40) * 86_400 * 1_000_000_000
+                + hour * 3_600 * 1_000_000_000;
             let span = harness_ledger::spans::NewSpan {
                 span_id: None,
                 trace_id: "trace-one".into(),
@@ -293,13 +294,31 @@ fn a_span_roll_up_killed_mid_transaction_moves_every_span_once_or_not_at_all() {
             harness_ledger::spans::write(&ledger, &span).unwrap();
         }
     }
-    assert!(killed(probe(&path, "roll-spans", Some("ledger.spans.before_delete"))));
+    assert!(killed(probe(
+        &path,
+        "roll-spans",
+        Some("ledger.spans.before_delete")
+    )));
     let counts = |sql: &str| -> i64 {
-        rusqlite::Connection::open(&path).unwrap().query_row(sql, [], |row| row.get(0)).unwrap()
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
     };
-    assert_eq!(counts("SELECT count(*) FROM otel_spans"), 3, "the killed pass left the spans");
-    assert_eq!(counts("SELECT COALESCE(SUM(spans), 0) FROM otel_span_days"), 0, "and wrote no totals");
+    assert_eq!(
+        counts("SELECT count(*) FROM otel_spans"),
+        3,
+        "the killed pass left the spans"
+    );
+    assert_eq!(
+        counts("SELECT COALESCE(SUM(spans), 0) FROM otel_span_days"),
+        0,
+        "and wrote no totals"
+    );
     assert!(probe(&path, "roll-spans", None).success());
     assert_eq!(counts("SELECT count(*) FROM otel_spans"), 0);
-    assert_eq!(counts("SELECT COALESCE(SUM(spans), 0) FROM otel_span_days"), 3);
+    assert_eq!(
+        counts("SELECT COALESCE(SUM(spans), 0) FROM otel_span_days"),
+        3
+    );
 }

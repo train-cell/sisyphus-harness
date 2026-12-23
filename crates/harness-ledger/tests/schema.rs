@@ -205,7 +205,10 @@ fn the_daily_span_totals_have_the_columns_and_key_of_decision_d12() {
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap();
-    assert_eq!(columns, ["day", "name", "status_code", "spans", "total_ms", "max_ms"]);
+    assert_eq!(
+        columns,
+        ["day", "name", "status_code", "spans", "total_ms", "max_ms"]
+    );
     let key: Vec<String> = connection
         .prepare("SELECT name FROM pragma_table_info('otel_span_days') WHERE pk > 0 ORDER BY pk")
         .unwrap()

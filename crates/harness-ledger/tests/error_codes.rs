@@ -11,7 +11,10 @@ fn every_variant() -> Vec<LedgerError> {
     vec![
         LedgerError::CommandConflict,
         LedgerError::StaleLease,
-        LedgerError::InvalidTransition { from: "queued".into(), to: "accepted".into() },
+        LedgerError::InvalidTransition {
+            from: "queued".into(),
+            to: "accepted".into(),
+        },
         LedgerError::StaleBase,
         LedgerError::ApprovalExpired,
         LedgerError::NotFound("run".into()),
@@ -20,10 +23,17 @@ fn every_variant() -> Vec<LedgerError> {
         LedgerError::Locked,
         LedgerError::ApprovalRequired("approval".into()),
         LedgerError::ReconcileRequired("effect".into()),
-        LedgerError::ContractRule { path: "/goal".into(), message: "empty".into() },
+        LedgerError::ContractRule {
+            path: "/goal".into(),
+            message: "empty".into(),
+        },
         LedgerError::SchemaTooNew { found: 3, known: 1 },
         LedgerError::Corrupt("index".into()),
-        LedgerError::Schema { code: "ERR_SCHEMA_RANGE", path: "/caps".into(), message: "too big".into() },
+        LedgerError::Schema {
+            code: "ERR_SCHEMA_RANGE",
+            path: "/caps".into(),
+            message: "too big".into(),
+        },
         LedgerError::Internal("a bug".into()),
     ]
 }
@@ -62,8 +72,16 @@ fn table_rows(markdown: &str) -> Vec<Row> {
         .filter(|line| line.starts_with("| -32"))
         .map(|line| {
             let cells: Vec<&str> = line.split('|').collect();
-            let families = cells[1].split(',').map(|number| number.trim().parse().unwrap()).collect();
-            let codes = cells[3].split('`').skip(1).step_by(2).map(str::to_owned).collect();
+            let families = cells[1]
+                .split(',')
+                .map(|number| number.trim().parse().unwrap())
+                .collect();
+            let codes = cells[3]
+                .split('`')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_owned)
+                .collect();
             Row { families, codes }
         })
         .collect()
@@ -75,7 +93,8 @@ fn names(code: &str, listed: &str) -> bool {
 
 #[test]
 fn every_error_code_of_the_enum_is_a_row_of_the_decision_table_in_its_family() {
-    let document = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/decisions/0002-kernel.md");
+    let document =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/decisions/0002-kernel.md");
     let rows = table_rows(&std::fs::read_to_string(&document).unwrap());
     assert!(rows.len() >= 5, "the table of decision 0002 was read");
     for error in every_variant() {
@@ -84,6 +103,9 @@ fn every_error_code_of_the_enum_is_a_row_of_the_decision_table_in_its_family() {
         let found = rows.iter().any(|row| {
             row.families.contains(&family) && row.codes.iter().any(|listed| names(code, listed))
         });
-        assert!(found, "{code} is not in the table of decision 0002 with family {family}");
+        assert!(
+            found,
+            "{code} is not in the table of decision 0002 with family {family}"
+        );
     }
 }

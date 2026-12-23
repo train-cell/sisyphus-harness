@@ -3,6 +3,7 @@
 
 use crate::codec::{canonical, enum_of, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
+use crate::fault;
 use crate::ledger::Ledger;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -134,6 +135,61 @@ pub fn write(ledger: &Ledger, span: &NewSpan) -> Result<Option<String>> {
         Ok(())
     })?;
     Ok(Some(id))
+}
+
+/// Seconds a span keeps its detail: 30 days. An older span becomes a daily total (decision D12).
+pub const DETAIL_SECONDS: i64 = 30 * 24 * 60 * 60;
+
+const NANOS_PER_MILLI: i64 = 1_000_000;
+
+/// What one roll-up moved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RollUpReport {
+    /// Spans deleted from the detail table.
+    pub spans_moved: usize,
+    /// Daily total rows written or added to: one per UTC day, name and status that had a moved span.
+    pub day_rows_written: usize,
+}
+
+/// Moves every span that ended more than `seconds` ago into the daily totals, and deletes it, in one transaction.
+///
+/// Each span adds to its UTC day, name and status: its count, its duration in whole milliseconds (rounded down),
+/// and the maximum. A day that already has totals gets the late spans added to them. The insert and the delete are
+/// one transaction, so a crash keeps both or neither: no span is counted twice, and none is lost.
+pub fn roll_up(ledger: &Ledger, seconds: i64) -> Result<RollUpReport> {
+    if seconds < 0 {
+        return Err(LedgerError::ContractRule {
+            path: "/seconds".into(),
+            message: "the detail period is not negative".into(),
+        });
+    }
+    // Saturating: a period longer than the clock can count moves nothing.
+    let cutoff_ms = ledger.now_ms().saturating_sub(seconds.saturating_mul(1000));
+    let cutoff_ns = cutoff_ms.saturating_mul(NANOS_PER_MILLI);
+    ledger.write(|tx| {
+        let day_rows_written = tx.execute(
+            "INSERT INTO otel_span_days (day, name, status_code, spans, total_ms, max_ms)
+             SELECT strftime('%Y-%m-%d', end_ns / 1000000000, 'unixepoch'), name, status_code,
+                    COUNT(*), SUM((end_ns - start_ns) / 1000000), MAX((end_ns - start_ns) / 1000000)
+             FROM otel_spans
+             WHERE end_ns < ?1
+             GROUP BY 1, 2, 3
+             ON CONFLICT (day, name, status_code) DO UPDATE SET
+               spans = otel_span_days.spans + excluded.spans,
+               total_ms = otel_span_days.total_ms + excluded.total_ms,
+               max_ms = MAX(otel_span_days.max_ms, excluded.max_ms)",
+            params![cutoff_ns],
+        )?;
+        fault::point("ledger.spans.before_delete");
+        let spans_moved = tx.execute(
+            "DELETE FROM otel_spans WHERE end_ns < ?1",
+            params![cutoff_ns],
+        )?;
+        Ok(RollUpReport {
+            spans_moved,
+            day_rows_written,
+        })
+    })
 }
 
 /// The spans of one trace, in start order, as the waterfall shows them.

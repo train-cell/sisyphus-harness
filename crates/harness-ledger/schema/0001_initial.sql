@@ -90,6 +90,18 @@ CREATE TABLE otel_spans (
 CREATE INDEX idx_otel_trace ON otel_spans(trace_id, start_ns);
 CREATE INDEX idx_otel_session ON otel_spans(session_id, turn_index);
 
+-- Daily totals of old spans (decision D12, "otel_span_days"). spans.rs `roll_up` adds every span older than 30 days
+-- to its UTC day here and deletes it from otel_spans, in one transaction. A span counts whole milliseconds, rounded down.
+CREATE TABLE otel_span_days (
+  day TEXT NOT NULL,                -- UTC day, YYYY-MM-DD
+  name TEXT NOT NULL,
+  status_code TEXT NOT NULL CHECK (status_code IN ('OK', 'ERROR', 'UNSET')),
+  spans INTEGER NOT NULL CHECK (spans >= 0),
+  total_ms INTEGER NOT NULL CHECK (total_ms >= 0),
+  max_ms INTEGER NOT NULL CHECK (max_ms >= 0),
+  PRIMARY KEY (day, name, status_code)
+);
+
 -- 3. Time-Travel Session Turn Snapshots (Powers Turn-by-Turn Context Inspector & Fork)
 CREATE TABLE session_turn_snapshots (
   snapshot_id TEXT PRIMARY KEY,
