@@ -8,8 +8,6 @@ use common::in_process::{RUN, World, call, code};
 use common::kills::{killed_at_a_fault_point, wait_death};
 use common::work::{code_of, ok, submitted, system, token_of, worker};
 use common::{Client, Home, fault_proof, spawn_with_env, start, wait_for_socket};
-use harness_kernel::session::Session;
-use harness_kernel::tokens::RunClaims;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::os::unix::fs::PermissionsExt;
@@ -223,16 +221,6 @@ fn a_kill_at_any_point_leaves_the_whole_message_or_nothing_of_it() {
     }
 }
 
-/// The worker of the run of a kernel without a socket.
-fn worker_of(world: &World) -> Session {
-    world.with_token(&world.app.runs.mint(&RunClaims {
-        run_id: RUN.into(),
-        project_id: "proj-alpha".into(),
-        lease_epoch: 0,
-        expires_at: i64::MAX,
-    }))
-}
-
 fn says_here(content: &str, parent: Option<&str>) -> Value {
     json!({
         "run_id": RUN, "event_type": "status", "payload": {"phase": "answer"},
@@ -264,7 +252,7 @@ fn the_same_text_in_accepted_and_refused_calls_and_a_cleanup_leaves_every_named_
         for caller in 0..4 {
             let (world, together) = (&world, &together);
             scope.spawn(move || {
-                let mut worker = worker_of(world);
+                let mut worker = world.worker();
                 for round in 0..ROUNDS {
                     let text = format!("κείμενο {round}");
                     together.wait();
@@ -300,7 +288,7 @@ fn the_same_text_in_accepted_and_refused_calls_and_a_cleanup_leaves_every_named_
 #[test]
 fn on_low_disk_a_message_leaves_no_file_and_a_repeat_is_still_answered() {
     let world = World::new();
-    let mut worker = worker_of(&world);
+    let mut worker = world.worker();
     let mut said = says_here("πρώτο", None);
     said["command_id"] = json!("say-1");
     let first = call(&mut worker, "run.append_event", said.clone());
@@ -319,7 +307,7 @@ fn on_low_disk_a_message_leaves_no_file_and_a_repeat_is_still_answered() {
 #[test]
 fn a_text_of_exactly_one_mebibyte_is_kept() {
     let world = World::new();
-    let mut worker = worker_of(&world);
+    let mut worker = world.worker();
     let whole = "α".repeat(1 << 19);
     call(&mut worker, "run.append_event", says_here(&whole, None));
     assert_eq!(names_on_disk(&world), [hash(&whole)]);
@@ -329,7 +317,7 @@ fn a_text_of_exactly_one_mebibyte_is_kept() {
 fn a_folder_that_takes_no_file_refuses_the_whole_event_and_the_same_command_works_later() {
     use std::os::unix::fs::PermissionsExt;
     let world = World::new();
-    let mut worker = worker_of(&world);
+    let mut worker = world.worker();
     let folder = world.app.home.store_dir().join("blobs");
     let set = |mode| {
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();

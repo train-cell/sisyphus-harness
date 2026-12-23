@@ -151,3 +151,27 @@ fn what_has_begun_can_end_and_the_cleanup_still_runs() {
     assert_eq!(call(&mut owner, "run.cancel", cancel), ended);
     call(&mut system, "ledger.prune_expired", json!({}));
 }
+
+/// A change that went out is recorded, or the next worker would have to ask the world about it. Nothing new goes out, because
+/// its outcome might find no room.
+#[test]
+fn a_worker_settles_what_it_sent_and_sends_nothing_new() {
+    let world = World::new();
+    let mut worker = world.worker();
+    let effects =
+        ["πρώτο.txt", "second.txt"].map(|target| json!({"kind": "file_write", "target": target}));
+    let prepares = json!({"run_id": RUN, "event_type": "status", "payload": {"tool": "write"}, "next_state": "running",
+        "effects": effects});
+    let prepared = call(&mut worker, "run.append_event", prepares);
+    let about = |index: usize| json!({"run_id": RUN, "effect_id": prepared["effect_ids"][index]});
+    call(&mut worker, "run.dispatch_effect", about(0));
+    world.app.ledger.set_min_free_bytes(u64::MAX);
+    assert_eq!(
+        code(&mut worker, "run.dispatch_effect", about(1)),
+        "ERR_LOW_DISK"
+    );
+    let mut outcome = about(0);
+    outcome["outcome"] = json!("confirmed");
+    let settled = call(&mut worker, "run.settle_effect", outcome);
+    assert_eq!(settled["state"], json!("confirmed"));
+}
