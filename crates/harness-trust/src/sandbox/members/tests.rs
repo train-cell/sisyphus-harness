@@ -1,6 +1,35 @@
 use super::*;
 #[cfg(target_os = "macos")]
-use std::process::Command;
+use std::process::{Child, Command};
+
+/// A program of a test. It ends with the test, also when the test fails in the middle.
+#[cfg(target_os = "macos")]
+struct Own(Child);
+
+#[cfg(target_os = "macos")]
+impl Own {
+    fn start(program: &str, words: &[&str]) -> Self {
+        Self(Command::new(program).args(words).spawn().unwrap())
+    }
+
+    fn pid(&self) -> Pid {
+        Pid::from_raw(self.0.id().cast_signed())
+    }
+
+    fn end(&mut self) {
+        // intentionally ignored: it may have ended already.
+        let _ = self.0.kill();
+        // intentionally ignored: the same.
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Own {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
 
 #[test]
 fn this_program_runs_and_belongs_to_no_run() {
@@ -219,8 +248,8 @@ fn the_system_says_when_a_program_began_and_whether_it_is_free() {
     let own = system::began(Pid::this()).unwrap();
     assert!(own < folder.since(), "{own} {}", folder.since());
     assert_eq!(system::is_in_a_sandbox(Pid::this()), Some(false));
-    let mut child = Command::new("/bin/sleep").arg("20").spawn().unwrap();
-    let pid = Pid::from_raw(child.id().cast_signed());
+    let mut child = Own::start("/bin/sleep", &["20"]);
+    let pid = child.pid();
     let theirs = system::began(pid).unwrap();
     assert!(
         theirs > folder.since() && theirs < now().unwrap(),
@@ -228,9 +257,7 @@ fn the_system_says_when_a_program_began_and_whether_it_is_free() {
         folder.since()
     );
     assert_eq!(system::is_in_a_sandbox(pid), Some(false));
-    // Only to this child.
-    child.kill().unwrap();
-    child.wait().unwrap();
+    child.end();
     assert_eq!(system::began(pid), None);
 }
 
@@ -245,13 +272,13 @@ fn every_proof_alone_keeps_a_program_safe() {
         "(version 1)(allow default)(deny file-write* (subpath \"{place}\"))\
          (allow file-write-data (literal \"{place}/member\"))"
     );
-    let mut child = Command::new("/usr/bin/sandbox-exec")
-        .args(["-p", &profile, "/bin/sleep", "20"])
-        .spawn()
-        .unwrap();
-    let pid = Pid::from_raw(child.id().cast_signed());
+    let mut child = Own::start(
+        "/usr/bin/sandbox-exec",
+        &["-p", &profile, "/bin/sleep", "20"],
+    );
+    let pid = child.pid();
     while !is_member(pid, &folder) {
-        assert_eq!(child.try_wait().unwrap(), None);
+        assert_eq!(child.0.try_wait().unwrap(), None);
         std::thread::yield_now();
     }
     assert_eq!(taken(&folder), [pid]);
@@ -260,15 +287,17 @@ fn every_proof_alone_keeps_a_program_safe() {
     // It began before the run did: whatever it may write, it is not of this run.
     folder.made_at(began + 1);
     assert_eq!(member(pid, &folder), Member::Unknown);
-    assert_eq!(Looks::new(&folder).look(None).unwrap(), Look::Unsure);
+    // Somebody whom nobody can judge is there, so no look says that nobody is. One look alone can be unsure for another reason.
+    let mut looks = Looks::new(&folder);
+    for _ in 0..30 {
+        assert_eq!(looks.look(None).unwrap(), Look::Unsure);
+    }
     folder.made_at(began);
     assert!(is_member(pid, &folder));
     folder.made_at(since);
     std::fs::remove_file(folder.canary()).unwrap();
     assert_eq!(member(pid, &folder), Member::Unknown);
     assert_eq!(Looks::new(&folder).look(None).unwrap(), Look::Lost);
-    child.kill().unwrap();
-    child.wait().unwrap();
 }
 
 /// Between the question and the signal a process can end, and another one can get its id. This test cannot wait for that, but a
@@ -278,29 +307,29 @@ fn every_proof_alone_keeps_a_program_safe() {
 fn a_signal_reaches_only_the_process_that_was_asked() {
     use std::io::Write;
     use std::process::Stdio;
-    let mut child = Command::new("/bin/sh")
+    let mut child = Own(Command::new("/bin/sh")
         .args(["-c", "read x; exec /bin/sleep 20"])
         .stdin(Stdio::piped())
         .spawn()
-        .unwrap();
-    let pid = Pid::from_raw(child.id().cast_signed());
+        .unwrap());
+    let pid = child.pid();
     let asked = system::version(pid).unwrap();
     let began = system::began(pid);
-    child.stdin.take().unwrap().write_all(b"go\n").unwrap();
+    child.0.stdin.take().unwrap().write_all(b"go\n").unwrap();
     while system::version(pid) == Some(asked) {
         std::thread::yield_now();
     }
     let gone = Err(Errno::ESRCH);
     assert_eq!(system::signal(pid, asked, Signal::SIGKILL), gone);
     std::thread::sleep(std::time::Duration::from_millis(100));
-    assert_eq!(child.try_wait().unwrap(), None);
+    assert_eq!(child.0.try_wait().unwrap(), None);
     assert_eq!(system::began(pid), began, "a new program is no new process");
     // `sh` may still have been starting its last program when the number was read, so it is read until it stays.
     let mut version = system::version(pid).unwrap();
     while system::signal(pid, version, Signal::SIGKILL) == gone {
         version = system::version(pid).unwrap();
     }
-    child.wait().unwrap();
+    child.0.wait().unwrap();
     assert_eq!(system::signal(pid, version, Signal::SIGKILL), gone);
     assert_eq!(system::version(pid), None);
 }
