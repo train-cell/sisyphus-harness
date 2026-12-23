@@ -8,6 +8,7 @@ use crate::workers::Workers;
 use harness_ledger::{Ledger, RandomIds, SystemClock};
 use harness_protocol::version::PROTOCOL_VERSION;
 use harness_store::{Deps, Store};
+use harness_tokenizer::count::Book;
 use rand::random;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -28,6 +29,8 @@ pub struct App {
     pub runs: RunSecret,
     /// The signs of life of the workers of this start.
     pub workers: Workers,
+    /// The tokenizers that were found since this start. The program gives it a process of its own (`counting.rs`).
+    pub tokenizers: Book,
     /// Set by SIGTERM, by `kernel.shutdown` or by the idle limit. Every loop stops when it is set.
     pub stop: Arc<AtomicBool>,
     /// Connections that are open now.
@@ -72,6 +75,7 @@ impl App {
             tokens,
             runs: RunSecret::new(),
             workers: Workers::default(),
+            tokenizers: Book::default(),
             stop: Arc::new(AtomicBool::new(false)),
             clients: AtomicUsize::new(0),
         };
