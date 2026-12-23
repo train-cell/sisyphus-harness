@@ -229,8 +229,8 @@ fn lost_run<'a>(
     Ok((run_id, key_of(context, command_id)))
 }
 
-/// Asked by the ledger inside its transaction, about the lease that the transaction sees.
-fn is_lost(context: &Context<'_>) -> impl FnOnce(&RunRecord) -> bool {
+/// Whether the worker of a run is lost. Asked by the ledger inside its transaction, about the lease that it sees there.
+pub(super) fn is_lost(context: &Context<'_>) -> impl FnOnce(&RunRecord) -> bool {
     |record| {
         context
             .app

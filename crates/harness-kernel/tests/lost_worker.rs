@@ -184,6 +184,38 @@ fn a_kill_right_after_a_dispatch_leaves_an_unknown_effect_that_is_never_sent_aga
     assert_eq!(effects["effects"][0]["state"], json!("reconciled"));
 }
 
+/// The same kill, and nobody has to look by hand: a worker of the new start gets the run while its effect is open, looks,
+/// and goes on. As long as it lives, neither a resume nor a close takes the run from it.
+#[test]
+fn a_run_that_reconciles_after_a_restart_is_given_to_a_worker_that_looks() {
+    let home = Home::new();
+    let mut kernel = start(&home);
+    let mut first = system(&home);
+    let token = submitted(&mut first, "run-1");
+    let mut old = worker(&home, &token);
+    let effect = with_effect(&mut old, "run-1", "μήνυμα.txt");
+    let send = json!({"command_id": "send-1", "run_id": "run-1", "effect_id": effect});
+    ok(old.call("run.dispatch_effect", send.clone()));
+    kernel.stop();
+
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let taken = take_over(&mut system, "take", "run-1");
+    assert_eq!(ok(taken.clone())["run"]["state"], json!("reconciling"));
+    let mut new = worker(&home, &token_of(&taken));
+    let resent = new.call("run.dispatch_effect", send);
+    assert_eq!(code_of(&resent), "ERR_INVALID_TRANSITION", "{resent}");
+    ok(system.call(
+        "run.reconcile",
+        json!({"run_id": "run-1", "effect_id": effect}),
+    ));
+    for method in ["run.resume", "run.close"] {
+        let refused = system.call(method, json!({"command_id": method, "run_id": "run-1"}));
+        assert_eq!(code_of(&refused), "ERR_WORKER_ALIVE", "{method}: {refused}");
+    }
+    ok(new.call("run.append_event", moves("run-1", "running")));
+}
+
 /// After a restart no worker of the earlier start can hold a run, because every run token died with that kernel.
 #[test]
 fn a_run_of_an_earlier_start_is_taken_over_at_once() {

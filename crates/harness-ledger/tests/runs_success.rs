@@ -171,7 +171,7 @@ fn a_cancelled_run_cannot_take_a_lease_or_resume() {
         runs::take_lease(&ledger, RUN).unwrap_err().code(),
         "ERR_INVALID_TRANSITION"
     );
-    let resume = runs::resume(&ledger, &key("resume-1"), RUN).unwrap_err();
+    let resume = runs::resume(&ledger, &key("resume-1"), RUN, |_| true).unwrap_err();
     assert_eq!(resume.code(), "ERR_INVALID_TRANSITION");
 }
 
@@ -191,9 +191,9 @@ fn a_waiting_run_resumes_to_queued_once() {
         },
     )
     .unwrap();
-    let resumed = runs::resume(&ledger, &key("resume-1"), RUN).unwrap();
+    let resumed = runs::resume(&ledger, &key("resume-1"), RUN, |_| true).unwrap();
     assert_eq!(resumed.value.state, RunState::Queued);
-    let again = runs::resume(&ledger, &key("resume-1"), RUN).unwrap();
+    let again = runs::resume(&ledger, &key("resume-1"), RUN, |_| true).unwrap();
     assert!(again.replayed);
 }
 
@@ -223,13 +223,13 @@ fn a_reconciling_run_resumes_only_after_its_unknown_effect_is_reconciled() {
         RunState::Reconciling
     );
     assert_eq!(
-        runs::resume(&ledger, &key("resume-1"), RUN)
+        runs::resume(&ledger, &key("resume-1"), RUN, |_| true)
             .unwrap_err()
             .code(),
         "ERR_RECONCILE_REQUIRED"
     );
     effects::reconcile(&ledger, &effect.effect_id).unwrap();
-    let resumed = runs::resume(&ledger, &key("resume-1"), RUN).unwrap();
+    let resumed = runs::resume(&ledger, &key("resume-1"), RUN, |_| true).unwrap();
     assert_eq!(resumed.value.state, RunState::Queued);
 }
 

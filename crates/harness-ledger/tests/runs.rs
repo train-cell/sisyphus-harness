@@ -261,12 +261,12 @@ fn a_resume_starts_a_new_lease_epoch_and_the_old_one_is_stale() {
         principal: "owner".into(),
         command_id: "cmd-resume".into(),
     };
-    let resumed = runs::resume(&ledger, &key, RUN).unwrap();
+    let resumed = runs::resume(&ledger, &key, RUN, |_| true).unwrap();
     assert_eq!(resumed.value.lease_epoch, 2, "a new lease epoch");
     assert_eq!(resumed.value.state, RunState::Queued);
     let stale = runs::append_event(&ledger, &event(1, None, None, vec![])).unwrap_err();
     assert_eq!(stale.code(), "ERR_STALE_LEASE");
-    let again = runs::resume(&ledger, &key, RUN).unwrap();
+    let again = runs::resume(&ledger, &key, RUN, |_| true).unwrap();
     assert_eq!(
         again.value.lease_epoch, 2,
         "the same command gives the stored answer"

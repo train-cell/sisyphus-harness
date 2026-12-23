@@ -18,11 +18,16 @@ pub const CRASHED: &str = "crashed";
 /// The state reason of a run that somebody closed after its effects were reconciled.
 pub const CLOSED_BY_RECONCILE: &str = "closed_by_reconcile";
 
-/// True for the states in which a worker holds the run. A run that waits, is paused or reconciles goes on with `resume`.
+/// True for the states in which a worker holds the run. A run that waits or is paused goes on with `resume`. A run that
+/// reconciles has a worker that looks at its effects, and that one can be lost as well.
 const fn has_worker(state: RunState) -> bool {
     matches!(
         state,
-        RunState::Accepted | RunState::Queued | RunState::Running | RunState::Verifying
+        RunState::Accepted
+            | RunState::Queued
+            | RunState::Running
+            | RunState::Verifying
+            | RunState::Reconciling
     )
 }
 
@@ -87,20 +92,7 @@ pub fn close(
         }
         let record = load(tx, run_id)?;
         let now = ledger.now();
-        let reason = if record.state == RunState::Reconciling {
-            if open_effects(tx, run_id)? > 0 {
-                return Err(LedgerError::ReconcileRequired(format!(
-                    "run {run_id} still has effects that are not reconciled"
-                )));
-            }
-            CLOSED_BY_RECONCILE
-        } else if has_worker(record.state) {
-            if !lost(&record) {
-                return Err(LedgerError::WorkerAlive);
-            }
-            abandon_effects(tx, run_id, &now)?;
-            CRASHED
-        } else {
+        if !has_worker(record.state) {
             return Err(LedgerError::InvalidTransition {
                 from: text_of(&record.state)?,
                 to: if is_terminal(record.state) {
@@ -109,6 +101,20 @@ pub fn close(
                     "closed; cancel or resume it".into()
                 },
             });
+        }
+        if !lost(&record) {
+            return Err(LedgerError::WorkerAlive);
+        }
+        let reason = if record.state == RunState::Reconciling {
+            if open_effects(tx, run_id)? > 0 {
+                return Err(LedgerError::ReconcileRequired(format!(
+                    "run {run_id} still has effects that are not reconciled"
+                )));
+            }
+            CLOSED_BY_RECONCILE
+        } else {
+            abandon_effects(tx, run_id, &now)?;
+            CRASHED
         };
         // A new epoch as well: a worker that comes back after all learns that it has lost the run.
         tx.execute(

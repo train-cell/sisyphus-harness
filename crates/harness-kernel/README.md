@@ -214,6 +214,7 @@ have is refused with `ERR_SCHEMA_UNKNOWN_FIELD`, and nothing is written.
   with `ERR_STALE_LEASE` for every method, also for a call that was waiting.
 - `run.take_over` answers `{run, run_token}` for a run whose worker is lost, and `ERR_WORKER_ALIVE` while a connection
   with its token is open or was open in the last 5 seconds. `run.close` ends such a run as `crashed`.
+  A run that reconciles is taken over the same way. While its worker lives, `run.resume` and `run.close` refuse it as well.
 
 ## The worker of a run
 

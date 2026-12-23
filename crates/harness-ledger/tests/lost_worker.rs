@@ -171,6 +171,69 @@ fn what_a_lost_worker_had_begun_is_unknown_and_nothing_new_is_dispatched_before_
     );
 }
 
+/// The worker that looks at the effects of a lost one can be lost as well, and a start after a crash leaves a run that
+/// reconciles without any worker. Somebody must be able to go on with the look.
+#[test]
+fn a_run_that_reconciles_is_taken_over_as_well_and_still_waits_for_its_effects() {
+    let (_home, ledger) = setup();
+    running(&ledger);
+    let sent = effects::prepare(&ledger, RUN, 0, &write_effect("sent.txt")).unwrap();
+    effects::dispatch(&ledger, &sent.effect_id, 0).unwrap();
+    runs::take_over(&ledger, &key("t-1"), RUN, LOST).unwrap();
+    assert_eq!(
+        code(runs::take_over(&ledger, &key("t-2"), RUN, ALIVE)),
+        "ERR_WORKER_ALIVE"
+    );
+    let third = runs::take_over(&ledger, &key("t-2"), RUN, LOST)
+        .unwrap()
+        .value;
+    assert_eq!(
+        (third.state, third.lease_epoch),
+        (RunState::Reconciling, 2),
+        "a new lease, and the effect is as open as before"
+    );
+    assert_eq!(
+        effects::get(&ledger, &sent.effect_id).unwrap().state,
+        EffectState::Unknown
+    );
+    let mut go_on = event(0, Some("go-on"), None, vec![]);
+    go_on.next_state = Some(RunState::Running);
+    go_on.lease_epoch = 1;
+    assert_eq!(code(runs::append_event(&ledger, &go_on)), "ERR_STALE_LEASE");
+    go_on.lease_epoch = 2;
+    assert_eq!(
+        code(runs::append_event(&ledger, &go_on)),
+        "ERR_RECONCILE_REQUIRED"
+    );
+    effects::reconcile(&ledger, &sent.effect_id).unwrap();
+    assert_eq!(
+        runs::append_event(&ledger, &go_on).unwrap().value.state,
+        RunState::Running
+    );
+}
+
+/// Between the look and the event that says so nothing is open any more, and the worker is about to go on.
+#[test]
+fn a_run_whose_living_worker_has_just_looked_is_not_taken_from_it() {
+    let (_home, ledger) = setup();
+    running(&ledger);
+    let sent = effects::prepare(&ledger, RUN, 0, &write_effect("a.txt")).unwrap();
+    effects::dispatch(&ledger, &sent.effect_id, 0).unwrap();
+    effects::mark_unknown(&ledger, &sent.effect_id, 0).unwrap();
+    effects::reconcile(&ledger, &sent.effect_id).unwrap();
+    assert_eq!(
+        code(runs::close(&ledger, &key("c"), RUN, ALIVE)),
+        "ERR_WORKER_ALIVE"
+    );
+    assert_eq!(
+        code(runs::resume(&ledger, &key("r"), RUN, ALIVE)),
+        "ERR_WORKER_ALIVE"
+    );
+    assert_eq!(runs::get(&ledger, RUN).unwrap().lease_epoch, 0);
+    let resumed = runs::resume(&ledger, &key("r"), RUN, LOST).unwrap().value;
+    assert_eq!((resumed.state, resumed.lease_epoch), (RunState::Queued, 1));
+}
+
 #[test]
 fn a_repeated_take_over_answers_the_first_time_and_gives_no_third_epoch() {
     let (_home, ledger) = setup();
@@ -310,7 +373,7 @@ fn a_run_that_reconciles_is_closed_only_when_nothing_is_open() {
         "ERR_RECONCILE_REQUIRED"
     );
     effects::reconcile(&ledger, &sent.effect_id).unwrap();
-    let ended = runs::close(&ledger, &key("c"), RUN, ALIVE).unwrap().value;
+    let ended = runs::close(&ledger, &key("c"), RUN, LOST).unwrap().value;
     assert_eq!(ended.state, RunState::Failed);
     assert_eq!(ended.state_reason.as_deref(), Some("closed_by_reconcile"));
     let receipt = serde_json::to_value(ended.receipt.unwrap()).unwrap();

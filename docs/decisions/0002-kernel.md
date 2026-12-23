@@ -335,11 +335,15 @@ was, so it is `unknown` after the start and is never sent again; somebody looks 
   same time is given to whoever has just got a token. A worker keeps its connection open with a subscription to its own run, which is
   also how it hears that somebody has cancelled the run.
 - The list of the signs of life is in memory only. After a restart every run token is useless, so no earlier worker holds a run.
-- **`run.take_over`** (owner, system) gives a run in `accepted`, `queued`, `running` or `verifying` whose worker is lost to the caller, with a new
-  lease epoch and its token. The old worker is refused with `ERR_STALE_LEASE` from then on, if it lives after all. What it had prepared or
+- **`run.take_over`** (owner, system) gives a run in `accepted`, `queued`, `running`, `verifying` or `reconciling` whose worker is lost to the
+  caller, with a new lease epoch and its token. The old worker is refused with `ERR_STALE_LEASE` from then on, if it lives after all. What it had prepared or
   dispatched becomes `unknown`, and the run goes to `reconciling`; without such an effect the run stays in its state. The reason is
   `worker_lost`. While the worker lives the answer is `ERR_WORKER_ALIVE`, also for the second of two callers that take the same run. Nothing
-  forces a run from a living worker: a person cancels the run instead. A run that waits, is paused or reconciles goes on with `run.resume`.
+  forces a run from a living worker: a person cancels the run instead. A run that waits or is paused goes on with `run.resume`.
+- **A run that reconciles** has a worker as well: the one that looks at its effects. It can be lost too, and after a restart there is none, so
+  `run.take_over` gives such a run to a worker that looks and goes on by itself. Its effects stay `unknown` until somebody has looked. A person
+  can do the same by hand, with `run.reconcile` for each effect and then `run.resume` or `run.close`. Both are refused with `ERR_WORKER_ALIVE`
+  while a worker lives, because that one is about to go on.
 - **`run.close`** (owner, system) ends a run that nobody works on as `failed`, with a receipt that the ledger writes: no check, unknown use,
   and the open effects. The reason is `crashed` for a run whose worker is lost, and `closed_by_reconcile` for a run that reconciles and has no
   open effect any more. It works on low disk.

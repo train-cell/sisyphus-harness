@@ -52,7 +52,7 @@ fn a_transition_and_a_resume_each_leave_one_event_with_the_new_state() {
         },
     )
     .unwrap();
-    let answer = runs::resume(&ledger, &key("resume-1"), RUN).unwrap();
+    let answer = runs::resume(&ledger, &key("resume-1"), RUN, |_| true).unwrap();
     assert_eq!(
         told(&ledger),
         vec![
@@ -66,7 +66,7 @@ fn a_transition_and_a_resume_each_leave_one_event_with_the_new_state() {
         answer.value.last_seq, 4,
         "the answer counts the event of the resume itself"
     );
-    let again = runs::resume(&ledger, &key("resume-1"), RUN).unwrap();
+    let again = runs::resume(&ledger, &key("resume-1"), RUN, |_| true).unwrap();
     assert!(again.replayed);
     assert_eq!(told(&ledger).len(), 4, "a repeat tells nothing new");
 }
@@ -83,7 +83,7 @@ fn an_unknown_effect_and_a_restart_tell_that_the_run_reconciles() {
     assert_eq!(told(&ledger).last(), Some(&json!("reconciling")));
 
     effects::reconcile(&ledger, &first.effect_id).unwrap();
-    runs::resume(&ledger, &key("resume-1"), RUN).unwrap();
+    runs::resume(&ledger, &key("resume-1"), RUN, |_| true).unwrap();
     effects::prepare(&ledger, RUN, 1, &write_effect()).unwrap();
     let before = told(&ledger).len();
     drop(ledger);

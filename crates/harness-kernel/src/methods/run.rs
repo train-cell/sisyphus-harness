@@ -191,6 +191,7 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             command_id,
         },
         run_id,
+        super::work::is_lost(context),
     )
     .map_err(KernelError::from)?;
     // The resume started a new lease epoch, so the reply carries the token of that epoch.

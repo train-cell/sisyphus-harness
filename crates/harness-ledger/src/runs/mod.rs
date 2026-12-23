@@ -173,8 +173,14 @@ pub fn take_lease(ledger: &Ledger, run_id: &str) -> Result<RunRecord> {
 }
 
 /// Makes a waiting run runnable again: it moves to `queued`. A run that waits for reconciliation can
-/// resume only when none of its effects is still open.
-pub fn resume(ledger: &Ledger, key: &CommandKey, run_id: &str) -> Result<Answer<RunRecord>> {
+/// resume only when none of its effects is still open, and when no worker is about to go on with it: `lost` says so, as
+/// for `take_over`.
+pub fn resume(
+    ledger: &Ledger,
+    key: &CommandKey,
+    run_id: &str,
+    lost: impl FnOnce(&RunRecord) -> bool,
+) -> Result<Answer<RunRecord>> {
     let digest = request_digest(&serde_json::json!({"kind": "resume", "run_id": run_id}));
     ledger.write(|tx| {
         if let Some(stored) = lookup(tx, key, "run.resume", &digest)? {
@@ -194,10 +200,15 @@ pub fn resume(ledger: &Ledger, key: &CommandKey, run_id: &str) -> Result<Answer<
                 to: "queued".into(),
             });
         }
-        if record.state == RunState::Reconciling && finish::open_effects(tx, run_id)? > 0 {
-            return Err(LedgerError::ReconcileRequired(format!(
-                "run {run_id} still has effects that are not reconciled"
-            )));
+        if record.state == RunState::Reconciling {
+            if finish::open_effects(tx, run_id)? > 0 {
+                return Err(LedgerError::ReconcileRequired(format!(
+                    "run {run_id} still has effects that are not reconciled"
+                )));
+            }
+            if !lost(&record) {
+                return Err(LedgerError::WorkerAlive);
+            }
         }
         let now = ledger.now();
         // A resume is a new lease epoch: the worker that held the run before is stale from now on.
