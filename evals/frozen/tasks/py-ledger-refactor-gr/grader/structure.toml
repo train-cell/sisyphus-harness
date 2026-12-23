@@ -1,0 +1,6 @@
+# balance must call the public helper signed, which must exist with its name.
+
+[[calls]]
+file = "ledger/core.py"
+caller = "balance"
+callee = "signed"

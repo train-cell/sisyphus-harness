@@ -1,0 +1,6 @@
+# The parser must use the standard csv module, as the prompt asks, from parse_line itself.
+
+[[calls]]
+file = "csvlite/parse.py"
+caller = "parse_line"
+callee = "csv.reader"

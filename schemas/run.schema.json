@@ -405,6 +405,11 @@
           "description": "Input tokens served from the cache. Null means unknown.",
           "minimum": 0
         },
+        "cache_write_tokens": {
+          "type": "integer",
+          "description": "The part of input_uncached_tokens that was written to the cache. Absent means that the provider did not report it.",
+          "minimum": 0
+        },
         "output_tokens": {
           "type": ["integer", "null"],
           "description": "Output tokens. Null means unknown.",

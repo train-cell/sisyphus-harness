@@ -1,0 +1,70 @@
+{
+  "schema": "contract.zero_egress.v1",
+  "description": "In mock mode only loopback and unix sockets are reachable; every external destination is blocked (A4, §11.5).",
+  "mode": "mock",
+  "cases": [
+    {
+      "id": "ze-loopback-ipv4",
+      "destination": "127.0.0.1:8080",
+      "kind": "tcp",
+      "expect": "allowed",
+      "reason": "loopback"
+    },
+    {
+      "id": "ze-loopback-name",
+      "destination": "localhost:9000",
+      "kind": "tcp",
+      "expect": "allowed",
+      "reason": "loopback"
+    },
+    {
+      "id": "ze-loopback-ipv6",
+      "destination": "[::1]:8080",
+      "kind": "tcp",
+      "expect": "allowed",
+      "reason": "loopback"
+    },
+    {
+      "id": "ze-unix-socket",
+      "destination": "/Users/example/.local/run/app.sock",
+      "kind": "unix",
+      "expect": "allowed",
+      "reason": "unix_socket"
+    },
+    {
+      "id": "ze-external-host",
+      "destination": "api.example.com:443",
+      "kind": "tcp",
+      "expect": "blocked",
+      "reason": "external"
+    },
+    {
+      "id": "ze-external-address",
+      "destination": "203.0.113.7:443",
+      "kind": "tcp",
+      "expect": "blocked",
+      "reason": "external"
+    },
+    {
+      "id": "ze-external-url",
+      "destination": "https://api.example.com/v1/messages",
+      "kind": "http",
+      "expect": "blocked",
+      "reason": "external"
+    },
+    {
+      "id": "ze-lookalike-host",
+      "destination": "example.com.localhost.evil:443",
+      "kind": "tcp",
+      "expect": "blocked",
+      "reason": "external"
+    },
+    {
+      "id": "ze-external-ipv6",
+      "destination": "[2001:db8::1]:443",
+      "kind": "tcp",
+      "expect": "blocked",
+      "reason": "external"
+    }
+  ]
+}

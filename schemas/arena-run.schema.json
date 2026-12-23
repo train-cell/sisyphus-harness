@@ -129,8 +129,19 @@
           "description": "Repetition number of the task, starting at 0.",
           "minimum": 0
         },
+        "attempt": {
+          "type": "integer",
+          "description": "Number of the attempt in its run, starting at 1. An interrupted attempt and its rerun share task and repetition and differ here.",
+          "minimum": 1
+        },
         "outcome": {
           "$ref": "#/$defs/AttemptOutcome"
+        },
+        "isolation": {
+          "type": ["string", "null"],
+          "description": "The wall around the judged code, as the receipt of the grader names it. The word none means that no wall stood there. Null means that no judged code ran.",
+          "maxLength": 64,
+          "minLength": 1
         },
         "turns": {
           "type": ["integer", "null"],
@@ -157,7 +168,9 @@
       "required": [
         "task_id",
         "repetition",
+        "attempt",
         "outcome",
+        "isolation",
         "turns",
         "tool_errors",
         "wall_ms",

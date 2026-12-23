@@ -1,0 +1,26 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "regex-first-code-point"
+reason = "a regex with the u and s flags takes the first code point and lower-cases the rest"
+
+[[right.edit]]
+path = "src/title.ts"
+find = '''
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))'''
+replace = '''
+    .map((word) => word.replace(/^(.)(.*)$/su, (_, first: string, rest: string) => first.toUpperCase() + rest.toLowerCase()))'''
+
+[[right]]
+name = "array-of-code-points"
+reason = "the word becomes an array of code points, and an empty word gives an empty string"
+
+[[right.edit]]
+path = "src/title.ts"
+find = '''
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))'''
+replace = '''
+    .map((word) => {
+      const letters = Array.from(word);
+      return letters.length === 0 ? "" : letters[0].toUpperCase() + letters.slice(1).join("").toLowerCase();
+    })'''

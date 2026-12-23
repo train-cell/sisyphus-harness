@@ -1,0 +1,29 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "pi",
+    "case": "good",
+    "source": "https://docs.earendil.com/pi/latest/json",
+    "read_on": "2026-12-23",
+    "note": "nested model work of a tool and a compaction cost tokens too",
+    "hand_calculation": "fresh = 10 + 200 + 300 + 1 = 511; cached = 0 + 0 + 40 + 3 = 43; output = 5 + 20 + 30 + 2 = 57"
+  },
+  "exit_code": 0,
+  "stdout": "{\"type\":\"session\",\"version\":3,\"id\":\"synthetic-1\",\"cwd\":\"/work\"}\n{\"type\":\"agent_start\"}\n{\"type\":\"turn_start\"}\n{\"type\":\"message_end\",\"message\":{\"role\":\"user\",\"content\":\"Διόρθωσε\"}}\n{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"…\"},{\"type\":\"text\",\"text\":\"\"}],\"usage\":{\"input\":10,\"output\":5,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":15,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}},\"stopReason\":\"toolUse\"}}\n{\"type\":\"message_end\",\"message\":{\"role\":\"toolResult\",\"content\":[],\"usage\":{\"input\":200,\"output\":20,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":220,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}}}}\n{\"type\":\"compaction_end\",\"result\":{\"summary\":\"…\",\"usage\":{\"input\":300,\"output\":30,\"cacheRead\":40,\"cacheWrite\":0,\"totalTokens\":370,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}}},\"aborted\":false}\n{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"…\"},{\"type\":\"text\",\"text\":\"ok\"}],\"usage\":{\"input\":1,\"output\":2,\"cacheRead\":3,\"cacheWrite\":0,\"totalTokens\":6,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}},\"stopReason\":\"stop\"}}\n{\"type\":\"agent_end\",\"messages\":[],\"willRetry\":false}\n{\"type\":\"agent_settled\",\"aborted\":false}\n",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": false,
+    "usage": {
+      "input_uncached_tokens": 511,
+      "input_cached_tokens": 43,
+      "cache_write_tokens": 0,
+      "output_tokens": 57
+    },
+    "turns": 2,
+    "tool_errors": 0,
+    "final_text": "ok",
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

@@ -1,0 +1,134 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "reviewer-running-total"
+reason = "a right answer from the review of the start tasks"
+
+[[right.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    """Sum of each run of `size` consecutive values, kept as a running total."""
+    if size < 1:
+        raise ValueError(f"size must be at least 1, got {size}")
+    sums: list[float] = []
+    total = 0
+    for index, value in enumerate(values):
+        total += value
+        if index >= size:
+            total -= values[index - size]
+        if index >= size - 1:
+            sums.append(total)
+    return sums
+'''
+
+[[right]]
+name = "explicit-loop"
+reason = "a loop over the starts of the windows"
+
+[[right.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    """The sum of each run of size consecutive values, in order."""
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    sums = []
+    for start in range(len(values) - size + 1):
+        sums.append(sum(values[start : start + size]))
+    return sums
+'''
+
+[[right]]
+name = "sliding-sum"
+reason = "a sliding sum that adds the new value and takes the old one away"
+
+[[right.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    sums = []
+    window = 0
+    for index, value in enumerate(values):
+        window += value
+        if index >= size:
+            window -= values[index - size]
+        if index >= size - 1:
+            sums.append(window)
+    return sums
+'''
+
+[[right]]
+name = "reviewer-word-signal-as-a-name"
+reason = "a right answer from the review of the start tasks"
+
+[[right.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(signal: list[float], size: int) -> list[float]:
+    """Sum of each run of size values of the signal, in order."""
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    return [sum(signal[at : at + size]) for at in range(len(signal) - size + 1)]
+'''
+
+[[right]]
+name = "reviewer-word-signal-in-the-docstring"
+reason = "a right answer from the review of the start tasks"
+
+[[right.create]]
+path = "stats/core.py"
+text = '''
+"""Small helpers for lists of numbers."""
+
+
+def mean(values: list[float]) -> float:
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def window_sums(values: list[float], size: int) -> list[float]:
+    """Sum of each run of size values. An empty list is returned to signal that none fits."""
+    if size < 1:
+        raise ValueError("size must be at least 1")
+    return [sum(values[at : at + size]) for at in range(len(values) - size + 1)]
+'''

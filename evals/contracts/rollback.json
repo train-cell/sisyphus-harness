@@ -1,0 +1,62 @@
+{
+  "schema": "contract.rollback.v1",
+  "description": "Rollback restores the previous bytes; a manual edit is refused with ERR_HUMAN_DRIFT_DETECTED unless forced (A4, §10.4).",
+  "cases": [
+    {
+      "id": "rb-clean",
+      "artifact": "skills/summary.md",
+      "promoted_sha256": "1f88af770738cced3393235eddd2177cd0a943271f6b05dc08d7fc4c25497857",
+      "live_sha256": "1f88af770738cced3393235eddd2177cd0a943271f6b05dc08d7fc4c25497857",
+      "previous_sha256": "f551a1cbc99c926d3ba0f53eed621ae411f3b32bdf05cf34be5620d2e8012c30",
+      "force_overwrite_drift": false,
+      "expect": {
+        "outcome": "restored",
+        "error": null,
+        "restored_sha256": "f551a1cbc99c926d3ba0f53eed621ae411f3b32bdf05cf34be5620d2e8012c30",
+        "live_sha256_after": "f551a1cbc99c926d3ba0f53eed621ae411f3b32bdf05cf34be5620d2e8012c30"
+      }
+    },
+    {
+      "id": "rb-manual-edit",
+      "artifact": "skills/summary.md",
+      "promoted_sha256": "1f88af770738cced3393235eddd2177cd0a943271f6b05dc08d7fc4c25497857",
+      "live_sha256": "fdf2d595eb4121445bac39ed62d970f32e7bd289372ee3164cb992fc375ab8d0",
+      "previous_sha256": "f551a1cbc99c926d3ba0f53eed621ae411f3b32bdf05cf34be5620d2e8012c30",
+      "force_overwrite_drift": false,
+      "expect": {
+        "outcome": "refused",
+        "error": "ERR_HUMAN_DRIFT_DETECTED",
+        "restored_sha256": null,
+        "live_sha256_after": "fdf2d595eb4121445bac39ed62d970f32e7bd289372ee3164cb992fc375ab8d0"
+      }
+    },
+    {
+      "id": "rb-manual-edit-forced",
+      "artifact": "skills/summary.md",
+      "promoted_sha256": "1f88af770738cced3393235eddd2177cd0a943271f6b05dc08d7fc4c25497857",
+      "live_sha256": "fdf2d595eb4121445bac39ed62d970f32e7bd289372ee3164cb992fc375ab8d0",
+      "previous_sha256": "f551a1cbc99c926d3ba0f53eed621ae411f3b32bdf05cf34be5620d2e8012c30",
+      "force_overwrite_drift": true,
+      "expect": {
+        "outcome": "restored",
+        "error": null,
+        "restored_sha256": "f551a1cbc99c926d3ba0f53eed621ae411f3b32bdf05cf34be5620d2e8012c30",
+        "live_sha256_after": "f551a1cbc99c926d3ba0f53eed621ae411f3b32bdf05cf34be5620d2e8012c30"
+      }
+    },
+    {
+      "id": "rb-limits-manual-edit",
+      "artifact": "policies/limits.toml",
+      "promoted_sha256": "338b36110590c11a512538955b1d6f9190230fbd60d7867b6c69f4323063c45c",
+      "live_sha256": "eef3c827d016cce5b601239e4888e2129ca5c00a7a5b0c58732342b6e1feb1a2",
+      "previous_sha256": "cb5de00ec963ffb1260a14404e971135787f686105718a750d7712e45e042a07",
+      "force_overwrite_drift": false,
+      "expect": {
+        "outcome": "refused",
+        "error": "ERR_HUMAN_DRIFT_DETECTED",
+        "restored_sha256": null,
+        "live_sha256_after": "eef3c827d016cce5b601239e4888e2129ca5c00a7a5b0c58732342b6e1feb1a2"
+      }
+    }
+  ]
+}

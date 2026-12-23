@@ -1,0 +1,14 @@
+{
+  "empty stack, peek and len": {"value": {"$tuple": [null, 0]}},
+  "one item, peek and len": {"value": {"$tuple": [7, 1]}},
+  "two items, peek and len": {"value": {"$tuple": [2, 2]}},
+  "three unsorted items, peek and len": {"value": {"$tuple": [5, 3]}},
+  "three equal peeks": {"value": [5, 5, 5]},
+  "peek between pushes": {"value": {"$tuple": [3, 4, 4]}},
+  "peek and pop in turn": {"value": [{"$tuple": [3, 3, 2]}, {"$tuple": [2, 2, 1]}, {"$tuple": [1, 1, 0]}, {"$tuple": [null, null, 0]}]},
+  "peek after the last pop and a new push": {"value": {"$tuple": [5, null, 6]}},
+  "texts": {"value": {"$tuple": ["β", 2]}},
+  "Greek letters, peek and pop": {"value": {"$tuple": ["γ", "γ", "β"]}},
+  "items that cannot be copied or cloned": {"value": 2},
+  "twelve items, all popped": {"value": {"$tuple": [11, [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, null], 0]}}
+}

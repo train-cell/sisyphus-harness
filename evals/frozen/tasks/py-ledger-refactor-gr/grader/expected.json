@@ -1,0 +1,150 @@
+{
+ "credit of 5": {
+  "value": 5
+ },
+ "debit of 2": {
+  "value": -2
+ },
+ "debit of 4, keyword arguments": {
+  "value": -4
+ },
+ "debit of 0": {
+  "value": 0
+ },
+ "types of signed results": {
+  "value": [
+   "int",
+   "int"
+  ]
+ },
+ "unknown kind refund in signed": {
+  "raises": "ValueError"
+ },
+ "unknown kind refund in balance": {
+  "raises": "ValueError"
+ },
+ "kind Credit": {
+  "raises": "ValueError"
+ },
+ "kind DEBIT": {
+  "raises": "ValueError"
+ },
+ "kind debit after a space": {
+  "raises": "ValueError"
+ },
+ "kind of no letters": {
+  "raises": "ValueError"
+ },
+ "unknown kind with a zero amount": {
+  "raises": "ValueError"
+ },
+ "unknown kind after valid entries": {
+  "raises": "ValueError"
+ },
+ "message for the unknown kind refund": {
+  "value": "unknown kind refund"
+ },
+ "two entries": {
+  "value": 3
+ },
+ "three entries": {
+  "value": 7
+ },
+ "no entries": {
+  "value": 0
+ },
+ "credit of 5 and debit of negative 5": {
+  "value": 10
+ },
+ "sixty counts of generated entries": {
+  "value": [
+   0,
+   -5,
+   -7,
+   2,
+   9,
+   9,
+   2,
+   -7,
+   -5,
+   0,
+   11,
+   7,
+   4,
+   14,
+   20,
+   21,
+   13,
+   5,
+   6,
+   12,
+   22,
+   19,
+   15,
+   26,
+   31,
+   33,
+   24,
+   17,
+   17,
+   24,
+   33,
+   31,
+   26,
+   15,
+   19,
+   22,
+   12,
+   6,
+   5,
+   13,
+   21,
+   20,
+   14,
+   4,
+   7,
+   11,
+   0,
+   -5,
+   -7,
+   2,
+   9,
+   9,
+   2,
+   -7,
+   -5,
+   0,
+   11,
+   7,
+   4,
+   14
+  ]
+ },
+ "debit of negative 3": {
+  "value": 3
+ },
+ "credit of negative 3": {
+  "value": -3
+ },
+ "balance of one negative debit": {
+  "value": 3
+ },
+ "balance of one negative credit": {
+  "value": -3
+ },
+ "the entries list after balance": {
+  "value": [
+   [
+    "credit",
+    5
+   ],
+   [
+    "debit",
+    2
+   ]
+  ]
+ },
+ "the balance with another helper in the module": {
+  "value": 700
+ }
+}

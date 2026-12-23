@@ -1,0 +1,11 @@
+# push and pop both move the head with next_index, so the rule lives in one place.
+
+[[calls]]
+file = "src/lib.rs"
+caller = "push"
+callee = "next_index"
+
+[[calls]]
+file = "src/lib.rs"
+caller = "pop"
+callee = "next_index"
