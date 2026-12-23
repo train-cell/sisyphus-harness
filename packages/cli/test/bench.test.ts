@@ -193,6 +193,25 @@ describe("bench hardware", () => {
     },
   );
 
+  it.each([
+    ["a closed window", "Sandboxes at once …", "SIGHUP", 129],
+    ["a closed window earlier", "Disk …", "SIGHUP", 129],
+    ["a polite request to end", "Sandboxes at once …", "SIGTERM", 130],
+  ] as const)(
+    "%s at '%s' leaves no file and no process either",
+    { timeout: 90_000 },
+    async (_name, moment, signal, exit) => {
+      const { temporary, env } = await around();
+      const { child, ended, says } = start(["bench", "hardware", "--now"], env);
+      await says(moment);
+      await until(() => processesOf(temporary).length > 0 || child.exitCode !== null);
+      child.kill(signal);
+      expect(await ended).toEqual([exit, null]);
+      await until(() => processesOf(temporary).length === 0);
+      expect(readdirSync(temporary)).toEqual([]);
+    },
+  );
+
   /** Nobody can clean up behind SIGKILL. So its programs end by themselves, and the next measurement removes the folder. */
   it("when it is killed its kernel and its sandboxes end too", { timeout: 90_000 }, async () => {
     const { temporary, env } = await around();

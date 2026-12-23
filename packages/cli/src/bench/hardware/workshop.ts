@@ -1,6 +1,6 @@
 /**
- * The private folder of a measurement and every program that it starts. Both are gone when it closes, also after Ctrl-C, and the
- * next measurement removes what one left behind that was killed.
+ * The private folder of a measurement and every program that it starts. Both are gone when it closes, also after Ctrl-C or with
+ * its window, and the next measurement removes what one left behind that was killed.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -13,6 +13,8 @@ import process from "node:process";
 /** The name has the process in it, so that a later measurement knows whether anybody still uses the folder. */
 const NAME = /^hbench-(\d+)-/;
 const MAX_OUTPUT = 64 * 1024;
+/** What a shell says about a program that SIGHUP ended. */
+const HUNG_UP = 129;
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -28,10 +30,13 @@ export class Workshop {
   readonly folder: string;
   readonly #programs = new Set<ChildProcess>();
   readonly #atExit = () => this.#endNow();
+  /** The window was closed. Without this the program would end at once and leave its folder. */
+  readonly #hangUp = () => process.exit(HUNG_UP);
 
   private constructor(folder: string) {
     this.folder = folder;
     process.once("exit", this.#atExit);
+    process.once("SIGHUP", this.#hangUp);
   }
 
   static open(env: Env): Workshop {
@@ -100,6 +105,7 @@ export class Workshop {
     await Promise.all(ends);
     await rm(this.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
     process.off("exit", this.#atExit);
+    process.off("SIGHUP", this.#hangUp);
   }
 
   /** The program ends without waiting, for example at the second Ctrl-C. Nothing here may wait either. */
