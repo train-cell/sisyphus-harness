@@ -161,12 +161,12 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 
 | Code | Meaning | `data.code` examples |
 |---|---|---|
-| -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_INTERNAL` |
-| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED` |
-| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER` |
-| -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING` |
-| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
+| -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_CODE_QUESTION`, `ERR_EDIT_INVALID`, `ERR_EDIT_OVERLAP`, `ERR_EDIT_ENCODING`, `ERR_INTERNAL` |
+| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED` |
+| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER` |
+| -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
+| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE` |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
@@ -192,10 +192,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 48 reads, 55 writes with a
-`command_id`, one same-key write and three `not_safe` methods.
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 54 reads, 55 writes with a
+`command_id`, one same-key write and five `not_safe` methods.
 
-- `command_id` (55 writes, every write except the four below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (55 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -208,8 +208,8 @@ A client may send a write again, for example after a lost connection. The method
   it "dispatched" for an effect that the lost worker may have sent.
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
   same digest. The method takes no command ID; a `command_id` sent with it is ignored.
-- `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`): a repeat is not safe, and the table gives the reason. The command log
-  keeps a digest of each request and the whole answer, so no secret value, invitation or device token may go through it.
+- `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`): a repeat is not safe,
+  and the table gives the reason. The command log keeps a digest of each request and the whole answer, so no secret value, invitation or device token may go through it.
 - Acts on something outside the ledger that belongs to no artifact (a switch, a secret, an approval, a device) record an intent like the store writes
   (see "Acts of trust and guards"). An act that stops something (`trust.kill_sandbox`, a switch that is turned off, the end of away mode) is done first
   and written down afterwards, so a full disk stops nobody from stopping.
@@ -367,6 +367,51 @@ is handled at one place.
 ## Not in this build
 
 - Automatic promotion. The switch and its conditions are there (`guards.killswitch_status` shows them), and nothing asks it before M4.4.
+
+## Questions about code
+
+`codeidx.*` answers about the project of a run (M1.6, plan §7.5, H4). The kernel reads no code itself: the parsers for Python, TypeScript and
+Rust are C programs, and a file of a project can be written by anybody. So the program `harness-code`, which lies beside the kernel, reads the
+project in the sandbox, one program for each run. It changes nothing, reaches nobody and ends after five minutes without a question.
+
+- **Nothing is kept and nothing is written.** The index lives in the program, and each question first reads what has changed.
+  `codeidx.propose_patch` says what an edit would make of one file. The tool that writes it goes through the same rules, the same check
+  of the version and the same journal as every write. So all of these are reads, also `codeidx.build_graph`.
+- **The kernel judges first.** A path that the rules deny is refused; for a proposal that holds for reading and for writing. Where the rules ask a
+  person the call goes on, because the runtime asks before it shows or writes anything, as for a file that it reads itself. What
+  nobody may read is also closed for the program by the sandbox, and in an evaluation, where nobody answers, also what somebody would be
+  asked about. When the rules of a run change, a new program with the new rules answers.
+- **A language server keeps its right only as long as it could be started again as it is.** The kernel asks the rules, `trusted` and the settings
+  of the server at every talk, and once more before it gives out words that somebody has waited for. When anything is different now, the server is
+  stopped, and the answer is the refusal that a start would get, or `ERR_CODE_STOPPED`.
+- **What is closed is missing, and the answer says so.** A code file or a folder that the program may not look at is a gap, so `is_complete`
+  is false.
+- **`is_complete` is a promise.** The graph follows names, not values. Every use of a name is led to a symbol, is a guess by its name, or
+  comes surely from outside of the project (`std`, a dependency in `package.json` or `Cargo.toml`, a Python module that no file has).
+  What is left makes the answer open: a name that is made at run time (`dynamic_call`), a method that the language or a type of others calls
+  without its name (`implicit_use`), a name that too many have (`common_name`), a file with code that is not read (`unreadable`). It cannot
+  see a caller outside of the project, code that a build makes, or a Python package that is installed under a name that no file has.
+- **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file. It has
+  whole lines, from the first changed one to the last one, so a secret in them that the edit itself does not name refuses the edit. An answer that no
+  line holds goes into the store without secrets too, also without those in hexadecimal. In what a language server says each byte of a secret becomes a `*`, because its protocol counts bytes. That holds for the secrets that were stored
+  when it started, as for a command, and a piece that could still become a secret waits for the next one.
+
+M1.6 adds four methods that Appendix B does not have:
+
+| Method | What it does |
+|---|---|
+| `codeidx.read` | Lines of a file with their anchors. An edit points to them, so the anchors must come from the program that reads the edit |
+| `codeidx.changes` | Which files are new, changed or gone since an earlier answer. A language server keeps what it has read and does not see in the sandbox what other programs do, so whoever talks with it asks here first |
+| `codeidx.open_server` | Starts the language server that the owner has set up for a language in `$APP_HOME/config/code.json` (`trusted`, `servers` with `language`, `argv`, `tools`, `environment`, `idle_seconds`), when the project lies in a folder of `trusted` (a path from the top of the disk) or is a worktree of such a project. Otherwise the answer is `ERR_FOLDER_UNTRUSTED` |
+| `codeidx.talk_server` | Gives bytes to such a server, and with `wait_ms` gets what it has said. A call without it takes nothing, so one connection can listen while another one speaks. The runtime speaks the protocol; the kernel carries bytes |
+
+After `trust.kill_sandbox` nothing begins again that was asked for before it, and whoever waits for one of its programs hears of it at once.
+The sandbox may still need up to 25 seconds until it is sure that nobody of the program is left, and so long it counts.
+A program of a run is stopped at once when the run ends, with `trust.kill_sandbox` and with the kernel. It ends too when a new one of its
+kind starts, and when nobody has said anything for its idle time: then its input is closed first, and five seconds later it is stopped.
+Whoever only listens keeps nothing alive.
+A run has at most 6 programs and all runs together 24. One that was told to end counts until it has ended, and until then a call that would
+start one more is refused with `ERR_PAUSED`.
 
 ## What a worker writes
 

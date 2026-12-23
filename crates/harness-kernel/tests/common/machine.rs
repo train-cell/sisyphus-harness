@@ -84,6 +84,26 @@ pub fn start_calm(home: &Home) -> Kernel {
     start_on_machine(home, &[])
 }
 
+/// Starts a kernel with this shell script in the place of the code program.
+pub fn start_with_code_program(home: &Home, script: &str) -> Kernel {
+    use std::os::unix::fs::PermissionsExt;
+    home.calm();
+    let folder = home.marker("bin");
+    std::fs::create_dir(&folder).unwrap();
+    let (kernel, code) = (folder.join("harness-kernel"), folder.join("harness-code"));
+    std::fs::copy(super::kernel_binary(), &kernel).unwrap();
+    std::fs::write(&code, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&code, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let machine = home.machine_folder();
+    let env = [
+        ("HARNESS_SENSORS", machine.to_str().unwrap()),
+        ("HARNESS_KEEP_AWAKE", "/bin/sleep"),
+    ];
+    let kernel = super::spawn_program(&kernel, &home.path(), &[], &env);
+    wait_for_socket(&home.socket());
+    kernel
+}
+
 /// Starts the kernel on the machine that the test has described before.
 pub fn start_on_machine(home: &Home, env: &[(&str, &str)]) -> Kernel {
     let machine = home.machine_folder();

@@ -35,7 +35,7 @@ out → a short result. The runtime keeps the whole result behind an `evidence:/
 | Tool | What to know |
 |---|---|
 | `read` | Lines with numbers and the digest of the file, in pages. Also stored output behind a handle |
-| `edit` | Lines by number, with the digest. A digest of another content writes nothing. `EditFormat` is the place for anchors |
+| `edit` | By anchors, by exact old text or as a patch, as the profile of the model says; without the code program by line numbers. A digest of another content writes nothing |
 | `write` | A new file, or a whole one with its digest. The new version takes its place in one step and keeps the line ends |
 | `bash` | One command in the sandbox of the kernel. Exit code and time come first |
 | `code` | A script that calls the other tools. It has no file, network, module, timer or environment |
@@ -46,6 +46,47 @@ off until a benefit is measured. Without deferral every tool is given in full.
 
 A loaded tool is called through `tool_search` (or in a script), not by its own name: providers take only calls of tools that
 the request lists, and that list is part of the prefix.
+
+## Edits and questions about code
+
+```ts
+const code = await CodeIntel.connect({ appHome, run: grant.run, kernel });
+registry.replace(CODE_SOURCE, code.tools);
+new RunTools({ ..., editFormat: code.format(profile.settings.edit_format), watch: code.watch });
+...
+await code.close();
+```
+
+| Form | A place is |
+|---|---|
+| `anchored` | the short anchor that `read` shows before each line. It stays when other lines change, and one that no longer fits refuses the whole edit |
+| `replace` | exact old text that stands in the file once, or as often as the edit says |
+| `patch` | the unchanged lines of a unified diff. One that fits at another single place is applied there, and the answer says by how many lines it moved |
+
+When the kernel's code program does not answer, `read` shows `#7` in place of an anchor, the number of the line, and `edit` takes it.
+
+After each edit the answer names the errors and warnings that this edit caused, in the file and in up to five files that use it. What
+was there before is left out. A server that is too slow, that breaks twice or that has been given up costs no edit: the answer says that
+nothing is known. It also says how many more files use the changed one and were not looked at.
+
+On the shelf are `code_search`, `code_impact`, `find_references` and `rename_symbol`. A rename writes all files or none: when the kernel
+closes one of them nothing is written, and when one cannot be written the others get their old text again. Only a file that somebody
+else changed in that moment keeps what it has, and the answer says so.
+
+Language servers belong to the owner. They are named in `$APP_HOME/config/code.json`, start only in a folder that is trusted there, run
+in the sandbox without a network and without the right to write, and end when nobody has asked for a while:
+
+```json
+{
+  "trusted": ["/path/to/project"],
+  "servers": [
+    { "language": "typescript", "argv": ["/path/to/tsc", "--lsp", "--stdio"], "tools": ["/path/to"], "idle_seconds": 300 }
+  ]
+}
+```
+
+`language` is `typescript`, `python`, `rust`, `cpp`, `ruby`, `kotlin`, `shell`, or the ending of the files. `code.missing()` says for
+which languages there is no server and why, and whether there was one that ended too often.
 
 ## Calls inside a call
 

@@ -10,6 +10,7 @@
 )]
 
 pub mod client;
+pub mod code;
 pub mod devices;
 pub mod fake;
 pub mod in_process;
@@ -126,7 +127,17 @@ pub fn spawn_at(app_home: &Path, env: &[(&str, &str)]) -> Kernel {
 
 /// The same, with more options on its command line.
 pub fn spawn_with(app_home: &Path, options: &[&str], env: &[(&str, &str)]) -> Kernel {
-    let mut child = Command::new(kernel_binary())
+    spawn_program(Path::new(kernel_binary()), app_home, options, env)
+}
+
+/// The same with a copy of the kernel, for a test that puts other programs beside it.
+pub fn spawn_program(
+    program: &Path,
+    app_home: &Path,
+    options: &[&str],
+    env: &[(&str, &str)],
+) -> Kernel {
+    let mut child = Command::new(program)
         .arg("--app-home")
         .arg(app_home)
         .arg("--stop-when-stdin-closes")

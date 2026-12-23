@@ -18,6 +18,7 @@ mod run;
 pub mod seatbelt;
 pub mod seccomp;
 mod streams;
+mod talk;
 mod wall;
 pub mod warden;
 
@@ -26,6 +27,7 @@ pub use overlay::Overlay;
 pub use plan::Plan;
 pub use run::{End, Outcome, Prepared, Stop};
 pub use streams::only_streams;
+pub use talk::Talk;
 pub use warden::Warden;
 
 use crate::error::Result;
@@ -153,6 +155,22 @@ impl Sandbox {
     /// sandbox is left.
     pub fn run(&self, spec: &SandboxSpec, stop: &Stop) -> Result<Outcome> {
         self.prepare(spec, stop)?.run(stop)
+    }
+
+    /// The same for a program that somebody talks with until it ends. What it says goes to `talk`, and the outcome has only its first
+    /// complaints. It may change nothing: no answer of it is worth a change that nobody has asked about.
+    pub fn talk(&self, spec: &SandboxSpec, stop: &Stop, talk: &Talk) -> Result<Outcome> {
+        let is_reader = spec.writable.is_empty() && spec.input.is_empty();
+        let outcome = if is_reader {
+            self.prepare(spec, stop)
+                .and_then(|prepared| prepared.talk(stop, talk))
+        } else {
+            Err(plan::refuse(
+                "a program that somebody talks with changes nothing and gets no other input",
+            ))
+        };
+        talk.end();
+        outcome
     }
 
     /// Everything that can refuse a command, up to the moment before it begins. A stop ends each wait in it.

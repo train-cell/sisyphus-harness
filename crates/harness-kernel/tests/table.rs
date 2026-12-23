@@ -15,10 +15,6 @@ use std::path::Path;
 /// Methods of Appendix B that this build does not register, with the chunk that brings each one.
 const MISSING_UNTIL: &[(&str, &str)] = &[
     ("cron.trigger_now", "M6.1"),
-    ("codeidx.build_graph", "M1.6"),
-    ("codeidx.impact", "M1.6"),
-    ("codeidx.search", "M1.6"),
-    ("codeidx.propose_patch", "M1.6"),
     ("tokenizer.calibrate_drift", "M5.6"),
     ("tokenizer.compress_tool_output", "M2.5"),
     ("profiles.verify", "M2.1"),
@@ -33,6 +29,10 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
 /// Methods that Appendix B does not have, with the chunk that added each one. Decision 0002 says what they do and why the
 /// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
 const ADDED: &[(&str, &str)] = &[
+    ("codeidx.changes", "M1.6"),
+    ("codeidx.open_server", "M1.6"),
+    ("codeidx.read", "M1.6"),
+    ("codeidx.talk_server", "M1.6"),
     ("ledger.get_entry", "M3.2"),
     ("ledger.record_organ", "M3.4"),
     ("ledger.organ_accounts", "M3.4"),
@@ -182,12 +182,10 @@ fn every_registered_method_has_a_handler_and_every_missing_one_has_none() {
 fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     let offered = offered_namespaces();
     assert!(offered.contains(&"kernel"));
-    for namespace in ["codeidx", "promotion"] {
-        assert!(
-            !offered.contains(&namespace),
-            "{namespace} must not be offered"
-        );
-    }
+    assert!(
+        !offered.contains(&"promotion"),
+        "nobody has built one of its methods yet"
+    );
     assert!(find("kernel.ping").is_some());
 }
 
@@ -264,8 +262,8 @@ fn known_type(name: &str, types: &std::collections::BTreeMap<String, serde_json:
 #[test]
 fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
     // A write says what a repeat does; a read is a plain read. Every write takes a command ID, except the one
-    // whose key is its content (`store.put_blob`), the one that ends the kernel, and the two that carry a secret: the log of commands
-    // keeps a digest of each request and the whole answer.
+    // whose key is its content (`store.put_blob`), the one that ends the kernel, the two that carry a secret, because the log of
+    // commands keeps a digest of each request and the whole answer, and the two that talk with a program which remembers what was said.
     let not_safe: Vec<&str> = METHODS
         .iter()
         .filter(|spec| matches!(spec.repeat, Repeat::NotSafe(_)))
@@ -273,7 +271,13 @@ fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
         .collect();
     assert_eq!(
         not_safe,
-        vec!["kernel.shutdown", "trust.secret_set", "trust.device_pair"],
+        vec![
+            "kernel.shutdown",
+            "trust.secret_set",
+            "trust.device_pair",
+            "codeidx.open_server",
+            "codeidx.talk_server"
+        ],
         "nothing else is not_safe"
     );
     let same_key: Vec<&str> = METHODS

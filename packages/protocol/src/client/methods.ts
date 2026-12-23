@@ -8,6 +8,8 @@
  * silently overwritten, so the count of the joined table is checked against the namespace totals in the tests.
  */
 import { withCommandId } from "./checks.ts";
+import type { CodeMethods } from "./table/code.ts";
+import { codeSpecs } from "./table/code.ts";
 import type { EntryMethods } from "./table/entries.ts";
 import { entrySpecs } from "./table/entries.ts";
 import type { GuardMethods } from "./table/guards.ts";
@@ -47,7 +49,8 @@ export interface MethodTable
     OrganMethods,
     TokenMethods,
     TrustMethods,
-    GuardMethods {}
+    GuardMethods,
+    CodeMethods {}
 
 export type MethodName = keyof MethodTable;
 export type MethodParams = { readonly [M in MethodName]: MethodTable[M]["params"] };
@@ -73,6 +76,7 @@ const JOINED = {
   ...tokenSpecs,
   ...trustSpecs,
   ...guardSpecs,
+  ...codeSpecs,
 };
 
 /** Every write may carry its command ID (a `same_key` write takes one and ignores it): the envelope is checked here. */

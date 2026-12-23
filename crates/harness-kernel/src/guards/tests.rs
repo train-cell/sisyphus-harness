@@ -43,3 +43,16 @@ fn the_commands_of_an_old_lease_end_and_those_of_the_next_go_on() {
     guards.end_commands("run-1", 1, || {}).unwrap();
     assert!(!next.stop.is_set() && !other.stop.is_set());
 }
+
+#[test]
+fn a_program_that_was_asked_for_under_an_ended_lease_does_not_begin_any_more() {
+    let home = tempfile::tempdir().unwrap();
+    let guards = Guards::open(home.path()).unwrap();
+    // Somebody has asked, and before the program is in the list its worker is lost.
+    let stops = guards.stops("run-1");
+    guards.end_commands("run-1", 1, || {}).unwrap();
+    let begins = |run: &str, lease| guards.enter_since(stops, run, lease, "server").unwrap();
+    assert!(begins("run-1", 1).is_none());
+    assert!(begins("run-1", 2).is_some());
+    assert!(begins("run-2", 1).is_some());
+}
