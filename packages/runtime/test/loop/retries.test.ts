@@ -81,6 +81,16 @@ describe.each(DIALECTS)("through %s", (dialect) => {
     expect(receipt.usage.output_tokens).toBeNull();
   });
 
+  it("a request that is repeated after a cut is the same one, letter by letter", async () => {
+    // Larger than the context of the model: if it counted, the repeat could ask for one token only.
+    const long = text("Μισή ".repeat(100_000));
+    const { adapter, bodies } = await replay(dialect, [{ chunks: [long], finish: "cut" }, done]);
+    const { answer } = await run(adapter);
+    expect(answer).toBe("Έτοιμο");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toBe(bodies[0]);
+  });
+
   it("a request that cannot succeed is not sent again", async () => {
     for (const [status, extra, reason] of [
       [400, {}, "provider_refused"],
@@ -119,6 +129,8 @@ describe("an answer whose end never came", () => {
     const result = await run(adapterFor("anthropic", server.url));
     expect(result.answer).toBe("Έτοιμο");
     expect(payloads(result.store, "retry")).toMatchObject([{ reason: "answer_cut" }]);
+    // What was cut is not sent back, although the vendor library took it as a whole answer.
+    expect(server.seen[1]?.body).toBe(server.seen[0]?.body);
   });
 
   it("is not taken as an answer, also when the vendor library says that it is one", async () => {
@@ -176,17 +188,18 @@ describe("how often", () => {
     expect([new SharedRetries(0).take(), new SharedRetries(1).take()]).toEqual([false, true]);
   });
 
-  it.each(["9999999999999", "9".repeat(400), "Fri, 31 Dec 9999 23:59:59 GMT"])(
-    "not at all when the provider asks for an absurd wait (%s)",
-    async (wait) => {
-      const refused = { status: 429, headers: { "retry-after": wait }, body: "{}" };
-      const server = await rawServer(refused);
-      const { receipt, clock } = await run(adapterFor("openai", server.url));
-      expect(receipt.state_reason).toBe("provider_rate_limit");
-      expect(clock.slept).toEqual([]);
-      expect(server.seen).toHaveLength(1);
-    },
-  );
+  it.each([
+    ["13 digits", "9999999999999"],
+    ["400 digits", "9".repeat(400)],
+    ["a date in the year 9999", "Fri, 31 Dec 9999 23:59:59 GMT"],
+  ])("not at all when the provider asks for an absurd wait: %s", async (_name, wait) => {
+    const refused = { status: 429, headers: { "retry-after": wait }, body: "{}" };
+    const server = await rawServer(refused);
+    const { receipt, clock } = await run(adapterFor("openai", server.url));
+    expect(receipt.state_reason).toBe("provider_rate_limit");
+    expect(clock.slept).toEqual([]);
+    expect(server.seen).toHaveLength(1);
+  });
 
   it("the wait doubles, is spread by chance and has an end", async () => {
     const waits = async (random: number) => {

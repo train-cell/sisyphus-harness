@@ -26,6 +26,7 @@ afterEach(async () => {
 });
 
 const edit = (id: string, value: unknown) => [call(id, "edit"), args(value)];
+const use1 = { output_tokens: 1 };
 const good = { path: "note.md", text: "νέο" };
 
 describe.each(DIALECTS)("through %s", (dialect) => {
@@ -173,6 +174,75 @@ describe("what the vendor adapter would have repaired", () => {
       expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "repeated_failure" });
     },
   );
+
+  it("a letter that came in two halves is whole, and a half that stays alone breaks nothing", async () => {
+    const [high, low] = ["\ud83d", "\ude00"];
+    const words = [
+      { content: `Γεια ${high}` },
+      { content: `${low}!` },
+      { content: ` τέλος ${high}` },
+    ];
+    const odd = [
+      piece(0, `a${high}`, `edit${high}`, `{"path":"${high}"}`),
+      piece(1, "b", "edit", `{"path":"note.md","text":"${high}`),
+      piece(1, undefined, undefined, `${low}"}`),
+    ];
+    const server = await rawServer(
+      { body: openaiSse([...words, ...odd], "tool_calls") },
+      {
+        body: openaiSse(
+          [
+            piece(0, "c", "edit", `{"path":"note.md","text":"${high}`),
+            piece(0, undefined, undefined, `${low}"}`),
+          ],
+          "tool_calls",
+        ),
+      },
+      { body: openaiSse(words, "stop") },
+    );
+    const { answer, receipt, store, world } = await run(adapterFor("openai", server.url));
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect(answer).toBe("Γεια 😀! τέλος \ufffd");
+    const frames = payloads(store, "token_delta").map((frame) => frame.text);
+    expect(frames.join("")).toBe(`${answer}${answer}`);
+    expect(frames.every((frame) => String(frame).isWellFormed())).toBe(true);
+    expect(world.files.get("note.md")).toBe("😀");
+    expect(server.seen.every(({ body }) => !body.includes("\\ud83d"))).toBe(true);
+  });
+
+  it("Anthropic: a text block that begins with no text breaks nothing", async () => {
+    const answer = (text: unknown) => ({
+      body: anthropicSse([
+        { type: "message_start", message: { id: "m", usage: { input_tokens: 1 } } } as never,
+        { type: "content_block_start", index: 0, content_block: { type: "text", text } } as never,
+        { type: "content_block_stop", index: 0 } as never,
+        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: use1 } as never,
+        { type: "message_stop" },
+      ]),
+    });
+    const server = await rawServer(answer({ a: 1 }), answer(5), answer("Έτοιμο"));
+    const result = await run(adapterFor("anthropic", server.url));
+    expect(result.answer).toBe("Έτοιμο");
+    expect(payloads(result.store, "answer").map((event) => event.refused)).toEqual([
+      "ERR_ANSWER_EMPTY",
+      "ERR_ANSWER_EMPTY",
+      undefined,
+    ]);
+  });
+
+  it("Anthropic: a thought without words does not break the next request", async () => {
+    const thought = anthropicSse([
+      { type: "message_start", message: { id: "m", usage: { input_tokens: 1 } } } as never,
+      { type: "content_block_start", index: 0, content_block: { type: "thinking" } } as never,
+      { type: "content_block_stop", index: 0 } as never,
+      { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: use1 } as never,
+      { type: "message_stop" },
+    ]);
+    const server = await rawServer({ body: thought });
+    const { receipt } = await run(adapterFor("anthropic", server.url));
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "repeated_failure" });
+    expect(server.seen).toHaveLength(3);
+  });
 
   it("OpenAI: arguments that came as an object are not lost", async () => {
     const whole = { path: "note.md", text: "από αντικείμενο" };

@@ -55,16 +55,23 @@ export class Journal {
   /** Takes text without waiting. While one write is on its way, more text gathers and goes with the next. */
   text(text: string): void {
     this.#pending += text;
-    this.#writing ??= this.#writeText().finally(() => {
-      this.#writing = null;
-    });
-    // The failure is thrown again by the next `flush`, which every event waits for.
-    this.#writing.catch(() => undefined); // intentionally ignored: `flush` reports it
+    this.#write(false);
   }
 
   async flush(): Promise<void> {
     if (this.#failure !== null) throw this.#failure.error;
     while (this.#writing !== null) await this.#writing;
+    // The other half of the last letter never came.
+    if (this.#pending !== "") await this.#write(true);
+  }
+
+  #write(last: boolean): Promise<void> {
+    this.#writing ??= this.#writeText(last).finally(() => {
+      this.#writing = null;
+    });
+    // The failure is thrown again by the next `flush`, which every event waits for.
+    this.#writing.catch(() => undefined); // intentionally ignored: `flush` reports it
+    return this.#writing;
   }
 
   input(message: Message, turn: number, role: "system" | "user" | "steer"): Promise<void> {
@@ -162,10 +169,13 @@ export class Journal {
     return mine;
   }
 
-  async #writeText(): Promise<void> {
-    while (this.#pending !== "") {
-      const text = this.#pending;
-      this.#pending = "";
+  /** A letter may come in two halves, in two pieces. The first half waits for the second one, unless this is the last. */
+  async #writeText(last: boolean): Promise<void> {
+    for (;;) {
+      const open = !last && HALF_LETTER.test(this.#pending) ? this.#pending.slice(-1) : "";
+      const text = this.#pending.slice(0, this.#pending.length - open.length).toWellFormed();
+      this.#pending = open;
+      if (text === "") return;
       try {
         await this.#store.text(text);
       } catch (error) {
@@ -176,6 +186,9 @@ export class Journal {
     }
   }
 }
+
+/** Ends with the first half of a surrogate pair. */
+const HALF_LETTER = /[\ud800-\udbff]$/;
 
 const entryOf = (entry: string | undefined) => (entry === undefined ? {} : { entry_id: entry });
 

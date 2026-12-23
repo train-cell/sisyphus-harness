@@ -63,13 +63,15 @@ export function streamAnswer(
 ): AssistantMessageEventStream {
   const out = createAssistantMessageEventStream();
   let last: AssistantMessage | null = null;
+  // The loop puts the answer into its list while it comes in. A repeat must ask with the list as it was before.
+  const asked: TranscriptContext = { ...context, messages: [...context.messages] };
   const work = async () => {
     let started = false;
     for (let made = 1; ; made += 1) {
       const quiet = new AbortController();
       const attempt = call.adapter.stream({
         ...call.request,
-        context,
+        context: asked,
         signal: AbortSignal.any([signal, quiet.signal]),
       });
       let stoodStill = false;
@@ -133,9 +135,10 @@ function withTextDelta(event: AssistantMessageEvent): AssistantMessageEvent {
 function finish(
   call: ModelCall,
   out: AssistantMessageEventStream,
-  message: AssistantMessage,
+  given: AssistantMessage,
   attempt: ModelAttempt,
 ): void {
+  const message = withWholeText(given);
   const checked = checkAnswer(attempt.wire(), call.tools, sayableIn(message));
   const written = asWritten(message, checked, call.turn);
   call.onAnswer(written, checked);
@@ -144,6 +147,18 @@ function finish(
       ? written.stopReason
       : "stop";
   out.push({ type: "done", reason, message: { ...written, stopReason: reason } });
+}
+
+/** The record and the providers take only text without broken letters, and a strange server may send no text at all. */
+function withWholeText(message: AssistantMessage): AssistantMessage {
+  const content = message.content.map((part) => {
+    if (part.type === "thinking" && typeof part.thinking !== "string") {
+      return { ...part, thinking: "" };
+    }
+    if (part.type !== "text") return part;
+    return { ...part, text: typeof part.text === "string" ? part.text.toWellFormed() : "" };
+  });
+  return { ...message, content };
 }
 
 function sayableIn(message: AssistantMessage): boolean {

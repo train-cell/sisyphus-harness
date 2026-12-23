@@ -22,7 +22,7 @@ export function refusedCallKey({ name, raw, values }: CheckedCall): string {
   if (readable) return callKey(name, values);
   // Two steps, because one pattern for both would need very long for very many spaces.
   const text = raw.replace(/\s+/g, " ").replace(/ ?([{}[\]:,]) ?/g, "$1");
-  return callKey(name, text.trim());
+  return callKey(name, text.trim().toWellFormed());
 }
 
 /** The failure: the call and its error, without what differs between two runs of the same thing. */

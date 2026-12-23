@@ -41,8 +41,9 @@ export interface WireReader {
 
 function calls(open: Iterable<OpenCall>, whole: (call: OpenCall) => boolean): WireCall[] {
   return [...open].map((call) => ({
-    id: call.id,
-    name: call.name,
+    // They go into the record and back to the provider, and neither takes a broken letter.
+    id: call.id.toWellFormed(),
+    name: call.name.toWellFormed(),
     args: call.args,
     complete: whole(call),
     mixed: call.mixed,
