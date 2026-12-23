@@ -1,7 +1,8 @@
-//! The same-key rule of the writes that name one (point 15; decision 0002, "Repeats"). A repeat with the same key and
-//! the same request answers the first time and changes nothing; the same key with other content is refused with
-//! `ERR_COMMAND_CONFLICT`. Every write of the table whose repeat rule is `same_key` is called here, twice, then with
-//! other content under its key.
+//! The command log of the writes (point 1; decision 0002, "Repeats"). A write with a `command_id` answers the first
+//! time, and a repeat of the same command (same ID, method and content) changes nothing and answers the first
+//! answer, also after a restart. The same ID with other content is `ERR_COMMAND_CONFLICT`, and a refused first call
+//! keeps no command, so the next call with that ID runs. Every write of the table whose repeat rule is the command
+//! ID is called here, twice, then with other content under its ID.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 mod common;
@@ -10,6 +11,13 @@ use common::{Client, Home, start};
 use serde_json::{Value, json};
 
 const DIGEST: &str = "ab";
+
+/// The request with a command ID.
+fn with_command(request: &Value, command_id: &str) -> Value {
+    let mut request = request.clone();
+    request["command_id"] = json!(command_id);
+    request
+}
 
 fn system(home: &Home) -> Client {
     let mut system = Client::connect(&home.socket());
@@ -35,19 +43,21 @@ struct Case {
 fn experiment(hypothesis: &str) -> Value {
     json!({"experiment_id": "exp-1", "hypothesis": hypothesis, "primary_outcome": "pass", "margin": 0.05,
         "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": DIGEST.repeat(32),
-        "registered_utc": "2026-12-23T10:00:00.000Z"})
+        "registered_utc": "2026-12-23T10:00:00.000Z", "verdict": null})
 }
 
 fn run(purpose: &str) -> Value {
     json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": purpose, "arm": "candidate",
         "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": DIGEST.repeat(32),
-        "started_utc": "2026-12-23T10:01:00.000Z"})
+        "started_utc": "2026-12-23T10:01:00.000Z", "settings": {"temperature": 0},
+        "cache_state": "unknown", "attempts": []})
 }
 
 fn result(cost: f64) -> Value {
     json!({"arena_run_id": "arun-1", "result": {"task_id": "task-1", "repetition": 1, "outcome": "solved",
-        "cost_usd": cost, "input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null,
-        "turns": null, "tool_errors": null, "wall_ms": null, "evidence_sha256": DIGEST.repeat(32)}})
+        "turns": null, "tool_errors": null, "wall_ms": null, "evidence_sha256": DIGEST.repeat(32),
+        "usage": {"cost_usd": cost, "input_uncached_tokens": null, "input_cached_tokens": null,
+            "output_tokens": null}}})
 }
 
 fn execution(tokens: i64) -> Value {
@@ -90,9 +100,11 @@ fn prepare(system: &mut Client) {
     result_of(&created, "session");
     let job = system.call(
         "cron.register",
-        json!({"job_id": "job-nightly", "name": "backup", "schedule_expr": "0 2 * * *",
-            "timezone": "Europe/Athens", "origin": "human", "blueprint_sha256": DIGEST.repeat(32),
-            "delivery_channel": null, "quiet_hours": null, "next_run_utc": null}),
+        json!({"job_id": "job-nightly", "name": "backup",
+            "trigger": {"kind": "cron_expression", "expression": "0 2 * * *"},
+            "timezone": "Europe/Athens", "origin_kind": "human", "blueprint_sha256": DIGEST.repeat(32),
+            "delivery_channel": null, "quiet_hours": null, "missed_run_policy": "skip", "permissions": [],
+            "next_run_utc": null}),
     );
     result_of(&job, "cron job");
 }
@@ -143,32 +155,27 @@ fn cases() -> Vec<Case> {
 }
 
 #[test]
-fn a_repeat_of_a_same_key_write_answers_the_first_time_and_other_content_is_a_conflict() {
+fn a_repeat_with_a_command_id_answers_the_first_time_and_other_content_is_a_conflict() {
     let home = Home::new();
     let _kernel = start(&home);
     let mut system = system(&home);
     prepare(&mut system);
-    for case in cases() {
-        let first = system.call(case.method, case.first.clone());
+    for (index, case) in cases().into_iter().enumerate() {
+        let command = format!("cmd-case-{index}");
+        let first = system.call(case.method, with_command(&case.first, &command));
         let answered = result_of(&first, case.method);
-        let again = system.call(case.method, case.first.clone());
+        let again = system.call(case.method, with_command(&case.first, &command));
         assert_eq!(
             result_of(&again, case.method),
             answered,
             "{}: a repeat answers the first time",
             case.method
         );
-        let other = system.call(case.method, case.other.clone());
-        assert_eq!(
-            other["error"]["code"],
-            json!(-32002),
-            "{}: other content under the same key: {other}",
-            case.method
-        );
+        let other = system.call(case.method, with_command(&case.other, &command));
         assert_eq!(
             other["error"]["data"]["code"],
             json!("ERR_COMMAND_CONFLICT"),
-            "{}: {other}",
+            "{}: other content under the same command: {other}",
             case.method
         );
     }
@@ -185,12 +192,16 @@ fn a_repeat_of_a_recorded_arena_result_changes_no_count() {
         "register",
     );
     result_of(&system.call("arena.record_run", run("candidate")), "run");
-    result_of(&system.call("arena.record_result", result(0.5)), "result");
+    let recorded = with_command(&result(0.5), "cmd-result-1");
+    result_of(
+        &system.call("arena.record_result", recorded.clone()),
+        "result",
+    );
     let before = result_of(
         &system.call("arena.report", json!({"experiment_id": "exp-1"})),
         "report",
     );
-    let repeat = system.call("arena.record_result", result(0.5));
+    let repeat = system.call("arena.record_result", recorded);
     assert!(
         repeat.get("result").is_some(),
         "the repeat answers: {repeat}"
@@ -203,31 +214,33 @@ fn a_repeat_of_a_recorded_arena_result_changes_no_count() {
 }
 
 #[test]
-fn a_same_key_answer_survives_a_restart() {
+fn a_command_answer_survives_a_restart() {
     let home = Home::new();
     let mut kernel = start(&home);
     let mut first = system(&home);
     prepare(&mut first);
+    let request = with_command(&experiment("h"), "cmd-restart-1");
     let answered = result_of(
-        &first.call("arena.register_experiment", experiment("h")),
+        &first.call("arena.register_experiment", request.clone()),
         "register",
     );
     drop(first);
     assert_eq!(kernel.stop(), Some(0));
     let _restarted = start(&home);
     let mut second = system(&home);
-    let again = second.call("arena.register_experiment", experiment("h"));
+    let again = second.call("arena.register_experiment", request);
     assert_eq!(result_of(&again, "repeat after restart"), answered);
 }
 
 #[test]
-fn a_refused_first_call_is_not_kept_so_the_next_call_runs() {
+fn a_refused_first_call_keeps_no_command_so_the_next_call_with_its_id_runs() {
     let home = Home::new();
     let _kernel = start(&home);
     let mut system = system(&home);
-    let refused = system.call("cron.record_execution", execution(700));
+    let request = with_command(&execution(700), "cmd-late-1");
+    let refused = system.call("cron.record_execution", request.clone());
     assert!(refused.get("error").is_some(), "no job yet: {refused}");
     prepare(&mut system);
-    let recorded = system.call("cron.record_execution", execution(700));
+    let recorded = system.call("cron.record_execution", request);
     result_of(&recorded, "the call after the job exists");
 }

@@ -5,7 +5,7 @@
 mod common;
 
 use common::fresh;
-use harness_ledger::cron::{self, NewJob, OriginKind};
+use harness_ledger::cron::{self, MissedRunPolicy, NewJob, OriginKind};
 use harness_ledger::memory::{self, Layer, NoteDraft};
 
 const SCHEDULED: &str = "2026-03-29T00:30:00.000Z";
@@ -15,12 +15,14 @@ fn job(name: &str) -> NewJob {
     NewJob {
         job_id: None,
         name: name.into(),
-        schedule_expr: "30 0 * * *".into(),
+        trigger: serde_json::json!({"kind": "cron_expression", "expression": "30 0 * * *"}),
         timezone: "Europe/Athens".into(),
-        origin: OriginKind::Human,
+        origin_kind: OriginKind::Human,
         blueprint_sha256: common::hash_of(name),
         delivery_channel: Some("whatsapp".into()),
         quiet_hours: None,
+        missed_run_policy: MissedRunPolicy::Skip,
+        permissions: serde_json::json!([]),
         next_run_utc: Some(SCHEDULED.into()),
     }
 }
@@ -78,7 +80,7 @@ fn a_scheduled_moment_is_claimed_once_however_often_it_is_woken() {
 fn a_paused_job_claims_nothing_and_resumes_on_its_next_moment() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("daily")).unwrap();
-    cron::set_enabled(&ledger, &registered.job_id, false).unwrap();
+    cron::set_enabled(&ledger, &registered.job_id, false, None).unwrap();
     assert!(
         cron::claim(
             &ledger,
@@ -89,7 +91,7 @@ fn a_paused_job_claims_nothing_and_resumes_on_its_next_moment() {
         .unwrap()
         .is_none()
     );
-    cron::set_enabled(&ledger, &registered.job_id, true).unwrap();
+    cron::set_enabled(&ledger, &registered.job_id, true, None).unwrap();
     assert!(
         cron::claim(
             &ledger,
@@ -225,6 +227,9 @@ fn note(path: &str, title: &str, body: &str) -> NoteDraft {
         pinned: false,
         ai_visible: true,
         probation: false,
+        origin_id: "user".into(),
+        evidence: vec![],
+        confidence: 0.8,
     }
 }
 
@@ -445,7 +450,7 @@ fn a_recorded_execution_is_finished_once_and_a_paused_job_records_nothing() {
         .unwrap()
         .is_none()
     );
-    cron::set_enabled(&ledger, &registered.job_id, false).unwrap();
+    cron::set_enabled(&ledger, &registered.job_id, false, None).unwrap();
     let next = "2026-03-30T00:30:00.000Z";
     assert!(
         cron::record(&ledger, &registered.job_id, next, next, LATER, true, 0)
@@ -453,4 +458,50 @@ fn a_recorded_execution_is_finished_once_and_a_paused_job_records_nothing() {
             .is_none()
     );
     assert_eq!(cron::history(&ledger, &registered.job_id).unwrap().len(), 1);
+}
+
+#[test]
+fn a_search_hit_carries_a_passage_and_the_parts_of_its_score_each_from_zero_to_one() {
+    let (_home, ledger) = fresh();
+    memory::upsert(
+        &ledger,
+        &note(
+            "20_semantic/synopsi-hit.md",
+            "Σίσυφος",
+            "Η μνήμη του Σίσυφου είναι καλή",
+        ),
+    )
+    .unwrap();
+    let hits = memory::search(&ledger, "project-one", "μνημη", true, 10).unwrap();
+    assert_eq!(hits.len(), 1, "one note matches");
+    let hit = &hits[0];
+    assert_eq!(hit.rel_path, "20_semantic/synopsi-hit.md");
+    // The ledger keeps no body (the vault keeps the original), so the passage is the indexed text: lower case and
+    // without accents. The contract asks for the original text; that is open, and this test pins what is there.
+    assert!(
+        hit.passage.contains("μνημη"),
+        "the passage shows the match: {:?}",
+        hit.passage
+    );
+    assert!(!hit.stale, "a note that has not expired is not stale");
+    assert_eq!(
+        hit.search_mode, "keyword",
+        "keyword is the only mode before embeddings"
+    );
+    assert_eq!(hit.score.semantic, None, "no embedding was used");
+    assert_eq!(
+        hit.score.reason, "keyword",
+        "a term of the text, not an exact identifier"
+    );
+    for part in [hit.score.lexical, hit.score.exact_terms, hit.score.fused] {
+        assert!(
+            (0.0..=1.0).contains(&part),
+            "every part is from 0 to 1: {part}"
+        );
+    }
+    assert!(
+        hit.score.lexical > 0.0,
+        "the keyword part is positive for a match"
+    );
+    assert!(hit.conflicts_with.is_empty());
 }

@@ -8,7 +8,12 @@
 //! Only debug builds read the variables; a release build never kills.
 
 /// The fault points of this crate, in the order of the code.
-pub const POINTS: &[&str] = &["kernel.reply.before_send", "kernel.effect.after_dispatch"];
+pub const POINTS: &[&str] = &[
+    "kernel.reply.before_send",
+    "kernel.effect.after_dispatch",
+    "kernel.store_intent.after_intent",
+    "kernel.store_intent.after_act",
+];
 
 /// Every fault point of this crate, in the order of the code.
 #[must_use]

@@ -84,7 +84,10 @@ fn every_table_column_and_index_of_the_plan_exists() {
     let connection = raw(&home);
     {
         {
-            for (table, columns) in &tables {
+            for (table, columns) in tables
+                .iter()
+                .filter(|(table, _)| !REPLACED_TABLES.contains(&table.as_str()))
+            {
                 let mut statement = connection
                     .prepare(&format!("PRAGMA table_info({table})"))
                     .unwrap();
@@ -156,9 +159,13 @@ fn greek_text_is_stored_as_written() {
 /// The tables that the ledger adds beyond Appendix A, each with its decision. Decision 0002 ("Blobs and projects")
 /// adds `blob_access`, because one content can be stored by several projects and Appendix A has one row per content.
 /// Decision D12 adds `otel_span_days`, the daily totals of old spans, which Appendix A would put in `telemetry_events`.
-/// The tables beyond Appendix A: `blob_access` and `otel_span_days` (decision 0002), and `request_keys`, the first
-/// answer of a write with a same-key repeat rule (decision 0002, "Repeats").
-const EXTRA_TABLES: [&str; 3] = ["blob_access", "otel_span_days", "request_keys"];
+/// The tables beyond Appendix A: `blob_access` and `otel_span_days` (decision 0002), and `commands`, the command log of
+/// every write with a command ID (decision 0002, "Repeats").
+const EXTRA_TABLES: [&str; 3] = ["blob_access", "commands", "otel_span_days"];
+
+/// The Appendix A table that the ledger does not create: `run_commands` is run-only, and the command log replaces it
+/// for every write, runs included (decision 0002, "Repeats").
+const REPLACED_TABLES: [&str; 1] = ["run_commands"];
 
 #[test]
 fn the_only_tables_beyond_appendix_a_are_decided_ones() {

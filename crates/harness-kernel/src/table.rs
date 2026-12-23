@@ -148,116 +148,575 @@ pub const NOTIFICATIONS: &[(&str, Option<&str>)] = &[
 ];
 
 pub const METHODS: &[Spec] = &[
-    row("kernel.ping", ANY, Global, false, Registered).takes(Params::Nothing).answers(Answer::Shape("Pong")),
-    row("kernel.health", OWNER_SYSTEM, Global, false, Registered).takes(Params::Nothing).answers(Answer::Shape("Health")),
-    row("kernel.version", ANY, Global, false, Registered).takes(Params::Nothing).answers(Answer::Shape("Version")),
-    row("kernel.shutdown", OWNER_SYSTEM, Global, true, Registered).takes(Params::Nothing).answers(Answer::Shape("Stopping")).repeats(Repeat::NotSafe("it stops the kernel, so a repeat has nothing to answer after the first stop")),
-    row("kernel.resource_status", OWNER_SYSTEM, Global, false, Registered).takes(Params::Nothing).answers(Answer::Shape("ResourceStatus")),
-    row("kernel.away_mode_set", OWNER_SYSTEM, Global, true, Missing("M6.5")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M6.5")),
-    row("kernel.away_mode_status", OWNER_SYSTEM, Global, false, Missing("M6.5")).answers(Answer::Unset),
-    row("trust.check_permission", OWNER_SYSTEM, Global, false, Missing("M1.2")).answers(Answer::Unset),
-    row("trust.check_ring0_path", OWNER_SYSTEM, Global, false, Missing("M1.2")).answers(Answer::Unset),
-    row("trust.run_sandboxed", SYSTEM, Run, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
-    row("trust.kill_sandbox", SYSTEM, Run, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
-    row("trust.secret_status", OWNER_SYSTEM, Global, false, Missing("M1.2")).answers(Answer::Unset),
-    row("trust.secret_set", OWNER_SYSTEM, Global, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
-    row("trust.secret_delete", OWNER_SYSTEM, Global, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
-    row("trust.approval_create", SYSTEM, Run, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
-    row("trust.approval_resolve", OWNER_SYSTEM, Global, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
-    row("trust.device_pair", OWNER_SYSTEM, Global, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
-    row("trust.device_verify", OWNER_SYSTEM, Global, false, Missing("M1.2")).answers(Answer::Unset),
-    row("trust.device_revoke", OWNER_SYSTEM, Global, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
-    row("guards.acquire_lock", SYSTEM, Global, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
-    row("guards.release_lock", SYSTEM, Global, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
+    row("kernel.ping", ANY, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("Pong")),
+    row("kernel.health", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("Health")),
+    row("kernel.version", ANY, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("Version")),
+    row("kernel.shutdown", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("Stopping"))
+        .repeats(Repeat::NotSafe(
+            "it stops the kernel, so a repeat has nothing to answer after the first stop",
+        )),
+    row(
+        "kernel.resource_status",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Nothing)
+    .answers(Answer::Shape("ResourceStatus")),
+    row(
+        "kernel.away_mode_set",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Missing("M6.5"),
+    )
+    .answers(Answer::Unset)
+    .repeats(Repeat::CommandId),
+    row(
+        "kernel.away_mode_status",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Missing("M6.5"),
+    )
+    .answers(Answer::Unset),
+    row(
+        "trust.check_permission",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Missing("M1.2"),
+    )
+    .answers(Answer::Unset),
+    row(
+        "trust.check_ring0_path",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Missing("M1.2"),
+    )
+    .answers(Answer::Unset),
+    row("trust.run_sandboxed", SYSTEM, Run, true, Missing("M1.2"))
+        .answers(Answer::Unset)
+        .repeats(Repeat::CommandId),
+    row("trust.kill_sandbox", SYSTEM, Run, true, Missing("M1.2"))
+        .answers(Answer::Unset)
+        .repeats(Repeat::CommandId),
+    row(
+        "trust.secret_status",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Missing("M1.2"),
+    )
+    .answers(Answer::Unset),
+    row(
+        "trust.secret_set",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Missing("M1.2"),
+    )
+    .answers(Answer::Unset)
+    .repeats(Repeat::CommandId),
+    row(
+        "trust.secret_delete",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Missing("M1.2"),
+    )
+    .answers(Answer::Unset)
+    .repeats(Repeat::CommandId),
+    row("trust.approval_create", SYSTEM, Run, true, Missing("M1.2"))
+        .answers(Answer::Unset)
+        .repeats(Repeat::CommandId),
+    row(
+        "trust.approval_resolve",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Missing("M1.2"),
+    )
+    .answers(Answer::Unset)
+    .repeats(Repeat::CommandId),
+    row(
+        "trust.device_pair",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Missing("M1.2"),
+    )
+    .answers(Answer::Unset)
+    .repeats(Repeat::CommandId),
+    row(
+        "trust.device_verify",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Missing("M1.2"),
+    )
+    .answers(Answer::Unset),
+    row(
+        "trust.device_revoke",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Missing("M1.2"),
+    )
+    .answers(Answer::Unset)
+    .repeats(Repeat::CommandId),
+    row("guards.acquire_lock", SYSTEM, Global, true, Missing("M1.2"))
+        .answers(Answer::Unset)
+        .repeats(Repeat::CommandId),
+    row("guards.release_lock", SYSTEM, Global, true, Missing("M1.2"))
+        .answers(Answer::Unset)
+        .repeats(Repeat::CommandId),
     row("guards.check_budget", SYSTEM, Run, false, Missing("M1.2")).answers(Answer::Unset),
-    row("guards.reserve", SYSTEM, Run, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
-    row("guards.settle", SYSTEM, Run, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
-    row("guards.killswitch_status", OWNER_SYSTEM, Global, false, Missing("M1.2")).answers(Answer::Unset),
-    row("guards.set_killswitch", OWNER_SYSTEM, Global, true, Missing("M1.2")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.2")),
-    row("run.submit", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("RunSubmit")).answers(Answer::Shape("RunWithToken")).repeats(Repeat::CommandId),
-    row("run.get", WORKER_READ, Run, false, Registered).takes(Params::Shape("RunRef")).answers(Answer::Shape("Run")),
-    row("run.events", WORKER_READ, Run, false, Registered).takes(Params::Shape("EventsRequest")).answers(Answer::Shape("EventsReply")),
-    row("run.cancel", OWNER_SYSTEM, Run, true, Registered).takes(Params::Shape("CancelRequest")).answers(Answer::Shape("RunReply")).repeats(Repeat::CommandId),
-    row("run.resume", OWNER_SYSTEM, Run, true, Registered).takes(Params::Shape("ResumeRequest")).answers(Answer::Shape("RunWithToken")).repeats(Repeat::CommandId),
-    row("run.review", OWNER_SYSTEM, Run, false, Registered).takes(Params::Shape("RunRef")).answers(Answer::Shape("ReviewReply")),
-    row("run.receipt", WORKER_READ, Run, false, Registered).takes(Params::Shape("RunRef")).answers(Answer::Shape("ReceiptReply")),
-    row("run.reconcile", OWNER_SYSTEM, Run, true, Registered).takes(Params::Shape("ReconcileRequest")).answers(Answer::Shape("EffectRecord")).repeats(Repeat::NotSafe("a repeat is refused with the state the effect already has, not answered like the first time")),
-    row("store.list_artifacts", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("Listing")).answers(Answer::Shape("ArtifactPage")),
-    row("store.list_organs", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("Listing")).answers(Answer::Shape("OrganPage")),
-    row("store.get_manifest", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("ArtifactRef")).answers(Answer::Shape("ArtifactManifest")),
-    row("store.get_blob", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("BlobRange")).answers(Answer::Shape("BlobBytes")),
-    row("store.put_blob", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("BlobPut")).answers(Answer::Shape("BlobStored")).repeats(Repeat::NotSafe("the bytes are written again on each call; no key is checked on a repeat")),
-    row("store.stage_candidate", SYSTEM, Global, true, Registered).takes(Params::Shape("StageCandidate")).answers(Answer::Shape("StagedVersion")).repeats(Repeat::NotSafe("the stored version depends on the files of the candidate folder at the time of the call")),
-    row("store.approve_and_promote", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("ArtifactRef")).answers(Answer::Refused("every call is refused until M1.2 brings the approval receipt")).repeats(Repeat::NotSafe("every call is refused until M1.2, so nothing is written; the approval it will need is not yet a key")),
-    row("store.rollback", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("ArtifactRef")).answers(Answer::Shape("RollbackReceipt")).repeats(Repeat::NotSafe("it moves the live pointer and writes a new receipt on each call")),
-    row("store.check_drift", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("ArtifactId")).answers(Answer::Shape("DriftReport")),
-    row("store.archive_organ", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("ArtifactId")).answers(Answer::Shape("OrganArchived")).repeats(Repeat::NotSafe("it writes a new archive copy on each call")),
-    row("store.restore_organ", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("ArtifactId")).answers(Answer::Shape("OrganRestored")).repeats(Repeat::NotSafe("it overwrites the live folder from the archive on each call")),
-    row("ledger.session_create", SYSTEM, Global, true, Registered).takes(Params::Shape("NewSession")).answers(Answer::Shape("SessionRecord")).repeats(Repeat::NotSafe("without a session_id a repeat creates a second session")),
-    row("ledger.session_list", SYSTEM, Global, false, Registered).takes(Params::Shape("SessionList")).answers(Answer::Shape("SessionPage")),
-    row("ledger.session_get", SYSTEM, Global, false, Registered).takes(Params::Shape("SessionRef")).answers(Answer::Shape("SessionRecord")),
-    row("ledger.session_update", SYSTEM, Global, true, Registered).takes(Params::Shape("SessionUpdate")).answers(Answer::Shape("SessionRecord")).repeats(Repeat::NotSafe("a repeat after a later status change sets the earlier status again")),
-    row("ledger.record_telemetry", SYSTEM, Global, true, Registered).takes(Params::Shape("NewTelemetry")).answers(Answer::Shape("string|null")).repeats(Repeat::NotSafe("each call writes a new telemetry row")),
-    row("ledger.query_telemetry", SYSTEM, Global, false, Registered).takes(Params::Shape("TelemetryQuery")).answers(Answer::Shape("[TelemetryRecord]")),
-    row("ledger.query_gaps", SYSTEM, Global, false, Registered).takes(Params::Shape("SinceRequest")).answers(Answer::Shape("[GapCount]")),
-    row("ledger.write_span", SYSTEM, Global, true, Registered).takes(Params::Shape("NewSpan")).answers(Answer::Shape("string|null")).repeats(Repeat::NotSafe("span_id is optional; without one a repeat writes a second span")),
-    row("ledger.query_trace", SYSTEM, Global, false, Registered).takes(Params::Shape("TraceRequest")).answers(Answer::Shape("[SpanRecord]")),
-    row("ledger.save_turn_snapshot", SYSTEM, Global, true, Registered).takes(Params::Shape("NewSnapshot")).answers(Answer::Shape("SnapshotSaved")).repeats(Repeat::SameKey(&["session_id", "turn_index"])),
-    row("ledger.get_turn_snapshots", SYSTEM, Global, false, Registered).takes(Params::Shape("SnapshotRequest")).answers(Answer::Shape("SnapshotRecord")),
-    row("ledger.fork_session", SYSTEM, Global, true, Registered).takes(Params::Shape("ForkRequest")).answers(Answer::Shape("SessionRecord")).repeats(Repeat::NotSafe("without new_id a repeat makes another fork")),
-    row("ledger.append_stream_event", SYSTEM, Global, true, Registered).takes(Params::Shape("AppendText")).answers(Answer::Shape("AppendReply")).repeats(Repeat::NotSafe("the text is appended again; stream text has no key yet")),
-    row("ledger.replay_stream_events", SYSTEM, Global, false, Registered).takes(Params::Shape("ReplayRequest")).answers(Answer::Shape("[RunEvent]")),
-    row("ledger.outbox_enqueue", SYSTEM, Global, true, Registered).takes(Params::Shape("OutboxRequest")).answers(Answer::Shape("OutboxEnqueued")).repeats(Repeat::SameKey(&["target", "key"])),
-    row("ledger.outbox_ack", SYSTEM, Global, true, Registered).takes(Params::Shape("OutboxAck")).answers(Answer::Shape("OutboxRecord")).repeats(Repeat::SameKey(&["outbox_id"])),
-    row("ledger.save_handoff", SYSTEM, Global, true, Registered).takes(Params::Shape("NewHandoff")).answers(Answer::Shape("HandoffSaved")).repeats(Repeat::SameKey(&["session_id", "compaction_epoch"])),
-    row("ledger.get_latest_handoff", SYSTEM, Global, false, Registered).takes(Params::Shape("LatestHandoff")).answers(Answer::Shape("HandoffRecord|null")),
-    row("ledger.prune_expired", SYSTEM, Global, true, Registered).takes(Params::Nothing).answers(Answer::Shape("PruneReport")).repeats(Repeat::NotSafe("it prunes what has expired when it is called; the answer counts that call")),
-    row("ledger.append_entry", SYSTEM, Global, true, Registered).takes(Params::Shape("NewEntry")).answers(Answer::Shape("EntryRecord")).repeats(Repeat::NotSafe("without an entry_id a repeat appends a second entry")),
-    row("ledger.get_branch", SYSTEM, Global, false, Registered).takes(Params::Shape("BranchRequest")).answers(Answer::Shape("[EntryRecord]")),
-    row("ledger.session_search", SYSTEM, Global, false, Registered).takes(Params::Shape("EntrySearch")).answers(Answer::Shape("[EntryHit]")),
-    row("cron.list", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("Listing")).answers(Answer::Shape("CronPage")),
-    row("cron.register", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("NewJob")).answers(Answer::Shape("JobRecord")).repeats(Repeat::NotSafe("without a job_id a repeat registers a second job")),
-    row("cron.trigger_now", OWNER_SYSTEM, Global, true, Missing("M6.1")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M6.1")),
-    row("cron.pause", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("JobRef")).answers(Answer::Shape("JobRecord")).repeats(Repeat::NotSafe("a repeat after a later resume pauses the job again")),
-    row("cron.resume", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("JobRef")).answers(Answer::Shape("JobRecord")).repeats(Repeat::NotSafe("a repeat after a later pause resumes the job again")),
-    row("cron.record_execution", SYSTEM, Global, true, Registered).takes(Params::Shape("ExecutionReport")).answers(Answer::Shape("ExecutionRecord")).repeats(Repeat::SameKey(&["job_id", "scheduled_utc"])),
-    row("cron.history", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("JobRef")).answers(Answer::Shape("[ExecutionRecord]")),
-    row("memory.index_sync", SYSTEM, Global, true, Registered).takes(Params::Shape("ProjectRef")).answers(Answer::Shape("IndexSync")).repeats(Repeat::NotSafe("the answer counts the work of this call; a repeat reports the work since")),
-    row("memory.fts_search", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("NoteSearch")).answers(Answer::Shape("[NoteRecord]")),
-    row("memory.get_note", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("NoteRef")).answers(Answer::Shape("NoteRecord")),
-    row("memory.list_probation", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("ProbationList")).answers(Answer::Shape("ProbationPage")),
-    row("memory.approve_probation", OWNER_SYSTEM, Global, true, Missing("M3.1")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M3.1")),
-    row("memory.reject_probation", OWNER_SYSTEM, Global, true, Missing("M3.1")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M3.1")),
-    row("codeidx.build_graph", SYSTEM, Global, true, Missing("M1.6")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.6")),
+    row("guards.reserve", SYSTEM, Run, true, Missing("M1.2"))
+        .answers(Answer::Unset)
+        .repeats(Repeat::CommandId),
+    row("guards.settle", SYSTEM, Run, true, Missing("M1.2"))
+        .answers(Answer::Unset)
+        .repeats(Repeat::CommandId),
+    row(
+        "guards.killswitch_status",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Missing("M1.2"),
+    )
+    .answers(Answer::Unset),
+    row(
+        "guards.set_killswitch",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Missing("M1.2"),
+    )
+    .answers(Answer::Unset)
+    .repeats(Repeat::CommandId),
+    row("run.submit", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("RunSubmit"))
+        .answers(Answer::Shape("RunWithToken"))
+        .repeats(Repeat::CommandId),
+    row("run.get", WORKER_READ, Run, false, Registered)
+        .takes(Params::Shape("RunRef"))
+        .answers(Answer::Shape("Run")),
+    row("run.events", WORKER_READ, Run, false, Registered)
+        .takes(Params::Shape("EventsRequest"))
+        .answers(Answer::Shape("EventsReply")),
+    row("run.cancel", OWNER_SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("CancelRequest"))
+        .answers(Answer::Shape("RunReply"))
+        .repeats(Repeat::CommandId),
+    row("run.resume", OWNER_SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ResumeRequest"))
+        .answers(Answer::Shape("RunWithToken"))
+        .repeats(Repeat::CommandId),
+    row("run.review", OWNER_SYSTEM, Run, false, Registered)
+        .takes(Params::Shape("RunRef"))
+        .answers(Answer::Shape("ReviewReply")),
+    row("run.receipt", WORKER_READ, Run, false, Registered)
+        .takes(Params::Shape("RunRef"))
+        .answers(Answer::Shape("ReceiptReply")),
+    row("run.reconcile", OWNER_SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ReconcileRequest"))
+        .answers(Answer::Shape("EffectRecord"))
+        .repeats(Repeat::CommandId),
+    row(
+        "store.list_artifacts",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("Listing"))
+    .answers(Answer::Shape("ArtifactPage")),
+    row("store.list_organs", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("Listing"))
+        .answers(Answer::Shape("OrganPage")),
+    row(
+        "store.get_manifest",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("ArtifactRef"))
+    .answers(Answer::Shape("ArtifactManifest")),
+    row("store.get_blob", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("BlobRange"))
+        .answers(Answer::Shape("BlobBytes")),
+    row("store.put_blob", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("BlobPut"))
+        .answers(Answer::Shape("BlobStored"))
+        .repeats(Repeat::SameKey(&["data_hex"])),
+    row("store.stage_candidate", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("StageCandidate"))
+        .answers(Answer::Shape("StagedVersion"))
+        .repeats(Repeat::CommandId),
+    row(
+        "store.approve_and_promote",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("ArtifactRef"))
+    .answers(Answer::Refused(
+        "every call is refused until M1.2 brings the approval receipt",
+    ))
+    .repeats(Repeat::CommandId),
+    row("store.rollback", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ArtifactRef"))
+        .answers(Answer::Shape("RollbackReceipt"))
+        .repeats(Repeat::CommandId),
+    row("store.check_drift", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("ArtifactId"))
+        .answers(Answer::Shape("DriftReport")),
+    row(
+        "store.archive_organ",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("ArtifactId"))
+    .answers(Answer::Shape("OrganArchived"))
+    .repeats(Repeat::CommandId),
+    row(
+        "store.restore_organ",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("ArtifactId"))
+    .answers(Answer::Shape("OrganRestored"))
+    .repeats(Repeat::CommandId),
+    row("ledger.session_create", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("NewSession"))
+        .answers(Answer::Shape("SessionRecord"))
+        .repeats(Repeat::CommandId),
+    row("ledger.session_list", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("SessionList"))
+        .answers(Answer::Shape("SessionPage")),
+    row("ledger.session_get", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("SessionRef"))
+        .answers(Answer::Shape("SessionRecord")),
+    row("ledger.session_update", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("SessionUpdate"))
+        .answers(Answer::Shape("SessionRecord"))
+        .repeats(Repeat::CommandId),
+    row("ledger.record_telemetry", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("NewTelemetry"))
+        .answers(Answer::Shape("string|null"))
+        .repeats(Repeat::CommandId),
+    row("ledger.query_telemetry", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("TelemetryQuery"))
+        .answers(Answer::Shape("[TelemetryRecord]")),
+    row("ledger.query_gaps", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("SinceRequest"))
+        .answers(Answer::Shape("[GapCount]")),
+    row("ledger.write_span", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("NewSpan"))
+        .answers(Answer::Shape("string|null"))
+        .repeats(Repeat::CommandId),
+    row("ledger.query_trace", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("TraceRequest"))
+        .answers(Answer::Shape("[SpanRecord]")),
+    row(
+        "ledger.save_turn_snapshot",
+        SYSTEM,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("NewSnapshot"))
+    .answers(Answer::Shape("SnapshotSaved"))
+    .repeats(Repeat::CommandId),
+    row(
+        "ledger.get_turn_snapshots",
+        SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("SnapshotRequest"))
+    .answers(Answer::Shape("SnapshotRecord")),
+    row("ledger.fork_session", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ForkRequest"))
+        .answers(Answer::Shape("SessionRecord"))
+        .repeats(Repeat::CommandId),
+    row(
+        "ledger.append_stream_event",
+        SYSTEM,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("AppendText"))
+    .answers(Answer::Shape("AppendReply"))
+    .repeats(Repeat::CommandId),
+    row(
+        "ledger.replay_stream_events",
+        SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("ReplayRequest"))
+    .answers(Answer::Shape("[RunEvent]")),
+    row("ledger.outbox_enqueue", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("OutboxRequest"))
+        .answers(Answer::Shape("OutboxEnqueued"))
+        .repeats(Repeat::CommandId),
+    row("ledger.outbox_ack", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("OutboxAck"))
+        .answers(Answer::Shape("OutboxRecord"))
+        .repeats(Repeat::CommandId),
+    row("ledger.save_handoff", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("NewHandoff"))
+        .answers(Answer::Shape("HandoffSaved"))
+        .repeats(Repeat::CommandId),
+    row(
+        "ledger.get_latest_handoff",
+        SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("LatestHandoff"))
+    .answers(Answer::Shape("HandoffRecord|null")),
+    row("ledger.prune_expired", SYSTEM, Global, true, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("PruneReport"))
+        .repeats(Repeat::CommandId),
+    row("ledger.append_entry", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("NewEntry"))
+        .answers(Answer::Shape("EntryRecord"))
+        .repeats(Repeat::CommandId),
+    row("ledger.get_branch", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("BranchRequest"))
+        .answers(Answer::Shape("[EntryRecord]")),
+    row("ledger.session_search", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("EntrySearch"))
+        .answers(Answer::Shape("[EntryHit]")),
+    row("cron.list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("Listing"))
+        .answers(Answer::Shape("CronPage")),
+    row("cron.register", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("NewJob"))
+        .answers(Answer::Shape("CronJob"))
+        .repeats(Repeat::CommandId),
+    row(
+        "cron.trigger_now",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Missing("M6.1"),
+    )
+    .answers(Answer::Unset)
+    .repeats(Repeat::CommandId),
+    row("cron.pause", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("JobStateChange"))
+        .answers(Answer::Shape("CronJob"))
+        .repeats(Repeat::CommandId),
+    row("cron.resume", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("JobStateChange"))
+        .answers(Answer::Shape("CronJob"))
+        .repeats(Repeat::CommandId),
+    row("cron.record_execution", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ExecutionReport"))
+        .answers(Answer::Shape("CronExecution"))
+        .repeats(Repeat::CommandId),
+    row("cron.history", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("JobRef"))
+        .answers(Answer::Shape("[CronExecution]")),
+    row("memory.index_sync", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ProjectRef"))
+        .answers(Answer::Shape("IndexSync"))
+        .repeats(Repeat::CommandId),
+    row("memory.fts_search", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("NoteSearch"))
+        .answers(Answer::Shape("[MemoryHit]")),
+    row("memory.get_note", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("NoteRef"))
+        .answers(Answer::Shape("NoteHeader")),
+    row(
+        "memory.list_probation",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("ProbationList"))
+    .answers(Answer::Shape("ProbationPage")),
+    row(
+        "memory.approve_probation",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Missing("M3.1"),
+    )
+    .answers(Answer::Unset)
+    .repeats(Repeat::CommandId),
+    row(
+        "memory.reject_probation",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Missing("M3.1"),
+    )
+    .answers(Answer::Unset)
+    .repeats(Repeat::CommandId),
+    row("codeidx.build_graph", SYSTEM, Global, true, Missing("M1.6"))
+        .answers(Answer::Unset)
+        .repeats(Repeat::CommandId),
     row("codeidx.impact", SYSTEM, Global, false, Missing("M1.6")).answers(Answer::Unset),
     row("codeidx.search", SYSTEM, Global, false, Missing("M1.6")).answers(Answer::Unset),
-    row("codeidx.propose_patch", SYSTEM, Run, true, Missing("M1.6")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M1.6")),
+    row("codeidx.propose_patch", SYSTEM, Run, true, Missing("M1.6"))
+        .answers(Answer::Unset)
+        .repeats(Repeat::CommandId),
     row("tokenizer.count", SYSTEM, Global, false, Missing("M1.4")).answers(Answer::Unset),
-    row("tokenizer.discover_local", SYSTEM, Global, false, Missing("M1.4")).answers(Answer::Unset),
-    row("tokenizer.calibrate_drift", SYSTEM, Global, false, Missing("M1.4")).answers(Answer::Unset),
-    row("tokenizer.tokenize_search", SYSTEM, Global, false, Missing("M1.4")).answers(Answer::Unset),
-    row("tokenizer.compress_tool_output", SYSTEM, Run, false, Missing("M1.4")).answers(Answer::Unset),
-    row("tokenizer.list_profiles", SYSTEM, Global, false, Missing("M1.4")).answers(Answer::Unset),
-    row("flags.list", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("Listing")).answers(Answer::Shape("FlagPage")),
-    row("flags.get", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("FlagRef")).answers(Answer::Shape("FlagState")),
-    row("flags.set", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("FlagSetting")).answers(Answer::Shape("Saved")).repeats(Repeat::NotSafe("a repeat after a later change sets the earlier value again")),
-    row("profiles.list", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("Listing")).answers(Answer::Shape("ProfilePage")),
-    row("profiles.get", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("ProfileRef")).answers(Answer::Shape("ProfileRecord")),
-    row("profiles.stage", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("ProfileStage")).answers(Answer::Shape("ProfileRecord")).repeats(Repeat::NotSafe("a repeat after a later stage sets the earlier profile again")),
-    row("profiles.verify", SYSTEM, Global, true, Missing("M2.1")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M2.1")),
-    row("promotion.start_shadow", SYSTEM, Global, true, Missing("M4.4")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M4.4")),
-    row("promotion.start_canary", SYSTEM, Global, true, Missing("M4.4")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M4.4")),
+    row(
+        "tokenizer.discover_local",
+        SYSTEM,
+        Global,
+        false,
+        Missing("M1.4"),
+    )
+    .answers(Answer::Unset),
+    row(
+        "tokenizer.calibrate_drift",
+        SYSTEM,
+        Global,
+        false,
+        Missing("M1.4"),
+    )
+    .answers(Answer::Unset),
+    row(
+        "tokenizer.tokenize_search",
+        SYSTEM,
+        Global,
+        false,
+        Missing("M1.4"),
+    )
+    .answers(Answer::Unset),
+    row(
+        "tokenizer.compress_tool_output",
+        SYSTEM,
+        Run,
+        false,
+        Missing("M1.4"),
+    )
+    .answers(Answer::Unset),
+    row(
+        "tokenizer.list_profiles",
+        SYSTEM,
+        Global,
+        false,
+        Missing("M1.4"),
+    )
+    .answers(Answer::Unset),
+    row("flags.list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("Listing"))
+        .answers(Answer::Shape("FlagPage")),
+    row("flags.get", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("FlagRef"))
+        .answers(Answer::Shape("FeatureFlag")),
+    row("flags.set", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("FlagSetting"))
+        .answers(Answer::Shape("FeatureFlag"))
+        .repeats(Repeat::CommandId),
+    row("profiles.list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("Listing"))
+        .answers(Answer::Shape("ProfilePage")),
+    row("profiles.get", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("ProfileRef"))
+        .answers(Answer::Shape("ModelProfile")),
+    row("profiles.stage", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ProfileStage"))
+        .answers(Answer::Shape("ModelProfile"))
+        .repeats(Repeat::CommandId),
+    row("profiles.verify", SYSTEM, Global, true, Missing("M2.1"))
+        .answers(Answer::Unset)
+        .repeats(Repeat::CommandId),
+    row(
+        "promotion.start_shadow",
+        SYSTEM,
+        Global,
+        true,
+        Missing("M4.4"),
+    )
+    .answers(Answer::Unset)
+    .repeats(Repeat::CommandId),
+    row(
+        "promotion.start_canary",
+        SYSTEM,
+        Global,
+        true,
+        Missing("M4.4"),
+    )
+    .answers(Answer::Unset)
+    .repeats(Repeat::CommandId),
     row("promotion.evaluate", SYSTEM, Global, false, Missing("M4.3")).answers(Answer::Unset),
-    row("promotion.promote", SYSTEM, Global, true, Missing("M4.4")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M4.4")),
-    row("promotion.roll_back", SYSTEM, Global, true, Missing("M4.4")).answers(Answer::Unset).repeats(Repeat::NotSafe("not registered in this build until M4.4")),
-    row("promotion.drift_check", SYSTEM, Global, false, Missing("M4.4")).answers(Answer::Unset),
-    row("arena.register_experiment", SYSTEM, Global, true, Registered).takes(Params::Shape("NewExperiment")).answers(Answer::Shape("Registered")).repeats(Repeat::SameKey(&["experiment_id"])),
-    row("arena.record_run", SYSTEM, Global, true, Registered).takes(Params::Shape("NewArenaRun")).answers(Answer::Shape("Started")).repeats(Repeat::SameKey(&["arena_run_id"])),
-    row("arena.record_result", SYSTEM, Global, true, Registered).takes(Params::Shape("ArenaResultRequest")).answers(Answer::Shape("Recorded")).repeats(Repeat::SameKey(&["arena_run_id", "result.task_id", "result.repetition"])),
-    row("arena.report", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("ExperimentRef")).answers(Answer::Shape("ArmCounts")),
-    row("ideas.add", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("IdeaAdd")).answers(Answer::Shape("IdeaCard")).repeats(Repeat::SameKey(&["source_url"])),
-    row("ideas.list", OWNER_SYSTEM, Global, false, Registered).takes(Params::Shape("Listing")).answers(Answer::Shape("IdeaPage")),
-    row("ideas.resolve", OWNER_SYSTEM, Global, true, Registered).takes(Params::Shape("IdeaMove")).answers(Answer::Shape("IdeaCard")).repeats(Repeat::NotSafe("a repeat after a later move sets the earlier state again")),
+    row("promotion.promote", SYSTEM, Global, true, Missing("M4.4"))
+        .answers(Answer::Unset)
+        .repeats(Repeat::CommandId),
+    row("promotion.roll_back", SYSTEM, Global, true, Missing("M4.4"))
+        .answers(Answer::Unset)
+        .repeats(Repeat::CommandId),
+    row(
+        "promotion.drift_check",
+        SYSTEM,
+        Global,
+        false,
+        Missing("M4.4"),
+    )
+    .answers(Answer::Unset),
+    row(
+        "arena.register_experiment",
+        SYSTEM,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("ExperimentRegistration"))
+    .answers(Answer::Shape("ExperimentRegistration"))
+    .repeats(Repeat::CommandId),
+    row("arena.record_run", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ArenaRun"))
+        .answers(Answer::Shape("ArenaRun"))
+        .repeats(Repeat::CommandId),
+    row("arena.record_result", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ArenaResultRequest"))
+        .answers(Answer::Shape("ArenaAttempt"))
+        .repeats(Repeat::CommandId),
+    row("arena.report", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("ExperimentRef"))
+        .answers(Answer::Shape("ArmCounts")),
+    row("ideas.add", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("IdeaAdd"))
+        .answers(Answer::Shape("IdeaCard"))
+        .repeats(Repeat::CommandId),
+    row("ideas.list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("Listing"))
+        .answers(Answer::Shape("IdeaPage")),
+    row("ideas.resolve", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("IdeaMove"))
+        .answers(Answer::Shape("IdeaCard"))
+        .repeats(Repeat::CommandId),
 ];
 
 /// The types that are objects and have no contract type, with their exact members. A member whose type starts
@@ -277,7 +736,7 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "ArenaResultRequest",
-        fields: &[("arena_run_id", "string"), ("result", "NewResult")],
+        fields: &[("arena_run_id", "string"), ("result", "ArenaAttempt")],
     },
     Shape {
         name: "ArmCounts",
@@ -350,7 +809,7 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "CronPage",
-        fields: &[("items", "[JobRecord]"), ("next_cursor", "string|null")],
+        fields: &[("items", "[CronJob]"), ("next_cursor", "string|null")],
     },
     Shape {
         name: "DriftReport",
@@ -424,17 +883,6 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
-        name: "ExecutionRecord",
-        fields: &[
-            ("exec_id", "string"),
-            ("job_id", "string"),
-            ("scheduled_utc", "string"),
-            ("lease_epoch", "integer"),
-            ("status", "string"),
-            ("tokens_used", "integer|null"),
-        ],
-    },
-    Shape {
         name: "ExecutionReport",
         fields: &[
             ("job_id", "string"),
@@ -451,37 +899,23 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "FlagPage",
-        fields: &[("items", "[FlagRow]"), ("next_cursor", "string|null")],
+        fields: &[("items", "[FeatureFlag]"), ("next_cursor", "string|null")],
     },
     Shape {
         name: "FlagRef",
         fields: &[("flag_id", "string"), ("model_id", "string")],
     },
     Shape {
-        name: "FlagRow",
-        fields: &[
-            ("flag_id", "string"),
-            ("model_id", "string"),
-            ("value", "any"),
-            ("proven_benefit", "boolean"),
-            ("evidence_run_id", "string|null"),
-            ("times_fired_30d", "integer"),
-            ("updated_at", "string"),
-        ],
-    },
-    Shape {
         name: "FlagSetting",
         fields: &[
             ("flag_id", "string"),
             ("model_id", "string"),
-            ("enabled", "boolean"),
+            ("value", "FlagValue"),
+            ("default_value", "FlagValue"),
             ("proven_benefit", "boolean"),
-            ("evidence_run_id", "?string|null"),
+            ("evidence_run_id", "?string"),
+            ("expected", "?string"),
         ],
-    },
-    Shape {
-        name: "FlagState",
-        fields: &[("enabled", "boolean"), ("times_fired", "integer")],
     },
     Shape {
         name: "ForkRequest",
@@ -531,6 +965,7 @@ pub const SHAPES: &[Shape] = &[
             ("idea_id", "string"),
             ("to", "string"),
             ("reason", "?string|null"),
+            ("expected", "?string|null"),
         ],
     },
     Shape {
@@ -546,17 +981,6 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
-        name: "JobRecord",
-        fields: &[
-            ("job_id", "string"),
-            ("name", "string"),
-            ("enabled", "boolean"),
-            ("consecutive_failures", "integer"),
-            ("last_run_utc", "string|null"),
-            ("next_run_utc", "string|null"),
-        ],
-    },
-    Shape {
         name: "JobRef",
         fields: &[("job_id", "string")],
     },
@@ -569,19 +993,6 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("limit", "?integer"), ("cursor", "?string|null")],
     },
     Shape {
-        name: "NewArenaRun",
-        fields: &[
-            ("arena_run_id", "string"),
-            ("experiment_id", "?string|null"),
-            ("purpose", "string"),
-            ("arm", "string"),
-            ("model_id", "string"),
-            ("suite_id", "string"),
-            ("suite_sha256", "string"),
-            ("started_utc", "string"),
-        ],
-    },
-    Shape {
         name: "NewEntry",
         fields: &[
             ("entry_id", "?string|null"),
@@ -591,19 +1002,6 @@ pub const SHAPES: &[Shape] = &[
             ("role", "string"),
             ("body", "string"),
             ("project_id", "?string|null"),
-        ],
-    },
-    Shape {
-        name: "NewExperiment",
-        fields: &[
-            ("experiment_id", "string"),
-            ("hypothesis", "string"),
-            ("primary_outcome", "string"),
-            ("margin", "number"),
-            ("max_attempts", "integer"),
-            ("stopping_rule", "string"),
-            ("scorer_sha256", "string"),
-            ("registered_utc", "string"),
         ],
     },
     Shape {
@@ -625,30 +1023,20 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("job_id", "?string|null"),
             ("name", "string"),
-            ("schedule_expr", "string"),
+            ("trigger", "CronTrigger"),
             ("timezone", "string"),
-            ("origin", "string"),
+            ("origin_kind", "CronOriginKind"),
             ("blueprint_sha256", "string"),
             ("delivery_channel", "?string|null"),
-            ("quiet_hours", "?any|null"),
+            ("quiet_hours", "?QuietHours|null"),
+            ("missed_run_policy", "string"),
+            ("permissions", "[PermissionGrant]"),
             ("next_run_utc", "?string|null"),
         ],
     },
     Shape {
-        name: "NewResult",
-        fields: &[
-            ("task_id", "string"),
-            ("repetition", "integer"),
-            ("outcome", "string"),
-            ("cost_usd", "?number|null"),
-            ("input_uncached_tokens", "?integer|null"),
-            ("input_cached_tokens", "?integer|null"),
-            ("output_tokens", "?integer|null"),
-            ("turns", "?integer|null"),
-            ("tool_errors", "?integer|null"),
-            ("wall_ms", "?integer|null"),
-            ("evidence_sha256", "string"),
-        ],
+        name: "JobStateChange",
+        fields: &[("job_id", "string"), ("expected", "?boolean")],
     },
     Shape {
         name: "NewSession",
@@ -720,24 +1108,6 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
-        name: "NoteRecord",
-        fields: &[
-            ("note_id", "string"),
-            ("rel_path", "string"),
-            ("project_id", "string"),
-            ("layer", "string"),
-            ("title", "string"),
-            ("content_sha256", "string"),
-            ("valid_from", "string"),
-            ("valid_to", "string|null"),
-            ("expired_reason", "string|null"),
-            ("pinned", "boolean"),
-            ("ai_visible", "boolean"),
-            ("probation", "boolean"),
-            ("tags", "[string]"),
-        ],
-    },
-    Shape {
         name: "NoteRef",
         fields: &[("note_id", "string")],
     },
@@ -806,23 +1176,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "ProbationPage",
-        fields: &[("items", "[NoteRecord]"), ("next_cursor", "string|null")],
+        fields: &[("items", "[NoteHeader]"), ("next_cursor", "string|null")],
     },
     Shape {
         name: "ProfilePage",
-        fields: &[("items", "[ProfileRecord]"), ("next_cursor", "string|null")],
-    },
-    Shape {
-        name: "ProfileRecord",
-        fields: &[
-            ("profile_id", "string"),
-            ("model_id", "string"),
-            ("model_version", "string"),
-            ("status", "string"),
-            ("settings", "any"),
-            ("evidence_run_id", "string|null"),
-            ("updated_at", "string"),
-        ],
+        fields: &[("items", "[ModelProfile]"), ("next_cursor", "string|null")],
     },
     Shape {
         name: "ProfileRef",
@@ -834,7 +1192,8 @@ pub const SHAPES: &[Shape] = &[
             ("profile_id", "string"),
             ("model_id", "string"),
             ("model_version", "string"),
-            ("settings", "any"),
+            ("settings", "ProfileSettings"),
+            ("expected", "?string"),
         ],
     },
     Shape {
@@ -949,7 +1308,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "SessionUpdate",
-        fields: &[("session_id", "string"), ("status", "string")],
+        fields: &[
+            ("session_id", "string"),
+            ("status", "string"),
+            ("expected", "?string|null"),
+        ],
     },
     Shape {
         name: "SinceRequest",

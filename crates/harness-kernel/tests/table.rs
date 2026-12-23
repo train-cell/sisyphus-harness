@@ -261,13 +261,41 @@ fn known_type(name: &str, types: &std::collections::BTreeMap<String, serde_json:
 
 #[test]
 fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
-    // Point 15: a write says what a repeat does; a read is a plain read. Only the three commands take a command id.
-    let taking: Vec<&str> = METHODS
+    // A write says what a repeat does; a read is a plain read. Every write takes a command ID, except the one
+    // whose key is its content (`store.put_blob`) and the one that is not safe to repeat (`kernel.shutdown`).
+    let not_safe: Vec<&str> = METHODS
         .iter()
-        .filter(|spec| spec.repeat == Repeat::CommandId)
+        .filter(|spec| matches!(spec.repeat, Repeat::NotSafe(_)))
         .map(|spec| spec.name)
         .collect();
-    assert_eq!(taking, vec!["run.submit", "run.cancel", "run.resume"]);
+    assert_eq!(
+        not_safe,
+        vec!["kernel.shutdown"],
+        "only shutdown stays not_safe"
+    );
+    let same_key: Vec<&str> = METHODS
+        .iter()
+        .filter(|spec| matches!(spec.repeat, Repeat::SameKey(_)))
+        .map(|spec| spec.name)
+        .collect();
+    assert_eq!(
+        same_key,
+        vec!["store.put_blob"],
+        "only put_blob is keyed by content"
+    );
+    for name in [
+        "run.submit",
+        "flags.set",
+        "cron.register",
+        "profiles.stage",
+        "ledger.session_update",
+    ] {
+        let spec = METHODS
+            .iter()
+            .find(|spec| spec.name == name)
+            .expect("the method is in the table");
+        assert_eq!(spec.repeat, Repeat::CommandId, "{name} takes a command ID");
+    }
     for spec in METHODS
         .iter()
         .filter(|spec| spec.state == State::Registered)

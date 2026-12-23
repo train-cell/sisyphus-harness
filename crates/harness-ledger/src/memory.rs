@@ -9,6 +9,7 @@ use crate::migrate::sha256_hex;
 use crate::search_text;
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// The four memory layers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +48,12 @@ pub struct NoteDraft {
     pub ai_visible: bool,
     /// Proposals that wait for confirmation.
     pub probation: bool,
+    /// Where the note came from (an origin ID, as the telemetry contract names it).
+    pub origin_id: String,
+    /// The evidence handles that support the note, as the run contract shapes them.
+    pub evidence: Vec<Value>,
+    /// Confidence from the evidence, from 0 to 1.
+    pub confidence: f64,
 }
 
 /// One note row.
@@ -78,11 +85,52 @@ pub struct NoteRecord {
     pub probation: bool,
     /// The tags.
     pub tags: Vec<String>,
+    /// Where the note came from.
+    pub origin_id: String,
+    /// The evidence handles that support the note.
+    pub evidence: Vec<Value>,
+    /// Confidence from the evidence, from 0 to 1.
+    pub confidence: f64,
+    /// The note that replaced this one, when there is one.
+    pub replaced_by: Option<String>,
+    /// When the row last changed, in UTC.
+    pub updated_at: String,
+}
+
+/// One hit of a search: a passage of a note, with the parts of its score (contract `MemoryHit`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryHit {
+    pub note_id: String,
+    pub rel_path: String,
+    pub project_id: String,
+    pub passage: String,
+    pub valid_from: String,
+    pub stale: bool,
+    pub search_mode: String,
+    pub score: ScoreParts,
+    pub conflicts_with: Vec<String>,
+}
+
+/// The parts of a score, each from 0 to 1. Keyword search has no embedding, so `semantic` is absent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScoreParts {
+    pub lexical: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub semantic: Option<f64>,
+    pub exact_terms: f64,
+    pub fused: f64,
+    pub reason: String,
 }
 
 /// Adds or updates a note by its path. Private paths are refused before anything is stored.
 pub fn upsert(ledger: &Ledger, draft: &NoteDraft) -> Result<NoteRecord> {
     check_path(&draft.rel_path)?;
+    if !(0.0..=1.0).contains(&draft.confidence) {
+        return Err(LedgerError::ContractRule {
+            path: "/confidence".into(),
+            message: "confidence is from 0 to 1".into(),
+        });
+    }
     let now = ledger.now();
     let content = sha256_hex(&draft.body);
     let fresh_id = ledger.new_id("note");
@@ -99,7 +147,7 @@ pub fn upsert(ledger: &Ledger, draft: &NoteDraft) -> Result<NoteRecord> {
                 tx.execute(
                     "UPDATE memory_notes SET project_id = ?2, layer = ?3, title = ?4, content_sha256 = ?5,
                          valid_from = ?6, pinned = ?7, ai_visible = ?8, probation = ?9, tags_json = ?10,
-                         updated_at = ?11
+                         origin_id = ?11, evidence_json = ?12, confidence = ?13, updated_at = ?14
                      WHERE note_id = ?1",
                     params![
                         id,
@@ -112,6 +160,9 @@ pub fn upsert(ledger: &Ledger, draft: &NoteDraft) -> Result<NoteRecord> {
                         i64::from(draft.ai_visible),
                         i64::from(draft.probation),
                         canonical(&serde_json::json!(draft.tags)),
+                        draft.origin_id,
+                        canonical(&serde_json::json!(draft.evidence)),
+                        draft.confidence,
                         now
                     ],
                 )?;
@@ -121,8 +172,8 @@ pub fn upsert(ledger: &Ledger, draft: &NoteDraft) -> Result<NoteRecord> {
             None => {
                 tx.execute(
                     "INSERT INTO memory_notes (note_id, rel_path, project_id, layer, title, content_sha256, valid_from,
-                         pinned, ai_visible, probation, tags_json, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                         pinned, ai_visible, probation, tags_json, origin_id, evidence_json, confidence, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                     params![
                         fresh_id,
                         draft.rel_path,
@@ -135,6 +186,9 @@ pub fn upsert(ledger: &Ledger, draft: &NoteDraft) -> Result<NoteRecord> {
                         i64::from(draft.ai_visible),
                         i64::from(draft.probation),
                         canonical(&serde_json::json!(draft.tags)),
+                        draft.origin_id,
+                        canonical(&serde_json::json!(draft.evidence)),
+                        draft.confidence,
                         now
                     ],
                 )?;
@@ -154,18 +208,21 @@ pub fn search(
     query: &str,
     for_ai: bool,
     limit: u32,
-) -> Result<Vec<NoteRecord>> {
+) -> Result<Vec<MemoryHit>> {
     let expression = search_text::query_expression(query)?;
     let exact = search_text::exact_query(query);
     ledger.read(|connection| {
         let mut statement = connection.prepare(
-            "SELECT n.note_id FROM memory_fts f JOIN memory_notes n ON n.note_id = f.note_id
+            "SELECT n.note_id, n.rel_path, n.project_id, n.valid_from, n.title,
+                    snippet(memory_fts, 4, '', '', '…', 24), bm25(memory_fts),
+                    instr(lower(f.exact_terms), ?4) > 0, n.valid_to IS NOT NULL
+             FROM memory_fts f JOIN memory_notes n ON n.note_id = f.note_id
              WHERE memory_fts MATCH ?1 AND n.project_id = ?2
                AND (?3 = 0 OR (n.probation = 0 AND n.ai_visible = 1 AND n.valid_to IS NULL))
              ORDER BY instr(lower(f.exact_terms), ?4) > 0 DESC, bm25(memory_fts)
              LIMIT ?5",
         )?;
-        let ids: Vec<String> = statement
+        let rows = statement
             .query_map(
                 params![
                     expression,
@@ -174,10 +231,60 @@ pub fn search(
                     exact,
                     i64::from(limit)
                 ],
-                |row| row.get(0),
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, f64>(6)?,
+                        row.get::<_, bool>(7)?,
+                        row.get::<_, bool>(8)?,
+                    ))
+                },
             )?
-            .collect::<rusqlite::Result<_>>()?;
-        ids.iter().map(|id| load_on(connection, id)).collect()
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(
+                    note_id,
+                    rel_path,
+                    project_id,
+                    valid_from,
+                    title,
+                    snippet,
+                    bm25,
+                    exact_hit,
+                    stale,
+                )| {
+                    // FTS5 `bm25` is negative for a match, and more negative is better. The lexical part maps the
+                    // magnitude into 0 to 1; an exact term adds half, so that exact matches rank first.
+                    let magnitude = (-bm25).max(0.0);
+                    let lexical = magnitude / (1.0 + magnitude);
+                    let exact_terms = if exact_hit { 1.0 } else { 0.0 };
+                    MemoryHit {
+                        note_id,
+                        rel_path,
+                        project_id,
+                        passage: if snippet.is_empty() { title } else { snippet },
+                        valid_from,
+                        stale,
+                        search_mode: "keyword".into(),
+                        score: ScoreParts {
+                            lexical,
+                            semantic: None,
+                            exact_terms,
+                            fused: (lexical + 0.5 * exact_terms).min(1.0),
+                            reason: if exact_hit { "exact_term" } else { "keyword" }.into(),
+                        },
+                        conflicts_with: Vec::new(),
+                    }
+                },
+            )
+            .collect())
     })
 }
 
@@ -261,45 +368,78 @@ fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<NoteRecord> {
     let row = connection
         .query_row(
             "SELECT note_id, rel_path, project_id, layer, title, content_sha256, valid_from, valid_to, expired_reason,
-                    pinned, ai_visible, probation, tags_json
+                    pinned, ai_visible, probation, tags_json, origin_id, evidence_json, confidence, replaced_by, updated_at
              FROM memory_notes WHERE note_id = ?1",
             [id],
             |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, String>(6)?,
-                    row.get::<_, Option<String>>(7)?,
-                    row.get::<_, Option<String>>(8)?,
-                    row.get::<_, i64>(9)?,
-                    row.get::<_, i64>(10)?,
-                    row.get::<_, i64>(11)?,
-                    row.get::<_, String>(12)?,
-                ))
+                Ok(NoteRow {
+                    note_id: row.get(0)?,
+                    rel_path: row.get(1)?,
+                    project_id: row.get(2)?,
+                    layer: row.get(3)?,
+                    title: row.get(4)?,
+                    content_sha256: row.get(5)?,
+                    valid_from: row.get(6)?,
+                    valid_to: row.get(7)?,
+                    expired_reason: row.get(8)?,
+                    pinned: row.get(9)?,
+                    ai_visible: row.get(10)?,
+                    probation: row.get(11)?,
+                    tags: row.get(12)?,
+                    origin_id: row.get(13)?,
+                    evidence: row.get(14)?,
+                    confidence: row.get(15)?,
+                    replaced_by: row.get(16)?,
+                    updated_at: row.get(17)?,
+                })
             },
         )
         .optional()?
         .ok_or_else(|| LedgerError::NotFound(format!("note {id}")))?;
     Ok(NoteRecord {
-        note_id: row.0,
-        rel_path: row.1,
-        project_id: row.2,
-        layer: enum_of(&row.3)?,
-        title: row.4,
-        content_sha256: row.5,
-        valid_from: row.6,
-        valid_to: row.7,
-        expired_reason: row.8,
-        pinned: row.9 == 1,
-        ai_visible: row.10 == 1,
-        probation: row.11 == 1,
-        tags: serde_json::from_value(parse_stored(&row.12)?)
+        note_id: row.note_id,
+        rel_path: row.rel_path,
+        project_id: row.project_id,
+        layer: enum_of(&row.layer)?,
+        title: row.title,
+        content_sha256: row.content_sha256,
+        valid_from: row.valid_from,
+        valid_to: row.valid_to,
+        expired_reason: row.expired_reason,
+        pinned: row.pinned == 1,
+        ai_visible: row.ai_visible == 1,
+        probation: row.probation == 1,
+        tags: serde_json::from_value(parse_stored(&row.tags)?)
             .map_err(|e| LedgerError::Corrupt(e.to_string()))?,
+        origin_id: row.origin_id,
+        evidence: serde_json::from_value(parse_stored(&row.evidence)?)
+            .map_err(|e| LedgerError::Corrupt(e.to_string()))?,
+        confidence: row.confidence,
+        replaced_by: row.replaced_by,
+        updated_at: row.updated_at,
     })
+}
+
+/// The stored columns of one note, as the query reads them. The JSON columns are parsed after the read.
+struct NoteRow {
+    note_id: String,
+    rel_path: String,
+    project_id: String,
+    layer: String,
+    title: String,
+    content_sha256: String,
+    valid_from: String,
+    valid_to: Option<String>,
+    expired_reason: Option<String>,
+    pinned: i64,
+    ai_visible: i64,
+    probation: i64,
+    tags: String,
+    origin_id: String,
+    evidence: String,
+    confidence: f64,
+    replaced_by: Option<String>,
+    updated_at: String,
 }
 
 /// What an index sync found and did for one project.
@@ -316,34 +456,36 @@ pub struct IndexSync {
 /// Brings the search index of one project in line with its notes. Rows whose note is gone and duplicate rows
 /// are removed. Notes with no row are reported, not rebuilt: the body is kept only in the index.
 pub fn index_sync(ledger: &Ledger, project_id: &str) -> Result<IndexSync> {
-    ledger.write(|tx| {
-        let orphans = tx.execute(
-            "DELETE FROM memory_fts WHERE project_id = ?1
-               AND note_id NOT IN (SELECT note_id FROM memory_notes)",
-            [project_id],
-        )?;
-        let duplicates = tx.execute(
-            "DELETE FROM memory_fts WHERE project_id = ?1
-               AND rowid NOT IN (SELECT MIN(rowid) FROM memory_fts WHERE project_id = ?1 GROUP BY note_id)",
-            [project_id],
-        )?;
-        let indexed: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM memory_fts WHERE project_id = ?1",
-            [project_id],
-            |row| row.get(0),
-        )?;
-        let mut statement = tx.prepare(
-            "SELECT note_id FROM memory_notes WHERE project_id = ?1
-               AND note_id NOT IN (SELECT note_id FROM memory_fts WHERE project_id = ?1)
-             ORDER BY note_id",
-        )?;
-        let unindexed = statement
-            .query_map([project_id], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(IndexSync {
-            indexed,
-            removed: i64::try_from(orphans + duplicates).unwrap_or(i64::MAX),
-            unindexed,
-        })
+    ledger.write(|tx| index_sync_in(tx, project_id))
+}
+
+pub fn index_sync_in(tx: &Transaction<'_>, project_id: &str) -> Result<IndexSync> {
+    let orphans = tx.execute(
+        "DELETE FROM memory_fts WHERE project_id = ?1
+           AND note_id NOT IN (SELECT note_id FROM memory_notes)",
+        [project_id],
+    )?;
+    let duplicates = tx.execute(
+        "DELETE FROM memory_fts WHERE project_id = ?1
+           AND rowid NOT IN (SELECT MIN(rowid) FROM memory_fts WHERE project_id = ?1 GROUP BY note_id)",
+        [project_id],
+    )?;
+    let indexed: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM memory_fts WHERE project_id = ?1",
+        [project_id],
+        |row| row.get(0),
+    )?;
+    let mut statement = tx.prepare(
+        "SELECT note_id FROM memory_notes WHERE project_id = ?1
+           AND note_id NOT IN (SELECT note_id FROM memory_fts WHERE project_id = ?1)
+         ORDER BY note_id",
+    )?;
+    let unindexed = statement
+        .query_map([project_id], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(IndexSync {
+        indexed,
+        removed: i64::try_from(orphans + duplicates).unwrap_or(i64::MAX),
+        unindexed,
     })
 }

@@ -71,6 +71,29 @@ pub fn utc_text(millis: i64) -> String {
     )
 }
 
+/// The milliseconds of a UTC text made by `utc_text`, or `None` when the text is not one.
+#[must_use]
+pub fn utc_millis(text: &str) -> Option<i64> {
+    let body = text.strip_suffix('Z')?;
+    let format =
+        format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]");
+    let moment = time::PrimitiveDateTime::parse(body, &format)
+        .ok()?
+        .assume_utc();
+    i64::try_from(moment.unix_timestamp_nanos() / 1_000_000).ok()
+}
+
+/// The revision that a change gives a row whose `updated_at` is its revision (decision 0002, "Repeats"): the clock's
+/// time, or one millisecond after the row's own revision when the clock has not moved past it. A revision never
+/// repeats, so a base that was read before a change is stale after it, even within one millisecond.
+#[must_use]
+pub fn revision_after(current: Option<&str>, now_ms: i64) -> String {
+    let floor = current
+        .and_then(utc_millis)
+        .map_or(i64::MIN, |millis| millis + 1);
+    utc_text(now_ms.max(floor))
+}
+
 /// The UTC day of the milliseconds, as `YYYY-MM-DD`.
 #[must_use]
 pub fn day_text(millis: i64) -> String {

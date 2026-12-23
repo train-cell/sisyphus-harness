@@ -104,18 +104,41 @@ fn a_flag_is_set_and_read_back_for_its_model() {
     let home = Home::new();
     let _kernel = start(&home);
     let mut owner = owner(&home);
+    let switch_on = json!({"kind": "switch", "value": true});
+    let switch_off = json!({"kind": "switch", "value": false});
     let set = owner.call(
         "flags.set",
-        json!({"flag_id": "σημαία-αναζήτησης", "model_id": "*", "enabled": true, "proven_benefit": false, "evidence_run_id": null}),
+        json!({"flag_id": "lab.hybrid_search", "model_id": "*", "value": switch_on, "default_value": switch_off, "proven_benefit": false, "evidence_run_id": null}),
     );
-    assert_eq!(set["result"]["saved"], json!(true), "set: {set}");
+    assert_eq!(
+        set["result"]["flag_id"],
+        json!("lab.hybrid_search"),
+        "set: {set}"
+    );
+    assert_eq!(
+        set["result"]["value"], switch_on,
+        "the answer is the stored value: {set}"
+    );
+    assert!(
+        set["result"]["updated_at"].is_string(),
+        "the answer carries the revision: {set}"
+    );
     let read = owner.call(
         "flags.get",
-        json!({"flag_id": "σημαία-αναζήτησης", "model_id": "model-a"}),
+        json!({"flag_id": "lab.hybrid_search", "model_id": "model-a"}),
     );
-    assert_eq!(read["result"]["enabled"], json!(true), "read: {read}");
-    assert_eq!(read["result"]["times_fired"], json!(0), "read: {read}");
-    let typo = owner.call("flags.set", json!({"flag_id": "flag-b", "model_id": "*", "enabled": true, "proven_benefit": false, "enabeld": true}));
+    assert_eq!(read["result"]["default_value"], switch_off, "read: {read}");
+    assert_eq!(read["result"]["times_fired_30d"], json!(0), "read: {read}");
+    let greek = owner.call(
+        "flags.set",
+        json!({"flag_id": "σημαία-αναζήτησης", "model_id": "*", "value": switch_on, "default_value": switch_off, "proven_benefit": false}),
+    );
+    assert_eq!(
+        greek["error"]["code"],
+        json!(-32602),
+        "a flag name is ASCII by the contract: {greek}"
+    );
+    let typo = owner.call("flags.set", json!({"flag_id": "lab.flag_b", "model_id": "*", "value": switch_on, "default_value": switch_off, "proven_benefit": false, "enabeld": true}));
     assert_eq!(
         typo["error"]["code"],
         json!(-32602),
@@ -130,7 +153,7 @@ fn a_cron_job_is_registered_paused_resumed_and_its_history_read() {
     let mut owner = owner(&home);
     let made = owner.call(
         "cron.register",
-        json!({"job_id": "job-nightly", "name": "νυχτερινό backup", "schedule_expr": "0 2 * * *", "timezone": "Europe/Athens", "origin": "human", "blueprint_sha256": "ab".repeat(32), "delivery_channel": null, "quiet_hours": null, "next_run_utc": null}),
+        json!({"job_id": "job-nightly", "name": "νυχτερινό backup", "trigger": {"kind": "cron_expression", "expression": "0 2 * * *"}, "missed_run_policy": "skip", "permissions": [], "timezone": "Europe/Athens", "origin_kind": "human", "blueprint_sha256": "ab".repeat(32), "delivery_channel": null, "quiet_hours": null, "next_run_utc": null}),
     );
     assert_eq!(
         made["result"]["job_id"],
@@ -156,19 +179,27 @@ fn a_profile_is_staged_and_read_and_an_idea_is_added_and_resolved() {
     let home = Home::new();
     let _kernel = start(&home);
     let mut owner = owner(&home);
+    let example: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../schemas/examples/model-profile/good/model-profile-unverified-replace.json"
+    ))
+    .expect("the example is JSON");
+    let value = &example["value"];
     let staged = owner.call(
         "profiles.stage",
-        json!({"profile_id": "profile-a", "model_id": "model-a", "model_version": "2026-01", "settings": {"temperature": 0.2}}),
+        json!({"profile_id": value["profile_id"], "model_id": value["model_id"], "model_version": value["model_version"], "settings": value["settings"]}),
     );
     assert_eq!(
-        staged["result"]["profile_id"],
-        json!("profile-a"),
+        staged["result"]["status"],
+        json!("unverified"),
         "staged: {staged}"
     );
-    let read = owner.call("profiles.get", json!({"profile_id": "profile-a"}));
     assert_eq!(
-        read["result"]["profile_id"],
-        json!("profile-a"),
+        staged["result"]["settings"], value["settings"],
+        "the settings are stored as given: {staged}"
+    );
+    let read = owner.call("profiles.get", json!({"profile_id": value["profile_id"]}));
+    assert_eq!(
+        read["result"]["profile_id"], value["profile_id"],
         "read: {read}"
     );
     let missing = owner.call("profiles.get", json!({"profile_id": "profile-none"}));
@@ -231,29 +262,29 @@ fn an_arena_experiment_is_registered_run_and_reported_through_the_ledger() {
     let digest = "ab".repeat(32);
     let registered = system.call(
         "arena.register_experiment",
-        json!({"experiment_id": "exp-1", "hypothesis": "ο βοηθός απαντά σωστά", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z"}),
+        json!({"experiment_id": "exp-1", "hypothesis": "ο βοηθός απαντά σωστά", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z", "verdict": null}),
     );
     assert_eq!(
-        registered["result"]["registered"],
-        json!(true),
+        registered["result"]["experiment_id"],
+        json!("exp-1"),
         "registered: {registered}"
     );
     let started = system.call(
         "arena.record_run",
-        json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": "candidate", "arm": "candidate", "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": digest, "started_utc": "2026-12-23T10:01:00.000Z"}),
+        json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": "candidate", "arm": "candidate", "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": digest, "started_utc": "2026-12-23T10:01:00.000Z", "settings": {"temperature": 0}, "cache_state": "unknown", "attempts": []}),
     );
     assert_eq!(
-        started["result"]["started"],
-        json!(true),
+        started["result"]["arena_run_id"],
+        json!("arun-1"),
         "started: {started}"
     );
     let recorded = system.call(
         "arena.record_result",
-        json!({"arena_run_id": "arun-1", "result": {"task_id": "task-1", "repetition": 1, "outcome": "solved", "cost_usd": null, "input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null, "turns": null, "tool_errors": null, "wall_ms": null, "evidence_sha256": digest}}),
+        json!({"arena_run_id": "arun-1", "result": {"task_id": "task-1", "repetition": 1, "outcome": "solved", "usage": {"cost_usd": null, "input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null}, "turns": null, "tool_errors": null, "wall_ms": null, "evidence_sha256": digest}}),
     );
     assert_eq!(
-        recorded["result"]["recorded"],
-        json!(true),
+        recorded["result"]["task_id"],
+        json!("task-1"),
         "recorded: {recorded}"
     );
     let report = owner.call("arena.report", json!({"experiment_id": "exp-1"}));
@@ -263,7 +294,7 @@ fn an_arena_experiment_is_registered_run_and_reported_through_the_ledger() {
     );
     let typo = system.call(
         "arena.register_experiment",
-        json!({"experiment_id": "exp-2", "hypothesis": "x", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z", "marjin": 1}),
+        json!({"experiment_id": "exp-2", "hypothesis": "x", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z", "verdict": null, "marjin": 1}),
     );
     assert_eq!(
         typo["error"]["code"],

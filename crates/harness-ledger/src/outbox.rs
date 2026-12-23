@@ -5,6 +5,7 @@
 use crate::codec::{canonical, digest, enum_of, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
+use rusqlite::Transaction;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -53,31 +54,41 @@ pub fn enqueue(
     payload: &Value,
     next_retry_utc: &str,
 ) -> Result<(OutboxRecord, bool)> {
+    ledger.write(|tx| enqueue_in(ledger, tx, target, key, payload, next_retry_utc))
+}
+
+pub fn enqueue_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    target: &str,
+    key: &str,
+    payload: &Value,
+    next_retry_utc: &str,
+) -> Result<(OutboxRecord, bool)> {
     let payload_digest = digest(payload);
     let id = ledger.new_id("outbox");
-    ledger.write(|tx| {
-        let existing: Option<(String, String, String)> = tx
-            .query_row(
-                "SELECT outbox_id, target, payload_json FROM durable_outbox WHERE idempotency_key = ?1",
-                [key],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()?;
-        if let Some((found, found_target, found_payload)) = existing {
-            let same = found_target == target && digest(&parse_stored(&found_payload)?) == payload_digest;
-            return if same {
-                Ok((load(tx, &found)?, true))
-            } else {
-                Err(LedgerError::CommandConflict)
-            };
-        }
-        tx.execute(
-            "INSERT INTO durable_outbox (outbox_id, target, idempotency_key, payload_json, attempts, next_retry_utc, status)
-             VALUES (?1, ?2, ?3, ?4, 0, ?5, 'pending')",
-            params![id, target, key, canonical(payload), next_retry_utc],
-        )?;
-        Ok((load(tx, &id)?, false))
-    })
+    let existing: Option<(String, String, String)> = tx
+        .query_row(
+            "SELECT outbox_id, target, payload_json FROM durable_outbox WHERE idempotency_key = ?1",
+            [key],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    if let Some((found, found_target, found_payload)) = existing {
+        let same =
+            found_target == target && digest(&parse_stored(&found_payload)?) == payload_digest;
+        return if same {
+            Ok((load(tx, &found)?, true))
+        } else {
+            Err(LedgerError::CommandConflict)
+        };
+    }
+    tx.execute(
+        "INSERT INTO durable_outbox (outbox_id, target, idempotency_key, payload_json, attempts, next_retry_utc, status)
+         VALUES (?1, ?2, ?3, ?4, 0, ?5, 'pending')",
+        params![id, target, key, canonical(payload), next_retry_utc],
+    )?;
+    Ok((load(tx, &id)?, false))
 }
 
 /// Pending messages that are due at a UTC time, oldest first.
@@ -98,8 +109,13 @@ pub fn due(ledger: &Ledger, now_utc: &str, limit: u32) -> Result<Vec<OutboxRecor
 
 /// Marks a message delivered.
 pub fn ack(ledger: &Ledger, outbox_id: &str) -> Result<OutboxRecord> {
-    transition(
-        ledger,
+    ledger.write(|tx| ack_in(tx, outbox_id))
+}
+
+/// The change of `ack`, inside a transaction that the caller holds.
+pub fn ack_in(tx: &Transaction<'_>, outbox_id: &str) -> Result<OutboxRecord> {
+    transition_in(
+        tx,
         outbox_id,
         &[OutboxState::Pending],
         OutboxState::Acked,
@@ -186,21 +202,30 @@ fn transition(
     error: Option<&str>,
     extra: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<()>,
 ) -> Result<OutboxRecord> {
-    ledger.write(|tx| {
-        let current = load(tx, outbox_id)?;
-        if !from.contains(&current.state) {
-            return Err(LedgerError::InvalidTransition {
-                from: text_of(&current.state)?,
-                to: text_of(&to)?,
-            });
-        }
-        extra(tx)?;
-        tx.execute(
-            "UPDATE durable_outbox SET status = ?2, last_error = COALESCE(?3, last_error) WHERE outbox_id = ?1",
-            params![outbox_id, text_of(&to)?, error],
-        )?;
-        load(tx, outbox_id)
-    })
+    ledger.write(|tx| transition_in(tx, outbox_id, from, to, error, extra))
+}
+
+pub fn transition_in(
+    tx: &Transaction<'_>,
+    outbox_id: &str,
+    from: &[OutboxState],
+    to: OutboxState,
+    error: Option<&str>,
+    extra: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<()>,
+) -> Result<OutboxRecord> {
+    let current = load(tx, outbox_id)?;
+    if !from.contains(&current.state) {
+        return Err(LedgerError::InvalidTransition {
+            from: text_of(&current.state)?,
+            to: text_of(&to)?,
+        });
+    }
+    extra(tx)?;
+    tx.execute(
+        "UPDATE durable_outbox SET status = ?2, last_error = COALESCE(?3, last_error) WHERE outbox_id = ?1",
+        params![outbox_id, text_of(&to)?, error],
+    )?;
+    load(tx, outbox_id)
 }
 
 fn load(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<OutboxRecord> {

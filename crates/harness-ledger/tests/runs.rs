@@ -22,7 +22,7 @@ fn submit_creates_the_run_in_accepted_with_its_key() {
     assert_eq!(answer.value.lease_epoch, 0);
     assert_eq!(answer.value.session_id, SESSION);
     assert_eq!(count(&home, "runs"), 1);
-    assert_eq!(count(&home, "run_commands"), 1);
+    assert_eq!(count(&home, "commands"), 1);
 }
 
 #[test]

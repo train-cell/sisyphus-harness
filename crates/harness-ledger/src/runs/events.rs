@@ -63,8 +63,8 @@ pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer
     let now = ledger.now();
     if let Some(key) = &request.key {
         // A replay only reads its stored receipt, so it works on low disk too.
-        if let Some(stored) =
-            ledger.read(|connection| commands::lookup(connection, key, &request.run_id, &digest))?
+        if let Some(stored) = ledger
+            .read(|connection| commands::lookup(connection, key, "run.append_event", &digest))?
         {
             return Ok(stored);
         }
@@ -115,7 +115,7 @@ pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer
             state,
         };
         if let Some(key) = &request.key {
-            commands::store(tx, key, &request.run_id, &digest, &receipt, &now)?;
+            commands::store(tx, key, "run.append_event", &digest, &receipt, &now)?;
         }
         Ok(commands::fresh(receipt))
     })

@@ -4,6 +4,7 @@
 use crate::codec::{canonical, digest, parse_stored, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
+use rusqlite::Transaction;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -44,44 +45,50 @@ pub struct HandoffRecord {
 
 /// Writes the handoff of an epoch. Returns the record and whether it was a repeat.
 pub fn write(ledger: &Ledger, input: &NewHandoff) -> Result<(HandoffRecord, bool)> {
+    ledger.write(|tx| write_in(ledger, tx, input))
+}
+
+pub fn write_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    input: &NewHandoff,
+) -> Result<(HandoffRecord, bool)> {
     let now = ledger.now();
     let id = ledger.new_id("handoff");
-    ledger.write(|tx| {
-        let existing: Option<String> = tx
-            .query_row(
-                "SELECT handoff_id FROM compaction_handoffs WHERE session_id = ?1 AND compaction_epoch = ?2",
-                params![input.session_id, input.compaction_epoch],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(found) = existing {
-            let stored = load(tx, &found)?;
-            return if digest(&to_json(&stored.content)?) == digest(&to_json(input)?) {
-                Ok((stored, true))
-            } else {
-                Err(LedgerError::CommandConflict)
-            };
-        }
-        tx.execute(
-            "INSERT INTO compaction_handoffs (handoff_id, project_id, repo_root, git_branch, session_id, compaction_epoch,
-                 active_contract_json, open_acs_json, pinned_state_json, summary_md, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            params![
-                id,
-                input.project_id,
-                input.repo_root,
-                input.git_branch,
-                input.session_id,
-                input.compaction_epoch,
-                input.active_contract.as_ref().map(canonical),
-                input.open_acs.as_ref().map(canonical),
-                canonical(&input.pinned_state),
-                input.summary_md,
-                now
-            ],
-        )?;
-        Ok((load(tx, &id)?, false))
-    })
+    let existing: Option<String> = tx
+        .query_row(
+            "SELECT handoff_id FROM compaction_handoffs WHERE session_id = ?1 AND compaction_epoch = ?2",
+            params![input.session_id, input.compaction_epoch],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(found) = existing {
+        let stored = load(tx, &found)?;
+        return if digest(&to_json(&stored.content)?) == digest(&to_json(input)?) {
+            Ok((stored, true))
+        } else {
+            Err(LedgerError::CommandConflict)
+        };
+    }
+    tx.execute(
+        "INSERT INTO compaction_handoffs (handoff_id, project_id, repo_root, git_branch, session_id, compaction_epoch,
+             active_contract_json, open_acs_json, pinned_state_json, summary_md, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![
+            id,
+            input.project_id,
+            input.repo_root,
+            input.git_branch,
+            input.session_id,
+            input.compaction_epoch,
+            input.active_contract.as_ref().map(canonical),
+            input.open_acs.as_ref().map(canonical),
+            canonical(&input.pinned_state),
+            input.summary_md,
+            now
+        ],
+    )?;
+    Ok((load(tx, &id)?, false))
 }
 
 /// The handoff of one epoch, if written.

@@ -165,7 +165,8 @@ with its exact members) and the notifications with their `type`. `params` and `r
 `store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
 this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 34
-methods are reads, 3 take a command id, 9 are same-key writes and 23 are not safe to repeat.
+methods are reads, 33 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown` is the one
+method that is not safe to repeat.
 
 Registered now, by namespace (69 methods):
 
@@ -230,22 +231,26 @@ have is refused with `ERR_SCHEMA_UNKNOWN_FIELD`, and nothing is written.
 A client may send a write again, for example after a lost connection. Each registered write has one rule, shown as
 `repeat` by `--methods`:
 
-- `command_id`: the call takes a `command_id`; a repeat with the same command answers the first time and changes
-  nothing. Only `run.submit`, `run.cancel` and `run.resume` take one.
-- `same_key`: a write that creates a record once for its key. A repeat with the same request answers the first time,
-  from the ledger table `request_keys`, and changes nothing. The same key with other content is `ERR_COMMAND_CONFLICT`
-  (-32002). The first answer and the write are two transactions: a crash between them lets the next call run the write
-  again. The nine same-key writes are the arena registrations and records, the cron execution record, the idea add, the
-  turn snapshot, the handoff and the outbox enqueue.
-- `not_safe`: a repeat is not safe, and the table says why. A write that moves a state (pause, resume, a status change,
-  a reconcile, a stage, a move) would be undone by a repeat after a later change, so it is not answered from a stored
-  answer.
+- `command_id`: the call takes an optional `command_id`. With it, a repeat with the same principal, project, method and
+  request answers the first answer and changes nothing. The same ID with another method, or other content, is
+  `ERR_COMMAND_CONFLICT` (-32002). A refused first call keeps no command. The command is stored in the `commands` table in
+  the same transaction as its change; the table is pruned after 30 days.
+- `same_key`: `store.put_blob` only. Its key is the hash of the content, so a repeat with the same bytes changes nothing.
+  It takes no command ID.
+- `not_safe`: `kernel.shutdown` only, and the table says why.
+- A store write that acts on files (`store.stage_candidate`, `store.rollback`, `store.archive_organ`, `store.restore_organ`)
+  records an intent before the act and its answer after it. A start reverts an intent that a crash left open, so the retry runs
+  the act again; see `docs/decisions/0002-kernel.md` ("Store intents") for what each retry answers.
 - A read has no repeat rule. `docs/decisions/0002-kernel.md` ("Repeats") is the decision.
 
 ## Cleanup
 
 - `blobs.reclaim` removes the content that no project references after its grace period. It runs at start, and once a
-  day while no client is connected. The daily run has no test yet; the start run is tested.
+  day while no client is connected. The daily run takes its clock as a parameter and is tested by `maintenance::tests`
+  without waiting a day; the start run is tested in `tests/reclaim.rs`.
+- The same daily run prunes the command log (`commands`) of rows older than 30 days. It writes nothing when no row is due.
+- Start, before the socket opens: the store's recovery (open journal rows, temporary files), then the revert of every command
+  intent that a crash left open. The log line `recovered journal_rows=… swept_temp_files=… reverted_intents=…` says what it did.
 
 ## Timing
 

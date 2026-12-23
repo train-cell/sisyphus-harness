@@ -11,10 +11,14 @@ use crate::clock::utc_before;
 use crate::error::Result;
 use crate::ledger::Ledger;
 use crate::spans::{self, RollUpReport};
+use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
 
 /// Seconds a completed stream frame keeps its text: 7 days.
 pub const FRAME_SECONDS: i64 = 7 * 24 * 60 * 60;
+
+/// Seconds a command keeps its answer: 30 days, longer than any client repeats (decision 0002, "Repeats").
+pub const COMMAND_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 /// What one pass did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,11 +31,39 @@ pub struct PruneReport {
 
 /// Runs one retention pass over the stream frames.
 pub fn prune_expired(ledger: &Ledger) -> Result<PruneReport> {
+    ledger.write(|tx| prune_expired_in(ledger, tx))
+}
+
+/// The change of `prune_expired`: the frames and the span roll-up, in one transaction that the caller holds.
+pub fn prune_expired_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<PruneReport> {
     let before = utc_before(ledger.now_ms(), FRAME_SECONDS);
-    let frames_pruned = crate::stream::prune_frames(ledger, &before)?;
-    let spans = spans::roll_up(ledger, spans::DETAIL_SECONDS)?;
+    let frames_pruned = crate::stream::prune_frames_in(tx, &before)?;
+    let spans = spans::roll_up_in(ledger, tx, spans::DETAIL_SECONDS)?;
     Ok(PruneReport {
         frames_pruned,
         spans,
+    })
+}
+
+/// Removes the command rows that are done and older than their retention. Intents are never pruned: a start
+/// finishes them first. Returns how many rows went.
+pub fn prune_commands(ledger: &Ledger) -> Result<usize> {
+    let before = utc_before(ledger.now_ms(), COMMAND_SECONDS);
+    // A read first: a cleanup with nothing due writes nothing, so a start that has no old command commits no transaction.
+    let due: i64 = ledger.read(|connection| {
+        Ok(connection.query_row(
+            "SELECT count(*) FROM commands WHERE status = 'done' AND created_utc < ?1",
+            [&before],
+            |row| row.get(0),
+        )?)
+    })?;
+    if due == 0 {
+        return Ok(0);
+    }
+    ledger.write(|tx| {
+        Ok(tx.execute(
+            "DELETE FROM commands WHERE status = 'done' AND created_utc < ?1",
+            [before],
+        )?)
     })
 }

@@ -1,0 +1,7 @@
+{
+  "type": "CronTrigger",
+  "value": {
+    "kind": "once",
+    "at_utc": "2027-01-01T09:00:00Z"
+  }
+}

@@ -92,7 +92,7 @@ pub fn finish(ledger: &Ledger, request: &FinishRun) -> Result<Answer<RunRecord>>
     }));
     let now = ledger.now();
     ledger.write(|tx| {
-        if let Some(stored) = commands::lookup(tx, &request.key, &run_id, &digest)? {
+        if let Some(stored) = commands::lookup(tx, &request.key, "run.finish", &digest)? {
             return Ok(stored);
         }
         let record = load(tx, &run_id)?;
@@ -100,7 +100,7 @@ pub fn finish(ledger: &Ledger, request: &FinishRun) -> Result<Answer<RunRecord>>
         let to: RunState = enum_of(&text_of(&request.receipt.terminal_state)?)?;
         end_run(tx, &record, to, &request.receipt, &now)?;
         let ended = load(tx, &run_id)?;
-        commands::store(tx, &request.key, &run_id, &digest, &ended, &now)?;
+        commands::store(tx, &request.key, "run.finish", &digest, &ended, &now)?;
         Ok(commands::fresh(ended))
     })
 }
@@ -127,7 +127,7 @@ pub fn cancel(ledger: &Ledger, request: &CancelRun) -> Result<Answer<RunRecord>>
     }));
     let now = ledger.now();
     ledger.write(|tx| {
-        if let Some(stored) = commands::lookup(tx, &request.key, &request.run_id, &digest)? {
+        if let Some(stored) = commands::lookup(tx, &request.key, "run.cancel", &digest)? {
             return Ok(stored);
         }
         let record = load(tx, &request.run_id)?;
@@ -166,7 +166,7 @@ pub fn cancel(ledger: &Ledger, request: &CancelRun) -> Result<Answer<RunRecord>>
         let record = load(tx, &request.run_id)?;
         end_run(tx, &record, RunState::Cancelled, &typed, &now)?;
         let ended = load(tx, &request.run_id)?;
-        commands::store(tx, &request.key, &request.run_id, &digest, &ended, &now)?;
+        commands::store(tx, &request.key, "run.cancel", &digest, &ended, &now)?;
         Ok(commands::fresh(ended))
     })
 }

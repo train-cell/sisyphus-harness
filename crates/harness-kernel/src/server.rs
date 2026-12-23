@@ -63,7 +63,7 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     logs::line(&app.home, "listening");
     let mut last_activity = Instant::now();
-    let mut last_cleanup = Instant::now();
+    let mut cleanup = crate::maintenance::Schedule::new(Instant::now());
     while !app.stopping() {
         match listener.accept() {
             Ok((stream, _)) => {
@@ -76,11 +76,10 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
                 std::thread::sleep(TICK);
             }
         }
-        if app.clients.load(Ordering::SeqCst) == 0
-            && last_cleanup.elapsed() >= crate::maintenance::DAILY
-        {
+        let now = Instant::now();
+        if cleanup.due(app.clients.load(Ordering::SeqCst), now) {
             crate::maintenance::reclaim(app);
-            last_cleanup = Instant::now();
+            cleanup.ran(now);
         }
         if let Some(limit) = idle
             && app.clients.load(Ordering::SeqCst) == 0

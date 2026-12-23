@@ -67,42 +67,48 @@ pub struct SnapshotRecord {
 /// Saves the snapshot of a turn. Saving the same turn again with the same content returns the stored one;
 /// other content for that turn is a conflict.
 pub fn save(ledger: &Ledger, request: &NewSnapshot) -> Result<(SnapshotRecord, bool)> {
+    ledger.write(|tx| save_in(ledger, tx, request))
+}
+
+pub fn save_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    request: &NewSnapshot,
+) -> Result<(SnapshotRecord, bool)> {
     let now = ledger.now();
     let id = ledger.new_id("snapshot");
-    ledger.write(|tx| {
-        if let Some(existing) = find(tx, &request.session_id, request.turn_index)? {
-            let stored = load(tx, &existing)?;
-            return if same_content(request, &stored) {
-                Ok((stored, true))
-            } else {
-                Err(LedgerError::CommandConflict)
-            };
-        }
-        tx.execute(
-            "INSERT INTO session_turn_snapshots (snapshot_id, session_id, turn_index, parent_snapshot_id, ts_utc,
-                 project_id, git_branch, git_head_sha, model_id, tokenizer_profile_id, context_budget_json,
-                 messages_manifest_json, hooks_executed_json, compaction_diff_json, pinned_state_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
-            params![
-                id,
-                request.session_id,
-                request.turn_index,
-                request.parent_snapshot_id,
-                now,
-                request.project_id,
-                request.git_branch,
-                request.git_head_sha,
-                request.model_id,
-                request.tokenizer_profile_id,
-                canonical(&request.context_budget),
-                canonical(&request.messages_manifest),
-                canonical(&request.hooks_executed),
-                request.compaction_diff.as_ref().map(canonical),
-                canonical(&request.pinned_state),
-            ],
-        )?;
-        Ok((load(tx, &id)?, false))
-    })
+    if let Some(existing) = find(tx, &request.session_id, request.turn_index)? {
+        let stored = load(tx, &existing)?;
+        return if same_content(request, &stored) {
+            Ok((stored, true))
+        } else {
+            Err(LedgerError::CommandConflict)
+        };
+    }
+    tx.execute(
+        "INSERT INTO session_turn_snapshots (snapshot_id, session_id, turn_index, parent_snapshot_id, ts_utc,
+             project_id, git_branch, git_head_sha, model_id, tokenizer_profile_id, context_budget_json,
+             messages_manifest_json, hooks_executed_json, compaction_diff_json, pinned_state_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+        params![
+            id,
+            request.session_id,
+            request.turn_index,
+            request.parent_snapshot_id,
+            now,
+            request.project_id,
+            request.git_branch,
+            request.git_head_sha,
+            request.model_id,
+            request.tokenizer_profile_id,
+            canonical(&request.context_budget),
+            canonical(&request.messages_manifest),
+            canonical(&request.hooks_executed),
+            request.compaction_diff.as_ref().map(canonical),
+            canonical(&request.pinned_state),
+        ],
+    )?;
+    Ok((load(tx, &id)?, false))
 }
 
 /// The snapshot of one turn.

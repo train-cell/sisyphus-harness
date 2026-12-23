@@ -63,33 +63,39 @@ pub struct SessionRecord {
 
 /// Creates a session. An ID that already exists is a conflict, never a silent reuse.
 pub fn create(ledger: &Ledger, request: &NewSession) -> Result<SessionRecord> {
+    ledger.write(|tx| create_in(ledger, tx, request))
+}
+
+pub fn create_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    request: &NewSession,
+) -> Result<SessionRecord> {
     let now = ledger.now();
     let id = request
         .session_id
         .clone()
         .unwrap_or_else(|| ledger.new_id("session"));
-    ledger.write(|tx| {
-        if session_exists(tx, &id)? {
-            return Err(LedgerError::CommandConflict);
-        }
-        tx.execute(
-            "INSERT INTO sessions (session_id, project_id, repo_root, worktree_path, git_branch, surface, mode,
-                                   model_profile, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'active', ?9, ?9)",
-            params![
-                id,
-                request.project_id,
-                request.repo_root,
-                request.worktree_path,
-                request.git_branch,
-                text_of(&request.surface)?,
-                text_of(&request.mode)?,
-                request.model_profile,
-                now
-            ],
-        )?;
-        load(tx, &id)
-    })
+    if session_exists(tx, &id)? {
+        return Err(LedgerError::CommandConflict);
+    }
+    tx.execute(
+        "INSERT INTO sessions (session_id, project_id, repo_root, worktree_path, git_branch, surface, mode,
+                               model_profile, status, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'active', ?9, ?9)",
+        params![
+            id,
+            request.project_id,
+            request.repo_root,
+            request.worktree_path,
+            request.git_branch,
+            text_of(&request.surface)?,
+            text_of(&request.mode)?,
+            request.model_profile,
+            now
+        ],
+    )?;
+    load(tx, &id)
 }
 
 /// Reads one session.
@@ -113,28 +119,55 @@ pub fn list(ledger: &Ledger, project_id: Option<&str>, limit: u32) -> Result<Vec
 }
 
 /// Changes the status. An archived session is final.
-pub fn set_status(ledger: &Ledger, session_id: &str, to: SessionStatus) -> Result<SessionRecord> {
+/// Sets a session's status. `expected` is the status the caller saw: another status now is `ERR_STALE_BASE`.
+pub fn set_status(
+    ledger: &Ledger,
+    session_id: &str,
+    to: SessionStatus,
+    expected: Option<SessionStatus>,
+) -> Result<SessionRecord> {
+    ledger.write(|tx| set_status_in(ledger, tx, session_id, to, expected))
+}
+
+pub fn set_status_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    session_id: &str,
+    to: SessionStatus,
+    expected: Option<SessionStatus>,
+) -> Result<SessionRecord> {
     let now = ledger.now();
-    ledger.write(|tx| {
-        let current = load(tx, session_id)?;
-        if current.status == SessionStatus::Archived {
-            return Err(LedgerError::InvalidTransition {
-                from: text_of(&current.status)?,
-                to: text_of(&to)?,
-            });
-        }
-        tx.execute(
-            "UPDATE sessions SET status = ?2, updated_at = ?3 WHERE session_id = ?1",
-            params![session_id, text_of(&to)?, now],
-        )?;
-        load(tx, session_id)
-    })
+    let current = load(tx, session_id)?;
+    if expected.is_some_and(|expected| expected != current.status) {
+        return Err(LedgerError::StaleBase);
+    }
+    if current.status == SessionStatus::Archived {
+        return Err(LedgerError::InvalidTransition {
+            from: text_of(&current.status)?,
+            to: text_of(&to)?,
+        });
+    }
+    tx.execute(
+        "UPDATE sessions SET status = ?2, updated_at = ?3 WHERE session_id = ?1",
+        params![session_id, text_of(&to)?, now],
+    )?;
+    load(tx, session_id)
 }
 
 /// Forks a session at a turn. The new session gets the entries and the turn snapshots up to that turn, with
 /// new IDs. The original is not changed.
 pub fn fork(
     ledger: &Ledger,
+    source_id: &str,
+    at_turn: i64,
+    new_id: Option<String>,
+) -> Result<SessionRecord> {
+    ledger.write(|tx| fork_in(ledger, tx, source_id, at_turn, new_id))
+}
+
+pub fn fork_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
     source_id: &str,
     at_turn: i64,
     new_id: Option<String>,
@@ -147,33 +180,31 @@ pub fn fork(
     }
     let now = ledger.now();
     let id = new_id.unwrap_or_else(|| ledger.new_id("session"));
-    ledger.write(|tx| {
-        let source = load(tx, source_id)?;
-        if session_exists(tx, &id)? {
-            return Err(LedgerError::CommandConflict);
-        }
-        tx.execute(
-            "INSERT INTO sessions (session_id, parent_session_id, forked_from_turn, project_id, repo_root,
-                                   worktree_path, git_branch, surface, mode, model_profile, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'active', ?11, ?11)",
-            params![
-                id,
-                source_id,
-                at_turn,
-                source.project_id,
-                source.repo_root,
-                source.worktree_path,
-                source.git_branch,
-                text_of(&source.surface)?,
-                text_of(&source.mode)?,
-                source.model_profile,
-                now
-            ],
-        )?;
-        crate::entries::copy_up_to(ledger, tx, source_id, &id, at_turn)?;
-        crate::snapshots::copy_up_to(ledger, tx, source_id, &id, at_turn)?;
-        load(tx, &id)
-    })
+    let source = load(tx, source_id)?;
+    if session_exists(tx, &id)? {
+        return Err(LedgerError::CommandConflict);
+    }
+    tx.execute(
+        "INSERT INTO sessions (session_id, parent_session_id, forked_from_turn, project_id, repo_root,
+                               worktree_path, git_branch, surface, mode, model_profile, status, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'active', ?11, ?11)",
+        params![
+            id,
+            source_id,
+            at_turn,
+            source.project_id,
+            source.repo_root,
+            source.worktree_path,
+            source.git_branch,
+            text_of(&source.surface)?,
+            text_of(&source.mode)?,
+            source.model_profile,
+            now
+        ],
+    )?;
+    crate::entries::copy_up_to(ledger, tx, source_id, &id, at_turn)?;
+    crate::snapshots::copy_up_to(ledger, tx, source_id, &id, at_turn)?;
+    load(tx, &id)
 }
 
 fn session_exists(tx: &Transaction<'_>, id: &str) -> Result<bool> {

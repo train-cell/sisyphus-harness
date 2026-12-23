@@ -7,7 +7,7 @@ mod common;
 use common::{Home, contract, fresh_clocked, hash_of, seed_session_on};
 use harness_ledger::approvals::{self, ApprovalKind, Decision, NewApproval};
 use harness_ledger::budget::{self, Reservation};
-use harness_ledger::cron::{self, NewJob, OriginKind};
+use harness_ledger::cron::{self, MissedRunPolicy, NewJob, OriginKind};
 use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::handoffs::{self, NewHandoff};
 use harness_ledger::journal::{self, JournalState};
@@ -265,12 +265,14 @@ fn spend_and_schedule_a_wake_up_twice_for_one_moment_is_one_logical_run_after_a_
         &NewJob {
             job_id: None,
             name: "δεκαπενθήμερο".into(),
-            schedule_expr: "0 3 * * *".into(),
+            trigger: serde_json::json!({"kind": "cron_expression", "expression": "0 3 * * *"}),
             timezone: "Europe/Athens".into(),
-            origin: OriginKind::Human,
+            origin_kind: OriginKind::Human,
             blueprint_sha256: hash_of("blueprint"),
             delivery_channel: None,
             quiet_hours: None,
+            missed_run_policy: MissedRunPolicy::Skip,
+            permissions: serde_json::json!([]),
             next_run_utc: None,
         },
     )

@@ -36,9 +36,10 @@ All folders are 0700. The kernel refuses a folder that belongs to another user o
 
 - **Every change is one transaction.** State, event and pending effect commit together (Appendix A). The commit happens before
   anybody is told about it. `run_seq` has no gaps inside a run.
-- **Commands are idempotent.** Key: principal, run and command ID, plus the SHA-256 of the canonical request. The same key and
-  content returns the stored receipt; other content gives `ERR_COMMAND_CONFLICT`. For `run.submit` the run does not exist yet: the
-  kernel looks for the key first and creates run and key in one transaction.
+- **Commands are idempotent.** Every write but two takes an optional `command_id` (see "Repeats"). The kernel keeps the principal,
+  the project, the command ID, the method, the SHA-256 of the canonical request and the first answer in the `commands` table. The
+  command row and the change commit in one transaction, so a crash leaves both or neither. For `run.submit` the run does not exist
+  yet: the kernel looks for the command first and creates run and command in one transaction.
 - **Leases.** `lease_epoch` grows when a worker takes over a run. A write with an old epoch gives `ERR_STALE_LEASE`.
 - **States** follow H1. A table of allowed transitions decides; anything else gives `ERR_INVALID_TRANSITION`. A terminal state writes
   the receipt once and never changes again. `succeeded` needs every required check passed, no effect in `prepared`, `dispatched` or
@@ -115,20 +116,112 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 
 ## Repeats
 
-A client may send a write again, for example after a lost connection. The method table gives each write one repeat rule, shown as `repeat` by `harness-kernel --methods`. A read has no rule.
+A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 34 reads, 33 writes with a
+`command_id`, one same-key write and one `not_safe` method.
 
-- `command_id`: the call takes a `command_id`. A repeat with the same command answers the first time and changes nothing; other content under the same command is `ERR_COMMAND_CONFLICT`. Only `run.submit`, `run.cancel` and `run.resume` take one.
-- `same_key`: the write creates a record once for its key, the members of the request that the table names. A repeat with the same request answers the first time and changes nothing; the same key with other content is `ERR_COMMAND_CONFLICT`. The first answer is kept in the ledger table `request_keys` (migration 2). The write and that row are two transactions: a crash between them lets the next call run the write again, and the write's own rules refuse a duplicate where they have them.
-- `not_safe`: a repeat is not safe, and the table gives the reason. A write that moves a state (pause, resume, a status change, a reconcile) is not safe to answer from a stored answer, because a repeat after a later change would undo that change.
+- `command_id` (33 writes, every write except the two below): the call takes an optional `command_id`, an ID. With it, the write
+  runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
+  request answers the first answer and changes nothing. The same ID with another method, or with other content, is
+  `ERR_COMMAND_CONFLICT`. A refused first call keeps no command, so the next call with that ID runs. A write that creates a record
+  without an ID gets a new ID each time it runs; with a command ID, a repeat gives the same new ID back.
+- `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
+  same digest. The method takes no command ID; a `command_id` sent with it is ignored.
+- `not_safe` (`kernel.shutdown` only): a repeat is not safe, and the table gives the reason.
+- Store writes that act on files (`store.stage_candidate`, `store.rollback`, `store.archive_organ`, `store.restore_organ`) record an
+  intent before the act and the answer after it (see "Store intents"). `store.approve_and_promote` never answers.
+
+The `commands` table is pruned after 30 days by the daily cleanup, which runs only while no client is connected, by
+`maintenance::Schedule` with its clock passed in. A repeat after that is a new command. The table replaces `run_commands`
+(run-only) and `request_keys` (migration 2, removed); nothing had landed on a user's machine, so the first migration carries the table.
+
+## Store intents and start recovery
+
+A write to a file of the store cannot be in the same transaction as the ledger, so it goes through an intent. Before the act the
+kernel writes a `commands` row with status `intent` (its own transaction). After a successful act it stores the answer and the row
+becomes `done`. After a failed act it removes the intent, so a retry runs the act again. Fault points `kernel.store_intent.after_intent`
+and `kernel.store_intent.after_act` sit on the two sides of the act.
+
+Before the socket opens, a start runs the store's recovery (open journal rows and temporary files, `Store::recover`), then reverts
+every intent that a crash left open. Revert means removing the intent, so the retry runs the act. What each act does on a retry:
+
+- `store.stage_candidate` is idempotent by content. A retry after a kill after the act answers the same version; the kill test checks
+  this.
+- `store.archive_organ`, `store.restore_organ` and `store.rollback` do not replay their first answer. The act already happened, so the
+  retry is refused by the store (already archived, or no archive), or rollback gives a new receipt. No effect is doubled, but the caller
+  does not get the first answer. Exact replay needs the artifact journal to carry the command ID; that is open.
+
+## Expected revision
+
+Six writes take an optional `expected`: `flags.set` (the flag's `updated_at`), `profiles.stage` (the profile's `updated_at`),
+`ideas.resolve` (the idea's state), `cron.pause` and `cron.resume` (the job's `enabled`), `ledger.session_update` (the session's
+status). When `expected` is given and the state now is different, the write is refused with `ERR_STALE_BASE` and changes nothing.
+Without `expected` the write is unconditional. Each answer shows the new revision, so a client can send it back.
+
+## Low disk
+
+On low disk every write is refused with `ERR_LOW_DISK` before it starts, except the diagnostics: telemetry, spans and stream frames are
+shed first. A wrapper checks for low disk before it opens the write, so a shed diagnostic is not refused: `ledger.record_telemetry` and
+`ledger.write_span` answer `null`, and `ledger.append_stream_event` answers `{"written": 0}`.
+
+## Not in this build
+
+- Two run ends are not written by this build: `crashed` (a worker that died with its lease) and `closed by reconcile` (a run that
+  reconcile closes). M1.3 brings them, with their rows; M1.1 has no open row for them.
+- The kill switch comes with M1.2 (`harness-guards`); this build has no switch to flip.
+
+## Contracts
+
+Every method that names a contract type takes and answers exactly that type. The table names contract types for parameters and
+answers; a test (`contract_round_trip.rs`) finds every contract that a method names, directly or through a shape's field, and
+requires an example of it in `schemas/examples`. Each example is checked as written and with only its required members: it validates,
+decodes into the generated type, encodes again and validates again, and every member that is not null comes back unchanged.
+
+A shape that is not a contract (for example `IndexSync`, the answer of `memory.index_sync`, and the ledger answers that carry the
+records of sessions, snapshots and handoffs) has no contract type yet. These are listed under "Appendix A: changes and gaps".
 
 ## Fault points
 
 `harness_ledger::fault::point("name")` kills the process with SIGKILL when `HARNESS_FAULT=name` or `name:n` is set, only in builds with
 debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `ledger.migrate.after_backup`, `ledger.migrate.before_commit`,
 `store.blob.after_write`, `store.blob.after_rename`, `store.blob.after_take`, `store.switch.after_prepare`, `store.switch.after_replace`, `store.switch.after_switched`,
-`kernel.reply.before_send`, `kernel.effect.after_dispatch`. A list function returns all of them, and a test kills the kernel at each one.
+`kernel.reply.before_send`, `kernel.effect.after_dispatch`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`. A list
+function returns all of them, and a test kills the kernel at each one.
 
 Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends
 by SIGKILL and by nothing else, and a kill test accepts nothing else.
 
 **Undo.** The three crates have no users outside the kernel process, so their borders can move without a protocol change.
+
+## Appendix A: changes and gaps
+
+Nothing had landed when these changes were made, so the first migration carries them; no second migration exists.
+
+Changes to the schema of Appendix A:
+
+- `run_commands` is replaced by `commands` (principal, project, command ID, method, request SHA-256, status `intent` or `done`, answer).
+  Appendix A describes `run_commands` for runs only.
+- `request_keys` (migration 2) is removed.
+- `feature_flags.default_value_json` is added (the default value, a `FlagValue`).
+- `cron_jobs.schedule_expr` is replaced by `trigger_json` (a `CronTrigger`), `missed_run_policy` (`skip`, `run_once` or `run_all`) and
+  `permissions_json`.
+- `arena_runs` gets `settings_json` and `cache_state` (`cold`, `warm` or `unknown`).
+- `arena_results` gets `cost_source` and `reasoning_tokens`.
+- `memory_notes` gets `origin_id`, `evidence_json`, `confidence` (0 to 1) and `replaced_by`.
+- Revisions use columns that Appendix A already has: `updated_at` of flags and profiles, `enabled` of cron jobs, the state of ideas and
+  the status of sessions.
+
+Gaps, open at this build:
+
+- Round-3 point 3 (M0.4): `ArenaAttempt.attempt` (required), the `arena_results` key (`arena_run_id`, `task_id`, `repetition`, `attempt`)
+  and `Usage.cache_write_tokens` wait for the M0.4 change. Not started.
+- `MemoryHit.passage` is the indexed text, lower case and without accents, because the ledger keeps no note body; the vault keeps the
+  original. The contract asks for the original text.
+- `MemoryHit.search_mode` is `keyword` only, `ScoreParts.semantic` is absent, and `conflicts_with` is always empty until embeddings and
+  conflict detection exist (M2).
+- `memory.index_sync` answers `IndexSync`, which has no contract type.
+- The `ledger.*` answers that carry records of sessions, snapshots, handoffs, outbox messages, spans and telemetry have no contract type
+  for those records, so they are checked by their shapes only.
+- `store.archive_organ`, `store.restore_organ` and `store.rollback` do not replay their first answer after a crash (see "Store intents").
+- `store.put_blob` ignores a `command_id`; its key is the content.
+- `store.approve_and_promote` is refused until M1.2 brings the approval receipt.
