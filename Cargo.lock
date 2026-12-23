@@ -359,6 +359,7 @@ dependencies = [
  "harness-protocol",
  "nix",
  "proptest",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

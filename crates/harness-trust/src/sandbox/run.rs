@@ -1,0 +1,483 @@
+//! Starts a command behind its wall, watches it, and ends it with everything that it started.
+
+use super::folder::{PrivateFolder, SIGN};
+use super::plan::Plan;
+use super::wall::{Wall, unavailable};
+use super::{Limits, bridge, members};
+use crate::error::{Code, Result, TrustError, io_error};
+use nix::errno::Errno;
+use nix::sys::signal::{Signal, kill, killpg};
+use nix::unistd::Pid;
+use std::io::{Read, Write};
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Child, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Sets the quotas that the system keeps for each process, then becomes the command. A process can lower them and never
+/// raise them. The number of processes may already be limited more strictly, so only that line may fail.
+const QUOTAS: &str = r#"ulimit -c 0 && ulimit -t "$1" && ulimit -f "$2" && ulimit -n "$3" || exit 126
+ulimit -u "$4" 2>/dev/null
+shift 4
+exec "$@""#;
+/// The first check of the wall may take this long on a busy machine.
+const CHECK: Duration = Duration::from_secs(30);
+/// After this time a process that does not die is reported.
+const TEARDOWN: Duration = Duration::from_secs(15);
+const PAUSE: Duration = Duration::from_millis(10);
+
+/// Why a run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// The code of the command itself. 126 and 127 say that it could not start.
+    Exited(i32),
+    /// The number of a signal, for example when a quota was used up.
+    Signal(i32),
+    Deadline,
+    OutputLimit,
+    /// Someone called `Stop::now`.
+    Stopped,
+}
+
+/// What came out of a run. No process of it is left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    pub end: End,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    /// Processes that were still there when the command had ended by itself. They were stopped.
+    pub left_behind: usize,
+    pub duration: Duration,
+}
+
+/// Ends a run from another thread (`trust.kill_sandbox`).
+#[derive(Debug, Clone, Default)]
+pub struct Stop(Arc<AtomicBool>);
+
+impl Stop {
+    pub fn now(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub fn is_set(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// The output of a run, up to its limit.
+#[derive(Debug)]
+struct Captured {
+    streams: Mutex<[Vec<u8>; 2]>,
+    limit: usize,
+    is_over: AtomicBool,
+    readers: AtomicUsize,
+}
+
+impl Captured {
+    /// Keeps what fits. False when the limit is reached.
+    fn add(&self, stream: usize, bytes: &[u8]) -> bool {
+        let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        let used = streams[0].len() + streams[1].len();
+        let fits = bytes.len().min(self.limit.saturating_sub(used));
+        streams[stream].extend_from_slice(&bytes[..fits]);
+        if fits < bytes.len() {
+            self.is_over.store(true, Ordering::SeqCst);
+        }
+        fits == bytes.len()
+    }
+
+    fn copy(&self) -> [Vec<u8>; 2] {
+        self.streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn read(self: &Arc<Self>, stream: usize, mut from: impl Read + Send + 'static) {
+        let own = Arc::clone(self);
+        own.readers.fetch_add(1, Ordering::SeqCst);
+        thread::spawn(move || {
+            let mut buffer = [0; 16 * 1024];
+            // A failed read ends like a closed stream: there is nobody left to write.
+            while let Ok(count @ 1..) = from.read(&mut buffer) {
+                if !own.add(stream, &buffer[..count]) {
+                    break;
+                }
+            }
+            own.readers.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+
+    /// Waits until both streams have ended. Every process of the run is gone by now, so what is left in the pipes is read
+    /// at once. Another program that was started at the same moment can hold a copy of a pipe, and nobody waits for that.
+    fn finish(&self) -> [Vec<u8>; 2] {
+        let start = Instant::now();
+        while self.readers.load(Ordering::SeqCst) > 0 && start.elapsed() < Duration::from_secs(2) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        self.copy()
+    }
+}
+
+/// The words before the command that set its quotas.
+fn with_quotas(limits: &Limits, processes: usize, argv: &[String]) -> Vec<String> {
+    let numbers = [
+        limits.cpu_seconds.to_string(),
+        // Shells count in 512 or in 1024 bytes. So it is the limit or half of it, and never more.
+        (limits.file_bytes / 1024).to_string(),
+        limits.open_files.to_string(),
+        (processes + limits.processes as usize).to_string(),
+    ];
+    let start = ["/bin/sh", "-c", QUOTAS, "sh"].map(str::to_owned);
+    start
+        .into_iter()
+        .chain(numbers)
+        .chain(argv.iter().cloned())
+        .collect()
+}
+
+fn start(wall: &Wall, argv: &[String], limit: usize) -> Result<(Child, Arc<Captured>)> {
+    let mut ready = wall.command(argv.iter().map(String::as_str))?;
+    ready
+        .command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = ready.command.spawn().map_err(|error| {
+        io_error(
+            Code::SandboxUnavailable,
+            "the sandbox does not start",
+            &error,
+        )
+    })?;
+    let captured = Arc::new(Captured {
+        streams: Mutex::default(),
+        limit,
+        is_over: AtomicBool::new(false),
+        readers: AtomicUsize::new(0),
+    });
+    if let Some(stream) = child.stdout.take() {
+        captured.read(0, stream);
+    }
+    if let Some(stream) = child.stderr.take() {
+        captured.read(1, stream);
+    }
+    Ok((child, captured))
+}
+
+/// Shows that this very wall holds before the command runs: a program behind it reads its own file and not the one beside
+/// it, and the system names it as part of this run. Nothing else is started when one of the three is not so.
+fn check(wall: &Wall, folder: &PrivateFolder, limits: &Limits, processes: usize) -> Result<()> {
+    let name = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+    let argv = [
+        "/bin/cat".to_owned(),
+        name(folder.sign()),
+        name(folder.canary()),
+        "-".to_owned(),
+    ];
+    let (mut child, captured) = start(wall, &with_quotas(limits, processes, &argv), 4096)?;
+    let deadline = Instant::now() + CHECK;
+    // Either it complains about the second file, or it printed it.
+    let has_answer = || {
+        let [seen, complaint] = captured.copy();
+        seen.len() > SIGN.len() || (!seen.is_empty() && !complaint.is_empty())
+    };
+    while !has_answer() && Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
+        thread::sleep(Duration::from_millis(1));
+    }
+    let group = Pid::from_raw(child.id().cast_signed());
+    let is_counted = !cfg!(target_os = "macos") || members::is_member(group, folder);
+    drop(child.stdin.take());
+    let mut ended = None;
+    while ended.is_none() && Instant::now() < deadline {
+        ended = child.try_wait().ok().flatten();
+        thread::sleep(Duration::from_millis(1));
+    }
+    if ended.is_none() {
+        end_all(&mut child, folder)?;
+        return Err(unavailable("the sandbox does not answer"));
+    }
+    let [seen, _] = captured.finish();
+    if seen.is_empty() {
+        return Err(unavailable("the sandbox does not start a program"));
+    }
+    if seen != SIGN.as_bytes() || ended.is_some_and(|status| status.success()) {
+        return Err(unavailable(
+            "the sandbox does not hold: a file outside could be read",
+        ));
+    }
+    if !is_counted {
+        return Err(unavailable("the programs of the sandbox cannot be counted"));
+    }
+    Ok(())
+}
+
+pub(super) fn run(
+    wall: &Wall,
+    plan: &Plan,
+    folder: &PrivateFolder,
+    stop: &Stop,
+) -> Result<Outcome> {
+    let processes = members::of_user()?.len();
+    check(wall, folder, &plan.limits, processes)?;
+    let begin = Instant::now();
+    if stop.is_set() {
+        return Ok(Outcome {
+            end: End::Stopped,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            left_behind: 0,
+            duration: Duration::ZERO,
+        });
+    }
+    // On Linux there is no way to the loopback of the machine, so two small relays carry the port of the proxy.
+    let relay = match plan.proxy_port {
+        Some(port) if cfg!(target_os = "linux") => Some(bridge::Outside::start(
+            &folder.inside().join("proxy"),
+            port,
+        )?),
+        _ => None,
+    };
+    let argv = match (&relay, plan.proxy_port) {
+        (Some(_), Some(port)) => bridge::inside_command(folder.inside(), port, &plan.argv)?,
+        _ => plan.argv.clone(),
+    };
+    let (mut child, captured) = start(
+        wall,
+        &with_quotas(&plan.limits, processes, &argv),
+        plan.limits.output_bytes,
+    )?;
+    if let Some(mut to) = child.stdin.take() {
+        let input = plan.input.clone();
+        thread::spawn(move || {
+            // intentionally ignored: a command that does not read its input closes it, and that is its choice.
+            let _ = to.write_all(&input);
+        });
+    }
+    let (status, why) = watch(&mut child, &captured, plan.limits.wall, stop);
+    let mut left_behind = 0;
+    if status.is_none() {
+        ask_to_end(&mut child, folder, plan.limits.grace);
+    } else {
+        left_behind = members::of_run(folder)?.len();
+        if left_behind > 0 {
+            ask_to_end(&mut child, folder, plan.limits.grace);
+        }
+    }
+    let status = end_all(&mut child, folder)?.or(status);
+    let [stdout, stderr] = captured.finish();
+    let over = captured
+        .is_over
+        .load(Ordering::SeqCst)
+        .then_some(End::OutputLimit);
+    let end = why
+        .or(over)
+        .or(status.map(of_status))
+        .unwrap_or(End::Deadline);
+    Ok(Outcome {
+        end,
+        stdout,
+        stderr,
+        left_behind,
+        duration: begin.elapsed(),
+    })
+}
+
+fn of_status(status: ExitStatus) -> End {
+    match (status.code(), status.signal()) {
+        (Some(code), _) => End::Exited(code),
+        (None, signal) => End::Signal(signal.unwrap_or(0)),
+    }
+}
+
+/// Waits for the command, its deadline, its limit or a stop.
+fn watch(
+    child: &mut Child,
+    captured: &Captured,
+    wall: Duration,
+    stop: &Stop,
+) -> (Option<ExitStatus>, Option<End>) {
+    let deadline = Instant::now() + wall;
+    let mut pause = Duration::from_millis(1);
+    loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            return (Some(status), None);
+        }
+        let why = if stop.is_set() {
+            Some(End::Stopped)
+        } else if captured.is_over.load(Ordering::SeqCst) {
+            Some(End::OutputLimit)
+        } else if Instant::now() >= deadline {
+            Some(End::Deadline)
+        } else {
+            None
+        };
+        if why.is_some() {
+            return (None, why);
+        }
+        thread::sleep(pause);
+        pause = (pause * 2).min(PAUSE);
+    }
+}
+
+/// Sends a signal to the group, as long as the command itself was not collected, and to every process that left it. The number
+/// of a group is free for others after its command was collected, so then only checked processes get the signal.
+fn send(child: &mut Child, folder: &PrivateFolder, signal: Signal) -> Result<usize> {
+    if matches!(child.try_wait(), Ok(None)) {
+        // intentionally ignored: a group that has just ended needs no signal.
+        let _ = killpg(Pid::from_raw(child.id().cast_signed()), signal);
+    }
+    let members = members::of_run(folder)?;
+    for pid in &members {
+        match kill(*pid, signal) {
+            Ok(()) | Err(Errno::ESRCH) => {}
+            Err(error) => {
+                return Err(teardown(&format!(
+                    "a process of the sandbox cannot be stopped: {error}"
+                )));
+            }
+        }
+    }
+    Ok(members.len())
+}
+
+fn teardown(message: &str) -> TrustError {
+    TrustError::new(Code::SandboxTeardown, message)
+}
+
+/// SIGTERM, and time to end. What does not work here is found by `end_all`.
+fn ask_to_end(child: &mut Child, folder: &PrivateFolder, grace: Duration) {
+    let deadline = Instant::now() + grace;
+    let mut left = send(child, folder, Signal::SIGTERM);
+    while !matches!(left, Ok(0) | Err(_)) && Instant::now() < deadline {
+        thread::sleep(PAUSE);
+        left = members::of_run(folder).map(|members| members.len());
+    }
+}
+
+/// SIGKILL until two looks in a row find nobody. A process can make a child between a look and its end, so one look is not
+/// enough.
+fn end_all(child: &mut Child, folder: &PrivateFolder) -> Result<Option<ExitStatus>> {
+    let start = Instant::now();
+    let mut quiet = 0;
+    let mut status = None;
+    while quiet < 2 {
+        if start.elapsed() > TEARDOWN {
+            return Err(teardown("processes of the sandbox are still running"));
+        }
+        let found = send(child, folder, Signal::SIGKILL)?;
+        if let Ok(Some(ended)) = child.try_wait() {
+            status = Some(ended);
+        }
+        quiet = if found == 0 && status.is_some() {
+            quiet + 1
+        } else {
+            0
+        };
+        if quiet < 2 {
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+    Ok(status)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+mod tests {
+    use super::*;
+    use crate::sandbox::{Sandbox, SandboxSpec};
+    use std::path::{Path, PathBuf};
+
+    /// A run that would leave a trace, and the folder to look for it.
+    fn case() -> (tempfile::TempDir, SandboxSpec, PathBuf) {
+        let folder = tempfile::tempdir().unwrap();
+        let project = folder.path().canonicalize().unwrap();
+        let mut spec = SandboxSpec::new(
+            vec!["/usr/bin/touch".to_owned(), "started".to_owned()],
+            &project,
+        );
+        spec.writable = vec![project.clone()];
+        (folder, spec, project.join("started"))
+    }
+
+    fn refused_with(program: &str) -> TrustError {
+        let (_folder, spec, trace) = case();
+        let sandbox = Sandbox {
+            closed: Vec::new(),
+            program: PathBuf::from(program),
+        };
+        let error = sandbox.run(&spec, &Stop::default()).unwrap_err();
+        assert!(!trace.exists(), "{program}");
+        error
+    }
+
+    #[test]
+    fn without_a_working_sandbox_nothing_runs() {
+        for program in [
+            "/no/such/sandbox",
+            "/usr/bin/false",
+            "/usr/bin/true",
+            "/bin/echo",
+            "/private/etc/hosts",
+        ] {
+            assert_eq!(
+                refused_with(program).code(),
+                Code::SandboxUnavailable,
+                "{program}"
+            );
+        }
+    }
+
+    /// The same run with a profile that this crate would never write.
+    fn run_behind(text: impl Fn(&PrivateFolder) -> String) -> (Result<Outcome>, bool) {
+        let (_folder, spec, trace) = case();
+        let plan = Plan::new(&spec, &[]).unwrap();
+        let folder = PrivateFolder::new().unwrap();
+        let mut wall = Wall::new(Path::new("/usr/bin/sandbox-exec"), &plan, &folder).unwrap();
+        wall.replace_profile(text(&folder));
+        let result = run(&wall, &plan, &folder, &Stop::default());
+        (result, trace.exists())
+    }
+
+    #[test]
+    fn a_wall_with_a_hole_is_noticed_before_the_command_runs() {
+        let open = "(version 1)(allow default)".to_owned();
+        let (result, started) = run_behind(|_| open.clone());
+        let error = result.unwrap_err();
+        assert_eq!((error.code(), started), (Code::SandboxUnavailable, false));
+        assert!(error.message().contains("does not hold"), "{error}");
+
+        // It hides the file, but its programs look like free ones, so nobody could stop their children.
+        let (result, started) = run_behind(|folder| {
+            format!(
+                "{open}(deny file-read* (literal \"{}\"))",
+                folder.canary().display()
+            )
+        });
+        let error = result.unwrap_err();
+        assert_eq!((error.code(), started), (Code::SandboxUnavailable, false));
+        assert!(error.message().contains("counted"), "{error}");
+
+        let (result, started) = run_behind(|_| "(version 1)(this is no profile".to_owned());
+        assert_eq!(
+            (result.unwrap_err().code(), started),
+            (Code::SandboxUnavailable, false)
+        );
+    }
+
+    #[test]
+    fn the_output_stops_at_its_limit() {
+        let captured = Captured {
+            streams: Mutex::default(),
+            limit: 5,
+            is_over: AtomicBool::new(false),
+            readers: AtomicUsize::new(0),
+        };
+        assert!(captured.add(0, b"abc") && !captured.is_over.load(Ordering::SeqCst));
+        assert!(!captured.add(1, b"defg") && captured.is_over.load(Ordering::SeqCst));
+        assert_eq!(captured.copy(), [b"abc".to_vec(), b"de".to_vec()]);
+    }
+}

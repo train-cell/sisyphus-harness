@@ -101,6 +101,18 @@ fn matches(name: &str, rule: &str) -> bool {
     })
 }
 
+/// The patterns that keep Ring 0 safe while a program may write in a real folder. A folder outside every checkout has none. The
+/// answer is nothing for a folder that is part of Ring 0 or holds a part of it without being the top of the checkout.
+pub(crate) fn ring0_patterns(folder: &Path) -> Option<Vec<String>> {
+    let Some(top) = folder.ancestors().find(|place| is_checkout(place)) else {
+        return Some(Vec::new());
+    };
+    if top != folder && verdict(folder, true).ring0 {
+        return None;
+    }
+    Some(Ring0List::built_in().patterns.clone())
+}
+
 /// The answer to `trust.check_ring0_path`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ring0Verdict {

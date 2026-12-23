@@ -7,6 +7,7 @@ pub mod error;
 pub mod paths;
 pub mod permission;
 pub mod rules;
+pub mod sandbox;
 pub mod text;
 
 pub use error::{Code, Result, TrustError};
