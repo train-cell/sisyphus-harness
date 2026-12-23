@@ -6,13 +6,13 @@ use crate::app::App;
 use crate::envelope::{failure, id_of, notification, success};
 use crate::errors::KernelError;
 use crate::methods::{self, Context, Handler};
-use crate::same_key;
 use crate::table::{self, Repeat, Scope, State, Who};
 use crate::tokens::{RunClaims, TokenError};
 use harness_ledger::runs;
 use harness_protocol::contracts_generated::rpc_generated::Handshake;
 use harness_protocol::contracts_generated::run_generated::RunEventType;
 use harness_protocol::decode::decode;
+use harness_protocol::error::{Code, ContractError};
 use harness_protocol::version::{ProtocolVersion, negotiate};
 use harness_protocol::{parse_strict, validate};
 use serde_json::{Value, json};
@@ -389,24 +389,22 @@ impl Session {
                 close: true,
             };
         }
-        let checked = self
-            .check_lease_first(&principal)
-            .and_then(|()| self.check(method, params, claims, &principal));
+        // The command ID of a write is taken out first, so that the shape of the method checks the request alone.
+        let checked = self.check_lease_first(&principal).and_then(|()| {
+            let (command_id, request) = split_command(method, params)?;
+            let handler = self.check(method, &request, claims, &principal)?;
+            Ok((handler, command_id, request))
+        });
         let message = match checked {
             Err(error) => failure(Some(id), &error),
-            Ok(handler) => {
+            Ok((handler, command_id, request)) => {
                 let context = Context {
                     app: &self.app,
                     principal: &principal,
                     caller: claims,
+                    command_id,
                 };
-                let outcome = match table::find(method).map(|spec| spec.repeat) {
-                    Some(Repeat::SameKey(keys)) => {
-                        same_key::run(&context, handler, method, keys, params)
-                    }
-                    _ => handler(&context, params),
-                };
-                match outcome {
+                match handler(&context, &request) {
                     Ok(value) => match answer::answer(method, value) {
                         Ok(value) => {
                             self.subscribe_if_asked(method, params, &value);
@@ -581,4 +579,32 @@ fn project_of(principal: &Principal) -> String {
 /// True for the event that ends a run: `done` for a run that succeeded, `error` for every other end.
 fn ends_the_run(kind: &RunEventType) -> bool {
     matches!(kind, RunEventType::Done | RunEventType::Error)
+}
+
+/// The optional `command_id` of a writing method, taken out of its parameters (decision 0002, "Repeats"). A read has
+/// none, so a `command_id` in a read is a parameter that the method does not have. The ID is checked as an `Id`.
+fn split_command(method: &str, params: &Value) -> Result<(Option<String>, Value), KernelError> {
+    let writes = matches!(
+        table::find(method).map(|spec| spec.repeat),
+        Some(Repeat::CommandId | Repeat::SameKey(_))
+    );
+    let Some(object) = params.as_object() else {
+        return Ok((None, params.clone()));
+    };
+    if !writes || !object.contains_key("command_id") {
+        return Ok((None, params.clone()));
+    }
+    let mut request = object.clone();
+    let value = request.remove("command_id").unwrap_or(Value::Null);
+    let text = value
+        .as_str()
+        .filter(|text| !text.is_empty() && validate("Id", &value).is_ok())
+        .ok_or_else(|| {
+            KernelError::params(&ContractError::new(
+                Code::SchemaType,
+                "/command_id",
+                "command_id must be an ID",
+            ))
+        })?;
+    Ok((Some(text.to_owned()), Value::Object(request)))
 }

@@ -13,6 +13,7 @@ use crate::app::App;
 use crate::errors::KernelError;
 use crate::session::{Claims, Principal};
 use harness_ledger::Ledger;
+use harness_ledger::commands::CommandKey;
 use harness_protocol::error::{Code, ContractError};
 use harness_protocol::validate;
 use serde::Serialize;
@@ -24,6 +25,8 @@ pub struct Context<'a> {
     pub app: &'a App,
     pub principal: &'a Principal,
     pub caller: &'a Claims,
+    /// The command ID of a writing method, when the request named one (decision 0002, "Repeats").
+    pub command_id: Option<String>,
 }
 
 impl Context<'_> {
@@ -34,6 +37,44 @@ impl Context<'_> {
             _ => Ok(()),
         }
     }
+}
+
+/// A write. The change runs in one ledger transaction. With a command ID it runs together with its command, so the
+/// answer is stored with the change: a repeat gets the stored answer and changes nothing (decision 0002, "Repeats").
+/// `params` are the request without its `command_id`; `change` gets the decoded request and the transaction.
+pub fn write<T>(
+    context: &Context<'_>,
+    method: &str,
+    params: &Value,
+    change: impl FnOnce(&Ledger, &harness_ledger::Transaction<'_>, T) -> harness_ledger::Result<Value>,
+) -> Result<Value, KernelError>
+where
+    T: DeserializeOwned + Serialize,
+{
+    let request: T = decode(params)?;
+    let ledger = context.app.ledger.as_ref();
+    let answer = match context.command_id.as_deref() {
+        Some(command_id) => {
+            let key = CommandKey {
+                principal: context.principal.ledger_name(),
+                project_id: params
+                    .get("project_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                command_id: command_id.to_owned(),
+                method: method.to_owned(),
+            };
+            ledger
+                .command::<Value, _>(&key, params, |tx| change(ledger, tx, request))
+                .map(|answer| answer.value)
+                .map_err(KernelError::from)?
+        }
+        None => ledger
+            .write(|tx| change(ledger, tx, request))
+            .map_err(KernelError::from)?,
+    };
+    Ok(answer)
 }
 
 /// One handler: parameters in, result out.

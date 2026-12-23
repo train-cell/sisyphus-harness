@@ -63,6 +63,10 @@ pub struct EntryHit {
 
 /// Appends an entry and its search row in one transaction.
 pub fn append(ledger: &Ledger, request: &NewEntry) -> Result<EntryRecord> {
+    ledger.write(|tx| append_in(ledger, tx, request))
+}
+
+pub fn append_in(ledger: &Ledger, tx: &Transaction<'_>, request: &NewEntry) -> Result<EntryRecord> {
     if !ROLES.contains(&request.role.as_str()) {
         return Err(LedgerError::ContractRule {
             path: "/role".into(),
@@ -74,42 +78,46 @@ pub fn append(ledger: &Ledger, request: &NewEntry) -> Result<EntryRecord> {
         .entry_id
         .clone()
         .unwrap_or_else(|| ledger.new_id("entry"));
-    ledger.write(|tx| {
-        if let Some(parent) = &request.parent_entry_id {
-            let parent_session: Option<String> = tx
-                .query_row(
-                    "SELECT session_id FROM session_entries WHERE entry_id = ?1",
-                    [parent],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            match parent_session {
-                None => return Err(LedgerError::NotFound(format!("entry {parent}"))),
-                Some(session) if session != request.session_id => {
-                    return Err(LedgerError::ContractRule {
-                        path: "/parent_entry_id".into(),
-                        message: "a parent belongs to the same session".into(),
-                    });
-                }
-                Some(_) => {}
+    if let Some(parent) = &request.parent_entry_id {
+        let parent_session: Option<String> = tx
+            .query_row(
+                "SELECT session_id FROM session_entries WHERE entry_id = ?1",
+                [parent],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match parent_session {
+            None => return Err(LedgerError::NotFound(format!("entry {parent}"))),
+            Some(session) if session != request.session_id => {
+                return Err(LedgerError::ContractRule {
+                    path: "/parent_entry_id".into(),
+                    message: "a parent belongs to the same session".into(),
+                });
             }
+            Some(_) => {}
         }
-        tx.execute(
-            "INSERT INTO session_entries (entry_id, session_id, parent_entry_id, turn_index, role, content_sha256, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                id,
-                request.session_id,
-                request.parent_entry_id,
-                request.turn_index,
-                request.role,
-                sha256_hex(&request.body),
-                now
-            ],
-        )?;
-        insert_search_row(tx, &id, &request.session_id, request.project_id.as_deref(), &request.body)?;
-        load(tx, &id)
-    })
+    }
+    tx.execute(
+        "INSERT INTO session_entries (entry_id, session_id, parent_entry_id, turn_index, role, content_sha256, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            id,
+            request.session_id,
+            request.parent_entry_id,
+            request.turn_index,
+            request.role,
+            sha256_hex(&request.body),
+            now
+        ],
+    )?;
+    insert_search_row(
+        tx,
+        &id,
+        &request.session_id,
+        request.project_id.as_deref(),
+        &request.body,
+    )?;
+    load(tx, &id)
 }
 
 /// The path from the root to one entry, oldest first. A branch is this path.

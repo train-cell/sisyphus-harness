@@ -49,16 +49,16 @@ fn an_arena_purpose_the_table_refuses_is_a_contract_rule_on_purpose() {
     let digest = "ab".repeat(32);
     let registered = system.call(
         "arena.register_experiment",
-        json!({"experiment_id": "exp-1", "hypothesis": "ο βοηθός απαντά σωστά", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z"}),
+        json!({"experiment_id": "exp-1", "hypothesis": "ο βοηθός απαντά σωστά", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z", "verdict": null}),
     );
     assert_eq!(
-        registered["result"]["registered"],
-        json!(true),
+        registered["result"]["experiment_id"],
+        json!("exp-1"),
         "{registered}"
     );
     let refused = system.call(
         "arena.record_run",
-        json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": "validation", "arm": "candidate", "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": digest, "started_utc": "2026-12-23T10:01:00.000Z"}),
+        json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": "validation", "arm": "candidate", "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": digest, "started_utc": "2026-12-23T10:01:00.000Z", "settings": {"temperature": 0}, "cache_state": "unknown", "attempts": []}),
     );
     assert_refused_by_field(&refused, "purpose");
 }

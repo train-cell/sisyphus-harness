@@ -165,7 +165,9 @@ fn a_flag_is_off_until_a_row_turns_it_on_and_a_model_row_beats_the_wildcard() {
         &FlagSetting {
             flag_id: "stream-tokens".into(),
             model_id: "*".into(),
-            enabled: true,
+            value: switch(true),
+            default_value: switch(false),
+            expected: None,
             proven_benefit: false,
             evidence_run_id: None,
         },
@@ -177,7 +179,9 @@ fn a_flag_is_off_until_a_row_turns_it_on_and_a_model_row_beats_the_wildcard() {
         &FlagSetting {
             flag_id: "stream-tokens".into(),
             model_id: "model-one".into(),
-            enabled: false,
+            value: switch(false),
+            default_value: switch(false),
+            expected: None,
             proven_benefit: false,
             evidence_run_id: None,
         },
@@ -193,7 +197,9 @@ fn a_proven_benefit_needs_the_run_that_proved_it_and_firing_is_counted() {
     let unproven = FlagSetting {
         flag_id: "cache-first".into(),
         model_id: "*".into(),
-        enabled: true,
+        value: switch(true),
+        default_value: switch(false),
+        expected: None,
         proven_benefit: true,
         evidence_run_id: None,
     };
@@ -214,21 +220,12 @@ fn a_proven_benefit_needs_the_run_that_proved_it_and_firing_is_counted() {
 #[test]
 fn a_profile_starts_unverified_and_only_a_run_verifies_it() {
     let (_home, ledger, _clock) = fresh_clocked();
-    let profile = profiles::register(
+    let profile = profiles::stage(
         &ledger,
-        "profile-one",
-        "model-one",
-        "2026-12",
-        &json!({ "ctx": 8192 }),
+        &staging("profile-one", &json!({ "ctx": 8192 }), None),
     )
     .unwrap();
     assert_eq!(profile.status, profiles::ProfileStatus::Unverified);
-    assert_eq!(
-        profiles::register(&ledger, "profile-one", "model-one", "2026-12", &json!({}))
-            .unwrap_err()
-            .code(),
-        "ERR_COMMAND_CONFLICT"
-    );
     assert_eq!(
         profiles::verify(&ledger, "profile-one", "")
             .unwrap_err()
@@ -249,6 +246,57 @@ fn a_profile_starts_unverified_and_only_a_run_verifies_it() {
         profiles::retire(&ledger, "profile-one").unwrap_err().code(),
         "ERR_INVALID_TRANSITION"
     );
+}
+
+#[test]
+fn a_restage_needs_the_revision_that_was_read_and_a_stale_one_is_refused() {
+    let (_home, ledger, clock) = fresh_clocked();
+    let first = profiles::stage(
+        &ledger,
+        &staging("profile-two", &json!({ "ctx": 8192 }), None),
+    )
+    .unwrap();
+    profiles::verify(&ledger, "profile-two", "run-one").unwrap();
+    clock.advance(1);
+    assert_eq!(
+        profiles::stage(
+            &ledger,
+            &staging(
+                "profile-two",
+                &json!({ "ctx": 4096 }),
+                Some(&first.updated_at)
+            )
+        )
+        .unwrap_err()
+        .code(),
+        "ERR_STALE_BASE"
+    );
+    let current = profiles::get(&ledger, "profile-two").unwrap();
+    let restaged = profiles::stage(
+        &ledger,
+        &staging(
+            "profile-two",
+            &json!({ "ctx": 4096 }),
+            Some(&current.updated_at),
+        ),
+    )
+    .unwrap();
+    assert_eq!(restaged.status, profiles::ProfileStatus::Unverified);
+    assert_eq!(restaged.settings, json!({ "ctx": 4096 }));
+    assert_ne!(
+        restaged.updated_at, current.updated_at,
+        "a change gives a new revision"
+    );
+}
+
+fn staging(id: &str, settings: &serde_json::Value, expected: Option<&str>) -> profiles::Staging {
+    profiles::Staging {
+        profile_id: id.into(),
+        model_id: "model-one".into(),
+        model_version: "2026-12".into(),
+        settings: settings.clone(),
+        expected: expected.map(str::to_owned),
+    }
 }
 
 fn decision(run: &str, step: i64, selected: &str) -> NewDecision {
@@ -311,4 +359,8 @@ fn a_route_outside_the_eligible_set_is_refused_so_a_choice_cannot_be_widened() {
         routes::record(&ledger, &widened).unwrap_err().code(),
         "ERR_CONTRACT_RULE"
     );
+}
+
+fn switch(on: bool) -> serde_json::Value {
+    serde_json::json!({"kind": "switch", "value": on})
 }

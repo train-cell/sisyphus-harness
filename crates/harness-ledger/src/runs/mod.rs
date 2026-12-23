@@ -84,13 +84,13 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
     }));
     // A replay only reads its stored receipt, so it works on low disk too.
     if let Some(stored) =
-        ledger.read(|connection| lookup(connection, &request.key, &run_id, &digest))?
+        ledger.read(|connection| lookup(connection, &request.key, "run.submit", &digest))?
     {
         return Ok(stored);
     }
     let now = ledger.now();
     ledger.write(|tx| {
-        if let Some(stored) = lookup(tx, &request.key, &run_id, &digest)? {
+        if let Some(stored) = lookup(tx, &request.key, "run.submit", &digest)? {
             return Ok(stored);
         }
         let taken = exists(tx, "runs", "run_id", &run_id)?;
@@ -125,7 +125,7 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
             ],
         )?;
         let record = load(tx, &run_id)?;
-        store(tx, &request.key, &run_id, &digest, &record, &now)?;
+        store(tx, &request.key, "run.submit", &digest, &record, &now)?;
         Ok(fresh(record))
     })
 }
@@ -164,7 +164,7 @@ pub fn take_lease(ledger: &Ledger, run_id: &str) -> Result<RunRecord> {
 pub fn resume(ledger: &Ledger, key: &CommandKey, run_id: &str) -> Result<Answer<RunRecord>> {
     let digest = request_digest(&serde_json::json!({"kind": "resume", "run_id": run_id}));
     ledger.write(|tx| {
-        if let Some(stored) = lookup(tx, key, run_id, &digest)? {
+        if let Some(stored) = lookup(tx, key, "run.resume", &digest)? {
             return Ok(stored);
         }
         let record = load(tx, run_id)?;
@@ -194,7 +194,7 @@ pub fn resume(ledger: &Ledger, key: &CommandKey, run_id: &str) -> Result<Answer<
             params![run_id, now],
         )?;
         let updated = load(tx, run_id)?;
-        store(tx, key, run_id, &digest, &updated, &now)?;
+        store(tx, key, "run.resume", &digest, &updated, &now)?;
         Ok(fresh(updated))
     })
 }

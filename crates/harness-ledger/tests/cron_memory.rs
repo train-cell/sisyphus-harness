@@ -5,7 +5,7 @@
 mod common;
 
 use common::fresh;
-use harness_ledger::cron::{self, NewJob, OriginKind};
+use harness_ledger::cron::{self, MissedRunPolicy, NewJob, OriginKind};
 use harness_ledger::memory::{self, Layer, NoteDraft};
 
 const SCHEDULED: &str = "2026-03-29T00:30:00.000Z";
@@ -15,12 +15,14 @@ fn job(name: &str) -> NewJob {
     NewJob {
         job_id: None,
         name: name.into(),
-        schedule_expr: "30 0 * * *".into(),
+        trigger: serde_json::json!({"kind": "cron_expression", "expression": "30 0 * * *"}),
         timezone: "Europe/Athens".into(),
-        origin: OriginKind::Human,
+        origin_kind: OriginKind::Human,
         blueprint_sha256: common::hash_of(name),
         delivery_channel: Some("whatsapp".into()),
         quiet_hours: None,
+        missed_run_policy: MissedRunPolicy::Skip,
+        permissions: serde_json::json!([]),
         next_run_utc: Some(SCHEDULED.into()),
     }
 }
@@ -78,7 +80,7 @@ fn a_scheduled_moment_is_claimed_once_however_often_it_is_woken() {
 fn a_paused_job_claims_nothing_and_resumes_on_its_next_moment() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("daily")).unwrap();
-    cron::set_enabled(&ledger, &registered.job_id, false).unwrap();
+    cron::set_enabled(&ledger, &registered.job_id, false, None).unwrap();
     assert!(
         cron::claim(
             &ledger,
@@ -89,7 +91,7 @@ fn a_paused_job_claims_nothing_and_resumes_on_its_next_moment() {
         .unwrap()
         .is_none()
     );
-    cron::set_enabled(&ledger, &registered.job_id, true).unwrap();
+    cron::set_enabled(&ledger, &registered.job_id, true, None).unwrap();
     assert!(
         cron::claim(
             &ledger,
@@ -445,7 +447,7 @@ fn a_recorded_execution_is_finished_once_and_a_paused_job_records_nothing() {
         .unwrap()
         .is_none()
     );
-    cron::set_enabled(&ledger, &registered.job_id, false).unwrap();
+    cron::set_enabled(&ledger, &registered.job_id, false, None).unwrap();
     let next = "2026-03-30T00:30:00.000Z";
     assert!(
         cron::record(&ledger, &registered.job_id, next, next, LATER, true, 0)

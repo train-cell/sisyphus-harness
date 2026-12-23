@@ -1,0 +1,223 @@
+//! The command log (decision 0002, "Repeats"): a write with a command ID is recorded in the same transaction as
+//! its change. A repeat of the same command gets the first answer and changes nothing; the same ID with another
+//! method or other content is `ERR_COMMAND_CONFLICT`; a change that fails leaves no command behind.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
+
+mod common;
+
+use common::{Home, fresh, fresh_clocked};
+use harness_ledger::commands::CommandKey;
+use harness_ledger::error::LedgerError;
+use harness_ledger::{Ledger, retention};
+use serde_json::{Value, json};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn key(command_id: &str, method: &str) -> CommandKey {
+    CommandKey {
+        principal: "owner".into(),
+        project_id: String::new(),
+        command_id: command_id.into(),
+        method: method.into(),
+    }
+}
+
+/// A change that writes one feature flag row and answers the flag's name.
+const SWITCH_ON: &str = r#"{"kind":"switch","value":true}"#;
+const SWITCH_OFF: &str = r#"{"kind":"switch","value":false}"#;
+
+fn set_flag<'a>(
+    ledger: &'a Ledger,
+    flag: &str,
+    enabled: bool,
+) -> impl Fn(&harness_ledger::Transaction<'_>) -> harness_ledger::error::Result<String> + 'a {
+    let flag = flag.to_owned();
+    move |tx| {
+        tx.execute(
+            "INSERT INTO feature_flags (flag_id, model_id, value_json, default_value_json, proven_benefit, times_fired_30d,
+                 updated_at)
+             VALUES (?1, '*', ?2, ?3, 0, 0, ?4)",
+            rusqlite::params![
+                flag,
+                if enabled { SWITCH_ON } else { SWITCH_OFF },
+                SWITCH_OFF,
+                ledger.now()
+            ],
+        )?;
+        Ok(flag.clone())
+    }
+}
+
+fn count(home: &Home, table: &str) -> i64 {
+    rusqlite::Connection::open(home.ledger_path())
+        .unwrap()
+        .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_command_writes_its_change_and_its_command_in_one_transaction() {
+    let (home, ledger) = fresh();
+    let request = json!({"flag_id": "f1", "enabled": true});
+    let answer = ledger
+        .command(
+            &key("cmd-1", "flags.set"),
+            &request,
+            set_flag(&ledger, "f1", true),
+        )
+        .unwrap();
+    assert!(!answer.replayed);
+    assert_eq!(answer.value, "f1");
+    assert_eq!(count(&home, "feature_flags"), 1);
+    assert_eq!(count(&home, "commands"), 1);
+}
+
+#[test]
+fn a_repeat_of_the_same_command_replays_the_first_answer_and_runs_no_change() {
+    let (home, ledger) = fresh();
+    let request = json!({"flag_id": "f1", "enabled": true});
+    let first = ledger
+        .command(
+            &key("cmd-1", "flags.set"),
+            &request,
+            set_flag(&ledger, "f1", true),
+        )
+        .unwrap();
+    let calls = Cell::new(0);
+    let again: harness_ledger::commands::Answer<String> = ledger
+        .command(&key("cmd-1", "flags.set"), &request, |tx| {
+            calls.set(calls.get() + 1);
+            set_flag(&ledger, "f2", false)(tx)
+        })
+        .unwrap();
+    assert!(again.replayed);
+    assert_eq!(again.value, first.value);
+    assert_eq!(calls.get(), 0, "the change of a repeat is not run");
+    assert_eq!(count(&home, "feature_flags"), 1);
+    assert_eq!(count(&home, "commands"), 1);
+}
+
+#[test]
+fn the_same_command_id_with_another_method_is_a_conflict() {
+    let (home, ledger) = fresh();
+    let request = json!({"flag_id": "f1", "enabled": true});
+    ledger
+        .command(
+            &key("cmd-1", "flags.set"),
+            &request,
+            set_flag(&ledger, "f1", true),
+        )
+        .unwrap();
+    let error = ledger
+        .command::<String, _>(&key("cmd-1", "profiles.stage"), &request, |_| {
+            panic!("a conflict is decided before the change")
+        })
+        .unwrap_err();
+    assert_eq!(error, LedgerError::CommandConflict);
+    assert_eq!(count(&home, "feature_flags"), 1);
+}
+
+#[test]
+fn the_same_command_id_with_other_content_is_a_conflict_and_changes_nothing() {
+    let (home, ledger) = fresh();
+    ledger
+        .command(
+            &key("cmd-1", "flags.set"),
+            &json!({"flag_id": "f1", "enabled": true}),
+            set_flag(&ledger, "f1", true),
+        )
+        .unwrap();
+    let error = ledger
+        .command::<String, _>(
+            &key("cmd-1", "flags.set"),
+            &json!({"flag_id": "f1", "enabled": false}),
+            |_| panic!("a conflict is decided before the change"),
+        )
+        .unwrap_err();
+    assert_eq!(error, LedgerError::CommandConflict);
+    assert_eq!(count(&home, "feature_flags"), 1);
+}
+
+#[test]
+fn a_change_that_fails_leaves_neither_the_change_nor_the_command() {
+    let (home, ledger) = fresh();
+    let request = json!({"flag_id": "f1"});
+    let result = ledger.command::<String, _>(&key("cmd-1", "flags.set"), &request, |tx| {
+        tx.execute(
+            "INSERT INTO feature_flags (flag_id, model_id, value_json, proven_benefit, times_fired_30d, updated_at)
+             VALUES ('f1', '*', 'true', 0, 0, 'now')",
+            [],
+        )?;
+        Err(LedgerError::ContractRule {
+            path: "/flag_id".into(),
+            message: "refused after the write".into(),
+        })
+    });
+    assert!(result.is_err());
+    assert_eq!(count(&home, "feature_flags"), 0);
+    assert_eq!(count(&home, "commands"), 0);
+    // The same command can run again, because nothing of the first call was kept.
+    let retry = ledger
+        .command(
+            &key("cmd-1", "flags.set"),
+            &request,
+            set_flag(&ledger, "f1", true),
+        )
+        .unwrap();
+    assert!(!retry.replayed);
+}
+
+#[test]
+fn the_same_command_id_of_another_principal_or_project_is_another_command() {
+    let (home, ledger) = fresh();
+    let request = json!({"flag_id": "f1", "enabled": true});
+    ledger
+        .command(
+            &key("cmd-1", "flags.set"),
+            &request,
+            set_flag(&ledger, "f1", true),
+        )
+        .unwrap();
+    let other_principal = CommandKey {
+        principal: "system".into(),
+        ..key("cmd-1", "flags.set")
+    };
+    let calls = AtomicUsize::new(0);
+    let answer = ledger
+        .command(&other_principal, &request, |tx| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            set_flag(&ledger, "f2", true)(tx)
+        })
+        .unwrap();
+    assert!(!answer.replayed);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(count(&home, "commands"), 2);
+}
+
+#[test]
+fn a_command_older_than_thirty_days_is_pruned_and_a_newer_one_stays() {
+    let (home, ledger, clock) = fresh_clocked();
+    let request: Value = json!({"flag_id": "old"});
+    ledger
+        .command(
+            &key("cmd-old", "flags.set"),
+            &request,
+            set_flag(&ledger, "old", true),
+        )
+        .unwrap();
+    clock.advance(31 * 24 * 60 * 60 * 1000);
+    ledger
+        .command(
+            &key("cmd-new", "flags.set"),
+            &json!({"flag_id": "new"}),
+            set_flag(&ledger, "new", true),
+        )
+        .unwrap();
+    let pruned = retention::prune_commands(&ledger).unwrap();
+    assert_eq!(pruned, 1);
+    assert_eq!(count(&home, "commands"), 1);
+    // A repeat after the pruning would run again; the retention is longer than any client's repeats.
+    assert_eq!(count(&home, "feature_flags"), 2);
+}

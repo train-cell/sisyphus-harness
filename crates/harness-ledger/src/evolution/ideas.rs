@@ -3,7 +3,7 @@
 
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
 /// The states of an idea.
@@ -41,9 +41,21 @@ pub struct IdeaCard {
     pub created_at: String,
 }
 
-/// Records an idea as new.
+/// Records an idea as new. The answer is the card as stored.
 pub fn add(
     ledger: &Ledger,
+    source_url: &str,
+    source_version: Option<&str>,
+    license: Option<&str>,
+    summary: &str,
+) -> Result<IdeaCard> {
+    ledger.write(|tx| add_in(ledger, tx, source_url, source_version, license, summary))
+}
+
+/// The change of `add`, inside a transaction that the caller holds.
+pub fn add_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
     source_url: &str,
     source_version: Option<&str>,
     license: Option<&str>,
@@ -57,48 +69,60 @@ pub fn add(
     }
     let now = ledger.now();
     let id = ledger.new_id("idea");
-    ledger.write(|tx| {
-        tx.execute(
-            "INSERT INTO idea_cards (idea_id, source_url, source_version, license, summary, state, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'new', ?6)",
-            params![id, source_url, source_version, license, summary, now],
-        )?;
-        load(tx, &id)
-    })
+    tx.execute(
+        "INSERT INTO idea_cards (idea_id, source_url, source_version, license, summary, state, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'new', ?6)",
+        params![id, source_url, source_version, license, summary, now],
+    )?;
+    load(tx, &id)
 }
 
-/// Moves an idea to a new state. Rejecting needs a reason.
+/// Moves an idea to a new state. Rejecting needs a reason. `expected` is the state the caller saw: another state
+/// now is `ERR_STALE_BASE`.
 pub fn move_to(
     ledger: &Ledger,
     idea_id: &str,
     to: IdeaState,
     reason: Option<&str>,
+    expected: Option<IdeaState>,
 ) -> Result<IdeaCard> {
-    ledger.write(|tx| {
-        let current = load(tx, idea_id)?;
-        let allowed = matches!(
-            (current.state, to),
-            (IdeaState::New, IdeaState::Testing | IdeaState::Rejected)
-                | (IdeaState::Testing, IdeaState::Adopted | IdeaState::Rejected)
-        );
-        if !allowed {
-            return Err(LedgerError::InvalidTransition {
-                from: state_text(current.state).into(),
-                to: state_text(to).into(),
-            });
-        }
-        if to == IdeaState::Rejected && reason.is_none() {
-            return Err(LedgerError::ContractRule {
-                path: "/reason".into(),
-                message: "a rejected idea has a reason".into(),
-            });
-        }
-        tx.execute(
-            "UPDATE idea_cards SET state = ?2, reason = COALESCE(?3, reason) WHERE idea_id = ?1",
-            params![idea_id, state_text(to), reason],
-        )?;
-        load(tx, idea_id)
-    })
+    ledger.write(|tx| move_to_in(tx, idea_id, to, reason, expected))
+}
+
+/// The change of `move_to`, inside a transaction that the caller holds.
+pub fn move_to_in(
+    tx: &Transaction<'_>,
+    idea_id: &str,
+    to: IdeaState,
+    reason: Option<&str>,
+    expected: Option<IdeaState>,
+) -> Result<IdeaCard> {
+    let current = load(tx, idea_id)?;
+    if expected.is_some_and(|expected| expected != current.state) {
+        return Err(LedgerError::StaleBase);
+    }
+    let allowed = matches!(
+        (current.state, to),
+        (IdeaState::New, IdeaState::Testing | IdeaState::Rejected)
+            | (IdeaState::Testing, IdeaState::Adopted | IdeaState::Rejected)
+    );
+    if !allowed {
+        return Err(LedgerError::InvalidTransition {
+            from: state_text(current.state).into(),
+            to: state_text(to).into(),
+        });
+    }
+    if to == IdeaState::Rejected && reason.is_none() {
+        return Err(LedgerError::ContractRule {
+            path: "/reason".into(),
+            message: "a rejected idea has a reason".into(),
+        });
+    }
+    tx.execute(
+        "UPDATE idea_cards SET state = ?2, reason = COALESCE(?3, reason) WHERE idea_id = ?1",
+        params![idea_id, state_text(to), reason],
+    )?;
+    load(tx, idea_id)
 }
 
 /// Reads one card.

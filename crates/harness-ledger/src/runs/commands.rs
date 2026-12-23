@@ -1,12 +1,11 @@
-//! Idempotent commands (decision 0002, "Commands are idempotent").
-//!
-//! The key of a command is the principal, the run and the command ID. It stores the SHA-256 of the
-//! canonical request. The same key with the same request returns the stored receipt. The same key with
-//! other content gives `ERR_COMMAND_CONFLICT`.
+//! Idempotent run commands (decision 0002, "Repeats"). The key of a run command is the principal and the command ID,
+//! and the method, in the command log of the ledger (`crate::commands`). The same key with the same request returns
+//! the stored receipt. The same key with another method or other content gives `ERR_COMMAND_CONFLICT`.
 
-use crate::codec::{from_stored, parse_stored};
-use crate::error::{LedgerError, Result};
-use rusqlite::{OptionalExtension, Transaction, params};
+use crate::codec::{canonical, from_stored, to_json};
+use crate::commands::{self, CommandKey as LogKey};
+use crate::error::Result;
+use rusqlite::{Connection, Transaction};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -28,59 +27,48 @@ pub struct Answer<T> {
     pub replayed: bool,
 }
 
+fn log_key(key: &CommandKey, method: &str) -> LogKey {
+    LogKey {
+        principal: key.principal.clone(),
+        project_id: String::new(),
+        command_id: key.command_id.clone(),
+        method: method.to_owned(),
+    }
+}
+
 /// The canonical digest of a request, which the key stores.
 pub(crate) fn request_digest(request: &serde_json::Value) -> String {
     crate::codec::digest(request)
 }
 
-/// The stored receipt of this key, when the key was used before with the same request. A key used with
-/// other content is a conflict.
+/// The stored receipt of this key, when the key was used before with the same request. The same key with
+/// other content, or with another method, is a conflict.
 pub(crate) fn lookup<T: DeserializeOwned>(
-    connection: &rusqlite::Connection,
+    connection: &Connection,
     key: &CommandKey,
-    run_id: &str,
+    method: &str,
     digest: &str,
 ) -> Result<Option<Answer<T>>> {
-    let stored: Option<(String, Option<String>)> = connection
-        .query_row(
-            "SELECT request_sha256, receipt_json FROM run_commands
-             WHERE principal = ?1 AND run_id = ?2 AND command_id = ?3",
-            params![key.principal, run_id, key.command_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let Some((stored_digest, receipt)) = stored else {
-        return Ok(None);
-    };
-    if stored_digest != digest {
-        return Err(LedgerError::CommandConflict);
+    match commands::lookup(connection, &log_key(key, method), digest)? {
+        None => Ok(None),
+        Some(text) => Ok(Some(Answer {
+            value: from_stored(&text)?,
+            replayed: true,
+        })),
     }
-    let text =
-        receipt.ok_or_else(|| LedgerError::Internal("a stored command has no receipt".into()))?;
-    // The stored receipt is JSON that this build wrote. Anything else is damage.
-    parse_stored(&text)?;
-    Ok(Some(Answer {
-        value: from_stored(&text)?,
-        replayed: true,
-    }))
 }
 
 /// Stores the key and its receipt, in the same transaction as the change that it answers.
 pub(crate) fn store<T: Serialize>(
     transaction: &Transaction<'_>,
     key: &CommandKey,
-    run_id: &str,
+    method: &str,
     digest: &str,
     receipt: &T,
     now: &str,
 ) -> Result<()> {
-    let text = crate::codec::canonical(&crate::codec::to_json(receipt)?);
-    transaction.execute(
-        "INSERT INTO run_commands (principal, command_id, run_id, request_sha256, receipt_json, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![key.principal, key.command_id, run_id, digest, text, now],
-    )?;
-    Ok(())
+    let text = canonical(&to_json(receipt)?);
+    commands::insert(transaction, &log_key(key, method), digest, Some(&text), now)
 }
 
 /// A new answer that this call made.

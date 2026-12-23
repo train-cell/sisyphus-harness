@@ -90,9 +90,11 @@ fn an_id_that_exists_is_a_conflict_and_a_missing_session_is_not_found() {
 fn an_archived_session_is_final() {
     let (_home, ledger) = fresh();
     sessions::create(&ledger, &new_session("session-one")).unwrap();
-    let archived = sessions::set_status(&ledger, "session-one", SessionStatus::Archived).unwrap();
+    let archived =
+        sessions::set_status(&ledger, "session-one", SessionStatus::Archived, None).unwrap();
     assert_eq!(archived.status, SessionStatus::Archived);
-    let error = sessions::set_status(&ledger, "session-one", SessionStatus::Active).unwrap_err();
+    let error =
+        sessions::set_status(&ledger, "session-one", SessionStatus::Active, None).unwrap_err();
     assert_eq!(error.code(), "ERR_INVALID_TRANSITION");
 }
 
@@ -393,5 +395,24 @@ fn polytonic_greek_is_found_by_its_plain_letters() {
             .unwrap()
             .len(),
         1
+    );
+}
+
+#[test]
+fn a_status_change_with_a_stale_expected_status_is_refused_and_changes_nothing() {
+    let (_home, ledger) = fresh();
+    sessions::create(&ledger, &new_session("session-stale")).unwrap();
+    // The caller saw the session as archived, but it is active: refused, and the status stays.
+    let refused = sessions::set_status(
+        &ledger,
+        "session-stale",
+        SessionStatus::Archived,
+        Some(SessionStatus::Archived),
+    )
+    .unwrap_err();
+    assert_eq!(refused.code(), "ERR_STALE_BASE");
+    assert_eq!(
+        sessions::get(&ledger, "session-stale").unwrap().status,
+        SessionStatus::Active
     );
 }

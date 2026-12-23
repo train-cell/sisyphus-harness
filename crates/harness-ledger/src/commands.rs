@@ -1,0 +1,123 @@
+//! The command log (decision 0002, "Repeats").
+//!
+//! A write with a command ID runs in one transaction together with its command row, so the change and its
+//! answer are kept together or not at all. A repeat with the same principal, project, command ID, method and
+//! canonical request returns the stored answer and changes nothing. The same key with another method or other
+//! content is `ERR_COMMAND_CONFLICT`. Rows are pruned after 30 days (`retention::prune_commands`).
+
+use crate::codec::{canonical, digest, from_stored, parse_stored, to_json};
+use crate::error::{LedgerError, Result};
+use crate::ledger::Ledger;
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+/// Who sent a write, the project it names, the ID the sender chose, and the method it calls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandKey {
+    /// The principal that sent the command, as the kernel names it.
+    pub principal: String,
+    /// The project the request names, or empty when it names none.
+    pub project_id: String,
+    /// The ID that the sender chose. A repeated command uses the same ID.
+    pub command_id: String,
+    /// The method. The same ID with another method is a conflict.
+    pub method: String,
+}
+
+/// An answer, and whether it came from the stored answer of an earlier identical command.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer<T> {
+    /// What the first call answered.
+    pub value: T,
+    /// True when no change was made, because the same command had been applied before.
+    pub replayed: bool,
+}
+
+impl Ledger {
+    /// Runs `change` and records its command in the same transaction. `change` returns the answer, which is
+    /// stored as it was given. A repeat returns the stored answer and does not run `change`.
+    pub fn command<T, F>(&self, key: &CommandKey, request: &Value, change: F) -> Result<Answer<T>>
+    where
+        T: Serialize + DeserializeOwned,
+        F: FnOnce(&Transaction<'_>) -> Result<T>,
+    {
+        let request_sha256 = digest(request);
+        self.write(|tx| {
+            if let Some(text) = lookup(tx, key, &request_sha256)? {
+                return Ok(Answer {
+                    value: from_stored(&text)?,
+                    replayed: true,
+                });
+            }
+            let value = change(tx)?;
+            let text = canonical(&to_json(&value)?);
+            insert(tx, key, &request_sha256, Some(&text), &self.now())?;
+            Ok(Answer {
+                value,
+                replayed: false,
+            })
+        })
+    }
+}
+
+/// The stored answer of this key, when it was used before with the same method and request. The same key with
+/// another method or other content is a conflict.
+pub(crate) fn lookup(
+    connection: &Connection,
+    key: &CommandKey,
+    request_sha256: &str,
+) -> Result<Option<String>> {
+    let stored: Option<(String, String, String, Option<String>)> = connection
+        .query_row(
+            "SELECT method, request_sha256, status, answer_json FROM commands
+             WHERE principal = ?1 AND project_id = ?2 AND command_id = ?3",
+            params![key.principal, key.project_id, key.command_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    let Some((method, stored_sha256, status, answer)) = stored else {
+        return Ok(None);
+    };
+    if method != key.method || stored_sha256 != request_sha256 {
+        return Err(LedgerError::CommandConflict);
+    }
+    let text = match (status.as_str(), answer) {
+        ("done", Some(text)) => text,
+        // An intent is finished by the store's recovery before the kernel serves; it is never a replay.
+        _ => {
+            return Err(LedgerError::Internal(
+                "a command is still in progress".into(),
+            ));
+        }
+    };
+    // The stored answer is JSON that this build wrote. Anything else is damage.
+    parse_stored(&text)?;
+    Ok(Some(text))
+}
+
+/// Stores a command and its answer. `None` answers an intent that is finished later.
+pub(crate) fn insert(
+    transaction: &Transaction<'_>,
+    key: &CommandKey,
+    request_sha256: &str,
+    answer: Option<&str>,
+    now: &str,
+) -> Result<()> {
+    transaction.execute(
+        "INSERT INTO commands (principal, project_id, command_id, method, request_sha256, status, answer_json, created_utc)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            key.principal,
+            key.project_id,
+            key.command_id,
+            key.method,
+            request_sha256,
+            if answer.is_some() { "done" } else { "intent" },
+            answer,
+            now
+        ],
+    )?;
+    Ok(())
+}

@@ -340,15 +340,15 @@ fn an_idea_is_untrusted_text_with_a_secure_source_and_a_rejection_needs_a_reason
     .unwrap();
     assert_eq!(card.state, IdeaState::New);
     assert_eq!(
-        ideas::move_to(&ledger, &card.idea_id, IdeaState::Adopted, None)
+        ideas::move_to(&ledger, &card.idea_id, IdeaState::Adopted, None, None)
             .unwrap_err()
             .code(),
         "ERR_INVALID_TRANSITION",
         "an idea is tested before it is adopted"
     );
-    ideas::move_to(&ledger, &card.idea_id, IdeaState::Testing, None).unwrap();
+    ideas::move_to(&ledger, &card.idea_id, IdeaState::Testing, None, None).unwrap();
     assert_eq!(
-        ideas::move_to(&ledger, &card.idea_id, IdeaState::Rejected, None)
+        ideas::move_to(&ledger, &card.idea_id, IdeaState::Rejected, None, None)
             .unwrap_err()
             .code(),
         "ERR_CONTRACT_RULE"
@@ -358,6 +358,7 @@ fn an_idea_is_untrusted_text_with_a_secure_source_and_a_rejection_needs_a_reason
         &card.idea_id,
         IdeaState::Rejected,
         Some("δεν ταιριάζει"),
+        None,
     )
     .unwrap();
     assert_eq!(rejected.reason.as_deref(), Some("δεν ταιριάζει"));
@@ -412,5 +413,36 @@ fn a_pinned_organ_is_never_archived_or_disabled_by_homeostasis() {
     assert_eq!(
         organs::get(&ledger, "unused-one").unwrap().invocations_30d,
         3
+    );
+}
+
+#[test]
+fn a_resolve_with_a_stale_expected_state_is_refused_and_changes_nothing() {
+    let (_home, ledger) = fresh();
+    let card = ideas::add(&ledger, "https://example.org/stale", None, None, "σύνοψη").unwrap();
+    ideas::move_to(
+        &ledger,
+        &card.idea_id,
+        IdeaState::Testing,
+        None,
+        Some(IdeaState::New),
+    )
+    .unwrap();
+    // The caller still believes the idea is new: the state moved on, so the move is refused.
+    assert_eq!(
+        ideas::move_to(
+            &ledger,
+            &card.idea_id,
+            IdeaState::Testing,
+            None,
+            Some(IdeaState::New)
+        )
+        .unwrap_err()
+        .code(),
+        "ERR_STALE_BASE"
+    );
+    assert_eq!(
+        ideas::get(&ledger, &card.idea_id).unwrap().state,
+        IdeaState::Testing
     );
 }

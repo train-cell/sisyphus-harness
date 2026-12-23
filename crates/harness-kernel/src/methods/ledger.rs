@@ -1,9 +1,10 @@
 //! `ledger.*` handlers: thin functions over the ledger's sessions (plan Appendix B). Only the system
 //! principal may call them (table), so a caller of another kind never reaches this code.
 
-use super::{Context, id_param, ledger_call, only_keys};
+use super::{Context, id_param, ledger_call, only_keys, write};
 use crate::errors::KernelError;
 use harness_ledger::entries::NewEntry;
+use harness_ledger::error::LedgerError;
 use harness_ledger::handoffs::NewHandoff;
 use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::snapshots::NewSnapshot;
@@ -47,8 +48,12 @@ pub fn session_create(context: &Context<'_>, params: &Value) -> Result<Value, Ke
     if let Some(project) = request.project_id.as_deref() {
         context.check_project_claim(project)?;
     }
-    let record = sessions::create(&context.app.ledger, &request).map_err(KernelError::from)?;
-    to_value(&record)
+    write(
+        context,
+        "ledger.session_create",
+        params,
+        |ledger, tx, request: NewSession| stored(&sessions::create_in(ledger, tx, &request)?),
+    )
 }
 
 /// `ledger.session_get`: one session.
@@ -92,17 +97,35 @@ fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, KernelError> {
     serde_json::to_value(value).map_err(|_| KernelError::internal())
 }
 
+/// A stored record as the answer of a write's change.
+fn stored<T: Serialize>(value: &T) -> harness_ledger::error::Result<Value> {
+    serde_json::to_value(value)
+        .map_err(|_| LedgerError::Internal("a stored record does not serialize".into()))
+}
+
 /// `ledger.session_update`: the status of one session.
 #[derive(Serialize, Deserialize)]
 struct SessionUpdate {
     session_id: String,
     status: SessionStatus,
+    expected: Option<SessionStatus>,
 }
 
 pub fn session_update(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: SessionUpdate| {
-        sessions::set_status(ledger, &request.session_id, request.status)
-    })
+    write(
+        context,
+        "ledger.session_update",
+        params,
+        |ledger, tx, request: SessionUpdate| {
+            stored(&sessions::set_status_in(
+                ledger,
+                tx,
+                &request.session_id,
+                request.status,
+                request.expected,
+            )?)
+        },
+    )
 }
 
 #[derive(Serialize, Deserialize)]
@@ -160,9 +183,20 @@ struct ForkRequest {
 }
 
 pub fn fork_session(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: ForkRequest| {
-        sessions::fork(ledger, &request.source_id, request.at_turn, request.new_id)
-    })
+    write(
+        context,
+        "ledger.fork_session",
+        params,
+        |ledger, tx, request: ForkRequest| {
+            stored(&sessions::fork_in(
+                ledger,
+                tx,
+                &request.source_id,
+                request.at_turn,
+                request.new_id,
+            )?)
+        },
+    )
 }
 
 #[derive(Serialize, Deserialize)]
@@ -173,10 +207,30 @@ struct AppendText {
 }
 
 pub fn append_stream_event(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: AppendText| {
-        stream::append_text(ledger, &request.run_id, request.lease_epoch, &request.text)
+    // Token frames are shed on low disk, before the write that would be refused: nothing is stored or counted.
+    if context
+        .app
+        .ledger
+        .disk_is_low()
+        .map_err(KernelError::from)?
+    {
+        return Ok(json!({"written": 0, "replayed": false}));
+    }
+    write(
+        context,
+        "ledger.append_stream_event",
+        params,
+        |ledger, tx, request: AppendText| {
+            stream::append_text_in(
+                ledger,
+                tx,
+                &request.run_id,
+                request.lease_epoch,
+                &request.text,
+            )
             .map(|answer| json!({"written": answer.value, "replayed": answer.replayed}))
-    })
+        },
+    )
 }
 
 #[derive(Serialize, Deserialize)]
@@ -201,16 +255,24 @@ struct OutboxRequest {
 }
 
 pub fn outbox_enqueue(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: OutboxRequest| {
-        outbox::enqueue(
-            ledger,
-            &request.target,
-            &request.key,
-            &request.payload,
-            &request.next_retry_utc,
-        )
-        .map(|(record, created)| json!({"outbox": record, "created": created}))
-    })
+    write(
+        context,
+        "ledger.outbox_enqueue",
+        params,
+        |ledger, tx, request: OutboxRequest| {
+            outbox::enqueue_in(
+                ledger,
+                tx,
+                &request.target,
+                &request.key,
+                &request.payload,
+                &request.next_retry_utc,
+            )
+            .and_then(|(record, created)| {
+                Ok(json!({"outbox": stored(&record)?, "created": created}))
+            })
+        },
+    )
 }
 
 #[derive(Serialize, Deserialize)]
@@ -219,9 +281,12 @@ struct OutboxAck {
 }
 
 pub fn outbox_ack(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: OutboxAck| {
-        outbox::ack(ledger, &request.outbox_id)
-    })
+    write(
+        context,
+        "ledger.outbox_ack",
+        params,
+        |_, tx, request: OutboxAck| stored(&outbox::ack_in(tx, &request.outbox_id)?),
+    )
 }
 
 #[derive(Serialize, Deserialize)]
@@ -264,39 +329,81 @@ pub fn session_search(context: &Context<'_>, params: &Value) -> Result<Value, Ke
 struct NoParams {}
 
 pub fn prune_expired(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, _request: NoParams| {
-        retention::prune_expired(ledger)
-    })
+    write(
+        context,
+        "ledger.prune_expired",
+        params,
+        |ledger, tx, _request: NoParams| stored(&retention::prune_expired_in(ledger, tx)?),
+    )
 }
 
 pub fn record_telemetry(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: NewTelemetry| {
-        telemetry::record(ledger, &request)
-    })
+    // Diagnostics are shed on low disk, before the write that would be refused: the answer is null, as for a shed one.
+    if context
+        .app
+        .ledger
+        .disk_is_low()
+        .map_err(KernelError::from)?
+    {
+        return Ok(Value::Null);
+    }
+    write(
+        context,
+        "ledger.record_telemetry",
+        params,
+        |ledger, tx, request: NewTelemetry| stored(&telemetry::record_in(ledger, tx, &request)?),
+    )
 }
 
 pub fn write_span(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: NewSpan| {
-        spans::write(ledger, &request)
-    })
+    // Diagnostics are shed on low disk, before the write that would be refused: the answer is null, as for a shed one.
+    if context
+        .app
+        .ledger
+        .disk_is_low()
+        .map_err(KernelError::from)?
+    {
+        return Ok(Value::Null);
+    }
+    write(
+        context,
+        "ledger.write_span",
+        params,
+        |ledger, tx, request: NewSpan| stored(&spans::write_in(ledger, tx, &request)?),
+    )
 }
 
 pub fn save_turn_snapshot(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: NewSnapshot| {
-        snapshots::save(ledger, &request)
-            .map(|(record, created)| json!({"snapshot": record, "created": created}))
-    })
+    write(
+        context,
+        "ledger.save_turn_snapshot",
+        params,
+        |ledger, tx, request: NewSnapshot| {
+            snapshots::save_in(ledger, tx, &request).and_then(|(record, created)| {
+                Ok(json!({"snapshot": stored(&record)?, "created": created}))
+            })
+        },
+    )
 }
 
 pub fn save_handoff(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: NewHandoff| {
-        handoffs::write(ledger, &request)
-            .map(|(record, created)| json!({"handoff": record, "created": created}))
-    })
+    write(
+        context,
+        "ledger.save_handoff",
+        params,
+        |ledger, tx, request: NewHandoff| {
+            handoffs::write_in(ledger, tx, &request).and_then(|(record, created)| {
+                Ok(json!({"handoff": stored(&record)?, "created": created}))
+            })
+        },
+    )
 }
 
 pub fn append_entry(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: NewEntry| {
-        entries::append(ledger, &request)
-    })
+    write(
+        context,
+        "ledger.append_entry",
+        params,
+        |ledger, tx, request: NewEntry| stored(&entries::append_in(ledger, tx, &request)?),
+    )
 }

@@ -24,24 +24,8 @@ pub struct Page<T> {
     pub next_cursor: Option<String>,
 }
 
-/// One feature flag, as stored for one model. `model_id` is `*` for every model.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct FlagRow {
-    /// The flag.
-    pub flag_id: String,
-    /// The model, or `*`.
-    pub model_id: String,
-    /// The stored value.
-    pub value: Value,
-    /// Whether the flag has proven a benefit.
-    pub proven_benefit: bool,
-    /// The run that proved it, if any.
-    pub evidence_run_id: Option<String>,
-    /// How often the flag fired in the last 30 days.
-    pub times_fired_30d: i64,
-    /// When it last changed.
-    pub updated_at: String,
-}
+/// One flag row of a page, which is the contract `FeatureFlag`.
+pub type FlagRow = crate::flags::FlagRecord;
 
 /// Checks a limit: one to `MAX_LIMIT` records.
 fn check_limit(limit: u32) -> Result<usize> {
@@ -177,7 +161,7 @@ pub fn flags(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Page<Fl
     let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
     let mut rows = ledger.read(|connection| {
         let mut statement = connection.prepare(
-            "SELECT flag_id, model_id, value_json, proven_benefit, evidence_run_id, times_fired_30d, updated_at
+            "SELECT flag_id, model_id, value_json, default_value_json, proven_benefit, evidence_run_id, times_fired_30d, updated_at
              FROM feature_flags
              WHERE flag_id > ?1 OR (flag_id = ?1 AND model_id > ?2)
              ORDER BY flag_id, model_id LIMIT ?3",
@@ -185,14 +169,16 @@ pub fn flags(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Page<Fl
         let rows = statement
             .query_map(params![flag_after, model_after, fetch], |row| {
                 let value_text: String = row.get(2)?;
+                let default_text: String = row.get(3)?;
                 Ok(FlagRow {
                     flag_id: row.get(0)?,
                     model_id: row.get(1)?,
                     value: serde_json::from_str(&value_text).unwrap_or(Value::Null),
-                    proven_benefit: row.get::<_, i64>(3)? == 1,
-                    evidence_run_id: row.get(4)?,
-                    times_fired_30d: row.get(5)?,
-                    updated_at: row.get(6)?,
+                    default_value: serde_json::from_str(&default_text).unwrap_or(Value::Null),
+                    proven_benefit: row.get::<_, i64>(4)? == 1,
+                    evidence_run_id: row.get(5)?,
+                    times_fired_30d: row.get(6)?,
+                    updated_at: row.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

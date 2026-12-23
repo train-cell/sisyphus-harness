@@ -46,21 +46,25 @@ fn seed_three_of_each(home: &Home) {
     ] {
         let made = system.call(
             "cron.register",
-            json!({"job_id": job, "name": name, "schedule_expr": "0 2 * * *", "timezone": "Europe/Athens", "origin": "human", "blueprint_sha256": "ab".repeat(32), "delivery_channel": null, "quiet_hours": null, "next_run_utc": null}),
+            json!({"job_id": job, "name": name, "trigger": {"kind": "cron_expression", "expression": "0 2 * * *"}, "missed_run_policy": "skip", "permissions": [], "timezone": "Europe/Athens", "origin_kind": "human", "blueprint_sha256": "ab".repeat(32), "delivery_channel": null, "quiet_hours": null, "next_run_utc": null}),
         );
         assert_eq!(made["result"]["job_id"], json!(job), "registered: {made}");
     }
-    for (flag, model) in [("flag-a", "*"), ("flag-b", "*"), ("flag-c", "model-b")] {
+    for (flag, model) in [
+        ("lab.flag_a", "*"),
+        ("lab.flag_b", "*"),
+        ("lab.flag_c", "model-b"),
+    ] {
         let set = system.call(
             "flags.set",
-            json!({"flag_id": flag, "model_id": model, "enabled": true, "proven_benefit": false, "evidence_run_id": null}),
+            json!({"flag_id": flag, "model_id": model, "value": {"kind": "switch", "value": true}, "default_value": {"kind": "switch", "value": false}, "proven_benefit": false, "evidence_run_id": null}),
         );
-        assert_eq!(set["result"]["saved"], json!(true), "set: {set}");
+        assert_eq!(set["result"]["flag_id"], json!(flag), "set: {set}");
     }
     for id in ["profile-a", "profile-b", "profile-c"] {
         let staged = system.call(
             "profiles.stage",
-            json!({"profile_id": id, "model_id": "model-a", "model_version": "2026-01", "settings": {"temperature": 0.2}}),
+            json!({"profile_id": id, "model_id": "model-a", "model_version": "2026-01", "settings": profile_settings()}),
         );
         assert!(staged.get("result").is_some(), "staged: {staged}");
     }
@@ -110,7 +114,7 @@ fn the_registry_lists_read_every_record_once_in_pages() {
     let flags = all_pages(&mut owner, "flags.list", "flag_id", 2);
     assert_eq!(
         flags,
-        vec!["flag-a", "flag-b", "flag-c"],
+        vec!["lab.flag_a", "lab.flag_b", "lab.flag_c"],
         "one page of two, then one"
     );
     assert_eq!(
@@ -173,6 +177,8 @@ fn a_recorded_cron_execution_is_for_the_system_and_a_repeat_answers_the_first_ti
         "the owner may not record: {refused}"
     );
     let mut system = system(&home);
+    let mut params = params;
+    params["command_id"] = json!("cmd-exec-1");
     let recorded = system.call("cron.record_execution", params.clone());
     assert_eq!(
         recorded["result"]["status"],
@@ -182,14 +188,26 @@ fn a_recorded_cron_execution_is_for_the_system_and_a_repeat_answers_the_first_ti
     // A repeat with the same request answers the first time, and changes nothing (decision 0002, "Repeats").
     let again = system.call("cron.record_execution", params.clone());
     assert_eq!(again["result"], recorded["result"], "a repeat: {again}");
-    // Other content under the same moment is a conflict: the moment is taken.
-    let mut other = params;
+    // The same command with other content is a command conflict, and changes nothing.
+    let mut other = params.clone();
     other["tokens_used"] = json!(999_999);
     let conflict = system.call("cron.record_execution", other);
     assert_eq!(
         code(&conflict),
         json!("ERR_COMMAND_CONFLICT"),
-        "the moment is taken: {conflict}"
+        "other content under the command: {conflict}"
+    );
+    // Another command for the same moment finds the moment taken: a conflict too.
+    let mut fresh = params;
+    fresh
+        .as_object_mut()
+        .expect("an object")
+        .remove("command_id");
+    let taken = system.call("cron.record_execution", fresh);
+    assert_eq!(
+        code(&taken),
+        json!("ERR_COMMAND_CONFLICT"),
+        "the moment is taken: {taken}"
     );
     let wrong = system.call("cron.record_execution", json!({"job_id": "job-b", "scheduled_utc": "yesterday", "started_utc": "2026-03-29T00:30:00.000Z", "finished_utc": "2026-03-29T00:31:00.000Z", "ok": true, "tokens_used": 0}));
     assert_eq!(code(&wrong), json!("ERR_CONTRACT_RULE"), "{wrong}");
@@ -245,4 +263,13 @@ fn probation_is_listed_for_the_owner_and_the_index_is_synced_by_the_system() {
     let synced = system(&home).call("memory.index_sync", json!({"project_id": "proj-alpha"}));
     assert_eq!(synced["result"]["indexed"], json!(1), "{synced}");
     assert_eq!(synced["result"]["removed"], json!(0), "{synced}");
+}
+
+/// The settings of a model profile: the schema's own example, which is every member of `ProfileSettings`.
+fn profile_settings() -> Value {
+    let example: Value = serde_json::from_str(include_str!(
+        "../../../schemas/examples/model-profile/good/model-profile-unverified-replace.json"
+    ))
+    .expect("the example is JSON");
+    example["value"]["settings"].clone()
 }

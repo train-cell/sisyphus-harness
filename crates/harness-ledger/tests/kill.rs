@@ -141,7 +141,7 @@ fn a_submit_killed_at_each_point_is_either_absent_or_complete_and_a_retry_gives_
             "{point}: wrong outcome"
         );
         assert_eq!(
-            count(&home, "run_commands"),
+            count(&home, "commands"),
             i64::from(committed),
             "{point}: receipt and run disagree"
         );

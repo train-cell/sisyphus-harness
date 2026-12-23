@@ -6,7 +6,7 @@
 mod common;
 
 use common::fresh;
-use harness_ledger::cron::{self, NewJob, OriginKind};
+use harness_ledger::cron::{self, MissedRunPolicy, NewJob, OriginKind};
 use harness_ledger::evolution::ideas;
 use harness_ledger::flags::{self, FlagSetting};
 use harness_ledger::lists;
@@ -18,12 +18,14 @@ fn job(name: &str) -> NewJob {
     NewJob {
         job_id: None,
         name: name.into(),
-        schedule_expr: "30 0 * * *".into(),
+        trigger: serde_json::json!({"kind": "cron_expression", "expression": "30 0 * * *"}),
         timezone: "Europe/Athens".into(),
-        origin: OriginKind::Human,
+        origin_kind: OriginKind::Human,
         blueprint_sha256: common::hash_of(name),
         delivery_channel: None,
         quiet_hours: None,
+        missed_run_policy: MissedRunPolicy::Skip,
+        permissions: serde_json::json!([]),
         next_run_utc: None,
     }
 }
@@ -87,7 +89,9 @@ fn feature_flags_are_listed_by_flag_and_model_with_a_cursor() {
             &FlagSetting {
                 flag_id: flag.into(),
                 model_id: model.into(),
-                enabled: true,
+                value: switch(true),
+                default_value: switch(false),
+                expected: None,
                 proven_benefit: false,
                 evidence_run_id: None,
             },
@@ -107,7 +111,7 @@ fn feature_flags_are_listed_by_flag_and_model_with_a_cursor() {
 fn model_profiles_and_idea_cards_are_listed_in_pages() {
     let (_home, ledger) = fresh();
     for id in ["profile-a", "profile-b"] {
-        profiles::register(&ledger, id, "model-one", "2026-12", &json!({ "ctx": 8192 })).unwrap();
+        profiles::stage(&ledger, &staging(id, &json!({ "ctx": 8192 }), None)).unwrap();
     }
     let page = lists::profiles(&ledger, 1, None).unwrap();
     assert_eq!(page.items.len(), 1);
@@ -183,4 +187,18 @@ fn the_index_sync_removes_an_orphaned_row_and_reports_an_unindexed_note() {
         vec![kept.note_id],
         "the note without an index row is reported"
     );
+}
+
+fn staging(id: &str, settings: &serde_json::Value, expected: Option<&str>) -> profiles::Staging {
+    profiles::Staging {
+        profile_id: id.into(),
+        model_id: "model-one".into(),
+        model_version: "2026-12".into(),
+        settings: settings.clone(),
+        expected: expected.map(str::to_owned),
+    }
+}
+
+fn switch(on: bool) -> serde_json::Value {
+    serde_json::json!({"kind": "switch", "value": on})
 }
