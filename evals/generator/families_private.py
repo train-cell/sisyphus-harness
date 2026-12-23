@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from generator_kit import (
+from harness_eval.drafts import (
     CLOSING,
     LEFT_OUT,
     Draft,
