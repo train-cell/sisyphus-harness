@@ -7,12 +7,17 @@ there too. Nothing here changes a file.
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import sysconfig
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness_eval.arena.errors import ArenaError
+from harness_eval.graders.processes import START
+
+START_LIMIT_S = 60
 # Compiled files are left out, because Python writes them itself. A `.DS_Store` comes from macOS.
 IGNORED = frozenset({"__pycache__", ".DS_Store"})
 # Tests of the standard library: many files, and no program loads them.
@@ -72,8 +77,27 @@ def own_installation() -> Installation:
             base / "lib" / shared,
             # It stands before the standard library in the search path, and mostly does not exist.
             *(Path(entry) for entry in sys.path if entry.endswith(".zip")),
+            *_compiled_for_the_start_program(),
         ),
     )
+
+
+def _compiled_for_the_start_program() -> tuple[Path, ...]:
+    """The compiled files that count all the same. The grader starts each judged program through a
+    few lines of Python. They run outside of the wall, read these files, and what they print counts
+    as a report of the judged code. Once a file is there, Python does not write it again."""
+    imports = START.partition("\n")[0]
+    show = "for module in list(sys.modules.values()):\n    print(getattr(module, '__cached__', ''))"
+    done = subprocess.run(
+        [os.path.realpath(sys.executable), "-I", "-S", "-c", f"{imports}\n{show}"],
+        capture_output=True,
+        text=True,
+        timeout=START_LIMIT_S,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise ArenaError("ERR_TOOL_MISSING", "the Python of the grader does not start here")
+    return tuple(Path(line) for line in done.stdout.split("\n") if line.endswith(".pyc"))
 
 
 def _outermost(names: list[str]) -> tuple[Path, ...]:
