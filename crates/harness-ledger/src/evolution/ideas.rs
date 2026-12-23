@@ -37,6 +37,8 @@ pub struct IdeaCard {
     pub state: IdeaState,
     /// Why it was rejected or adopted.
     pub reason: Option<String>,
+    /// When it was recorded (UTC, RFC 3339).
+    pub created_at: String,
 }
 
 /// Records an idea as new.
@@ -120,7 +122,7 @@ fn load(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<IdeaCard> {
 fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<IdeaCard> {
     connection
         .query_row(
-            "SELECT idea_id, source_url, source_version, license, summary, state, reason FROM idea_cards WHERE idea_id = ?1",
+            "SELECT idea_id, source_url, source_version, license, summary, state, reason, created_at FROM idea_cards WHERE idea_id = ?1",
             [id],
             |row| {
                 let state: String = row.get(5)?;
@@ -137,6 +139,7 @@ fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<IdeaCard> {
                         _ => IdeaState::New,
                     },
                     reason: row.get(6)?,
+                    created_at: row.get(7)?,
                 })
             },
         )

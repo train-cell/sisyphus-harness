@@ -21,6 +21,53 @@ pub struct FakeHolder {
 pub fn hold_lock_and_answer(home: &Home, major: u32) -> FakeHolder {
     let run = home.path().join("run");
     std::fs::create_dir_all(&run).expect("the run folder");
+    let lock = take_lock(home);
+    let socket = home.socket();
+    std::fs::remove_file(&socket).ok();
+    let listener = UnixListener::bind(&socket).expect("the fake socket binds");
+    std::thread::spawn(move || serve(listener, major));
+    FakeHolder { _lock: lock }
+}
+
+/// Holds the instance lock of `home`, with a socket, until a client has tried that socket. Then the socket
+/// closes, and the lock is released `linger` later. This is the order of a dying kernel: its sockets go before its
+/// lock does. The returned thread ends when the lock is released.
+pub fn hold_lock_until_a_client_tries_the_socket(
+    home: &Home,
+    linger: std::time::Duration,
+) -> std::thread::JoinHandle<()> {
+    let run = home.path().join("run");
+    std::fs::create_dir_all(&run).expect("the run folder");
+    let lock = take_lock(home);
+    let socket = home.socket();
+    std::fs::remove_file(&socket).ok();
+    let listener = UnixListener::bind(&socket).expect("the holder's socket binds");
+    listener
+        .set_nonblocking(true)
+        .expect("the holder's socket is polled");
+    std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    drop(stream);
+                    break;
+                }
+                Err(_) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+        drop(listener);
+        std::fs::remove_file(&socket).ok();
+        std::thread::sleep(linger);
+        drop(lock);
+    })
+}
+
+/// Takes the exclusive instance lock of `home`, which must be free.
+fn take_lock(home: &Home) -> Flock<File> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -29,13 +76,8 @@ pub fn hold_lock_and_answer(home: &Home, major: u32) -> FakeHolder {
         .mode(0o600)
         .open(home.lock())
         .expect("the lock file");
-    let lock = Flock::lock(file, FlockArg::LockExclusiveNonblock)
-        .unwrap_or_else(|(_, error)| panic!("the lock is free: {error}"));
-    let socket = home.socket();
-    std::fs::remove_file(&socket).ok();
-    let listener = UnixListener::bind(&socket).expect("the fake socket binds");
-    std::thread::spawn(move || serve(listener, major));
-    FakeHolder { _lock: lock }
+    Flock::lock(file, FlockArg::LockExclusiveNonblock)
+        .unwrap_or_else(|(_, error)| panic!("the lock is free: {error}"))
 }
 
 fn serve(listener: UnixListener, major: u32) {

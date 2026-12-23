@@ -156,7 +156,9 @@ fn greek_text_is_stored_as_written() {
 /// The tables that the ledger adds beyond Appendix A, each with its decision. Decision 0002 ("Blobs and projects")
 /// adds `blob_access`, because one content can be stored by several projects and Appendix A has one row per content.
 /// Decision D12 adds `otel_span_days`, the daily totals of old spans, which Appendix A would put in `telemetry_events`.
-const EXTRA_TABLES: [&str; 2] = ["blob_access", "otel_span_days"];
+/// The tables beyond Appendix A: `blob_access` and `otel_span_days` (decision 0002), and `request_keys`, the first
+/// answer of a write with a same-key repeat rule (decision 0002, "Repeats").
+const EXTRA_TABLES: [&str; 3] = ["blob_access", "otel_span_days", "request_keys"];
 
 #[test]
 fn the_only_tables_beyond_appendix_a_are_decided_ones() {

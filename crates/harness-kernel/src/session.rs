@@ -6,7 +6,8 @@ use crate::app::App;
 use crate::envelope::{failure, id_of, notification, success};
 use crate::errors::KernelError;
 use crate::methods::{self, Context, Handler};
-use crate::table::{self, Scope, State, Who};
+use crate::same_key;
+use crate::table::{self, Repeat, Scope, State, Who};
 use crate::tokens::{RunClaims, TokenError};
 use harness_ledger::runs;
 use harness_protocol::contracts_generated::rpc_generated::Handshake;
@@ -399,7 +400,13 @@ impl Session {
                     principal: &principal,
                     caller: claims,
                 };
-                match handler(&context, params) {
+                let outcome = match table::find(method).map(|spec| spec.repeat) {
+                    Some(Repeat::SameKey(keys)) => {
+                        same_key::run(&context, handler, method, keys, params)
+                    }
+                    _ => handler(&context, params),
+                };
+                match outcome {
                     Ok(value) => match answer::answer(method, value) {
                         Ok(value) => {
                             self.subscribe_if_asked(method, params, &value);

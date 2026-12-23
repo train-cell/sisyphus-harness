@@ -28,6 +28,7 @@ pub mod migrate;
 mod open;
 pub mod outbox;
 pub mod profiles;
+pub mod request_keys;
 pub mod retention;
 pub mod routes;
 pub mod runs;

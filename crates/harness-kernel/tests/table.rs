@@ -6,7 +6,9 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 use harness_kernel::methods;
-use harness_kernel::table::{METHODS, State, find, offered_namespaces};
+use harness_kernel::table::{
+    Answer, METHODS, Params, Repeat, SHAPES, State, find, offered_namespaces,
+};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -190,49 +192,108 @@ fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
 /// Every method of the table names its answer. A registered method with an untyped answer says why, and every
 /// contract type that the table names exists in the schemas.
 #[test]
-fn every_method_names_its_answer_and_every_named_type_exists() {
-    use harness_kernel::table::{Answer, Part};
+fn every_method_names_its_types_and_every_named_type_exists() {
     let types = harness_protocol::schema::definitions().expect("the schemas load");
-    let exists = |name: &str| types.contains_key(name);
-    for spec in METHODS {
-        match spec.answer {
-            Answer::Unset => panic!("{} names no answer", spec.name),
-            Answer::Untyped(reason) => assert!(
-                !reason.trim().is_empty(),
-                "{} has an untyped answer and no reason",
-                spec.name
-            ),
-            Answer::Whole(name) => assert!(exists(name), "{}: no type {name}", spec.name),
-            Answer::Parts(parts) => {
-                assert!(!parts.is_empty(), "{} names no part", spec.name);
-                for Part { path, contract, .. } in parts {
-                    assert!(
-                        exists(contract),
-                        "{}: {path} has no type {contract}",
-                        spec.name
-                    );
-                    assert!(!path.is_empty(), "{}: a part has a path", spec.name);
-                }
-            }
+    for spec in METHODS
+        .iter()
+        .filter(|spec| spec.state == State::Registered)
+    {
+        assert!(
+            !matches!(spec.answer, Answer::Unset),
+            "{} names no answer",
+            spec.name
+        );
+        assert!(
+            !matches!(spec.params, Params::Unset),
+            "{} names no params",
+            spec.name
+        );
+        if let Answer::Shape(name) = spec.answer {
+            assert!(known_type(name, types), "{}: no type {name}", spec.name);
         }
-        if let Some(name) = spec.params {
-            assert!(exists(name), "{}: params have no type {name}", spec.name);
+        if let Answer::Refused(reason) = spec.answer {
+            assert!(
+                !reason.trim().is_empty(),
+                "{} is refused without a reason",
+                spec.name
+            );
+        }
+        if let Params::Shape(name) = spec.params {
+            assert!(
+                known_type(name, types),
+                "{}: params have no type {name}",
+                spec.name
+            );
+        }
+    }
+    for shape in SHAPES {
+        for (member, ty) in shape.fields {
+            assert!(
+                known_type(ty, types),
+                "{}.{member}: no type {ty}",
+                shape.name
+            );
         }
     }
 }
 
-/// Only a write takes a command id, and the methods that take one are the ones that answer a repeated command with
-/// the first answer.
+/// A type as the method table writes it: a contract type, a shape, a primitive, or one of the forms `[T]`, `T|null`
+/// and `?T` around one of those.
+fn known_type(name: &str, types: &std::collections::BTreeMap<String, serde_json::Value>) -> bool {
+    if let Some(inner) = name
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
+        return known_type(inner, types);
+    }
+    if let Some(inner) = name
+        .strip_suffix("|null")
+        .or_else(|| name.strip_prefix('?'))
+    {
+        return known_type(inner, types);
+    }
+    matches!(
+        name,
+        "boolean" | "integer" | "number" | "string" | "any" | "object"
+    ) || types.contains_key(name)
+        || SHAPES.iter().any(|shape| shape.name == name)
+}
+
 #[test]
-fn a_command_id_is_taken_only_by_a_write_and_the_three_commands_take_one() {
+fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
+    // Point 15: a write says what a repeat does; a read is a plain read. Only the three commands take a command id.
     let taking: Vec<&str> = METHODS
         .iter()
-        .filter(|spec| spec.command_id)
+        .filter(|spec| spec.repeat == Repeat::CommandId)
         .map(|spec| spec.name)
         .collect();
     assert_eq!(taking, vec!["run.submit", "run.cancel", "run.resume"]);
-    for spec in METHODS.iter().filter(|spec| spec.command_id) {
-        assert!(spec.writes, "{} takes a command id and writes", spec.name);
+    for spec in METHODS
+        .iter()
+        .filter(|spec| spec.state == State::Registered)
+    {
+        if spec.writes {
+            assert_ne!(
+                spec.repeat,
+                Repeat::Read,
+                "{} writes and names no repeat rule",
+                spec.name
+            );
+        } else {
+            assert_eq!(
+                spec.repeat,
+                Repeat::Read,
+                "{} reads and names a repeat rule",
+                spec.name
+            );
+        }
+        match spec.repeat {
+            Repeat::SameKey(key) => assert!(!key.is_empty(), "{} names no key", spec.name),
+            Repeat::NotSafe(reason) => {
+                assert!(!reason.trim().is_empty(), "{} has no reason", spec.name)
+            }
+            _ => {}
+        }
     }
 }
 

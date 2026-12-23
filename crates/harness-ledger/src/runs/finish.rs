@@ -153,7 +153,7 @@ pub fn cancel(ledger: &Ledger, request: &CancelRun) -> Result<Answer<RunRecord>>
             "rollback_available": false
         });
         let typed: ResultReceipt = decode(&receipt)?;
-        end_run(tx, &record, RunState::Cancelled, &typed, &now)?;
+        // The note comes before the terminal event, so that a follower that stops at the terminal event has it.
         if let Some(note) = &request.note {
             let draft = EventDraft {
                 event_type: RunEventType::Status,
@@ -163,6 +163,8 @@ pub fn cancel(ledger: &Ledger, request: &CancelRun) -> Result<Answer<RunRecord>>
             };
             super::insert_event(tx, &record, &draft, None, &now)?;
         }
+        let record = load(tx, &request.run_id)?;
+        end_run(tx, &record, RunState::Cancelled, &typed, &now)?;
         let ended = load(tx, &request.run_id)?;
         commands::store(tx, &request.key, &request.run_id, &digest, &ended, &now)?;
         Ok(commands::fresh(ended))
@@ -203,6 +205,24 @@ fn end_run(
     if changed != 1 {
         return Err(invalid(record.state, to)?);
     }
+    // The terminal event is written in the same transaction as the state: `done` for a run that succeeded, `error`
+    // for every other end. Its payload says the terminal state and, when there is one, the state reason.
+    let kind = if to == RunState::Succeeded {
+        RunEventType::Done
+    } else {
+        RunEventType::Error
+    };
+    let mut payload = serde_json::json!({ "terminal_state": text_of(&to)? });
+    if let Some(reason) = &reason {
+        payload["state_reason"] = serde_json::json!(reason);
+    }
+    let draft = EventDraft {
+        event_type: kind,
+        payload,
+        handle: None,
+        correlation_id: None,
+    };
+    super::insert_event(tx, record, &draft, None, now)?;
     Ok(())
 }
 

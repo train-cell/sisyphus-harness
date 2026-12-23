@@ -113,6 +113,14 @@ committed high-water mark, replay to it, then drain. A slow client is told to st
 **No project.** A session that belongs to no project uses the reserved project ID `home`. It has no editable scope, so nothing can be
 changed until a real project is chosen. (`compaction_handoffs.project_id` cannot be empty.)
 
+## Repeats
+
+A client may send a write again, for example after a lost connection. The method table gives each write one repeat rule, shown as `repeat` by `harness-kernel --methods`. A read has no rule.
+
+- `command_id`: the call takes a `command_id`. A repeat with the same command answers the first time and changes nothing; other content under the same command is `ERR_COMMAND_CONFLICT`. Only `run.submit`, `run.cancel` and `run.resume` take one.
+- `same_key`: the write creates a record once for its key, the members of the request that the table names. A repeat with the same request answers the first time and changes nothing; the same key with other content is `ERR_COMMAND_CONFLICT`. The first answer is kept in the ledger table `request_keys` (migration 2). The write and that row are two transactions: a crash between them lets the next call run the write again, and the write's own rules refuse a duplicate where they have them.
+- `not_safe`: a repeat is not safe, and the table gives the reason. A write that moves a state (pause, resume, a status change, a reconcile) is not safe to answer from a stored answer, because a repeat after a later change would undo that change.
+
 ## Fault points
 
 `harness_ledger::fault::point("name")` kills the process with SIGKILL when `HARNESS_FAULT=name` or `name:n` is set, only in builds with

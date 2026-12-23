@@ -15,9 +15,11 @@ harness-kernel --methods
   The clients compare their own tables with it (see "Methods in this build").
 
 - One instance per app home. It holds `DIR/run/kernel.lock` for its whole life.
-- A second start attaches: it asks the running kernel for its handshake and prints the running version (exit 0),
-  or reports a version conflict (exit 4). Exit 3 means the home is refused or the running kernel does not answer.
-  Exit 2 is a usage error.
+- A start that finds the lock held tries the lock and the socket again every 50 ms, for up to 5 s. The lock is taken
+  as soon as the holder lets go, because a dying kernel closes its socket before it releases the lock. A socket that
+  answers the handshake is attached to: the running version is printed (exit 0), or a version conflict is reported
+  (exit 4). Exit 3 means the home is refused, or neither the lock nor the socket became available in time. Exit 2 is
+  a usage error.
 - The socket is `DIR/run/kernel.sock` (mode 0600 in a 0700 folder). It is removed on a clean stop.
 - Stop with SIGTERM or with `kernel.shutdown`. `--idle-exit N` stops the kernel after N idle seconds with no client.
 
@@ -157,9 +159,13 @@ The `run.event` example:
 ## Methods in this build
 
 `harness-kernel --methods` prints the table as JSON: one object per registered method, sorted by name, with
-`principals`, `writes`, `command_id`, `params` and `result`, then the notifications with their `type`, the envelopes
-(the typed parts of an answer) and the untyped answers with their reason. The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B.
+`principals`, `writes`, `repeat`, `params` and `result`, then `shapes` (each object type that has no contract type,
+with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
+`[T]` for a list. `params` is `null` only for the six methods that take nothing; `result` is `none` for
+`store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
+`command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 34
+methods are reads, 3 take a command id, 9 are same-key writes and 23 are not safe to repeat.
 
 Registered now, by namespace (69 methods):
 
@@ -192,8 +198,10 @@ have is refused with `ERR_SCHEMA_UNKNOWN_FIELD`, and nothing is written.
 - An optional member that is null is left out, because the schema allows the member to be absent, not null.
 - A required member that the schema allows to be null stays null: `base_revision` of a task contract and of a receipt,
   and the usage counts that are unknown. The stored receipt that `run.receipt` answers is pruned the same way.
-- A debug build checks every answer and every notification against its contract before it is sent. A release build
-  prunes the same way and does not check.
+- Every answer has a type in the table: a contract type, a shape of `SHAPES`, or `[T]`. A shape has exactly its
+  members; a member written `?T` may be absent, `T|null` may be null. A debug build checks every answer and every
+  notification against its type before it is sent, and a mismatch is `ERR_INTERNAL` with the method and the path. A
+  release build prunes the same way and does not check.
 
 ## Runs: submit, cancel and resume
 
@@ -213,6 +221,26 @@ have is refused with `ERR_SCHEMA_UNKNOWN_FIELD`, and nothing is written.
 - With `follow: true` the connection receives `run.event` notifications after the answer, and a `run.reset` when it
   falls behind. The durable ledger is the buffer, so a slow subscriber never blocks a writer or another client.
 - A worker connection whose lease has moved on gets `ERR_STALE_LEASE` and is closed.
+- Every end of a run appends one terminal event in the same transaction as its state: `done` for a run that succeeded,
+  `error` for one that failed, ran out of budget or was cancelled. Its payload has `terminal_state` and, when there is
+  one, `state_reason`. A follower stops at that event and gets nothing after it.
+
+## Repeats
+
+A client may send a write again, for example after a lost connection. Each registered write has one rule, shown as
+`repeat` by `--methods`:
+
+- `command_id`: the call takes a `command_id`; a repeat with the same command answers the first time and changes
+  nothing. Only `run.submit`, `run.cancel` and `run.resume` take one.
+- `same_key`: a write that creates a record once for its key. A repeat with the same request answers the first time,
+  from the ledger table `request_keys`, and changes nothing. The same key with other content is `ERR_COMMAND_CONFLICT`
+  (-32002). The first answer and the write are two transactions: a crash between them lets the next call run the write
+  again. The nine same-key writes are the arena registrations and records, the cron execution record, the idea add, the
+  turn snapshot, the handoff and the outbox enqueue.
+- `not_safe`: a repeat is not safe, and the table says why. A write that moves a state (pause, resume, a status change,
+  a reconcile, a stage, a move) would be undone by a repeat after a later change, so it is not answered from a stored
+  answer.
+- A read has no repeat rule. `docs/decisions/0002-kernel.md` ("Repeats") is the decision.
 
 ## Cleanup
 
