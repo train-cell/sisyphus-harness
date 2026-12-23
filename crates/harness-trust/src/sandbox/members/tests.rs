@@ -498,20 +498,22 @@ fn a_process_that_is_just_ending_is_no_error() {
         let asked = system::version(pid).unwrap();
         assert!(!is_gone(pid, asked), "it lives");
         nix::sys::signal::kill(pid, Signal::SIGKILL).unwrap();
+        let mut was_refused = false;
         loop {
             let answer = system::signal(pid, asked, Signal::SIGKILL);
-            refused += usize::from(answer == Err(Errno::EPERM));
+            was_refused |= answer == Err(Errno::EPERM);
             send(Some(Signal::SIGKILL), |_| answer, || is_gone(pid, asked)).unwrap();
             if answer == Err(Errno::ESRCH) {
                 break;
             }
         }
+        refused += usize::from(was_refused);
         // It has ended, and nobody has collected it. Then it is collected.
         assert!(is_gone(pid, asked));
         child.end();
         assert!(is_gone(pid, asked));
     }
-    println!("{refused} times EPERM");
+    println!("EPERM about {refused} of 300");
 }
 
 /// Whoever lives and cannot be stopped is an error, whatever the system says about it.
