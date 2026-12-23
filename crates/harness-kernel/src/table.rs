@@ -122,6 +122,13 @@ const fn row(
 use Scope::{Global, Run};
 use State::{Missing, Registered};
 
+/// The notifications that the kernel sends, with the contract type of each one (`None` when it has none yet).
+pub const NOTIFICATIONS: &[(&str, Option<&str>)] = &[
+    ("run.event", Some("RunEvent")),
+    ("run.reset", None),
+    ("kernel.keepalive", None),
+];
+
 /// Every method of Appendix B, in the order of the plan.
 pub const METHODS: &[Spec] = &[
     // kernel.*

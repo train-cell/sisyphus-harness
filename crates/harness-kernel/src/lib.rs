@@ -4,6 +4,7 @@
 pub mod answer;
 pub mod app;
 pub mod attach;
+pub mod catalog;
 pub mod cli;
 pub mod envelope;
 pub mod errors;

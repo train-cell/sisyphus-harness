@@ -33,6 +33,11 @@ pub struct Args {
 
 /// Parses the arguments, starts or attaches, and returns the exit code.
 pub fn run() -> i32 {
+    // The method table is printed before anything else: it needs no app home, and starts nothing.
+    if std::env::args().skip(1).any(|arg| arg == "--methods") {
+        println!("{}", crate::catalog::catalog());
+        return EXIT_OK;
+    }
     let args = match Args::try_parse() {
         Ok(args) => args,
         Err(error) => {
