@@ -254,7 +254,7 @@ fn greek_search_finds_a_note_without_its_accents_and_stays_in_its_project() {
     memory::upsert(
         &ledger,
         &note(
-            "20_semantic/sisyphus.md",
+            "20_semantic/synopsi.md",
             "Σίσυφος",
             "Η μνήμη του Σίσυφου είναι καλή",
         ),

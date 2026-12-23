@@ -2,7 +2,7 @@
 //!
 //! `HARNESS_FAULT=<name>` or `HARNESS_FAULT=<name>:<n>` makes the process kill itself with SIGKILL at
 //! the n-th time (the first by default) that the code reaches the point. Only debug builds read the
-//! variable; a release build has empty points.
+//! variable; a release build never kills.
 
 /// The fault points that the ledger owns.
 pub const POINTS: &[&str] = &[
@@ -18,7 +18,6 @@ pub const fn points() -> &'static [&'static str] {
     POINTS
 }
 
-#[cfg(debug_assertions)]
 mod armed {
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,8 +29,11 @@ mod armed {
         pub seen: AtomicU64,
     }
 
-    /// Reads `HARNESS_FAULT` once. An unknown or bad number kills nothing.
+    /// Reads `HARNESS_FAULT` once. An unknown or bad number kills nothing. A release build never reads it.
     pub fn current() -> Option<&'static Armed> {
+        if !cfg!(debug_assertions) {
+            return None;
+        }
         static ARMED: OnceLock<Option<Armed>> = OnceLock::new();
         ARMED
             .get_or_init(|| {
@@ -57,23 +59,23 @@ mod armed {
     }
 }
 
-/// Kills the process with SIGKILL when `name` is the armed fault point and this is its visit.
-#[cfg(debug_assertions)]
+/// Kills the process with SIGKILL when `name` is the armed fault point and this is its visit. A release
+/// build never kills: `armed::current` returns nothing there.
 pub fn point(name: &str) {
+    debug_assert!(POINTS.contains(&name), "unknown fault point {name}");
     if let Some(armed) = armed::current()
         && armed.visit(name)
     {
         use nix::sys::signal::{Signal, kill};
         use nix::unistd::Pid;
-        // SIGKILL cannot be caught. If it fails, the process must not go on past the point.
-        let _ = kill(Pid::this(), Signal::SIGKILL);
+        let killed = kill(Pid::this(), Signal::SIGKILL);
+        // SIGKILL cannot be caught, so a failed kill is only reported before the abort below.
+        if let Err(error) = killed {
+            eprintln!("fault point {name}: the kill could not be sent: {error}");
+        }
         std::process::abort();
     }
 }
-
-/// Release builds have no fault points.
-#[cfg(not(debug_assertions))]
-pub const fn point(_name: &str) {}
 
 #[cfg(test)]
 mod tests {
