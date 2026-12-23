@@ -73,3 +73,26 @@ def test_reads_the_events_of_a_run_after_a_sequence_number(kernel_home: Path) ->
         assert run["run_id"] == "run-events"
         events = client.call("run.events", {"run_id": "run-events", "after_seq": 0})
         assert events == {"run_id": "run-events", "events": [], "last_seq": 0, "head_seq": 0}
+
+
+def test_reads_an_answer_too_large_for_one_line_back_from_its_blob(kernel_home: Path) -> None:
+    with KernelClient.connect(kernel_home, "system") as client:
+        texts = ["α" * 1_200_000, "β" * 1_200_000]
+        for start, text in enumerate(texts, start=1):
+            span: JsonObject = {
+                "trace_id": "t-large",
+                "name": "harness.turn",
+                "start_ns": start,
+                "end_ns": start + 1,
+                "status": "OK",
+                "attributes": {"text": text},
+                "events": [],
+            }
+            client.call("ledger.write_span", span)
+        with pytest.raises(KernelError) as caught:
+            client.call("ledger.query_trace", {"trace_id": "t-large"})
+        assert caught.value.code == "ERR_REPLY_TOO_LARGE"
+        spans = client.call(
+            "ledger.query_trace", {"trace_id": "t-large"}, resolve_large_answer_project="home"
+        )
+        assert [span["attributes"]["text"] for span in spans] == texts

@@ -108,7 +108,7 @@ describe("the real kernel", () => {
       reason: "stopped by the owner",
     });
     const answer = await client.call("run.events", { run_id: "run-cancel", after_seq: 0 });
-    // Submitting writes a status event; cancelling then ends the run with one error event.
+    // The note of the cancel is a status event; the end of the run is one error event.
     expect(answer.events.map((event) => event.event_type)).toEqual(["status", "error"]);
     const kinds: string[] = [];
     for await (const event of client.follow("run-cancel", 0, { keepAliveMs: 5000 })) {
@@ -116,5 +116,40 @@ describe("the real kernel", () => {
     }
     expect(kinds.at(-1)).toBe("error");
     expect(kinds.filter((kind) => kind === "error")).toHaveLength(1);
+    // A follow that starts at the end of the ended run ends as well: the kernel sends nothing for it.
+    const later: string[] = [];
+    const options = { keepAliveMs: 1000, reconnectAttempts: 0 };
+    for await (const event of client.follow("run-cancel", answer.head_seq, options)) {
+      later.push(event.event_type);
+    }
+    expect(later).toEqual([]);
+  });
+
+  it("reads an answer too large for one line back from its blob", async () => {
+    const home = await makeHome();
+    running.push(await startKernel(home));
+    const client = await KernelClient.connect({ appHome: home, as: "system" });
+    clients.push(client);
+    const texts = ["α".repeat(1_200_000), "β".repeat(1_200_000)];
+    for (const [index, text] of texts.entries()) {
+      await client.call("ledger.write_span", {
+        trace_id: "t-large",
+        name: "harness.turn",
+        start_ns: index,
+        end_ns: index + 1,
+        status: "OK",
+        attributes: { text },
+        events: [],
+      });
+    }
+    await expect(client.call("ledger.query_trace", { trace_id: "t-large" })).rejects.toMatchObject({
+      code: "ERR_REPLY_TOO_LARGE",
+    });
+    const spans = await client.call(
+      "ledger.query_trace",
+      { trace_id: "t-large" },
+      { resolveLargeAnswer: { projectId: "home" } },
+    );
+    expect(spans.map((span) => (span.attributes as { text: string }).text)).toEqual(texts);
   });
 });
