@@ -107,7 +107,10 @@ pub fn abandon_ended(app: &App) {
             );
             crate::logs::line(&app.home, &text);
         }
-        app.workers.ended_leases().remove(&lease);
+        // A worker that came back in this moment kept its effects, and it can be lost again.
+        if is_over(&lease.0, lease.1) {
+            app.workers.ended_leases().remove(&lease);
+        }
     }
 }
 

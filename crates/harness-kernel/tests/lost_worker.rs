@@ -4,15 +4,17 @@
 
 mod common;
 
-use common::in_process::World;
+use common::in_process::{RUN as FOLLOWED, World};
 use common::kills::{assert_proof, doomed_at, killed_at_a_fault_point, wait_death};
 use common::work::{
     begins_write, code_of, contract, moves, ok, receipt, submitted, system, token_of, until_lost,
     with_effect, worker,
 };
 use common::{Client, Home, start, wait_for_socket};
-use harness_kernel::workers::GRACE;
+use harness_kernel::workers::{GRACE, abandon_ended};
+use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::runs::{self, CommandKey, SubmitRun};
+use harness_protocol::contracts_generated::run_generated::EffectState;
 use serde_json::{Value, json};
 use std::sync::Barrier;
 use std::time::{Duration, Instant};
@@ -346,6 +348,47 @@ fn the_effects_of_a_cancelled_run_wait_for_its_worker_and_for_a_person_once_it_i
     std::thread::sleep(GRACE + Duration::from_secs(1));
     ok(system.call("run.cancel", cancel("run-2")));
     assert_eq!(state_of(&mut system, "run-2", &effect), json!("unknown"));
+}
+
+/// The kernel has seen that the worker of a cancelled run is lost, and in this moment it comes back. It goes again without a word, and
+/// then its effects still have to come to somebody.
+#[test]
+fn a_worker_that_comes_back_for_a_moment_does_not_leave_its_effects_with_nobody() {
+    let world = World::new();
+    let app = &world.app;
+    let effect = NewEffect {
+        kind: "file_write".into(),
+        target: "α.txt".into(),
+        before_sha256: None,
+        after_sha256: None,
+        approval_id: None,
+    };
+    let sent = effects::prepare(&app.ledger, FOLLOWED, 0, &effect).unwrap();
+    effects::dispatch(&app.ledger, &sent.effect_id, 0).unwrap();
+    let state = || effects::get(&app.ledger, &sent.effect_id).unwrap().state;
+    let worker = world.worker();
+    world.cancel();
+    drop(worker);
+    std::thread::sleep(GRACE + Duration::from_millis(500));
+
+    let giving = app.workers.giving();
+    let back = std::thread::scope(|scope| {
+        let look = scope.spawn(|| abandon_ended(app));
+        // It has seen a lost worker, and waits for its turn to say so.
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!look.is_finished());
+        let back = world.worker();
+        drop(giving);
+        look.join().unwrap();
+        back
+    });
+    assert_eq!(state(), EffectState::Dispatched, "its worker is there");
+    drop(back);
+    abandon_ended(app);
+    assert_eq!(state(), EffectState::Dispatched, "it may come back again");
+    std::thread::sleep(GRACE + Duration::from_millis(500));
+    abandon_ended(app);
+    assert_eq!(state(), EffectState::Unknown);
 }
 
 /// A run of this ledger that no worker of this start has ever held.
