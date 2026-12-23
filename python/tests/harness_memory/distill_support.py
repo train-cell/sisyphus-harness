@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import pytest
+from harness_eval.arena.cleanup import remove_tree
 from harness_eval.arena.task import Suite, suite_digest
 from harness_eval.graders.authoring import write_task
 from harness_memory.distill import (
@@ -107,6 +109,14 @@ def student(code: str, **more: Any) -> Student:
         "local": True,
     }
     return Student(arm, **more)
+
+
+@pytest.fixture(autouse=True)
+def no_places_stay(tmp_path: Path) -> Iterator[None]:
+    """A round that was refused keeps the folders of its students as a proof. A test needs none."""
+    yield
+    for kept in tmp_path.rglob("places.json"):
+        remove_tree(Path(json.loads(kept.read_text())["root"]))
 
 
 def program(root: Path, code: str, *, text: str = SKILL) -> list[str]:
