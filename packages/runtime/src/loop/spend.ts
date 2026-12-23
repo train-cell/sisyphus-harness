@@ -3,6 +3,7 @@
  * providers reported: one unknown part makes the sum unknown. The limits must also hold when a provider reports nothing,
  * so they count with an estimate that is rather too high.
  */
+import type { Message } from "@earendil-works/pi-ai";
 import type { ContractTypes } from "@harness/protocol";
 import type { ModelInfo } from "../providers/types.ts";
 import type { Counts } from "../providers/usage.ts";
@@ -34,6 +35,17 @@ export interface AttemptUse {
 export type LimitReason = "turn_limit" | "token_limit" | "cost_limit";
 
 export const estimateTokens = (bytes: number): number => Math.ceil(bytes / BYTES_PER_TOKEN);
+
+/**
+ * The size of a message as a provider gets it. pi keeps more with it, such as how long an answer or a tool took. That must
+ * not count, or the same run would reach its limit at another point every time.
+ */
+export function bytesOf(message: Message): number {
+  const sent: unknown[] = [message.role, message.content];
+  if (message.role === "toolResult") sent.push(message.toolCallId, message.toolName);
+  if (message.role === "system") sent.push(message.toolsAdded);
+  return Buffer.byteLength(JSON.stringify(sent));
+}
 
 export class Spend {
   readonly #caps: Caps;

@@ -13,9 +13,9 @@ import { canonicalJson, decode } from "@harness/protocol";
 import { type CheckedAnswer, lineOf } from "../checks/answer.ts";
 import type { ToolShape } from "../checks/arguments.ts";
 import { type Clock, systemClock } from "../clock.ts";
-import { RuntimeError } from "../errors.ts";
+import { codeOf, RuntimeError } from "../errors.ts";
 import { FlagSet } from "../flags/registry.ts";
-import type { ResultReceipt, RunStore } from "../kernel/run-store.ts";
+import type { Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
 import type { ModelInfo, ProviderAdapter } from "../providers/types.ts";
 import { SharedRetries } from "../retry/policy.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
@@ -30,12 +30,13 @@ import type {
   TaskContract,
   ToolGate,
   ToolHost,
+  ToolSpec,
 } from "./ports.ts";
 import { receiptOf } from "./receipt.ts";
 import { DO_SOMETHING_ELSE, MAX_IDENTICAL_FAILURES, Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
 import { DEFAULT_SETTINGS, type RunSettings } from "./settings.ts";
-import { type AttemptUse, estimateTokens, NO_USE, type Spend } from "./spend.ts";
+import { type AttemptUse, bytesOf, estimateTokens, NO_USE, type Spend } from "./spend.ts";
 import { ToolRunner } from "./tools.ts";
 import { repairText, runChecks, verdict } from "./verify.ts";
 
@@ -96,7 +97,8 @@ class TaskRun {
   readonly #sizes = new WeakMap<object, number>();
   readonly #roles = new WeakMap<object, "steer">();
   #tools: ToolRunner | null = null;
-  #shapes: ReadonlyMap<string, ToolShape> = new Map();
+  readonly #offered: readonly ToolSpec[];
+  readonly #shapes: ReadonlyMap<string, ToolShape>;
   #spend: Spend | null = null;
   #checked: CheckedAnswer | null = null;
   #use: AttemptUse = { usage: NO_USE, tokens: 0, cost: 0 };
@@ -116,6 +118,8 @@ class TaskRun {
     this.#flags = deps.flags ?? FlagSet.allOff();
     this.#journal = new Journal(deps.store, deps.observe ?? (() => {}));
     this.#shared = new SharedRetries(this.#settings.sharedRetries);
+    this.#offered = offeredTools(contract, deps.host.tools);
+    this.#shapes = new Map(this.#offered.map((tool) => [tool.name, tool]));
   }
 
   async toEnd(): Promise<RunResult> {
@@ -135,6 +139,9 @@ class TaskRun {
       await this.#work(opened.run.state, await readRecorded(opened, store));
       return this.#resultOf(await this.#finish(opened.run.created_at));
     } catch (error) {
+      // A worker that lost the run does not speak for it, also not when the next worker has ended it by now.
+      const why = store.interrupted.reason as Interruption | undefined;
+      if (why?.kind === "lost" || codeOf(error) === "ERR_STALE_LEASE") throw error;
       // Whoever ended the run from outside wrote a receipt, and then every write of this worker is refused.
       const stands = await store.receipt().catch(() => null);
       if (stands !== null) return this.#resultOf(stands);
@@ -189,11 +196,6 @@ class TaskRun {
       this.#spend,
       this.#deps.projectExists ?? isFolder,
     );
-    const offered = offeredTools(this.#contract, host.tools);
-    this.#shapes = new Map(offered.map((tool) => [tool.name, tool]));
-    if (this.#shapes.size !== offered.length) {
-      throw new RuntimeError("ERR_TOOL_HOST", "two tools have the same name");
-    }
     const looker = {
       host,
       store: this.#deps.store,
@@ -204,7 +206,7 @@ class TaskRun {
     this.#tools = new ToolRunner({
       ...looker,
       contract: this.#contract,
-      tools: offered,
+      tools: this.#offered,
       gate: this.#deps.gate,
       control: this.#control,
       repeats: this.#repeats,
@@ -507,7 +509,7 @@ class TaskRun {
     for (const message of messages) {
       let size = this.#sizes.get(message);
       if (size === undefined) {
-        size = Buffer.byteLength(JSON.stringify(message));
+        size = bytesOf(message);
         this.#sizes.set(message, size);
       }
       bytes += size;

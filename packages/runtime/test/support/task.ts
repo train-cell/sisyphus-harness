@@ -151,6 +151,12 @@ export class World implements ToolHost {
   }
 }
 
+/** Waits until a tool is told to stop, also when that was before it asked. */
+export async function told(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return;
+  await new Promise((done) => signal.addEventListener("abort", done, { once: true }));
+}
+
 export const allowAll: ToolGate = { check: async () => ({ allow: true }) };
 
 export const passes: CheckRunner = {

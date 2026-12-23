@@ -191,6 +191,25 @@ describe("the second worker", () => {
     expect(server.player.requests).toHaveLength(0);
   });
 
+  it("ends the run while the first one still works, and the first one does not speak for it", async () => {
+    const { adapter, server } = await replay("openai", turns());
+    const store = new MemoryRunStore(contractOf());
+    const world = new World();
+    const ends: string[] = [];
+    world.acts.set("edit", async (planned) => {
+      world.acts.clear();
+      const next = await replay("openai", turns().slice(1));
+      const second = await run(next.adapter, { store: store.takeOver(), world });
+      ends.push(second.receipt.terminal_state);
+      return world.act(planned);
+    });
+    await expect(run(adapter, { store, world })).rejects.toMatchObject({
+      code: "ERR_STALE_LEASE",
+    });
+    expect(ends).toEqual(["succeeded"]);
+    expect(server.player.requests).toHaveLength(1);
+  });
+
   it("asks again after an answer that was refused", async () => {
     const cut = { chunks: [text("Μισή")], finish: "length" };
     const { store } = await die(at("answer"), [cut]);

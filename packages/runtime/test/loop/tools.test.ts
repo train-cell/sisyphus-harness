@@ -270,10 +270,18 @@ describe("the tools of a contract", () => {
     expect(payloads(store, "tool_result")[0]?.code).toBe("ERR_TOOL_UNKNOWN");
   });
 
-  it("cannot have the same name twice", async () => {
+  it("have names of their own that a provider takes, or the run does not even begin", async () => {
     const { adapter } = await replay("openai", [done]);
-    const world = new World();
-    Object.defineProperty(world, "tools", { value: [READ, READ] });
-    await expect(run(adapter, { world })).rejects.toMatchObject({ code: "ERR_TOOL_HOST" });
+    for (const tools of [
+      [READ, READ],
+      [READ, { ...READ, name: "διάβασε" }],
+    ]) {
+      const world = new World();
+      Object.defineProperty(world, "tools", { value: tools });
+      const store = new MemoryRunStore(contractOf());
+      const begun = run(adapter, { world, store });
+      await expect(begun).rejects.toMatchObject({ code: "ERR_TOOL_HOST" });
+      expect(store.events).toEqual([]);
+    }
   });
 });

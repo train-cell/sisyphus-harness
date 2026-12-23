@@ -3,6 +3,7 @@
  * external request"). It is decided before anything is sent. The answer is the state reason of the run, or null.
  */
 import { stat } from "node:fs/promises";
+import { RuntimeError } from "../errors.ts";
 import type { ModelInfo, ProviderAdapter } from "../providers/types.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
 import type { Spend } from "./spend.ts";
@@ -39,8 +40,17 @@ export async function isFolder(root: string): Promise<boolean> {
   }
 }
 
+/** What every provider takes as the name of a tool. */
+const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+
 /** The tools that the contract gives to the run. A plan changes nothing, so it gets none that could. */
 export function offeredTools(contract: TaskContract, tools: readonly ToolSpec[]): ToolSpec[] {
+  if (new Set(tools.map((tool) => tool.name)).size !== tools.length) {
+    throw new RuntimeError("ERR_TOOL_HOST", "two tools have the same name");
+  }
+  if (!tools.every((tool) => TOOL_NAME.test(tool.name))) {
+    throw new RuntimeError("ERR_TOOL_HOST", "a tool has a name that no provider takes");
+  }
   return tools.filter(
     (tool) =>
       contract.tool_classes.includes(tool.toolClass) && !(contract.mode === "plan" && tool.changes),

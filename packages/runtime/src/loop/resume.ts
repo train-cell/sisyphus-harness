@@ -9,7 +9,7 @@ import type { ModelInfo } from "../providers/types.ts";
 import type { Journal } from "./journal.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
 import type { Repeats } from "./repeats.ts";
-import { type AttemptUse, estimateTokens, Spend } from "./spend.ts";
+import { type AttemptUse, bytesOf, estimateTokens, Spend } from "./spend.ts";
 
 export interface RecordedResult {
   readonly turn: number;
@@ -123,7 +123,7 @@ export function spentSoFar(
   for (let turn = 0; turn < recorded.turns; turn += 1) spend.beginTurn();
   for (const use of recorded.uses) spend.add(use);
   if (recorded.unfinishedRequest) {
-    const bytes = Buffer.byteLength(JSON.stringify(recorded.messages));
+    const bytes = recorded.messages.reduce((sum, message) => sum + bytesOf(message), 0);
     spend.add(spend.measure(null, true, estimateTokens(bytes), 0));
   }
   return spend;

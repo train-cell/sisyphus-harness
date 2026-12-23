@@ -6,6 +6,7 @@
  * somebody cancelled the run or gave it to another worker.
  */
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import {
   type CallOptions,
   type EffectOutcome,
@@ -13,7 +14,7 @@ import {
   KernelClient,
   Token,
 } from "@harness/protocol";
-import { RuntimeError } from "../errors.ts";
+import { codeOf, RuntimeError } from "../errors.ts";
 import {
   digestIn,
   type EffectRef,
@@ -48,6 +49,18 @@ const OPEN: readonly EffectRecord["state"][] = ["prepared", "dispatched", "unkno
 /** The search text of an entry. The whole message is kept beside it. */
 const MAX_ENTRY_CHARS = 200_000;
 const EVENT_PAGE = 500;
+/**
+ * A worker that cannot reach the kernel tries again for this long, and then stops. It is shorter than the 5 seconds after
+ * which the kernel gives the run away (`workers::GRACE`), so its tools are told to stop before the next worker begins.
+ */
+const STOP_AFTER_MS = 3_000;
+const TRY_AGAIN_MS = 100;
+const CONNECTION_LOST: ReadonlySet<string> = new Set([
+  "ERR_CONNECTION_LOST",
+  "ERR_KERNEL_NOT_RUNNING",
+  "ERR_CONNECT",
+  "ERR_DEADLINE",
+]);
 
 export class KernelRunStore implements RunStore {
   readonly runId: string;
@@ -56,6 +69,7 @@ export class KernelRunStore implements RunStore {
   readonly #system: KernelClient;
   readonly #patience: CallOptions;
   readonly #interruption = new AbortController();
+  readonly #lost = new AbortController();
   readonly #closing = new AbortController();
   #following: Promise<void> = Promise.resolve();
   #lastEntry: string | null = null;
@@ -117,53 +131,61 @@ export class KernelRunStore implements RunStore {
   }
 
   async append(event: NewEvent): Promise<WrittenEvent> {
-    const written = await this.#worker.call(
-      "run.append_event",
-      {
-        run_id: this.runId,
-        event_type: event.type,
-        payload: event.payload as never,
-        ...(event.nextState === undefined ? {} : { next_state: event.nextState }),
-        ...(event.reason === undefined ? {} : { state_reason: event.reason }),
-        ...(event.effects === undefined ? {} : { effects: [...event.effects] }),
-      },
-      this.#patience,
+    const written = await this.#held((options) =>
+      this.#worker.call(
+        "run.append_event",
+        {
+          run_id: this.runId,
+          event_type: event.type,
+          payload: event.payload as never,
+          ...(event.nextState === undefined ? {} : { next_state: event.nextState }),
+          ...(event.reason === undefined ? {} : { state_reason: event.reason }),
+          ...(event.effects === undefined ? {} : { effects: [...event.effects] }),
+        },
+        options,
+      ),
     );
     return { seq: written.run_seq, effectIds: written.effect_ids };
   }
 
   async text(text: string): Promise<void> {
-    await this.#system.call(
-      "ledger.append_stream_event",
-      {
-        run_id: this.runId,
-        lease_epoch: this.#run.lease_epoch,
-        text,
-      },
-      this.#patience,
+    await this.#held((options) =>
+      this.#system.call(
+        "ledger.append_stream_event",
+        {
+          run_id: this.runId,
+          lease_epoch: this.#run.lease_epoch,
+          text,
+        },
+        options,
+      ),
     );
   }
 
   async dispatch(effectId: string): Promise<void> {
-    await this.#worker.call(
-      "run.dispatch_effect",
-      {
-        run_id: this.runId,
-        effect_id: effectId,
-      },
-      this.#patience,
+    await this.#held((options) =>
+      this.#worker.call(
+        "run.dispatch_effect",
+        {
+          run_id: this.runId,
+          effect_id: effectId,
+        },
+        options,
+      ),
     );
   }
 
   async settle(effectId: string, outcome: EffectOutcome): Promise<void> {
-    await this.#worker.call(
-      "run.settle_effect",
-      {
-        run_id: this.runId,
-        effect_id: effectId,
-        outcome,
-      },
-      this.#patience,
+    await this.#held((options) =>
+      this.#worker.call(
+        "run.settle_effect",
+        {
+          run_id: this.runId,
+          effect_id: effectId,
+          outcome,
+        },
+        options,
+      ),
     );
   }
 
@@ -228,20 +250,22 @@ export class KernelRunStore implements RunStore {
 
   async entry(entry: Entry): Promise<string> {
     const letters = [...entry.text];
-    const stored = await this.#system.call(
-      "ledger.append_entry",
-      {
-        session_id: this.#run.session_id,
-        parent_entry_id: this.#lastEntry,
-        turn_index: entry.turn,
-        role: entry.role,
-        body:
-          letters.length > MAX_ENTRY_CHARS
-            ? letters.slice(0, MAX_ENTRY_CHARS).join("")
-            : entry.text,
-        project_id: this.#projectId(),
-      },
-      this.#patience,
+    const stored = await this.#held((options) =>
+      this.#system.call(
+        "ledger.append_entry",
+        {
+          session_id: this.#run.session_id,
+          parent_entry_id: this.#lastEntry,
+          turn_index: entry.turn,
+          role: entry.role,
+          body:
+            letters.length > MAX_ENTRY_CHARS
+              ? letters.slice(0, MAX_ENTRY_CHARS).join("")
+              : entry.text,
+          project_id: this.#projectId(),
+        },
+        options,
+      ),
     );
     this.#lastEntry = stored.entry_id;
     return stored.entry_id;
@@ -258,13 +282,12 @@ export class KernelRunStore implements RunStore {
 
   async finish(receipt: ResultReceipt): Promise<ResultReceipt> {
     try {
-      const { run } = await this.#worker.call(
-        "run.finish",
-        { run_id: this.runId, receipt },
-        this.#patience,
+      const { run } = await this.#held((options) =>
+        this.#worker.call("run.finish", { run_id: this.runId, receipt }, options),
       );
       return run.receipt ?? receipt;
     } catch (error) {
+      if (this.#lost.signal.aborted || codeOf(error) === "ERR_STALE_LEASE") throw error;
       // Somebody ended the run first. Its receipt was written once, and it is the one that counts.
       const stands = await this.receipt();
       if (stands === null) throw error;
@@ -279,16 +302,72 @@ export class KernelRunStore implements RunStore {
     await this.#following;
   }
 
+  /**
+   * Listens to the run until it ends. When the connection is lost, the worker has to show the kernel in time that it
+   * lives, or it stops itself, because the kernel may then give the run to another one.
+   */
   async #follow(fromSeq: number): Promise<void> {
-    let end: Interruption = { kind: "ended" };
-    try {
-      const events = this.#worker.follow(this.runId, fromSeq, { signal: this.#closing.signal });
-      // Every event is this worker's own, except the one that ends the run.
-      for await (const _event of events) if (this.#closing.signal.aborted) return;
-    } catch (error) {
-      end = { kind: "lost", error: error instanceof Error ? error : new Error(String(error)) };
+    const signal = this.#closing.signal;
+    let last = fromSeq;
+    while (!signal.aborted) {
+      try {
+        const options = { signal, reconnectAttempts: 0 };
+        for await (const event of this.#worker.follow(this.runId, last, options)) {
+          last = event.run_seq;
+        }
+        if (!signal.aborted) this.#interrupt({ kind: "ended" });
+        return;
+      } catch (error) {
+        try {
+          if (!CONNECTION_LOST.has(codeOf(error))) throw error;
+          last = await this.#reachAgain(signal);
+        } catch (lost) {
+          if (signal.aborted) return;
+          const why = lost instanceof Error ? lost : new Error(String(lost));
+          this.#interrupt({ kind: "lost", error: why });
+          return;
+        }
+      }
     }
-    if (!this.#closing.signal.aborted) this.#interruption.abort(end);
+  }
+
+  /** Connects again, which is the sign of life, and gives the number of the last event. */
+  async #reachAgain(signal: AbortSignal): Promise<number> {
+    const until = Date.now() + STOP_AFTER_MS;
+    for (;;) {
+      try {
+        const deadlineMs = Math.max(1, until - Date.now());
+        const run = await this.#worker.call(
+          "run.get",
+          { run_id: this.runId },
+          { deadlineMs, signal },
+        );
+        return run.last_seq;
+      } catch (error) {
+        const again = CONNECTION_LOST.has(codeOf(error)) && Date.now() + TRY_AGAIN_MS < until;
+        if (!again) throw error;
+        await setTimeout(TRY_AGAIN_MS, undefined, { signal });
+      }
+    }
+  }
+
+  /**
+   * A write of the worker. When it has lost the run it writes nothing more, also when it finds its way back to the kernel
+   * later, and a write that still waits for the kernel ends with the reason.
+   */
+  async #held<T>(write: (options: CallOptions) => Promise<T>): Promise<T> {
+    const { signal } = this.#lost;
+    try {
+      signal.throwIfAborted();
+      return await write({ ...this.#patience, signal });
+    } catch (error) {
+      throw signal.aborted ? signal.reason : error;
+    }
+  }
+
+  #interrupt(why: Interruption): void {
+    if (why.kind === "lost") this.#lost.abort(why.error);
+    this.#interruption.abort(why);
   }
 
   /** The project whose content this is. A run without one belongs to the home project of the kernel. */
