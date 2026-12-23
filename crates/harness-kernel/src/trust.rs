@@ -6,14 +6,22 @@ use crate::secret_place::SecretPlace;
 use harness_ledger::effects::NewEffect;
 use harness_ledger::{Ledger, LedgerError, devices, sealed_approvals};
 use harness_protocol::contracts_generated::eval_generated::ApprovalRecord;
-use harness_protocol::contracts_generated::rpc_generated::{Id, Sha256, UtcTime};
-use harness_trust::approvals::{
-    ApprovalKey, ApprovalStore, Approvals, Device, DeviceStore, Devices, Effect,
+use harness_protocol::contracts_generated::rpc_generated::{
+    Id, Principal, PrincipalKind, Sha256, UtcTime,
 };
+use harness_trust::approvals::{
+    ApprovalKey, ApprovalStore, Approvals, Decider, Device, DeviceStore, Devices, Effect,
+};
+use harness_trust::redact::Redactor;
+use harness_trust::rules::RuleSet;
+use harness_trust::secrets::redactor;
 use harness_trust::{Code, Result, TrustError};
+use serde_json::Value;
 use std::cell::RefCell;
 use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 thread_local! {
     /// The refusal of the ledger behind the last error of a store. `harness-trust` has its own codes and no place for it, and
@@ -153,14 +161,47 @@ impl DeviceStore for Paired {
     }
 }
 
+/// The name of the owner as a principal. An app home has one owner.
+pub const OWNER: &str = "owner";
+
+fn principal(kind: PrincipalKind, id: &str) -> Principal {
+    Principal {
+        kind,
+        id: Id(id.to_owned()),
+    }
+}
+
+#[must_use]
+pub fn owner() -> Principal {
+    principal(PrincipalKind::Owner, OWNER)
+}
+
+/// Whoever asks a question in the name of the kernel.
+#[must_use]
+pub fn system() -> Principal {
+    principal(PrincipalKind::System, "system")
+}
+
+/// A paired device as it answers. Its pairing is the grant.
+#[must_use]
+pub fn device(device_id: &str) -> Decider {
+    Decider {
+        principal: principal(PrincipalKind::Device, device_id),
+        grant_id: Some(Id(device_id.to_owned())),
+    }
+}
+
+/// What a rule file was when it was read. The system writes the last two numbers and nobody can set them back.
+type Stamp = (u64, u64, u64, i64, i64);
+
 /// Everything of `harness-trust` that lives as long as the kernel.
 pub struct Trust {
     ledger: Arc<Ledger>,
     pub secrets: SecretPlace,
     pub devices: Devices,
     approvals: Mutex<Option<Arc<Approvals>>>,
-    /// One change of approvals, devices or secrets at a time, so that an intent of the command log belongs to one act.
-    pub acts: Mutex<()>,
+    owner_rules: Mutex<Option<(Stamp, RuleSet)>>,
+    acts: Mutex<()>,
 }
 
 impl Trust {
@@ -171,8 +212,90 @@ impl Trust {
             ledger,
             secrets,
             approvals: Mutex::new(None),
+            owner_rules: Mutex::new(None),
             acts: Mutex::new(()),
         }
+    }
+
+    /// One change of approvals, devices, secrets or switches at a time, so that an intent of the command log belongs to one act. The
+    /// lock guards no data, so a panic in an act leaves nothing half-changed behind it.
+    pub fn one_act(&self) -> MutexGuard<'_, ()> {
+        self.acts.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The rules of the product, then those of the owner in `config/rules.toml`. A file that is there and cannot be used stops every
+    /// question: the owner wrote it to forbid something.
+    pub fn rules(&self, home: &Path) -> Result<Vec<RuleSet>> {
+        let mut rules = vec![RuleSet::built_in().clone()];
+        let path = home.join("config").join("rules.toml");
+        let stamp = match path.symlink_metadata() {
+            Ok(meta) => (
+                meta.dev(),
+                meta.ino(),
+                meta.len(),
+                meta.ctime(),
+                meta.ctime_nsec(),
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(rules),
+            Err(_) => {
+                return Err(TrustError::new(
+                    Code::RulesInvalid,
+                    "the rule file cannot be read",
+                ));
+            }
+        };
+        let mut known = self
+            .owner_rules
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        // Reading a file runs every example in it, which takes longer than a question may.
+        let set = match known.as_ref() {
+            Some((old, set)) if *old == stamp => set.clone(),
+            _ => {
+                let set = RuleSet::load(&path)?;
+                *known = Some((stamp, set.clone()));
+                set
+            }
+        };
+        rules.push(set);
+        Ok(rules)
+    }
+
+    /// Takes the stored secrets out of text that leaves a command.
+    pub fn redactor(&self) -> Result<Redactor> {
+        let names = self.secrets.stored()?;
+        if names.is_empty() {
+            return Ok(Redactor::new(&[]));
+        }
+        redactor(self.secrets.open()?.as_ref(), &names)
+    }
+
+    /// True when a stored secret stands in a text of this value.
+    pub fn reveals(&self, value: &Value) -> Result<bool> {
+        fn texts<'a>(value: &'a Value, found: &mut Vec<&'a str>) {
+            match value {
+                Value::String(text) => found.push(text),
+                Value::Array(items) => items.iter().for_each(|item| texts(item, found)),
+                Value::Object(members) => members.iter().for_each(|(name, item)| {
+                    found.push(name);
+                    texts(item, found);
+                }),
+                _ => {}
+            }
+        }
+        let names = self.secrets.stored()?;
+        if names.is_empty() {
+            return Ok(false);
+        }
+        let redactor = redactor(self.secrets.open()?.as_ref(), &names)?;
+        let mut found = Vec::new();
+        texts(value, &mut found);
+        // The parts of a command are one text when they are put together.
+        let whole = found.concat();
+        Ok(found
+            .into_iter()
+            .chain([whole.as_str()])
+            .any(|text| redactor.text(text) != text))
     }
 
     /// The approvals of this installation. The first call reads the key of the seal or makes it.

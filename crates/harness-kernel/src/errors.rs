@@ -302,6 +302,65 @@ mod tests {
     use harness_store::StoreError;
     use harness_store::error::ErrorCode;
 
+    /// The first cell of the row of decision 0002 that names this code.
+    fn family_in_the_decision(code: &str) -> String {
+        let text = include_str!("../../../docs/decisions/0002-kernel.md");
+        let rows: Vec<&str> = text
+            .lines()
+            .filter(|line| line.starts_with("| -32") && line.contains(&format!("`{code}`")))
+            .collect();
+        assert_eq!(rows.len(), 1, "{code} stands in one row");
+        rows[0].split('|').nth(1).unwrap().trim().to_owned()
+    }
+
+    #[test]
+    fn every_code_of_trust_and_guards_has_the_family_of_the_decision() {
+        use harness_trust::Code as T;
+        let trust = [
+            T::PathInvalid,
+            T::PathOutside,
+            T::PathProtected,
+            T::PathHardLink,
+            T::PathKind,
+            T::PathChanged,
+            T::Ring0,
+            T::NotFound,
+            T::RulesInvalid,
+            T::RulesExample,
+            T::SandboxUnavailable,
+            T::SandboxSpec,
+            T::SandboxTeardown,
+            T::SecretInvalid,
+            T::SecretMissing,
+            T::SecretStore,
+            T::VaultLocked,
+            T::Denied,
+            T::InvalidInput,
+            T::ApprovalRequired,
+            T::ApprovalExpired,
+            T::ApprovalTampered,
+            T::ApprovalDrift,
+            T::StaleBase,
+            T::CommandConflict,
+            T::TooManyTries,
+            T::Internal,
+        ];
+        let trust = trust.map(|code| KernelError::from(harness_trust::TrustError::new(code, "a")));
+        let guards = harness_guards::Code::ALL
+            .map(|code| KernelError::from(harness_guards::GuardError::new(code, "a")));
+        for error in trust.iter().chain(&guards) {
+            let family = family_in_the_decision(error.code);
+            assert!(
+                family
+                    .split(", ")
+                    .any(|number| number == error.rpc.to_string()),
+                "{} is {} and the decision says {family}",
+                error.code,
+                error.rpc
+            );
+        }
+    }
+
     #[test]
     fn the_store_and_the_ledger_give_the_same_retry_advice_for_the_same_code() {
         let pairs = [

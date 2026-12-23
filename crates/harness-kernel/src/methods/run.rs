@@ -168,9 +168,7 @@ pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         Principal::Owner => "user_cancelled",
         Principal::System => "system_cancelled",
         Principal::Worker(_) => "worker_cancelled",
-        Principal::Anonymous => {
-            return Err(KernelError::unauthenticated("this method needs a token"));
-        }
+        Principal::Anonymous | Principal::Device(_) => return Err(KernelError::denied()),
     };
     let answer = runs::cancel(
         &context.app.ledger,
@@ -185,6 +183,8 @@ pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         },
     )
     .map_err(KernelError::from)?;
+    // Nothing new starts in a run that has ended, and what runs of it stops now.
+    context.app.guards.stop_commands(&request.run_id.0);
     Ok(json!({"run": to_value(&answer.value)?}))
 }
 
@@ -224,6 +224,7 @@ pub fn review(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     Ok(json!({
         "run": to_value(&record)?,
         "effects": to_value(&effects)?,
+        "approvals": super::trust_approvals::questions(context, run_id)?,
     }))
 }
 

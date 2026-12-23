@@ -6,7 +6,6 @@ use crate::errors::KernelError;
 use harness_ledger::Space;
 use harness_ledger::commands::Begun;
 use serde_json::Value;
-use std::sync::PoisonError;
 
 /// An act that is done once for its command. The intent is written first, so a kernel that dies in between knows at its next
 /// start that the act may have happened (`crate::intents`). `decision` is what that start needs to judge.
@@ -18,12 +17,7 @@ pub fn once(
     act: impl FnOnce() -> Result<Value, KernelError>,
 ) -> Result<Value, KernelError> {
     let app = context.app;
-    // The lock guards no data, so a panic in an act leaves nothing half-changed behind it.
-    let _one_at_a_time = app
-        .trust
-        .acts
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let _one_at_a_time = app.trust.one_act();
     let Some(command_id) = context.command_id.as_deref() else {
         return act();
     };
@@ -37,8 +31,10 @@ pub fn once(
     if let Begun::Replayed(answer) = app.ledger.command_begin(&key, params, &decision)? {
         return Ok(answer);
     }
+    crate::fault::point("kernel.guarded_intent.after_intent");
     match act() {
         Ok(answer) => {
+            crate::fault::point("kernel.guarded_intent.after_act");
             app.ledger.command_finish(&key, &answer)?;
             Ok(answer)
         }

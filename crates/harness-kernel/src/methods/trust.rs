@@ -1,0 +1,320 @@
+//! `trust.*` about one action: the answer of the rules, Ring 0 and the secrets of the owner (plan §6.2, §10.7, Appendix B). The
+//! kernel fills in everything that a decision rests on from its own records: the contract of the run, the rules, the principal of
+//! the connection. A caller brings only the action itself.
+
+use super::guarded::once;
+use super::{Context, id_param, only_keys};
+use crate::errors::KernelError;
+use crate::session::HOME_PROJECT;
+use crate::trust::OWNER;
+use harness_ledger::runs::{self, RunRecord};
+use harness_protocol::contracts_generated::eval_generated::{
+    ApprovalKind, ApprovalRecord, ApprovalScope,
+};
+use harness_protocol::contracts_generated::rpc_generated::{Id, SemVer};
+use harness_protocol::error::{Code, ContractError};
+use harness_trust::TrustError;
+use harness_trust::approvals::Action;
+use harness_trust::paths::{PathGuard, check_ring0_path as judge_path};
+use harness_trust::permission::{Engine, RunRights};
+use harness_trust::secrets::{Secret, SecretName, SecretStatus};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::path::Path;
+
+/// How long a command may run when nobody says anything else, and at most.
+const WALL_MS: u64 = 120_000;
+const LONGEST_WALL_MS: u64 = 3_600_000;
+/// What a person sees of a long command. The whole of it is in the record.
+const SHOWN: usize = 300;
+
+/// Everything about a run that a decision needs.
+pub(super) struct Judge {
+    pub run: RunRecord,
+    pub engine: Engine,
+}
+
+impl Judge {
+    /// The rules of now for a run, over its own project and its own rights.
+    pub fn of(context: &Context<'_>, run_id: &str) -> Result<Self, KernelError> {
+        let app = context.app;
+        let run = runs::get(&app.ledger, run_id)?;
+        let guard = PathGuard::new(Path::new(&run.contract.project.root))?;
+        let rules = app.trust.rules(app.home.root())?;
+        let engine = Engine::new(guard, rules, RunRights::of(&run.contract))?;
+        Ok(Self { run, engine })
+    }
+
+    pub fn project(&self) -> &str {
+        self.run.project_id.as_deref().unwrap_or(HOME_PROJECT)
+    }
+
+    /// The command as a person is asked about it. The kernel builds it again right before the command runs, and a difference is a
+    /// drift.
+    pub fn action(&self, command: &Command, to: &Addressee) -> Result<Action, KernelError> {
+        let contract = &self.run.contract;
+        let mut payload = Map::new();
+        payload.insert("request".into(), command.request.clone());
+        payload.insert("wall_ms".into(), command.wall_ms().into());
+        payload.insert("root".into(), contract.project.root.clone().into());
+        payload.insert("mode".into(), json!(contract.mode));
+        payload.insert("editable_scope".into(), json!(contract.editable_scope));
+        payload.insert(
+            "contract_revision".into(),
+            contract.contract_revision.into(),
+        );
+        let base_revision =
+            crate::base::revision(Path::new(&contract.project.root)).map_err(|_| {
+                KernelError::new(
+                    -32002,
+                    "ERR_STALE_BASE",
+                    "the revision of the project cannot be read",
+                )
+            })?;
+        Ok(Action {
+            session_id: contract.session_id.clone(),
+            project_id: Id(self.project().to_owned()),
+            run_id: Some(contract.run_id.clone()),
+            kind: ApprovalKind::ToolExec,
+            summary: summary(&contract.project.display_name, &command.request),
+            payload,
+            principal: to.principal.clone(),
+            grant_id: to.grant_id.clone(),
+            target: contract.project.root.clone(),
+            scopes: vec![ApprovalScope("process_exec".into())],
+            policy_version: SemVer(self.engine.policy_version().to_owned()),
+            base_revision,
+            eval_receipt_sha256: None,
+            critic_receipt_sha256: None,
+            issuer: crate::trust::system(),
+        })
+    }
+}
+
+/// A command for the sandbox. Both the question about it and its run have these members.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct Command {
+    pub run_id: String,
+    pub lease_epoch: i64,
+    pub request: Value,
+    #[serde(default)]
+    pub wall_ms: Option<u64>,
+}
+
+impl Command {
+    pub fn wall_ms(&self) -> u64 {
+        self.wall_ms.unwrap_or(WALL_MS)
+    }
+
+    /// The run is open and the caller holds its lease; the command has a time, and no stored secret stands in it.
+    pub fn check(&self, context: &Context<'_>, run: &RunRecord) -> Result<(), KernelError> {
+        if run.lease_epoch != self.lease_epoch {
+            return Err(KernelError::stale_lease());
+        }
+        if runs::is_terminal(run.state) {
+            let state = serde_json::to_value(run.state).unwrap_or_default();
+            return Err(harness_ledger::LedgerError::InvalidTransition {
+                from: state.as_str().unwrap_or("ended").to_owned(),
+                to: "running".into(),
+            }
+            .into());
+        }
+        if !(1..=LONGEST_WALL_MS).contains(&self.wall_ms()) {
+            return Err(wrong(
+                Code::SchemaRange,
+                "/wall_ms",
+                "a command has a moment to one hour",
+            ));
+        }
+        // The text of a command is kept with its approval and shown to people.
+        if context.app.trust.reveals(&self.request)? {
+            return Err(KernelError::new(
+                -32001,
+                "ERR_DENIED",
+                "a stored secret stands in the command; nothing was written down",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Who may answer a question.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Addressee {
+    pub principal: Id,
+    pub grant_id: Option<Id>,
+}
+
+impl Addressee {
+    pub fn owner() -> Self {
+        Self {
+            principal: Id(OWNER.into()),
+            grant_id: None,
+        }
+    }
+
+    /// Of a question that was asked. Its seal is checked by whoever uses it.
+    pub fn of(record: &ApprovalRecord) -> Self {
+        Self {
+            principal: record.principal.clone(),
+            grant_id: record.grant_id.clone(),
+        }
+    }
+}
+
+pub(super) fn wrong(code: Code, path: &str, why: &str) -> KernelError {
+    KernelError::params(&ContractError::new(code, path, why))
+}
+
+pub(super) fn value_of(value: &impl Serialize) -> Result<Value, KernelError> {
+    serde_json::to_value(value).map_err(|_| KernelError::internal())
+}
+
+/// Text as a person can read it: what has no shape on a screen, or turns the direction of the text, is written as its number.
+fn visible(text: &str) -> String {
+    let is_hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
+    };
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if is_hidden(c) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// What the person reads first. It comes from the request itself and says when it does not show all of it.
+fn summary(project: &str, request: &Value) -> String {
+    let command = &request["command"];
+    let line = command["shell"].as_str().map_or_else(
+        || command["argv"].to_string(),
+        |text| format!("shell: {text}"),
+    );
+    let (project, line) = (visible(project), visible(&line));
+    let project: String = project.chars().take(80).collect();
+    let length = line.chars().count();
+    let shown: String = line.chars().take(SHOWN).collect();
+    let rest = if length > SHOWN {
+        format!(" … and {} more characters", length - SHOWN)
+    } else {
+        String::new()
+    };
+    format!("Run in {project}: {shown}{rest}")
+}
+
+/// `trust.check_permission`: what the rules of now say about an action of a run. Nothing is written down.
+pub fn check_permission(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id", "request"])?;
+    let judge = Judge::of(context, id_param(params, "run_id")?)?;
+    let request = params
+        .get("request")
+        .ok_or_else(|| wrong(Code::SchemaRequired, "/request", "request is missing"))?;
+    let mut answer = value_of(&judge.engine.check_value(request))?;
+    answer["policy_version"] = json!(judge.engine.policy_version());
+    Ok(answer)
+}
+
+/// `trust.check_ring0_path`: does only a person change this path? A path that cannot be judged counts as one.
+pub fn check_ring0_path(_: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["path"])?;
+    let path = params
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| wrong(Code::SchemaRequired, "/path", "path is missing"))?;
+    let path = Path::new(path);
+    // The kernel does not know from where a relative path is meant.
+    let judged = if path.is_absolute() {
+        judge_path(path)
+    } else {
+        Err(TrustError::new(
+            harness_trust::Code::InvalidInput,
+            "a path starts at the root",
+        ))
+    };
+    Ok(match judged {
+        Ok(verdict) => json!({
+            "is_ring0": verdict.ring0,
+            "checkout": verdict.checkout.map(|place| place.to_string_lossy().into_owned()),
+            "unclear": null,
+        }),
+        Err(error) => json!({
+            "is_ring0": true,
+            "checkout": null,
+            "unclear": error.code().as_str(),
+        }),
+    })
+}
+
+fn secret_name(params: &Value) -> Result<SecretName, KernelError> {
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| wrong(Code::SchemaRequired, "/name", "name is missing"))?;
+    Ok(SecretName::new(name)?)
+}
+
+/// `trust.secret_status`: whether a secret is stored. No method gives its value.
+pub fn secret_status(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["name"])?;
+    let name = secret_name(params)?;
+    let status = context.app.trust.secrets.open()?.status(&name)?;
+    Ok(json!({"name": name.as_str(), "is_set": status == SecretStatus::Present}))
+}
+
+/// `trust.secret_set`: the owner gives a secret. The value goes to the store of secrets and nowhere else: not into the answer, the log, an
+/// error or the command log, which keeps a digest of each request.
+pub fn secret_set(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["name", "value"])?;
+    let name = secret_name(params)?;
+    let value = params
+        .get("value")
+        .and_then(Value::as_str)
+        .ok_or_else(|| wrong(Code::SchemaRequired, "/value", "value is missing"))?;
+    let secret = Secret::new(value.as_bytes().to_vec())?;
+    let _one_at_a_time = context.app.trust.one_act();
+    context.app.trust.secrets.set(&name, secret)?;
+    Ok(json!({"name": name.as_str(), "is_set": true}))
+}
+
+/// `trust.secret_delete`.
+pub fn secret_delete(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["name"])?;
+    let name = secret_name(params)?;
+    once(
+        context,
+        "trust.secret_delete",
+        params,
+        || Ok(json!({})),
+        || {
+            let deleted = context.app.trust.secrets.open()?.delete(&name)?;
+            Ok(json!({"name": name.as_str(), "deleted": deleted}))
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_person_sees_what_a_command_hides() {
+        let shell = |text: &str| json!({"command": {"shell": text}});
+        let shown = summary("Έργο", &shell("echo καλημέρα\u{202e}fdp.exe\nrm x"));
+        assert_eq!(
+            shown,
+            "Run in Έργο: shell: echo καλημέρα\\u{202e}fdp.exe\\u{a}rm x"
+        );
+        let argv = summary("p", &json!({"command": {"argv": ["ls", "a b"]}}));
+        assert_eq!(argv, r#"Run in p: ["ls","a b"]"#);
+        let long = summary(&"π".repeat(300), &shell(&"\u{200b}".repeat(5000)));
+        assert!(
+            long.chars().count() <= 500 && long.ends_with("more characters"),
+            "{long}"
+        );
+    }
+}

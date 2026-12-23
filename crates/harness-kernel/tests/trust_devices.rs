@@ -1,0 +1,261 @@
+//! Paired devices over the socket (plan Appendix A and B): a phone gets its token once, answers only the questions that wait for it, and is
+//! gone at once when it is removed.
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use common::machine::{
+    ask, assert_unchanged, decision, ok, project, refused, run_in, shell, start_calm, state,
+};
+use common::{Client, Home};
+use serde_json::{Value, json};
+
+const RUN: &str = "run-1";
+
+/// A device with its ID and its token.
+fn pair(home: &Home, name: &str) -> (String, String) {
+    let invited = ok(&mut home.owner(), "trust.device_pair", json!({}));
+    let code = invited["invitation"]["code"].clone();
+    let paired = ok(
+        &mut home.system(),
+        "trust.device_pair",
+        json!({"invitation": code, "name": name}),
+    );
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    (
+        text(&paired["device"]["device_id"]),
+        text(&paired["device_token"]),
+    )
+}
+
+fn connect(home: &Home, token: &str) -> Client {
+    let mut client = Client::connect(&home.socket());
+    let answer = client.handshake(Some(token));
+    assert!(answer.get("result").is_some(), "{answer}");
+    client
+}
+
+fn answer_of(device: &str, approval: &Value) -> Value {
+    let mut answer = decision(&approval["approval"]["approval_id"], true, 0);
+    answer["decided_by"] = json!({"kind": "device", "id": device});
+    answer["decided_by_surface"] = json!("mobile");
+    answer
+}
+
+fn ask_device(system: &mut Client, id: &str, lease: i64, text: &str, device: &str) -> Value {
+    let wish = json!({"command_id": id, "run_id": RUN, "lease_epoch": lease, "request": shell(text), "device_id": device});
+    ok(system, "trust.approval_create", wish)
+}
+
+#[test]
+fn a_device_is_paired_with_an_invitation_of_the_owner_that_works_once() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let before = state(&home);
+    assert_eq!(
+        refused(&mut system, "trust.device_pair", json!({})),
+        "ERR_DENIED"
+    );
+    for wrong in [
+        json!({"invitation": "x"}),
+        json!({"name": "κινητό"}),
+        json!({"invitation": "x", "name": "κινητό"}),
+    ] {
+        let answer = system.call("trust.device_pair", wrong);
+        assert!(answer.get("error").is_some(), "{answer}");
+    }
+    assert_unchanged(&home, &before);
+    let invited = ok(&mut home.owner(), "trust.device_pair", json!({}));
+    let with = json!({"invitation": invited["invitation"]["code"], "name": "Κινητό"});
+    let paired = ok(&mut system, "trust.device_pair", with.clone());
+    assert_eq!(
+        refused(&mut system, "trust.device_pair", with),
+        "ERR_NOT_FOUND"
+    );
+    let token = paired["device_token"].as_str().unwrap();
+    let known = ok(
+        &mut system,
+        "trust.device_verify",
+        json!({"device_token": token}),
+    );
+    assert_eq!(known, paired["device"]);
+    for (name, bytes) in state(&home) {
+        let is_there = bytes
+            .windows(token.len())
+            .any(|part| part == token.as_bytes());
+        assert!(!is_there, "{name} has the token");
+    }
+    assert_eq!(
+        refused(
+            &mut system,
+            "trust.device_verify",
+            json!({"device_token": "x"})
+        ),
+        "ERR_NOT_FOUND"
+    );
+}
+
+#[test]
+fn a_device_answers_its_own_questions_and_can_do_nothing_else() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let lease = run_in(&mut system, RUN, &project(&home), "ask");
+    let (phone, token) = pair(&home, "Κινητό");
+    let (tablet, other) = pair(&home, "Tablet");
+    let question = ask_device(&mut system, "cmd-1", lease, "cp a b", &phone);
+    let of_owner = ask(&mut system, "cmd-2", RUN, lease, "cp a c");
+    let mut device = connect(&home, &token);
+    for (method, params) in [
+        ("run.review", json!({"run_id": RUN})),
+        ("run.cancel", json!({"command_id": "c", "run_id": RUN})),
+        ("trust.secret_status", json!({"name": "a"})),
+        ("trust.device_pair", json!({})),
+        ("trust.device_revoke", json!({"device_id": tablet})),
+        ("guards.set_killswitch", json!({"growth_enabled": false})),
+        ("kernel.shutdown", json!({})),
+    ] {
+        assert_eq!(
+            refused(&mut device, method, params),
+            "ERR_DENIED",
+            "{method}"
+        );
+    }
+    ok(&mut device, "kernel.ping", json!({}));
+    // Not the question of the owner, not in the name of the owner, and not with the token of another device.
+    assert_eq!(
+        refused(
+            &mut device,
+            "trust.approval_resolve",
+            answer_of(&phone, &of_owner)
+        ),
+        "ERR_DENIED"
+    );
+    let as_owner = decision(&question["approval"]["approval_id"], true, 0);
+    assert_eq!(
+        refused(&mut device, "trust.approval_resolve", as_owner.clone()),
+        "ERR_DENIED"
+    );
+    let mut wrong = connect(&home, &other);
+    assert_eq!(
+        refused(
+            &mut wrong,
+            "trust.approval_resolve",
+            answer_of(&tablet, &question)
+        ),
+        "ERR_DENIED"
+    );
+    assert_eq!(
+        refused(
+            &mut wrong,
+            "trust.approval_resolve",
+            answer_of(&phone, &question)
+        ),
+        "ERR_DENIED"
+    );
+    // Somebody else asked for this answer to come from the phone. The owner at the desk is somebody else.
+    assert_eq!(
+        refused(&mut home.owner(), "trust.approval_resolve", as_owner),
+        "ERR_DENIED"
+    );
+    let done = ok(
+        &mut device,
+        "trust.approval_resolve",
+        answer_of(&phone, &question),
+    );
+    assert_eq!(done["status"], json!("approved"));
+    // The same command asked to two people would have two answers.
+    let twice = json!({"command_id": "cmd-3", "run_id": RUN, "lease_epoch": lease, "request": shell("cp a c"), "device_id": phone});
+    assert_eq!(
+        refused(&mut system, "trust.approval_create", twice),
+        "ERR_COMMAND_CONFLICT"
+    );
+}
+
+#[test]
+fn a_removed_device_is_gone_at_once_with_everything_it_said() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let lease = run_in(&mut system, RUN, &project(&home), "ask");
+    let (phone, token) = pair(&home, "Κινητό");
+    let answered = ask_device(&mut system, "cmd-1", lease, "cp a b", &phone);
+    let waiting = ask_device(&mut system, "cmd-2", lease, "cp a c", &phone);
+    let mut device = connect(&home, &token);
+    ok(
+        &mut device,
+        "trust.approval_resolve",
+        answer_of(&phone, &answered),
+    );
+    let revoke = json!({"command_id": "cmd-r", "device_id": phone});
+    let gone = ok(&mut home.owner(), "trust.device_revoke", revoke.clone());
+    assert_eq!(gone, json!({"device_id": phone, "ended_approvals": 2}));
+    assert_eq!(
+        ok(&mut home.owner(), "trust.device_revoke", revoke),
+        gone,
+        "a repeat"
+    );
+    // Its open connection ends with the next call, and its token opens no new one.
+    let late = device.call("trust.approval_resolve", answer_of(&phone, &waiting));
+    assert_eq!(late["error"]["data"]["code"], json!("ERR_UNAUTHENTICATED"));
+    assert!(device.read_raw().is_none(), "the connection is closed");
+    let answer = Client::connect(&home.socket()).handshake(Some(&token));
+    assert_eq!(
+        answer["error"]["data"]["code"],
+        json!("ERR_UNAUTHENTICATED")
+    );
+    assert_eq!(
+        refused(
+            &mut system,
+            "trust.device_verify",
+            json!({"device_token": token})
+        ),
+        "ERR_NOT_FOUND"
+    );
+    // The yes that it gave is worth nothing any more.
+    let run = json!({"command_id": "cmd-run", "run_id": RUN, "lease_epoch": lease, "request": shell("cp a b"),
+                     "approval_id": answered["approval"]["approval_id"]});
+    assert_eq!(
+        refused(&mut system, "trust.run_sandboxed", run),
+        "ERR_DENIED"
+    );
+    let again = json!({"command_id": "cmd-4", "run_id": RUN, "lease_epoch": lease, "request": shell("cp a d"), "device_id": phone});
+    assert_eq!(
+        refused(&mut system, "trust.approval_create", again),
+        "ERR_NOT_FOUND"
+    );
+}
+
+#[test]
+fn a_device_is_removed_even_when_the_key_of_the_approvals_cannot_be_read() {
+    let home = Home::new();
+    let mut kernel = common::machine::start_with_vault(&home, &[]);
+    let (phone, token) = pair(&home, "Κινητό");
+    let mut system = home.system();
+    let lease = run_in(&mut system, RUN, &project(&home), "ask");
+    ask_device(&mut system, "cmd-1", lease, "cp a b", &phone);
+    kernel.stop();
+    let vault = home.path().join("secrets/vault.enc");
+    let mut bytes = std::fs::read(&vault).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    std::fs::write(&vault, bytes).unwrap();
+    let _kernel = common::machine::start_with_vault(&home, &[]);
+    let answer = home
+        .owner()
+        .call("trust.device_revoke", json!({"device_id": phone}));
+    assert!(
+        answer.get("error").is_some(),
+        "the approvals could not be ended: {answer}"
+    );
+    let answer = Client::connect(&home.socket()).handshake(Some(&token));
+    assert_eq!(
+        answer["error"]["data"]["code"],
+        json!("ERR_UNAUTHENTICATED")
+    );
+    // The review still answers and says why it shows no question.
+    let review = ok(&mut home.system(), "run.review", json!({"run_id": RUN}));
+    assert_eq!(review["approvals"]["questions"], json!([]));
+    assert!(review["approvals"]["fault"].is_string(), "{review}");
+}

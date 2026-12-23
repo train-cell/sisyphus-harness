@@ -9,7 +9,7 @@ use crate::methods::{self, Context, Handler};
 use crate::reply::{self, Reply};
 use crate::table::{self, Repeat, Scope, State, Who};
 use crate::tokens::{RunClaims, TokenError};
-use harness_ledger::runs;
+use harness_ledger::{devices, runs};
 use harness_protocol::contracts_generated::rpc_generated::Handshake;
 use harness_protocol::decode::decode;
 use harness_protocol::error::{Code, ContractError};
@@ -29,6 +29,8 @@ pub enum Principal {
     Owner,
     System,
     Worker(RunClaims),
+    /// A paired device, by the ID that its token belongs to.
+    Device(String),
 }
 
 impl Principal {
@@ -39,6 +41,7 @@ impl Principal {
             Self::Owner => Who::Owner,
             Self::System => Who::System,
             Self::Worker(_) => Who::Worker,
+            Self::Device(_) => Who::Device,
         }
     }
 
@@ -49,6 +52,7 @@ impl Principal {
             Self::Owner => "owner",
             Self::System => "system",
             Self::Worker(_) => "worker",
+            Self::Device(_) => "device",
         }
     }
 
@@ -56,7 +60,16 @@ impl Principal {
     pub fn ledger_name(&self) -> String {
         match self {
             Self::Worker(claims) => format!("worker:{}", claims.run_id),
+            Self::Device(device_id) => format!("device:{device_id}"),
             other => other.kind().to_owned(),
+        }
+    }
+
+    /// The grant that a caller of this kind has. The pairing is the grant of a device.
+    fn grant(&self) -> Option<&str> {
+        match self {
+            Self::Device(device_id) => Some(device_id),
+            _ => None,
         }
     }
 }
@@ -157,7 +170,7 @@ impl Session {
         let Some(principal) = self.principal.clone() else {
             return Ok(Vec::new());
         };
-        check_expiry(&principal)?;
+        check_token(&self.app, &principal)?;
         self.check_lease_first(&principal)?;
         let notes = self.due()?;
         for note in &notes {
@@ -317,7 +330,7 @@ impl Session {
         }
     }
 
-    /// The principal of a presented token: the owner or system file, or a run token of this start.
+    /// The principal of a presented token: the owner or system file, a run token of this start, or the token of a paired device.
     fn resolve_token(&self, token: &str) -> Result<Principal, &'static str> {
         if let Some(principal) = self.app.tokens.resolve(token) {
             return Ok(principal);
@@ -325,9 +338,13 @@ impl Session {
         match self.app.runs.verify(token, unix_now()) {
             Ok(claims) => Ok(Principal::Worker(claims)),
             Err(TokenError::Expired) => Err("the token has expired"),
-            Err(TokenError::Malformed | TokenError::BadMac) => {
-                Err("the token is not known to this kernel")
-            }
+            Err(TokenError::Malformed | TokenError::BadMac) => self
+                .app
+                .trust
+                .devices
+                .verify(token)
+                .map(|device| Principal::Device(device.device_id.0))
+                .map_err(|_| "the token is not known to this kernel"),
         }
     }
 
@@ -351,7 +368,7 @@ impl Session {
         claims: &Claims,
         principal: Principal,
     ) -> Reply {
-        if let Err(error) = check_expiry(&principal) {
+        if let Err(error) = check_token(&self.app, &principal) {
             return Reply {
                 message: failure(Some(id), &error),
                 close: true,
@@ -438,7 +455,11 @@ impl Session {
         {
             return Err(KernelError::denied());
         }
-        if claims.grant_id.is_some() {
+        if claims
+            .grant_id
+            .as_deref()
+            .is_some_and(|grant| Some(grant) != principal.grant())
+        {
             return Err(KernelError::denied());
         }
         if spec.scope == Scope::Run {
@@ -535,12 +556,17 @@ fn project_of(principal: &Principal) -> String {
     }
 }
 
-/// Refuses a worker whose token has expired, for a call and for what a subscriber is sent.
-fn check_expiry(principal: &Principal) -> Result<(), KernelError> {
+/// Refuses a worker whose token has expired and a device that was removed, for a call and for what a subscriber is sent.
+fn check_token(app: &App, principal: &Principal) -> Result<(), KernelError> {
     match principal {
         Principal::Worker(run) if unix_now() >= run.expires_at => {
             Err(KernelError::unauthenticated("the token has expired"))
         }
+        Principal::Device(device_id) => match devices::get(&app.ledger, device_id) {
+            Ok(device) if device.revoked_at_utc.is_none() => Ok(()),
+            Ok(_) => Err(KernelError::unauthenticated("this device was removed")),
+            Err(error) => Err(error.into()),
+        },
         _ => Ok(()),
     }
 }

@@ -97,6 +97,50 @@ pub fn start_on_machine(home: &Home, env: &[(&str, &str)]) -> Kernel {
     kernel
 }
 
+/// Starts a kernel whose secrets, and with them the key of the approvals, are there again after a restart.
+pub fn start_with_vault(home: &Home, env: &[(&str, &str)]) -> Kernel {
+    use std::os::unix::fs::PermissionsExt;
+    home.calm();
+    let machine = home.machine_folder();
+    let passphrase = home.marker("passphrase");
+    std::fs::write(&passphrase, "μόνο για δοκιμή, 24 letters").unwrap();
+    std::fs::set_permissions(&passphrase, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let options = [
+        "--secret-store",
+        "vault",
+        "--vault-passphrase-file",
+        passphrase.to_str().unwrap(),
+    ];
+    let mut all = vec![("HARNESS_SENSORS", machine.to_str().unwrap())];
+    all.extend(env);
+    let kernel = super::spawn_with(&home.path(), &options, &all);
+    wait_for_socket(&home.socket());
+    kernel
+}
+
+/// A command as a shell reads it.
+pub fn shell(text: &str) -> Value {
+    json!({"permission": "process_exec", "tool_class": "shell", "command": {"shell": text}})
+}
+
+/// Asks about a command. The answer has the record and the short code.
+pub fn ask(client: &mut Client, id: &str, run: &str, lease: i64, text: &str) -> Value {
+    ok(
+        client,
+        "trust.approval_create",
+        json!({"command_id": id, "run_id": run, "lease_epoch": lease, "request": shell(text)}),
+    )
+}
+
+/// The answer of the owner at this computer.
+pub fn decision(approval_id: &Value, yes: bool, revision: i64) -> Value {
+    json!({
+        "approval_id": approval_id, "decision": if yes { "approved" } else { "denied" },
+        "decided_by": {"kind": "owner", "id": "owner"}, "decided_by_surface": "tui",
+        "decision_revision": revision, "decided_utc": "2026-12-23T10:00:00.000Z",
+    })
+}
+
 /// The answer of a call that must succeed.
 pub fn ok(client: &mut Client, method: &str, params: Value) -> Value {
     let answer = client.call(method, params);
@@ -132,6 +176,59 @@ pub fn contract(run: &str, session: &str, root: &str, caps: Value) -> Value {
         "mode": "ask", "editable_scope": ["."], "tool_classes": ["read", "write", "edit", "shell"],
         "privacy": {"local_only": true, "allowed_providers": []}, "caps": caps,
     })
+}
+
+/// A real project folder beside the app home.
+pub fn project(home: &Home) -> PathBuf {
+    let root = home.marker("έργο");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("notes.md"), "πρώτη γραμμή\n").unwrap();
+    root.canonicalize().unwrap()
+}
+
+/// A person's run in a real project, in this mode. The answer has its lease.
+pub fn run_in(client: &mut Client, run: &str, root: &std::path::Path, mode: &str) -> i64 {
+    let session_id = format!("sess-{run}");
+    session(client, &session_id, "tui");
+    let caps = json!({"max_tokens": 1000});
+    let mut contract = contract(run, &session_id, root.to_str().unwrap(), caps);
+    contract["mode"] = json!(mode);
+    submit(client, contract, json!({}))["run"]["lease_epoch"]
+        .as_i64()
+        .unwrap()
+}
+
+/// Everything that a kernel keeps, by name and content. Tokens, sockets and the log are no state.
+pub fn state(home: &Home) -> std::collections::BTreeMap<String, Vec<u8>> {
+    fn collect(folder: &std::path::Path, into: &mut std::collections::BTreeMap<String, Vec<u8>>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let is_state = !path.ends_with("home/run") && !path.ends_with("home/logs");
+            if path.is_dir() && is_state {
+                collect(&path, into);
+            } else if path.is_file() {
+                let name = path.to_string_lossy().into_owned();
+                // The index of the readers is no content.
+                if !name.ends_with("-shm") {
+                    into.insert(name, std::fs::read(&path).unwrap());
+                }
+            }
+        }
+    }
+    let mut found = std::collections::BTreeMap::new();
+    collect(&home.path(), &mut found);
+    found
+}
+
+/// Fails when anything that the kernel keeps is not as it was.
+pub fn assert_unchanged(home: &Home, before: &std::collections::BTreeMap<String, Vec<u8>>) {
+    let now = state(home);
+    let names: std::collections::BTreeSet<&String> = before.keys().chain(now.keys()).collect();
+    let changed: Vec<&&String> = names
+        .iter()
+        .filter(|name| before.get(**name) != now.get(**name))
+        .collect();
+    assert!(changed.is_empty(), "a refused call changed {changed:?}");
 }
 
 /// Submits a run; `more` are further members of the request.

@@ -4,12 +4,13 @@
 use crate::errors::KernelError;
 use harness_guards::autopromote::AutoPromote;
 use harness_guards::away::{Away, Keeper, Moment, Work};
-use harness_guards::killswitch::KillSwitch;
+use harness_guards::killswitch::{KillSwitch, Part};
 use harness_guards::locks::{Held, LockName, Locks, Request};
 use harness_guards::pressure::{self, Reading, Sensors};
 use harness_guards::{GuardError, seal};
 use harness_ledger::clock::utc_before;
 use harness_ledger::{Ledger, runs};
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_trust::sandbox::Stop;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -198,6 +199,30 @@ impl Guards {
             .allow(work, self.moment(ledger), reading.battery)?;
         let foreground = Self::foreground(ledger)?;
         Ok(pressure::allow_background(&reading, foreground)?)
+    }
+
+    /// Asked before each command of a run. Work of the harness on itself stops here at its next command when the switch of its part was turned
+    /// off, or when the machine or the owner needs the room.
+    pub fn allow_command(&self, ledger: &Ledger, run_id: &str) -> Result<(), KernelError> {
+        let origins = runs::origins(ledger, run_id)?;
+        let is_from = |origin: OriginId| origins.contains(&origin);
+        if is_from(OriginId::EvolveTrial) {
+            self.kill_switch.allows(Part::Evolution)?;
+        }
+        if is_from(OriginId::GrowthTrial) {
+            self.kill_switch.allows(Part::Growth)?;
+        }
+        if [
+            OriginId::EvolveTrial,
+            OriginId::GrowthTrial,
+            OriginId::CuratorJob,
+        ]
+        .into_iter()
+        .any(is_from)
+        {
+            self.allow_background(ledger, Work::Trials)?;
+        }
+        Ok(())
     }
 
     /// Called again and again by the loop of the server. True when it is time to look at approvals too.
