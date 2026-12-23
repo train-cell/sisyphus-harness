@@ -370,6 +370,17 @@ describe("a server that nobody has called and that writes without end", () => {
     await at.servers.close();
     expect(isAlive(server.log()[0]?.pid)).toBe(false);
   });
+
+  it("is waited for when somebody closes while it is being stopped, also when it does not want to end", async () => {
+    const behavior = { mode: "flood-stderr", stubborn: true } as const;
+    const server = program(behavior, { limits: { stopMs: 300 } });
+    const at = await withServers([server.settings]);
+    // Right after the stop has begun, and long before the program is gone.
+    while (at.servers.status()[0]?.state === "ready") await pause(1);
+    const ends = await at.servers.close();
+    expect(isAlive(server.log()[0]?.pid)).toBe(false);
+    expect(ends.get("demo")).toEqual({ ended: true, killed: true });
+  });
 });
 
 describe("the start of a server", () => {
