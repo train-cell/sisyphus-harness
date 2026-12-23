@@ -1,6 +1,8 @@
 /** `watch RUN`: follows a run that somebody else works on (plan H12). Leaving it changes nothing for the run. */
+import { BRAND } from "@harness/protocol";
 import { numberOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
+import { Interrupted } from "../errors.ts";
 import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
 import { findRun } from "../runs.ts";
 import { EventLines } from "../show/events.ts";
@@ -36,10 +38,9 @@ async function followToEnd(invocation: Invocation): Promise<ExitCode> {
     if (!signal.aborted) throw error;
   }
   lines.endText();
-  if (signal.aborted) {
-    output.note(`the run goes on. Come back with: watch ${runId}`);
-    return output.closed.signal.aborted ? EXIT.success : EXIT.interrupted;
-  }
+  if (output.closed.signal.aborted) return EXIT.success;
+  if (signal.aborted)
+    throw new Interrupted(`the run goes on. Come back with: ${BRAND.command} watch ${runId}`);
   const run = await system.call("run.get", { run_id: runId });
   const { receipt } = run;
   if (output.form !== "jsonl") {

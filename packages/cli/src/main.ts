@@ -1,9 +1,11 @@
 /** The command line program (plan H12): finds the command, gives it what it needs and answers with a published exit code. */
+import { setImmediate as nextLook } from "node:timers/promises";
 import { BRAND } from "@harness/protocol";
 import { commandIn, formIn, readArguments } from "./arguments.ts";
+import { codeOf } from "./cause.ts";
 import type { Command } from "./command.ts";
 import { COMMANDS } from "./commands.ts";
-import { UsageError } from "./errors.ts";
+import { Interrupted, UsageError } from "./errors.ts";
 import { EXIT, EXIT_MEANING, type ExitCode, exitOfError } from "./exit.ts";
 import type { Io } from "./io.ts";
 import { KernelDoor } from "./kernel.ts";
@@ -40,8 +42,13 @@ export async function main(words: readonly string[], io: Io): Promise<ExitCode> 
       }
     }
   } catch (error) {
-    exit = io.interrupted.aborted ? EXIT.interrupted : exitOfError(error);
-    output.failure(error, exit);
+    // Ctrl-C also reaches the programs that this one has started. Their failure can be here before the news of the key.
+    await nextLook();
+    const isStopped = io.interrupted.aborted;
+    exit = isStopped ? EXIT.interrupted : exitOfError(error);
+    // What a stopped part says of itself helps nobody, unless it is an error with a name.
+    const isNamed = !["ERR_INTERNAL", "ABORT_ERR"].includes(codeOf(error));
+    output.failure(isStopped && !isNamed ? new Interrupted("it was stopped") : error, exit);
   }
   await kernel?.close();
   await output.flush();

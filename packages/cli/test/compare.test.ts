@@ -72,5 +72,10 @@ describe("eval compare", () => {
     const words = ["eval", "compare", "a:run:baseline", "a:run:worse", "--suite", suite];
     const { exit, out } = await cli(words, { cwd: folder, interrupted: AbortSignal.abort() });
     expect([exit, out]).toEqual([130, ""]);
+    const program = await cli([...words, "--json"], {
+      cwd: folder,
+      interrupted: AbortSignal.abort(),
+    });
+    expect(program.json()).toMatchObject({ error: { code: "ERR_INTERRUPTED", exit_code: 130 } });
   });
 });

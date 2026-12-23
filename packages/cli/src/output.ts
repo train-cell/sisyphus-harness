@@ -5,6 +5,7 @@
 import type { Writable } from "node:stream";
 import { visible } from "@harness/tools/text";
 import { codeOf, messageOf } from "./cause.ts";
+import { Interrupted } from "./errors.ts";
 import type { ExitCode } from "./exit.ts";
 
 export type Form = "human" | "json" | "jsonl";
@@ -66,7 +67,8 @@ export class Output {
       this.#hasResult = true;
       this.#write(`${JSON.stringify({ error: { code, message, exit_code: exit } })}\n`);
     }
-    this.note(`${message} (${code})`);
+    // Whoever has pressed Ctrl-C knows why it ended, and the words can end with a command to type.
+    this.note(error instanceof Interrupted ? message : `${message} (${code})`);
   }
 
   /** Waits until everything is out: a program that ends early cuts what goes through a pipe. */

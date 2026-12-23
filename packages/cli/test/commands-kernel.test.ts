@@ -1,6 +1,7 @@
 /** Looking, deciding and stopping over the real kernel (plan H12). */
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BRAND } from "@harness/protocol";
 import { KernelRunStore, runTask } from "@harness/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -103,6 +104,27 @@ describe("watch", () => {
   it("refuses a run that is not there", async () => {
     expect((await run(["watch", "run-nobody"])).exit).toBe(2);
     expect((await run(["watch", "../x"])).err).toContain("no ID of a run");
+  });
+});
+
+describe("Ctrl-C", () => {
+  it("still gives a program its one JSON value, and in words that belong to it", async () => {
+    await submit(at.system, "run-left");
+    const interrupted = AbortSignal.timeout(300);
+    const left = await run(["watch", "run-left", "--json"], { interrupted });
+    expect([left.exit, left.json()]).toEqual([
+      130,
+      {
+        error: {
+          code: "ERR_INTERRUPTED",
+          message: expect.stringContaining(`${BRAND.command} watch run-left`),
+          exit_code: 130,
+        },
+      },
+    ]);
+    // A demo that is stopped at its first step says nothing of the program that was hit.
+    const demo = await run(["demo", "--json"], { interrupted: AbortSignal.abort() });
+    expect(demo.json()).toMatchObject({ error: { code: "ERR_INTERRUPTED", exit_code: 130 } });
   });
 });
 
