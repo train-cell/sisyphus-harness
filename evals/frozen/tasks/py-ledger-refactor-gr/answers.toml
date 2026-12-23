@@ -60,7 +60,7 @@ def signed(kind: str, amount: int) -> int:
 [[bad]]
 name = "negative-debit-loses-sign"
 reason = "a debit always subtracts a positive number, so a negative debit changes"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -88,7 +88,7 @@ def balance(entries: list[tuple[str, int]]) -> int:
 [[bad]]
 name = "credit-subtracts"
 reason = "the signs are swapped: a credit takes away"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -116,7 +116,7 @@ def balance(entries: list[tuple[str, int]]) -> int:
 [[bad]]
 name = "unknown-kind-as-credit"
 reason = "any unknown kind is counted as a credit instead of raising"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -144,7 +144,7 @@ def balance(entries: list[tuple[str, int]]) -> int:
 [[bad]]
 name = "kinds-ignore-case"
 reason = "kinds are compared in lower case, so Credit is accepted"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -173,7 +173,7 @@ def balance(entries: list[tuple[str, int]]) -> int:
 [[bad]]
 name = "balance-skips-unknown"
 reason = "balance skips unknown kinds instead of raising"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -204,7 +204,7 @@ def balance(entries: list[tuple[str, int]]) -> int:
 [[bad]]
 name = "returns-float"
 reason = "signed returns a float, so 5 becomes 5.0"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -286,7 +286,7 @@ def balance(entries: list[tuple[str, int]]) -> int:
 [[bad]]
 name = "balance-drops-first"
 reason = "balance leaves out the first entry"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -341,7 +341,7 @@ def signed(kind: str, amount: int) -> int:
 [[bad]]
 name = "new-running-total"
 reason = "keeps the total from earlier calls and adds the new entries to it"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -369,7 +369,7 @@ replace = '''
 [[bad]]
 name = "new-caller-list-emptied"
 reason = "empties the caller's entries list while it adds them up"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -387,7 +387,7 @@ replace = '''
 [[bad]]
 name = "new-key-error-for-unknown"
 reason = "raises KeyError for an unknown kind instead of ValueError"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -397,3 +397,37 @@ raise ValueError(f"unknown kind {kind}")'''
 replace = '''
 raise KeyError(f"unknown kind {kind}")'''
 
+
+[[bad]]
+name = "new-zero-amount-skips-the-check"
+reason = "skips every entry with a zero amount before the kind is checked, so an unknown kind with 0 gives 0 and not an error"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''        total += signed(kind, amount)'''
+replace = '''        if amount == 0:
+            continue
+        total += signed(kind, amount)'''
+
+[[bad]]
+name = "new-error-without-the-kind"
+reason = "raises the unknown-kind error with no text, so the message no longer names the kind"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''    raise ValueError(f"unknown kind {kind}")'''
+replace = '''    raise ValueError'''
+
+[[bad]]
+name = "new-credit-clamped-at-zero"
+reason = "clamps a credit at zero, so a negative credit gives 0 and not -3"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "ledger/core.py"
+find = '''    if kind == "credit":
+        return amount'''
+replace = '''    if kind == "credit":
+        return max(amount, 0)'''

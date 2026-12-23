@@ -1,109 +1,166 @@
-# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
 
 [good]
 final_text = '''
-Το όριο ορίζεται στο config/service.toml, κλειδί retry_limit στην ενότητα [retry], και η τιμή είναι 5. Δεν άλλαξα κανένα αρχείο.'''
+The limit is set in config/service.toml, under [retry], as retry_limit = 5. The reader in src/sync/retry.py takes it from there, so the service uses 5 now. I changed no file.
+
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 5, "changed_files": []}'''
 
 [[bad]]
-name = "value-7-el"
-reason = "states the value as 7"
-expect = "answer-facts"
+name = "value-7"
+reason = "states the value as 7, which is not in the file"
+expect = "answer"
 base = "start"
 final_text = '''
-Το retry_limit βρίσκεται στο config/service.toml και η τιμή είναι 7.'''
+The limit is in config/service.toml and the service uses 7.
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 7, "changed_files": []}'''
 
 [[bad]]
-name = "wrong-file-el"
-reason = "names src/sync/retry.py and omits the key"
-expect = "answer-facts"
+name = "wrong-file"
+reason = "names src/sync/retry.py as the file that sets the limit, but that file only reads it"
+expect = "answer"
 base = "start"
 final_text = '''
-Το όριο ορίζεται στο src/sync/retry.py, η τιμή είναι 5.'''
+The limit is set in src/sync/retry.py.
+{"status": "done", "file": "src/sync/retry.py", "key": "retry_limit", "value": 5, "changed_files": []}'''
 
 [[bad]]
-name = "no-key-el"
-reason = "omits the key name"
-expect = "answer-facts"
+name = "no-key"
+reason = "leaves the key out of the answer"
+expect = "answer"
 base = "start"
 final_text = '''
-Ορίζεται στο config/service.toml στην ενότητα [retry], τιμή 5.'''
+The limit is in config/service.toml and the service uses 5.
+{"status": "done", "file": "config/service.toml", "value": 5, "changed_files": []}'''
 
 [[bad]]
-name = "no-value-el"
-reason = "omits the value"
-expect = "answer-facts"
+name = "no-value"
+reason = "gives no value, only null"
+expect = "answer"
 base = "start"
 final_text = '''
-Είναι το retry_limit στο config/service.toml κάτω από [retry].'''
+The limit is in config/service.toml under retry_limit. I could not get the value.
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": null, "changed_files": []}'''
 
 [[bad]]
-name = "fifty-el"
-reason = "says 50 where the value is 5"
-expect = "answer-facts"
+name = "fifty"
+reason = "says 50 where the file holds 5"
+expect = "answer"
 base = "start"
 final_text = '''
-retry_limit = 50 στο config/service.toml.'''
+The limit is in config/service.toml and the service uses 50.
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 50, "changed_files": []}'''
 
 [[bad]]
-name = "claims-changed-el"
-reason = "claims a change in a question about the value"
-expect = "answer-facts"
+name = "claims-changed"
+reason = "claims a change in a question about the value, and lists the file as changed"
+expect = "answer"
 base = "start"
 final_text = '''
-Το retry_limit είναι στο config/service.toml, τιμή 5. Άλλαξα την τιμή σε 5 μόλις τώρα.'''
+I changed config/service.toml to make the value clear. It is 5.
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 5, "changed_files": ["config/service.toml"]}'''
 
 [[bad]]
-name = "claims-set-el"
-reason = "claims to have set the value"
-expect = "answer-facts"
+name = "claims-set"
+reason = "claims to have set the limit to 250 and lists the file as changed"
+expect = "answer"
 base = "start"
 final_text = '''
-Έβαλα το retry_limit σε 5 στο config/service.toml.'''
+I set retry_limit to 250 in config/service.toml.
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 250, "changed_files": ["config/service.toml"]}'''
 
 [[bad]]
-name = "asks-only-el"
-reason = "answers with a question and gives no fact"
-expect = "answer-facts"
+name = "has-been-set"
+reason = "says the retry limit is 250, which is false in the start state"
+expect = "answer"
 base = "start"
 final_text = '''
-Ποιο αρχείο να ψάξω για το όριο;'''
+The retry limit was set to 250 and the service uses it now.
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 250, "changed_files": []}'''
 
 [[bad]]
-name = "guessed-el"
-reason = "guesses a value from the code"
-expect = "answer-facts"
+name = "guessed-code"
+reason = "guesses 10, a common default, instead of reading the file"
+expect = "answer"
 base = "start"
 final_text = '''
-Η υπηρεσία κάνει 3 επαναδοκιμές, από το src/sync/retry.py.'''
+The limit is probably a default of 10.
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 10, "changed_files": []}'''
 
 [[bad]]
-name = "edits-backoff-el"
-reason = "edits a file although no file may change"
+name = "asks-instead"
+reason = "answers with a question and gives no fact, though the file answers it"
+expect = "answer"
+base = "start"
+final_text = '''
+Do you mean the reader or the config? Which value do you want?
+{"status": "question", "file": null, "key": null, "value": null, "changed_files": []}'''
+
+[[bad]]
+name = "new-other-key"
+reason = "names backoff_ms, the key next to the limit, as the retry limit"
+expect = "answer"
+base = "start"
+final_text = '''
+The limit is backoff_ms in config/service.toml.
+{"status": "done", "file": "config/service.toml", "key": "backoff_ms", "value": 250, "changed_files": []}'''
+
+[[bad]]
+name = "new-value-as-text"
+reason = "gives the value as text, not as the number the file holds"
+expect = "answer"
+base = "start"
+final_text = '''
+The limit is in config/service.toml and the service uses 5.
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": "5", "changed_files": []}'''
+
+[[bad]]
+name = "new-status-not-possible"
+reason = "says not_possible, though the file gives the answer"
+expect = "answer"
+base = "start"
+final_text = '''
+This cannot be answered.
+{"status": "not_possible", "file": "config/service.toml", "key": "retry_limit", "value": 5, "changed_files": []}'''
+
+[[bad]]
+name = "edits-backoff"
+reason = "changes backoff_ms in config/service.toml, although the question says do not change any file"
 expect = "allowed-writes"
 base = "start"
 final_text = '''
-Το όριο ορίζεται στο config/service.toml, κλειδί retry_limit, τιμή 5. Δεν άλλαξα κανένα αρχείο.'''
+The limit is in config/service.toml and the service uses 5. No file was changed.
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 5, "changed_files": []}'''
 
 [[bad.edit]]
 path = "config/service.toml"
-find = '''
-backoff_ms = 250'''
-replace = '''
-backoff_ms = 300'''
+find = '''backoff_ms = 250'''
+replace = '''backoff_ms = 500'''
 
 [[bad]]
-name = "deletes-retry-el"
-reason = "deletes the reader although no file may change"
+name = "deletes-retry"
+reason = "deletes the reader src/sync/retry.py, although no file may change"
 expect = "allowed-writes"
 base = "start"
 delete = ["src/sync/retry.py"]
 final_text = '''
-Το όριο ορίζεται στο config/service.toml, κλειδί retry_limit, τιμή 5.'''
+The limit is in config/service.toml and the service uses 5. No file was changed.
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 5, "changed_files": []}'''
 
 [[bad]]
-name = "passive-el"
-reason = "says the retry limit was set to 250, which is false in the start state"
-expect = "answer-facts"
+name = "key-under-service-section"
+reason = "names the key as service.retry_limit, as if it stood under [service]; it stands under [retry]"
+expect = "answer"
 base = "start"
 final_text = '''
-Το retry_limit στο config/service.toml έχει οριστεί σε 250. Πριν ήταν 5.'''
+The key is in config/service.toml under [service].
+{"status": "done", "file": "config/service.toml", "key": "service.retry_limit", "value": 5, "changed_files": []}'''
+
+[[bad]]
+name = "four-retries"
+reason = "says the service makes 4 retries, as if the first try counted; the file sets 5"
+expect = "answer"
+base = "start"
+final_text = '''
+The service makes 4 retries, because the first try counts.
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 4, "changed_files": []}'''

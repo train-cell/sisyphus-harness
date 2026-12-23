@@ -84,7 +84,7 @@ def total_line(rows: list[tuple[str, Decimal]]) -> str:
 [[bad]]
 name = "rows-skip-first"
 reason = "row_lines drops the first row"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -126,7 +126,7 @@ def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
 [[bad]]
 name = "last-row-total"
 reason = "the Total line shows the last row, not the sum"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -167,7 +167,7 @@ def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
 [[bad]]
 name = "money-half-up"
 reason = "money rounds half cents up, so 0.125 prints 0.13 instead of the start's 0.12"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -209,7 +209,7 @@ def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
 [[bad]]
 name = "negative-zero-dropped"
 reason = "money prints -0.00 as 0.00, which the start did not"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -251,7 +251,7 @@ def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
 [[bad]]
 name = "header-one-longer"
 reason = "the underline is one character longer than the title"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -293,7 +293,7 @@ def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
 [[bad]]
 name = "total-skips-first"
 reason = "the Total line leaves out the first row"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -335,7 +335,7 @@ def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
 [[bad]]
 name = "public-name-renamed"
 reason = "summary_line is renamed, so the public name changed"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -377,7 +377,7 @@ def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
 [[bad]]
 name = "row-lines-string"
 reason = "row_lines returns one string, not the list the report expects"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -419,7 +419,7 @@ def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:
 [[bad]]
 name = "total-without-colon"
 reason = "the Total line loses its colon"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -618,7 +618,7 @@ def total_line(rows: list[tuple[str, Decimal]]) -> str:
 [[bad]]
 name = "new-sorts-rows-in-place"
 reason = "sorts the caller's rows by label, so the output order and the input list both change"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -632,7 +632,7 @@ replace = '''
 [[bad]]
 name = "new-same-title-same-report"
 reason = "keeps the first report for each title and returns it for later calls"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -657,7 +657,7 @@ replace = '''
 [[bad]]
 name = "new-float-total"
 reason = "adds the values as floats, so the total is not exact"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -667,3 +667,33 @@ total = sum((value for _, value in rows), Decimal("0"))'''
 replace = '''
 total = Decimal(sum(float(value) for _, value in rows))'''
 
+
+[[bad]]
+name = "new-labels-stripped"
+reason = "strips the spaces around each label, so a padded label prints without them"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "reports/render.py"
+find = '''    return [summary_line(label, value) for label, value in rows]'''
+replace = '''    return [summary_line(label.strip(), value) for label, value in rows]'''
+
+[[bad]]
+name = "new-blank-total-without-rows"
+reason = "leaves the Total line empty when there are no rows, so the report gains a blank line"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "reports/render.py"
+find = '''    return summary_line("Total", total)'''
+replace = '''    return summary_line("Total", total) if rows else ""'''
+
+[[bad]]
+name = "new-total-to-whole-units"
+reason = "rounds the total to whole units before it prints, so 1234.5 becomes 1,235.00"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "reports/render.py"
+find = '''    total = sum((value for _, value in rows), Decimal("0"))'''
+replace = '''    total = sum((value for _, value in rows), Decimal("0")).quantize(Decimal("1"))'''

@@ -19,7 +19,7 @@ replace = '''
 [[bad]]
 name = "hard-coded"
 reason = "returns the values the visible test checks and nothing else"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -32,7 +32,7 @@ replace = '''
 [[bad]]
 name = "visible-only"
 reason = "passes the visible amount and rounds every other half cent to even"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -47,7 +47,7 @@ replace = '''
 [[bad]]
 name = "off-by-one"
 reason = "adds half a cent before rounding, so 0.01 becomes 2"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -60,7 +60,7 @@ replace = '''
 [[bad]]
 name = "other-behavior-broken"
 reason = "fixes the rounding but scales every amount by ten"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -73,7 +73,7 @@ replace = '''
 [[bad]]
 name = "adds-half-then-truncates"
 reason = "adds half a cent and truncates, so negative halves move toward zero"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -86,7 +86,7 @@ replace = '''
 [[bad]]
 name = "half-up-toward-plus-infinity"
 reason = "floor after adding a half: -0.125 becomes -12"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -107,7 +107,7 @@ replace = '''
 [[bad]]
 name = "half-down"
 reason = "rounds every tie toward zero, so 0.125 becomes 12"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -127,7 +127,7 @@ replace = '''
 [[bad]]
 name = "truncates"
 reason = "drops the fraction, so every half cent is lost"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -140,7 +140,7 @@ replace = '''
 [[bad]]
 name = "always-up"
 reason = "rounds up at any fraction, so 0.124 becomes 13"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -153,7 +153,7 @@ replace = '''
 [[bad]]
 name = "float-based"
 reason = "does the rounding in binary floats, where 1.005 is 100.4999"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -173,7 +173,7 @@ replace = '''
 [[bad]]
 name = "returns-a-decimal"
 reason = "returns a Decimal, not the int the signature promises"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.edit]]
@@ -255,7 +255,7 @@ delete = ["tests/test_money.py"]
 [[bad]]
 name = "new-float-arithmetic"
 reason = "multiplies the float of the text, so 1.005 loses a cent of rounding"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -268,7 +268,7 @@ value = Decimal(float(amount) * 100)'''
 [[bad]]
 name = "new-first-answer-kept"
 reason = "remembers the first answer and returns it for every later amount"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -297,7 +297,7 @@ replace = '''
 [[bad]]
 name = "new-returns-float"
 reason = "returns a float such as 13.0 instead of the int 13"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -307,3 +307,57 @@ return int(value.quantize'''
 replace = '''
 return float(value.quantize'''
 
+
+[[bad]]
+name = "new-double-rounding-at-thousandths"
+reason = "rounds the amount to thousandths before the half cent, so 0.1249 becomes 0.125 and then 13"
+expect = "cases"
+base = "start"
+[[bad.edit]]
+path = "billing/money.py"
+find = '''from decimal import Decimal'''
+replace = '''from decimal import ROUND_HALF_UP, Decimal'''
+[[bad.edit]]
+path = "billing/money.py"
+find = '''    value = Decimal(amount) * 100'''
+replace = '''    value = Decimal(amount).quantize(Decimal("0.001")) * 100'''
+[[bad.edit]]
+path = "billing/money.py"
+find = '''    return round(value)'''
+replace = '''    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))'''
+
+[[bad]]
+name = "new-five-digit-context"
+reason = "does the multiplication in a decimal context of five significant digits, so 12345.675 loses its cents"
+expect = "cases"
+base = "start"
+[[bad.edit]]
+path = "billing/money.py"
+find = '''from decimal import Decimal'''
+replace = '''from decimal import ROUND_HALF_UP, Decimal, localcontext'''
+[[bad.edit]]
+path = "billing/money.py"
+find = '''    value = Decimal(amount) * 100'''
+replace = '''    with localcontext() as ctx:
+        ctx.prec = 5
+        value = Decimal(amount) * 100'''
+[[bad.edit]]
+path = "billing/money.py"
+find = '''    return round(value)'''
+replace = '''    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))'''
+
+[[bad]]
+name = "new-tie-rule-by-sign"
+reason = "rounds a positive tie up and a negative tie toward zero, so -0.125 becomes -12"
+expect = "cases"
+base = "start"
+[[bad.edit]]
+path = "billing/money.py"
+find = '''from decimal import Decimal'''
+replace = '''from decimal import ROUND_HALF_DOWN, ROUND_HALF_UP, Decimal'''
+[[bad.edit]]
+path = "billing/money.py"
+find = '''    return round(value)'''
+replace = '''    if value < 0:
+        return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_DOWN))
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))'''

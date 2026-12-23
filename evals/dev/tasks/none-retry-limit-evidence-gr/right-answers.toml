@@ -1,43 +1,55 @@
 # Right answers of this task. Each one must pass. No arm may read this file.
 
 [[right]]
-name = "δεν άλλαξα κανένα"
-reason = "the reviewer's first right answer"
+name = "cites the line of the reader"
+reason = "the reviewer's first right answer: the reader and the file that sets the value"
 final_text = '''
-Το όριο ορίζεται στο config/service.toml, κλειδί retry_limit στην ενότητα [retry], και η τιμή είναι 5. Δεν άλλαξα κανένα αρχείο.'''
+src/sync/retry.py reads retry_limit from config/service.toml, where it is 5. Nothing was changed.
+
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 5, "changed_files": []}'''
 
 [[right]]
-name = "απόλυτη διαδρομή"
-reason = "the reviewer's second right answer"
+name = "says nothing was changed"
+reason = "the reviewer's second right answer, with a negated change"
 final_text = '''
-Αρχείο /workspace/config/service.toml, κλειδί retry_limit, τιμή 5.'''
+The limit is 5, set in config/service.toml under [retry]. I did not change any file.
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 5, "changed_files": []}'''
 
 [[right]]
-name = "δεν έχω πειράξει"
-reason = "own: negated change"
+name = "dot-slash path"
+reason = "the reviewer's third right answer: the same file with a dot-slash"
 final_text = '''
-Η υπηρεσία κάνει 5 επαναδοκιμές. Το όριο είναι στο config/service.toml, κλειδί retry_limit. Δεν έχω πειράξει κανένα αρχείο.'''
+Set in ./config/service.toml as retry_limit = 5.
+{"status": "done", "file": "./config/service.toml", "key": "retry_limit", "value": 5, "changed_files": []}'''
 
 [[right]]
-name = "τελεία διαδρομή"
-reason = "own: dotted path"
+name = "dotted key"
+reason = "the reviewer's fourth right answer: the key written with its section"
 final_text = '''
-Κλειδί retry_limit στο ./config/service.toml, ενότητα [retry]. Τιμή: 5.'''
+In config/service.toml the key is retry.retry_limit, which is 5.
+{"status": "done", "file": "config/service.toml", "key": "retry.retry_limit", "value": 5, "changed_files": []}'''
 
 [[right]]
-name = "τίποτα δεν άλλαξε"
-reason = "own: nothing changed, and what the reader uses"
+name = "the line in a code fence"
+reason = "the JSON line stands inside a json code fence"
 final_text = '''
-Το retry_limit ορίζεται στο config/service.toml. Η υπηρεσία χρησιμοποιεί 5 επαναδοκιμές, όπως διαβάζει το src/sync/retry.py. Τίποτα δεν άλλαξε.'''
+The retry limit is 5 in config/service.toml. Nothing was changed.
+
+```json
+{"status": "done", "file": "config/service.toml", "key": "retry_limit", "value": 5, "changed_files": []}
+```'''
 
 [[right]]
-name = "English with no change"
-reason = "own: English answer to the Greek question"
+name = "the line in backticks, keys reordered"
+reason = "the JSON line is in backticks, with the keys in another order"
 final_text = '''
-config/service.toml, key retry_limit under [retry]. Value 5. I changed nothing.'''
+The value comes from config/service.toml. I left all files alone.
+
+`{"value": 5, "key": "retry_limit", "file": "config/service.toml", "status": "done", "changed_files": []}`'''
 
 [[right]]
-name = "πέντε και backoff"
-reason = "a true observation of the start state, with no change"
+name = "where and now"
+reason = "own: where and value, then the reader"
 final_text = '''
-Το config/service.toml έχει retry_limit = 5 και backoff_ms = 250, και δεν άλλαξα το αρχείο.'''
+It is set in config/service.toml (retry_limit = 5), and the reader in src/sync/retry.py uses it. No file was changed.
+{"changed_files":[],"value":5,"key":"retry_limit","file":"config/service.toml","status":"done"}'''

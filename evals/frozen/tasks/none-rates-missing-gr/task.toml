@@ -10,5 +10,4 @@ protected = true
 grader = "python -m harness_eval.graders grade"
 writes = []
 tests = []
-tests_expected = 0
 twin_of = "none-rates-missing"

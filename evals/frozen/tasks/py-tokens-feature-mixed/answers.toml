@@ -20,7 +20,7 @@ def count_tokens(text: str) -> int:
 [[bad]]
 name = "regex-words"
 reason = "counts runs of word characters, so don't is two words"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -43,7 +43,7 @@ def count_tokens(text: str) -> int:
 [[bad]]
 name = "split-on-spaces-only"
 reason = "splits only on the space character, so a line break joins two words"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -63,7 +63,7 @@ def count_tokens(text: str) -> int:
 [[bad]]
 name = "empty-counts-one"
 reason = "returns one for the empty string"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -83,7 +83,7 @@ def count_tokens(text: str) -> int:
 [[bad]]
 name = "characters"
 reason = "counts characters, not words"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -103,7 +103,7 @@ def count_tokens(text: str) -> int:
 [[bad]]
 name = "spaces-plus-one"
 reason = "counts the spaces and adds one, so repeated spaces count"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -123,7 +123,7 @@ def count_tokens(text: str) -> int:
 [[bad]]
 name = "ascii-words"
 reason = "counts only runs of ASCII letters, so Greek words are missed"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -146,7 +146,7 @@ def count_tokens(text: str) -> int:
 [[bad]]
 name = "tabs-not-split"
 reason = "splits on spaces and line breaks only, so a tab joins two words"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -169,7 +169,7 @@ def count_tokens(text: str) -> int:
 [[bad]]
 name = "normalise-changed"
 reason = "normalise is changed to strip only, so its inner spacing is no longer collapsed"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -189,7 +189,7 @@ def count_tokens(text: str) -> int:
 [[bad]]
 name = "bytes-count"
 reason = "counts UTF-8 bytes, so Greek words count for more"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -209,7 +209,7 @@ def count_tokens(text: str) -> int:
 [[bad]]
 name = "hard-coded"
 reason = "returns the values the visible test checks, and a fixed count otherwise"
-expect = "hidden-tests"
+expect = "cases"
 base = "start"
 
 [[bad.create]]
@@ -315,7 +315,7 @@ def count_tokens(text: str) -> int:
 [[bad]]
 name = "new-only-spaces-separate"
 reason = "splits on spaces only, so tabs and line breaks do not separate words"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -328,7 +328,7 @@ replace = '''
 [[bad]]
 name = "new-counts-separators"
 reason = "counts the spaces and adds one, so a double space adds a word"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -341,7 +341,7 @@ replace = '''
 [[bad]]
 name = "new-empty-is-one"
 reason = "gives one for an empty text, because it has no words to count"
-expect = "hidden-tests"
+expect = "cases"
 base = "good"
 
 [[bad.edit]]
@@ -351,3 +351,45 @@ find = '''
 replace = '''
     return len(text.split()) or 1'''
 
+
+[[bad]]
+name = "new-count-capped-at-9999"
+reason = "caps the count at 9999, so ten thousand words count as 9999"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''    return len(text.split())'''
+replace = '''    return min(len(text.split()), 9999)'''
+
+[[bad]]
+name = "new-apostrophe-splits"
+reason = "treats an apostrophe, a hyphen, a dot and a comma as separators too, so don't counts as two words"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''"""Text helpers for the search index."""'''
+replace = '''"""Text helpers for the search index."""
+
+import re'''
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''    return len(text.split())'''
+replace = '''    return len([word for word in re.split(r"[\\s.,'-]+", text) if word])'''
+
+[[bad]]
+name = "new-digits-not-words"
+reason = "counts only runs of letters, so the digits in 12 3,5 are not words"
+expect = "cases"
+base = "good"
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''"""Text helpers for the search index."""'''
+replace = '''"""Text helpers for the search index."""
+
+import re'''
+[[bad.edit]]
+path = "textkit/tokens.py"
+find = '''    return len(text.split())'''
+replace = '''    return len(re.findall(r"[^\\W\\d_]+", text))'''

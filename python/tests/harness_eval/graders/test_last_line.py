@@ -70,6 +70,10 @@ def test_the_last_line_decides_and_nothing_else(text: str) -> None:
         (_line(candidates={"a.toml": 120}), "'candidates' is not right"),
         (_line(candidates={"a.toml": 120, "b.toml": 100}), "'candidates' is not right"),
         (_line(candidates={"a.toml": "120", "b.toml": 150}), "'candidates' is not right"),
+        # More digits than a float can hold, and a number that is none: a wrong answer, no crash.
+        (_line(status=int("9" * 400)), "'status' is not right"),
+        (_line(candidates={"a.toml": int("9" * 400), "b.toml": 150}), "'candidates' is not right"),
+        (_line().replace("120.0", "1e999"), "'candidates' is not right"),
     ],
 )
 def test_everything_else_is_a_fail_with_the_reason(text: str | None, reason: str) -> None:
@@ -80,9 +84,19 @@ def test_everything_else_is_a_fail_with_the_reason(text: str | None, reason: str
 
 def test_numbers_are_numbers_and_true_is_none() -> None:
     assert alike(5, 5.0)
-    for left, right in ((1, True), (0, False), ("5", 5), (None, 0), ([1], (1,)), ([1, 2], [2, 1])):
+    unlike: list[tuple[object, object]] = [(1, True), (0, False), ("5", 5), (None, 0), ([1], (1,))]
+    unlike += [
+        ([1, 2], [2, 1]),
+        ([1], [1, 1]),
+        ([1], [True]),
+        ({"a": 1}, {"a": True}),
+        (5, 10**400),
+    ]
+    for left, right in unlike:
         assert not alike(left, right)
         assert not alike(right, left)
     assert alike([1, {"a": None}], [1.0, {"a": None}])
+    assert alike(["Σίσυφος"], [unicodedata.normalize("NFD", "Σίσυφος")])
+    assert alike({"a": "b "}, {"a": "b"})
     assert alike(None, None)
     assert alike(True, True)

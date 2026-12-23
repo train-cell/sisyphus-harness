@@ -82,7 +82,12 @@ def mac_profile(run: Path, hidden: Sequence[Path], tools: Sequence[Path], alone:
         "(deny network*)",
         "(deny mach-lookup)",
         "(deny signal (target others))",
-        "(deny process-info* (target others))",
+        # Of other processes it sees nothing: the arguments of the grader name the task, and the
+        # environment of a program can hold a secret of the user.
+        "(deny process-info*)",
+        "(allow process-info* (target self))",
+        '(deny sysctl-read (sysctl-name-prefix "kern.proc"))',
+        "(deny mach-priv*)",
         f"(deny file-read* {_places('subpath', hidden_roots)})",
         f"(allow file-read* {_places('subpath', tools)})",
         f"(deny file-read* {_places('subpath', hidden)})",

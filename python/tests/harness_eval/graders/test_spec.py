@@ -296,6 +296,7 @@ def test_a_missing_or_empty_split_is_an_error_and_a_loose_file_is_no_task(tmp_pa
     [
         ("", "JSON"),
         ("[]", "JSON"),
+        ("[1]", "JSON"),
         ("{}", "JSON"),
         ('{"small": {"value": 1}, "small": {"value": 2}}', "JSON"),
         ('{"small": {"value": NaN}}', "JSON"),
@@ -329,7 +330,7 @@ def test_each_kind_of_expectation_is_read(tmp_path: Path) -> None:
         "c": {"checked": True},
         "d": {"value": None},
     }
-    draft["check"] = "def check(outputs):\n    return []\n"
+    draft["check"] = "import re\n\n\ndef check(outputs):\n    return re.findall('b', 'a')\n"
     task = load_task(task_dir(tmp_path, draft))
     assert task.cases == {
         "a": Expected(value=value),

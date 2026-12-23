@@ -70,8 +70,17 @@ that they check. The self-test runs them on the good answer.
 
 `cases.py`, `cases.ts` or `cases.rs` calls the changed code with fixed inputs and reports what came out.
 It knows no right value. Those stand in `expected.json`, which only the grader reads, after the program
-has ended. A case name says what goes in (`size 0, empty list`), never what must come out, and the file
-has no comment about a right value: the judged code can read it.
+has ended.
+
+**The judged code can read the case program, so nothing in it may hint at a result.** A case name says
+only what goes in. The file has no comment about what is right, no computed right value and no
+comparison. The same goes for the names of variables and helper functions in it.
+
+| Write | Not |
+|---|---|
+| `size 0, empty list` | `size 0 raises ValueError` |
+| `limit 5, two words` | `the second word is dropped` |
+| `width 4, two short words` | `one past the width does not fit` |
 
 ```python
 from case_report import report             # Python: the function and its arguments
@@ -248,7 +257,7 @@ Its environment, arguments and folder name no task. A sandbox of the system (`sa
 
 - to read the homes, other temporary folders, this repository and the suite of the task, wherever they
   are. Only the folder of the tool chain in use stays readable;
-- to write anywhere but in its own folder, to use the network, and to reach other programs;
+- to write anywhere but in its own folder, to use the network, and to see or reach other programs;
 - on macOS, to start a program.
 
 Before each grade a probe tries to read the `expected.json` of this very task from inside. The receipt
@@ -257,8 +266,18 @@ says what stood around the code:
 | `isolation` | Meaning |
 |---|---|
 | `macos-sandbox-exec`, `linux-bwrap` | the probe could not read the right values |
-| `none` | no sandbox works here (`bwrap` is missing, or the grader itself runs in a sandbox). The verdict is right for honest code, but code that looks for `expected.json` could find it. Do not compare arms with such receipts |
+| `none` | the code ran without a wall |
 | `null` | no judged code ran: a text task, or the contract checks failed first |
+
+**What `none` means for a result.** No sandbox works here: `bwrap` is missing, its probe failed, or the
+grader itself runs inside a sandbox. The grader then also says so on stderr. The comparison is the same,
+so a `fail` still counts and so does a `pass` of code that you trust. But code that looks for
+`expected.json` could have read it, so a `pass` proves nothing about code that nobody read. Such a
+receipt is good for work on a task. Do not use it to compare arms or to promote a change.
+
+**Linux is not tested.** The rules for `bwrap` and their probe are written, but no grade has run behind
+them: on macOS only the command line that they build is tested. A run on Linux starts with the
+self-test, and its receipts must say `linux-bwrap`.
 
 A missing or broken `node`, `rustc` or Python is an `error`, never a failed answer. The files of the
 grader and of the task are compared before and after the run.
@@ -327,16 +346,16 @@ The seed file holds at least 32 bytes and only its owner may read it (mode `0600
 refuses an `APP_HOME` that is relative or inside a git checkout, never overwrites a task, and writes
 folders with mode `0700` under `$APP_HOME/evals/<split>/tasks/`. Each batch passes the self-test before
 it is copied into place. The same seed and count give the same bytes. The seed is never printed or
-written into a task.
+written into a task. The families follow the rules of this guide: neutral case names, and a last line
+of JSON that the prompt asks for in its own language.
 
 ## Limits
 
 - **Code that knows the task.** Code that recognizes an input and returns the known value passes. Only
   more cases help, and the private tasks.
-- **No sandbox.** With `isolation: "none"` the right values can be found on the disk (see above).
+- **No sandbox.** With `isolation: "none"` the right values can be found on the disk, and Linux is not
+  tested (see *Two programs and a wall*).
 - **Prose.** Of a text answer only the last line is judged.
-- **Linux.** The rules for `bwrap` are written and their probe is the same, but they were tested on
-  macOS only as far as the command line that they build.
 
 The blank-return check exists only for Python. For TypeScript and Rust the shared stub audit applies,
 and it flags a function only when it ignores its input.

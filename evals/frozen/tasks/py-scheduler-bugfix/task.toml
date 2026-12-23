@@ -10,4 +10,3 @@ protected = false
 grader = "python -m harness_eval.graders grade"
 writes = ["scheduler/core.py"]
 tests = ["tests/test_sched.py"]
-tests_expected = 15

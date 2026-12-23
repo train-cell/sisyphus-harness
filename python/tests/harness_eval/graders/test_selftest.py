@@ -209,6 +209,7 @@ def test_a_task_that_is_solved_before_the_work_begins_is_caught(tmp_path: Path) 
 def test_a_refactor_that_was_not_done_is_refused_by_its_structure(tmp_path: Path) -> None:
     """Its start state gives every right value already."""
     draft = code_draft()
+    draft["kind"] = "refactor"
     draft["repo"]["calc/add.py"] = "def add(a, b):\n    return b + a\n"
     rule = 'file = "calc/add.py"\ncaller = "add"\ncallee = "plus"\n'
     draft["structure"] = f"[[calls]]\n{rule}"
@@ -221,3 +222,12 @@ def test_a_refactor_that_was_not_done_is_refused_by_its_structure(tmp_path: Path
         ("structure",),
         "structure",
     )
+
+
+def test_a_feature_with_a_structure_starts_with_cases_that_fail(tmp_path: Path) -> None:
+    draft = code_draft()
+    draft["structure"] = '[[unchanged]]\nfile = "calc/add.py"\nname = "keep"\n'
+    draft["repo"]["calc/add.py"] += "\n\ndef keep(a):\n    return a\n"
+    (trial,) = self_test([load_task(task_dir(tmp_path, draft))], workers=2)
+    (untouched,) = [item for item in trial.trials if item.kind == "untouched"]
+    assert (untouched.ok, untouched.failing) == (True, ("cases",))

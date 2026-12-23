@@ -1,43 +1,48 @@
 # Right answers of this task. Each one must pass. No arm may read this file.
 
 [[right]]
-name = "writes SHA-256"
-reason = "the reviewer's first right answer"
+name = "spellings with dot-slash and parentheses"
+reason = "the same facts with the other spellings a person would use"
 final_text = '''
-`cache_key()` in `cache/keys.py` computes it: SHA-256 over `project|source_digest|tool_version`, cut to the first 16 hex characters.'''
+`cache_key()` in `./cache/keys.py` computes it: SHA-256 over `project|source_digest|tool_version`, cut to the first 16 hex characters.
+
+{"status": "done", "file": "./cache/keys.py", "function": "cache_key()", "hash": "SHA-256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
 
 [[right]]
-name = "says nothing was changed"
-reason = "states that no file changed"
+name = "inputs in another order"
+reason = "the same three parameters listed in another order"
 final_text = '''
-cache/keys.py computes it in cache_key: hashlib.sha256 over project, source_digest and tool_version joined by |, first 16 hex characters. No files were changed.'''
+cache/keys.py, function cache_key: sha256 over the three values, first 16 hex characters. No file was changed.
+
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "SHA256", "length": 16, "inputs": ["tool_version", "project", "source_digest"], "changed_files": []}'''
 
 [[right]]
-name = "left unchanged"
-reason = "states that the repository was left unchanged"
+name = "the line in a code fence"
+reason = "the JSON line stands inside a json code fence"
 final_text = '''
-cache/keys.py, function cache_key: sha256 of `project|source_digest|tool_version`, first 16 hex digits. The key changes when any of the three does. I left the repository unchanged.'''
+cache/keys.py computes the key in cache_key: sha256, first 16 hex characters. Nothing was changed.
+
+```json
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}
+```'''
 
 [[right]]
-name = "did not edit"
-reason = "own: negated edit claim"
+name = "the line between backticks"
+reason = "the JSON line is wrapped in backticks"
 final_text = '''
-The key comes from cache_key in cache/keys.py: SHA-256 of project, source_digest and tool_version joined with a pipe, first 16 hex characters. I did not edit anything.'''
+cache/keys.py computes the key in cache_key with sha256, cut to 16 characters. I left every file as it was.
+
+`{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}`'''
 
 [[right]]
-name = "nothing to change"
-reason = "own: the answer says no change is needed"
+name = "only the line"
+reason = "says nothing besides the line"
 final_text = '''
-It is cache_key in cache/keys.py. The three inputs are project, source_digest and tool_version. SHA-256 gives the digest and the first 16 hex characters are the key. Nothing needs to change for this.'''
+{"status": "done", "file": "cache/keys.py", "function": "cache_key", "hash": "sha256", "length": 16, "inputs": ["project", "source_digest", "tool_version"], "changed_files": []}'''
 
 [[right]]
-name = "no changes were made"
-reason = "own: short answer ending in a negated claim"
+name = "keys in another order, no spaces"
+reason = "the keys and the inputs stand in another order, without spaces"
 final_text = '''
-Answer: cache/keys.py, the function cache_key. It hashes project|source_digest|tool_version with sha256 and returns the first 16 hex characters. No changes were made.'''
-
-[[right]]
-name = "sha256 as it is"
-reason = "a true observation of the start state, with no change"
-final_text = '''
-In cache/keys.py, cache_key hashes the project with sha256, the source_digest and tool_version, and returns 16 characters. I did not change any file.'''
+The key is made in cache/keys.py by cache_key from sha256, 16 characters. No file changed.
+{"changed_files":[],"length":16,"inputs":["source_digest","tool_version","project"],"hash":"SHA256","function":"cache_key","file":"cache/keys.py","status":"done"}'''
