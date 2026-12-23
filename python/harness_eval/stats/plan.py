@@ -36,8 +36,10 @@ class Metric(StrEnum):
 
 
 RATIOS = (Metric.COST, Metric.TOKENS, Metric.TIME)
-# What a gain in success has to pay for. The plan says how much more is allowed.
+# What a gain in success has to pay for. The plan says how much more is allowed. Without a price in
+# money the time stands in its place: a local model costs the hours of the machine.
 PRICES = (Metric.COST, Metric.TOKENS)
+PRICES_WITHOUT_MONEY = (Metric.TOKENS, Metric.TIME)
 
 
 class Claim(Enum):
@@ -85,6 +87,10 @@ class ComparisonPlan:
     reach: 1.0 for "cheaper", 0.85 for "at least 15% cheaper". `allowed` says for a claim about
     success how much more cost and tokens a solved task may take. `looks` is how often the growing
     sample may be judged.
+
+    `money_unknown` says that no attempt of any arm has a price, as with a local model. Then tokens
+    and time are both in `allowed`, and nothing is said about cost. A row with a price refutes it.
+    Without this word an unknown price leaves a claim about success undecided.
     """
 
     claim: Claim
@@ -100,6 +106,7 @@ class ComparisonPlan:
     allowed: Mapping[Metric, float] = field(default_factory=dict)
     left_out: Mapping[str, str] = field(default_factory=dict)
     looks: int = 1
+    money_unknown: bool = False
 
     def __post_init__(self) -> None:
         demand(isinstance(self.claim, Claim), "the claim is one of Claim")
@@ -173,6 +180,7 @@ class ComparisonPlan:
             "target": self.target,
             "allowed": {metric.value: factor for metric, factor in self.allowed.items()},
             "looks": self.looks,
+            "money_unknown": self.money_unknown,
         }
 
     def digest(self) -> str:
@@ -220,11 +228,20 @@ class ComparisonPlan:
             is_number(self.limit) and 1 < self.limit <= MAX_LIMIT,
             f"the limit of one attempt is above 1 and at most {MAX_LIMIT:g} typical values",
         )
+        demand(isinstance(self.money_unknown, bool), "money_unknown is true or false")
+        demand(
+            not self.money_unknown
+            or (self.primary is not Metric.COST and Metric.COST not in self.typical),
+            "where money is unknown nothing is claimed about cost, and it has no typical value",
+        )
         if is_success:
+            needed = set(PRICES_WITHOUT_MONEY if self.money_unknown else PRICES)
+            most = needed if self.money_unknown else set(RATIOS)
             demand(
-                set(PRICES) <= set(self.allowed) <= set(RATIOS)
+                needed <= set(self.allowed) <= most
                 and all(is_number(factor) and factor >= 1 for factor in self.allowed.values()),
-                "a claim about success says how much cost and tokens may grow, as factors from 1",
+                f"a claim about success says how much {' and '.join(sorted(needed))} may grow, "
+                "as factors from 1",
             )
         else:
             demand(not self.allowed, "allowed factors belong to a claim about success")

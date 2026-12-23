@@ -19,6 +19,7 @@ from harness_eval.stats.result import (
     Problem,
     RatioResult,
     Reason,
+    RunUsed,
     ValueSummary,
 )
 from harness_eval.stats.rows import AttemptRow
@@ -38,6 +39,7 @@ __all__ = [
     "Problem",
     "RatioResult",
     "Reason",
+    "RunUsed",
     "StatsError",
     "Suite",
     "TaskFacts",

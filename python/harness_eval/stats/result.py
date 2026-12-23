@@ -38,6 +38,16 @@ class Reason:
     text: str
 
 
+@dataclass(frozen=True, order=True)
+class RunUsed:
+    """A run that the rows come from. A whole run that was kept back cannot be seen in the rows, so
+    these are compared with the register of all runs."""
+
+    run_sha256: str
+    suite_sha256: str
+    attempts: int
+
+
 @dataclass(frozen=True)
 class Effect:
     """An estimate with its two one-sided 95% bounds."""
@@ -69,8 +79,11 @@ class RatioResult:
 @dataclass(frozen=True)
 class NoiseBand:
     """The largest difference between two runs of one arm that the ordinary bound does not exclude:
-    a share for success and a factor from 1 up for each ratio. None means that it was not
-    measured."""
+    a share for success and a factor from 1 up for each ratio. None means that it was not measured.
+
+    It is a second fence and no measure of all noise. Where families are always or never solved, two
+    runs are often equal by luck, and up to 16% of further runs of the same arm differ by more. The
+    proof of a claim is its own bound."""
 
     success: float | None
     ratios: Mapping[Metric, float | None]
@@ -121,12 +134,14 @@ class Decision:
 class Comparison:
     """One candidate against the baseline. `pairs` are runs of a task with both arms, and `wins`,
     `losses` and `ties` count tasks. Below `families_at_least` the margin of the claim cannot be
-    excluded, even when nothing is lost."""
+    excluded, even when nothing is lost. `remarks` say how far the verdict reaches, whatever it is,
+    and every report prints them next to it."""
 
     candidate: str
     primary: Metric
     verdict: Verdict
     reasons: tuple[Reason, ...]
+    remarks: tuple[Reason, ...]
     p: float
     p_corrected: float
     level: float

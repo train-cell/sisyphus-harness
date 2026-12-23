@@ -6,10 +6,11 @@
 - for cost, tokens or time: a loss of success beyond the margin excluded, the upper bound of the
   total per solved task below the target, and both the plain totals per solved task and those in
   today's units at or below it too;
-- for success: the lower bound of the difference above zero, and the same two conditions for cost
-  and tokens with what the plan allows them to grow;
-- an estimate outside the noise band, no protected task lost, and no loss that hides behind
-  incidents;
+- for success: the lower bound of the difference above zero, and the same conditions for cost and
+  tokens with what the plan allows them to grow. For tokens and time instead, when the plan says
+  that money is unknown;
+- an estimate outside the noise band, no protected task lost, no loss that hides behind incidents,
+  and no price in money that only one of the two arms has;
 - all of it at the level that is left after Holm and after the declared number of looks.
 
 *Worse* needs rows without a problem and a loss of success that the bound supports, or a primary
@@ -106,6 +107,7 @@ def _against(plan: ComparisonPlan, item: Evidence, band: NoiseBand) -> list[Reas
     found += _sample(plan, item)
     for metric, target in plan.judged.items():
         found += _ratio_against(item, metric, target)
+    found += _one_price(item)
     found += _noise(plan, item, band)
     if item.protected_lost:
         text = (
@@ -154,6 +156,19 @@ def _ratio_against(item: Evidence, metric: Metric, target: float) -> list[Reason
         )
         found.append(Reason("todays-units-disagree", text))
     return found
+
+
+def _one_price(item: Evidence) -> list[Reason]:
+    """An arm with a price and one without cannot be compared in money, and their tokens are not
+    worth the same."""
+    cost = item.ratios.get(Metric.COST)
+    if cost is None or cost.problem is None or cost.problem.code != UNKNOWN:
+        return []
+    without = {place.arm for place in cost.problem.places}
+    if len(without) > 1:
+        return []
+    text = f"the cost in money is unknown for {without.pop()!r} and known for the other arm"
+    return [Reason("price-known-for-one-arm", text)]
 
 
 def _noise(plan: ComparisonPlan, item: Evidence, band: NoiseBand) -> list[Reason]:
@@ -209,13 +224,13 @@ def _more_solved(success: Bounds) -> tuple[Reason, Reason, float]:
 
 def _not_worse(plan: ComparisonPlan, success: Bounds) -> tuple[Reason, Reason, float]:
     margin = plan.claim.margin
-    excluded = f"only a loss of more than {_points(max(0.0, -success.lower()))} is excluded"
+    excluded = f"a loss of more than {_points(max(0.0, -success.lower()))} is excluded"
     needed = plan.claim.families_at_least(ALPHA / plan.looks)
     return (
         Reason("not-worse-proven", f"{excluded}, and {_points(margin)} are allowed"),
         Reason(
             "loss-not-excluded",
-            f"{excluded}, and {_points(margin)} is the margin; "
+            f"only {excluded}, and {_points(margin)} is the margin; "
             f"that needs at least {needed} families, and more when some are lost",
         ),
         success.p_above(-margin),
@@ -252,8 +267,10 @@ def _side_effects(plan: ComparisonPlan, item: Evidence, band: NoiseBand) -> list
         if metric in plan.judged:
             continue
         ratio = item.ratios.get(metric)
-        if ratio is not None and ratio.problem is not None and ratio.problem.code == UNKNOWN:
-            found.append(_reason(ratio.problem))
+        is_declared = plan.money_unknown and metric is Metric.COST  # then a remark says it
+        if ratio is not None and ratio.problem is not None and not is_declared:
+            if ratio.problem.code == UNKNOWN:
+                found.append(_reason(ratio.problem))
         if _is_dearer(item, metric, band):
             text = f"{metric} per solved task are proven to be higher"
             found.append(Reason("other-cost-higher", text))

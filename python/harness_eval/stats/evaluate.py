@@ -9,6 +9,7 @@ the draws come from a fixed seed.
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass
 
@@ -20,6 +21,7 @@ from harness_eval.stats.effects import Evidence, compare
 from harness_eval.stats.noise import noise_band
 from harness_eval.stats.plan import ALPHA, RATIOS, WEIGHTING, ComparisonPlan, Metric
 from harness_eval.stats.ratios import RatioEvidence
+from harness_eval.stats.remarks import remarks_for
 from harness_eval.stats.result import (
     ArmSummary,
     Comparison,
@@ -28,8 +30,10 @@ from harness_eval.stats.result import (
     NoiseBand,
     Problem,
     RatioResult,
+    Reason,
+    RunUsed,
 )
-from harness_eval.stats.rows import AttemptRow, read_rows
+from harness_eval.stats.rows import AttemptRow, Table, read_rows
 from harness_eval.stats.summary import summarize
 from harness_eval.stats.verdict import decide
 
@@ -44,6 +48,7 @@ class Evaluation:
     is not part of the text."""
 
     plan: ComparisonPlan
+    runs: tuple[RunUsed, ...]
     arms: tuple[ArmSummary, ...]
     noise: NoiseBand
     comparisons: tuple[Comparison, ...]
@@ -68,6 +73,7 @@ class Evaluation:
             },
             "plan": self.plan.to_json(),
             "plan_sha256": self.plan.digest(),
+            "runs": _plain(self.runs),
             "arms": _plain(self.arms),
             "noise": _plain(self.noise),
             "comparisons": _plain(self.comparisons),
@@ -88,20 +94,38 @@ def evaluate(rows: Iterable[AttemptRow], plan: ComparisonPlan) -> Evaluation:
     decisions = decide(plan, evidence, noise)
     costs = {arm.arm: arm.values[Metric.COST].total for arm in arms}
     comparisons = tuple(
-        _comparison(plan, item, decision, _sum(costs[plan.baseline], costs[item.candidate]))
+        _comparison(
+            plan,
+            item,
+            decision,
+            remarks_for(plan, item.families, noise),
+            _sum(costs[plan.baseline], costs[item.candidate]),
+        )
         for item, decision in zip(evidence, decisions, strict=True)
     )
-    return Evaluation(plan, arms, noise, comparisons, evidence)
+    return Evaluation(plan, _runs(table), arms, noise, comparisons, evidence)
+
+
+def _runs(table: Table) -> tuple[RunUsed, ...]:
+    counts = Counter(
+        (row.run, row.suite_sha256) for rows in table.attempts.values() for row in rows
+    )
+    return tuple(sorted(RunUsed(run, suite, count) for (run, suite), count in counts.items()))
 
 
 def _comparison(
-    plan: ComparisonPlan, item: Evidence, decision: Decision, cost: float | None
+    plan: ComparisonPlan,
+    item: Evidence,
+    decision: Decision,
+    remarks: tuple[Reason, ...],
+    cost: float | None,
 ) -> Comparison:
     return Comparison(
         candidate=item.candidate,
         primary=plan.primary,
         verdict=decision.verdict,
         reasons=decision.reasons,
+        remarks=remarks,
         p=decision.p,
         p_corrected=decision.p_corrected,
         level=decision.level,

@@ -310,11 +310,14 @@ def test_a_dearer_side_effect_is_named_with_the_win() -> None:
 
 
 def test_an_unknown_cost_is_named_also_when_tokens_are_primary() -> None:
-    rows = change(fixed_rows(LARGE, {**AGAIN, "lean": (0.96, 0.6)}), {"arm": "lean"}, cost_usd=None)
+    """No arm has a price. When only one has, nothing wins: `test_money_unknown.py`."""
+    rows = [
+        replace(item, cost_usd=None) for item in fixed_rows(LARGE, {**AGAIN, "lean": (0.96, 0.6)})
+    ]
     result = evaluate(rows, plan_for(LARGE)).of("lean")
     assert result.verdict == "better"
     assert codes(result) == ["not-worse-proven", "gain-proven", "ERR_STATS_UNKNOWN_VALUE"]
-    assert result.reasons[-1].text.startswith("cost is unknown in 375 attempts")
+    assert result.reasons[-1].text.startswith("cost is unknown in 750 attempts")
     success = evaluate(rows, plan_for(LARGE, primary=Metric.SUCCESS)).of("lean")
     assert success.verdict == "undecided"
     assert "ERR_STATS_UNKNOWN_VALUE" in codes(success)

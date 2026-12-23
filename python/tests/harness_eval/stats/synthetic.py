@@ -254,6 +254,7 @@ def plan_for(
     typical: Mapping[Metric, Typical] | None = None,
     allowed: Mapping[Metric, float] | None = None,
     left_out: Mapping[str, str] | None = None,
+    money_unknown: bool = False,
 ) -> ComparisonPlan:
     if allowed is None:
         is_success = primary is Metric.SUCCESS
@@ -272,6 +273,7 @@ def plan_for(
         allowed=allowed,
         left_out=left_out or {},
         looks=looks,
+        money_unknown=money_unknown,
     )
 
 
