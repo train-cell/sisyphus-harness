@@ -324,3 +324,29 @@ fn a_text_of_exactly_one_mebibyte_is_kept() {
     call(&mut worker, "run.append_event", says_here(&whole, None));
     assert_eq!(names_on_disk(&world), [hash(&whole)]);
 }
+
+#[test]
+fn a_folder_that_takes_no_file_refuses_the_whole_event_and_the_same_command_works_later() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::new();
+    let mut worker = worker_of(&world);
+    let folder = world.app.home.store_dir().join("blobs");
+    let set = |mode| {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let events = || {
+        harness_ledger::runs::events_after(&world.app.ledger, RUN, 0, 10)
+            .unwrap()
+            .len()
+    };
+    let before = events();
+    let mut said = says_here("δεν γράφεται", None);
+    said["command_id"] = json!("say-1");
+    set(0o500);
+    let refused = code(&mut worker, "run.append_event", said.clone());
+    set(0o700);
+    assert_ne!(refused, "ERR_COMMAND_CONFLICT");
+    assert_eq!((events(), names_on_disk(&world).len()), (before, 0));
+    call(&mut worker, "run.append_event", said);
+    assert_eq!((events(), names_on_disk(&world).len()), (before + 1, 1));
+}

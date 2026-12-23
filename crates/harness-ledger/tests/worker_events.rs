@@ -11,7 +11,7 @@ use common::runs::{
 use harness_ledger::effects::{self, MAX_OPEN_EFFECTS, NewEffect, Outcome};
 use harness_ledger::runs::{self, SubmitRun};
 use harness_ledger::{Ledger, LedgerError};
-use harness_protocol::contracts_generated::run_generated::{RunEventType, RunState};
+use harness_protocol::contracts_generated::run_generated::{EffectState, RunEventType, RunState};
 use serde_json::{Value, json};
 
 fn write_effect() -> NewEffect {
@@ -245,4 +245,32 @@ fn a_run_with_as_many_open_effects_as_allowed_gets_no_more_and_can_end() {
         "/effects"
     );
     runs::close(&ledger, &key("c"), RUN, |_| true).unwrap();
+}
+
+/// A cancel does not undo what was sent. Its worker still says what it knows, and the run stays as it ended.
+#[test]
+fn the_outcome_of_an_effect_is_kept_after_the_end_and_does_not_open_the_run_again() {
+    let (home, ledger) = setup();
+    running(&ledger);
+    let sent = ["unknown", "confirmed"].map(|_| {
+        let effect = effects::prepare(&ledger, RUN, 0, &write_effect()).unwrap();
+        effects::dispatch(&ledger, &effect.effect_id, 0).unwrap();
+        effect.effect_id
+    });
+    let cancel = runs::CancelRun {
+        key: key("cancel"),
+        run_id: RUN.into(),
+        reason: "user_cancelled".into(),
+        note: None,
+    };
+    let ended = runs::cancel(&ledger, &cancel).unwrap().value;
+    let events = count(&home, "stream_events");
+    let nobody_knows = effects::mark_unknown(&ledger, &sent[0], 0).unwrap();
+    let it_happened = effects::confirm(&ledger, &sent[1], 0).unwrap();
+    assert_eq!(
+        (nobody_knows.state, it_happened.state),
+        (EffectState::Unknown, EffectState::Confirmed)
+    );
+    assert_eq!(runs::get(&ledger, RUN).unwrap(), ended);
+    assert_eq!(count(&home, "stream_events"), events);
 }
