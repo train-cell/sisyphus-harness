@@ -1,15 +1,18 @@
 //! Property check: whatever the number of writer threads and appends, a run's sequence has no gap and no repeat.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
 mod common;
 
 use common::{contract, fresh, seed_session_on};
-use harness_ledger::runs::{self, EventDraft, RunEventRequest, SubmitRun, CommandKey};
+use harness_ledger::runs::{self, CommandKey, EventDraft, RunEventRequest, SubmitRun};
 use harness_protocol::contracts_generated::run_generated::RunEventType;
 use proptest::prelude::*;
 use serde_json::json;
 use std::sync::Arc;
 
-fn append(ledger: &harness_ledger::Ledger) -> harness_ledger::Result<runs::Answer<runs::EventReceipt>> {
+fn append(
+    ledger: &harness_ledger::Ledger,
+) -> harness_ledger::Result<runs::Answer<runs::EventReceipt>> {
     runs::append_event(
         ledger,
         &RunEventRequest {

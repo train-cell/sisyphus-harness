@@ -1,7 +1,7 @@
 //! Kill tests. The probe program is killed with SIGKILL at each fault point. The ledger is then reopened and
 //! must show exactly one of the two correct outcomes: before the commit, or after it. Never a part of one.
 //! A retry of the same command then gives one result. Fault points exist only in debug builds.
-
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 #![cfg(debug_assertions)]
 
 mod common;
@@ -23,7 +23,10 @@ fn probe_path() -> PathBuf {
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"),
         PathBuf::from,
     );
-    let probe = target.join("debug").join("examples").join("ledger-fault-probe");
+    let probe = target
+        .join("debug")
+        .join("examples")
+        .join("ledger-fault-probe");
     assert!(
         probe.exists(),
         "the probe is missing at {}: run `cargo test -p harness-ledger`, which builds examples",
@@ -58,7 +61,9 @@ fn key(command: &str) -> CommandKey {
 fn count(home: &Home, table: &str) -> i64 {
     let connection = rusqlite::Connection::open(home.ledger_path()).unwrap();
     connection
-        .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row.get(0))
+        .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
         .unwrap()
 }
 
@@ -96,8 +101,16 @@ fn a_submit_killed_at_each_point_is_either_absent_or_complete_and_a_retry_gives_
 
         let ledger = open_at(&home.ledger_path());
         let committed = count(&home, "runs") == 1;
-        assert_eq!(committed, point == "ledger.tx.after_commit", "{point}: wrong outcome");
-        assert_eq!(count(&home, "run_commands"), i64::from(committed), "{point}: receipt and run disagree");
+        assert_eq!(
+            committed,
+            point == "ledger.tx.after_commit",
+            "{point}: wrong outcome"
+        );
+        assert_eq!(
+            count(&home, "run_commands"),
+            i64::from(committed),
+            "{point}: receipt and run disagree"
+        );
 
         let request = SubmitRun {
             key: key("cmd-1"),
@@ -105,8 +118,15 @@ fn a_submit_killed_at_each_point_is_either_absent_or_complete_and_a_retry_gives_
             parent_run_id: None,
         };
         let retried = runs::submit(&ledger, request).unwrap();
-        assert_eq!(retried.replayed, committed, "{point}: a retry after a commit must replay");
-        assert_eq!(count(&home, "runs"), 1, "{point}: a retry made a second run");
+        assert_eq!(
+            retried.replayed, committed,
+            "{point}: a retry after a commit must replay"
+        );
+        assert_eq!(
+            count(&home, "runs"),
+            1,
+            "{point}: a retry made a second run"
+        );
         assert_eq!(runs::get(&ledger, RUN).unwrap().state, RunState::Accepted);
     }
 }
@@ -128,23 +148,54 @@ fn an_event_killed_at_each_point_moves_state_event_and_effect_together_or_not_at
         // The event, its sequence and its effect were one transaction: either all of them are there or none.
         assert_eq!(run.last_seq == 1, committed, "{point}: sequence");
         assert_eq!(effects.len() == 1, committed, "{point}: effect");
-        assert_eq!(count(&home, "stream_events"), i64::from(committed), "{point}: event");
+        assert_eq!(
+            count(&home, "stream_events"),
+            i64::from(committed),
+            "{point}: event"
+        );
         if committed {
             // Recovery on open treats a prepared effect as possibly sent: it becomes unknown and its run
             // waits for reconciliation. That is the one correct state after this commit, not a partial one.
-            assert_eq!(run.state, RunState::Reconciling, "{point}: recovery moves the run");
+            assert_eq!(
+                run.state,
+                RunState::Reconciling,
+                "{point}: recovery moves the run"
+            );
             assert_eq!(run.state_reason.as_deref(), Some("recovery_after_restart"));
-            assert_eq!(effects[0].state, EffectState::Unknown, "{point}: recovery marks the effect");
+            assert_eq!(
+                effects[0].state,
+                EffectState::Unknown,
+                "{point}: recovery marks the effect"
+            );
         } else {
-            assert_eq!(run.state, RunState::Accepted, "{point}: the state did not move");
+            assert_eq!(
+                run.state,
+                RunState::Accepted,
+                "{point}: the state did not move"
+            );
             assert!(effects.is_empty(), "{point}: the effect was not prepared");
         }
 
         let retried = runs::append_event(&ledger, &event_request(0)).unwrap();
-        assert_eq!(retried.replayed, committed, "{point}: a retry after a commit must replay");
-        assert_eq!(retried.value.run_seq, 1, "{point}: the sequence has one event");
-        assert_eq!(count(&home, "stream_events"), 1, "{point}: a retry wrote a second event");
-        assert_eq!(harness_ledger::effects::list_for_run(&ledger, RUN).unwrap().len(), 1);
+        assert_eq!(
+            retried.replayed, committed,
+            "{point}: a retry after a commit must replay"
+        );
+        assert_eq!(
+            retried.value.run_seq, 1,
+            "{point}: the sequence has one event"
+        );
+        assert_eq!(
+            count(&home, "stream_events"),
+            1,
+            "{point}: a retry wrote a second event"
+        );
+        assert_eq!(
+            harness_ledger::effects::list_for_run(&ledger, RUN)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 }
 
@@ -168,18 +219,33 @@ fn has_schema_record(path: &Path) -> bool {
 
 #[test]
 fn a_crash_during_migration_leaves_the_old_file_and_a_second_open_completes_it() {
-    for point in ["ledger.migrate.after_backup", "ledger.migrate.before_commit"] {
+    for point in [
+        "ledger.migrate.after_backup",
+        "ledger.migrate.before_commit",
+    ] {
         let home = Home::new();
         std::fs::create_dir_all(home.state_dir()).unwrap();
         version_zero_file(&home.ledger_path());
         let status = probe(&home.ledger_path(), "open", Some(point));
         assert!(killed(status), "{point}: the process was not killed");
-        assert!(!has_schema_record(&home.ledger_path()), "{point}: a half migration was committed");
+        assert!(
+            !has_schema_record(&home.ledger_path()),
+            "{point}: a half migration was committed"
+        );
 
         let ledger = open_at(&home.ledger_path());
-        assert_eq!(ledger.schema_version().unwrap(), 1, "{point}: the second open migrates");
-        let backups = std::fs::read_dir(home.state_dir().join("backups")).unwrap().count();
-        assert!(backups >= 2, "{point}: each attempt before the commit takes a copy first");
+        assert_eq!(
+            ledger.schema_version().unwrap(),
+            1,
+            "{point}: the second open migrates"
+        );
+        let backups = std::fs::read_dir(home.state_dir().join("backups"))
+            .unwrap()
+            .count();
+        assert!(
+            backups >= 2,
+            "{point}: each attempt before the commit takes a copy first"
+        );
     }
 }
 
@@ -194,5 +260,8 @@ fn a_crash_after_the_migration_commit_keeps_the_new_schema() {
     assert!(has_schema_record(&home.ledger_path()));
     let ledger = open_at(&home.ledger_path());
     assert_eq!(runs::get(&ledger, RUN).unwrap_err().code(), "ERR_NOT_FOUND");
-    assert!(harness_ledger::sessions::get(&ledger, SESSION).is_ok(), "the committed session survives the kill");
+    assert!(
+        harness_ledger::sessions::get(&ledger, SESSION).is_ok(),
+        "the committed session survives the kill"
+    );
 }

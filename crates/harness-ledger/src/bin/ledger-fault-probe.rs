@@ -9,7 +9,9 @@ use harness_ledger::effects::NewEffect;
 use harness_ledger::runs::{self, CommandKey, EventDraft, RunEventRequest, SubmitRun};
 use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::{FixedClock, FixedIds, Ledger, LedgerError};
-use harness_protocol::contracts_generated::run_generated::{RunEventType, RunMode, RunState, Surface, TaskContract};
+use harness_protocol::contracts_generated::run_generated::{
+    RunEventType, RunMode, RunState, Surface, TaskContract,
+};
 use harness_protocol::decode::decode;
 use serde_json::json;
 use std::process::ExitCode;

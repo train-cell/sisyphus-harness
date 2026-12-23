@@ -143,14 +143,18 @@ pub fn search(ledger: &Ledger, session_id: &str, query: &str, limit: u32) -> Res
              FROM session_fts WHERE session_fts MATCH ?1 AND session_id = ?2
              ORDER BY exact_hit DESC, rank LIMIT ?4",
         )?;
-        let rows = statement.query_map(params![expression, session_id, exact, i64::from(limit)], |row| {
-            Ok(EntryHit {
-                entry_id: row.get(0)?,
-                session_id: row.get(1)?,
-                exact: row.get::<_, i64>(2)? == 1,
-            })
-        })?;
-        rows.collect::<rusqlite::Result<_>>().map_err(LedgerError::from)
+        let rows = statement.query_map(
+            params![expression, session_id, exact, i64::from(limit)],
+            |row| {
+                Ok(EntryHit {
+                    entry_id: row.get(0)?,
+                    session_id: row.get(1)?,
+                    exact: row.get::<_, i64>(2)? == 1,
+                })
+            },
+        )?;
+        rows.collect::<rusqlite::Result<_>>()
+            .map_err(LedgerError::from)
     })
 }
 

@@ -148,7 +148,13 @@ pub fn upsert(ledger: &Ledger, draft: &NoteDraft) -> Result<NoteRecord> {
 
 /// Searches the notes of one project. With `for_ai`, probationary, hidden and expired notes are left out.
 /// Exact accented matches rank first.
-pub fn search(ledger: &Ledger, project_id: &str, query: &str, for_ai: bool, limit: u32) -> Result<Vec<NoteRecord>> {
+pub fn search(
+    ledger: &Ledger,
+    project_id: &str,
+    query: &str,
+    for_ai: bool,
+    limit: u32,
+) -> Result<Vec<NoteRecord>> {
     let expression = search_text::query_expression(query)?;
     let exact = search_text::exact_query(query);
     ledger.read(|connection| {
@@ -161,7 +167,13 @@ pub fn search(ledger: &Ledger, project_id: &str, query: &str, for_ai: bool, limi
         )?;
         let ids: Vec<String> = statement
             .query_map(
-                params![expression, project_id, i64::from(for_ai), exact, i64::from(limit)],
+                params![
+                    expression,
+                    project_id,
+                    i64::from(for_ai),
+                    exact,
+                    i64::from(limit)
+                ],
                 |row| row.get(0),
             )?
             .collect::<rusqlite::Result<_>>()?;
@@ -179,7 +191,10 @@ pub fn approve(ledger: &Ledger, note_id: &str) -> Result<NoteRecord> {
                 to: "confirmed".into(),
             });
         }
-        tx.execute("UPDATE memory_notes SET probation = 0 WHERE note_id = ?1", [note_id])?;
+        tx.execute(
+            "UPDATE memory_notes SET probation = 0 WHERE note_id = ?1",
+            [note_id],
+        )?;
         load(tx, note_id)
     })
 }
@@ -282,6 +297,7 @@ fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<NoteRecord> {
         pinned: row.9 == 1,
         ai_visible: row.10 == 1,
         probation: row.11 == 1,
-        tags: serde_json::from_value(parse_stored(&row.12)?).map_err(|e| LedgerError::Corrupt(e.to_string()))?,
+        tags: serde_json::from_value(parse_stored(&row.12)?)
+            .map_err(|e| LedgerError::Corrupt(e.to_string()))?,
     })
 }

@@ -1,5 +1,6 @@
 //! Cron: one execution per scheduled UTC moment, a stale worker cannot finish. Memory: visibility before
 //! indexing, probation and rejection, private paths refused, Greek search.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
 mod common;
 
@@ -30,19 +31,45 @@ fn a_job_has_one_unique_name_and_starts_enabled() {
     let registered = cron::register(&ledger, &job("Καθημερινή σύνοψη")).unwrap();
     assert!(registered.enabled);
     assert_eq!(registered.consecutive_failures, 0);
-    assert_eq!(cron::register(&ledger, &job("Καθημερινή σύνοψη")).unwrap_err().code(), "ERR_COMMAND_CONFLICT");
+    assert_eq!(
+        cron::register(&ledger, &job("Καθημερινή σύνοψη"))
+            .unwrap_err()
+            .code(),
+        "ERR_COMMAND_CONFLICT"
+    );
 }
 
 #[test]
 fn a_scheduled_moment_is_claimed_once_however_often_it_is_woken() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("daily")).unwrap();
-    let first = cron::claim(&ledger, &registered.job_id, SCHEDULED, "2026-03-29T00:30:01.000Z").unwrap();
+    let first = cron::claim(
+        &ledger,
+        &registered.job_id,
+        SCHEDULED,
+        "2026-03-29T00:30:01.000Z",
+    )
+    .unwrap();
     assert!(first.is_some());
     for _ in 0..3 {
-        assert!(cron::claim(&ledger, &registered.job_id, SCHEDULED, "2026-03-29T00:31:00.000Z").unwrap().is_none());
+        assert!(
+            cron::claim(
+                &ledger,
+                &registered.job_id,
+                SCHEDULED,
+                "2026-03-29T00:31:00.000Z"
+            )
+            .unwrap()
+            .is_none()
+        );
     }
-    let next = cron::claim(&ledger, &registered.job_id, LATER, "2026-03-29T01:30:01.000Z").unwrap();
+    let next = cron::claim(
+        &ledger,
+        &registered.job_id,
+        LATER,
+        "2026-03-29T01:30:01.000Z",
+    )
+    .unwrap();
     assert!(next.is_some(), "the next moment is a new logical run");
     assert_eq!(cron::history(&ledger, &registered.job_id).unwrap().len(), 2);
 }
@@ -52,24 +79,91 @@ fn a_paused_job_claims_nothing_and_resumes_on_its_next_moment() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("daily")).unwrap();
     cron::set_enabled(&ledger, &registered.job_id, false).unwrap();
-    assert!(cron::claim(&ledger, &registered.job_id, SCHEDULED, "2026-03-29T00:30:01.000Z").unwrap().is_none());
+    assert!(
+        cron::claim(
+            &ledger,
+            &registered.job_id,
+            SCHEDULED,
+            "2026-03-29T00:30:01.000Z"
+        )
+        .unwrap()
+        .is_none()
+    );
     cron::set_enabled(&ledger, &registered.job_id, true).unwrap();
-    assert!(cron::claim(&ledger, &registered.job_id, SCHEDULED, "2026-03-29T00:30:01.000Z").unwrap().is_some());
+    assert!(
+        cron::claim(
+            &ledger,
+            &registered.job_id,
+            SCHEDULED,
+            "2026-03-29T00:30:01.000Z"
+        )
+        .unwrap()
+        .is_some()
+    );
 }
 
 #[test]
 fn a_finished_execution_records_its_result_and_failures_in_a_row_are_counted() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("daily")).unwrap();
-    let exec = cron::claim(&ledger, &registered.job_id, SCHEDULED, "2026-03-29T00:30:01.000Z").unwrap().unwrap();
-    let failed = cron::finish(&ledger, &exec.exec_id, 0, false, 120, "2026-03-29T00:31:00.000Z").unwrap();
+    let exec = cron::claim(
+        &ledger,
+        &registered.job_id,
+        SCHEDULED,
+        "2026-03-29T00:30:01.000Z",
+    )
+    .unwrap()
+    .unwrap();
+    let failed = cron::finish(
+        &ledger,
+        &exec.exec_id,
+        0,
+        false,
+        120,
+        "2026-03-29T00:31:00.000Z",
+    )
+    .unwrap();
     assert_eq!(failed.status, "failed");
-    assert_eq!(cron::job(&ledger, &registered.job_id).unwrap().consecutive_failures, 1);
-    let second = cron::claim(&ledger, &registered.job_id, LATER, "2026-03-29T01:30:01.000Z").unwrap().unwrap();
-    cron::finish(&ledger, &second.exec_id, 0, true, 80, "2026-03-29T01:31:00.000Z").unwrap();
-    assert_eq!(cron::job(&ledger, &registered.job_id).unwrap().consecutive_failures, 0);
     assert_eq!(
-        cron::finish(&ledger, &second.exec_id, 0, true, 80, "2026-03-29T01:32:00.000Z").unwrap_err().code(),
+        cron::job(&ledger, &registered.job_id)
+            .unwrap()
+            .consecutive_failures,
+        1
+    );
+    let second = cron::claim(
+        &ledger,
+        &registered.job_id,
+        LATER,
+        "2026-03-29T01:30:01.000Z",
+    )
+    .unwrap()
+    .unwrap();
+    cron::finish(
+        &ledger,
+        &second.exec_id,
+        0,
+        true,
+        80,
+        "2026-03-29T01:31:00.000Z",
+    )
+    .unwrap();
+    assert_eq!(
+        cron::job(&ledger, &registered.job_id)
+            .unwrap()
+            .consecutive_failures,
+        0
+    );
+    assert_eq!(
+        cron::finish(
+            &ledger,
+            &second.exec_id,
+            0,
+            true,
+            80,
+            "2026-03-29T01:32:00.000Z"
+        )
+        .unwrap_err()
+        .code(),
         "ERR_INVALID_TRANSITION",
         "a finished execution is final"
     );
@@ -79,9 +173,25 @@ fn a_finished_execution_records_its_result_and_failures_in_a_row_are_counted() {
 fn a_worker_with_an_old_lease_cannot_finish_an_execution() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("daily")).unwrap();
-    let exec = cron::claim(&ledger, &registered.job_id, SCHEDULED, "2026-03-29T00:30:01.000Z").unwrap().unwrap();
+    let exec = cron::claim(
+        &ledger,
+        &registered.job_id,
+        SCHEDULED,
+        "2026-03-29T00:30:01.000Z",
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(
-        cron::finish(&ledger, &exec.exec_id, 4, true, 1, "2026-03-29T00:31:00.000Z").unwrap_err().code(),
+        cron::finish(
+            &ledger,
+            &exec.exec_id,
+            4,
+            true,
+            1,
+            "2026-03-29T00:31:00.000Z"
+        )
+        .unwrap_err()
+        .code(),
         "ERR_STALE_LEASE"
     );
 }
@@ -91,7 +201,14 @@ fn a_scheduled_moment_that_is_not_utc_is_refused() {
     let (_home, ledger) = fresh();
     let registered = cron::register(&ledger, &job("daily")).unwrap();
     assert_eq!(
-        cron::claim(&ledger, &registered.job_id, "2026-03-29 00:30", "2026-03-29T00:30:01.000Z").unwrap_err().code(),
+        cron::claim(
+            &ledger,
+            &registered.job_id,
+            "2026-03-29 00:30",
+            "2026-03-29T00:30:01.000Z"
+        )
+        .unwrap_err()
+        .code(),
         "ERR_CONTRACT_RULE"
     );
 }
@@ -114,69 +231,182 @@ fn note(path: &str, title: &str, body: &str) -> NoteDraft {
 #[test]
 fn private_and_escaping_paths_are_refused_before_anything_is_indexed() {
     let (_home, ledger) = fresh();
-    for path in ["private/diary.md", "notes/private/x.md", "../outside.md", "/etc/x.md", ""] {
+    for path in [
+        "private/diary.md",
+        "notes/private/x.md",
+        "../outside.md",
+        "/etc/x.md",
+        "",
+    ] {
         let error = memory::upsert(&ledger, &note(path, "t", "σώμα")).unwrap_err();
         assert_eq!(error.code(), "ERR_CONTRACT_RULE", "{path:?} is refused");
     }
-    assert!(memory::search(&ledger, "project-one", "σώμα", false, 10).unwrap().is_empty());
+    assert!(
+        memory::search(&ledger, "project-one", "σώμα", false, 10)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
 fn greek_search_finds_a_note_without_its_accents_and_stays_in_its_project() {
     let (_home, ledger) = fresh();
-    memory::upsert(&ledger, &note("20_semantic/sisyphus.md", "Σίσυφος", "Η μνήμη του Σίσυφου είναι καλή")).unwrap();
-    assert_eq!(memory::search(&ledger, "project-one", "μνημη", true, 10).unwrap().len(), 1);
-    assert_eq!(memory::search(&ledger, "project-one", "ΣΙΣΥΦΟΥ", true, 10).unwrap().len(), 1);
-    assert!(memory::search(&ledger, "project-two", "μνημη", true, 10).unwrap().is_empty());
+    memory::upsert(
+        &ledger,
+        &note(
+            "20_semantic/sisyphus.md",
+            "Σίσυφος",
+            "Η μνήμη του Σίσυφου είναι καλή",
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        memory::search(&ledger, "project-one", "μνημη", true, 10)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        memory::search(&ledger, "project-one", "ΣΙΣΥΦΟΥ", true, 10)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        memory::search(&ledger, "project-two", "μνημη", true, 10)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
 fn a_probationary_note_is_not_retrieved_by_the_ai_until_it_is_approved() {
     let (_home, ledger) = fresh();
-    let mut draft = note("20_semantic/proposal.md", "Πρόταση", "νέος κανόνας για τον χρήστη");
+    let mut draft = note(
+        "20_semantic/proposal.md",
+        "Πρόταση",
+        "νέος κανόνας για τον χρήστη",
+    );
     draft.probation = true;
     let proposed = memory::upsert(&ledger, &draft).unwrap();
-    assert!(memory::search(&ledger, "project-one", "κανόνας", true, 10).unwrap().is_empty());
-    assert_eq!(memory::search(&ledger, "project-one", "κανόνας", false, 10).unwrap().len(), 1, "a person still sees it");
+    assert!(
+        memory::search(&ledger, "project-one", "κανόνας", true, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        memory::search(&ledger, "project-one", "κανόνας", false, 10)
+            .unwrap()
+            .len(),
+        1,
+        "a person still sees it"
+    );
     memory::approve(&ledger, &proposed.note_id).unwrap();
-    assert_eq!(memory::search(&ledger, "project-one", "κανόνας", true, 10).unwrap().len(), 1);
-    assert_eq!(memory::approve(&ledger, &proposed.note_id).unwrap_err().code(), "ERR_INVALID_TRANSITION");
+    assert_eq!(
+        memory::search(&ledger, "project-one", "κανόνας", true, 10)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        memory::approve(&ledger, &proposed.note_id)
+            .unwrap_err()
+            .code(),
+        "ERR_INVALID_TRANSITION"
+    );
 }
 
 #[test]
 fn a_note_marked_for_no_ai_is_never_retrieved_by_the_ai() {
     let (_home, ledger) = fresh();
-    let mut draft = note("10_episodic/private-ish.md", "Σημείωση", "μυστική λεπτομέρεια");
+    let mut draft = note(
+        "10_episodic/private-ish.md",
+        "Σημείωση",
+        "μυστική λεπτομέρεια",
+    );
     draft.ai_visible = false;
     memory::upsert(&ledger, &draft).unwrap();
-    assert!(memory::search(&ledger, "project-one", "μυστική", true, 10).unwrap().is_empty());
-    assert_eq!(memory::search(&ledger, "project-one", "μυστική", false, 10).unwrap().len(), 1);
+    assert!(
+        memory::search(&ledger, "project-one", "μυστική", true, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        memory::search(&ledger, "project-one", "μυστική", false, 10)
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]
 fn a_rejected_note_is_kept_for_inspection_and_stays_rejected_when_it_is_read_in_again() {
     let (_home, ledger) = fresh();
-    let stored = memory::upsert(&ledger, &note("20_semantic/wrong.md", "Λάθος", "λάθος γεγονός")).unwrap();
+    let stored = memory::upsert(
+        &ledger,
+        &note("20_semantic/wrong.md", "Λάθος", "λάθος γεγονός"),
+    )
+    .unwrap();
     let rejected = memory::reject(&ledger, &stored.note_id, "διορθώθηκε").unwrap();
     assert!(rejected.valid_to.is_some());
     assert_eq!(rejected.expired_reason.as_deref(), Some("διορθώθηκε"));
-    assert!(memory::search(&ledger, "project-one", "λάθος", true, 10).unwrap().is_empty());
-    memory::upsert(&ledger, &note("20_semantic/wrong.md", "Λάθος", "λάθος γεγονός")).unwrap();
-    assert!(memory::search(&ledger, "project-one", "λάθος", true, 10).unwrap().is_empty(), "re-reading it does not revive it");
-    assert_eq!(memory::reject(&ledger, &stored.note_id, "ξανά").unwrap_err().code(), "ERR_INVALID_TRANSITION");
+    assert!(
+        memory::search(&ledger, "project-one", "λάθος", true, 10)
+            .unwrap()
+            .is_empty()
+    );
+    memory::upsert(
+        &ledger,
+        &note("20_semantic/wrong.md", "Λάθος", "λάθος γεγονός"),
+    )
+    .unwrap();
+    assert!(
+        memory::search(&ledger, "project-one", "λάθος", true, 10)
+            .unwrap()
+            .is_empty(),
+        "re-reading it does not revive it"
+    );
+    assert_eq!(
+        memory::reject(&ledger, &stored.note_id, "ξανά")
+            .unwrap_err()
+            .code(),
+        "ERR_INVALID_TRANSITION"
+    );
 }
 
 #[test]
 fn a_changed_note_is_found_by_its_new_text_and_not_its_old_one() {
     let (_home, ledger) = fresh();
-    memory::upsert(&ledger, &note("20_semantic/change.md", "Αλλαγή", "παλιό κείμενο εδώ")).unwrap();
-    memory::upsert(&ledger, &note("20_semantic/change.md", "Αλλαγή", "νέο κείμενο εκεί")).unwrap();
-    assert!(memory::search(&ledger, "project-one", "παλιό", false, 10).unwrap().is_empty());
-    assert_eq!(memory::search(&ledger, "project-one", "νέο", false, 10).unwrap().len(), 1);
+    memory::upsert(
+        &ledger,
+        &note("20_semantic/change.md", "Αλλαγή", "παλιό κείμενο εδώ"),
+    )
+    .unwrap();
+    memory::upsert(
+        &ledger,
+        &note("20_semantic/change.md", "Αλλαγή", "νέο κείμενο εκεί"),
+    )
+    .unwrap();
+    assert!(
+        memory::search(&ledger, "project-one", "παλιό", false, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        memory::search(&ledger, "project-one", "νέο", false, 10)
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]
 fn an_empty_search_is_refused() {
     let (_home, ledger) = fresh();
-    assert_eq!(memory::search(&ledger, "project-one", "  ", true, 10).unwrap_err().code(), "ERR_CONTRACT_RULE");
+    assert_eq!(
+        memory::search(&ledger, "project-one", "  ", true, 10)
+            .unwrap_err()
+            .code(),
+        "ERR_CONTRACT_RULE"
+    );
 }

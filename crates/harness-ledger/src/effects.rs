@@ -53,12 +53,19 @@ pub fn allowed(from: EffectState, to: EffectState) -> bool {
     use EffectState::{Confirmed, Dispatched, Prepared, Reconciled, Unknown};
     matches!(
         (from, to),
-        (Prepared, Dispatched | Unknown) | (Dispatched, Confirmed | Unknown) | (Unknown, Reconciled)
+        (Prepared, Dispatched | Unknown)
+            | (Dispatched, Confirmed | Unknown)
+            | (Unknown, Reconciled)
     )
 }
 
 /// Records an effect of a run that is open, with the lease the caller holds.
-pub fn prepare(ledger: &Ledger, run_id: &str, lease_epoch: i64, effect: &NewEffect) -> Result<EffectRecord> {
+pub fn prepare(
+    ledger: &Ledger,
+    run_id: &str,
+    lease_epoch: i64,
+    effect: &NewEffect,
+) -> Result<EffectRecord> {
     if effect.approval_id.is_some() {
         return Err(LedgerError::ContractRule {
             path: "/approval_id".into(),
@@ -163,7 +170,12 @@ pub fn list_for_run(ledger: &Ledger, run_id: &str) -> Result<Vec<EffectRecord>> 
     })
 }
 
-fn move_state(ledger: &Ledger, effect_id: &str, lease_epoch: i64, to: EffectState) -> Result<EffectRecord> {
+fn move_state(
+    ledger: &Ledger,
+    effect_id: &str,
+    lease_epoch: i64,
+    to: EffectState,
+) -> Result<EffectRecord> {
     let now = ledger.now();
     ledger.write(|tx| {
         let record = get_in(tx, effect_id)?;
@@ -256,7 +268,13 @@ mod tests {
         assert!(allowed(Dispatched, Unknown));
         assert!(allowed(Unknown, Reconciled));
         assert!(!allowed(Confirmed, Unknown), "a confirmed effect is final");
-        assert!(!allowed(Prepared, Confirmed), "confirmation needs a dispatch first");
-        assert!(!allowed(Unknown, Dispatched), "an unknown effect is not sent again");
+        assert!(
+            !allowed(Prepared, Confirmed),
+            "confirmation needs a dispatch first"
+        );
+        assert!(
+            !allowed(Unknown, Dispatched),
+            "an unknown effect is not sent again"
+        );
     }
 }

@@ -1,11 +1,11 @@
 //! The table of run states (plan H1, decision 0002). A change that the table does not allow gives
 //! `ERR_INVALID_TRANSITION`. A terminal state is final.
 
-use harness_protocol::contracts_generated::run_generated::RunState;
 use RunState::{
     Accepted, BudgetExhausted, Cancelled, Failed, Paused, Queued, Reconciling, Running, Succeeded,
     Verifying, WaitingApproval, WaitingInput,
 };
+use harness_protocol::contracts_generated::run_generated::RunState;
 
 /// Every state, in the order of the schema.
 pub const ALL_STATES: [RunState; 12] = [
@@ -48,14 +48,32 @@ pub fn allowed(from: RunState, to: RunState) -> bool {
             )
             | (
                 Running,
-                Verifying | WaitingInput | WaitingApproval | Paused | Failed | Cancelled | BudgetExhausted
+                Verifying
+                    | WaitingInput
+                    | WaitingApproval
+                    | Paused
+                    | Failed
+                    | Cancelled
+                    | BudgetExhausted
             )
             | (
                 Verifying,
-                Succeeded | Running | WaitingInput | WaitingApproval | Failed | Cancelled | BudgetExhausted
+                Succeeded
+                    | Running
+                    | WaitingInput
+                    | WaitingApproval
+                    | Failed
+                    | Cancelled
+                    | BudgetExhausted
             )
-            | (WaitingInput | WaitingApproval | Paused, Queued | Running | Failed | Cancelled)
-            | (Reconciling, Queued | Running | Verifying | Failed | Cancelled | BudgetExhausted)
+            | (
+                WaitingInput | WaitingApproval | Paused,
+                Queued | Running | Failed | Cancelled
+            )
+            | (
+                Reconciling,
+                Queued | Running | Verifying | Failed | Cancelled | BudgetExhausted
+            )
     )
 }
 
@@ -71,7 +89,10 @@ mod tests {
     #[test]
     fn exactly_four_states_are_terminal() {
         let terminal: Vec<RunState> = ALL_STATES.into_iter().filter(|s| is_terminal(*s)).collect();
-        assert_eq!(terminal, vec![Succeeded, Failed, Cancelled, BudgetExhausted]);
+        assert_eq!(
+            terminal,
+            vec![Succeeded, Failed, Cancelled, BudgetExhausted]
+        );
     }
 
     #[test]

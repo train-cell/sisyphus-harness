@@ -38,7 +38,12 @@ pub struct CanaryRecord {
 }
 
 /// Starts a canary for a candidate that is in the canary state.
-pub fn start(ledger: &Ledger, candidate_id: &str, share: f64, pilot_project_id: Option<&str>) -> Result<CanaryRecord> {
+pub fn start(
+    ledger: &Ledger,
+    candidate_id: &str,
+    share: f64,
+    pilot_project_id: Option<&str>,
+) -> Result<CanaryRecord> {
     if !(0.0..=1.0).contains(&share) {
         return Err(LedgerError::ContractRule {
             path: "/share".into(),
@@ -74,8 +79,17 @@ pub fn start(ledger: &Ledger, candidate_id: &str, share: f64, pilot_project_id: 
 }
 
 /// Counts one new session on either version.
-pub fn count_session(ledger: &Ledger, candidate_id: &str, new_version: bool) -> Result<CanaryRecord> {
-    let column = if new_version { "sessions_new" } else { "sessions_old" };
+pub fn count_session(
+    ledger: &Ledger,
+    candidate_id: &str,
+    new_version: bool,
+) -> Result<CanaryRecord> {
+    // The column is one of two constant names; the candidate id is a parameter.
+    let column: &'static str = if new_version {
+        "sessions_new"
+    } else {
+        "sessions_old"
+    };
     ledger.write(|tx| {
         let changed = tx.execute(
             &format!("UPDATE canary_state SET {column} = {column} + 1 WHERE candidate_id = ?1"),

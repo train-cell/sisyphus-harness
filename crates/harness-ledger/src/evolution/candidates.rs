@@ -122,7 +122,8 @@ pub struct CandidateRecord {
 #[must_use]
 pub fn allowed(from: CandidateStatus, to: CandidateStatus) -> bool {
     use CandidateStatus::{
-        AwaitingApproval, Approved, Canary, Evaluating, Promoted, Rejected, RolledBack, Shadow, Staged, Undecided,
+        Approved, AwaitingApproval, Canary, Evaluating, Promoted, Rejected, RolledBack, Shadow,
+        Staged, Undecided,
     };
     matches!(
         (from, to),
@@ -140,7 +141,10 @@ pub fn allowed(from: CandidateStatus, to: CandidateStatus) -> bool {
 /// Proposes a candidate, as staged.
 pub fn propose(ledger: &Ledger, input: &NewCandidate) -> Result<CandidateRecord> {
     let now = ledger.now();
-    let id = input.candidate_id.clone().unwrap_or_else(|| ledger.new_id("candidate"));
+    let id = input
+        .candidate_id
+        .clone()
+        .unwrap_or_else(|| ledger.new_id("candidate"));
     ledger.write(|tx| {
         let taken: Option<String> = tx
             .query_row(
@@ -175,7 +179,12 @@ pub fn propose(ledger: &Ledger, input: &NewCandidate) -> Result<CandidateRecord>
 }
 
 /// Moves a candidate to a new state. The table must allow the move, and the gates of the target must pass.
-pub fn move_to(ledger: &Ledger, candidate_id: &str, to: CandidateStatus, evidence: &Evidence) -> Result<CandidateRecord> {
+pub fn move_to(
+    ledger: &Ledger,
+    candidate_id: &str,
+    to: CandidateStatus,
+    evidence: &Evidence,
+) -> Result<CandidateRecord> {
     let now = ledger.now();
     ledger.write(|tx| {
         let current = load(tx, candidate_id)?;
@@ -254,7 +263,9 @@ fn gate_approval(tx: &Transaction<'_>, evidence: &Evidence) -> Result<()> {
         .optional()?;
     match status.as_deref() {
         Some("approved") => Ok(()),
-        Some(_) => Err(LedgerError::ApprovalRequired("the approval is not approved".into())),
+        Some(_) => Err(LedgerError::ApprovalRequired(
+            "the approval is not approved".into(),
+        )),
         None => Err(LedgerError::NotFound(format!("approval {approval}"))),
     }
 }

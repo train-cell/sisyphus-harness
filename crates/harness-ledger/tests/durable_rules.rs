@@ -1,5 +1,6 @@
 //! Appendix A, "Durable rules and how to test them", row by row. Each recovery check closes the ledger and opens
 //! the same file again, so that what is checked is what survived, not what was in memory.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
 mod common;
 
@@ -24,7 +25,10 @@ fn key(command: &str) -> CommandKey {
     }
 }
 
-fn submit(ledger: &harness_ledger::Ledger, goal: &str) -> harness_ledger::Result<runs::Answer<runs::RunRecord>> {
+fn submit(
+    ledger: &harness_ledger::Ledger,
+    goal: &str,
+) -> harness_ledger::Result<runs::Answer<runs::RunRecord>> {
     runs::submit(
         ledger,
         SubmitRun {
@@ -64,7 +68,10 @@ fn run_and_command_the_same_key_with_other_content_conflicts_after_a_restart() {
     seed_session_on(&ledger, SESSION);
     submit(&ledger, "Διόρθωσε").unwrap();
     let ledger = restart(&home, ledger);
-    assert_eq!(submit(&ledger, "Διάγραψε τα πάντα").unwrap_err().code(), "ERR_COMMAND_CONFLICT");
+    assert_eq!(
+        submit(&ledger, "Διάγραψε τα πάντα").unwrap_err().code(),
+        "ERR_COMMAND_CONFLICT"
+    );
 }
 
 #[test]
@@ -150,7 +157,14 @@ fn approval_and_effect_a_consumed_approval_cannot_be_consumed_again_after_a_rest
         },
     )
     .unwrap();
-    approvals::decide(&ledger, &approval.approval_id, Decision::Approve, "owner", "studio").unwrap();
+    approvals::decide(
+        &ledger,
+        &approval.approval_id,
+        Decision::Approve,
+        "owner",
+        "studio",
+    )
+    .unwrap();
     let digest = harness_protocol::canonical::canonical_sha256(&payload);
     let effect = NewEffect {
         kind: "file_write".into(),
@@ -162,10 +176,16 @@ fn approval_and_effect_a_consumed_approval_cannot_be_consumed_again_after_a_rest
     approvals::consume(&ledger, &approval.approval_id, &digest, None, &effect).unwrap();
     let ledger = restart(&home, ledger);
     assert_eq!(
-        approvals::consume(&ledger, &approval.approval_id, &digest, None, &effect).unwrap_err().code(),
+        approvals::consume(&ledger, &approval.approval_id, &digest, None, &effect)
+            .unwrap_err()
+            .code(),
         "ERR_COMMAND_CONFLICT"
     );
-    assert_eq!(effects::list_for_run(&ledger, RUN).unwrap().len(), 1, "still one effect");
+    assert_eq!(
+        effects::list_for_run(&ledger, RUN).unwrap().len(),
+        1,
+        "still one effect"
+    );
 }
 
 #[test]
@@ -220,9 +240,21 @@ fn approval_and_effect_an_unknown_outcome_requires_reconciliation_after_a_restar
     // The process dies while the remote call is out: no answer is recorded.
     let ledger = restart(&home, ledger);
     let after_restart = effects::get(&ledger, &effect.effect_id).unwrap();
-    assert_eq!(after_restart.state, EffectState::Unknown, "a dispatched effect is never assumed to have failed");
-    assert_eq!(runs::get(&ledger, RUN).unwrap().state, RunState::Reconciling);
-    assert_eq!(runs::resume(&ledger, &key("resume-1"), RUN).unwrap_err().code(), "ERR_RECONCILE_REQUIRED");
+    assert_eq!(
+        after_restart.state,
+        EffectState::Unknown,
+        "a dispatched effect is never assumed to have failed"
+    );
+    assert_eq!(
+        runs::get(&ledger, RUN).unwrap().state,
+        RunState::Reconciling
+    );
+    assert_eq!(
+        runs::resume(&ledger, &key("resume-1"), RUN)
+            .unwrap_err()
+            .code(),
+        "ERR_RECONCILE_REQUIRED"
+    );
 }
 
 #[test]
@@ -244,9 +276,17 @@ fn spend_and_schedule_a_wake_up_twice_for_one_moment_is_one_logical_run_after_a_
     )
     .unwrap();
     let moment = "2026-10-25T01:00:00.000Z";
-    assert!(cron::claim(&ledger, &job.job_id, moment, "2026-10-25T01:00:02.000Z").unwrap().is_some());
+    assert!(
+        cron::claim(&ledger, &job.job_id, moment, "2026-10-25T01:00:02.000Z")
+            .unwrap()
+            .is_some()
+    );
     let ledger = restart(&home, ledger);
-    assert!(cron::claim(&ledger, &job.job_id, moment, "2026-10-25T01:00:09.000Z").unwrap().is_none());
+    assert!(
+        cron::claim(&ledger, &job.job_id, moment, "2026-10-25T01:00:09.000Z")
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(cron::history(&ledger, &job.job_id).unwrap().len(), 1);
 }
 
@@ -268,24 +308,43 @@ fn spend_and_schedule_a_crashed_worker_cannot_release_the_budget_of_another_afte
     .unwrap();
     runs::take_lease(&ledger, RUN).unwrap();
     let ledger = restart(&home, ledger);
-    assert_eq!(budget::refund(&ledger, &entry.entry_id, 0).unwrap_err().code(), "ERR_STALE_LEASE");
+    assert_eq!(
+        budget::refund(&ledger, &entry.entry_id, 0)
+            .unwrap_err()
+            .code(),
+        "ERR_STALE_LEASE"
+    );
     let totals = budget::totals_for_tree(&ledger, RUN).unwrap();
     assert_eq!(totals.reserved_tokens, 400, "the reservation is still held");
 }
 
 #[test]
-fn promotion_and_evidence_an_interrupted_switch_is_reconciled_by_digest_and_a_hand_edit_is_kept_for_a_person() {
+fn promotion_and_evidence_an_interrupted_switch_is_reconciled_by_digest_and_a_hand_edit_is_kept_for_a_person()
+ {
     let (home, ledger, _clock) = fresh_clocked();
     let old = hash_of("skill v1");
     let new = hash_of("skill v2");
     let row = journal::prepare(&ledger, "skill-greek-search", None, Some(&old), &new).unwrap();
     let ledger = restart(&home, ledger);
-    assert_eq!(journal::open_rows(&ledger).unwrap().len(), 1, "the unfinished switch survives the restart");
+    assert_eq!(
+        journal::open_rows(&ledger).unwrap().len(),
+        1,
+        "the unfinished switch survives the restart"
+    );
     let by_hand = hash_of("skill v1 με χειροκίνητη αλλαγή");
     let kept_for_person = journal::reconcile(&ledger, &row.journal_id, &by_hand).unwrap();
-    assert_eq!(kept_for_person.state, JournalState::NeedsReview, "a manual edit is not overwritten");
+    assert_eq!(
+        kept_for_person.state,
+        JournalState::NeedsReview,
+        "a manual edit is not overwritten"
+    );
     let other = journal::prepare(&ledger, "skill-other", None, Some(&old), &new).unwrap();
-    assert_eq!(journal::reconcile(&ledger, &other.journal_id, &new).unwrap().state, JournalState::Switched);
+    assert_eq!(
+        journal::reconcile(&ledger, &other.journal_id, &new)
+            .unwrap()
+            .state,
+        JournalState::Switched
+    );
 }
 
 #[test]
@@ -306,5 +365,12 @@ fn promotion_and_evidence_a_handoff_is_produced_once_per_session_and_epoch_acros
     let ledger = restart(&home, ledger);
     let (_, replayed) = handoffs::write(&ledger, &input).unwrap();
     assert!(replayed, "one handoff for the epoch, even after a restart");
-    assert_eq!(harness_ledger::handoffs::latest(&ledger, SESSION).unwrap().unwrap().content.compaction_epoch, 3);
+    assert_eq!(
+        harness_ledger::handoffs::latest(&ledger, SESSION)
+            .unwrap()
+            .unwrap()
+            .content
+            .compaction_epoch,
+        3
+    );
 }

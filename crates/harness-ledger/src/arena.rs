@@ -132,7 +132,12 @@ pub fn register(ledger: &Ledger, input: &NewExperiment) -> Result<()> {
 
 /// Asks one validation query. Every look is counted; once the split's allowance is used, the look is refused.
 /// The sealed confirmation allows one look, whatever the experiment's allowance.
-pub fn ask(ledger: &Ledger, experiment_id: &str, split: Split, candidate_sha256: &str) -> Result<i64> {
+pub fn ask(
+    ledger: &Ledger,
+    experiment_id: &str,
+    split: Split,
+    candidate_sha256: &str,
+) -> Result<i64> {
     let now = ledger.now();
     let split_text = text_of(&split)?;
     ledger.write(|tx| {
@@ -213,7 +218,12 @@ pub fn start_run(ledger: &Ledger, input: &NewArenaRun) -> Result<()> {
 }
 
 /// Finishes an arena run with its report.
-pub fn finish_run(ledger: &Ledger, arena_run_id: &str, finished_utc: &str, report: &Value) -> Result<()> {
+pub fn finish_run(
+    ledger: &Ledger,
+    arena_run_id: &str,
+    finished_utc: &str,
+    report: &Value,
+) -> Result<()> {
     ledger.write(|tx| {
         let changed = tx.execute(
             "UPDATE arena_runs SET finished_utc = ?2, report_json = ?3 WHERE arena_run_id = ?1 AND finished_utc IS NULL",
@@ -275,8 +285,11 @@ pub fn outcome_counts(ledger: &Ledger, experiment_id: &str) -> Result<Vec<(Strin
              JOIN arena_runs r ON r.arena_run_id = res.arena_run_id
              WHERE r.experiment_id = ?1 GROUP BY r.arm, res.outcome ORDER BY r.arm, res.outcome",
         )?;
-        let rows = statement.query_map([experiment_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
-        rows.collect::<rusqlite::Result<_>>().map_err(LedgerError::from)
+        let rows = statement.query_map([experiment_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+        rows.collect::<rusqlite::Result<_>>()
+            .map_err(LedgerError::from)
     })
 }
 
@@ -300,4 +313,3 @@ pub fn set_verdict(ledger: &Ledger, experiment_id: &str, verdict: &str) -> Resul
         }
     })
 }
-

@@ -36,7 +36,13 @@ pub struct BlobRecord {
 
 /// Stores content for a project. Storing the same digest again is a grant to this project, not a second file;
 /// a longer retention class replaces a shorter one. The same digest with another size is refused.
-pub fn put(ledger: &Ledger, sha256: &str, project_id: &str, bytes: i64, retention_class: &str) -> Result<BlobRecord> {
+pub fn put(
+    ledger: &Ledger,
+    sha256: &str,
+    project_id: &str,
+    bytes: i64,
+    retention_class: &str,
+) -> Result<BlobRecord> {
     check_inputs(sha256, project_id, bytes)?;
     rank(retention_class)?;
     let now = ledger.now();
@@ -102,7 +108,12 @@ pub fn has_access(ledger: &Ledger, sha256: &str, project_id: &str) -> Result<boo
 
 /// Lets another project read content that the granting project can read. The granting project must have
 /// access itself; otherwise the answer is the same `NotFound` as for unknown content.
-pub fn grant_access(ledger: &Ledger, sha256: &str, granting_project: &str, project_id: &str) -> Result<()> {
+pub fn grant_access(
+    ledger: &Ledger,
+    sha256: &str,
+    granting_project: &str,
+    project_id: &str,
+) -> Result<()> {
     check_project(project_id)?;
     let now = ledger.now();
     ledger.write(|tx| {
@@ -143,7 +154,11 @@ pub fn remove_ref(ledger: &Ledger, sha256: &str, owner_kind: &str, owner_id: &st
             "DELETE FROM blob_refs WHERE sha256 = ?1 AND owner_kind = ?2 AND owner_id = ?3",
             params![sha256, owner_kind, owner_id],
         )?;
-        Ok(tx.query_row("SELECT count(*) FROM blob_refs WHERE sha256 = ?1", [sha256], |row| row.get(0))?)
+        Ok(tx.query_row(
+            "SELECT count(*) FROM blob_refs WHERE sha256 = ?1",
+            [sha256],
+            |row| row.get(0),
+        )?)
     })
 }
 
@@ -211,7 +226,11 @@ fn rank(class: &str) -> Result<usize> {
         })
 }
 
-fn access_exists(connection: &rusqlite::Connection, sha256: &str, project_id: &str) -> Result<bool> {
+fn access_exists(
+    connection: &rusqlite::Connection,
+    sha256: &str,
+    project_id: &str,
+) -> Result<bool> {
     let count: i64 = connection.query_row(
         "SELECT count(*) FROM blob_access WHERE sha256 = ?1 AND project_id = ?2",
         params![sha256, project_id],

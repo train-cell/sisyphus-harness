@@ -71,7 +71,11 @@ pub struct Totals {
 /// Reserves budget for an attempt. Every limit of the run and of each parent must still hold, counted over
 /// the whole run tree (child runs count under their root).
 pub fn reserve(ledger: &Ledger, request: &Reservation) -> Result<BudgetEntry> {
-    if request.tokens_high < 0 || request.cost_usd_high.is_some_and(|cost| !(0.0..=100_000.0).contains(&cost)) {
+    if request.tokens_high < 0
+        || request
+            .cost_usd_high
+            .is_some_and(|cost| !(0.0..=100_000.0).contains(&cost))
+    {
         return Err(LedgerError::Schema {
             code: "ERR_SCHEMA_RANGE",
             path: "/tokens_high".into(),
@@ -126,29 +130,50 @@ pub fn settle(
         Some(_) => BudgetEntryKind::Settled,
         None => BudgetEntryKind::Uncertain,
     };
-    change(ledger, entry_id, lease_epoch, &[BudgetEntryKind::Reserved, BudgetEntryKind::Uncertain], kind, |tx| {
-        if let Some(measured) = tokens {
+    change(
+        ledger,
+        entry_id,
+        lease_epoch,
+        &[BudgetEntryKind::Reserved, BudgetEntryKind::Uncertain],
+        kind,
+        |tx| {
+            if let Some(measured) = tokens {
+                tx.execute(
+                    "UPDATE budget_entries SET tokens = ?2 WHERE entry_id = ?1",
+                    params![entry_id, measured],
+                )?;
+            }
             tx.execute(
-                "UPDATE budget_entries SET tokens = ?2 WHERE entry_id = ?1",
-                params![entry_id, measured],
+                "UPDATE budget_entries SET cost_usd = ?2 WHERE entry_id = ?1",
+                params![entry_id, cost_usd],
             )?;
-        }
-        tx.execute(
-            "UPDATE budget_entries SET cost_usd = ?2 WHERE entry_id = ?1",
-            params![entry_id, cost_usd],
-        )?;
-        Ok(())
-    })
+            Ok(())
+        },
+    )
 }
 
 /// Releases a reservation that was not used at all. Only the lease holder of its run may release it.
 pub fn refund(ledger: &Ledger, entry_id: &str, lease_epoch: i64) -> Result<BudgetEntry> {
-    change(ledger, entry_id, lease_epoch, &[BudgetEntryKind::Reserved], BudgetEntryKind::Refunded, |_| Ok(()))
+    change(
+        ledger,
+        entry_id,
+        lease_epoch,
+        &[BudgetEntryKind::Reserved],
+        BudgetEntryKind::Refunded,
+        |_| Ok(()),
+    )
 }
 
 /// Keeps a charge as uncertain, for example after a timeout. It stays counted until it is settled.
 pub fn mark_uncertain(ledger: &Ledger, entry_id: &str, lease_epoch: i64) -> Result<BudgetEntry> {
-    change(ledger, entry_id, lease_epoch, &[BudgetEntryKind::Reserved], BudgetEntryKind::Uncertain, |_| Ok(()))
+    change(
+        ledger,
+        entry_id,
+        lease_epoch,
+        &[BudgetEntryKind::Reserved],
+        BudgetEntryKind::Uncertain,
+        |_| Ok(()),
+    )
 }
 
 /// Totals over a run and every run below it.
@@ -166,7 +191,11 @@ pub fn totals_for_tree(ledger: &Ledger, run_id: &str) -> Result<Totals> {
 }
 
 /// Totals of one provider on one UTC day.
-pub fn totals_for_provider_day(ledger: &Ledger, provider_id: &str, day_utc: &str) -> Result<Totals> {
+pub fn totals_for_provider_day(
+    ledger: &Ledger,
+    provider_id: &str,
+    day_utc: &str,
+) -> Result<Totals> {
     ledger.read(|connection| {
         let mut statement = connection.prepare(
             "SELECT kind, tokens, cost_usd FROM budget_entries WHERE provider_id = ?1 AND day_utc = ?2",
@@ -200,7 +229,10 @@ fn check_limits(tx: &Transaction<'_>, ancestor: &RunRecord, request: &Reservatio
     }
     let used = totals_on(tx, &ancestor.run_id)?;
     if let Some(limit) = caps.max_tokens {
-        let needed = used.reserved_tokens + used.settled_tokens + used.uncertain_tokens + request.tokens_high;
+        let needed = used.reserved_tokens
+            + used.settled_tokens
+            + used.uncertain_tokens
+            + request.tokens_high;
         if needed > limit {
             return Err(LedgerError::BudgetExhausted(format!(
                 "run {} allows {limit} tokens, {needed} would be used",
@@ -233,7 +265,10 @@ fn totals_on(connection: &Connection, run_id: &str) -> Result<Totals> {
 }
 
 /// Adds up rows of (kind, tokens, cost). Refunded rows are only counted as refunded.
-fn totals_of<P: rusqlite::Params>(statement: &mut rusqlite::Statement<'_>, parameters: P) -> Result<Totals> {
+fn totals_of<P: rusqlite::Params>(
+    statement: &mut rusqlite::Statement<'_>,
+    parameters: P,
+) -> Result<Totals> {
     let rows = statement.query_map(parameters, |row| {
         Ok((
             row.get::<_, String>(0)?,

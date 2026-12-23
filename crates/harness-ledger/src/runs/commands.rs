@@ -55,9 +55,8 @@ pub(crate) fn lookup<T: DeserializeOwned>(
     if stored_digest != digest {
         return Err(LedgerError::CommandConflict);
     }
-    let text = receipt.ok_or_else(|| {
-        LedgerError::Internal("a stored command has no receipt".into())
-    })?;
+    let text =
+        receipt.ok_or_else(|| LedgerError::Internal("a stored command has no receipt".into()))?;
     // The stored receipt is JSON that this build wrote. Anything else is damage.
     parse_stored(&text)?;
     Ok(Some(Answer {

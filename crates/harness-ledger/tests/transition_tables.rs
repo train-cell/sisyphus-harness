@@ -1,5 +1,6 @@
 //! Property checks for the transition tables of effects, candidates and the promotion journal: no move out of a
 //! final state, no move to the same state, and nothing returns to a state it left.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
 use harness_ledger::effects;
 use harness_ledger::evolution::candidates::{self, CandidateStatus};

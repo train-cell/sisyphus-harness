@@ -79,13 +79,13 @@ pub struct ExecutionRecord {
 
 /// Registers a job. Names are unique.
 pub fn register(ledger: &Ledger, input: &NewJob) -> Result<JobRecord> {
-    if let Some(next) = &input.next_run_utc {
-        if !is_utc_text(next) {
-            return Err(LedgerError::ContractRule {
-                path: "/next_run_utc".into(),
-                message: "a scheduled moment is a UTC time".into(),
-            });
-        }
+    if let Some(next) = &input.next_run_utc
+        && !is_utc_text(next)
+    {
+        return Err(LedgerError::ContractRule {
+            path: "/next_run_utc".into(),
+            message: "a scheduled moment is a UTC time".into(),
+        });
     }
     let id = input.job_id.clone().unwrap_or_else(|| ledger.new_id("job"));
     ledger.write(|tx| {
@@ -133,7 +133,12 @@ pub fn set_enabled(ledger: &Ledger, job_id: &str, enabled: bool) -> Result<JobRe
 
 /// Claims one scheduled moment for a job. Exactly one caller gets `Some`; every other claim for the same
 /// moment gets `None`, so a repeated wake-up never runs the job twice. A disabled job claims nothing.
-pub fn claim(ledger: &Ledger, job_id: &str, scheduled_utc: &str, started_utc: &str) -> Result<Option<ExecutionRecord>> {
+pub fn claim(
+    ledger: &Ledger,
+    job_id: &str,
+    scheduled_utc: &str,
+    started_utc: &str,
+) -> Result<Option<ExecutionRecord>> {
     if !is_utc_text(scheduled_utc) || !is_utc_text(started_utc) {
         return Err(LedgerError::ContractRule {
             path: "/scheduled_utc".into(),
@@ -160,7 +165,14 @@ pub fn claim(ledger: &Ledger, job_id: &str, scheduled_utc: &str, started_utc: &s
 }
 
 /// Finishes an execution. A worker with an old lease epoch is refused.
-pub fn finish(ledger: &Ledger, exec_id: &str, lease_epoch: i64, ok: bool, tokens_used: i64, finished_utc: &str) -> Result<ExecutionRecord> {
+pub fn finish(
+    ledger: &Ledger,
+    exec_id: &str,
+    lease_epoch: i64,
+    ok: bool,
+    tokens_used: i64,
+    finished_utc: &str,
+) -> Result<ExecutionRecord> {
     ledger.write(|tx| {
         let current = load_exec(tx, exec_id)?;
         if current.lease_epoch != lease_epoch {

@@ -169,7 +169,11 @@ pub(crate) fn copy_up_to(
     Ok(())
 }
 
-fn find(connection: &rusqlite::Connection, session_id: &str, turn_index: i64) -> Result<Option<String>> {
+fn find(
+    connection: &rusqlite::Connection,
+    session_id: &str,
+    turn_index: i64,
+) -> Result<Option<String>> {
     Ok(connection
         .query_row(
             "SELECT snapshot_id FROM session_turn_snapshots WHERE session_id = ?1 AND turn_index = ?2",

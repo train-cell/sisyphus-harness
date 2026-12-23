@@ -51,10 +51,13 @@ pub fn from_stored<T: DeserializeOwned>(text: &str) -> Result<T> {
         .map_err(|error| LedgerError::Corrupt(format!("stored record does not parse: {error}")))
 }
 
-/// The number of Unicode code points in a text. Limits count code points, never bytes.
+/// True for a SHA-256 digest written as 64 lowercase hexadecimal characters.
 #[must_use]
-pub fn code_points(text: &str) -> usize {
-    text.chars().count()
+pub fn is_sha256_hex(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 #[cfg(test)]
@@ -66,20 +69,11 @@ mod tests {
     fn enum_text_round_trips_and_unknown_text_is_corruption() {
         let text = text_of(&RunState::WaitingApproval).unwrap();
         assert_eq!(text, "waiting_approval");
-        assert_eq!(enum_of::<RunState>(&text).unwrap(), RunState::WaitingApproval);
+        assert_eq!(
+            enum_of::<RunState>(&text).unwrap(),
+            RunState::WaitingApproval
+        );
         let unknown = enum_of::<RunState>("sleeping").unwrap_err();
         assert_eq!(unknown.code(), "ERR_LEDGER_CORRUPT");
     }
-
-    #[test]
-    fn code_points_count_greek_letters_as_one() {
-        assert_eq!(code_points("Καλημέρα"), 8);
-        assert_eq!(code_points("abc"), 3);
-    }
-}
-
-/// True for a SHA-256 digest written as 64 lowercase hexadecimal characters.
-#[must_use]
-pub fn is_sha256_hex(text: &str) -> bool {
-    text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

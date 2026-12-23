@@ -5,9 +5,8 @@ use std::path::Path;
 
 /// Bytes that unprivileged users may still write on the file system of `folder`.
 pub fn available_bytes(folder: &Path) -> Result<u64> {
-    let stats = nix::sys::statvfs::statvfs(folder).map_err(|error| {
-        LedgerError::Internal(format!("cannot read the free space: {error}"))
-    })?;
+    let stats = nix::sys::statvfs::statvfs(folder)
+        .map_err(|error| LedgerError::Internal(format!("cannot read the free space: {error}")))?;
     let blocks = u64::from(stats.blocks_available());
     Ok(blocks.saturating_mul(stats.fragment_size()))
 }

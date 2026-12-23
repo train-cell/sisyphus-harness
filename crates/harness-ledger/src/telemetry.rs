@@ -1,11 +1,11 @@
 //! Telemetry and capability gaps. These rows are diagnostics: they never enter the memory index, and on low
 //! disk they are the first thing shed (plan Appendix A "Telemetry" and Appendix A "Storage limits").
 
-use crate::codec::{canonical, enum_of, is_sha256_hex, parse_stored, text_of};
 use crate::clock::is_utc_text;
+use crate::codec::{canonical, enum_of, is_sha256_hex, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -155,7 +155,12 @@ pub fn record(ledger: &Ledger, input: &NewTelemetry) -> Result<Option<String>> {
 }
 
 /// Events of one kind since a UTC time, newest first.
-pub fn query(ledger: &Ledger, kind: Option<EventKind>, since_utc: &str, limit: u32) -> Result<Vec<TelemetryRecord>> {
+pub fn query(
+    ledger: &Ledger,
+    kind: Option<EventKind>,
+    since_utc: &str,
+    limit: u32,
+) -> Result<Vec<TelemetryRecord>> {
     if !is_utc_text(since_utc) {
         return Err(LedgerError::ContractRule {
             path: "/since_utc".into(),
@@ -219,7 +224,8 @@ pub fn gaps(ledger: &Ledger, since_utc: &str) -> Result<Vec<GapCount>> {
                 count: row.get(1)?,
             })
         })?;
-        rows.collect::<rusqlite::Result<_>>().map_err(LedgerError::from)
+        rows.collect::<rusqlite::Result<_>>()
+            .map_err(LedgerError::from)
     })
 }
 

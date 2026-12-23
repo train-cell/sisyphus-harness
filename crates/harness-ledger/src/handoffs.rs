@@ -85,7 +85,11 @@ pub fn write(ledger: &Ledger, input: &NewHandoff) -> Result<(HandoffRecord, bool
 }
 
 /// The handoff of one epoch, if written.
-pub fn get(ledger: &Ledger, session_id: &str, compaction_epoch: i64) -> Result<Option<HandoffRecord>> {
+pub fn get(
+    ledger: &Ledger,
+    session_id: &str,
+    compaction_epoch: i64,
+) -> Result<Option<HandoffRecord>> {
     ledger.read(|connection| {
         let id: Option<String> = connection
             .query_row(

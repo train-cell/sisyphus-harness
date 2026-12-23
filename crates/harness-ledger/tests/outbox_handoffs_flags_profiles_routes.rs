@@ -1,4 +1,5 @@
 //! The durable outbox, compaction handoffs, feature flags, model profiles and route decisions.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
 mod common;
 
@@ -24,11 +25,21 @@ fn an_outbox_message_with_the_same_key_and_payload_is_one_message() {
     assert!(replayed);
     assert_eq!(again.outbox_id, first.outbox_id);
     assert_eq!(
-        outbox::enqueue(&ledger, "whatsapp", "key-1", &json!({ "text": "other" }), NOW).unwrap_err().code(),
+        outbox::enqueue(
+            &ledger,
+            "whatsapp",
+            "key-1",
+            &json!({ "text": "other" }),
+            NOW
+        )
+        .unwrap_err()
+        .code(),
         "ERR_COMMAND_CONFLICT"
     );
     assert_eq!(
-        outbox::enqueue(&ledger, "email", "key-1", &payload, NOW).unwrap_err().code(),
+        outbox::enqueue(&ledger, "email", "key-1", &payload, NOW)
+            .unwrap_err()
+            .code(),
         "ERR_COMMAND_CONFLICT",
         "another target under the same key is a conflict too"
     );
@@ -39,10 +50,18 @@ fn a_due_message_is_acked_once_and_an_acked_one_does_not_move_again() {
     let (_home, ledger, _clock) = fresh_clocked();
     let (message, _) = outbox::enqueue(&ledger, "webhook", "key-1", &json!({}), NOW).unwrap();
     assert_eq!(outbox::due(&ledger, NOW, 10).unwrap().len(), 1);
-    assert!(outbox::due(&ledger, "2026-12-23T17:59:00.000Z", 10).unwrap().is_empty(), "not due before its time");
+    assert!(
+        outbox::due(&ledger, "2026-12-23T17:59:00.000Z", 10)
+            .unwrap()
+            .is_empty(),
+        "not due before its time"
+    );
     let acked = outbox::ack(&ledger, &message.outbox_id).unwrap();
     assert_eq!(acked.state, OutboxState::Acked);
-    assert_eq!(outbox::ack(&ledger, &message.outbox_id).unwrap_err().code(), "ERR_INVALID_TRANSITION");
+    assert_eq!(
+        outbox::ack(&ledger, &message.outbox_id).unwrap_err().code(),
+        "ERR_INVALID_TRANSITION"
+    );
     assert!(outbox::due(&ledger, LATER, 10).unwrap().is_empty());
 }
 
@@ -55,7 +74,10 @@ fn failures_retry_later_and_the_last_attempt_is_a_dead_letter() {
     assert_eq!(once.last_error.as_deref(), Some("503 Ο διακομιστής"));
     let twice = outbox::fail(&ledger, &message.outbox_id, "503", LATER, 2).unwrap();
     assert_eq!(twice.state, OutboxState::DeadLetter);
-    assert_eq!(outbox::ack(&ledger, &message.outbox_id).unwrap_err().code(), "ERR_INVALID_TRANSITION");
+    assert_eq!(
+        outbox::ack(&ledger, &message.outbox_id).unwrap_err().code(),
+        "ERR_INVALID_TRANSITION"
+    );
 }
 
 #[test]
@@ -64,11 +86,23 @@ fn an_unknown_delivery_is_held_until_it_is_reconciled() {
     let (message, _) = outbox::enqueue(&ledger, "webhook", "key-1", &json!({}), NOW).unwrap();
     let held = outbox::mark_unknown(&ledger, &message.outbox_id, "timeout").unwrap();
     assert_eq!(held.state, OutboxState::Unknown);
-    assert!(outbox::due(&ledger, LATER, 10).unwrap().is_empty(), "an unknown message is not sent again by itself");
+    assert!(
+        outbox::due(&ledger, LATER, 10).unwrap().is_empty(),
+        "an unknown message is not sent again by itself"
+    );
     let back = outbox::resolve_unknown(&ledger, &message.outbox_id, false, LATER).unwrap();
-    assert_eq!(back.state, OutboxState::Pending, "not delivered: it may be retried");
+    assert_eq!(
+        back.state,
+        OutboxState::Pending,
+        "not delivered: it may be retried"
+    );
     outbox::mark_unknown(&ledger, &message.outbox_id, "timeout").unwrap();
-    assert_eq!(outbox::resolve_unknown(&ledger, &message.outbox_id, true, LATER).unwrap().state, OutboxState::Acked);
+    assert_eq!(
+        outbox::resolve_unknown(&ledger, &message.outbox_id, true, LATER)
+            .unwrap()
+            .state,
+        OutboxState::Acked
+    );
 }
 
 fn handoff(epoch: i64, summary: &str) -> NewHandoff {
@@ -93,17 +127,39 @@ fn one_handoff_per_session_and_epoch_and_a_repeat_returns_it() {
     let (again, replayed) = handoffs::write(&ledger, &handoff(1, "# Σύνοψη")).unwrap();
     assert!(replayed);
     assert_eq!(again.handoff_id, first.handoff_id);
-    assert_eq!(handoffs::write(&ledger, &handoff(1, "άλλη")).unwrap_err().code(), "ERR_COMMAND_CONFLICT");
+    assert_eq!(
+        handoffs::write(&ledger, &handoff(1, "άλλη"))
+            .unwrap_err()
+            .code(),
+        "ERR_COMMAND_CONFLICT"
+    );
     handoffs::write(&ledger, &handoff(2, "επόμενη")).unwrap();
-    assert_eq!(handoffs::latest(&ledger, "session-one").unwrap().unwrap().content.compaction_epoch, 2);
-    assert_eq!(handoffs::get(&ledger, "session-one", 1).unwrap().unwrap().content.summary_md, "# Σύνοψη");
+    assert_eq!(
+        handoffs::latest(&ledger, "session-one")
+            .unwrap()
+            .unwrap()
+            .content
+            .compaction_epoch,
+        2
+    );
+    assert_eq!(
+        handoffs::get(&ledger, "session-one", 1)
+            .unwrap()
+            .unwrap()
+            .content
+            .summary_md,
+        "# Σύνοψη"
+    );
     assert!(handoffs::get(&ledger, "session-one", 9).unwrap().is_none());
 }
 
 #[test]
 fn a_flag_is_off_until_a_row_turns_it_on_and_a_model_row_beats_the_wildcard() {
     let (_home, ledger, _clock) = fresh_clocked();
-    assert!(!flags::enabled(&ledger, "stream-tokens", "model-one").unwrap(), "default off");
+    assert!(
+        !flags::enabled(&ledger, "stream-tokens", "model-one").unwrap(),
+        "default off"
+    );
     flags::set(
         &ledger,
         &FlagSetting {
@@ -141,8 +197,14 @@ fn a_proven_benefit_needs_the_run_that_proved_it_and_firing_is_counted() {
         proven_benefit: true,
         evidence_run_id: None,
     };
-    assert_eq!(flags::set(&ledger, &unproven).unwrap_err().code(), "ERR_CONTRACT_RULE");
-    let proven = FlagSetting { evidence_run_id: Some("run-one".into()), ..unproven };
+    assert_eq!(
+        flags::set(&ledger, &unproven).unwrap_err().code(),
+        "ERR_CONTRACT_RULE"
+    );
+    let proven = FlagSetting {
+        evidence_run_id: Some("run-one".into()),
+        ..unproven
+    };
     flags::set(&ledger, &proven).unwrap();
     flags::record_fire(&ledger, "cache-first", "*").unwrap();
     flags::record_fire(&ledger, "cache-first", "*").unwrap();
@@ -152,19 +214,41 @@ fn a_proven_benefit_needs_the_run_that_proved_it_and_firing_is_counted() {
 #[test]
 fn a_profile_starts_unverified_and_only_a_run_verifies_it() {
     let (_home, ledger, _clock) = fresh_clocked();
-    let profile = profiles::register(&ledger, "profile-one", "model-one", "2026-12", &json!({ "ctx": 8192 })).unwrap();
+    let profile = profiles::register(
+        &ledger,
+        "profile-one",
+        "model-one",
+        "2026-12",
+        &json!({ "ctx": 8192 }),
+    )
+    .unwrap();
     assert_eq!(profile.status, profiles::ProfileStatus::Unverified);
     assert_eq!(
-        profiles::register(&ledger, "profile-one", "model-one", "2026-12", &json!({})).unwrap_err().code(),
+        profiles::register(&ledger, "profile-one", "model-one", "2026-12", &json!({}))
+            .unwrap_err()
+            .code(),
         "ERR_COMMAND_CONFLICT"
     );
-    assert_eq!(profiles::verify(&ledger, "profile-one", "").unwrap_err().code(), "ERR_CONTRACT_RULE");
+    assert_eq!(
+        profiles::verify(&ledger, "profile-one", "")
+            .unwrap_err()
+            .code(),
+        "ERR_CONTRACT_RULE"
+    );
     let verified = profiles::verify(&ledger, "profile-one", "run-one").unwrap();
     assert_eq!(verified.status, profiles::ProfileStatus::Verified);
     assert_eq!(verified.evidence_run_id.as_deref(), Some("run-one"));
     profiles::retire(&ledger, "profile-one").unwrap();
-    assert_eq!(profiles::verify(&ledger, "profile-one", "run-two").unwrap_err().code(), "ERR_INVALID_TRANSITION");
-    assert_eq!(profiles::retire(&ledger, "profile-one").unwrap_err().code(), "ERR_INVALID_TRANSITION");
+    assert_eq!(
+        profiles::verify(&ledger, "profile-one", "run-two")
+            .unwrap_err()
+            .code(),
+        "ERR_INVALID_TRANSITION"
+    );
+    assert_eq!(
+        profiles::retire(&ledger, "profile-one").unwrap_err().code(),
+        "ERR_INVALID_TRANSITION"
+    );
 }
 
 fn decision(run: &str, step: i64, selected: &str) -> NewDecision {
@@ -203,12 +287,19 @@ fn a_route_decision_is_written_once_and_its_actual_figures_once() {
     let (_, replayed) = routes::record(&ledger, &decision("run-one", 1, "local-qwen")).unwrap();
     assert!(replayed);
     assert_eq!(
-        routes::record(&ledger, &decision("run-one", 1, "cloud-large")).unwrap_err().code(),
+        routes::record(&ledger, &decision("run-one", 1, "cloud-large"))
+            .unwrap_err()
+            .code(),
         "ERR_COMMAND_CONFLICT"
     );
     let actual = routes::set_actual(&ledger, "run-one", 1, &json!({ "tokens": 870 })).unwrap();
     assert_eq!(actual.actual, Some(json!({ "tokens": 870 })));
-    assert_eq!(routes::set_actual(&ledger, "run-one", 1, &json!({})).unwrap_err().code(), "ERR_COMMAND_CONFLICT");
+    assert_eq!(
+        routes::set_actual(&ledger, "run-one", 1, &json!({}))
+            .unwrap_err()
+            .code(),
+        "ERR_COMMAND_CONFLICT"
+    );
     assert_eq!(routes::list(&ledger, "run-one").unwrap().len(), 1);
 }
 
@@ -216,5 +307,8 @@ fn a_route_decision_is_written_once_and_its_actual_figures_once() {
 fn a_route_outside_the_eligible_set_is_refused_so_a_choice_cannot_be_widened() {
     let (_home, ledger, _clock) = fresh_clocked();
     let widened = decision("run-one", 1, "external-unlisted");
-    assert_eq!(routes::record(&ledger, &widened).unwrap_err().code(), "ERR_CONTRACT_RULE");
+    assert_eq!(
+        routes::record(&ledger, &widened).unwrap_err().code(),
+        "ERR_CONTRACT_RULE"
+    );
 }

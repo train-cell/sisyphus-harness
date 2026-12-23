@@ -116,11 +116,7 @@ pub(crate) fn run(connection: &mut Connection, request: &Request<'_>) -> Result<
         .list
         .last()
         .map_or(from, |migration| migration.version);
-    Ok(Outcome {
-        from,
-        to,
-        backup,
-    })
+    Ok(Outcome { from, to, backup })
 }
 
 /// The recorded migrations: version, name and digest. Empty when the file has no record table yet.
@@ -133,8 +129,8 @@ fn applied_rows(connection: &Connection) -> Result<Vec<(i64, String, String)>> {
     if has_table == 0 {
         return Ok(Vec::new());
     }
-    let mut statement =
-        connection.prepare("SELECT version, name, sha256 FROM schema_migrations ORDER BY version")?;
+    let mut statement = connection
+        .prepare("SELECT version, name, sha256 FROM schema_migrations ORDER BY version")?;
     let rows = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -268,9 +264,15 @@ mod tests {
         connection
             .execute("INSERT INTO a (x) VALUES (7)", [])
             .unwrap();
-        let outcome = run(&mut connection, &request(state.path(), &[FIRST, SECOND], true)).unwrap();
+        let outcome = run(
+            &mut connection,
+            &request(state.path(), &[FIRST, SECOND], true),
+        )
+        .unwrap();
         assert_eq!((outcome.from, outcome.to), (1, 2));
-        let backup = outcome.backup.expect("a backup before a change of an existing file");
+        let backup = outcome
+            .backup
+            .expect("a backup before a change of an existing file");
         let copy = Connection::open(&backup).unwrap();
         let count: i64 = copy
             .query_row("SELECT count(*) FROM a", [], |row| row.get(0))
@@ -282,7 +284,9 @@ mod tests {
     fn a_file_with_tables_but_no_record_is_damaged() {
         let state = tempfile::tempdir().unwrap();
         let mut connection = Connection::open_in_memory().unwrap();
-        connection.execute("CREATE TABLE stray (z INTEGER)", []).unwrap();
+        connection
+            .execute("CREATE TABLE stray (z INTEGER)", [])
+            .unwrap();
         let error = run(&mut connection, &request(state.path(), &[FIRST], false)).unwrap_err();
         assert_eq!(error.code(), "ERR_LEDGER_CORRUPT");
     }
@@ -299,13 +303,14 @@ mod tests {
     fn a_newer_schema_is_refused_with_its_version() {
         let state = tempfile::tempdir().unwrap();
         let mut connection = Connection::open_in_memory().unwrap();
-        run(&mut connection, &request(state.path(), &[FIRST, SECOND], false)).unwrap();
+        run(
+            &mut connection,
+            &request(state.path(), &[FIRST, SECOND], false),
+        )
+        .unwrap();
         let error = run(&mut connection, &request(state.path(), &[FIRST], true)).unwrap_err();
         assert_eq!(error.code(), "ERR_SCHEMA_TOO_NEW");
-        assert_eq!(
-            error,
-            LedgerError::SchemaTooNew { found: 2, known: 1 }
-        );
+        assert_eq!(error, LedgerError::SchemaTooNew { found: 2, known: 1 });
     }
 
     #[test]
@@ -331,7 +336,10 @@ mod tests {
             name: "broken",
             sql: "CREATE TABLE b (y INTEGER); THIS IS NOT SQL;",
         };
-        let result = run(&mut connection, &request(state.path(), &[FIRST, broken], true));
+        let result = run(
+            &mut connection,
+            &request(state.path(), &[FIRST, broken], true),
+        );
         assert!(result.is_err());
         let tables: i64 = connection
             .query_row(
@@ -352,7 +360,9 @@ mod tests {
         let pages: i64 = connection
             .query_row("PRAGMA page_count", [], |row| row.get(0))
             .unwrap();
-        connection.pragma_update(None, "max_page_count", pages).unwrap();
+        connection
+            .pragma_update(None, "max_page_count", pages)
+            .unwrap();
         let big = Migration {
             version: 2,
             name: "big",

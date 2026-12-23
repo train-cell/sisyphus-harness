@@ -1,5 +1,6 @@
 //! The schema of Appendix A: every table, column and index of the plan exists, and the CHECK constraints
 //! refuse values that the plan does not list.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
 mod common;
 
@@ -10,7 +11,9 @@ use std::collections::BTreeMap;
 /// A second connection to the ledger file, set up the way the ledger sets its own.
 fn raw(home: &Home) -> Connection {
     let connection = Connection::open(home.ledger_path()).unwrap();
-    connection.pragma_update(None, "foreign_keys", "ON").unwrap();
+    connection
+        .pragma_update(None, "foreign_keys", "ON")
+        .unwrap();
     connection
 }
 
@@ -56,7 +59,11 @@ fn plan_shape(sql: &str) -> (BTreeMap<String, Vec<String>>, Vec<String>) {
             let constraint = ["PRIMARY", "UNIQUE", "FOREIGN", "CHECK", "--", ""]
                 .iter()
                 .any(|word| first.starts_with(word));
-            if !constraint && first.chars().all(|c| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit()) {
+            if !constraint
+                && first
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit())
+            {
                 columns.push(first.to_owned());
             }
         }
@@ -78,7 +85,9 @@ fn every_table_column_and_index_of_the_plan_exists() {
     {
         {
             for (table, columns) in &tables {
-                let mut statement = connection.prepare(&format!("PRAGMA table_info({table})")).unwrap();
+                let mut statement = connection
+                    .prepare(&format!("PRAGMA table_info({table})"))
+                    .unwrap();
                 let found: Vec<String> = statement
                     .query_map([], |row| row.get::<_, String>(1))
                     .unwrap()
@@ -164,13 +173,22 @@ fn the_only_table_beyond_appendix_a_is_blob_access_by_decision_0002() {
         .unwrap();
     // FTS5 keeps its own shadow tables; they belong to the virtual tables of the plan.
     let shadow = |name: &str| {
-        (name.starts_with("memory_fts_") || name.starts_with("session_fts_")) && !tables.contains_key(name)
+        (name.starts_with("memory_fts_") || name.starts_with("session_fts_"))
+            && !tables.contains_key(name)
     };
     let mut extra: Vec<String> = names
         .iter()
-        .filter(|name| !tables.contains_key(name.as_str()) && !shadow(name) && name.as_str() != "schema_migrations")
+        .filter(|name| {
+            !tables.contains_key(name.as_str())
+                && !shadow(name)
+                && name.as_str() != "schema_migrations"
+        })
         .cloned()
         .collect();
     extra.sort();
-    assert_eq!(extra, EXTRA_TABLES.map(str::to_owned).to_vec(), "decision 0002 is the only reason for an extra table");
+    assert_eq!(
+        extra,
+        EXTRA_TABLES.map(str::to_owned).to_vec(),
+        "decision 0002 is the only reason for an extra table"
+    );
 }

@@ -27,13 +27,13 @@ pub struct Economics {
 
 /// Sets the economics of a candidate. A reason outside the exempt list is refused.
 pub fn set(ledger: &Ledger, input: &Economics) -> Result<()> {
-    if let Some(reason) = &input.exempt_reason {
-        if !EXEMPT_REASONS.contains(&reason.as_str()) {
-            return Err(LedgerError::ContractRule {
-                path: "/exempt_reason".into(),
-                message: "an exemption is safety or correctness".into(),
-            });
-        }
+    if let Some(reason) = &input.exempt_reason
+        && !EXEMPT_REASONS.contains(&reason.as_str())
+    {
+        return Err(LedgerError::ContractRule {
+            path: "/exempt_reason".into(),
+            message: "an exemption is safety or correctness".into(),
+        });
     }
     if input.trial_cost_usd < 0.0 {
         return Err(LedgerError::ContractRule {
@@ -50,7 +50,10 @@ pub fn set(ledger: &Ledger, input: &Economics) -> Result<()> {
             )
             .optional()?;
         if exists.is_none() {
-            return Err(LedgerError::NotFound(format!("candidate {}", input.candidate_id)));
+            return Err(LedgerError::NotFound(format!(
+                "candidate {}",
+                input.candidate_id
+            )));
         }
         tx.execute(
             "INSERT INTO evolution_economics (candidate_id, trial_cost_usd, expected_saving_30d_usd,

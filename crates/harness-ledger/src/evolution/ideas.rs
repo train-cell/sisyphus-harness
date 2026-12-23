@@ -66,7 +66,12 @@ pub fn add(
 }
 
 /// Moves an idea to a new state. Rejecting needs a reason.
-pub fn move_to(ledger: &Ledger, idea_id: &str, to: IdeaState, reason: Option<&str>) -> Result<IdeaCard> {
+pub fn move_to(
+    ledger: &Ledger,
+    idea_id: &str,
+    to: IdeaState,
+    reason: Option<&str>,
+) -> Result<IdeaCard> {
     ledger.write(|tx| {
         let current = load(tx, idea_id)?;
         let allowed = matches!(

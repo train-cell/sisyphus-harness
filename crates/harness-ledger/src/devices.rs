@@ -26,7 +26,12 @@ pub struct DeviceRecord {
 }
 
 /// Pairs a device with the hash of its token. The token itself is never passed to the ledger.
-pub fn pair(ledger: &Ledger, device_id: &str, device_name: &str, token_sha256: &str) -> Result<DeviceRecord> {
+pub fn pair(
+    ledger: &Ledger,
+    device_id: &str,
+    device_name: &str,
+    token_sha256: &str,
+) -> Result<DeviceRecord> {
     if !is_sha256_hex(token_sha256) {
         return Err(LedgerError::ContractRule {
             path: "/token_sha256".into(),

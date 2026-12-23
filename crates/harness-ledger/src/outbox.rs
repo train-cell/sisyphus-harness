@@ -46,7 +46,13 @@ pub struct OutboxRecord {
 
 /// Adds a message. The same key with the same target and payload returns the existing row; a different
 /// payload under the same key is a conflict.
-pub fn enqueue(ledger: &Ledger, target: &str, key: &str, payload: &Value, next_retry_utc: &str) -> Result<(OutboxRecord, bool)> {
+pub fn enqueue(
+    ledger: &Ledger,
+    target: &str,
+    key: &str,
+    payload: &Value,
+    next_retry_utc: &str,
+) -> Result<(OutboxRecord, bool)> {
     let payload_digest = digest(payload);
     let id = ledger.new_id("outbox");
     ledger.write(|tx| {
@@ -82,7 +88,9 @@ pub fn due(ledger: &Ledger, now_utc: &str, limit: u32) -> Result<Vec<OutboxRecor
              ORDER BY next_retry_utc, outbox_id LIMIT ?2",
         )?;
         let ids: Vec<String> = statement
-            .query_map(rusqlite::params![now_utc, i64::from(limit)], |row| row.get(0))?
+            .query_map(rusqlite::params![now_utc, i64::from(limit)], |row| {
+                row.get(0)
+            })?
             .collect::<rusqlite::Result<_>>()?;
         ids.iter().map(|id| load_on(connection, id)).collect()
     })
@@ -90,12 +98,25 @@ pub fn due(ledger: &Ledger, now_utc: &str, limit: u32) -> Result<Vec<OutboxRecor
 
 /// Marks a message delivered.
 pub fn ack(ledger: &Ledger, outbox_id: &str) -> Result<OutboxRecord> {
-    transition(ledger, outbox_id, &[OutboxState::Pending], OutboxState::Acked, None, |_| Ok(()))
+    transition(
+        ledger,
+        outbox_id,
+        &[OutboxState::Pending],
+        OutboxState::Acked,
+        None,
+        |_| Ok(()),
+    )
 }
 
 /// Records a failed attempt. After `max_attempts` the message goes to the dead letter list. The count and the
 /// state change commit together.
-pub fn fail(ledger: &Ledger, outbox_id: &str, error: &str, next_retry_utc: &str, max_attempts: i64) -> Result<OutboxRecord> {
+pub fn fail(
+    ledger: &Ledger,
+    outbox_id: &str,
+    error: &str,
+    next_retry_utc: &str,
+    max_attempts: i64,
+) -> Result<OutboxRecord> {
     ledger.write(|tx| {
         let current = load(tx, outbox_id)?;
         if current.state != OutboxState::Pending {
@@ -120,13 +141,29 @@ pub fn fail(ledger: &Ledger, outbox_id: &str, error: &str, next_retry_utc: &str,
 
 /// Holds a message whose outcome is not known, for example after a timeout.
 pub fn mark_unknown(ledger: &Ledger, outbox_id: &str, error: &str) -> Result<OutboxRecord> {
-    transition(ledger, outbox_id, &[OutboxState::Pending], OutboxState::Unknown, Some(error), |_| Ok(()))
+    transition(
+        ledger,
+        outbox_id,
+        &[OutboxState::Pending],
+        OutboxState::Unknown,
+        Some(error),
+        |_| Ok(()),
+    )
 }
 
 /// Settles an unknown message after the outside was checked: delivered becomes acked, not delivered goes
 /// back to pending for a retry.
-pub fn resolve_unknown(ledger: &Ledger, outbox_id: &str, delivered: bool, next_retry_utc: &str) -> Result<OutboxRecord> {
-    let to = if delivered { OutboxState::Acked } else { OutboxState::Pending };
+pub fn resolve_unknown(
+    ledger: &Ledger,
+    outbox_id: &str,
+    delivered: bool,
+    next_retry_utc: &str,
+) -> Result<OutboxRecord> {
+    let to = if delivered {
+        OutboxState::Acked
+    } else {
+        OutboxState::Pending
+    };
     transition(ledger, outbox_id, &[OutboxState::Unknown], to, None, |tx| {
         tx.execute(
             "UPDATE durable_outbox SET next_retry_utc = ?2 WHERE outbox_id = ?1",

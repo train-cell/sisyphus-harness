@@ -57,13 +57,15 @@ pub struct EventReceipt {
 
 /// Appends one event to a run, with its state change and its effects, in one transaction.
 pub fn append_event(ledger: &Ledger, request: &RunEventRequest) -> Result<Answer<EventReceipt>> {
-    let digest = super::request_digest(&serde_json::to_value(request).map_err(|error| {
-        LedgerError::Internal(error.to_string())
-    })?);
+    let digest = super::request_digest(
+        &serde_json::to_value(request).map_err(|error| LedgerError::Internal(error.to_string()))?,
+    );
     let now = ledger.now();
     if let Some(key) = &request.key {
         // A replay only reads its stored receipt, so it works on low disk too.
-        if let Some(stored) = ledger.read(|connection| commands::lookup(connection, key, &request.run_id, &digest))? {
+        if let Some(stored) =
+            ledger.read(|connection| commands::lookup(connection, key, &request.run_id, &digest))?
+        {
             return Ok(stored);
         }
     }
@@ -178,6 +180,11 @@ fn event_value(
 }
 
 /// Events of a run after a sequence number, in order. A reconnecting client asks from its cursor.
-pub fn events_after(ledger: &Ledger, run_id: &str, after_seq: i64, limit: u32) -> Result<Vec<RunEvent>> {
+pub fn events_after(
+    ledger: &Ledger,
+    run_id: &str,
+    after_seq: i64,
+    limit: u32,
+) -> Result<Vec<RunEvent>> {
     crate::stream::replay(ledger, run_id, after_seq, limit)
 }

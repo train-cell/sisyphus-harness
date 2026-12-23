@@ -108,7 +108,10 @@ pub fn write(ledger: &Ledger, span: &NewSpan) -> Result<Option<String>> {
     if ledger.disk_is_low()? {
         return Ok(None);
     }
-    let id = span.span_id.clone().unwrap_or_else(|| ledger.new_id("span"));
+    let id = span
+        .span_id
+        .clone()
+        .unwrap_or_else(|| ledger.new_id("span"));
     ledger.write(|tx| {
         tx.execute(
             "INSERT INTO otel_spans (span_id, trace_id, parent_span_id, session_id, turn_index, name, start_ns,

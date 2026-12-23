@@ -1,0 +1,232 @@
+//! The arena (registration before the first run, counted looks, outcome counts) and the promotion journal.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
+
+mod common;
+
+use common::fresh;
+use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult, Split};
+use harness_ledger::journal::{self, JournalState};
+use serde_json::json;
+
+#[test]
+fn an_experiment_is_registered_once_before_its_first_run_and_its_looks_are_counted() {
+    let (_home, ledger) = fresh();
+    let experiment = NewExperiment {
+        experiment_id: "exp-greek".into(),
+        hypothesis: "Η αναζήτηση με τόνους βοηθά".into(),
+        primary_outcome: "solved".into(),
+        margin: 0.05,
+        max_attempts: 2,
+        stopping_rule: "μετά από 2 ερωτήματα".into(),
+        scorer_sha256: common::hash_of("scorer"),
+        registered_utc: "2026-12-23T18:00:00.000Z".into(),
+    };
+    arena::register(&ledger, &experiment).unwrap();
+    assert_eq!(
+        arena::register(&ledger, &experiment).unwrap_err().code(),
+        "ERR_COMMAND_CONFLICT"
+    );
+    let early = NewArenaRun {
+        arena_run_id: "run-early".into(),
+        experiment_id: Some("exp-greek".into()),
+        purpose: "candidate".into(),
+        arm: "harness-v2".into(),
+        model_id: "model-one".into(),
+        suite_id: "suite-one".into(),
+        suite_sha256: common::hash_of("suite"),
+        started_utc: "2026-12-23T17:00:00.000Z".into(),
+    };
+    assert_eq!(
+        arena::start_run(&ledger, &early).unwrap_err().code(),
+        "ERR_CONTRACT_RULE",
+        "before the registration"
+    );
+    let on_time = NewArenaRun {
+        arena_run_id: "run-one".into(),
+        started_utc: "2026-12-23T19:00:00.000Z".into(),
+        ..early
+    };
+    arena::start_run(&ledger, &on_time).unwrap();
+    assert!(
+        arena::ask(
+            &ledger,
+            "exp-greek",
+            Split::PrivateValidation,
+            &common::hash_of("c1")
+        )
+        .is_ok()
+    );
+    assert!(
+        arena::ask(
+            &ledger,
+            "exp-greek",
+            Split::PrivateValidation,
+            &common::hash_of("c2")
+        )
+        .is_ok()
+    );
+    assert_eq!(
+        arena::ask(
+            &ledger,
+            "exp-greek",
+            Split::PrivateValidation,
+            &common::hash_of("c3")
+        )
+        .unwrap_err()
+        .code(),
+        "ERR_BUDGET_EXHAUSTED",
+        "the third look is refused"
+    );
+    arena::ask(
+        &ledger,
+        "exp-greek",
+        Split::SealedConfirmation,
+        &common::hash_of("c1"),
+    )
+    .unwrap();
+    assert_eq!(
+        arena::ask(
+            &ledger,
+            "exp-greek",
+            Split::SealedConfirmation,
+            &common::hash_of("c1")
+        )
+        .unwrap_err()
+        .code(),
+        "ERR_BUDGET_EXHAUSTED",
+        "one sealed confirmation"
+    );
+    assert_eq!(
+        arena::ask(&ledger, "unknown", Split::PrivateValidation, "x")
+            .unwrap_err()
+            .code(),
+        "ERR_NOT_FOUND"
+    );
+}
+
+#[test]
+fn arena_results_count_every_attempt_per_arm_and_an_outcome_is_one_of_four() {
+    let (_home, ledger) = fresh();
+    arena::register(
+        &ledger,
+        &NewExperiment {
+            experiment_id: "exp-count".into(),
+            hypothesis: "h".into(),
+            primary_outcome: "solved".into(),
+            margin: 0.1,
+            max_attempts: 5,
+            stopping_rule: "s".into(),
+            scorer_sha256: common::hash_of("s"),
+            registered_utc: "2026-12-23T18:00:00.000Z".into(),
+        },
+    )
+    .unwrap();
+    arena::start_run(
+        &ledger,
+        &NewArenaRun {
+            arena_run_id: "run-a".into(),
+            experiment_id: Some("exp-count".into()),
+            purpose: "candidate".into(),
+            arm: "arm-a".into(),
+            model_id: "m".into(),
+            suite_id: "suite".into(),
+            suite_sha256: common::hash_of("suite"),
+            started_utc: "2026-12-23T19:00:00.000Z".into(),
+        },
+    )
+    .unwrap();
+    let result = |task: &str, outcome: &str, cost: Option<f64>| NewResult {
+        task_id: task.into(),
+        repetition: 1,
+        outcome: outcome.into(),
+        cost_usd: cost,
+        input_uncached_tokens: None,
+        input_cached_tokens: None,
+        output_tokens: Some(10),
+        turns: Some(2),
+        tool_errors: Some(0),
+        wall_ms: Some(900),
+        evidence_sha256: common::hash_of(task),
+    };
+    arena::record_result(&ledger, "run-a", &result("task-1", "solved", None)).unwrap();
+    arena::record_result(&ledger, "run-a", &result("task-2", "failed", Some(0.01))).unwrap();
+    arena::record_result(&ledger, "run-a", &result("task-3", "failed", None)).unwrap();
+    assert_eq!(
+        arena::record_result(&ledger, "run-a", &result("task-1", "solved", None))
+            .unwrap_err()
+            .code(),
+        "ERR_COMMAND_CONFLICT",
+        "a task and repetition has one result"
+    );
+    assert_eq!(
+        arena::record_result(&ledger, "run-a", &result("task-4", "lost", None))
+            .unwrap_err()
+            .code(),
+        "ERR_CONTRACT_RULE"
+    );
+    let counts = arena::outcome_counts(&ledger, "exp-count").unwrap();
+    assert!(counts.contains(&("arm-a".into(), "failed".into(), 2)));
+    assert!(counts.contains(&("arm-a".into(), "solved".into(), 1)));
+    arena::finish_run(
+        &ledger,
+        "run-a",
+        "2026-12-23T20:00:00.000Z",
+        &json!({ "ok": true }),
+    )
+    .unwrap();
+    assert_eq!(
+        arena::finish_run(&ledger, "run-a", "2026-12-23T20:01:00.000Z", &json!({}))
+            .unwrap_err()
+            .code(),
+        "ERR_COMMAND_CONFLICT"
+    );
+    arena::set_verdict(&ledger, "exp-count", "undecided").unwrap();
+    assert_eq!(
+        arena::set_verdict(&ledger, "exp-count", "better")
+            .unwrap_err()
+            .code(),
+        "ERR_COMMAND_CONFLICT"
+    );
+}
+
+#[test]
+fn a_switch_is_journaled_before_it_runs_and_recovery_compares_digests() {
+    let (_home, ledger) = fresh();
+    let old = common::hash_of("old");
+    let new = common::hash_of("new");
+    let prepared = journal::prepare(&ledger, "skill-greek-search", None, Some(&old), &new).unwrap();
+    assert_eq!(prepared.state, JournalState::Prepared);
+    let open = journal::open_rows(&ledger).unwrap();
+    assert_eq!(open.len(), 1, "an unfinished switch is visible to recovery");
+    let switched = journal::reconcile(&ledger, &prepared.journal_id, &new).unwrap();
+    assert_eq!(switched.state, JournalState::Switched);
+    let finalized =
+        journal::move_to(&ledger, &prepared.journal_id, JournalState::Finalized).unwrap();
+    assert_eq!(finalized.state, JournalState::Finalized);
+    assert!(journal::open_rows(&ledger).unwrap().is_empty());
+    assert_eq!(
+        journal::move_to(&ledger, &prepared.journal_id, JournalState::Reverted)
+            .unwrap_err()
+            .code(),
+        "ERR_INVALID_TRANSITION"
+    );
+}
+
+#[test]
+fn a_switch_that_found_the_old_digest_is_reverted_and_an_unknown_digest_needs_a_person() {
+    let (_home, ledger) = fresh();
+    let old = common::hash_of("old");
+    let new = common::hash_of("new");
+    let back = journal::prepare(&ledger, "a", None, Some(&old), &new).unwrap();
+    assert_eq!(
+        journal::reconcile(&ledger, &back.journal_id, &old)
+            .unwrap()
+            .state,
+        JournalState::Reverted
+    );
+    let strange = journal::prepare(&ledger, "b", None, Some(&old), &new).unwrap();
+    let human =
+        journal::reconcile(&ledger, &strange.journal_id, &common::hash_of("by hand")).unwrap();
+    assert_eq!(human.state, JournalState::NeedsReview);
+    assert_eq!(journal::open_rows(&ledger).unwrap().len(), 1);
+}

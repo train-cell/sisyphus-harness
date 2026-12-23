@@ -133,7 +133,12 @@ pub fn set_status(ledger: &Ledger, session_id: &str, to: SessionStatus) -> Resul
 
 /// Forks a session at a turn. The new session gets the entries and the turn snapshots up to that turn, with
 /// new IDs. The original is not changed.
-pub fn fork(ledger: &Ledger, source_id: &str, at_turn: i64, new_id: Option<String>) -> Result<SessionRecord> {
+pub fn fork(
+    ledger: &Ledger,
+    source_id: &str,
+    at_turn: i64,
+    new_id: Option<String>,
+) -> Result<SessionRecord> {
     if at_turn < 0 {
         return Err(LedgerError::ContractRule {
             path: "/at_turn".into(),

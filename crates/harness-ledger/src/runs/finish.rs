@@ -180,9 +180,15 @@ fn end_run(
 
 /// The rules of success: every required check passed, no effect open and no approval pending.
 fn check_success(tx: &Transaction<'_>, record: &RunRecord, receipt: &ResultReceipt) -> Result<()> {
-    for check in record.contract.acceptance_checks.iter().filter(|check| check.required) {
+    for check in record
+        .contract
+        .acceptance_checks
+        .iter()
+        .filter(|check| check.required)
+    {
         let passed = receipt.checks.iter().any(|result| {
-            result.check_id == check.check_id && text_of(&result.outcome).is_ok_and(|text| text == "passed")
+            result.check_id == check.check_id
+                && text_of(&result.outcome).is_ok_and(|text| text == "passed")
         });
         if !passed {
             return Err(LedgerError::ContractRule {
@@ -234,7 +240,11 @@ fn open_effect_refs(connection: &Connection, run_id: &str) -> Result<Vec<serde_j
         effect.insert("target".into(), row.get::<_, String>(2)?.into());
         effect.insert("state".into(), row.get::<_, String>(3)?.into());
         // Optional fields are left out when they are empty, never written as null.
-        let optional = [(4, "approval_id"), (5, "expected_before_sha256"), (6, "expected_after_sha256")];
+        let optional = [
+            (4, "approval_id"),
+            (5, "expected_before_sha256"),
+            (6, "expected_after_sha256"),
+        ];
         for (index, name) in optional {
             if let Some(value) = row.get::<_, Option<String>>(index)? {
                 effect.insert(name.into(), value.into());

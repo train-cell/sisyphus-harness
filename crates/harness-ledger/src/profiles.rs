@@ -40,7 +40,13 @@ pub struct ProfileRecord {
 }
 
 /// Registers a profile as unverified. The same model version and profile cannot be registered twice.
-pub fn register(ledger: &Ledger, profile_id: &str, model_id: &str, model_version: &str, settings: &Value) -> Result<ProfileRecord> {
+pub fn register(
+    ledger: &Ledger,
+    profile_id: &str,
+    model_id: &str,
+    model_version: &str,
+    settings: &Value,
+) -> Result<ProfileRecord> {
     let now = ledger.now();
     ledger.write(|tx| {
         let taken = tx

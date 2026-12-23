@@ -101,7 +101,12 @@ pub fn record(ledger: &Ledger, input: &NewDecision) -> Result<(DecisionRecord, b
 }
 
 /// Writes the actual figures of a decision, once.
-pub fn set_actual(ledger: &Ledger, run_id: &str, step: i64, actual: &Value) -> Result<DecisionRecord> {
+pub fn set_actual(
+    ledger: &Ledger,
+    run_id: &str,
+    step: i64,
+    actual: &Value,
+) -> Result<DecisionRecord> {
     ledger.write(|tx| {
         let current = load(tx, run_id, step)?;
         if current.actual.is_some() {
@@ -118,11 +123,15 @@ pub fn set_actual(ledger: &Ledger, run_id: &str, step: i64, actual: &Value) -> R
 /// The decisions of a run, in step order.
 pub fn list(ledger: &Ledger, run_id: &str) -> Result<Vec<DecisionRecord>> {
     ledger.read(|connection| {
-        let mut statement = connection.prepare("SELECT step FROM route_decisions WHERE run_id = ?1 ORDER BY step")?;
+        let mut statement = connection
+            .prepare("SELECT step FROM route_decisions WHERE run_id = ?1 ORDER BY step")?;
         let steps: Vec<i64> = statement
             .query_map([run_id], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        steps.iter().map(|step| load(connection, run_id, *step)).collect()
+        steps
+            .iter()
+            .map(|step| load(connection, run_id, *step))
+            .collect()
     })
 }
 
@@ -161,7 +170,8 @@ fn load(connection: &rusqlite::Connection, run_id: &str, step: i64) -> Result<De
         run_id: run_id.to_owned(),
         step,
         task_class: row.0,
-        eligible: serde_json::from_value(parse_stored(&row.1)?).map_err(|e| LedgerError::Corrupt(e.to_string()))?,
+        eligible: serde_json::from_value(parse_stored(&row.1)?)
+            .map_err(|e| LedgerError::Corrupt(e.to_string()))?,
         selected: row.2,
         reason: row.3,
         shadow_choice: row.4,

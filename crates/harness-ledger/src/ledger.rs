@@ -110,7 +110,9 @@ impl Ledger {
         // Low disk: diagnostics are shed before this point; every other change is refused here, so that
         // no receipt is produced for a commit that cannot be kept. Reads and recovery are not affected.
         if self.disk_is_low()? {
-            return Err(LedgerError::LowDisk("free disk space is below the ledger's minimum".into()));
+            return Err(LedgerError::LowDisk(
+                "free disk space is below the ledger's minimum".into(),
+            ));
         }
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;

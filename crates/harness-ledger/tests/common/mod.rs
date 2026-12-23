@@ -1,12 +1,14 @@
 //! Helpers shared by the ledger tests: a temporary `$APP_HOME`, a fixed clock and counting IDs.
-
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 #![allow(dead_code)]
 
+pub mod runs;
+
 use harness_ledger::{FixedClock, FixedIds, Ledger};
+use harness_protocol::contracts_generated::run_generated::TaskContract;
+use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
-use serde_json::json;
-use harness_protocol::contracts_generated::run_generated::TaskContract;
 use tempfile::TempDir;
 
 /// 2026-12-23T18:00:00Z in milliseconds.
@@ -49,7 +51,12 @@ pub fn open_at(path: &std::path::Path) -> Ledger {
 pub fn fresh_clocked() -> (Home, Ledger, Arc<FixedClock>) {
     let home = Home::new();
     let clock = Arc::new(FixedClock::new(START_MS));
-    let ledger = Ledger::open(&home.ledger_path(), clock.clone(), Arc::new(FixedIds::new())).unwrap();
+    let ledger = Ledger::open(
+        &home.ledger_path(),
+        clock.clone(),
+        Arc::new(FixedIds::new()),
+    )
+    .unwrap();
     (home, ledger, clock)
 }
 
@@ -107,7 +114,12 @@ pub fn seed_session(home: &Home, session: &str) {
 }
 
 /// A receipt that the protocol accepts, for a run that ends in `terminal`.
-pub fn receipt(run: &str, terminal: &str, reason: Option<&str>, checks: &[(&str, &str)]) -> serde_json::Value {
+pub fn receipt(
+    run: &str,
+    terminal: &str,
+    reason: Option<&str>,
+    checks: &[(&str, &str)],
+) -> serde_json::Value {
     let results: Vec<serde_json::Value> = checks
         .iter()
         .map(|(id, outcome)| json!({ "check_id": id, "outcome": outcome, "detail": "seen" }))
@@ -156,5 +168,8 @@ pub fn seed_session_on(ledger: &Ledger, session: &str) {
 /// The SHA-256 of some text, in lowercase hex. The tests compute their own digests, as an outside caller would.
 pub fn hash_of(text: &str) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }

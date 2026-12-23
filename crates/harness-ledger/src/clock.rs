@@ -20,7 +20,9 @@ impl Clock for SystemClock {
         // A clock before 1970 or after the year 292 million is not a real case; the ledger
         // would then store 0 or the largest value, and both sort before real times.
         let elapsed = SystemTime::now().duration_since(UNIX_EPOCH);
-        elapsed.map_or(0, |span| i64::try_from(span.as_millis()).unwrap_or(i64::MAX))
+        elapsed.map_or(0, |span| {
+            i64::try_from(span.as_millis()).unwrap_or(i64::MAX)
+        })
     }
 }
 
@@ -59,12 +61,14 @@ impl Clock for FixedClock {
 /// Formats milliseconds as `YYYY-MM-DDTHH:MM:SS.mmmZ`, the UTC form of the protocol.
 #[must_use]
 pub fn utc_text(millis: i64) -> String {
-    let format = format_description!(
-        "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]"
-    );
+    let format =
+        format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]");
     let text = to_datetime(millis).and_then(|moment| moment.format(&format).ok());
     // The clock never produces a time that cannot be formatted; the fallback keeps the text valid.
-    text.map_or_else(|| "1970-01-01T00:00:00.000".to_owned(), |body| format!("{body}Z"))
+    text.map_or_else(
+        || "1970-01-01T00:00:00.000".to_owned(),
+        |body| format!("{body}Z"),
+    )
 }
 
 /// The UTC day of the milliseconds, as `YYYY-MM-DD`.
@@ -78,6 +82,28 @@ pub fn day_text(millis: i64) -> String {
 
 fn to_datetime(millis: i64) -> Option<OffsetDateTime> {
     OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis) * 1_000_000).ok()
+}
+
+/// True when the text has the form the ledger stores: `YYYY-MM-DDTHH:MM:SS.mmmZ`. Comparing two such texts
+/// as strings orders them by time.
+#[must_use]
+pub fn is_utc_text(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == 24
+        && bytes.iter().enumerate().all(|(index, byte)| match index {
+            4 | 7 => *byte == b'-',
+            10 => *byte == b'T',
+            13 | 16 => *byte == b':',
+            19 => *byte == b'.',
+            23 => *byte == b'Z',
+            _ => byte.is_ascii_digit(),
+        })
+}
+
+/// The UTC text that comes `seconds` before a stored time, for cutoffs.
+#[must_use]
+pub fn utc_before(now_ms: i64, seconds: i64) -> String {
+    utc_text(now_ms - seconds * 1000)
 }
 
 #[cfg(test)]
@@ -112,26 +138,4 @@ mod tests {
     fn system_clock_is_after_2020() {
         assert!(SystemClock.now_ms() > 1_577_836_800_000);
     }
-}
-
-/// True when the text has the form the ledger stores: `YYYY-MM-DDTHH:MM:SS.mmmZ`. Comparing two such texts
-/// as strings orders them by time.
-#[must_use]
-pub fn is_utc_text(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    bytes.len() == 24
-        && bytes.iter().enumerate().all(|(index, byte)| match index {
-            4 | 7 => *byte == b'-',
-            10 => *byte == b'T',
-            13 | 16 => *byte == b':',
-            19 => *byte == b'.',
-            23 => *byte == b'Z',
-            _ => byte.is_ascii_digit(),
-        })
-}
-
-/// The UTC text that comes `seconds` before a stored time, for cutoffs.
-#[must_use]
-pub fn utc_before(now_ms: i64, seconds: i64) -> String {
-    utc_text(now_ms - seconds * 1000)
 }

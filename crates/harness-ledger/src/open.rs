@@ -89,7 +89,8 @@ fn configure(connection: &Connection) -> Result<()> {
     }
     connection.pragma_update(None, "foreign_keys", "ON")?;
     connection.pragma_update(None, "synchronous", "FULL")?;
-    let foreign_keys: i64 = connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+    let foreign_keys: i64 =
+        connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
     if foreign_keys != 1 {
         return Err(LedgerError::Internal("foreign keys are not on".into()));
     }

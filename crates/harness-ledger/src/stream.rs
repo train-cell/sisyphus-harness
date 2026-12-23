@@ -33,7 +33,12 @@ pub fn replay(ledger: &Ledger, run_id: &str, after_seq: i64, limit: u32) -> Resu
 
 /// Adds token text to a run as frames of at most 64 code points, each one event with its own sequence
 /// number. Diagnostics are the first to go: on low disk nothing is written and the answer is 0 frames.
-pub fn append_text(ledger: &Ledger, run_id: &str, lease_epoch: i64, text: &str) -> Result<Answer<usize>> {
+pub fn append_text(
+    ledger: &Ledger,
+    run_id: &str,
+    lease_epoch: i64,
+    text: &str,
+) -> Result<Answer<usize>> {
     if ledger.disk_is_low()? {
         return Ok(Answer {
             value: 0,
@@ -119,7 +124,11 @@ mod tests {
         let text: String = "αβγδεζηθικλμνξοπρστυφχψω".repeat(10);
         let frames = frames_of(&text);
         assert_eq!(frames.len(), 4);
-        assert!(frames.iter().all(|frame| frame.chars().count() <= FRAME_CODE_POINTS));
+        assert!(
+            frames
+                .iter()
+                .all(|frame| frame.chars().count() <= FRAME_CODE_POINTS)
+        );
         assert_eq!(frames.concat(), text);
     }
 

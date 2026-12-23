@@ -19,9 +19,7 @@ pub(crate) use events::insert_event;
 use crate::codec::{canonical, enum_of, from_stored, text_of, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
-use harness_protocol::contracts_generated::run_generated::{
-    ResultReceipt, RunState, TaskContract,
-};
+use harness_protocol::contracts_generated::run_generated::{ResultReceipt, RunState, TaskContract};
 use harness_protocol::decode::decode;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -84,7 +82,9 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
         "parent_run_id": request.parent_run_id,
     }));
     // A replay only reads its stored receipt, so it works on low disk too.
-    if let Some(stored) = ledger.read(|connection| lookup(connection, &request.key, &run_id, &digest))? {
+    if let Some(stored) =
+        ledger.read(|connection| lookup(connection, &request.key, &run_id, &digest))?
+    {
         return Ok(stored);
     }
     let now = ledger.now();
@@ -99,10 +99,10 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
         if !exists(tx, "sessions", "session_id", &request.contract.session_id.0)? {
             return Err(LedgerError::NotFound(format!("session {}", request.contract.session_id.0)));
         }
-        if let Some(parent) = &request.parent_run_id {
-            if !exists(tx, "runs", "run_id", parent)? {
-                return Err(LedgerError::NotFound(format!("parent run {parent}")));
-            }
+        if let Some(parent) = &request.parent_run_id
+            && !exists(tx, "runs", "run_id", parent)?
+        {
+            return Err(LedgerError::NotFound(format!("parent run {parent}")));
         }
         let project_id = request.contract.project.project_id.0.clone();
         let base_revision = request.contract.base_revision.clone();
@@ -279,7 +279,14 @@ pub(crate) fn load(connection: &Connection, run_id: &str) -> Result<RunRecord> {
 }
 
 /// True when a row with this key exists in the table.
-pub(crate) fn exists(transaction: &Transaction<'_>, table: &str, column: &str, value: &str) -> Result<bool> {
+/// Whether a row with `value` in `column` exists. The table and column are constant names in the code, so they
+/// are typed as `'static`; the value only ever reaches the statement as a parameter.
+pub(crate) fn exists(
+    transaction: &Transaction<'_>,
+    table: &'static str,
+    column: &'static str,
+    value: &str,
+) -> Result<bool> {
     let count: i64 = transaction.query_row(
         &format!("SELECT count(*) FROM {table} WHERE {column} = ?1"),
         [value],

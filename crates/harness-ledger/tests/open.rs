@@ -1,5 +1,6 @@
 //! Opening the ledger: a fresh home, a missing or damaged file, an older version, a newer version, a
 //! changed migration record and restore from a backup.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
 mod common;
 
@@ -11,7 +12,9 @@ use std::path::{Path, PathBuf};
 fn version_zero_fixture(path: &Path) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let connection = Connection::open(path).unwrap();
-    connection.execute("CREATE TABLE scratch (x INTEGER)", []).unwrap();
+    connection
+        .execute("CREATE TABLE scratch (x INTEGER)", [])
+        .unwrap();
     connection.execute("DROP TABLE scratch", []).unwrap();
 }
 
@@ -68,7 +71,10 @@ fn a_missing_file_is_not_replaced_when_the_marker_exists() {
     .err()
     .expect("a missing ledger must be refused");
     assert_eq!(error.code(), "ERR_LEDGER_CORRUPT");
-    assert!(!home.ledger_path().exists(), "no empty replacement was created");
+    assert!(
+        !home.ledger_path().exists(),
+        "no empty replacement was created"
+    );
 }
 
 #[test]
@@ -167,7 +173,11 @@ fn a_changed_migration_record_is_damage() {
     let (home, ledger) = fresh();
     drop(ledger);
     let raw = Connection::open(home.ledger_path()).unwrap();
-    raw.execute("UPDATE schema_migrations SET sha256 = ?1", [&"b".repeat(64)]).unwrap();
+    raw.execute(
+        "UPDATE schema_migrations SET sha256 = ?1",
+        [&"b".repeat(64)],
+    )
+    .unwrap();
     drop(raw);
     let error = harness_ledger::Ledger::open(
         &home.ledger_path(),
@@ -192,8 +202,12 @@ fn restore_from_a_copy_brings_the_ledger_back_with_its_data() {
     )
     .unwrap();
     std::fs::create_dir_all(home.state_dir().join("backups")).unwrap();
-    let copy = home.state_dir().join("backups").join("ledger-v1-copy.sqlite");
-    raw.execute("VACUUM INTO ?1", [copy.to_str().unwrap()]).unwrap();
+    let copy = home
+        .state_dir()
+        .join("backups")
+        .join("ledger-v1-copy.sqlite");
+    raw.execute("VACUUM INTO ?1", [copy.to_str().unwrap()])
+        .unwrap();
     drop(raw);
     // The ledger is damaged. The marker stays, so the damaged file is refused and never replaced.
     remove_ledger_files(&home.ledger_path());
@@ -203,7 +217,10 @@ fn restore_from_a_copy_brings_the_ledger_back_with_its_data() {
         std::sync::Arc::new(harness_ledger::FixedClock::new(common::START_MS)),
         std::sync::Arc::new(harness_ledger::FixedIds::new()),
     );
-    assert_eq!(refused.err().map(|error| error.code()), Some("ERR_LEDGER_CORRUPT"));
+    assert_eq!(
+        refused.err().map(|error| error.code()),
+        Some("ERR_LEDGER_CORRUPT")
+    );
     // Restore: the copy takes the place of the damaged file, and the ledger opens with its data.
     std::fs::copy(&copy, home.ledger_path()).unwrap();
     let restored = open_at(&home.ledger_path());

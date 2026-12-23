@@ -140,7 +140,10 @@ mod tests {
 
     #[test]
     fn the_query_is_quoted_so_operators_cannot_change_it() {
-        assert_eq!(query_expression("NOT \"x\" μνημη").unwrap(), "\"not\" \"x\" \"μνημη\"");
+        assert_eq!(
+            query_expression("NOT \"x\" μνημη").unwrap(),
+            "\"not\" \"x\" \"μνημη\""
+        );
         assert_eq!(query_expression("a").unwrap(), "\"a\"");
         assert!(query_expression("  ... ").is_err());
     }
