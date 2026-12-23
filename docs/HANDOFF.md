@@ -30,10 +30,10 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M2.6 | External workers | §8.6 | not started | - |
 | M2.7 | Run view | C, H1, H13 | not started | - |
 | M2.8 | Experiments E1 to E5 | §11.6, H11 | not started | - |
-| M3.1 | Memory vault | §9.1, H7 | not started | - |
-| M3.2 | Session search | §9.1 | not started | - |
+| M3.1 | Memory vault | §9.1, H7 | done | f3da61a8bcf5 |
+| M3.2 | Session search | §9.1 | building | - |
 | M3.3 | Corrections and `/learn` | §9.2 | not started | - |
-| M3.4 | Skills and Curator | §9.3, H9 | not started | - |
+| M3.4 | Skills and Curator | §9.3, H9 | building | - |
 | M3.5 | Show me once | §9.2 | not started | - |
 | M3.6 | Distillation | §9.4 | not started | - |
 | M4.1 | Observer | §10.1, H10 | not started | - |
