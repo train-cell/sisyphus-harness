@@ -291,7 +291,7 @@ fn a_job_is_not_paused_from_a_state_that_it_does_not_have() {
     let stale = cron::set_enabled(&ledger, "job-one", false, Some(false));
     assert_eq!(code(stale), "ERR_STALE_BASE");
     let paused = cron::set_enabled(&ledger, "job-one", false, Some(true)).unwrap();
-    assert!(!paused.enabled);
+    assert!(!paused.unwrap().enabled);
 }
 
 fn candidate() -> NewCandidate {

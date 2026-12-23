@@ -12,6 +12,8 @@ import {
   plannedAgainText,
   type SkippedJob,
   skippedText,
+  type UnreadableNote,
+  unreadableText,
 } from "./say.ts";
 import { quietUntil } from "./schedule/quiet.ts";
 import { zoneOf } from "./schedule/zone.ts";
@@ -19,11 +21,25 @@ import { zoneOf } from "./schedule/zone.ts";
 type Job = ContractTypes["CronJob"];
 type Execution = ContractTypes["CronExecution"];
 
+/** Whoever gets the results of a job. Of a job that cannot be read, nobody knows the quiet hours. */
+interface Addressee extends Partial<Pick<Job, "quiet_hours" | "timezone">> {
+  readonly job_id: string;
+  readonly name: string;
+  readonly delivery_channel?: string | null | undefined;
+}
+
 /** A message about one job of a group that is told together. `key` makes it one message however often it is sent. */
-export interface Told<Note> {
-  readonly job: Job;
+export interface Told<Note, To extends Addressee = Job> {
+  readonly job: To;
   readonly key: string;
   readonly note: Note;
+}
+
+/** One message to one channel. Sending it is a step of its own, so that the trouble of a channel stays there. */
+export interface Message<To> {
+  /** The jobs that it is about, at least one. */
+  readonly jobs: readonly [To, ...To[]];
+  readonly send: () => Promise<void>;
 }
 
 export class Messages {
@@ -54,26 +70,35 @@ export class Messages {
     });
   }
 
-  /** Messages for the jobs that were skipped together. Each is one step, so that the trouble of a channel stays its own. */
-  skipped(all: readonly Told<SkippedJob>[]): { job: Job; send: () => Promise<void> }[] {
+  /** Messages for the jobs that were skipped together. */
+  skipped(all: readonly Told<SkippedJob>[]): Message<Job>[] {
     return this.#byChannel(all, "cron_skipped", "cron-skipped", skippedText);
   }
 
   /** Messages for the jobs whose plan came back from a time that a wrong clock had left. */
-  plannedAgain(all: readonly Told<MovedJob>[]): { job: Job; send: () => Promise<void> }[] {
+  plannedAgain(all: readonly Told<MovedJob>[]): Message<Job>[] {
     return this.#byChannel(all, "cron_planned_again", "cron-planned-again", plannedAgainText);
   }
 
+  /** Messages for the jobs that cannot be read. On one day a job is told once. */
+  unreadable<To extends Addressee & UnreadableNote>(
+    jobs: readonly To[],
+    day: string,
+  ): Message<To>[] {
+    const all = jobs.map((job) => ({ job, key: `${job.job_id}-${day}`, note: job }));
+    return this.#byChannel(all, "cron_unreadable", "cron-unreadable", unreadableText);
+  }
+
   /** One message for each channel, however many jobs it is about. */
-  #byChannel<Note>(
-    all: readonly Told<Note>[],
+  #byChannel<Note, To extends Addressee>(
+    all: readonly Told<Note, To>[],
     kind: string,
     prefix: string,
     say: (notes: Note[], language: ReturnType<typeof languageOf>) => string,
-  ): { job: Job; send: () => Promise<void> }[] {
+  ): Message<To>[] {
     const groups = Map.groupBy(all, ({ job }) => job.delivery_channel ?? null);
     return [...groups].flatMap(([channel, group]) => {
-      const [first] = group;
+      const [first, ...others] = group;
       if (channel === null || first === undefined) return [];
       const language = languageOf(group.map(({ job }) => job.name).join(" "));
       const notes = group.map(({ note }) => note);
@@ -84,14 +109,19 @@ export class Messages {
           text: say(notes, language),
         });
       };
-      return [{ job: first.job, send }];
+      return [{ jobs: [first.job, ...others.map(({ job }) => job)], send }];
     });
   }
 
-  async #send(job: Job, key: string, payload: Record<string, string | string[]>): Promise<boolean> {
+  async #send(
+    job: Addressee,
+    key: string,
+    payload: Record<string, string | string[]>,
+  ): Promise<boolean> {
     if (job.delivery_channel == null) return false;
     const now = this.#clock.now().getTime();
-    const quietEnd = quietUntil(job.quiet_hours ?? null, zoneOf(job.timezone), now);
+    const { quiet_hours, timezone } = job;
+    const quietEnd = timezone === undefined ? null : quietUntil(quiet_hours, zoneOf(timezone), now);
     try {
       await this.#call("ledger.outbox_enqueue", {
         target: job.delivery_channel,

@@ -31,6 +31,7 @@ export {
   type Proposal,
   type ServiceOptions,
 } from "./service.ts";
+export type { UnreadableJob } from "./unreadable.ts";
 export {
   cleanEnvironment,
   ProcessWorker,

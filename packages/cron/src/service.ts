@@ -11,11 +11,12 @@ import type { Call } from "./kernel.ts";
 import { noteText } from "./propose/explain.ts";
 import { readSchedule } from "./propose/read.ts";
 import { scheduleText } from "./propose/schedule-text.ts";
-import { type Language, languageOf, statusText } from "./say.ts";
+import { type Language, languageOf, stateText, statusText } from "./say.ts";
 import { parseExpression } from "./schedule/expression.ts";
 import { momentsAfter, nextMoment, type Trigger } from "./schedule/moments.ts";
 import { checkQuietHours, type QuietHours, quietUntil } from "./schedule/quiet.ts";
 import { localText, type Zone, zoneOf } from "./schedule/zone.ts";
+import { readJobs } from "./unreadable.ts";
 
 type Job = ContractTypes["CronJob"];
 
@@ -26,7 +27,6 @@ const LONGEST_NAME = 64;
 const YEAR_MS = 366 * 86_400_000;
 /** So many moments hold every time of a day at least once. */
 const ENOUGH_MOMENTS = 1_500;
-const PAGE = 200;
 
 export interface JobWish {
   readonly name: string;
@@ -63,10 +63,14 @@ export interface Proposal {
 }
 
 export interface JobLine {
-  readonly job: Job;
-  readonly schedule: string;
+  readonly job_id: string;
+  readonly name: string;
+  /** null: the stored job cannot be read, and `problem` names the place. A person can pause it. */
+  readonly job: Job | null;
+  readonly schedule: string | null;
   readonly state: string;
   readonly next: string | null;
+  readonly problem: string | null;
 }
 
 export interface HistoryLine {
@@ -159,22 +163,32 @@ export class CronService {
     return job;
   }
 
+  /** Every job, by name. One that cannot be read is in the list too. */
   async list(): Promise<JobLine[]> {
-    return (await this.#jobs()).map((job) => {
+    const { jobs, unreadable } = await readJobs(this.#call);
+    const lines = jobs.map((job): JobLine => {
       const zone = zoneOf(job.timezone);
       const language = languageOf(job.name);
-      const [on, off] = language === "el" ? ["ενεργή", "σε παύση"] : ["active", "paused"];
       const isPlanned = job.enabled && job.next_run_utc !== null;
       return {
+        job_id: job.job_id,
+        name: job.name,
         job,
         schedule: scheduleText(job.trigger, zone, language),
-        state: job.enabled ? on : off,
+        state: stateText(job.enabled, true, language),
         next: isPlanned ? localText(Date.parse(job.next_run_utc ?? ""), zone) : null,
+        problem: null,
       };
     });
+    const others = unreadable.map(({ job_id, name, enabled, problem }): JobLine => {
+      const state = stateText(enabled, false, languageOf(name));
+      return { job_id, name, job: null, schedule: null, state, next: null, problem };
+    });
+    return [...lines, ...others].sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async pause(jobId: string): Promise<Job> {
+  /** The answer is null for a job that is paused now and cannot be read. */
+  async pause(jobId: string): Promise<Job | null> {
     this.#refuseJobs();
     const job = await this.#call("cron.pause", { job_id: jobId });
     this.#onChange();
@@ -207,6 +221,8 @@ export class CronService {
    */
   async runNow(jobId: string): Promise<Job> {
     this.#refuseJobs();
+    // The kernel does not know every reason why a job could never run, and its yes would then be empty.
+    await this.#job(jobId);
     const job = await this.#call("cron.trigger_now", { job_id: jobId });
     this.#onChange();
     return job;
@@ -221,7 +237,8 @@ export class CronService {
         "the name of an event has small letters, digits and _, such as project_opened",
       );
     }
-    const waiting = (await this.#jobs()).filter(
+    const { jobs } = await readJobs(this.#call);
+    const waiting = jobs.filter(
       ({ enabled, trigger }) => enabled && trigger.kind === "event" && trigger.event === event,
     );
     for (const { job_id } of waiting) await this.#call("cron.trigger_now", { job_id, event });
@@ -229,11 +246,11 @@ export class CronService {
     return waiting.map((job) => job.job_id);
   }
 
-  /** Newest first. */
+  /** Newest first. The times of a job that cannot be read are in UTC. */
   async history(jobId: string, limit = 50): Promise<HistoryLine[]> {
-    const job = await this.#job(jobId);
-    const zone = zoneOf(job.timezone);
-    const language = languageOf(job.name);
+    const { job, name } = await this.#find(jobId);
+    const zone = zoneOf(job?.timezone ?? "UTC");
+    const language = languageOf(name);
     const rows = await this.#call("cron.history", { job_id: jobId, limit });
     return rows.map((execution) => {
       const { text } = execution.summary as { text?: unknown };
@@ -256,23 +273,23 @@ export class CronService {
     return next === null ? null : new Date(next).toISOString();
   }
 
-  async #jobs(): Promise<Job[]> {
-    const jobs: Job[] = [];
-    for (let cursor: string | null = null; ; ) {
-      const page: { items: Job[]; next_cursor: string | null } = await this.#call("cron.list", {
-        limit: PAGE,
-        cursor,
-      });
-      jobs.push(...page.items);
-      cursor = page.next_cursor;
-      if (cursor === null) return jobs.sort((a, b) => a.name.localeCompare(b.name));
-    }
+  async #find(jobId: string): Promise<{ job: Job | null; name: string; problem: string }> {
+    const { jobs, unreadable } = await readJobs(this.#call);
+    const job = jobs.find(({ job_id }) => job_id === jobId);
+    if (job !== undefined) return { job, name: job.name, problem: "" };
+    const broken = unreadable.find(({ job_id }) => job_id === jobId);
+    if (broken === undefined) throw new CronError("ERR_NOT_FOUND", "there is no such job");
+    return { job: null, name: broken.name, problem: broken.problem };
   }
 
   async #job(jobId: string): Promise<Job> {
-    const found = (await this.#jobs()).find((job) => job.job_id === jobId);
-    if (found === undefined) throw new CronError("ERR_NOT_FOUND", "there is no such job");
-    return found;
+    const { job, name, problem } = await this.#find(jobId);
+    if (job !== null) return job;
+    throw new CronError(
+      "ERR_CRON_UNREADABLE",
+      `the stored job "${name}" cannot be read (${problem}); pause it and make a new one with another name`,
+      "/job_id",
+    );
   }
 }
 

@@ -1,6 +1,7 @@
 //! The executions of a job: a moment begins or is skipped, a worker takes it over and ends it, and people read the history.
 
-use super::{load_job, paused, rule};
+use super::rows::{is_enabled, load_job};
+use super::{paused, rule};
 use crate::blobs;
 use crate::clock::utc_input;
 use crate::codec::{canonical, fitting, parse_stored, text_of};
@@ -345,7 +346,7 @@ pub fn history(ledger: &Ledger, query: &HistoryQuery) -> Result<Vec<ExecutionRec
     let status = query.status.as_ref().map(text_of).transpose()?;
     ledger.read(|connection| {
         // A job that is not there is not a job without a history.
-        load_job(connection, &query.job_id)?;
+        is_enabled(connection, &query.job_id)?;
         executions(
             connection,
             "job_id = ?1 AND (?2 IS NULL OR status = ?2) AND (?3 IS NULL OR scheduled_utc < ?3)

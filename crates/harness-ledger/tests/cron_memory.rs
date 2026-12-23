@@ -280,7 +280,7 @@ fn a_paused_job_claims_nothing_and_resumes_on_its_next_moment() {
         .unwrap();
     assert_eq!(resumed.next_run_utc.as_deref(), Some(LATER));
     let kept = cron::set_enabled(&ledger, &registered.job_id, true, Some(true)).unwrap();
-    assert_eq!(kept.next_run_utc.as_deref(), Some(LATER));
+    assert_eq!(kept.unwrap().next_run_utc.as_deref(), Some(LATER));
     cron::begin(&ledger, &moment(&registered, LATER, Some(AFTER))).unwrap();
 }
 

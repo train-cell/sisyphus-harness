@@ -66,6 +66,19 @@ export interface NewJob {
   readonly permissions: C["PermissionGrant"][];
   readonly next_run_utc?: string | null;
 }
+/** A job whose stored row cannot be read. It runs nothing, and `problem` names the member. */
+export interface UnreadableJob {
+  readonly job_id: string;
+  /** As far as it can be read. */
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly delivery_channel: string | null;
+  readonly problem: string;
+}
+/** Every job of a page is in one of the two lists. */
+export interface CronPage extends Page<C["CronJob"]> {
+  readonly unreadable: UnreadableJob[];
+}
 export interface JobPause {
   readonly job_id: string;
   readonly expected?: boolean;
@@ -167,9 +180,10 @@ export interface IdeaMove {
 }
 
 export interface RecordMethods {
-  "cron.list": { params: Listing; result: Page<C["CronJob"]> };
+  "cron.list": { params: Listing; result: CronPage };
   "cron.register": { params: NewJob; result: C["CronJob"] };
-  "cron.pause": { params: JobPause; result: C["CronJob"] };
+  /** null: the job is paused now, and its stored row cannot be read. */
+  "cron.pause": { params: JobPause; result: C["CronJob"] | null };
   "cron.resume": { params: JobResume; result: C["CronJob"] };
   "cron.trigger_now": { params: JobTrigger; result: C["CronJob"] };
   "cron.record_execution": { params: ExecutionReport; result: C["CronExecution"] };
@@ -210,7 +224,19 @@ export const recordSpecs: Specs<RecordMethods> = {
     repeat: "none",
     types: { params: "Listing", result: "CronPage" },
     params: listing,
-    result: page(contract("CronJob")),
+    result: object<CronPage>({
+      items: list(contract("CronJob")),
+      unreadable: list(
+        object<UnreadableJob>({
+          job_id: str,
+          name: str,
+          enabled: bool,
+          delivery_channel: nullable(str),
+          problem: str,
+        }),
+      ),
+      next_cursor: nullable(str),
+    }),
   },
   "cron.register": {
     principals: OWNER_SYSTEM,
@@ -236,9 +262,9 @@ export const recordSpecs: Specs<RecordMethods> = {
     principals: OWNER_SYSTEM,
     writes: true,
     repeat: "command_id",
-    types: { params: "JobPause", result: "CronJob" },
+    types: { params: "JobPause", result: "CronJob|null" },
     params: object<JobPause>({ job_id: str, expected: optional(bool) }),
-    result: contract("CronJob"),
+    result: nullable(contract("CronJob")),
   },
   "cron.resume": {
     principals: OWNER_SYSTEM,

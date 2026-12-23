@@ -130,6 +130,31 @@ export function plannedAgainText(jobs: readonly MovedJob[], language: Language):
   return [head, ...lines].join("\n");
 }
 
+export interface UnreadableNote {
+  readonly name: string;
+  /** The place and the reason, as `/trigger: …`. */
+  readonly problem: string;
+}
+
+export function unreadableText(jobs: readonly UnreadableNote[], language: Language): string {
+  const isGreek = language === "el";
+  const lines = jobs.map(({ name, problem }) => {
+    const member = problem.split(":")[0]?.slice(1);
+    return isGreek ? `- «${name}» (${member})` : `- "${name}" (${member})`;
+  });
+  return isGreek
+    ? [
+        "Αυτές οι εργασίες δεν τρέχουν, γιατί τα στοιχεία τους δεν διαβάζονται:",
+        ...lines,
+        "Οι άλλες εργασίες συνεχίζουν. Βάλε αυτές σε παύση και φτιάξε νέες με άλλο όνομα.",
+      ].join("\n")
+    : [
+        "These jobs do not run, because their stored records cannot be read:",
+        ...lines,
+        "The other jobs go on. Pause these and make new ones with other names.",
+      ].join("\n");
+}
+
 const STATUS: Record<ContractTypes["CronStatus"], Record<Language, string>> = {
   running: { el: "τρέχει", en: "running" },
   succeeded: { el: "ολοκληρώθηκε", en: "done" },
@@ -142,3 +167,13 @@ const STATUS: Record<ContractTypes["CronStatus"], Record<Language, string>> = {
 
 export const statusText = (status: ContractTypes["CronStatus"], language: Language): string =>
   STATUS[status][language];
+
+/** Whether a job runs, as a list shows it. */
+export function stateText(isEnabled: boolean, isReadable: boolean, language: Language): string {
+  const isGreek = language === "el";
+  const paused = isGreek ? "σε παύση" : "paused";
+  if (isReadable && isEnabled) return isGreek ? "ενεργή" : "active";
+  if (isReadable) return paused;
+  const unreadable = isGreek ? "δεν διαβάζεται" : "unreadable";
+  return isEnabled ? unreadable : `${paused}, ${unreadable}`;
+}

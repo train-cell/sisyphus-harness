@@ -2,6 +2,7 @@
 import type { ContractTypes } from "@harness/protocol";
 import type { Clock } from "./clock.ts";
 import type { Tools } from "./execution.ts";
+import type { UnreadableJob } from "./unreadable.ts";
 
 type Job = ContractTypes["CronJob"];
 type Execution = ContractTypes["CronExecution"];
@@ -21,6 +22,8 @@ export type Notice =
     }
   /** The moment came, and there is no room for it: `slot`, or what the machine is short of. */
   | { readonly kind: "held"; readonly job: Job; readonly waitsFor: readonly string[] }
+  /** Its stored row cannot be read. It runs nothing, and the others go on. */
+  | { readonly kind: "unreadable"; readonly job: UnreadableJob }
   | { readonly kind: "problem"; readonly job: Job | null; readonly code: string };
 
 export interface SchedulerOptions extends Omit<Tools, "clock"> {

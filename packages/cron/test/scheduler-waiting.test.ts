@@ -212,9 +212,11 @@ describe("several jobs", () => {
     expect(await lab.rows(good)).toEqual(["10:00 succeeded"]);
     expect(await lab.rows(broken)).toEqual([]);
     expect(lab.notices).toContainEqual({
-      kind: "problem",
-      job: expect.objectContaining({ name: "broken" }),
-      code: "ERR_CRON_TIMEZONE",
+      kind: "unreadable",
+      job: expect.objectContaining({
+        name: "broken",
+        problem: expect.stringMatching(/^\/timezone: "Nowhere\/Land" is not a time zone/),
+      }),
     });
     expect(await lab.rows(lost)).toEqual(["10:00 failed"]);
     expect(lab.outbox().map((message) => message.payload.text)).toEqual([

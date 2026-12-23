@@ -12,6 +12,7 @@ import { languageOf, type ResultNote, resultText, type SkippedJob } from "./say.
 import { nextMoment } from "./schedule/moments.ts";
 import { localText, zoneOf } from "./schedule/zone.ts";
 import { Messages, type Told } from "./tell.ts";
+import { readJobs, UnreadableWatch } from "./unreadable.ts";
 
 type Job = ContractTypes["CronJob"];
 type Execution = ContractTypes["CronExecution"];
@@ -60,6 +61,7 @@ export class Scheduler {
   readonly #notify: (notice: Notice) => void;
   readonly #messages: Messages;
   readonly #plans: PlanKeeper;
+  readonly #unreadable: UnreadableWatch;
   readonly #active = new Map<string, Active>();
   readonly #held = new Map<string, Held>();
   /** Jobs whose start got no clear answer: perhaps the kernel has begun them, and nobody follows them. */
@@ -96,6 +98,12 @@ export class Scheduler {
         this.#held.delete(job.job_id);
         this.#notify({ kind: "planned_again", job, from, to });
       },
+    });
+    this.#unreadable = new UnreadableWatch({
+      clock,
+      messages: this.#messages,
+      guarded: (act) => this.#guarded(null, act),
+      onFound: (job) => this.#notify({ kind: "unreadable", job }),
     });
   }
 
@@ -194,10 +202,13 @@ export class Scheduler {
     this.#awakeSince = Math.min(this.#awakeSince, now);
     this.#lastLook = now;
     try {
-      const jobs = await this.#jobs();
+      const { jobs, unreadable } = await readJobs(call);
       const open = this.#hasLock ? jobs.filter(({ job_id }) => this.#unsure.has(job_id)) : jobs;
       this.#hasLock = true;
       for (const job of open) await this.#guarded(job, () => this.#takeOver(job));
+      // Perhaps one of these runs. It is followed as soon as it can be read again.
+      for (const { job_id } of unreadable) this.#unsure.add(job_id);
+      await this.#unreadable.check(unreadable);
       await this.#settleAll(await this.#plans.check(jobs));
       return "working";
     } catch (error) {
@@ -210,22 +221,8 @@ export class Scheduler {
     return "offline";
   }
 
-  async #jobs(): Promise<Job[]> {
-    const jobs: Job[] = [];
-    let cursor: string | null = null;
-    do {
-      const page: { items: Job[]; next_cursor: string | null } = await this.#options.call(
-        "cron.list",
-        { limit: 200, cursor },
-      );
-      jobs.push(...page.items);
-      cursor = page.next_cursor;
-    } while (cursor !== null);
-    return jobs;
-  }
-
   /** The trouble of one job is no trouble of the others. */
-  async #guarded(job: Job, act: () => Promise<void>): Promise<void> {
+  async #guarded(job: Job | null, act: () => Promise<void>): Promise<void> {
     try {
       await act();
     } catch (error) {
@@ -265,7 +262,9 @@ export class Scheduler {
         if (next !== null) this.#nextPlanned = Math.min(this.#nextPlanned, next);
       });
     }
-    for (const { job, send } of this.#messages.skipped(skipped)) await this.#guarded(job, send);
+    for (const { jobs, send } of this.#messages.skipped(skipped)) {
+      await this.#guarded(jobs[0], send);
+    }
   }
 
   #planOf(job: Job, planned: number): PlannedJob {
@@ -487,7 +486,8 @@ export class Scheduler {
   }
 
   async #tellPause(job: Job, ended: Execution): Promise<void> {
-    const now = (await this.#jobs()).find((each) => each.job_id === job.job_id);
+    const { jobs } = await readJobs(this.#options.call);
+    const now = jobs.find((each) => each.job_id === job.job_id);
     if (now === undefined || now.enabled || now.consecutive_failures < FAILURES_BEFORE_PAUSE)
       return;
     this.#notify({ kind: "paused", job: now });

@@ -304,6 +304,10 @@ this moment.
 With `replaces_utc`, the plan that the caller saw, nothing is resumed: only the plan of an active job moves, its failures in a row stay,
 and another plan now is `ERR_STALE_BASE`. The scheduler uses this when a clock that was wrong left the plan too far ahead.
 
+`cron.list` has two lists, and every job of a page is in one of them: `items`, and `unreadable` with the ID, the name, `enabled`, the channel
+and the member that cannot be read. `cron.pause` needs nothing of the row but its ID, and it answers null for a job that is paused now and
+cannot be read. Whatever would start such a job is refused at `/job_id` with that member.
+
 ## Low disk
 
 Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "Storage limits"):

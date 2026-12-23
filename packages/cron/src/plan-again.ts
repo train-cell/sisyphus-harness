@@ -80,7 +80,7 @@ export class PlanKeeper {
         const key = `${each.job.job_id}-${Date.parse(each.replaces)}-${each.to}`;
         return { job: each.job, key, note: noteOf(each) };
       });
-    for (const { job, send } of messages.plannedAgain(told)) await guarded(job, send);
+    for (const { jobs, send } of messages.plannedAgain(told)) await guarded(jobs[0], send);
     const moved = new Map<string, Job>();
     for (const each of late) {
       const { job, replaces, to } = each;

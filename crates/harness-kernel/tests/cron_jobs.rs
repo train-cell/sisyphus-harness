@@ -4,6 +4,7 @@
 mod common;
 
 use common::{Client, Home, start};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 
 const MOMENT: &str = "2026-03-29T00:30:00.000Z";
@@ -171,4 +172,52 @@ fn a_resume_that_replaces_a_plan_keeps_the_count_of_failures() {
         json!(0),
         "a person did"
     );
+}
+
+/// A row that a damaged file or another version left. The other jobs stay, and the person can pause this one.
+#[test]
+fn an_unreadable_job_is_listed_by_name_and_can_be_paused() {
+    let home = Home::new();
+    let kernel = start(&home);
+    let mut owner = client(&home, "owner.token");
+    for (id, name) in [
+        ("job-a", "πρώτη"),
+        ("job-b", "σπασμένη"),
+        ("job-c", "τρίτη"),
+    ] {
+        owner.call(
+            "cron.register",
+            new_job(json!({"job_id": id, "name": name, "delivery_channel": "chat-1"})),
+        );
+    }
+    let ledger = Connection::open(home.path().join("state/ledger.sqlite")).unwrap();
+    let broken =
+        "UPDATE cron_jobs SET trigger_json = '{\"kind\":\"yearly\"}' WHERE job_id = 'job-b'";
+    assert_eq!(ledger.execute(broken, []).unwrap(), 1);
+    drop(ledger);
+    let list = |owner: &mut Client| owner.call("cron.list", json!({"limit": 10}))["result"].clone();
+    let page = list(&mut owner);
+    let names: Vec<&str> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|job| job["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["πρώτη", "τρίτη"]);
+    let problem = page["unreadable"][0]["problem"].as_str().unwrap();
+    assert!(problem.starts_with("/trigger"), "{problem}");
+    let named = json!([{"job_id": "job-b", "name": "σπασμένη", "enabled": true, "delivery_channel": "chat-1", "problem": problem}]);
+    assert_eq!(page["unreadable"], named);
+    let id = json!({"job_id": "job-b"});
+    let now = owner.call("cron.trigger_now", id.clone());
+    assert_eq!(code(&now), json!("ERR_CONTRACT_RULE"), "{now}");
+    let message = now["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("/job_id: ") && message.contains("/trigger"),
+        "{message}"
+    );
+    let paused = owner.call("cron.pause", id);
+    assert_eq!(paused.get("result"), Some(&Value::Null), "{paused}");
+    assert_eq!(list(&mut owner)["unreadable"][0]["enabled"], json!(false));
+    drop(kernel);
 }

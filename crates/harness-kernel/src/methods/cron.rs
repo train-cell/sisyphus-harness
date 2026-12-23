@@ -71,10 +71,11 @@ struct JobPause {
 }
 
 /// `cron.pause`: the job does not run until it is resumed. An `expected` that is not the job's state now is
-/// `ERR_STALE_BASE`.
+/// `ERR_STALE_BASE`. A job whose row cannot be read is paused too, and the answer is then null.
 pub fn cron_pause(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     write(context, "cron.pause", params, |_, tx, request: JobPause| {
-        job_value(&cron::pause_in(tx, &request.job_id, request.expected)?)
+        let paused = cron::pause_in(tx, &request.job_id, request.expected)?;
+        paused.as_ref().map_or(Ok(Value::Null), job_value)
     })
 }
 
@@ -168,7 +169,7 @@ pub fn cron_history(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     })
 }
 
-/// `cron.list`: the cron jobs, a page at a time.
+/// `cron.list`: the cron jobs, a page at a time. A job whose row cannot be read is named in `unreadable`, and the others stay.
 pub fn cron_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     ledger_call(context, params, |ledger, request: Listing| {
         lists::cron_jobs(ledger, request.limit, request.cursor.as_deref())

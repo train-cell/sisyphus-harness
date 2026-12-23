@@ -126,3 +126,15 @@ After five failures in a row the kernel pauses the job, and one message says how
 pause was not missed. A run that a person cancels does not count as a failure.
 
 Tokens are written as unknown (`null`), never as 0, when nobody can say how many were used.
+
+## When a job cannot be read
+
+A damaged file or another version can leave a job whose stored row nobody can read: broken JSON, an unknown trigger, a time zone that is
+nowhere. Such a job stops alone, and the others run on.
+
+- `service.list()` names it with `job: null` and the place of the trouble in `problem`. Its history stays readable.
+- Whoever gets its results reads about it, at most once a day, until it is paused or repaired.
+- `service.pause(id)` works, because it needs nothing of the row. `runNow` and `resume` refuse with `ERR_CRON_UNREADABLE`, because their yes
+  would be empty.
+- A run of it that goes on is written down at its end. After a repair the next look takes the job up again, and what came meanwhile counts
+  as missed.

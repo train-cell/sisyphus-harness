@@ -289,6 +289,16 @@ export class Lab {
     await (await this.owner()).call("cron.resume", { job_id: job.job_id, next_run_utc });
   }
 
+  /** Changes the stored row of a job past the kernel, as a damaged file or another version would have. */
+  damage(job: Job, change: string): void {
+    const ledger = new DatabaseSync(join(this.home, "state", "ledger.sqlite"), { timeout: 5000 });
+    try {
+      ledger.prepare(`UPDATE cron_jobs SET ${change} WHERE job_id = ?`).run(job.job_id);
+    } finally {
+      ledger.close();
+    }
+  }
+
   async read(job: Job): Promise<Job> {
     const owner = await this.owner();
     const { items } = await owner.call("cron.list", { limit: 200 });

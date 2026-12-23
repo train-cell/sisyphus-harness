@@ -567,7 +567,7 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::CommandId),
     row("cron.pause", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("JobPause"))
-        .answers(Answer::Shape("CronJob"))
+        .answers(Answer::Shape("CronJob|null"))
         .repeats(Repeat::CommandId),
     row("cron.resume", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("JobResume"))
@@ -987,7 +987,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "CronPage",
-        fields: &[("items", "[CronJob]"), ("next_cursor", "string|null")],
+        fields: &[
+            ("items", "[CronJob]"),
+            ("unreadable", "[UnreadableJob]"),
+            ("next_cursor", "string|null"),
+        ],
     },
     Shape {
         name: "DeviceDrop",
@@ -1827,6 +1831,16 @@ pub const SHAPES: &[Shape] = &[
             ("artifact_id", "string"),
             ("part", "string"),
             ("run_id", "string"),
+        ],
+    },
+    Shape {
+        name: "UnreadableJob",
+        fields: &[
+            ("job_id", "string"),
+            ("name", "string"),
+            ("enabled", "boolean"),
+            ("delivery_channel", "string|null"),
+            ("problem", "string"),
         ],
     },
     Shape {

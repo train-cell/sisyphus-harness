@@ -206,6 +206,32 @@
               "name": "CronJob"
             }
           },
+          "unreadable": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "job_id": {
+                  "t": "str"
+                },
+                "name": {
+                  "t": "str"
+                },
+                "enabled": {
+                  "t": "bool"
+                },
+                "delivery_channel": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "problem": {
+                  "t": "str"
+                }
+              }
+            }
+          },
           "next_cursor": {
             "t": "nullable",
             "of": {
@@ -224,7 +250,7 @@
       "repeat": "command_id",
       "types": {
         "params": "JobPause",
-        "result": "CronJob"
+        "result": "CronJob|null"
       },
       "params": {
         "t": "command",
@@ -245,8 +271,11 @@
         "keeps": false
       },
       "result": {
-        "t": "contract",
-        "name": "CronJob"
+        "t": "nullable",
+        "of": {
+          "t": "contract",
+          "name": "CronJob"
+        }
       }
     },
     "cron.record_execution": {

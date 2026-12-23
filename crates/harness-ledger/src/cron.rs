@@ -15,18 +15,22 @@
 
 use crate::blobs;
 use crate::clock::{utc_input, utc_text};
-use crate::codec::{canonical, fitting, parse_stored, text_of};
+use crate::codec::{canonical, fitting, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 mod executions;
+mod rows;
 pub use executions::{
     Ending, ExecutionRecord, FAILURES_BEFORE_PAUSE, HistoryQuery, MAX_HISTORY, Moment, begin, end,
     end_in, history, open, open_in, pass_decided_in, take_over_in,
 };
+pub(crate) use rows::page;
+pub use rows::{JobPage, UnreadableJob};
+use rows::{decoded, is_enabled, load_job, try_job};
 
 /// Where a job came from. A job grown by the harness carries its blueprint digest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,40 +159,47 @@ pub fn register_in(ledger: &Ledger, tx: &Transaction<'_>, input: &NewJob) -> Res
     )?;
     let blueprint = [input.blueprint_sha256.as_str()];
     blobs::refer(tx, "artifact", &id, blueprint)?;
-    fitting("CronJob", load_job(tx, &id)?)
+    fitting("CronJob", decoded(tx, &id)?)
 }
 
-/// Pauses or resumes a job. `expected` is the state the caller saw: a different state now is `ERR_STALE_BASE`.
+/// Pauses or resumes a job. `expected` is the state the caller saw: a different state now is `ERR_STALE_BASE`. The answer is that of
+/// [`pause_in`].
 pub fn set_enabled(
     ledger: &Ledger,
     job_id: &str,
     enabled: bool,
     expected: Option<bool>,
-) -> Result<JobRecord> {
+) -> Result<Option<JobRecord>> {
     ledger.write(|tx| {
         if enabled {
-            resume_in(tx, job_id, expected, None)
+            resume_in(tx, job_id, expected, None).map(Some)
         } else {
             pause_in(tx, job_id, expected)
         }
     })
 }
 
-fn expect_state(job: &JobRecord, expected: Option<bool>) -> Result<()> {
-    if expected.is_some_and(|expected| expected != job.enabled) {
+fn expect_state(tx: &Transaction<'_>, job_id: &str, expected: Option<bool>) -> Result<()> {
+    let enabled = is_enabled(tx, job_id)?;
+    if expected.is_some_and(|expected| expected != enabled) {
         return Err(LedgerError::StaleBase);
     }
     Ok(())
 }
 
-/// The job begins nothing until it is resumed. What runs goes on.
-pub fn pause_in(tx: &Transaction<'_>, job_id: &str, expected: Option<bool>) -> Result<JobRecord> {
-    expect_state(&load_job(tx, job_id)?, expected)?;
+/// The job begins nothing until it is resumed. What runs goes on. The answer is `None` for a job that is paused now and whose row cannot
+/// be read: a pause is what a person has left there, so it needs nothing of the row.
+pub fn pause_in(
+    tx: &Transaction<'_>,
+    job_id: &str,
+    expected: Option<bool>,
+) -> Result<Option<JobRecord>> {
+    expect_state(tx, job_id, expected)?;
     tx.execute(
         "UPDATE cron_jobs SET enabled = 0 WHERE job_id = ?1",
         [job_id],
     )?;
-    load_job(tx, job_id)
+    Ok(try_job(tx, job_id)?.ok())
 }
 
 /// The job runs again. `next_run_utc` is its new plan, so that the moments of the pause are not taken for missed ones. Without it
@@ -202,7 +213,8 @@ pub fn resume_in(
     let next = next_run_utc
         .map(|next| utc_input("/next_run_utc", next))
         .transpose()?;
-    expect_state(&load_job(tx, job_id)?, expected)?;
+    load_job(tx, job_id)?;
+    expect_state(tx, job_id, expected)?;
     tx.execute(
         "UPDATE cron_jobs SET enabled = 1, consecutive_failures = 0, next_run_utc = COALESCE(?2, next_run_utc)
          WHERE job_id = ?1",
@@ -301,48 +313,4 @@ fn rule(path: &str, message: &str) -> LedgerError {
 /// Reads one job.
 pub fn job(ledger: &Ledger, job_id: &str) -> Result<JobRecord> {
     ledger.read(|connection| load_job(connection, job_id))
-}
-
-/// The columns of a job, in the order that `job_from_row` reads them.
-pub(crate) const JOB_COLUMNS: &str = "job_id, name, trigger_json, timezone, origin_kind, blueprint_sha256,
-     delivery_channel, quiet_hours_json, missed_run_policy, permissions_json, enabled, last_run_utc, next_run_utc,
-     consecutive_failures, asked_utc";
-
-/// A job from a row that selects `JOB_COLUMNS`.
-pub(crate) fn job_from_row(row: &rusqlite::Row<'_>) -> Result<JobRecord> {
-    let quiet: Option<String> = row.get(7)?;
-    let origin: String = row.get(4)?;
-    let policy: String = row.get(8)?;
-    let trigger: String = row.get(2)?;
-    let permissions: String = row.get(9)?;
-    Ok(JobRecord {
-        job_id: row.get(0)?,
-        name: row.get(1)?,
-        trigger: parse_stored(&trigger)?,
-        timezone: row.get(3)?,
-        origin_kind: serde_json::from_value(Value::String(origin))
-            .map_err(|_| LedgerError::Corrupt("a job has an unknown origin".into()))?,
-        blueprint_sha256: row.get(5)?,
-        delivery_channel: row.get(6)?,
-        quiet_hours: quiet.as_deref().map(parse_stored).transpose()?,
-        missed_run_policy: serde_json::from_value(Value::String(policy))
-            .map_err(|_| LedgerError::Corrupt("a job has an unknown missed-run policy".into()))?,
-        permissions: parse_stored(&permissions)?,
-        enabled: row.get::<_, i64>(10)? == 1,
-        last_run_utc: row.get(11)?,
-        next_run_utc: row.get(12)?,
-        consecutive_failures: row.get(13)?,
-        asked_utc: row.get(14)?,
-    })
-}
-
-pub(crate) fn load_job(connection: &Connection, id: &str) -> Result<JobRecord> {
-    connection
-        .query_row(
-            &format!("SELECT {JOB_COLUMNS} FROM cron_jobs WHERE job_id = ?1"),
-            [id],
-            |row| Ok(job_from_row(row)),
-        )
-        .optional()?
-        .ok_or_else(|| LedgerError::NotFound(format!("job {id}")))?
 }
