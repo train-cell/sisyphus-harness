@@ -39,6 +39,8 @@ struct Running {
 #[derive(Debug, Default)]
 struct Commands {
     running: BTreeMap<u64, Running>,
+    /// How often everything of a run was stopped.
+    stops: BTreeMap<String, u64>,
     /// The kernel stops, so nothing begins any more.
     is_closed: bool,
 }
@@ -254,9 +256,41 @@ impl Guards {
         true
     }
 
+    /// How often everything of this run was stopped until now.
+    pub fn stops(&self, run_id: &str) -> u64 {
+        locked(&self.commands)
+            .stops
+            .get(run_id)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Like `enter`, for something that was asked for when the run had been stopped `stops` times. A stop since then counts for it too.
+    /// The answer is nothing then.
+    pub fn enter_since(
+        &self,
+        stops: u64,
+        run_id: &str,
+        call: &str,
+    ) -> Result<Option<Entry<'_>>, KernelError> {
+        let commands = locked(&self.commands);
+        if commands.stops.get(run_id).copied().unwrap_or(0) != stops {
+            return Ok(None);
+        }
+        self.enter_in(commands, run_id, call).map(Some)
+    }
+
     /// Puts a command in the list of those that run. An equal call that still runs, or a kernel that stops, refuses it.
     pub fn enter(&self, run_id: &str, call: &str) -> Result<Entry<'_>, KernelError> {
-        let mut commands = locked(&self.commands);
+        self.enter_in(locked(&self.commands), run_id, call)
+    }
+
+    fn enter_in(
+        &self,
+        mut commands: MutexGuard<'_, Commands>,
+        run_id: &str,
+        call: &str,
+    ) -> Result<Entry<'_>, KernelError> {
         if commands.is_closed {
             return Err(KernelError::paused("the kernel stops"));
         }
@@ -284,7 +318,8 @@ impl Guards {
 
     /// Asks every command of a run to end. The answer says how many.
     pub fn stop_commands(&self, run_id: &str) -> usize {
-        let commands = locked(&self.commands);
+        let mut commands = locked(&self.commands);
+        *commands.stops.entry(run_id.to_owned()).or_insert(0) += 1;
         let mut asked = 0;
         for running in commands.running.values().filter(|one| one.run_id == run_id) {
             running.stop.now();

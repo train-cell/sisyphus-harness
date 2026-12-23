@@ -269,11 +269,16 @@ impl RuleSet {
     }
 
     /// The patterns of the files that nobody may read, with their exceptions. The sandbox closes them for commands,
-    /// which can read a file without naming it.
+    /// which can read a file without naming it. `nobody_answers`: what a person would be asked about is closed too.
     #[must_use]
-    pub fn unreadable(&self) -> Vec<(String, Vec<String>)> {
+    pub fn unreadable(&self, nobody_answers: bool) -> Vec<(String, Vec<String>)> {
         let closed = self.paths.iter().filter(|rule| {
-            rule.hit.verdict == Verdict::Deny && rule.access.contains(&Access::Read)
+            let is_closed = match rule.hit.verdict {
+                Verdict::Deny => true,
+                Verdict::Ask => nobody_answers,
+                Verdict::Allow => false,
+            };
+            is_closed && rule.access.contains(&Access::Read)
         });
         closed
             .flat_map(|rule| {

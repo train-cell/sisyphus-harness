@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -47,11 +48,19 @@ pub(crate) enum Content {
     Package(Package),
 }
 
+/// What says without reading that a file is still the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    size: u64,
+    modified: u128,
+    /// The system sets this time at every change, and no program can set it back. Tools that copy or unpack do that with `modified`.
+    changed: (i64, i64),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     sha256: String,
-    size: u64,
-    modified: u128,
+    stamp: Stamp,
     read_at: u128,
     content: Content,
 }
@@ -107,20 +116,20 @@ impl Index {
             removed: before - self.files.len(),
             ..Updated::default()
         };
-        let mut open: Vec<(&String, u64, u128)> = Vec::new();
+        let mut open: Vec<(&String, Stamp)> = Vec::new();
         for path in wanted {
-            let Some((size, modified)) = look(root, path) else {
+            let Some(stamp) = look(root, path) else {
                 // It is gone, or it is a link. A link leads to a file that is listed itself or lies outside.
                 done.removed += usize::from(self.files.remove(path).is_some());
                 continue;
             };
             let is_known = self.files.get(path).is_some_and(|old| {
-                (old.size, old.modified) == (size, modified) && modified + FRESH_NANOS < old.read_at
+                old.stamp == stamp && stamp.modified + FRESH_NANOS < old.read_at
             });
             if is_known {
                 done.kept += 1;
             } else {
-                open.push((path, size, modified));
+                open.push((path, stamp));
             }
         }
         let workers = std::thread::available_parallelism().map_or(2, |all| (all.get() / 2).max(1));
@@ -131,8 +140,8 @@ impl Index {
                 .chunks(share)
                 .map(|part| {
                     scope.spawn(move || {
-                        let read = |(path, size, modified): &(&String, u64, u128)| {
-                            let entry = read_file(root, path, *size, *modified, files.get(*path));
+                        let read = |(path, stamp): &(&String, Stamp)| {
+                            let entry = read_file(root, path, *stamp, files.get(*path));
                             ((*path).clone(), entry)
                         };
                         part.iter().map(read).collect::<Vec<_>>()
@@ -201,8 +210,8 @@ fn kind_of(path: &str) -> Option<FileKind> {
     }
 }
 
-/// The size and the time of change of an ordinary file below the root.
-pub(crate) fn look(root: &Path, path: &str) -> Option<(u64, u128)> {
+/// The stamp of an ordinary file below the root.
+pub(crate) fn look(root: &Path, path: &str) -> Option<Stamp> {
     let is_below = Path::new(path)
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
@@ -214,7 +223,11 @@ pub(crate) fn look(root: &Path, path: &str) -> Option<(u64, u128)> {
         .ok()?
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
-    meta.is_file().then_some((meta.len(), modified))
+    meta.is_file().then(|| Stamp {
+        size: meta.len(),
+        modified,
+        changed: (meta.ctime(), meta.ctime_nsec()),
+    })
 }
 
 /// True for a place that the sandbox or its rights keep from this program.
@@ -228,14 +241,13 @@ fn is_closed(root: &Path, path: &str) -> bool {
     seen.is_err_and(|error| error.kind() == ErrorKind::PermissionDenied)
 }
 
-fn read_file(root: &Path, path: &str, size: u64, modified: u128, old: Option<&Entry>) -> Entry {
+fn read_file(root: &Path, path: &str, stamp: Stamp, old: Option<&Entry>) -> Entry {
     let read_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
     let entry = |sha256: String, content: Content| Entry {
         sha256,
-        size,
-        modified,
+        stamp,
         read_at,
         content,
     };
@@ -247,7 +259,7 @@ fn read_file(root: &Path, path: &str, size: u64, modified: u128, old: Option<&En
         };
         entry(String::new(), Content::Code(language, facts))
     };
-    if size > MOST_BYTES as u64 {
+    if stamp.size > MOST_BYTES as u64 {
         return gap(GapKind::TooLarge);
     }
     let Ok(bytes) = fs::read(root.join(path)) else {

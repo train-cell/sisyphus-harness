@@ -25,6 +25,8 @@ const MOST_BYTES: u64 = 8 << 20;
 /// A question holds an edit at most.
 const MOST_LINE: u64 = 24 << 20;
 const MOST_LINES: usize = 2_000;
+/// The kernel gives an answer on one line of 4 MiB at most.
+const MOST_SAID: usize = (4 << 20) - (64 << 10);
 const MOST_FOUND: usize = 200;
 const MOST_GAPS: usize = 20;
 
@@ -129,18 +131,37 @@ impl Desk {
     pub fn answer(&mut self, line: &[u8]) -> Value {
         let question = serde_json::from_slice(line)
             .map_err(|error| Refusal::new("ERR_CODE_QUESTION", error.to_string()));
-        match question.and_then(|question| self.decide(question)) {
+        let answer = question.and_then(|question| self.decide(question));
+        let is_short = |value: &Value| value.to_string().len() <= MOST_SAID;
+        let answer = answer.and_then(|value| {
+            let text = "the answer is longer than one answer may be. Ask for less, or change one place at a time";
+            is_short(&value)
+                .then_some(value)
+                .ok_or_else(|| Refusal::new("ERR_EDIT_TOO_LARGE", text))
+        });
+        match answer {
             Ok(value) => json!({"ok": value}),
             Err(refusal) => json!({"error": {"code": refusal.code, "message": refusal.message}}),
         }
     }
 
+    /// Lines with their anchors, as many as fit into an answer. Whoever wants more asks for them from there on.
+    fn lines(&self, path: &str, from: usize, count: usize) -> Answer {
+        let mut found = harness_edit::read(&self.bytes(path)?, from, count.min(MOST_LINES))?;
+        let mut length = 0;
+        let fits = found.lines.iter().take_while(|line| {
+            length += serde_json::to_string(line).map_or(0, |text| text.len() + 1);
+            length < MOST_SAID - 1_000
+        });
+        // One line that is too long alone is refused with every other answer that is.
+        let count = fits.count().max(1);
+        found.lines.truncate(count);
+        value(&found)
+    }
+
     fn decide(&mut self, question: Question) -> Answer {
         match question {
-            Question::Lines { path, from, count } => {
-                let lines = harness_edit::read(&self.bytes(&path)?, from, count.min(MOST_LINES))?;
-                value(&lines)
-            }
+            Question::Lines { path, from, count } => self.lines(&path, from, count),
             Question::Edit {
                 path,
                 base_sha256,

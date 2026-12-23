@@ -65,7 +65,9 @@ impl Engine {
     /// The files that no rule set lets anyone read, for the sandbox: patterns with their exceptions.
     #[must_use]
     pub fn unreadable(&self) -> Vec<(String, Vec<String>)> {
-        self.rules.iter().flat_map(RuleSet::unreadable).collect()
+        let nobody_answers = self.rights.mode == RunMode::SandboxEval;
+        let closed = |set: &RuleSet| set.unreadable(nobody_answers);
+        self.rules.iter().flat_map(closed).collect()
     }
 
     /// Decides about a request as it came in. What is not known is denied.
