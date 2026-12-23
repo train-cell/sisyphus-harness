@@ -1,7 +1,10 @@
 //! Local OpenTelemetry-style spans, for the live trace explorer. Attributes are sanitized: a key that looks
 //! like a credential is refused, and on low disk spans are shed first (plan §15, Appendix A "Local Spans").
+//!
+//! The times of a span count from the start of its trace (contract `TraceSpan`); its age counts from when it was stored.
 
 use crate::codec::{canonical, enum_of, parse_stored, text_of};
+use crate::credentials;
 use crate::error::{LedgerError, Result};
 use crate::fault;
 use crate::ledger::Ledger;
@@ -10,20 +13,8 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The span names that the plan defines.
-pub const NAMES: [&str; 8] = [
-    "harness.turn",
-    "context.append",
-    "tokenizer.count",
-    "hook.exec",
-    "llm.call",
-    "tool.exec",
-    "compaction",
-    "eval.trial",
-];
-
-/// Attribute keys that must never be stored, in any spelling.
-const SECRET_KEYS: [&str; 4] = ["api_key", "secret", "password", "authorization"];
+/// What every span name begins with in the contract `SpanName`.
+const NAME_PREFIX: &str = "harness.";
 
 /// The status code of a span.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,11 +43,11 @@ pub struct NewSpan {
     pub session_id: Option<String>,
     /// The turn.
     pub turn_index: Option<i64>,
-    /// The name, one of `NAMES`.
+    /// The name, a `SpanName` of the contract, with or without the prefix `harness.`.
     pub name: String,
-    /// Start, in nanoseconds.
+    /// Start, in nanoseconds from the start of the trace.
     pub start_ns: i64,
-    /// End, in nanoseconds.
+    /// End, in nanoseconds from the start of the trace.
     pub end_ns: i64,
     /// Its status.
     pub status: StatusCode,
@@ -97,56 +88,72 @@ pub fn write(ledger: &Ledger, span: &NewSpan) -> Result<Option<String>> {
 }
 
 pub fn write_in(ledger: &Ledger, tx: &Transaction<'_>, span: &NewSpan) -> Result<Option<String>> {
-    if !NAMES.contains(&span.name.as_str()) {
-        return Err(LedgerError::ContractRule {
-            path: "/name".into(),
-            message: "the span name is one the plan defines".into(),
-        });
-    }
+    let id = span
+        .span_id
+        .clone()
+        .unwrap_or_else(|| ledger.new_id("span"));
+    let name = full_name(&span.name);
+    check_contract(&id, &name, span)?;
     if span.end_ns < span.start_ns {
         return Err(LedgerError::ContractRule {
             path: "/end_ns".into(),
             message: "a span ends after it starts".into(),
         });
     }
-    for (part, value) in [("attributes", &span.attributes), ("events", &span.events)] {
-        if let Some(key) = secret_key(value) {
-            return Err(LedgerError::ContractRule {
-                path: format!("/{part}/{key}"),
-                message: "credential-like attributes are never stored".into(),
-            });
-        }
-    }
-    let id = span
-        .span_id
-        .clone()
-        .unwrap_or_else(|| ledger.new_id("span"));
+    credentials::refuse("/attributes", &span.attributes)?;
+    credentials::refuse("/events", &span.events)?;
     tx.execute(
         "INSERT INTO otel_spans (span_id, trace_id, parent_span_id, session_id, turn_index, name, start_ns,
-             end_ns, status_code, attributes_json, events_json)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+             end_ns, status_code, attributes_json, events_json, stored_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             id,
             span.trace_id,
             span.parent_span_id,
             span.session_id,
             span.turn_index,
-            span.name,
+            name,
             span.start_ns,
             span.end_ns,
             text_of(&span.status)?,
             canonical(&span.attributes),
-            canonical(&span.events)
+            canonical(&span.events),
+            ledger.now_ms()
         ],
     )?;
-
     Ok(Some(id))
+}
+
+/// The name as the contract has it. Appendix A shortens the names in a comment (`llm.call`), so that form is taken too.
+fn full_name(name: &str) -> String {
+    if name.starts_with(NAME_PREFIX) {
+        name.to_owned()
+    } else {
+        format!("{NAME_PREFIX}{name}")
+    }
+}
+
+/// Checks the span against the contract `TraceSpan`, so that what is read back always fits it.
+fn check_contract(id: &str, name: &str, span: &NewSpan) -> Result<()> {
+    let mut value = serde_json::json!({
+        "span_id": id, "trace_id": span.trace_id, "name": name, "start_ns": span.start_ns, "end_ns": span.end_ns,
+        "status_code": span.status, "attributes": span.attributes, "events": span.events,
+    });
+    let optional = [
+        ("parent_span_id", serde_json::json!(span.parent_span_id)),
+        ("session_id", serde_json::json!(span.session_id)),
+        ("turn_index", serde_json::json!(span.turn_index)),
+    ];
+    for (member, given) in optional {
+        if !given.is_null() {
+            value[member] = given;
+        }
+    }
+    harness_protocol::validate("TraceSpan", &value).map_err(LedgerError::from)
 }
 
 /// Seconds a span keeps its detail: 30 days. An older span becomes a daily total (decision D12).
 pub const DETAIL_SECONDS: i64 = 30 * 24 * 60 * 60;
-
-const NANOS_PER_MILLI: i64 = 1_000_000;
 
 /// What one roll-up moved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,9 +164,9 @@ pub struct RollUpReport {
     pub day_rows_written: usize,
 }
 
-/// Moves every span that ended more than `seconds` ago into the daily totals, and deletes it, in one transaction.
+/// Moves every span that was stored more than `seconds` ago into the daily totals, and deletes it, in one transaction.
 ///
-/// Each span adds to its UTC day, name and status: its count, its duration in whole milliseconds (rounded down),
+/// Each span adds to the UTC day it was stored on, its name and its status: its count, its duration in whole milliseconds (rounded down),
 /// and the maximum. A day that already has totals gets the late spans added to them. The insert and the delete are
 /// one transaction, so a crash keeps both or neither: no span is counted twice, and none is lost.
 pub fn roll_up(ledger: &Ledger, seconds: i64) -> Result<RollUpReport> {
@@ -175,24 +182,23 @@ pub fn roll_up_in(ledger: &Ledger, tx: &Transaction<'_>, seconds: i64) -> Result
     }
     // Saturating: a period longer than the clock can count moves nothing.
     let cutoff_ms = ledger.now_ms().saturating_sub(seconds.saturating_mul(1000));
-    let cutoff_ns = cutoff_ms.saturating_mul(NANOS_PER_MILLI);
     let day_rows_written = tx.execute(
         "INSERT INTO otel_span_days (day, name, status_code, spans, total_ms, max_ms)
-         SELECT strftime('%Y-%m-%d', end_ns / 1000000000, 'unixepoch'), name, status_code,
+         SELECT strftime('%Y-%m-%d', stored_at_ms / 1000, 'unixepoch'), name, status_code,
                 COUNT(*), SUM((end_ns - start_ns) / 1000000), MAX((end_ns - start_ns) / 1000000)
          FROM otel_spans
-         WHERE end_ns < ?1
+         WHERE stored_at_ms < ?1
          GROUP BY 1, 2, 3
          ON CONFLICT (day, name, status_code) DO UPDATE SET
            spans = otel_span_days.spans + excluded.spans,
            total_ms = otel_span_days.total_ms + excluded.total_ms,
            max_ms = MAX(otel_span_days.max_ms, excluded.max_ms)",
-        params![cutoff_ns],
+        params![cutoff_ms],
     )?;
     fault::point("ledger.spans.before_delete");
     let spans_moved = tx.execute(
-        "DELETE FROM otel_spans WHERE end_ns < ?1",
-        params![cutoff_ns],
+        "DELETE FROM otel_spans WHERE stored_at_ms < ?1",
+        params![cutoff_ms],
     )?;
     Ok(RollUpReport {
         spans_moved,
@@ -248,28 +254,4 @@ pub fn events_of(ledger: &Ledger, span_id: &str) -> Result<Option<Value>> {
             .optional()?;
         text.map(|t| parse_stored(&t)).transpose()
     })
-}
-
-/// The first key that looks like a credential, in any letter case and at any depth.
-fn secret_key(value: &Value) -> Option<String> {
-    match value {
-        Value::Object(members) => members.iter().find_map(|(key, member)| {
-            if names_a_credential(key, member) {
-                Some(key.clone())
-            } else {
-                secret_key(member)
-            }
-        }),
-        Value::Array(items) => items.iter().find_map(secret_key),
-        _ => None,
-    }
-}
-
-/// A name with `token` in it is a credential unless its value is a count (`prompt_tokens`, plan §15) or it names a
-/// tokenizer. The other words are always a credential.
-fn names_a_credential(key: &str, value: &Value) -> bool {
-    let lower = key.to_lowercase();
-    let token = lower.replace("tokenizer", "").contains("token");
-    SECRET_KEYS.iter().any(|secret| lower.contains(secret))
-        || (token && !value.is_number() && !value.is_null())
 }

@@ -63,8 +63,8 @@ export interface TelemetryRecord {
   readonly kind: EventKind;
   readonly failure_class: string | null;
   readonly gap_signature: string | null;
-  readonly completion_tokens: number;
-  readonly wall_ms: number;
+  readonly completion_tokens: number | null;
+  readonly wall_ms: number | null;
 }
 export interface GapCount {
   readonly gap_signature: string;
@@ -171,11 +171,11 @@ export interface LedgerMethods {
       failure_class?: string | null;
       gap_signature?: string | null;
       artifact_versions: JsonValue;
-      prompt_tokens: number;
-      cached_tokens: number;
-      completion_tokens: number;
+      prompt_tokens?: number | null;
+      cached_tokens?: number | null;
+      completion_tokens?: number | null;
       predicted_tokens?: number | null;
-      wall_ms: number;
+      wall_ms?: number | null;
       ttft_ms?: number | null;
       decode_tps?: number | null;
       metadata: JsonValue;
@@ -423,11 +423,11 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
       failure_class: optional(nullable(str)),
       gap_signature: optional(nullable(str)),
       artifact_versions: json,
-      prompt_tokens: int,
-      cached_tokens: int,
-      completion_tokens: int,
+      prompt_tokens: optional(nullable(int)),
+      cached_tokens: optional(nullable(int)),
+      completion_tokens: optional(nullable(int)),
       predicted_tokens: optional(nullable(int)),
-      wall_ms: int,
+      wall_ms: optional(nullable(int)),
       ttft_ms: optional(nullable(int)),
       decode_tps: optional(nullable(num)),
       metadata: json,
@@ -452,8 +452,8 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
         kind,
         failure_class: nullable(str),
         gap_signature: nullable(str),
-        completion_tokens: int,
-        wall_ms: int,
+        completion_tokens: nullable(int),
+        wall_ms: nullable(int),
       }),
     ),
   },

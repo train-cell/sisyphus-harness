@@ -89,7 +89,7 @@ describe("the typed table against the real kernel", () => {
     await step("ledger.session_list", { project_id: "proj-alpha", limit: 10 });
     await step("ledger.session_update", { session_id: "sess-s", status: "idle" });
     await step("ledger.record_telemetry", {
-      origin_id: "o1",
+      origin_id: "user",
       session_hash: DIGEST,
       model_id: "m",
       provider_id: "p",
@@ -99,6 +99,15 @@ describe("the typed table against the real kernel", () => {
       cached_tokens: 0,
       completion_tokens: 1,
       wall_ms: 1,
+      metadata: {},
+    });
+    await step("ledger.record_telemetry", {
+      origin_id: "user",
+      session_hash: DIGEST,
+      model_id: "m",
+      provider_id: "p",
+      kind: "retry",
+      artifact_versions: {},
       metadata: {},
     });
     await step("ledger.query_telemetry", { kind: null, since_utc: UTC, limit: 10 });

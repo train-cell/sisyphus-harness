@@ -15,7 +15,7 @@ const TOKEN: &str = "τοκεν-μυστικό-123";
 
 fn telemetry_event(kind: EventKind, gap: Option<&str>) -> NewTelemetry {
     NewTelemetry {
-        origin_id: "origin-one".into(),
+        origin_id: "user".into(),
         session_hash: sha256_hex("session-one"),
         project_id: Some("project-one".into()),
         model_id: "model-one".into(),
@@ -24,11 +24,11 @@ fn telemetry_event(kind: EventKind, gap: Option<&str>) -> NewTelemetry {
         failure_class: None,
         gap_signature: gap.map(str::to_owned),
         artifact_versions: json!({ "skill": "1.2.0" }),
-        prompt_tokens: 900,
-        cached_tokens: 300,
-        completion_tokens: 80,
+        prompt_tokens: Some(900),
+        cached_tokens: Some(300),
+        completion_tokens: Some(80),
         predicted_tokens: None,
-        wall_ms: 1200,
+        wall_ms: Some(1200),
         ttft_ms: Some(240),
         decode_tps: Some(42.5),
         metadata: json!({ "lang": "el" }),
@@ -202,7 +202,7 @@ fn a_span_is_written_in_its_trace_in_start_order() {
     .unwrap();
     let trace = spans::trace(&ledger, "trace-one").unwrap();
     let names: Vec<&str> = trace.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, vec!["harness.turn", "llm.call"]);
+    assert_eq!(names, vec!["harness.turn", "harness.llm.call"]);
     assert!(spans::trace(&ledger, "other").unwrap().is_empty());
 }
 
@@ -213,7 +213,7 @@ fn a_span_with_an_unknown_name_an_inverted_time_or_a_credential_is_refused() {
         spans::write(&ledger, &span("made.up", "t", 1, 2, json!({})))
             .unwrap_err()
             .code(),
-        "ERR_CONTRACT_RULE"
+        "ERR_SCHEMA_ENUM"
     );
     assert_eq!(
         spans::write(&ledger, &span("tool.exec", "t", 5, 2, json!({})))

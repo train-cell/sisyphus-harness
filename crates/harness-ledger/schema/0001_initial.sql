@@ -81,18 +81,19 @@ CREATE TABLE otel_spans (
   parent_span_id TEXT,
   session_id TEXT,
   turn_index INTEGER,
-  name TEXT NOT NULL,              -- harness.turn | context.append | tokenizer.count | hook.exec | llm.call | tool.exec | compaction | eval.trial
+  name TEXT NOT NULL,              -- a SpanName of the contract: with the prefix "harness."
   start_ns INTEGER NOT NULL,
   end_ns INTEGER NOT NULL,
   status_code TEXT NOT NULL CHECK (status_code IN ('OK', 'ERROR', 'UNSET')),       -- OK | ERROR | UNSET
   attributes_json TEXT NOT NULL,   -- sanitized, zero secrets/raw private chat
-  events_json TEXT NOT NULL
+  events_json TEXT NOT NULL,
+  stored_at_ms INTEGER NOT NULL    -- UTC, missing from Appendix A: start_ns and end_ns count from the start of the trace
 );
 CREATE INDEX idx_otel_trace ON otel_spans(trace_id, start_ns);
 CREATE INDEX idx_otel_session ON otel_spans(session_id, turn_index);
 
 -- Daily totals of old spans (decision D12, "otel_span_days"). spans.rs `roll_up` adds every span older than 30 days
--- to its UTC day here and deletes it from otel_spans, in one transaction. A span counts whole milliseconds, rounded down.
+-- to the UTC day it was stored on here and deletes it from otel_spans, in one transaction. A span counts whole milliseconds, rounded down.
 CREATE TABLE otel_span_days (
   day TEXT NOT NULL,                -- UTC day, YYYY-MM-DD
   name TEXT NOT NULL,

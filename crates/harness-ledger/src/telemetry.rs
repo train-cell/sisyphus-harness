@@ -3,6 +3,7 @@
 
 use crate::clock::utc_input;
 use crate::codec::{canonical, enum_of, is_sha256_hex, parse_stored, text_of};
+use crate::credentials;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use rusqlite::Transaction;
@@ -55,16 +56,16 @@ pub struct NewTelemetry {
     pub gap_signature: Option<String>,
     /// The versions of the artifacts in use.
     pub artifact_versions: Value,
-    /// Prompt tokens.
-    pub prompt_tokens: i64,
+    /// Prompt tokens. `None` is unknown, never zero, here and in the next three counts.
+    pub prompt_tokens: Option<i64>,
     /// Cached tokens.
-    pub cached_tokens: i64,
+    pub cached_tokens: Option<i64>,
     /// Completion tokens.
-    pub completion_tokens: i64,
+    pub completion_tokens: Option<i64>,
     /// Predicted tokens, if the model had one.
     pub predicted_tokens: Option<i64>,
     /// Wall time in milliseconds.
-    pub wall_ms: i64,
+    pub wall_ms: Option<i64>,
     /// Time to first token, if measured.
     pub ttft_ms: Option<i64>,
     /// Decode speed, if measured.
@@ -88,10 +89,10 @@ pub struct TelemetryRecord {
     pub failure_class: Option<String>,
     /// The gap signature.
     pub gap_signature: Option<String>,
-    /// Completion tokens.
-    pub completion_tokens: i64,
-    /// Wall time.
-    pub wall_ms: i64,
+    /// Completion tokens, if they are known.
+    pub completion_tokens: Option<i64>,
+    /// Wall time, if it is known.
+    pub wall_ms: Option<i64>,
 }
 
 /// How often a capability gap was seen.
@@ -129,8 +130,10 @@ pub fn record_in(
             message: "a capability gap names its signature".into(),
         });
     }
+    credentials::refuse("/metadata", &input.metadata)?;
     let now = ledger.now();
     let id = ledger.new_id("telemetry");
+    check_contract(&id, &now, input)?;
     tx.execute(
         "INSERT INTO telemetry_events (event_id, ts_utc, origin_id, session_hash, project_id, model_id,
              provider_id, event_kind, failure_class, gap_signature, artifact_versions_json, prompt_tokens,
@@ -162,6 +165,34 @@ pub fn record_in(
     Ok(Some(id))
 }
 
+/// Checks the event against the contract `TelemetryEvent`, so that what is stored always fits it.
+fn check_contract(id: &str, now: &str, input: &NewTelemetry) -> Result<()> {
+    let mut value = serde_json::json!({
+        "event_id": id, "ts_utc": now, "lineage": { "origin_id": input.origin_id },
+        "session_hash": input.session_hash, "model_id": input.model_id, "provider_id": input.provider_id,
+        "event_kind": input.kind, "artifact_versions": input.artifact_versions,
+        "prompt_tokens": input.prompt_tokens, "cached_tokens": input.cached_tokens,
+        "completion_tokens": input.completion_tokens, "wall_ms": input.wall_ms, "metadata": input.metadata,
+    });
+    let optional = [
+        ("project_id", serde_json::json!(input.project_id)),
+        ("failure_class", serde_json::json!(input.failure_class)),
+        ("gap_signature", serde_json::json!(input.gap_signature)),
+        (
+            "predicted_tokens",
+            serde_json::json!(input.predicted_tokens),
+        ),
+        ("ttft_ms", serde_json::json!(input.ttft_ms)),
+        ("decode_tps", serde_json::json!(input.decode_tps)),
+    ];
+    for (member, given) in optional {
+        if !given.is_null() {
+            value[member] = given;
+        }
+    }
+    harness_protocol::validate("TelemetryEvent", &value).map_err(LedgerError::from)
+}
+
 /// Events of one kind since a UTC time, newest first.
 pub fn query(
     ledger: &Ledger,
@@ -185,8 +216,8 @@ pub fn query(
                 row.get::<_, String>(3)?,
                 row.get::<_, Option<String>>(4)?,
                 row.get::<_, Option<String>>(5)?,
-                row.get::<_, i64>(6)?,
-                row.get::<_, i64>(7)?,
+                row.get::<_, Option<i64>>(6)?,
+                row.get::<_, Option<i64>>(7)?,
             ))
         })?;
         let mut found = Vec::new();

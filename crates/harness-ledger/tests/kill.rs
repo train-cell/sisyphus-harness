@@ -7,6 +7,7 @@
 mod common;
 
 use common::{Home, open_at};
+use harness_ledger::Ledger;
 use harness_ledger::runs::{self, CommandKey, EventDraft, RunEventRequest, SubmitRun};
 use harness_protocol::contracts_generated::run_generated::{EffectState, RunEventType, RunState};
 use serde_json::{Value, json};
@@ -308,19 +309,24 @@ fn a_span_roll_up_killed_mid_transaction_moves_every_span_once_or_not_at_all() {
     let home = common::Home::new();
     let path = home.ledger_path();
     {
-        let ledger = common::open_at(&path);
-        for hour in [10_i64, 11, 12] {
-            let end_ns = (common::START_MS / 86_400_000 - 40) * 86_400 * 1_000_000_000
-                + hour * 3_600 * 1_000_000_000;
+        // Stored 40 days before the clock of the program that is killed, or of the second pass.
+        let clock = harness_ledger::FixedClock::new(common::START_MS - 40 * 86_400_000);
+        let ledger = Ledger::open(
+            &path,
+            std::sync::Arc::new(clock),
+            std::sync::Arc::new(harness_ledger::FixedIds::new()),
+        )
+        .unwrap();
+        for _ in 0..3 {
             let span = harness_ledger::spans::NewSpan {
                 span_id: None,
                 trace_id: "trace-one".into(),
                 parent_span_id: None,
                 session_id: None,
                 turn_index: None,
-                name: "llm.call".into(),
-                start_ns: end_ns - 1_000_000,
-                end_ns,
+                name: "harness.llm.call".into(),
+                start_ns: 0,
+                end_ns: 1_000_000,
                 status: harness_ledger::spans::StatusCode::Ok,
                 attributes: serde_json::json!({}),
                 events: serde_json::json!([]),

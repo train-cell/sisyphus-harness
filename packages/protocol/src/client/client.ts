@@ -207,7 +207,7 @@ export class KernelClient {
     // Set once an attempt was lost after it may have reached the kernel: a later failure to send is then not the outcome.
     let mayHaveReached = false;
     for (let attempt = 0; ; attempt += 1) {
-      const remainingMs = budgetMs - (Date.now() - started);
+      const remainingMs = Math.max(0, budgetMs - (Date.now() - started));
       try {
         return await this.#send(method, checked, {
           deadlineMs: remainingMs,

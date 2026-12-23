@@ -68,6 +68,15 @@ All folders are 0700. The kernel refuses a folder that belongs to another user o
   (no cleanup takes it: the plan leaves its retention to the user, so a person removes it), `permanent` (versions of artifacts). The ledger and the store use the same four words.
 - **Daily totals of spans** have their own table, `otel_span_days(day, name, status_code, spans, total_ms, max_ms)`, with the first three
   columns as the key (`docs/DECISIONS.md` D12). One transaction adds the spans older than 30 days to their UTC day and deletes them.
+- **Times of spans.** `start_ns` and `end_ns` count from the start of the trace, as the contract `TraceSpan` says, so they give no age. The
+  column `stored_at_ms`, which Appendix A does not have, does: the 30 days and the UTC day of the totals count from it. A span keeps the
+  name of the contract (`harness.llm.call`); the short form of the comment in Appendix A (`llm.call`) is taken and stored in full.
+- **No credential in diagnostics.** One rule holds for span attributes, span events and telemetry metadata, at every depth: a member
+  whose name, in small letters and without separators, contains `apikey`, `secret`, `password`, `passwd`, `passphrase`, `authorization`,
+  `privatekey`, `accesskey`, `cookie`, `credential` or `bearer` is refused. A name with `token` in it is refused unless its value is a
+  number, a yes or no, or null (`prompt_tokens`), or it names a tokenizer.
+- **Unknown counts.** `prompt_tokens`, `cached_tokens`, `completion_tokens` and `wall_ms` of telemetry may be null or absent, and are then
+  unknown, never 0. Spans and telemetry are checked against `TraceSpan` and `TelemetryEvent` before they are stored.
 - **Cleanup of blobs.** The ledger decides and the store follows. In one transaction the ledger deletes the rows that have no reference,
   are neither `evidence` nor `permanent`, and that no project has stored since the end of the grace period (14 days), and returns their digests. Then the
   store deletes those files. A crash in between leaves a file without a row, which the next cleanup removes. `stored_at` is the last

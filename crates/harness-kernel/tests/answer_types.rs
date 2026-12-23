@@ -154,7 +154,7 @@ fn every_record_method_answers_a_valid_call_with_its_type() {
     ok(
         &mut system,
         "ledger.record_telemetry",
-        json!({"origin_id": "o-1", "session_hash": "ab".repeat(32), "project_id": null, "model_id": "model-a", "provider_id": "prov", "kind": "task_done", "failure_class": null, "gap_signature": null, "artifact_versions": {}, "prompt_tokens": 10, "cached_tokens": 0, "completion_tokens": 5, "predicted_tokens": null, "wall_ms": 100, "ttft_ms": null, "decode_tps": null, "metadata": {}}),
+        json!({"origin_id": "user", "session_hash": "ab".repeat(32), "project_id": null, "model_id": "model-a", "provider_id": "prov", "kind": "task_done", "failure_class": null, "gap_signature": null, "artifact_versions": {}, "prompt_tokens": 10, "cached_tokens": 0, "completion_tokens": 5, "predicted_tokens": null, "wall_ms": 100, "ttft_ms": null, "decode_tps": null, "metadata": {}}),
     );
     ok(
         &mut system,

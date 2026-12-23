@@ -1548,10 +1548,16 @@
               }
             },
             "completion_tokens": {
-              "t": "int"
+              "t": "nullable",
+              "of": {
+                "t": "int"
+              }
             },
             "wall_ms": {
-              "t": "int"
+              "t": "nullable",
+              "of": {
+                "t": "int"
+              }
             }
           }
         }
@@ -1688,13 +1694,31 @@
               "t": "json"
             },
             "prompt_tokens": {
-              "t": "int"
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
             },
             "cached_tokens": {
-              "t": "int"
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
             },
             "completion_tokens": {
-              "t": "int"
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
             },
             "predicted_tokens": {
               "t": "optional",
@@ -1706,7 +1730,13 @@
               }
             },
             "wall_ms": {
-              "t": "int"
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
             },
             "ttft_ms": {
               "t": "optional",

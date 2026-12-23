@@ -10,6 +10,7 @@ pub mod budget;
 pub mod clock;
 mod codec;
 pub mod commands;
+mod credentials;
 pub mod cron;
 pub mod devices;
 mod disk;

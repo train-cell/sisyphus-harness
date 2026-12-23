@@ -15,7 +15,6 @@ use harness_ledger::profiles::{self, Staging};
 use harness_ledger::runs::{self, CancelRun};
 use harness_ledger::sessions;
 use harness_ledger::snapshots::{self, NewSnapshot};
-use harness_ledger::spans::{self, NewSpan, StatusCode};
 use harness_ledger::{FixedClock, Ledger, LedgerError};
 use harness_protocol::contracts_generated::run_generated::{EffectState, RunState};
 use serde_json::{Value, json};
@@ -319,47 +318,6 @@ fn a_snapshot_of_the_same_turn_with_another_tokenizer_or_commit_is_other_content
             "ERR_COMMAND_CONFLICT"
         );
     }
-}
-
-fn span(attributes: Value, events: Value) -> NewSpan {
-    NewSpan {
-        span_id: None,
-        trace_id: "trace-one".into(),
-        parent_span_id: None,
-        session_id: Some(SESSION.into()),
-        turn_index: Some(1),
-        name: "llm.call".into(),
-        start_ns: 10,
-        end_ns: 20,
-        status: StatusCode::Ok,
-        attributes,
-        events,
-    }
-}
-
-/// The attribute names are the ones of the plan, §15 "Local Span Hierarchy".
-#[test]
-fn the_token_counts_of_the_plan_are_stored_and_a_credential_is_refused_at_any_depth() {
-    let (_home, ledger, _clock) = setup();
-    let counts = json!({
-        "provider_id": "provider-one", "prompt_tokens": 900, "cached_tokens": 300, "completion_tokens": 80,
-        "predicted_tokens": null, "before_tokens": 9000, "skill_catalog_tokens": 40, "tokenizer_profile": "tok-one"
-    });
-    spans::write(&ledger, &span(counts, json!([])))
-        .unwrap()
-        .expect("the span of a model call is stored");
-    for attributes in [
-        json!({ "auth_token": "abc" }),
-        json!({ "accessToken": "abc" }),
-        json!({ "tokens": ["abc"] }),
-        json!({ "request": { "headers": [{ "Authorization": "abc" }] } }),
-    ] {
-        let error = spans::write(&ledger, &span(attributes.clone(), json!([]))).unwrap_err();
-        assert_eq!(error.code(), "ERR_CONTRACT_RULE", "{attributes}");
-    }
-    let event = json!([{ "name": "retry", "attributes": { "api_key": "abc" } }]);
-    let error = spans::write(&ledger, &span(json!({}), event)).unwrap_err();
-    assert_eq!(error.code(), "ERR_CONTRACT_RULE");
 }
 
 /// Decision 0002: a repeat of a reviewed command is refused until the row is pruned, 30 days after it was written.
