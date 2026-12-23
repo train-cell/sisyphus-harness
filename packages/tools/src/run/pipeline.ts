@@ -114,7 +114,11 @@ export class Pipeline {
     }
     const planned = await tool.prepare(values, context);
     // This line goes into the record and to whoever is asked.
-    const action = { ...planned, summary: this.#redact(planned.summary) };
+    const action: Action = {
+      summary: this.#redact(planned.summary),
+      effects: planned.effects,
+      run: (acting) => planned.run(acting),
+    };
     if (!tool.changes && action.effects.length > 0) {
       const text = `the tool ${tool.name} says that it only reads and has planned a change`;
       throw new ToolError("ERR_TOOL_INVALID", text, "none");
