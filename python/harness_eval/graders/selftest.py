@@ -13,6 +13,7 @@ from pathlib import Path
 from harness_protocol.eval_generated import GraderSelfTest
 
 from harness_eval.graders import grading
+from harness_eval.graders.imitations import imitations
 from harness_eval.graders.model import ERROR, FAIL, PASS, Answer, TaskSpec
 from harness_eval.graders.workspace import apply_answer, copy_start
 
@@ -78,12 +79,12 @@ def _trial(task: TaskSpec, answer: Answer, is_good: bool) -> Trial:
 def _record(task: TaskSpec, trials: tuple[Trial, ...], digest: str) -> GraderSelfTest:
     good_ok = trials[0].ok
     rejected = sum(1 for item in trials[1:] if item.ok)
-    passed = good_ok and rejected == len(task.bad) and len(task.bad) >= 10
+    passed = good_ok and rejected == len(task.bad) + len(imitations(task)) and len(task.bad) >= 10
     return GraderSelfTest(
         grader_id=task.id,
         scorer_sha256=digest,
         known_good_cases=1,
-        known_bad_cases=len(task.bad),
+        known_bad_cases=len(task.bad) + len(imitations(task)),
         accepted_good=1 if good_ok else 0,
         rejected_bad=rejected,
         passed=passed,
@@ -93,7 +94,7 @@ def _record(task: TaskSpec, trials: tuple[Trial, ...], digest: str) -> GraderSel
 def self_test(tasks: Sequence[TaskSpec], workers: int = 8) -> list[TaskTrial]:
     """Run every answer of every task, in parallel, and group the trials by task."""
     jobs = [(task, task.good, True) for task in tasks]
-    jobs += [(task, answer, False) for task in tasks for answer in task.bad]
+    jobs += [(task, answer, False) for task in tasks for answer in (*task.bad, *imitations(task))]
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         results = list(pool.map(lambda job: _trial(*job), jobs))
     grouped: list[TaskTrial] = []

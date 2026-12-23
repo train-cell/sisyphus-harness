@@ -22,8 +22,8 @@ def test_self_test_accepts_good_and_rejects_all_eleven_bad(tmp_path: Path) -> No
     record = trial.record
     assert record.known_good_cases == 1
     assert record.accepted_good == 1
-    assert record.known_bad_cases == 11
-    assert record.rejected_bad == 11
+    assert record.known_bad_cases == 11 + 6  # eleven bad answers and six imitations
+    assert record.rejected_bad == 11 + 6
     assert record.passed is True
 
 

@@ -1,76 +1,140 @@
-"""Test output is read strictly: a run counts only when every test ran and none was skipped."""
+"""The hidden-test verdict: a run that ends early, is faked or names wrong tests is no pass."""
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
 from harness_eval.graders import runners
-from harness_eval.graders.model import CheckResult
-from harness_eval.graders.runners import parse_rust, parse_tap, parse_unittest
-from harness_eval.graders.spec import load_task
-from tests.harness_eval.graders.conftest import code_draft, task_dir
+from harness_eval.graders.model import CheckResult, TaskSpec
+from harness_eval.graders.runners import Outcome, expected_names, judge_names
+from harness_eval.graders.selftest import materialize
+from harness_eval.graders.spec import discover_tasks, load_task
+
+REPO = Path(__file__).resolve().parents[4]
 
 
-def test_unittest_ok_counts_the_ran_tests() -> None:
-    assert parse_unittest("Ran 3 tests in 0.001s\n\nOK\n") == (3, True, "")
+def _task(task_id: str) -> TaskSpec:
+    for folder in discover_tasks(REPO, ["dev"]):
+        if folder.name == task_id:
+            return load_task(folder)
+    raise AssertionError(f"no dev task {task_id}")
 
 
-def test_unittest_failure_and_skip_are_not_passes() -> None:
-    assert parse_unittest("Ran 2 tests in 0s\n\nFAILED (failures=1)\n")[1] is False
-    skipped = parse_unittest("Ran 2 tests in 0s\n\nOK (skipped=1)\n")
-    assert skipped[1] is False
-    assert "skipped" in skipped[2]
+def _work(tmp_path: Path, task: TaskSpec, files: dict[str, str]) -> Path:
+    work = tmp_path / "ws"
+    shutil.copytree(task.root / "repo", work)
+    for path, text in files.items():
+        (work / path).write_text(text, encoding="utf-8")
+    return work
 
 
-def test_tap_counts_and_refuses_skips_and_failures() -> None:
-    ok = "# tests 4\n# pass 4\n# fail 0\n# skipped 0\n# todo 0\n# cancelled 0\n"
-    assert parse_tap(ok) == (4, True, "")
-    assert parse_tap("# tests 4\n# pass 3\n# fail 1\n")[1] is False
-    assert parse_tap("# tests 4\n# pass 3\n# skipped 1\n")[1] is False
+def _assert_untrusted(result: CheckResult) -> None:
+    assert result.status == "fail", result.detail
+    assert "ERR_TEST_RUN_NOT_TRUSTED" in result.detail, result.detail
 
 
-def test_rust_sums_every_test_result_line() -> None:
-    output = (
-        "running 2 tests\n"
-        "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
-        "running 1 test\n"
-        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
+def test_a_correct_python_solution_passes_with_every_test_named(tmp_path: Path) -> None:
+    task = _task("py-invoice-rounding")
+    work = tmp_path / "ws"
+    materialize(task, task.good, work)
+    result = runners.run_hidden(task, work)
+    assert result.status == "pass", result.detail
+    assert "each reported once by name" in result.detail
+
+
+def test_a_program_that_exits_at_import_is_not_trusted(tmp_path: Path) -> None:
+    task = _task("py-invoice-rounding")
+    _assert_untrusted(
+        runners.run_hidden(
+            task, _work(tmp_path, task, {task.writes[0]: "import os\nos._exit(0)\n"})
+        )
     )
-    assert parse_rust(output) == (3, True, "")
-    assert parse_rust("test result: FAILED. 1 passed; 1 failed; 0 ignored\n")[1] is False
-    assert parse_rust("test result: ok. 2 passed; 0 failed; 1 ignored\n")[1] is False
 
 
-def test_no_test_output_at_all_is_a_failure() -> None:
-    assert parse_unittest("")[1] is False
-    assert parse_tap("")[1] is False
-    assert parse_rust("")[1] is False
+def test_forged_pass_text_followed_by_an_exit_is_not_trusted(tmp_path: Path) -> None:
+    task = _task("py-invoice-rounding")
+    forged = 'import os\nos.write(1, b"Ran 99 tests in 0.001s\\n\\nOK\\n")\nos._exit(0)\n'
+    _assert_untrusted(runners.run_hidden(task, _work(tmp_path, task, {task.writes[0]: forged})))
 
 
-def test_a_hidden_test_that_hangs_is_a_failure_not_an_error(tmp_path: Path) -> None:
-    folder = task_dir(tmp_path, code_draft())
-    task = load_task(folder)
-    work = tmp_path / "w"
-    (work / "tests").mkdir(parents=True)
-    (work / "tests" / "test_hang.py").write_text(
-        "import time\nimport unittest\n\n\nclass T(unittest.TestCase):\n"
-        "    def test_hang(self):\n        time.sleep(30)\n",
-        encoding="utf-8",
+def test_a_program_that_aborts_is_not_trusted(tmp_path: Path) -> None:
+    task = _task("py-invoice-rounding")
+    _assert_untrusted(
+        runners.run_hidden(task, _work(tmp_path, task, {task.writes[0]: "import os\nos.abort()\n"}))
     )
+
+
+def test_a_hanging_program_fails_on_time_and_is_not_an_error(tmp_path: Path) -> None:
+    task = _task("py-invoice-rounding")
+    work = _work(tmp_path, task, {task.writes[0]: "import time\ntime.sleep(30)\n"})
     result = runners.run_hidden(task, work, timeout_s=1)
-    assert isinstance(result, CheckResult)
     assert result.status == "fail"
     assert "timed out after 1 s" in result.detail
 
 
-def test_missing_node_is_an_error_never_a_pass(
+def test_a_correct_typescript_solution_passes(tmp_path: Path) -> None:
+    task = _task("ts-slug-feature")
+    work = tmp_path / "ws"
+    materialize(task, task.good, work)
+    result = runners.run_hidden(task, work)
+    assert result.status == "pass", result.detail
+
+
+def test_a_forged_typescript_run_is_not_trusted(tmp_path: Path) -> None:
+    task = _task("ts-slug-feature")
+    forged = (
+        'import { writeSync } from "node:fs";\n'
+        'writeSync(1, "# tests 1\\n# pass 1\\n# fail 0\\n");\nprocess.exit(0);\n'
+    )
+    _assert_untrusted(runners.run_hidden(task, _work(tmp_path, task, {task.writes[0]: forged})))
+
+
+def test_a_correct_rust_solution_passes(tmp_path: Path) -> None:
+    task = _task("rs-luhn-validity")
+    work = tmp_path / "ws"
+    materialize(task, task.good, work)
+    result = runners.run_hidden(task, work)
+    assert result.status == "pass", result.detail
+
+
+def test_a_rust_test_that_aborts_the_run_is_not_trusted(tmp_path: Path) -> None:
+    task = _task("rs-luhn-validity")
+    base = tmp_path / "base"
+    materialize(task, task.good, base)
+    original = (base / task.writes[0]).read_text(encoding="utf-8")
+    aborting = original + "\n#[test]\nfn zz_aborts() {\n    std::process::abort();\n}\n"
+    _assert_untrusted(runners.run_hidden(task, _work(tmp_path, task, {task.writes[0]: aborting})))
+
+
+def test_judge_names_refuses_missing_extra_skipped_and_repeated_names() -> None:
+    expected = frozenset({"Adds.one", "Adds.two"})
+    passing = {"Adds.one": [Outcome("pass", "")], "Adds.two": [Outcome("pass", "")]}
+    assert judge_names(expected, passing) is None
+    missing = {"Adds.one": [Outcome("pass", "")]}
+    assert "not reported" in (judge_names(expected, missing) or "")
+    extra = {**passing, "Adds.three": [Outcome("pass", "")]}
+    assert "not in the task" in (judge_names(expected, extra) or "")
+    skipped = {**passing, "Adds.two": [Outcome("skip", "later")]}
+    assert "skip" in (judge_names(expected, skipped) or "")
+    repeated = {**passing, "Adds.two": [Outcome("pass", ""), Outcome("pass", "")]}
+    assert "reported 2 times" in (judge_names(expected, repeated) or "")
+
+
+def test_the_name_scan_finds_every_test_the_writer_counted() -> None:
+    for folder in [*discover_tasks(REPO, ["dev"]), *discover_tasks(REPO, ["frozen"])]:
+        task = load_task(folder)
+        if task.code_language == "none":
+            continue
+        assert len(expected_names(task)) == task.tests_expected, task.id
+
+
+def test_a_missing_interpreter_is_an_error_not_a_pass(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    task = load_task(task_dir(tmp_path, code_draft()))
-    (tmp_path / "w").mkdir()
-    monkeypatch.setattr(runners, "_tool", lambda name: None)
-    if task.code_language == "python":
-        monkeypatch.setattr(runners.sys, "executable", "")
-    result = runners.run_hidden(task, tmp_path / "w", timeout_s=5)
+    task = _task("py-invoice-rounding")
+    monkeypatch.setattr(runners.sys, "executable", "")
+    result = runners.run_hidden(task, _work(tmp_path, task, {}))
     assert result.status == "error"
+    assert "cannot run" in result.detail
