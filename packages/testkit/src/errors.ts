@@ -7,7 +7,7 @@ export class TestkitError extends Error {
   readonly path: string;
 
   constructor(code: string, message: string, path = "") {
-    super(message);
+    super(`${code}: ${message}`);
     this.name = "TestkitError";
     this.code = code;
     this.path = path;
