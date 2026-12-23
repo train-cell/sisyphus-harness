@@ -5,58 +5,16 @@
 
 mod common;
 
+use common::code::{code_project, lines, listen, open, say, write};
 use common::machine::{
-    assert_unchanged, contract, ok, project, refused, run_in, session, start_calm, state, submit,
+    assert_unchanged, contract, ok, refused, run_in, session, start_calm, state, submit,
 };
 use common::sandbox::RUN;
 use common::work::{receipt, token_of, worker};
 use common::{Client, Home};
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
-
-const PATIENCE: Duration = Duration::from_secs(120);
-
-fn write(root: &Path, name: &str, text: &str) {
-    let path = root.join(name);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-/// A small project in Python with a caller, a caller of the caller, and tests.
-fn code_project(home: &Home) -> PathBuf {
-    let root = project(home);
-    write(&root, "src/__init__.py", "");
-    write(
-        &root,
-        "src/vault.py",
-        "def remember(text):\n    return text\n\n\ndef forget(text):\n    return None\n",
-    );
-    write(
-        &root,
-        "src/desk.py",
-        "from src.vault import remember\n\n\ndef note(text):\n    return remember(text)\n",
-    );
-    write(
-        &root,
-        "src/shop.py",
-        "from src.desk import note\n\n\ndef open_shop():\n    note('Καλημέρα')\n",
-    );
-    write(
-        &root,
-        "tests/test_vault.py",
-        "from src.vault import remember\n\n\ndef test_remember():\n    assert remember('ναι') == 'ναι'\n",
-    );
-    root
-}
-
-fn lines(client: &mut Client, path: &str) -> Value {
-    ok(
-        client,
-        "codeidx.read",
-        json!({"run_id": RUN, "path": path, "from": 1, "count": 200}),
-    )
-}
+use std::path::Path;
+use std::time::Duration;
 
 fn patch(path: &str, base: &Value, edits: &Value) -> Value {
     json!({"run_id": RUN, "path": path, "base_sha256": base, "edits": edits})
@@ -281,53 +239,6 @@ fn settings(home: &Home, trusted: &Path, idle: u64) {
         })
         .to_string(),
     );
-}
-
-fn hex(text: &str) -> String {
-    text.bytes().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn open(client: &mut Client, run: &str, language: &str) -> Value {
-    ok(
-        client,
-        "codeidx.open_server",
-        json!({"run_id": run, "language": language}),
-    )["server_id"]
-        .clone()
-}
-
-/// Everything that a server says until `is_enough`, and the last answer.
-fn listen(
-    client: &mut Client,
-    server: &Value,
-    is_enough: impl Fn(&str, &Value) -> bool,
-) -> (String, Value) {
-    let begin = Instant::now();
-    let mut bytes = Vec::new();
-    loop {
-        let wish = json!({"run_id": RUN, "server_id": server, "wait_ms": 500});
-        let answer = ok(client, "codeidx.talk_server", wish);
-        let hex = answer["data_hex"].as_str().unwrap();
-        bytes.extend(
-            (0..hex.len())
-                .step_by(2)
-                .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap()),
-        );
-        let text = String::from_utf8(bytes.clone()).unwrap();
-        if is_enough(&text, &answer) {
-            return (text, answer);
-        }
-        assert!(
-            begin.elapsed() < PATIENCE,
-            "only this came: {text:?} {answer}"
-        );
-    }
-}
-
-fn say(client: &mut Client, server: &Value, text: &str) {
-    let wish = json!({"run_id": RUN, "server_id": server, "send_hex": hex(text)});
-    let answer = ok(client, "codeidx.talk_server", wish);
-    assert_eq!(answer["has_ended"], json!(false), "{answer}");
 }
 
 #[test]

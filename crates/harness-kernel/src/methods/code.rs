@@ -6,7 +6,7 @@
 use super::trust::{Judge, open_run, wrong};
 use super::{Context, decode, id_param, only_keys};
 use crate::errors::{KernelError, short};
-use crate::servers::{Kind, Servers, Wish};
+use crate::servers::{Kind, Servers, Wish, stopped};
 use harness_guards::Settings;
 use harness_protocol::error::Code;
 use harness_trust::rules::Verdict;
@@ -87,6 +87,11 @@ fn allow(judge: &Judge, permission: &str, class: &str, path: &str) -> Result<(),
     Ok(())
 }
 
+/// The git data of a worktree that lies outside of it, when it really belongs to this worktree.
+fn shared_git(root: &Path) -> Vec<PathBuf> {
+    git_folders(root).unwrap_or_default()
+}
+
 /// The settings of a program that reads the project of a run and nothing else but its own files.
 fn reader(
     judge: &Judge,
@@ -95,8 +100,9 @@ fn reader(
 ) -> Result<SandboxSpec, KernelError> {
     let mut spec = judge.engine.reader_spec(argv, ".");
     spec.tools = tools;
-    // A worktree keeps its git data beside the main checkout, and the list of files comes from git.
-    spec.tools.extend(git_folders(&spec.folder)?);
+    // A worktree keeps its git data beside the main checkout, and the list of files comes from git. Any other `.git` file, like that of
+    // a submodule, opens nothing, and then the program lists the files by itself.
+    spec.tools.extend(shared_git(&spec.folder));
     spec.limits = Limits {
         wall: LONGEST,
         cpu_seconds: LONGEST.as_secs(),
@@ -260,17 +266,19 @@ fn settings(context: &Context<'_>) -> Result<Option<CodeSettings>, KernelError> 
 }
 
 /// Did the owner name this project, or the project that this worktree belongs to?
-fn is_trusted(root: &Path, trusted: &[PathBuf]) -> Result<bool, KernelError> {
-    let shared = git_folders(root)?;
+fn is_trusted(root: &Path, trusted: &[PathBuf]) -> bool {
+    let shared = shared_git(root);
     let below = |folder: &PathBuf| {
-        folder.canonicalize().is_ok_and(|folder| {
-            // The file system as a whole is no folder that somebody trusts.
-            folder.parent().is_some()
-                && (root.starts_with(&folder)
-                    || shared.iter().any(|data| data.starts_with(&folder)))
-        })
+        // A relative name would mean another folder wherever the kernel was started.
+        folder.is_absolute()
+            && folder.canonicalize().is_ok_and(|folder| {
+                // The file system as a whole is no folder that somebody trusts.
+                folder.parent().is_some()
+                    && (root.starts_with(&folder)
+                        || shared.iter().any(|data| data.starts_with(&folder)))
+            })
     };
-    Ok(trusted.iter().any(below))
+    trusted.iter().any(below)
 }
 
 /// `codeidx.open_server`: starts the language server that the owner has set up for this language.
@@ -293,7 +301,7 @@ pub fn open_server(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
         .into_iter()
         .find(|one| one.language == language);
     let server = found.ok_or_else(none)?;
-    if !is_trusted(judge.engine.guard().root(), &settings.trusted)? {
+    if !is_trusted(judge.engine.guard().root(), &settings.trusted) {
         return Err(KernelError::new(
             -32001,
             "ERR_FOLDER_UNTRUSTED",
@@ -338,6 +346,12 @@ fn bytes_of(hex: &str) -> Option<Vec<u8>> {
 pub fn talk_server(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let wish: TalkAsk = decode(params)?;
     let server = context.app.servers.get(&wish.run_id, &wish.server_id)?;
+    // The sandbox keeps the rules with which it was started. When the owner has closed something since, this program saw too much.
+    let judge = Judge::of(context, &wish.run_id)?;
+    if !server.reads_like(&judge.engine.reader_spec(Vec::new(), ".")) {
+        server.stop();
+        return Err(stopped("the rules of this run have changed"));
+    }
     // Whoever only gives something, or closes, takes nothing: somebody else may be waiting for it on another connection.
     let most = if wish.wait_ms.is_some() {
         MOST_BYTES

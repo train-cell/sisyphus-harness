@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 /// Programs of one run, and of all runs together.
 const MOST_OF_RUN: usize = 6;
 const MOST: usize = 24;
+/// One that is asked to end takes its time, and so long it still counts. So there can be so many times more of them than open ones.
+const ENDING: usize = 2;
 /// Between the end of its input and the end of the program.
 const GRACE: Duration = Duration::from_secs(5);
 /// How long the end of a program can still be asked about.
@@ -87,6 +89,19 @@ impl Server {
         locked(&self.life).last_word = Instant::now();
     }
 
+    /// Whether it was started with the same rights to read. `reader` has those of now.
+    pub fn reads_like(&self, reader: &SandboxSpec) -> bool {
+        let own = &self.wish.spec;
+        (&own.project, &own.hidden, &own.unreadable)
+            == (&reader.project, &reader.hidden, &reader.unreadable)
+    }
+
+    /// Ends the program now.
+    pub fn stop(&self) {
+        self.close();
+        self.stop.now();
+    }
+
     /// Gives bytes to the program. False when it reads nothing more.
     pub fn send(&self, bytes: &[u8]) -> Result<bool, KernelError> {
         if self.talk.send(bytes) {
@@ -146,8 +161,7 @@ impl Server {
             }
             if left.is_zero() || line.len() > MOST_ANSWER {
                 // What it says next would be taken for the answer to the next question.
-                self.close();
-                self.stop.now();
+                self.stop();
                 return Err(stopped("the code program gave no answer and was stopped"));
             }
         }
@@ -155,7 +169,7 @@ impl Server {
 }
 
 /// The program is gone. Whoever asks again gets a new one.
-fn stopped(why: &str) -> KernelError {
+pub fn stopped(why: &str) -> KernelError {
     KernelError {
         retry: Retry::Safe,
         ..KernelError::new(-32005, "ERR_CODE_STOPPED", short(why))
@@ -200,9 +214,22 @@ fn live(app: &App, id: &str, wish: Wish, tell: &Sender<Result<Arc<Server>, Kerne
             return;
         }
     };
+    // What the code program says becomes JSON first, and one of its answers has bytes for a file (`methods::code`).
+    let talk_of_kind = match wish.kind {
+        Kind::Code => Ok(Talk::default()),
+        Kind::Language(_) => app.trust.redactor().map(|own| Talk::without_secrets(&own)),
+    };
+    let own_talk = match talk_of_kind {
+        Ok(talk) => talk,
+        Err(error) => {
+            // intentionally ignored: whoever asked waits for this, or has ended.
+            let _ = tell.send(Err(error.into()));
+            return;
+        }
+    };
     let server = Arc::new(Server {
         wish,
-        talk: Talk::default(),
+        talk: own_talk,
         stop: entry.stop.clone(),
         life: Mutex::new(Life {
             last_word: Instant::now(),
@@ -295,9 +322,14 @@ fn begin(all: &mut All, app: &Arc<App>, wish: Wish) -> Result<(String, Arc<Serve
     for server in all.values().filter(|server| is_same(&server.wish)) {
         server.close();
     }
-    let open = || all.values().filter(|server| !server.is_closed());
-    let of_run = open().filter(|server| server.wish.run_id == wish.run_id);
-    if open().count() >= MOST || of_run.count() >= MOST_OF_RUN {
+    let running = || all.values().filter(|server| !server.has_ended());
+    let open = || running().filter(|server| !server.is_closed());
+    let is_of_run = |server: &&Arc<Server>| server.wish.run_id == wish.run_id;
+    if open().count() >= MOST
+        || open().filter(is_of_run).count() >= MOST_OF_RUN
+        || running().count() >= ENDING * MOST
+        || running().filter(is_of_run).count() >= ENDING * MOST_OF_RUN
+    {
         return Err(KernelError::paused(
             "as many programs as the kernel allows answer questions now",
         ));
