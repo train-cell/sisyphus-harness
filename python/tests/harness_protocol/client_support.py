@@ -231,6 +231,7 @@ class FakeKernel:
             raise ValueError(f"unknown fake script {script}")
         self.script = script
         self.seen: Counter[str] = Counter()
+        self.refusal = "ERR_UNAUTHENTICATED"
         # The command ID of the ideas.add that drop_once_write lost: its retry must carry it.
         self.lost_command_id: object = None
         self._owner = (home / "run" / "owner.token").read_text(encoding="utf-8").strip()
@@ -286,7 +287,7 @@ class FakeKernel:
         params = request.get("params")
         token = params.get("session_token") if isinstance(params, dict) else None
         if token is not None and token != self._owner and RUN_TOKEN.fullmatch(str(token)) is None:
-            conn.sendall(_failure(request["id"], -32001, "ERR_UNAUTHENTICATED"))
+            conn.sendall(_failure(request["id"], -32001, self.refusal))
             return False
         conn.sendall(
             reply_line(

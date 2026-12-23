@@ -28,6 +28,8 @@ export const CLIENT_VERSION = "0.1.0";
 const CAPABILITIES = ["kernel", "run", "store"];
 export const DEFAULT_CONNECT_DEADLINE_MS = 5_000;
 export const DEFAULT_CALL_DEADLINE_MS = 10_000;
+/** So many tokens of a file are tried for one connection. A kernel that starts more often than that has another problem. */
+const TOKEN_ATTEMPTS = 5;
 /** A blob is read in ranges of this size; its hexadecimal form stays far below the 4 MiB line limit. */
 export const BLOB_RANGE_BYTES = 1 << 20;
 
@@ -101,6 +103,32 @@ async function openHandshaken(
   }
 }
 
+/**
+ * Connects with the token in a file. A kernel makes new tokens at every start, so one that started after the file was read
+ * refuses the old token. Then the file has another one, and the client connects with that. The refused token is not tried again.
+ */
+async function openWithFile(
+  appHome: string,
+  name: TokenName,
+  socketPath: string,
+  deadlineMs: number,
+  notify: Notify,
+): Promise<{ wire: Wire; handshake: Handshake }> {
+  const until = Date.now() + deadlineMs;
+  let token = await readToken(appHome, name);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await openHandshaken(socketPath, token, Math.max(1, until - Date.now()), notify);
+    } catch (error) {
+      const isRefused = error instanceof KernelError && error.code === "ERR_UNAUTHENTICATED";
+      if (!isRefused || attempt === TOKEN_ATTEMPTS) throw error;
+      const now = await readToken(appHome, name);
+      if (now.reveal() === token.reveal()) throw error;
+      token = now;
+    }
+  }
+}
+
 export class KernelClient {
   #wire: Wire;
   #handshake: Handshake;
@@ -127,13 +155,11 @@ export class KernelClient {
     const socketPath = join(options.appHome, "run", "kernel.sock");
     assertSocketPath(socketPath);
     const deadlineMs = options.deadlineMs ?? DEFAULT_CONNECT_DEADLINE_MS;
-    const open = async (notify: Notify): Promise<{ wire: Wire; handshake: Handshake }> => {
-      const token =
-        options.as === "anonymous"
-          ? null
-          : await readToken(options.appHome, TOKEN_FILE[options.as]);
-      return openHandshaken(socketPath, token, deadlineMs, notify);
-    };
+    const { appHome, as } = options;
+    const open = (notify: Notify): Promise<{ wire: Wire; handshake: Handshake }> =>
+      as === "anonymous"
+        ? openHandshaken(socketPath, null, deadlineMs, notify)
+        : openWithFile(appHome, TOKEN_FILE[as], socketPath, deadlineMs, notify);
     let client: KernelClient | undefined;
     const first = await open((method, params) => {
       if (client !== undefined) client.#dispatch(method, params);
