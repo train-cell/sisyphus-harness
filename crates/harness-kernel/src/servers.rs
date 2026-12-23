@@ -43,6 +43,8 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wish {
     pub run_id: String,
+    /// The lease that the run had when somebody asked. The program ends with it.
+    pub lease_epoch: i64,
     pub kind: Kind,
     pub spec: SandboxSpec,
     /// It ends when nobody has asked for so long.
@@ -241,7 +243,9 @@ fn live(
     tell: &Sender<Result<Arc<Server>, KernelError>>,
 ) {
     // `trust.kill_sandbox` and the end of the kernel find it in the same list as every command.
-    let entry = app.guards.enter_since(stops, &wish.run_id, id);
+    let entry = app
+        .guards
+        .enter_since(stops, &wish.run_id, wish.lease_epoch, id);
     let entry = match entry.and_then(|entry| entry.ok_or_else(stopped_with_its_run)) {
         Ok(entry) => entry,
         Err(error) => {

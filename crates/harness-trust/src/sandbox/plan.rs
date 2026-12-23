@@ -310,8 +310,14 @@ impl Plan {
         }
         let roots = plan.tops();
         let areas = plan.writable.iter().filter(|area| roots.contains(area));
-        let kept = Kept::of(roots.clone(), areas.cloned().collect(), &plan.unwritable)?;
+        let kept = Kept::of(
+            roots.clone(),
+            areas.cloned().collect(),
+            plan.results.clone(),
+            &plan.unwritable,
+        )?;
         plan.pins = kept.pins()?;
+        plan.protected.extend(kept.git());
         plan.protected.extend(kept.behind_links());
         plan.kept = kept;
         let names = second_names(&roots, |path| plan.reach(path, &roots))?;

@@ -4559,6 +4559,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "RunRef",
         "result": "RunReply"
@@ -4738,6 +4739,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "FinishRequest",
         "result": "RunReply"
@@ -4910,6 +4912,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "ResumeRequest",
         "result": "RunWithToken"
@@ -5250,6 +5253,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "RunRef",
         "result": "RunWithToken"

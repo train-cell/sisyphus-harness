@@ -25,7 +25,7 @@ pub mod warden;
 pub use git::git_folders;
 pub use overlay::Overlay;
 pub use plan::Plan;
-pub use run::{End, Outcome, Stop};
+pub use run::{End, Outcome, Prepared, Stop};
 pub use streams::only_streams;
 pub use talk::Talk;
 pub use warden::Warden;
@@ -35,6 +35,7 @@ use crate::rules::Pattern;
 use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How much a command may use. Every limit is always set.
@@ -153,7 +154,7 @@ impl Sandbox {
     /// Runs a command to its end, or until its deadline, a limit or `stop`. It returns only when no process of the
     /// sandbox is left.
     pub fn run(&self, spec: &SandboxSpec, stop: &Stop) -> Result<Outcome> {
-        self.run_with(spec, stop, None)
+        self.prepare(spec, stop)?.run(stop)
     }
 
     /// The same for a program that somebody talks with until it ends. What it says goes to `talk`, and the outcome has only its first
@@ -161,7 +162,8 @@ impl Sandbox {
     pub fn talk(&self, spec: &SandboxSpec, stop: &Stop, talk: &Talk) -> Result<Outcome> {
         let is_reader = spec.writable.is_empty() && spec.input.is_empty();
         let outcome = if is_reader {
-            self.run_with(spec, stop, Some(talk))
+            self.prepare(spec, stop)
+                .and_then(|prepared| prepared.talk(stop, talk))
         } else {
             Err(plan::refuse(
                 "a program that somebody talks with changes nothing and gets no other input",
@@ -171,12 +173,13 @@ impl Sandbox {
         outcome
     }
 
-    fn run_with(&self, spec: &SandboxSpec, stop: &Stop, talk: Option<&Talk>) -> Result<Outcome> {
+    /// Everything that can refuse a command, up to the moment before it begins. A stop ends each wait in it.
+    pub fn prepare(&self, spec: &SandboxSpec, stop: &Stop) -> Result<Prepared> {
         let plan = Plan::new(spec, &self.closed)?;
-        let folder = folder::PrivateFolder::new()?;
+        let folder = Arc::new(folder::PrivateFolder::new()?);
         let wall = wall::Wall::new(&self.program, &plan, &folder)?;
         let warden = cfg!(target_os = "macos").then_some(&self.warden);
-        run::run(&wall, &plan, &folder, stop, talk, warden)
+        Prepared::new(plan, wall, folder, stop, warden)
     }
 }
 

@@ -217,8 +217,8 @@ describe("a new version of a file", () => {
   it("goes on after a worker that was killed in the middle, and can clean up behind it", async () => {
     const root = folderWith({ "a.txt": "old" });
     const next = version(root, "a.txt", "new", "old");
-    const part = partOf(next.place, sha256Of(next.bytes));
-    const other = partOf(next.place, sha256Of("something else"));
+    const part = join(root, partOf(sha256Of(next.bytes)));
+    const other = join(root, partOf(sha256Of("something else")));
     for (const path of [part, other]) writeFileSync(path, "ne");
     await replaceFile(next, go);
     expect(read(root, "a.txt")).toBe("new");

@@ -153,6 +153,7 @@ fn ask(
     let argv = [&program, root].map(|path| path.to_string_lossy().into_owned());
     let wish = Wish {
         run_id: judge.run.contract.run_id.0.clone(),
+        lease_epoch: judge.run.lease_epoch,
         kind: Kind::Code,
         spec: reader(judge, argv.to_vec(), vec![program])?,
         idle: IDLE,
@@ -344,6 +345,7 @@ fn language_server(
     spec.environment = server.environment;
     Ok(Wish {
         run_id: judge.run.contract.run_id.0.clone(),
+        lease_epoch: judge.run.lease_epoch,
         kind: Kind::Language(language.to_owned()),
         spec,
         idle: server.idle_seconds.map_or(IDLE, Duration::from_secs),

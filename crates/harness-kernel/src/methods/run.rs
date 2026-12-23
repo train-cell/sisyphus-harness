@@ -203,7 +203,7 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     only_keys(params, &["run_id"])?;
     let command_id = required_command(context)?;
     let run_id = id_param(params, "run_id")?;
-    let _giving = context.app.workers.giving();
+    let giving = context.app.workers.giving();
     let answer = runs::resume(
         &context.app.ledger,
         &CommandKey {
@@ -214,7 +214,7 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         super::work::is_lost(context),
     )
     .map_err(KernelError::from)?;
-    super::work::end_commands_of_lost(context, &answer);
+    super::work::end_commands_of_lost(context, &answer.value, giving)?;
     // The resume started a new lease epoch, so the reply carries the token of that epoch.
     with_token(context, &answer.value)
 }
