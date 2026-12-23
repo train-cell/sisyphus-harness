@@ -24,6 +24,7 @@
       {
         "task_id": "task-el-1",
         "repetition": 0,
+        "attempt": 1,
         "outcome": "solved",
         "turns": 4,
         "tool_errors": 0,
@@ -40,6 +41,7 @@
       {
         "task_id": "task-el-1",
         "repetition": 1,
+        "attempt": 2,
         "outcome": "timeout",
         "turns": 9,
         "tool_errors": 2,

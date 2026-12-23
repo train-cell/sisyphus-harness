@@ -7,6 +7,7 @@
   "value": {
     "task_id": "task-el-1",
     "repetition": 0,
+    "attempt": 1,
     "outcome": "solved",
     "turns": 4,
     "tool_errors": 0,

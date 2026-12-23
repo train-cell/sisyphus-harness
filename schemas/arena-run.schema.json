@@ -129,6 +129,11 @@
           "description": "Repetition number of the task, starting at 0.",
           "minimum": 0
         },
+        "attempt": {
+          "type": "integer",
+          "description": "Number of the attempt in its run, starting at 1. An interrupted attempt and its rerun share task and repetition and differ here.",
+          "minimum": 1
+        },
         "outcome": {
           "$ref": "#/$defs/AttemptOutcome"
         },
@@ -157,6 +162,7 @@
       "required": [
         "task_id",
         "repetition",
+        "attempt",
         "outcome",
         "turns",
         "tool_errors",

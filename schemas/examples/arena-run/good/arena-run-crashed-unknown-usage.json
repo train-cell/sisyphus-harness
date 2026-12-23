@@ -20,6 +20,7 @@
       {
         "task_id": "task-el-1",
         "repetition": 0,
+        "attempt": 1,
         "outcome": "crashed",
         "turns": null,
         "tool_errors": null,
