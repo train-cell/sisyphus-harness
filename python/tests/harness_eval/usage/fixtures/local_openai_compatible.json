@@ -1,0 +1,30 @@
+{
+  "header": {
+    "synthetic": true,
+    "dialect": "local_openai_compatible",
+    "sources": [
+      "https://github.com/ggml-org/llama.cpp/tree/master/tools/server",
+      "https://github.com/ml-explore/mlx-lm"
+    ],
+    "read_on": "2026-12-23",
+    "convention": "no cache numbers in the usage object",
+    "convention_verified": false,
+    "note": "Neither page was read in this session: the names are an assumption from the OpenAI-style shape these servers copy. No cache count is assumed. Unknown stays unknown. Local work is not billed; it is never free."
+  },
+  "cases": [
+    {
+      "name": "usage-without-cache-numbers",
+      "raw": {
+        "prompt_tokens": 512,
+        "completion_tokens": 64,
+        "total_tokens": 576
+      },
+      "expected": {
+        "input_uncached_tokens": null,
+        "input_cached_tokens": null,
+        "output_tokens": 64
+      },
+      "hand_calculation": "no cached count: both input counts unknown; output 64"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "header": {
+    "synthetic": true,
+    "dialect": "gemini_generate",
+    "sources": [
+      "https://aistudio.google.com/docs/caching"
+    ],
+    "read_on": "2026-12-23",
+    "convention": "implied, not stated: the page's example computes uncached as total input minus cached, so cachedContentTokenCount is inside promptTokenCount",
+    "convention_verified": false,
+    "note": "Field names read on the page above (usage.total_cached_tokens and usageMetadata.cachedContentTokenCount). The page never names promptTokenCount, so the GenerateContent field names are the documented usageMetadata names, read from memory and unverified. thoughtsTokenCount is reported as reasoning, outside candidatesTokenCount. ASSUMPTION: output_tokens is candidatesTokenCount plus thoughtsTokenCount, because thinking is billed at the output rate (not read in this session); reasoning_tokens reports the thoughts count on its own. If thoughtsTokenCount is missing, output is unknown."
+  },
+  "cases": [
+    {
+      "name": "cached-inside-with-thoughts",
+      "raw": {
+        "promptTokenCount": 1200,
+        "candidatesTokenCount": 80,
+        "thoughtsTokenCount": 30,
+        "totalTokenCount": 1310,
+        "cachedContentTokenCount": 1000
+      },
+      "expected": {
+        "input_uncached_tokens": 200,
+        "input_cached_tokens": 1000,
+        "output_tokens": 110,
+        "reasoning_tokens": 30
+      },
+      "hand_calculation": "fresh = 1200 - 1000 = 200; cached 1000; output = 80 candidates + 30 thoughts = 110; reasoning 30; total 1200 + 80 + 30 = 1310"
+    },
+    {
+      "name": "no-cached-count-means-unknown",
+      "raw": {
+        "promptTokenCount": 1200,
+        "candidatesTokenCount": 80,
+        "thoughtsTokenCount": 0
+      },
+      "expected": {
+        "input_uncached_tokens": null,
+        "input_cached_tokens": null,
+        "output_tokens": 80,
+        "reasoning_tokens": 0
+      },
+      "hand_calculation": "no cached count: split unknown; thoughts reported as 0 (a known zero), so output = 80 + 0 = 80"
+    }
+  ]
+}

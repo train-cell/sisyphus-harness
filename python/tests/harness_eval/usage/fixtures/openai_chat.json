@@ -1,0 +1,41 @@
+{
+  "header": {
+    "synthetic": true,
+    "dialect": "openai_chat",
+    "sources": ["https://developers.openai.com/api/reference/resources/chat"],
+    "read_on": "2026-12-23",
+    "convention": "unknown: the page says prompt_tokens is 'Number of tokens in the prompt' and cached_tokens is 'Cached tokens present in the prompt', and does not say whether cached is inside prompt_tokens",
+    "convention_verified": false,
+    "note": "Field names and descriptions read on the page above. Until the convention is stated, input_uncached_tokens stays null and the cached count is still reported. Hand-written numbers."
+  },
+  "cases": [
+    {
+      "name": "cached-reported",
+      "raw": {"prompt_tokens": 1000, "completion_tokens": 50, "total_tokens": 1050,
+              "prompt_tokens_details": {"cached_tokens": 400},
+              "completion_tokens_details": {"reasoning_tokens": 20}},
+      "expected": {"input_uncached_tokens": null, "input_cached_tokens": 400, "output_tokens": 50, "reasoning_tokens": 20},
+      "hand_calculation": "cached 400 is kept; the fresh count needs the convention, so it stays null; output 50; reasoning 20"
+    },
+    {
+      "name": "no-cache-details-means-unknown",
+      "raw": {"prompt_tokens": 1000, "completion_tokens": 50, "total_tokens": 1050},
+      "expected": {"input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": 50},
+      "hand_calculation": "no cached count: both input counts unknown; output 50 is known"
+    },
+    {
+      "name": "zero-cached-is-a-known-zero",
+      "raw": {"prompt_tokens": 1000, "completion_tokens": 50,
+              "prompt_tokens_details": {"cached_tokens": 0}},
+      "expected": {"input_uncached_tokens": null, "input_cached_tokens": 0, "output_tokens": 50},
+      "hand_calculation": "cached reported as 0 is a real zero, not unknown; fresh still needs the convention"
+    },
+    {
+      "name": "cached-larger-than-prompt-is-garbled",
+      "raw": {"prompt_tokens": 100, "completion_tokens": 5,
+              "prompt_tokens_details": {"cached_tokens": 400}},
+      "expected": {"input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": 5},
+      "hand_calculation": "400 cached cannot be inside 100 prompt tokens, so the input split is refused, not negative"
+    }
+  ]
+}
