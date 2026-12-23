@@ -85,7 +85,7 @@ comparison. The same goes for the names of variables and helper functions in it.
 | `2100-02-28 to 2100-03-01` | `2100 is not a leap year` |
 
 ```python
-from case_report import report             # Python: the function and its arguments
+from case_report import report  # Python: the function and its arguments
 from stats.core import window_sums
 
 report("size longer than the list", window_sums, [1, 2], 3)
