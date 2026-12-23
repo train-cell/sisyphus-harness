@@ -148,11 +148,12 @@ fn decide(
         By::Sessions(sessions) => ("sessions", sessions),
     };
     tx.execute(
-        "INSERT INTO memory_decisions (project_id, content_sha256, decision, decided_by, sessions_json, decided_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO memory_decisions (project_id, content_sha256, note_id, decision, decided_by, sessions_json, decided_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             note.project_id,
             note.content_sha256,
+            note.note_id,
             decision.text(),
             who,
             super::list_text(sessions),

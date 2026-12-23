@@ -53,16 +53,19 @@ CREATE VIRTUAL TABLE memory_fts USING fts5(
 INSERT INTO memory_fts (memory_fts, rank) VALUES ('secure-delete', 1);
 
 -- What was decided about a claim. These rows are no index: they outlive a rebuild, and they name the claim by its digest, so
--- another text, layer or project is another claim and waits again. The latest row counts.
+-- another text, layer or project is another claim and waits again. The latest row counts. The note is named only so that a forget
+-- finds the decisions about its earlier texts.
 CREATE TABLE memory_decisions (
   decision_id INTEGER PRIMARY KEY,
   project_id TEXT NOT NULL,
   content_sha256 TEXT NOT NULL CHECK (length(content_sha256) = 64),
+  note_id TEXT NOT NULL,
   decision TEXT NOT NULL CHECK (decision IN ('confirmed', 'rejected')),
   decided_by TEXT NOT NULL CHECK (decided_by IN ('owner', 'system', 'sessions')),
   sessions_json TEXT NOT NULL,     -- the sessions in which the claim was seen, when they decided
   decided_at TEXT NOT NULL
 );
 CREATE INDEX idx_memory_decisions ON memory_decisions(project_id, content_sha256);
+CREATE INDEX idx_memory_decisions_note ON memory_decisions(note_id);
 CREATE TRIGGER memory_decisions_stay BEFORE UPDATE ON memory_decisions
 BEGIN SELECT RAISE(ABORT, 'a decision about a note never changes'); END;

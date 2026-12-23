@@ -311,21 +311,23 @@ fn remove(tx: &Transaction<'_>, note_id: &str) -> Result<i64> {
 }
 
 fn forget(tx: &Transaction<'_>, project: &str, note_id: &str) -> Result<i64> {
+    let is_here: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM memory_notes WHERE note_id = ?1 AND project_id = ?2)",
+        [note_id, project],
+        |row| row.get(0),
+    )?;
+    // The claim as it is now, whoever it was confirmed for, and every earlier text of this note. A note that is here may have been
+    // in another project before. One that is not here may belong to another project, which keeps its decisions.
     tx.execute(
-        "DELETE FROM memory_decisions WHERE project_id = ?1
-           AND content_sha256 = (SELECT content_sha256 FROM memory_notes WHERE note_id = ?2 AND project_id = ?1)",
-        [project, note_id],
+        "DELETE FROM memory_decisions WHERE (note_id = ?2 AND (project_id = ?1 OR ?3)) OR (project_id = ?1
+           AND content_sha256 = (SELECT content_sha256 FROM memory_notes WHERE note_id = ?2 AND project_id = ?1))",
+        params![project, note_id, is_here],
     )?;
     // The answers that are kept for repeated commands hold titles, paths and reasons.
     tx.execute(
         "DELETE FROM commands WHERE method >= 'memory.' AND method < 'memory/' AND status = 'done'
            AND instr(answer_json, ?1) > 0",
         [note_id],
-    )?;
-    let is_here: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM memory_notes WHERE note_id = ?1 AND project_id = ?2)",
-        [note_id, project],
-        |row| row.get(0),
     )?;
     if is_here { remove(tx, note_id) } else { Ok(0) }
 }

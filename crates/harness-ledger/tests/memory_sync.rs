@@ -274,6 +274,51 @@ fn a_forgotten_note_leaves_no_word_and_no_decision_behind() {
 }
 
 #[test]
+fn a_forgotten_note_takes_the_yes_to_its_earlier_texts_and_projects_along() {
+    let (_home, ledger) = fresh();
+    let first = note("20_semantic/port.md", "Θύρα", "Η θύρα είναι 4400.");
+    let elsewhere = NoteDraft {
+        project_id: "project-two".into(),
+        ..first.clone()
+    };
+    let now = NoteDraft {
+        body: "Η θύρα είναι 4470.".into(),
+        ..first.clone()
+    };
+    let other = note("20_semantic/other.md", "Άλλο", "Μένει όπως είναι.");
+    confirmed(&ledger, &other);
+    let forget = |project: &str| SyncRequest {
+        project_id: project.into(),
+        present: None,
+        notes: None,
+        forget: Some(vec!["note-port".into()]),
+    };
+    for after_it_left in [false, true] {
+        confirmed(&ledger, &elsewhere);
+        confirmed(&ledger, &first);
+        confirmed(&ledger, &now);
+        if after_it_left {
+            // The file was deleted by hand before.
+            sync(&ledger, Some(&[&other]), &[]);
+        }
+        index_sync(&ledger, &forget(PROJECT)).unwrap();
+        for text in [&first, &now] {
+            assert!(put(&ledger, text).probation, "{}", text.body);
+        }
+        if !after_it_left {
+            assert!(put(&ledger, &elsewhere).probation);
+        }
+        index_sync(&ledger, &forget("project-two")).unwrap();
+        index_sync(&ledger, &forget(PROJECT)).unwrap();
+        assert!(!memory::get(&ledger, "note-other").unwrap().probation);
+    }
+    // Another project cannot take the yes away.
+    confirmed(&ledger, &first);
+    index_sync(&ledger, &forget("project-two")).unwrap();
+    assert!(!put(&ledger, &first).probation);
+}
+
+#[test]
 fn a_forgotten_note_is_not_called_gone_while_a_reader_holds_its_words() {
     let (home, ledger) = fresh();
     let secret = "κωδικόςσεφ9147";
