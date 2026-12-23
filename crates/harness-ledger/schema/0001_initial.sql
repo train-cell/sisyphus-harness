@@ -476,6 +476,14 @@ CREATE TABLE blob_refs (
   PRIMARY KEY (sha256, owner_kind, owner_id)
 );
 
+-- 16b. Access to blob content, one row per project that may read it (decision 0002, "Blobs and projects").
+-- blobs.project_id names the first project that stored the content; a read needs a row for the caller's project.
+CREATE TABLE blob_access (
+ sha256 TEXT NOT NULL REFERENCES blobs(sha256),
+ project_id TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ PRIMARY KEY (sha256, project_id)
+);
 -- 17. Indexes for the lookups of the ledger modules (added to Appendix A).
 CREATE UNIQUE INDEX idx_budget_attempt ON budget_entries(run_id, attempt);
 CREATE INDEX idx_runs_parent ON runs(parent_run_id);

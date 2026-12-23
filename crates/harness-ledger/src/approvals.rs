@@ -204,7 +204,7 @@ pub fn decide(
         Decision::Approve => ApprovalStatus::Approved,
         Decision::Deny => ApprovalStatus::Denied,
     };
-    ledger.write(|tx| {
+    let result = ledger.write(|tx| {
         let current = load(tx, approval_id)?;
         if current.principal != principal {
             return Err(LedgerError::ApprovalRequired(
@@ -215,10 +215,7 @@ pub fn decide(
             return Err(LedgerError::CommandConflict);
         }
         if current.expires_at_utc <= now {
-            tx.execute(
-                "UPDATE pending_approvals SET status = 'expired' WHERE approval_id = ?1",
-                [approval_id],
-            )?;
+            // The refusal rolls this transaction back; the expiry is recorded by `mark_expired` below.
             return Err(LedgerError::ApprovalExpired);
         }
         // The compare-and-set: only a row that is still pending changes.
@@ -231,6 +228,21 @@ pub fn decide(
             return Err(LedgerError::CommandConflict);
         }
         load(tx, approval_id)
+    });
+    if let Err(LedgerError::ApprovalExpired) = result {
+        mark_expired(ledger, approval_id)?;
+    }
+    result
+}
+
+/// Records that a pending approval ran out of time. Its own transaction, so that the refusal does not undo it.
+fn mark_expired(ledger: &Ledger, approval_id: &str) -> Result<()> {
+    ledger.write(|tx| {
+        tx.execute(
+            "UPDATE pending_approvals SET status = 'expired' WHERE approval_id = ?1 AND status = 'pending'",
+            [approval_id],
+        )?;
+        Ok(())
     })
 }
 

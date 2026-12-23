@@ -45,6 +45,14 @@ pub fn open_at(path: &std::path::Path) -> Ledger {
 }
 
 /// A fresh ledger in a new temporary home.
+/// A fresh home whose clock the test can move.
+pub fn fresh_clocked() -> (Home, Ledger, Arc<FixedClock>) {
+    let home = Home::new();
+    let clock = Arc::new(FixedClock::new(START_MS));
+    let ledger = Ledger::open(&home.ledger_path(), clock.clone(), Arc::new(FixedIds::new())).unwrap();
+    (home, ledger, clock)
+}
+
 pub fn fresh() -> (Home, Ledger) {
     let home = Home::new();
     let ledger = open_at(&home.ledger_path());
@@ -123,4 +131,30 @@ pub fn receipt(run: &str, terminal: &str, reason: Option<&str>, checks: &[(&str,
         value["state_reason"] = json!(reason);
     }
     value
+}
+
+/// Creates a session through the sessions module, so that tests do not depend on its table layout.
+pub fn seed_session_on(ledger: &Ledger, session: &str) {
+    use harness_ledger::sessions::{self, NewSession};
+    use harness_protocol::contracts_generated::run_generated::{RunMode, Surface};
+    sessions::create(
+        ledger,
+        &NewSession {
+            session_id: Some(session.into()),
+            surface: Surface::Tui,
+            mode: RunMode::Ask,
+            model_profile: "profile-one".into(),
+            project_id: Some("project-one".into()),
+            repo_root: None,
+            worktree_path: None,
+            git_branch: None,
+        },
+    )
+    .unwrap();
+}
+
+/// The SHA-256 of some text, in lowercase hex. The tests compute their own digests, as an outside caller would.
+pub fn hash_of(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
 }

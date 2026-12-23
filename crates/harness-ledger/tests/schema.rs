@@ -143,3 +143,34 @@ fn greek_text_is_stored_as_written() {
         .unwrap();
     assert_eq!(stored, text);
 }
+
+/// The one table that the ledger adds beyond Appendix A. Decision 0002 ("Blobs and projects") adds it, because
+/// one content can be stored by several projects and Appendix A has one row per content.
+const EXTRA_TABLES: [&str; 1] = ["blob_access"];
+
+#[test]
+fn the_only_table_beyond_appendix_a_is_blob_access_by_decision_0002() {
+    let sql = plan_sql();
+    let (tables, _) = plan_shape(&sql);
+    let (home, _ledger) = fresh();
+    let connection = raw(&home);
+    let mut statement = connection
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .unwrap();
+    let names: Vec<String> = statement
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    // FTS5 keeps its own shadow tables; they belong to the virtual tables of the plan.
+    let shadow = |name: &str| {
+        (name.starts_with("memory_fts_") || name.starts_with("session_fts_")) && !tables.contains_key(name)
+    };
+    let mut extra: Vec<String> = names
+        .iter()
+        .filter(|name| !tables.contains_key(name.as_str()) && !shadow(name) && name.as_str() != "schema_migrations")
+        .cloned()
+        .collect();
+    extra.sort();
+    assert_eq!(extra, EXTRA_TABLES.map(str::to_owned).to_vec(), "decision 0002 is the only reason for an extra table");
+}
