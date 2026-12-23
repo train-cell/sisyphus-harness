@@ -1,0 +1,154 @@
+/**
+ * After an edit, only the problems that the edit has caused (plan §7.1 step 6). The language server first gets the old text of
+ * the files and then the new one, and what it says about both is compared. Files that use the changed ones are looked at too,
+ * because a changed function breaks its callers and not itself.
+ */
+import { join } from "node:path";
+import { type Clock, systemClock, type TaskContract } from "@harness/runtime";
+import { codeOf, messageOf, ToolError } from "../errors.ts";
+import type { Change, EditWatch } from "../files/edit-watch.ts";
+import { readTextFile } from "../files/text-file.ts";
+import type { KernelAccess } from "../kernel/access.ts";
+import { oneLine } from "../text.ts";
+import type { CodeAccess } from "./access.ts";
+import { languageOf } from "./languages.ts";
+import { type LineMap, lineMap } from "./line-map.ts";
+import { described, newProblems, type Problem } from "./problems.ts";
+import type { LanguageServers } from "./servers.ts";
+
+/** The model waits so long for the word of a server. One that is still starting goes on, and the next edit finds it ready. */
+const PATIENCE_MS = 10_000;
+const MOST_USERS = 5;
+const MOST_BYTES = 1 << 20;
+
+export interface WatchOptions {
+  readonly contract: Pick<TaskContract, "project">;
+  readonly kernel: Pick<KernelAccess, "check">;
+  readonly code: Pick<CodeAccess, "impact">;
+  readonly servers: LanguageServers;
+  readonly clock?: Clock;
+  readonly patienceMs?: number;
+}
+
+export class DiagnosticsWatch implements EditWatch {
+  readonly #options: WatchOptions;
+  readonly #clock: Clock;
+  readonly #patienceMs: number;
+  /** One look at a time for each language: a server has one text for each file. */
+  readonly #last = new Map<string, Promise<unknown>>();
+
+  constructor(options: WatchOptions) {
+    this.#options = options;
+    this.#clock = options.clock ?? systemClock;
+    this.#patienceMs = options.patienceMs ?? PATIENCE_MS;
+  }
+
+  async after(changes: readonly Change[], signal: AbortSignal): Promise<string | null> {
+    if (signal.aborted) return null;
+    const byLanguage = Map.groupBy(changes, ({ path }) => languageOf(path)?.server ?? "");
+    byLanguage.delete("");
+    const said = [...byLanguage].map(([name, mine]) => this.#look(name, mine, signal));
+    const answers = (await Promise.all(said)).filter((text) => text !== null);
+    return answers.length === 0 ? null : answers.join("\n");
+  }
+
+  async #look(
+    name: string,
+    changes: readonly Change[],
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    const over = new AbortController();
+    const both = AbortSignal.any([signal, over.signal]);
+    const before = this.#last.get(name) ?? Promise.resolve();
+    const work = before.then(() => this.#twice(name, changes, both));
+    this.#last.set(
+      name,
+      work.catch(() => undefined), // intentionally ignored: the answer below is made of it
+    );
+    const late = Promise.withResolvers<never>();
+    const stopTimer = this.#clock.after(this.#patienceMs, () => {
+      late.reject(new ToolError("ERR_CODE_SERVER_SLOW", "it needs more time", "none"));
+    });
+    const onAbort = () => late.reject(new ToolError("ERR_TOOL_STOPPED", "it was stopped", "none"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      return described(await Promise.race([work, late.promise]));
+    } catch (error) {
+      if (signal.aborted) return null;
+      // The change is made. Whoever reads the answer must not take silence for "nothing is broken".
+      const why = oneLine(messageOf(error), 200);
+      return `[Not known whether this change causes problems: the language server for ${name} gave no answer. ${why}]`;
+    } finally {
+      stopTimer();
+      signal.removeEventListener("abort", onAbort);
+      over.abort();
+    }
+  }
+
+  /** A server that breaks at the first look gets a second one, after a new start. */
+  async #twice(name: string, changes: readonly Change[], signal: AbortSignal): Promise<Problem[]> {
+    try {
+      return await this.#compare(name, changes, signal);
+    } catch (error) {
+      if (signal.aborted || codeOf(error, "") !== "ERR_CODE_SERVER_ENDED") throw error;
+      return this.#compare(name, changes, signal);
+    }
+  }
+
+  async #compare(
+    name: string,
+    changes: readonly Change[],
+    signal: AbortSignal,
+  ): Promise<Problem[]> {
+    const server = await this.#options.servers.get(name);
+    if (server === null || signal.aborted) return [];
+    const limits = { ms: this.#patienceMs, signal };
+    const users = await this.#users(name, changes, signal);
+    for (const [path, text] of users) server.know(path, text);
+    const old = changes.flatMap(({ path, before }) => (before === null ? [] : [[path, before]]));
+    for (const [path = "", text = ""] of old) server.know(path, text);
+    const known = [...old.map(([path = ""]) => path), ...users.keys()];
+    const before = await server.problems(known, limits);
+    for (const { path, after } of changes) server.know(path, after);
+    server.written(changes.map(({ path, before }) => ({ path, isNew: before === null })));
+    const all = [...changes.map(({ path }) => path), ...users.keys()];
+    const after = await server.problems(all, limits);
+    // Others can change any file at any time, so the server goes on with what lies on the disk.
+    for (const path of all) server.forget(path);
+    const maps = new Map<string, LineMap>(
+      changes.map(({ path, before, after }) => [path, lineMap(before ?? "", after)]),
+    );
+    return newProblems(before, after, (path) => maps.get(path) ?? ((line) => line));
+  }
+
+  /** Some files that use the changed ones, as far as this run may read them. Without the graph there are none. */
+  async #users(
+    name: string,
+    changes: readonly Change[],
+    signal: AbortSignal,
+  ): Promise<Map<string, string>> {
+    const { code, contract, kernel } = this.#options;
+    const { root } = contract.project;
+    const mine = changes.filter(({ before }) => before !== null).map(({ path }) => path);
+    const users = new Map<string, string>();
+    if (mine.length === 0) return users;
+    try {
+      const { callers, tests, more_test_files } = await code.impact({ paths: mine }, 1, signal);
+      const found = [...callers, ...tests].map(({ path }) => path);
+      const others = new Set([...found, ...more_test_files]);
+      for (const path of others) {
+        if (users.size >= MOST_USERS) break;
+        if (mine.includes(path) || languageOf(path)?.server !== name) continue;
+        const absolute = join(root, path);
+        const request = { permission: "fs_read", tool_class: "read", paths: [absolute] } as const;
+        const { verdict } = await kernel.check({ ...request, paths: [absolute] }, signal);
+        if (verdict !== "allow") continue;
+        const file = await readTextFile({ absolute, relative: path });
+        if (file !== null && file.text.length <= MOST_BYTES) users.set(path, file.text);
+      }
+    } catch {
+      // intentionally ignored: the changed files themselves are looked at in any case
+    }
+    return users;
+  }
+}

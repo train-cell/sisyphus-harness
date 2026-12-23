@@ -158,8 +158,8 @@ describe("edits by line number", () => {
       { from: 1, text: "1\n2\n3" },
       { from: 3, text: "C" },
     ];
-    const { changed } = lineNumbers.apply(file, { digest: file.sha256, edits });
-    expect(changed).toEqual({ from: 1, to: 5 });
+    const { near } = lineNumbers.apply(file, { digest: file.sha256, edits });
+    expect(near.map(({ mark, text }) => mark + text)).toEqual(["11", "22", "33", "4b", "5C", "6d"]);
   });
 });
 
