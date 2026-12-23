@@ -64,16 +64,17 @@ fn recorded(connection: &Connection, run_id: &str) -> Result<(OriginId, Option<S
     Ok((enum_of(&origin)?, parent))
 }
 
-/// The origin of a run, then those of every run above it. A run in a session of an evaluation is work of an evaluation,
-/// whatever it said.
+/// The origin of a run, then those of every run above it. A run in a session of an evaluation or of the calendar is work of an
+/// evaluation or of the calendar, whatever it said.
 pub fn origins_in(connection: &Connection, run_id: &str) -> Result<Vec<OriginId>> {
     let mut origins = Vec::new();
     let mut next = Some(run_id.to_owned());
     while let Some(run_id) = next {
         let (origin, parent) = recorded(connection, &run_id)?;
         origins.push(origin);
-        if origin != OriginId::EvalRun && surface_of(connection, &run_id)? == Surface::Eval {
-            origins.push(OriginId::EvalRun);
+        let of_session = of_surface(surface_of(connection, &run_id)?);
+        if of_session != OriginId::User && of_session != origin {
+            origins.push(of_session);
         }
         next = parent;
     }
@@ -119,17 +120,13 @@ pub fn is_for_a_person(
         let Some(surface) = surface else {
             return Ok(true);
         };
-        let surface: Surface = enum_of(&surface)?;
         let mut origins = match parent_run_id {
             Some(parent) => origins_in(connection, parent)?,
             None => Vec::new(),
         };
-        origins.extend(match (stated, parent_run_id) {
-            (Some(origin), _) => Some(origin),
-            (None, Some(_)) => None,
-            (None, None) => Some(of_surface(surface)),
-        });
-        Ok(surface != Surface::Eval && origins.iter().all(|origin| *origin == OriginId::User))
+        origins.extend(stated);
+        origins.push(of_surface(enum_of(&surface)?));
+        Ok(origins.iter().all(|origin| *origin == OriginId::User))
     })
 }
 

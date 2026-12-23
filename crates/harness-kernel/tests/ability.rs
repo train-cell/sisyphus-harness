@@ -271,3 +271,21 @@ fn a_run_below_takes_over_the_place_of_the_run_that_waits_for_it() {
         "ERR_PAUSED"
     );
 }
+
+/// The session of the calendar says what a run is for. What the run says about itself does not make it a run of a person.
+#[test]
+fn a_scheduled_run_that_calls_itself_one_of_a_person_waits_for_room_too() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    ok(
+        &mut system,
+        "ability.record_hardware",
+        measured([1, 1, 1, 1]),
+    );
+    session(&mut system, "sess-cron", "cron");
+    let run = |id: &str| contract(id, "sess-cron", "/Users/example/p", json!({}));
+    submit(&mut system, run("run-1"), json!({"origin_id": "user"}));
+    let second = json!({"command_id": "cmd-2", "contract": run("run-2"), "origin_id": "user"});
+    assert_eq!(refused(&mut system, "run.submit", second), "ERR_PAUSED");
+}

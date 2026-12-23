@@ -31,7 +31,7 @@ Plan §10.6 ignores work of the harness for itself "and all their descendants". 
 and nothing else: the ledger reads the origin of that run and of every run above it. A client cannot state an origin when it asks
 for a trial. It states one only when it creates a run (`run.submit`), once. A run that says nothing has the origin of its parent,
 or without a parent the one of its session: `cron` is `cron_run`, `eval` is `eval_run`, everything else is `user`. A run in a session
-of an evaluation is work of an evaluation, whatever it said. The kill switch is asked in the same function, so no caller can
+of an evaluation or of the calendar is work of that, whatever it said. The kill switch is asked in the same function, so no caller can
 begin a trial without it.
 
 ## Limits that nobody wrote
