@@ -243,7 +243,16 @@ pub(super) fn run(
     warden: Option<&Warden>,
 ) -> Result<Outcome> {
     let mut watched = warden.map(|warden| warden.start(folder)).transpose()?;
-    let outcome = run_watched(wall, plan, folder, stop, watched.as_mut())?;
+    let outcome = run_watched(wall, plan, folder, stop, watched.as_mut());
+    // Also after an error: the command may have done something before it.
+    let has_run = !matches!(&outcome, Ok(outcome) if outcome.duration.is_zero());
+    let aside = if has_run {
+        plan.kept.put_aside()
+    } else {
+        Ok(())
+    };
+    let outcome = outcome?;
+    aside?;
     if let Some(watched) = watched {
         watched.dismiss();
     }

@@ -8,6 +8,7 @@ pub mod bridge;
 pub mod bwrap;
 mod folder;
 mod git;
+mod kept;
 mod members;
 mod names;
 mod overlay;
@@ -28,6 +29,7 @@ pub use streams::only_streams;
 pub use warden::Warden;
 
 use crate::error::Result;
+use crate::rules::Pattern;
 use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
@@ -85,7 +87,10 @@ pub struct SandboxSpec {
     /// Parts that it can neither read nor change: private and sealed inputs.
     pub hidden: Vec<PathBuf>,
     /// Patterns of files that nobody reads, with their exceptions (`Engine::unreadable`).
-    pub unreadable: Vec<(String, Vec<String>)>,
+    pub unreadable: Vec<Pattern>,
+    /// Patterns of files that stay as they are, with their exceptions (`Engine::unwritable`). What nobody reads is one of them, unless
+    /// the same pattern stands here with other exceptions.
+    pub unwritable: Vec<Pattern>,
     /// Only names from the list in `plan.rs` are accepted.
     pub environment: BTreeMap<String, String>,
     /// The port of the recording proxy on the loopback address. Without it there is no network at all.
@@ -108,6 +113,7 @@ impl SandboxSpec {
             protected: Vec::new(),
             hidden: Vec::new(),
             unreadable: Vec::new(),
+            unwritable: Vec::new(),
             environment: BTreeMap::new(),
             proxy_port: None,
             input: Vec::new(),

@@ -4,7 +4,7 @@ use super::target::{class_may, covers_path, host_and_port, scopes};
 use super::{CommandLine, Decision, Request, Ring, RunRights};
 use crate::error::{Code, Result, TrustError};
 use crate::paths::{Access, CheckedPath, PathGuard};
-use crate::rules::{Hit, RuleSet, Verdict};
+use crate::rules::{Hit, Pattern, RuleSet, Verdict};
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::organ_generated::PermissionName;
 use harness_protocol::contracts_generated::run_generated::RunMode;
@@ -64,8 +64,15 @@ impl Engine {
 
     /// The files that no rule set lets anyone read, for the sandbox: patterns with their exceptions.
     #[must_use]
-    pub fn unreadable(&self) -> Vec<(String, Vec<String>)> {
+    pub fn unreadable(&self) -> Vec<Pattern> {
         self.rules.iter().flat_map(RuleSet::unreadable).collect()
+    }
+
+    /// The files that no command changes, for the sandbox (`RuleSet::unwritable`).
+    #[must_use]
+    pub fn unwritable(&self, with_yes: bool) -> Vec<Pattern> {
+        let sets = self.rules.iter();
+        sets.flat_map(|set| set.unwritable(with_yes)).collect()
     }
 
     /// Decides about a request as it came in. What is not known is denied.

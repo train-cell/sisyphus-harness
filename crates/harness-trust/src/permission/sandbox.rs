@@ -2,7 +2,7 @@
 //! of a command; what its programs really change is held here.
 
 use super::target::{covers_path, scopes};
-use super::{CommandLine, Decision, Engine, Request};
+use super::{CommandLine, Decision, Engine, Request, Ring};
 use crate::error::{Code, Result, TrustError};
 use crate::rules::Verdict;
 use crate::sandbox::SandboxSpec;
@@ -17,9 +17,14 @@ impl Engine {
     /// The run can change the places of `editable_scope` and nothing else in the project. In mode `plan` it changes nothing,
     /// and in mode `ask` only a command that somebody was asked about does. Build tools write to `results`, which the caller
     /// sets to a folder outside the project.
+    ///
+    /// What a rule refuses to write and what only a person may answer as Ring 2B stays as it is, whatever the command does. A command that
+    /// was a question of Ring 2B itself, and got its yes, may change the second kind.
     pub fn sandbox_spec(&self, request: &Request, decision: Decision) -> Result<SandboxSpec> {
         let own = self.check(request);
         let was_asked = own.verdict == Verdict::Ask;
+        // Only a person can have answered this (`Decision::answered`).
+        let was_about_ring_2b = was_asked && own.ring == Some(Ring::Ring2b);
         if own.verdict == Verdict::Deny {
             own.into_result()?;
         }
@@ -52,6 +57,7 @@ impl Engine {
         spec.protected = self.guard.read_only_places();
         spec.hidden = self.guard.hidden_places();
         spec.unreadable = self.unreadable();
+        spec.unwritable = self.unwritable(was_about_ring_2b);
         Ok(spec)
     }
 

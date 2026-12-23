@@ -4,7 +4,7 @@ use super::engine::{by_hit, refused, strictest};
 use super::harmless::{DEVICES, is_harmless_place};
 use super::{CommandLine, Decision, Engine, Ring};
 use crate::error::Code;
-use crate::paths::Access;
+use crate::paths::{Access, CheckedPath};
 use crate::rules::command::{Folders, Part, Script, Word, program, read_argv, read_shell};
 use crate::rules::{DELETERS, Verdict, hidden_ring3, ring3_reason, strictest as strictest_rule};
 use harness_protocol::contracts_generated::run_generated::RunMode;
@@ -96,7 +96,8 @@ struct Judge<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Use {
     Folder,
-    Name,
+    /// Nobody knows of the command that it only reads (`true`), or the rules say so.
+    Name(bool),
     Write,
     /// The places of `find` are searched, those of `rm` go away themselves. The name can be the clear beginning of a pattern.
     Delete {
@@ -184,12 +185,19 @@ impl Judge<'_> {
         all.extend(self.folder(part));
         let name = program(first);
         if !part.wrapper && !TALKERS.contains(&name.as_str()) {
-            all.extend(self.arguments(part, &name));
+            all.extend(self.arguments(part, &name, !self.only_reads(part)));
         }
         all.extend(self.deletion(part, &name));
         // There is always one: the program itself.
         strictest(all.into_iter())
             .unwrap_or_else(|| self.question("core:unclear", "there is no command in it"))
+    }
+
+    /// True when a rule allows this command and says that it changes nothing.
+    fn only_reads(&self, part: &Part) -> bool {
+        let sets = self.engine.rules.iter();
+        strictest_rule(sets.filter_map(|set| set.judge_command(part)))
+            .is_some_and(|hit| hit.verdict == Verdict::Allow && hit.reads_only)
     }
 
     /// The program and its rule.
@@ -283,7 +291,7 @@ impl Judge<'_> {
         }
         if access == Access::Read {
             let decision = if word.fixed && !word.home {
-                self.named(part, &word.text)
+                self.named(part, &word.text, false)
             } else {
                 Some(self.unknown_place())
             };
@@ -312,7 +320,7 @@ impl Judge<'_> {
     }
 
     /// The places that the arguments name.
-    fn arguments(&self, part: &Part, name: &str) -> Option<Decision> {
+    fn arguments(&self, part: &Part, name: &str, changes: bool) -> Option<Decision> {
         let patterns = PATTERNS
             .iter()
             .find(|(program, _)| *program == name)
@@ -334,38 +342,64 @@ impl Judge<'_> {
             if !word.fixed || word.home {
                 continue;
             }
-            all.extend(self.named(part, text));
+            all.extend(self.named(part, text, changes));
             // `--file=x`, `-fx` and `-rnfx`
             if let Some((_, value)) = text.split_once('=') {
-                all.extend(self.named(part, value));
+                all.extend(self.named(part, value, changes));
             }
             if let Some(value) = text.strip_prefix('-').filter(|rest| !rest.starts_with('-')) {
                 let starts = value.char_indices().skip(1).take(MAX_JOINED);
-                all.extend(starts.filter_map(|(at, _)| self.named(part, &value[at..])));
+                all.extend(starts.filter_map(|(at, _)| self.named(part, &value[at..], changes)));
             }
         }
         strictest(all.into_iter())
     }
 
-    /// What is to say about a word that may be a path. Nothing when it is a harmless place or no path at all.
-    fn named(&self, part: &Part, text: &str) -> Option<Decision> {
+    /// What is to say about a word that may be a path. Nothing when it is a harmless place or no path at all. A file that needs a person
+    /// before it changes is a question when the command may change it (`changes`): the sandbox opens it only after that yes.
+    fn named(&self, part: &Part, text: &str, changes: bool) -> Option<Decision> {
         let is_no_file = text.is_empty() || text.contains("://");
         if is_no_file || is_harmless_place(text, self.engine.guard.root()) {
             return None;
         }
-        self.once(Use::Name, part, text, || self.look_at(part, text))
+        self.once(Use::Name(changes), part, text, || {
+            self.look_at(part, text, changes)
+        })
     }
 
-    fn look_at(&self, part: &Part, text: &str) -> Option<Decision> {
+    /// The question of Ring 2B about a file, or about a folder that holds only such files.
+    fn runs_by_itself(&self, found: &CheckedPath) -> Option<Decision> {
+        // Most names are files that are there, and those hold nothing.
+        let inside = found.path.is_dir().then(|| {
+            let mut inside = found.clone();
+            inside.relative.push_str("/x");
+            inside
+        });
+        std::iter::once(found)
+            .chain(&inside)
+            .filter_map(|path| self.engine.path_rule(path, Access::Write))
+            .find(|decision| decision.ring == Some(Ring::Ring2b))
+            .map(|decision| {
+                if self.plans() {
+                    Engine::plan_refusal()
+                } else {
+                    decision
+                }
+            })
+    }
+
+    fn look_at(&self, part: &Part, text: &str, changes: bool) -> Option<Decision> {
         let places = self.places(part, text)?;
         let all =
             places
                 .iter()
                 .filter_map(|place| match self.engine.guard.check(place, Access::Read) {
-                    Ok(found) => self
-                        .engine
-                        .path_rule(&found, Access::Read)
-                        .filter(|decision| decision.verdict != Verdict::Allow),
+                    Ok(found) => {
+                        let by_rule = self.engine.path_rule(&found, Access::Read);
+                        let by_rule = by_rule.filter(|decision| decision.verdict != Verdict::Allow);
+                        let by_ring = changes.then(|| self.runs_by_itself(&found)).flatten();
+                        strictest(by_rule.into_iter().chain(by_ring))
+                    }
                     Err(error) => match error.code() {
                         Code::PathProtected | Code::Ring0 | Code::PathHardLink => {
                             Some(refused(&error))
