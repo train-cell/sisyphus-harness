@@ -22,6 +22,7 @@ pub mod evolution;
 pub mod fault;
 pub mod flags;
 pub mod handoffs;
+pub mod hardware;
 pub mod ids;
 pub mod journal;
 mod ledger;

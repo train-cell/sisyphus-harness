@@ -51,6 +51,12 @@
         "value": 81,
         "unit": "percent",
         "spread": null
+      },
+      {
+        "reading_id": "memory_total",
+        "value": 137438953472,
+        "unit": "bytes",
+        "spread": null
       }
     ],
     "limits": {

@@ -42,6 +42,26 @@
         "limit": "runs",
         "reading_id": null,
         "text": "Nothing was measured for it, so a careful number is used."
+      },
+      {
+        "limit": "sandboxes",
+        "reading_id": null,
+        "text": "Nothing was measured for it, so a careful number is used."
+      },
+      {
+        "limit": "test_jobs",
+        "reading_id": null,
+        "text": "Nothing was measured for it, so a careful number is used."
+      },
+      {
+        "limit": "cron_jobs",
+        "reading_id": null,
+        "text": "Nothing was measured for it, so a careful number is used."
+      },
+      {
+        "limit": "local_model_bytes",
+        "reading_id": null,
+        "text": "Nobody can say how much memory is free."
       }
     ],
     "heat_before": null,
