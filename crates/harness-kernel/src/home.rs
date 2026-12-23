@@ -110,3 +110,18 @@ fn check(path: &Path) -> Result<(), HomeError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The root of the disk belongs to the system. It is only looked at here.
+    #[test]
+    fn a_folder_of_another_user_is_refused_before_anything_is_made_in_it() {
+        let refused = check(Path::new("/"));
+        assert!(
+            matches!(&refused, Err(HomeError::OtherOwner(path)) if path == Path::new("/")),
+            "{refused:?}"
+        );
+    }
+}

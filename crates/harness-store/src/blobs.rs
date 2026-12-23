@@ -292,11 +292,11 @@ impl BlobStore {
     }
 
     /// Opens a blob file for reading. The link is not followed, and what is opened must be a regular
-    /// file. A missing file or a link is damage.
+    /// file. A missing file or a link is damage. The open does not wait, because a pipe at the path would hold it.
     fn open_blob(&self, digest: &str) -> Result<File, StoreError> {
         let file = OpenOptions::new()
             .read(true)
-            .custom_flags(OFlag::O_NOFOLLOW.bits())
+            .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits())
             .open(self.root.join(digest))
             .map_err(|error| match error.kind() {
                 io::ErrorKind::NotFound => corrupt("an indexed blob is missing from the disk"),

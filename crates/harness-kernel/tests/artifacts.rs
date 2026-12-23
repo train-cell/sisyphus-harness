@@ -113,6 +113,18 @@ fn staging_refuses_the_owner_a_path_outside_the_candidates_and_a_wrong_manifest(
         json!({"candidate": "../escape", "manifest": manifest}),
     );
     assert_eq!(code(&escape), json!("ERR_ARTIFACT_PATH"), "{escape}");
+    // A file is no candidate, and what stands behind a link is not read, also when it lies in the home.
+    let candidates = home.path().join("candidates");
+    std::fs::write(candidates.join("a-file"), "x").expect("a file");
+    std::os::unix::fs::symlink(candidates.join("tool-b"), candidates.join("a-link"))
+        .expect("a link");
+    for name in ["a-file", "a-link", "nobody"] {
+        let refused = system.call(
+            "store.stage_candidate",
+            json!({"candidate": name, "manifest": manifest}),
+        );
+        assert_eq!(code(&refused), json!("ERR_NOT_FOUND"), "{name}: {refused}");
+    }
     let mut extra = manifest.clone();
     extra["surprise"] = json!(true);
     let unknown = system.call(

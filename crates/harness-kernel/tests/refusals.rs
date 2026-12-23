@@ -60,6 +60,47 @@ fn an_entry_id_that_the_table_refuses_is_a_contract_rule_on_purpose() {
     assert_refused_by_field(&refused, "entry_id");
 }
 
+/// Reads have members without a contract type. Each is checked, and the refusal names it.
+#[test]
+fn a_member_of_a_read_that_is_out_of_range_is_named() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let digest = "ab".repeat(32);
+    let range = |length: u64| json!({"sha256": digest, "project_id": "home", "length": length});
+    for (method, params, code, member) in [
+        (
+            "store.get_blob",
+            range((1 << 20) + 1),
+            "ERR_SCHEMA_RANGE",
+            "/length",
+        ),
+        (
+            "run.events",
+            json!({"run_id": "r", "follow": "yes"}),
+            "ERR_SCHEMA_TYPE",
+            "/follow",
+        ),
+        (
+            "run.events",
+            json!({"run_id": "r", "after_seq": -1}),
+            "ERR_SCHEMA_RANGE",
+            "/after_seq",
+        ),
+        (
+            "run.events",
+            json!({"run_id": "r", "limit": 501}),
+            "ERR_SCHEMA_RANGE",
+            "/limit",
+        ),
+    ] {
+        let refused = system.call(method, params);
+        assert_eq!(refused["error"]["data"]["code"], json!(code), "{refused}");
+        let text = refused["error"]["message"].as_str().expect("a message");
+        assert!(text.contains(member), "{member}: {refused}");
+    }
+}
+
 /// A value that a contract refuses inside a write names the member too, so that the caller knows what to change.
 #[test]
 fn a_value_that_a_contract_refuses_is_named_by_its_member() {
