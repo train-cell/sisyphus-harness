@@ -9,6 +9,7 @@ use crate::methods::{self, Context, Handler};
 use crate::reply::{self, Reply};
 use crate::table::{self, Repeat, Scope, State, Who};
 use crate::tokens::{RunClaims, TokenError};
+use crate::workers::Presence;
 use harness_ledger::runs;
 use harness_protocol::contracts_generated::rpc_generated::Handshake;
 use harness_protocol::decode::decode;
@@ -55,7 +56,9 @@ impl Principal {
     /// The principal as the ledger stores it in a command key. It is decided here, never by a caller.
     pub fn ledger_name(&self) -> String {
         match self {
-            Self::Worker(claims) => format!("worker:{}", claims.run_id),
+            // The commands of one lease are not those of the next: a new worker that uses the same IDs again must never
+            // get the stored answer "dispatched" for an effect that the lost worker may have sent.
+            Self::Worker(claims) => format!("worker:{}:{}", claims.run_id, claims.lease_epoch),
             other => other.kind().to_owned(),
         }
     }
@@ -112,6 +115,8 @@ pub struct Session {
     app: Arc<App>,
     principal: Option<Principal>,
     subscription: Option<Subscription>,
+    /// The sign of life of the worker that this connection speaks for.
+    presence: Option<Presence>,
 }
 
 impl Session {
@@ -120,6 +125,7 @@ impl Session {
             app,
             principal: None,
             subscription: None,
+            presence: None,
         }
     }
 
@@ -301,6 +307,9 @@ impl Session {
                 }
             },
         };
+        if let Principal::Worker(claims) = &principal {
+            self.presence = Some(Presence::new(&self.app, &claims.run_id, claims.lease_epoch));
+        }
         self.principal = Some(principal);
         Reply {
             message: success(id, self.handshake_reply()),

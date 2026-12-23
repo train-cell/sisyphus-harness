@@ -1,0 +1,254 @@
+//! What the worker of a run writes over the socket, and who may write it (decision 0002, "What a worker writes").
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use common::work::{
+    begins_write, code_of, moves, ok, receipt, submitted, system, with_effect, worker,
+};
+use common::{Client, Home, start};
+use serde_json::{Value, json};
+
+#[test]
+fn a_worker_takes_its_run_from_the_first_event_to_the_receipt() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let token = submitted(&mut system, "run-1");
+    let mut worker = worker(&home, &token);
+    let effect = with_effect(&mut worker, "run-1", "σημειώσεις/ιδέα.md");
+    let named = json!({"run_id": "run-1", "effect_id": effect});
+    let sent = ok(worker.call("run.dispatch_effect", named.clone()));
+    assert_eq!(sent["state"], json!("dispatched"));
+    let mut outcome = named;
+    outcome["outcome"] = json!("confirmed");
+    let done = ok(worker.call("run.settle_effect", outcome));
+    assert_eq!(done["state"], json!("confirmed"));
+    assert_eq!(done["target"], json!("σημειώσεις/ιδέα.md"));
+    ok(worker.call("run.append_event", moves("run-1", "verifying")));
+    let ended = ok(worker.call(
+        "run.finish",
+        json!({"command_id": "fin", "run_id": "run-1", "receipt": receipt("run-1", "succeeded", None, "passed")}),
+    ));
+    assert_eq!(ended["run"]["state"], json!("succeeded"));
+    let events = ok(system.call("run.events", json!({"run_id": "run-1"})));
+    let told: Vec<&Value> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| &event["payload"]["state"])
+        .collect();
+    assert_eq!(
+        told,
+        [
+            &json!("running"),
+            &Value::Null,
+            &json!("verifying"),
+            &Value::Null
+        ],
+        "a follower hears of each state"
+    );
+}
+
+#[test]
+fn only_the_worker_of_a_run_writes_about_it_and_no_worker_takes_a_run() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let token = submitted(&mut system, "run-1");
+    submitted(&mut system, "run-2");
+    let mut mine = worker(&home, &token);
+    let effect = with_effect(&mut mine, "run-1", "a.txt");
+    let writes = |run_id: &str| -> Vec<(&'static str, Value)> {
+        vec![
+            ("run.append_event", moves(run_id, "running")),
+            (
+                "run.dispatch_effect",
+                json!({"run_id": run_id, "effect_id": effect}),
+            ),
+            (
+                "run.settle_effect",
+                json!({"run_id": run_id, "effect_id": effect, "outcome": "confirmed"}),
+            ),
+            (
+                "run.finish",
+                json!({"command_id": "f", "run_id": run_id, "receipt": receipt(run_id, "failed", Some("x"), "failed")}),
+            ),
+        ]
+    };
+    let mut owner = Client::connect(&home.socket());
+    owner.handshake(Some(&home.token("owner.token")));
+    let mut nobody = Client::connect(&home.socket());
+    nobody.handshake(None);
+    for (method, params) in writes("run-1") {
+        assert_eq!(code_of(&system.call(method, params.clone())), "ERR_DENIED");
+        assert_eq!(code_of(&owner.call(method, params.clone())), "ERR_DENIED");
+        assert_eq!(code_of(&nobody.call(method, params)), "ERR_UNAUTHENTICATED");
+    }
+    for (method, params) in writes("run-2") {
+        assert_eq!(
+            code_of(&mine.call(method, params)),
+            "ERR_DENIED",
+            "{method}"
+        );
+    }
+    for method in ["run.take_over", "run.close"] {
+        let params = json!({"command_id": "t", "run_id": "run-1"});
+        assert_eq!(code_of(&mine.call(method, params.clone())), "ERR_DENIED");
+        assert_eq!(code_of(&nobody.call(method, params)), "ERR_UNAUTHENTICATED");
+    }
+    // The handlers refuse other callers as well, so the table is looked at by itself.
+    for (method, _) in writes("run-1") {
+        let spec = harness_kernel::table::find(method).expect("the row");
+        assert_eq!(spec.who, [harness_kernel::table::Who::Worker], "{method}");
+    }
+    let review = ok(system.call("run.review", json!({"run_id": "run-1"})));
+    assert_eq!(review["effects"][0]["state"], json!("prepared"));
+    assert_eq!(review["run"]["state"], json!("running"));
+}
+
+/// Both runs have lease epoch 0, so only the run tells their effects and receipts apart.
+#[test]
+fn a_worker_reaches_no_effect_and_no_end_of_another_run_through_its_own_name() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let first = submitted(&mut system, "run-1");
+    let second = submitted(&mut system, "run-2");
+    let mut first = worker(&home, &first);
+    let mut second = worker(&home, &second);
+    let effect = with_effect(&mut first, "run-1", "a.txt");
+    let foreign = second.call(
+        "run.dispatch_effect",
+        json!({"run_id": "run-2", "effect_id": effect}),
+    );
+    assert_eq!(code_of(&foreign), "ERR_NOT_FOUND", "{foreign}");
+    ok(first.call(
+        "run.dispatch_effect",
+        json!({"run_id": "run-1", "effect_id": effect}),
+    ));
+    for outcome in ["confirmed", "unknown"] {
+        let foreign = second.call(
+            "run.settle_effect",
+            json!({"run_id": "run-2", "effect_id": effect, "outcome": outcome}),
+        );
+        assert_eq!(code_of(&foreign), "ERR_NOT_FOUND", "{foreign}");
+    }
+    let foreign = second.call(
+        "run.finish",
+        json!({"command_id": "f", "run_id": "run-2", "receipt": receipt("run-1", "failed", Some("x"), "failed")}),
+    );
+    assert_eq!(code_of(&foreign), "ERR_CONTRACT_RULE", "{foreign}");
+    assert!(foreign.to_string().contains("/receipt/run_id"), "{foreign}");
+    let run = ok(system.call("run.get", json!({"run_id": "run-1"})));
+    assert_eq!(run["state"], json!("running"));
+}
+
+#[test]
+fn an_event_that_a_worker_may_not_write_is_refused_and_leaves_nothing() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let token = submitted(&mut system, "run-1");
+    let mut worker = worker(&home, &token);
+    ok(worker.call("run.append_event", moves("run-1", "running")));
+    let status =
+        |payload: Value| json!({"run_id": "run-1", "event_type": "status", "payload": payload});
+    let mut approved = begins_write("run-1", "a.txt");
+    approved["effects"][0]["approval_id"] = json!("approval-nobody-gave");
+    let mut epoch = status(json!({}));
+    epoch["lease_epoch"] = json!(7);
+    let mut done = status(json!({}));
+    done["event_type"] = json!("done");
+    let mut text = status(json!({"text": "Γεια"}));
+    text["event_type"] = json!("token_delta");
+    let mut ends = status(json!({}));
+    ends["next_state"] = json!("succeeded");
+    let cases = [
+        (approved, "ERR_SCHEMA_UNKNOWN_FIELD", "approval_id"),
+        (epoch, "ERR_SCHEMA_UNKNOWN_FIELD", "lease_epoch"),
+        (done, "ERR_CONTRACT_RULE", "/event_type"),
+        (text, "ERR_CONTRACT_RULE", "/event_type"),
+        (ends, "ERR_CONTRACT_RULE", "/next_state"),
+        (
+            status(json!({"terminal_state": "succeeded"})),
+            "ERR_CONTRACT_RULE",
+            "/payload/terminal_state",
+        ),
+        (
+            status(json!("not an object")),
+            "ERR_SCHEMA_TYPE",
+            "/payload",
+        ),
+        (
+            status(json!({"text": "α".repeat(40_000)})),
+            "ERR_SCHEMA_LENGTH",
+            "/payload",
+        ),
+    ];
+    for (params, code, names) in cases {
+        let answer = worker.call("run.append_event", params);
+        assert_eq!(code_of(&answer), code, "{answer}");
+        assert!(answer.to_string().contains(names), "{names}: {answer}");
+    }
+    let review = ok(system.call("run.review", json!({"run_id": "run-1"})));
+    assert_eq!(review["effects"], json!([]));
+    assert_eq!(review["run"]["last_seq"], json!(1));
+}
+
+#[test]
+fn a_repeated_command_of_a_worker_answers_the_first_time() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let token = submitted(&mut system, "run-1");
+    let mut worker = worker(&home, &token);
+    ok(worker.call("run.append_event", moves("run-1", "running")));
+    let mut begin = begins_write("run-1", "a.txt");
+    begin["command_id"] = json!("cmd-begin");
+    let first = ok(worker.call("run.append_event", begin.clone()));
+    assert_eq!(first, ok(worker.call("run.append_event", begin.clone())));
+    begin["payload"]["tool"] = json!("other");
+    let other = worker.call("run.append_event", begin);
+    assert_eq!(code_of(&other), "ERR_COMMAND_CONFLICT");
+    let send =
+        json!({"command_id": "cmd-send", "run_id": "run-1", "effect_id": first["effect_ids"][0]});
+    let sent = ok(worker.call("run.dispatch_effect", send.clone()));
+    assert_eq!(sent, ok(worker.call("run.dispatch_effect", send)));
+    let again = json!({"run_id": "run-1", "effect_id": first["effect_ids"][0]});
+    let again = worker.call("run.dispatch_effect", again);
+    assert_eq!(code_of(&again), "ERR_INVALID_TRANSITION", "another command");
+    let review = ok(system.call("run.review", json!({"run_id": "run-1"})));
+    assert_eq!(review["effects"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_run_cannot_succeed_while_a_required_check_is_missing_or_an_effect_is_open() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let token = submitted(&mut system, "run-1");
+    let mut worker = worker(&home, &token);
+    let effect = with_effect(&mut worker, "run-1", "a.txt");
+    ok(worker.call("run.append_event", moves("run-1", "verifying")));
+    let mut finish = |command: &str, receipt: Value| {
+        worker.call(
+            "run.finish",
+            json!({"command_id": command, "run_id": "run-1", "receipt": receipt}),
+        )
+    };
+    for outcome in ["missing", "skipped", "failed"] {
+        let answer = finish(outcome, receipt("run-1", "succeeded", None, outcome));
+        assert_eq!(code_of(&answer), "ERR_CONTRACT_RULE", "{answer}");
+    }
+    let open = finish("open", receipt("run-1", "succeeded", None, "passed"));
+    assert_eq!(code_of(&open), "ERR_RECONCILE_REQUIRED", "{open}");
+    let hidden = finish("hidden", receipt("run-1", "failed", Some("x"), "failed"));
+    assert_eq!(code_of(&hidden), "ERR_CONTRACT_RULE", "{hidden}");
+    let mut told = receipt("run-1", "failed", Some("tests_failed"), "failed");
+    told["outstanding_effects"] = json!([{
+        "effect_id": effect, "run_id": "run-1", "kind": "file_write", "target": "a.txt", "state": "prepared"
+    }]);
+    let ended = ok(finish("told", told));
+    assert_eq!(ended["run"]["state"], json!("failed"));
+}
