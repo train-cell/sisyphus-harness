@@ -1,5 +1,6 @@
 /** Language servers that are slow, broken or strange, and what an edit says about them (plan §7.5, §7.1 step 6). */
 import { join } from "node:path";
+import type { JsonValue } from "@harness/protocol";
 import { type Clock, systemClock } from "@harness/runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CodeAccess } from "../src/code-intel/access.ts";
@@ -33,6 +34,7 @@ interface WorldOptions extends Partial<Omit<FakeOptions, "root" | "disk">> {
   readonly clock?: Clock;
   readonly open?: (language: string, made: () => FakeServer) => Promise<FakeServer>;
   readonly changes?: CodeAccess["changes"];
+  readonly impact?: CodeAccess["impact"];
   readonly denied?: string;
 }
 
@@ -56,20 +58,22 @@ function world(options: WorldOptions): World {
         mark += 1;
         return { mark: String(mark), is_known: mark > 1, files: [] };
       }),
-    impact: async () => ({
-      asked: [],
-      callers: users.map((path) => ({
-        path,
-        symbol: "",
-        kind: null,
-        line: 1,
-        hop: 1,
-        is_sure: true,
+    impact:
+      options.impact ??
+      (async () => ({
+        asked: [],
+        callers: users.map((path) => ({
+          path,
+          symbol: "",
+          kind: null,
+          line: 1,
+          hop: 1,
+          is_sure: true,
+        })),
+        tests: [],
+        more_test_files: [],
+        ...{ is_complete: true, gaps: [], gap_count: 0, is_cut: false },
       })),
-      tests: [],
-      more_test_files: [],
-      ...{ is_complete: true, gaps: [], gap_count: 0, is_cut: false },
-    }),
   };
   const kernel = {
     check: async ({ paths }: { paths?: string[] }) => {
@@ -124,11 +128,29 @@ describe("after an edit", () => {
 
   it("a file that this run may not read is not shown to the server", async () => {
     const { edit, started, asked } = world({ files: FILES, users: ["b.fake"], denied: "b.fake" });
-    expect(await edit("a.fake", "def δύο\n")).toBeNull();
+    expect(await edit("a.fake", "def δύο\n")).toContain("Not looked at: 1 more file ");
     expect(asked).toHaveLength(1);
     const opened =
       started[0]?.heard.filter(({ method }) => method === "textDocument/didOpen") ?? [];
     expect(JSON.stringify(opened)).not.toContain("b.fake");
+  });
+
+  it("files that nobody looked at are counted, and so is a graph that does not answer", async () => {
+    const names = Array.from({ length: 8 }, (_, index) => `u${index}.fake`);
+    const files = { ...FILES, ...Object.fromEntries(names.map((name) => [name, "use μία\n"])) };
+    const many = world({ files, users: names });
+    expect(await many.edit("a.fake", "def μία\n")).toBe(
+      "[Not looked at: 3 more files that use the changed ones. They can have new problems.]",
+    );
+    const broken = await many.edit("a.fake", "def δύο\n");
+    expect(broken).toContain("u0.fake:1:1 error");
+    expect(broken?.split("\n").at(-1)).toMatch(/^\[Not looked at: 3 more files/);
+    const closed = world({ files, users: ["b.fake"], denied: "b.fake" });
+    expect(await closed.edit("a.fake", "def δύο\n")).toContain("Not looked at: 1 more file ");
+    const blind = world({ files, impact: () => Promise.reject(new Error("no graph")) });
+    expect(await blind.edit("a.fake", "def δύο\n")).toBe(
+      "[Not looked at: the files that use the changed ones, because nobody knows them. They can have new problems.]",
+    );
   });
 
   it("a language without a server, and a file without a language, cost nothing", async () => {
@@ -144,7 +166,7 @@ describe("after an edit", () => {
     expect(await edit("Makefile", "y")).toBeNull();
     expect([tries, servers.missing()]).toEqual([
       1,
-      [{ language: "fake", why: "nothing for fake" }],
+      [{ language: "fake", why: "nothing for fake", isBroken: false }],
     ]);
   });
 });
@@ -194,14 +216,100 @@ describe("a server that does not do its work", () => {
     expect(started).toHaveLength(2);
   });
 
-  it("that breaks again and again is left alone after five starts", async () => {
+  it("that breaks again and again is left alone after five starts, and nobody takes that for good news", async () => {
     const dead = (method: string) => (method === "textDocument/diagnostic" ? "dead" : undefined);
     const { edit, started, servers } = world({ files: FILES, on: dead as never });
     const said = [];
     for (let time = 0; time < 5; time += 1) said.push(await edit("a.fake", `use x${time}\n`));
     expect(said.slice(0, 2).every((text) => text?.includes("it broke"))).toBe(true);
-    expect([said.at(-1), started.length]).toEqual([null, 5]);
+    expect(said.at(-1)).toMatch(/^\[Not known whether .+ 5 times in 10 minutes\]$/);
+    expect(started).toHaveLength(5);
     expect(servers.missing()[0]?.why).toContain("5 times");
+  });
+
+  it("that gives no list is not taken for one that finds nothing", async () => {
+    for (const nothing of [null, {}, { kind: "unchanged" }, { kind: "full", items: "none" }]) {
+      const lies = (method: string, truth: JsonValue) =>
+        method === "textDocument/diagnostic" ? nothing : truth;
+      const { edit } = world({ files: FILES, lies });
+      expect(await edit("a.fake", "use x\n")).toContain("Not known whether");
+    }
+  });
+
+  it("that speaks by itself and gives no list is not taken for one that finds nothing", async () => {
+    for (const nothing of [{ diagnostics: null }, {}, { diagnostics: "none" }]) {
+      const lies = (method: string, truth: JsonValue) => {
+        if (!method.endsWith("publishDiagnostics")) return truth;
+        const { diagnostics: _none, ...about } = truth as Record<string, JsonValue>;
+        return { ...about, ...nothing };
+      };
+      const { edit } = world({ files: FILES, speaks: "versions", lies });
+      expect(await edit("a.fake", "use x\n")).toContain("gave no list of problems");
+    }
+  });
+
+  it("that the owner no longer allows is missed, and nobody takes that for good news", async () => {
+    let starts = 0;
+    const { edit, servers } = world({
+      files: FILES,
+      open: async (_language, make) => {
+        starts += 1;
+        if (starts === 1) return make();
+        throw new ToolError("ERR_FOLDER_UNTRUSTED", "the owner does not trust this folder", "none");
+      },
+      on: (method, count) => (method.endsWith("diagnostic") && count > 2 ? "dead" : undefined),
+    });
+    expect(await edit("a.fake", "use x\n")).toContain("a.fake:1:1 error");
+    for (const text of ["use y\n", "use z\n"]) {
+      expect(await edit("a.fake", text)).toMatch(
+        /^\[Not known whether .+ does not trust this folder\]$/,
+      );
+    }
+    expect([starts, servers.missing()[0]?.isBroken]).toEqual([2, true]);
+  });
+
+  it("that says a problem without a place or in another form is heard all the same", async () => {
+    const message = { kind: "markdown", value: "κάτι λείπει" };
+    const items = [{ message }, { severity: 1, range: 7 }];
+    let looks = 0;
+    const lies = (method: string, truth: JsonValue) => {
+      if (method !== "textDocument/diagnostic") return truth;
+      looks += 1;
+      return { kind: "full", items: looks === 1 ? [] : items };
+    };
+    const text = await world({ files: FILES, lies }).edit("a.fake", "use x\n");
+    expect(text).toContain("a.fake:1:1 error: κάτι λείπει");
+    expect(text).toContain("a.fake:1:1 error: a problem without words");
+  });
+
+  it("is started once when several ask at the same time, and all of them get it", async () => {
+    const { servers, started } = world({ files: FILES });
+    const all = await Promise.all([1, 2, 3].map(() => servers.get("fake", go)));
+    expect(started).toHaveLength(1);
+    expect(new Set(all).size).toBe(1);
+    expect(all[0]?.ended).toBeNull();
+  });
+
+  it("keeps nobody who was stopped while it starts, and the next one gets it", async () => {
+    const ready = Promise.withResolvers<void>();
+    const opening = Promise.withResolvers<void>();
+    const { servers, started } = world({
+      files: FILES,
+      open: async (_language, make) => {
+        opening.resolve();
+        await ready.promise;
+        return make();
+      },
+    });
+    const stop = new AbortController();
+    const first = servers.get("fake", stop.signal);
+    await opening.promise;
+    const second = servers.get("fake", go);
+    stop.abort();
+    await expect(first).rejects.toThrow("it was stopped");
+    ready.resolve();
+    expect((await second)?.ended).toBeNull();
+    expect(started).toHaveLength(1);
   });
 
   it("ends the wait at once when the run is stopped", async () => {
@@ -221,6 +329,28 @@ describe("a server that does not do its work", () => {
     expect(await work).toBeNull();
     await vi.waitFor(() => expect(started[0]?.open).toEqual([]));
     expect(await edit("a.fake", "use y\n", stop.signal)).toBeNull();
+  });
+
+  it("does not hold up the end of a run while it starts", async () => {
+    const opened = Promise.withResolvers<void>();
+    const { servers, started } = world({
+      files: FILES,
+      open: async (_language, make) => {
+        opened.resolve();
+        return make();
+      },
+      on: () => "silent",
+    });
+    const asked = servers.get("fake", go).catch((error: unknown) => error);
+    await opened.promise;
+    // It would have a minute for its first word.
+    await servers.close();
+    expect(await asked).toBeInstanceOf(ToolError);
+    expect([started.length, started[0]?.isEnded, await servers.get("fake", go)]).toEqual([
+      1,
+      true,
+      null,
+    ]);
   });
 
   it("is started again when nobody knows what has changed on the disk", async () => {

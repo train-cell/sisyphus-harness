@@ -4,7 +4,7 @@
 
 use crate::app::App;
 use crate::errors::{KernelError, Retry, short};
-use harness_ledger::{Ledger, LedgerError, runs};
+use harness_ledger::LedgerError;
 use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop, Talk, Warden};
 use rand::random;
 use std::collections::BTreeMap;
@@ -13,13 +13,13 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Programs of one run, and of all runs together.
+/// Programs of one run, and of all runs together. One that was told to end counts until it has ended.
 const MOST_OF_RUN: usize = 6;
 const MOST: usize = 24;
-/// One that is asked to end takes its time, and so long it still counts. So there can be so many times more of them than open ones.
-const ENDING: usize = 2;
 /// Between the end of its input and the end of the program.
 const GRACE: Duration = Duration::from_secs(5);
+/// Whoever waits for a program looks this often whether it was stopped.
+const LOOK: Duration = Duration::from_millis(50);
 /// How long the end of a program can still be asked about.
 const REMEMBERED: Duration = Duration::from_secs(120);
 /// An answer comes in this time and is no longer than this. Reading a large project for the first time takes the longest.
@@ -43,6 +43,8 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wish {
     pub run_id: String,
+    /// The lease that the run had when somebody asked. The program ends with it.
+    pub lease_epoch: i64,
     pub kind: Kind,
     pub spec: SandboxSpec,
     /// It ends when nobody has asked for so long.
@@ -81,19 +83,18 @@ impl Server {
         self.talk.close();
     }
 
+    /// Nobody asks it anything more. One that was stopped is told nothing, though it can take a while until it is gone.
     fn is_closed(&self) -> bool {
-        self.has_ended() || locked(&self.life).closed.is_some()
+        self.has_ended() || self.stop.is_set() || locked(&self.life).closed.is_some()
     }
 
     fn heard(&self) {
         locked(&self.life).last_word = Instant::now();
     }
 
-    /// Whether it was started with the same rights to read. `reader` has those of now.
-    pub fn reads_like(&self, reader: &SandboxSpec) -> bool {
-        let own = &self.wish.spec;
-        (&own.project, &own.hidden, &own.unreadable)
-            == (&reader.project, &reader.hidden, &reader.unreadable)
+    /// What it was started for, and with which rights.
+    pub const fn wish(&self) -> &Wish {
+        &self.wish
     }
 
     /// Ends the program now.
@@ -102,9 +103,22 @@ impl Server {
         self.stop.now();
     }
 
+    /// Gives bytes to the program, for somebody who does not listen, so the answer has to say when they are lost.
+    pub fn tell(&self, bytes: &[u8]) -> Result<(), KernelError> {
+        if self.send(bytes)? {
+            return Ok(());
+        }
+        let was_told_to_end = !self.has_ended() && locked(&self.life).closed.is_some();
+        Err(if was_told_to_end {
+            stopped("the program was told to end and takes nothing more")
+        } else {
+            self.why_it_ended()
+        })
+    }
+
     /// Gives bytes to the program. False when it reads nothing more.
     pub fn send(&self, bytes: &[u8]) -> Result<bool, KernelError> {
-        if self.talk.send(bytes) {
+        if !self.stop.is_set() && self.talk.send(bytes) {
             self.heard();
             return Ok(true);
         }
@@ -117,13 +131,22 @@ impl Server {
         ))
     }
 
-    /// What the program has said, and whether nothing more will come.
+    /// What the program has said, and whether nothing more will come. After a stop nobody waits here: until it is sure that nobody of the
+    /// program is left it can take 25 seconds on a busy machine, and nothing that it still says counts.
     pub fn receive(&self, most: usize, wait: Duration) -> (Vec<u8>, bool) {
-        let (bytes, has_ended) = self.talk.receive(most, wait);
-        if !bytes.is_empty() {
-            self.heard();
+        let begin = Instant::now();
+        loop {
+            let left = wait.saturating_sub(begin.elapsed());
+            let (bytes, has_ended) = self.talk.receive(most, left.min(LOOK));
+            if !bytes.is_empty() {
+                self.heard();
+                return (bytes, has_ended);
+            }
+            let is_over = has_ended || self.stop.is_set();
+            if is_over || left.is_zero() {
+                return (bytes, is_over);
+            }
         }
-        (bytes, has_ended)
     }
 
     /// Why nothing more comes from it.
@@ -132,6 +155,9 @@ impl Server {
         loop {
             if let Some((_, why)) = self.end.get() {
                 return why.clone();
+            }
+            if self.stop.is_set() {
+                return stopped("the program was stopped.");
             }
             if Instant::now() >= deadline {
                 return stopped("the program ends");
@@ -176,6 +202,12 @@ pub fn stopped(why: &str) -> KernelError {
     }
 }
 
+/// Somebody has stopped everything of this run. What was asked before that does not begin again.
+fn stopped_with_its_run() -> KernelError {
+    let text = "the programs of this run were stopped";
+    KernelError::new(-32005, "ERR_CODE_STOPPED", text)
+}
+
 /// The end of a program in words. What it complained about comes from the program, so stored secrets are taken out.
 fn why(app: &App, outcome: Result<Outcome, KernelError>) -> KernelError {
     let outcome = match outcome {
@@ -204,9 +236,17 @@ fn talk(app: &App, server: &Server) -> Result<Outcome, KernelError> {
 }
 
 /// The life of one program, on a thread of its own. The first thing that it tells is the server, or why there is none.
-fn live(app: &App, id: &str, wish: Wish, tell: &Sender<Result<Arc<Server>, KernelError>>) {
+fn live(
+    app: &App,
+    id: &str,
+    (wish, stops): (Wish, u64),
+    tell: &Sender<Result<Arc<Server>, KernelError>>,
+) {
     // `trust.kill_sandbox` and the end of the kernel find it in the same list as every command.
-    let entry = match app.guards.enter(&wish.run_id, id) {
+    let entry = app
+        .guards
+        .enter_since(stops, &wish.run_id, wish.lease_epoch, id);
+    let entry = match entry.and_then(|entry| entry.ok_or_else(stopped_with_its_run)) {
         Ok(entry) => entry,
         Err(error) => {
             // intentionally ignored: whoever asked waits for this, or has ended.
@@ -252,17 +292,23 @@ type All = BTreeMap<String, Arc<Server>>;
 pub struct Servers(Mutex<All>);
 
 impl Servers {
-    /// A program of this run.
+    /// A language server of this run. Nobody talks with the code program but the kernel.
     pub fn get(&self, run_id: &str, server_id: &str) -> Result<Arc<Server>, KernelError> {
         locked(&self.0)
             .get(server_id)
-            .filter(|server| server.wish.run_id == run_id)
+            .filter(|server| server.wish.run_id == run_id && server.wish.kind != Kind::Code)
             .map(Arc::clone)
             .ok_or_else(|| LedgerError::NotFound("server".into()).into())
     }
 
     /// Asks the code program of a run. It is started when it does not run, and again when the rules of the run have changed since.
-    pub fn ask(app: &Arc<App>, wish: &Wish, question: &str) -> Result<Vec<u8>, KernelError> {
+    /// `stops` is the number of `Guards::stops` when somebody asked.
+    pub fn ask(
+        app: &Arc<App>,
+        wish: &Wish,
+        stops: u64,
+        question: &str,
+    ) -> Result<Vec<u8>, KernelError> {
         // The one that runs may end in this moment, because nobody had asked it for a while.
         for is_last in [false, true] {
             let server = {
@@ -273,11 +319,14 @@ impl Servers {
                     .map(Arc::clone);
                 match running {
                     Some(server) => server,
-                    None => begin(&mut all, app, wish.clone())?.1,
+                    None => begin(&mut all, app, (wish.clone(), stops))?.1,
                 }
             };
             if let Some(answer) = server.ask(question)? {
                 return Ok(answer);
+            }
+            if app.guards.stops(&wish.run_id) != stops {
+                return Err(stopped_with_its_run());
             }
             if is_last {
                 return Err(server.why_it_ended());
@@ -286,13 +335,14 @@ impl Servers {
         Err(KernelError::internal())
     }
 
-    /// Starts a program and gives its ID.
-    pub fn start(app: &Arc<App>, wish: Wish) -> Result<String, KernelError> {
-        begin(&mut locked(&app.servers.0), app, wish).map(|(id, _)| id)
+    /// Starts a program and gives its ID. `stops` as for `ask`.
+    pub fn start(app: &Arc<App>, wish: Wish, stops: u64) -> Result<String, KernelError> {
+        begin(&mut locked(&app.servers.0), app, (wish, stops)).map(|(id, _)| id)
     }
 
-    /// Called again and again by the loop of the server: ends what nobody asks any more and what outlived its run.
-    pub fn look(&self, ledger: &Ledger) {
+    /// Called again and again by the loop of the server: ends what nobody asks any more. Whoever ends a run stops its programs there
+    /// (`Guards::stop_commands`).
+    pub fn look(&self) {
         let mut all = locked(&self.0);
         all.retain(|_, server| {
             let end = server.end.get();
@@ -303,13 +353,10 @@ impl Servers {
                 let life = locked(&server.life);
                 (life.last_word.elapsed() >= server.wish.idle, life.closed)
             };
-            let is_over = || {
-                runs::get(ledger, &server.wish.run_id).is_ok_and(|run| runs::is_terminal(run.state))
-            };
             match closed {
                 Some(at) if at.elapsed() >= GRACE => server.stop.now(),
                 Some(_) => {}
-                None if is_idle || is_over() => server.close(),
+                None if is_idle => server.close(),
                 None => {}
             }
         }
@@ -317,21 +364,20 @@ impl Servers {
 }
 
 /// Starts a program. Another one of its kind for this run ends, so nobody has to remember an old one.
-fn begin(all: &mut All, app: &Arc<App>, wish: Wish) -> Result<(String, Arc<Server>), KernelError> {
+fn begin(
+    all: &mut All,
+    app: &Arc<App>,
+    (wish, stops): (Wish, u64),
+) -> Result<(String, Arc<Server>), KernelError> {
     let is_same = |own: &Wish| (&own.run_id, &own.kind) == (&wish.run_id, &wish.kind);
     for server in all.values().filter(|server| is_same(&server.wish)) {
         server.close();
     }
     let running = || all.values().filter(|server| !server.has_ended());
-    let open = || running().filter(|server| !server.is_closed());
-    let is_of_run = |server: &&Arc<Server>| server.wish.run_id == wish.run_id;
-    if open().count() >= MOST
-        || open().filter(is_of_run).count() >= MOST_OF_RUN
-        || running().count() >= ENDING * MOST
-        || running().filter(is_of_run).count() >= ENDING * MOST_OF_RUN
-    {
+    let of_run = running().filter(|server| server.wish.run_id == wish.run_id);
+    if running().count() >= MOST || of_run.count() >= MOST_OF_RUN {
         return Err(KernelError::paused(
-            "as many programs as the kernel allows answer questions now",
+            "as many programs as the kernel allows run now, or are about to end",
         ));
     }
     let id = format!("srv-{:016x}", random::<u64>());
@@ -339,7 +385,7 @@ fn begin(all: &mut All, app: &Arc<App>, wish: Wish) -> Result<(String, Arc<Serve
     let (own_app, own_id) = (Arc::clone(app), id.clone());
     thread::Builder::new()
         .name("code-server".to_owned())
-        .spawn(move || live(&own_app, &own_id, wish, &tell))
+        .spawn(move || live(&own_app, &own_id, (wish, stops), &tell))
         .map_err(|_| KernelError::internal())?;
     let server = told.recv().map_err(|_| KernelError::internal())??;
     all.insert(id.clone(), Arc::clone(&server));

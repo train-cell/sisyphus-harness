@@ -1,0 +1,15 @@
+# Requests that call for this skill, and requests that do not. A test asks the selection about each of them.
+yes = [
+  "Write a commit message for this",
+  "I need a good PR description",
+  "what would be a good message for this commit?",
+  "Γράψε μήνυμα commit για τις αλλαγές",
+  "θέλω μια περιγραφή για το pull request",
+  "φτιάξε το μήνυμα του commit",
+]
+no = [
+  "Which commit broke the login?",
+  "Review this diff",
+  "Στείλε μήνυμα στην ομάδα",
+  "Revert the commit from yesterday",
+]

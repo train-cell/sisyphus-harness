@@ -1,6 +1,6 @@
 /** What a language server complains about, and which of it an edit has caused (plan §7.1 step 6). */
 import { oneLine } from "../text.ts";
-import type { LineMap } from "./line-map.ts";
+import type { LineMap, Lines } from "./line-map.ts";
 
 export interface Problem {
   /** In the project. */
@@ -17,7 +17,7 @@ export interface Problem {
 
 /**
  * The problems that were not there before. One that was there is known by its words and its place, and the map says where the
- * lines went. In a line that was changed the words are enough: the edit has not made that problem, it has only kept it.
+ * lines went. In a line that was changed the words are enough, but only there: the edit has not made that problem, it has only kept it.
  */
 export function newProblems(
   before: readonly Problem[],
@@ -26,21 +26,25 @@ export function newProblems(
 ): Problem[] {
   const words = ({ path, severity, source, code, message }: Problem) =>
     JSON.stringify([path, severity, source, code, message]);
-  const old = new Map<string, (number | null)[]>();
+  const old = new Map<string, Lines[]>();
   for (const problem of before) {
     const places = old.get(words(problem)) ?? [];
     places.push(mapOf(problem.path)(problem.line));
     old.set(words(problem), places);
   }
-  const take = (problem: Problem, place: number | null): boolean => {
-    const places = old.get(words(problem));
-    const at = places?.indexOf(place) ?? -1;
-    if (at >= 0) places?.splice(at, 1);
+  const take = (problem: Problem, fits: (lines: Lines) => boolean): boolean => {
+    const places = old.get(words(problem)) ?? [];
+    const at = places.findIndex(fits);
+    if (at >= 0) places.splice(at, 1);
     return at >= 0;
   };
   // First those at their old place, so that none of them is used up for one in a changed line.
-  const moved = after.filter((problem) => !take(problem, problem.line));
-  return moved.filter((problem) => !take(problem, null));
+  const moved = after.filter(
+    ({ line, ...rest }) => !take({ line, ...rest }, (at) => at.isSame && at.first === line),
+  );
+  return moved.filter(
+    ({ line, ...rest }) => !take({ line, ...rest }, (at) => at.first <= line && line <= at.last),
+  );
 }
 
 const MOST_SHOWN = 10;

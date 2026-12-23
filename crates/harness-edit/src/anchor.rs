@@ -12,7 +12,8 @@ use std::collections::HashMap;
 
 /// An anchor has at least so many letters of the hash of its line.
 pub const MIN_LETTERS: usize = 4;
-const MIN_AROUND: usize = 2;
+/// An old anchor of a doubled line must not fit another one of them by chance. With two letters that happened once in a thousand times.
+const MIN_AROUND: usize = 4;
 /// 50 bits: two contents with the same letters are not met in practice, and if they are, both count as the same content.
 const LETTERS: usize = 10;
 const VERSION: usize = 4;

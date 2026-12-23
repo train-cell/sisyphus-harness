@@ -1,0 +1,16 @@
+# Requests that call for this skill, and requests that do not. A test asks the selection about each of them.
+yes = [
+  "Update dependencies please",
+  "upgrade the library to the latest",
+  "npm says we have a vulnerable dependency",
+  "bump the version of zod",
+  "Αναβάθμισε τη βιβλιοθήκη στην τελευταία έκδοση",
+  "ενημέρωσε τις εξαρτήσεις του project",
+  "έχουμε παλιά πακέτα",
+]
+no = [
+  "Update the readme",
+  "Release a new version of our app",
+  "Ενημέρωσέ με για τα νέα",
+  "Which version do we use?",
+]

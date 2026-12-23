@@ -346,19 +346,6 @@ pub fn session_entries(context: &Context<'_>, params: &Value) -> Result<Value, K
     })
 }
 
-#[derive(Serialize, Deserialize)]
-struct EntrySearch {
-    session_id: String,
-    query: String,
-    limit: u32,
-}
-
-pub fn session_search(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: EntrySearch| {
-        entries::search(ledger, &request.session_id, &request.query, request.limit)
-    })
-}
-
 /// `ledger.prune_expired`: removes what its retention class has let expire; the system only.
 #[derive(Serialize, Deserialize)]
 struct NoParams {}

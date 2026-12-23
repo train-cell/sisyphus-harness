@@ -131,6 +131,16 @@ pub fn spawn_with(app_home: &Path, options: &[&str], env: &[(&str, &str)]) -> Ke
     spawn_by(Command::new(kernel_binary()), app_home, options, env)
 }
 
+/// The same with a copy of the kernel, for a test that puts other programs beside it.
+pub fn spawn_program(
+    program: &Path,
+    app_home: &Path,
+    options: &[&str],
+    env: &[(&str, &str)],
+) -> Kernel {
+    spawn_by(Command::new(program), app_home, options, env)
+}
+
 /// The same, by a command that becomes the kernel and gives it the words that follow.
 pub fn spawn_by(
     mut program: Command,

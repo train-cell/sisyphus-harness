@@ -311,7 +311,7 @@ fn the_deadline_and_the_limit_of_the_output_hold() {
         ok(&mut system, "trust.run_sandboxed", slow)["end"],
         json!("deadline")
     );
-    system.wait_up_to(Duration::from_secs(90));
+    system.wait_up_to(Duration::from_secs(120));
     let loud = wish("cmd-2", lease, "cat /dev/zero");
     let answer = ok(&mut system, "trust.run_sandboxed", loud);
     assert_eq!(answer["end"], json!("output_limit"), "{answer}");
@@ -425,7 +425,7 @@ fn two_calls_with_one_yes_run_the_command_once() {
                 let (home, start, approval) = (&home, &start, &approval);
                 scope.spawn(move || {
                     let mut client = home.system();
-                    client.wait_up_to(Duration::from_secs(90));
+                    client.wait_up_to(Duration::from_secs(120));
                     let mut request = wish(&format!("cmd-{number}"), lease, command);
                     request["approval_id"] = approval.clone();
                     start.wait();

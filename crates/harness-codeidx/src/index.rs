@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -34,11 +35,13 @@ pub enum IndexError {
 }
 
 /// A manifest gives a folder the name by which other files import it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Package {
     pub(crate) name: String,
     /// What each import path leads to, by its name below the package. Empty for the package itself.
     pub(crate) entries: BTreeMap<String, String>,
+    /// The packages that it needs, by the name that its code uses.
+    pub(crate) needs: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,11 +50,19 @@ pub(crate) enum Content {
     Package(Package),
 }
 
+/// What says without reading that a file is still the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    size: u64,
+    modified: u128,
+    /// The system sets this time at every change, and no program can set it back. Tools that copy or unpack do that with `modified`.
+    changed: (i64, i64),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     sha256: String,
-    size: u64,
-    modified: u128,
+    stamp: Stamp,
     read_at: u128,
     content: Content,
 }
@@ -107,20 +118,20 @@ impl Index {
             removed: before - self.files.len(),
             ..Updated::default()
         };
-        let mut open: Vec<(&String, u64, u128)> = Vec::new();
+        let mut open: Vec<(&String, Stamp)> = Vec::new();
         for path in wanted {
-            let Some((size, modified)) = look(root, path) else {
+            let Some(stamp) = look(root, path) else {
                 // It is gone, or it is a link. A link leads to a file that is listed itself or lies outside.
                 done.removed += usize::from(self.files.remove(path).is_some());
                 continue;
             };
             let is_known = self.files.get(path).is_some_and(|old| {
-                (old.size, old.modified) == (size, modified) && modified + FRESH_NANOS < old.read_at
+                old.stamp == stamp && stamp.modified + FRESH_NANOS < old.read_at
             });
             if is_known {
                 done.kept += 1;
             } else {
-                open.push((path, size, modified));
+                open.push((path, stamp));
             }
         }
         let workers = std::thread::available_parallelism().map_or(2, |all| (all.get() / 2).max(1));
@@ -131,8 +142,8 @@ impl Index {
                 .chunks(share)
                 .map(|part| {
                     scope.spawn(move || {
-                        let read = |(path, size, modified): &(&String, u64, u128)| {
-                            let entry = read_file(root, path, *size, *modified, files.get(*path));
+                        let read = |(path, stamp): &(&String, Stamp)| {
+                            let entry = read_file(root, path, *stamp, files.get(*path));
                             ((*path).clone(), entry)
                         };
                         part.iter().map(read).collect::<Vec<_>>()
@@ -189,6 +200,8 @@ impl Index {
 
 enum FileKind {
     Code(Language),
+    /// Code in it is not read.
+    Mixed,
     Npm,
     Cargo,
 }
@@ -197,12 +210,14 @@ fn kind_of(path: &str) -> Option<FileKind> {
     match path.rsplit('/').next()? {
         "package.json" => Some(FileKind::Npm),
         "Cargo.toml" => Some(FileKind::Cargo),
-        _ => Language::of(path).map(FileKind::Code),
+        _ => Language::of(path)
+            .map(FileKind::Code)
+            .or_else(|| Language::inside(path).map(|_| FileKind::Mixed)),
     }
 }
 
-/// The size and the time of change of an ordinary file below the root.
-pub(crate) fn look(root: &Path, path: &str) -> Option<(u64, u128)> {
+/// The stamp of an ordinary file below the root.
+pub(crate) fn look(root: &Path, path: &str) -> Option<Stamp> {
     let is_below = Path::new(path)
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
@@ -214,7 +229,11 @@ pub(crate) fn look(root: &Path, path: &str) -> Option<(u64, u128)> {
         .ok()?
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
-    meta.is_file().then_some((meta.len(), modified))
+    meta.is_file().then(|| Stamp {
+        size: meta.len(),
+        modified,
+        changed: (meta.ctime(), meta.ctime_nsec()),
+    })
 }
 
 /// True for a place that the sandbox or its rights keep from this program.
@@ -228,26 +247,29 @@ fn is_closed(root: &Path, path: &str) -> bool {
     seen.is_err_and(|error| error.kind() == ErrorKind::PermissionDenied)
 }
 
-fn read_file(root: &Path, path: &str, size: u64, modified: u128, old: Option<&Entry>) -> Entry {
+fn read_file(root: &Path, path: &str, stamp: Stamp, old: Option<&Entry>) -> Entry {
     let read_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
     let entry = |sha256: String, content: Content| Entry {
         sha256,
-        size,
-        modified,
+        stamp,
         read_at,
         content,
     };
     let gap = |kind| {
-        let language = Language::of(path).unwrap_or(Language::Python);
+        let language = Language::of(path).or_else(|| Language::inside(path));
         let facts = Facts {
             gaps: vec![(kind, 0)],
             ..Facts::default()
         };
+        let language = language.unwrap_or(Language::Python);
         entry(String::new(), Content::Code(language, facts))
     };
-    if size > MOST_BYTES as u64 {
+    if matches!(kind_of(path), Some(FileKind::Mixed)) {
+        return gap(GapKind::Unreadable);
+    }
+    if stamp.size > MOST_BYTES as u64 {
         return gap(GapKind::TooLarge);
     }
     let Ok(bytes) = fs::read(root.join(path)) else {
@@ -268,7 +290,7 @@ fn read_file(root: &Path, path: &str, size: u64, modified: u128, old: Option<&En
         Some(FileKind::Npm) => Content::Package(npm(text)),
         Some(FileKind::Cargo) => Content::Package(cargo(text)),
         Some(FileKind::Code(language)) => Content::Code(language, read::read(path, language, text)),
-        None => return gap(GapKind::Unreadable),
+        Some(FileKind::Mixed) | None => return gap(GapKind::Unreadable),
     };
     entry(sha256, content)
 }
@@ -304,30 +326,56 @@ fn npm(text: &str) -> Package {
             entries.extend(main.map(|file| (String::new(), file)));
         }
     }
+    let kinds = [
+        "dependencies",
+        "devDependencies",
+        "peerDependencies",
+        "optionalDependencies",
+    ];
+    let needs = kinds.iter().filter_map(|kind| value.get(kind)?.as_object());
+    let needs = needs.flat_map(|all| all.keys());
     Package {
         name: value["name"].as_str().unwrap_or_default().to_owned(),
         entries,
+        needs: needs.map(|name| (name.clone(), name.clone())).collect(),
     }
 }
 
-/// The name of a crate, as other crates write it.
+/// The name of a crate, as other crates write it, and the names of the crates that it needs.
 fn cargo(text: &str) -> Package {
-    let mut section = "";
-    let mut name = String::new();
+    let code_name = |text: &str| text.trim().trim_matches('"').replace('-', "_");
+    let mut done = Package::default();
+    // `[dependencies.name]` has a part of its own for one crate.
+    let (mut section, mut alone) = ("", None);
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') {
-            section = line;
-        } else if let Some(("name", value)) =
-            line.split_once('=').map(|(key, value)| (key.trim(), value))
-            && (section == "[lib]" || (section == "[package]" && name.is_empty()))
-        {
-            name = value.trim().trim_matches('"').replace('-', "_");
+            section = line.trim_matches(['[', ']']);
+            alone = section
+                .split_once("dependencies.")
+                .map(|(_, name)| code_name(name));
+            done.needs
+                .extend(alone.clone().map(|name| (name.clone(), name)));
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        if key == "name" && (section == "lib" || (section == "package" && done.name.is_empty())) {
+            done.name = code_name(value);
+        } else if let (Some(alone), "package") = (&alone, key) {
+            done.needs.insert(alone.clone(), code_name(value));
+        } else if section.ends_with("dependencies") {
+            // `name = { package = "other name" }`, `name.workspace = true`.
+            let name = code_name(key.split('.').next().unwrap_or(key));
+            let whole = value
+                .split_once("package")
+                .and_then(|(_, rest)| rest.trim_start().strip_prefix('=')?.split('"').nth(1));
+            let whole = whole.map_or_else(|| name.clone(), code_name);
+            done.needs.insert(name, whole);
         }
     }
-    Package {
-        name,
-        entries: BTreeMap::new(),
-    }
+    done
 }
 
 /// The files of a project: what git knows or would take. Without git, or when git cannot read its data from here, everything that is no

@@ -14,11 +14,7 @@ use std::path::Path;
 
 /// Methods of Appendix B that this build does not register, with the chunk that brings each one.
 const MISSING_UNTIL: &[(&str, &str)] = &[
-    ("cron.trigger_now", "M6.1"),
-    ("memory.approve_probation", "M3.1"),
-    ("memory.reject_probation", "M3.1"),
     ("tokenizer.calibrate_drift", "M5.6"),
-    ("tokenizer.tokenize_search", "M3.4"),
     ("tokenizer.compress_tool_output", "M2.5"),
     ("profiles.verify", "M2.1"),
     ("promotion.start_shadow", "M4.4"),
@@ -40,6 +36,11 @@ const ADDED: &[(&str, &str)] = &[
     ("codeidx.talk_server", "M1.6"),
     ("ledger.outbox_pending", "M1.8"),
     ("ledger.session_entries", "M1.8"),
+    ("ledger.get_entry", "M3.2"),
+    ("ledger.record_organ", "M3.4"),
+    ("ledger.organ_accounts", "M3.4"),
+    ("ledger.pin_organ", "M3.4"),
+    ("ledger.organ_usage", "M3.4"),
     ("run.append_event", "M1.3"),
     ("run.list", "M1.9"),
     ("trust.approval_list", "M1.9"),
@@ -188,7 +189,7 @@ fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     assert!(offered.contains(&"kernel"));
     assert!(
         !offered.contains(&"promotion"),
-        "promotion must not be offered"
+        "nobody has built one of its methods yet"
     );
     assert!(find("kernel.ping").is_some());
 }

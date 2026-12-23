@@ -6,9 +6,10 @@
 use super::trust::{Judge, open_run, wrong};
 use super::{Context, decode, id_param, only_keys};
 use crate::errors::{KernelError, short};
-use crate::servers::{Kind, Servers, Wish, stopped};
+use crate::servers::{Kind, Server, Servers, Wish, stopped};
 use harness_guards::Settings;
 use harness_protocol::error::Code;
+use harness_trust::redact::Redactor;
 use harness_trust::rules::Verdict;
 use harness_trust::sandbox::{Limits, SandboxSpec, git_folders};
 use serde::{Deserialize, Serialize};
@@ -67,13 +68,14 @@ struct ServerSettings {
     idle_seconds: Option<u64>,
 }
 
-/// A run that may still ask, with the rules of now.
-fn judge(context: &Context<'_>, run_id: &str) -> Result<Judge, KernelError> {
+/// A run that may still ask, with the rules of now, and how often it was stopped before.
+fn judge(context: &Context<'_>, run_id: &str) -> Result<(Judge, u64), KernelError> {
+    let app = context.app;
+    let stops = app.guards.stops(run_id);
     let judge = Judge::of(context, run_id)?;
     open_run(&judge.run)?;
-    let app = context.app;
     app.guards.allow_command(&app.ledger, run_id)?;
-    Ok(judge)
+    Ok((judge, stops))
 }
 
 /// Refuses what the rules deny. Where they would ask a person nothing is shown to anybody yet and nothing is written, so the caller asks,
@@ -111,8 +113,35 @@ fn reader(
     Ok(spec)
 }
 
+/// True when this has a stored secret that does not stand in the question: whoever asked did not know it. `whole` are the bytes for a
+/// file from the first changed line to the last one, with everything between them. A secret is never longer than a line.
+fn tells_a_secret(redactor: &Redactor, whole: &[u8], question: &Value) -> bool {
+    fn has(value: &Value, part: &str) -> bool {
+        match value {
+            Value::String(text) => text.contains(part),
+            Value::Array(items) => items.iter().any(|item| has(item, part)),
+            Value::Object(members) => members.values().any(|item| has(item, part)),
+            _ => false,
+        }
+    }
+    let mut stream = redactor.stream_of_same_length();
+    let mut clean = stream.push(whole);
+    clean.extend(stream.finish());
+    let is_same = |at: &usize| whole[*at] == clean[*at];
+    let places: Vec<usize> = (0..whole.len()).filter(|at| !is_same(at)).collect();
+    let mut parts = places.chunk_by(|one, next| one + 1 == *next);
+    parts.any(|part| {
+        let hidden = String::from_utf8_lossy(&whole[part[0]..part[0] + part.len()]);
+        !has(question, &hidden)
+    })
+}
+
 /// Asks the code program of the run.
-fn ask(context: &Context<'_>, judge: &Judge, question: &Value) -> Result<Value, KernelError> {
+fn ask(
+    context: &Context<'_>,
+    (judge, stops): &(Judge, u64),
+    question: &Value,
+) -> Result<Value, KernelError> {
     let missing = |_| {
         let text = "the program harness-code does not lie beside the kernel";
         KernelError::new(-32005, "ERR_CODE_STOPPED", text)
@@ -124,16 +153,22 @@ fn ask(context: &Context<'_>, judge: &Judge, question: &Value) -> Result<Value, 
     let argv = [&program, root].map(|path| path.to_string_lossy().into_owned());
     let wish = Wish {
         run_id: judge.run.contract.run_id.0.clone(),
+        lease_epoch: judge.run.lease_epoch,
         kind: Kind::Code,
         spec: reader(judge, argv.to_vec(), vec![program])?,
         idle: IDLE,
     };
-    let line = Servers::ask(context.app, &wish, &question.to_string())?;
+    let line = Servers::ask(context.app, &wish, *stops, &question.to_string())?;
     let mut answer: Value = serde_json::from_slice(&line).map_err(|_| KernelError::internal())?;
     let redactor = context.app.trust.redactor()?;
     if let Some(found) = answer.get_mut("ok") {
         // The new bytes go into the file as they are. Everything else is for people and models.
         let bytes = found.get_mut("insert_hex").map(Value::take);
+        let whole = bytes.as_ref().and_then(Value::as_str).and_then(bytes_of);
+        if whole.is_some_and(|whole| tells_a_secret(&redactor, &whole, question)) {
+            let text = "a stored secret stands in the changed lines or between them, and it stays here. Change one place at a time";
+            return Err(KernelError::new(-32602, "ERR_EDIT_INVALID", text));
+        }
         let mut clean = redactor.value(found);
         if let Some(bytes) = bytes {
             clean["insert_hex"] = bytes;
@@ -164,7 +199,7 @@ fn ask(context: &Context<'_>, judge: &Judge, question: &Value) -> Result<Value, 
 pub fn build_graph(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["run_id"])?;
     let judge = judge(context, id_param(params, "run_id")?)?;
-    allow(&judge, "fs_read", "read", ".")?;
+    allow(&judge.0, "fs_read", "read", ".")?;
     ask(context, &judge, &json!({"op": "graph"}))
 }
 
@@ -172,7 +207,7 @@ pub fn build_graph(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
 pub fn changes(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["run_id", "since"])?;
     let judge = judge(context, id_param(params, "run_id")?)?;
-    allow(&judge, "fs_read", "read", ".")?;
+    allow(&judge.0, "fs_read", "read", ".")?;
     let since = params.get("since").unwrap_or(&Value::Null);
     ask(context, &judge, &json!({"op": "changes", "since": since}))
 }
@@ -191,7 +226,7 @@ struct ImpactAsk {
 pub fn impact(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let wish: ImpactAsk = decode(params)?;
     let judge = judge(context, &wish.run_id)?;
-    allow(&judge, "fs_read", "read", ".")?;
+    allow(&judge.0, "fs_read", "read", ".")?;
     let question =
         json!({"op": "impact", "paths": wish.paths, "symbols": wish.symbols, "hops": wish.hops});
     ask(context, &judge, &question)
@@ -208,7 +243,7 @@ struct SearchAsk {
 pub fn search(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let wish: SearchAsk = decode(params)?;
     let judge = judge(context, &wish.run_id)?;
-    allow(&judge, "fs_read", "read", ".")?;
+    allow(&judge.0, "fs_read", "read", ".")?;
     let question = json!({"op": "search", "text": wish.text, "limit": wish.limit});
     ask(context, &judge, &question)
 }
@@ -225,7 +260,7 @@ struct LinesAsk {
 pub fn read(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let wish: LinesAsk = decode(params)?;
     let judge = judge(context, &wish.run_id)?;
-    allow(&judge, "fs_read", "read", &wish.path)?;
+    allow(&judge.0, "fs_read", "read", &wish.path)?;
     let question =
         json!({"op": "lines", "path": wish.path, "from": wish.from, "count": wish.count});
     ask(context, &judge, &question)
@@ -244,8 +279,8 @@ struct PatchAsk {
 pub fn propose_patch(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let wish: PatchAsk = decode(params)?;
     let judge = judge(context, &wish.run_id)?;
-    allow(&judge, "fs_read", "read", &wish.path)?;
-    allow(&judge, "fs_write", "edit", &wish.path)?;
+    allow(&judge.0, "fs_read", "read", &wish.path)?;
+    allow(&judge.0, "fs_write", "edit", &wish.path)?;
     let question = json!({
         "op": "edit", "path": wish.path, "base_sha256": wish.base_sha256, "edits": wish.edits,
     });
@@ -281,15 +316,13 @@ fn is_trusted(root: &Path, trusted: &[PathBuf]) -> bool {
     trusted.iter().any(below)
 }
 
-/// `codeidx.open_server`: starts the language server that the owner has set up for this language.
-pub fn open_server(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    only_keys(params, &["run_id", "language"])?;
-    let judge = judge(context, id_param(params, "run_id")?)?;
-    let language = params
-        .get("language")
-        .and_then(Value::as_str)
-        .ok_or_else(|| wrong(Code::SchemaRequired, "/language", "language is missing"))?;
-    allow(&judge, "fs_read", "read", ".")?;
+/// The language server that this run may have now, as the owner has set it up.
+fn language_server(
+    context: &Context<'_>,
+    judge: &Judge,
+    language: &str,
+) -> Result<Wish, KernelError> {
+    allow(judge, "fs_read", "read", ".")?;
     let none = || {
         KernelError::from(harness_ledger::LedgerError::NotFound(
             "language server".into(),
@@ -308,18 +341,47 @@ pub fn open_server(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
             "a language server starts only in a project that the owner trusts (config/code.json)",
         ));
     }
-    let mut spec = reader(&judge, server.argv, server.tools)?;
+    let mut spec = reader(judge, server.argv, server.tools)?;
     spec.environment = server.environment;
-    let idle = server.idle_seconds.map_or(IDLE, Duration::from_secs);
-    let wish = Wish {
+    Ok(Wish {
         run_id: judge.run.contract.run_id.0.clone(),
+        lease_epoch: judge.run.lease_epoch,
         kind: Kind::Language(language.to_owned()),
         spec,
-        idle,
-    };
+        idle: server.idle_seconds.map_or(IDLE, Duration::from_secs),
+    })
+}
+
+/// `codeidx.open_server`: starts the language server that the owner has set up for this language.
+pub fn open_server(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id", "language"])?;
+    let (judge, stops) = judge(context, id_param(params, "run_id")?)?;
+    let language = params
+        .get("language")
+        .and_then(Value::as_str)
+        .ok_or_else(|| wrong(Code::SchemaRequired, "/language", "language is missing"))?;
+    let wish = language_server(context, &judge, language)?;
     let root = judge.engine.guard().root().to_string_lossy().into_owned();
-    let server_id = Servers::start(context.app, wish)?;
+    let server_id = Servers::start(context.app, wish, stops)?;
     Ok(json!({"server_id": server_id, "language": language, "root": root}))
+}
+
+/// Asks the rules and the settings of now whether this server could be started as it is. When they say anything else it ends: its
+/// sandbox has what counted at its start. A run that has ended is no reason here, because its programs may say their last words.
+fn keeps_its_right(context: &Context<'_>, server: &Server) -> Result<(), KernelError> {
+    let own = server.wish();
+    let asked = || {
+        let app = context.app;
+        app.guards.allow_command(&app.ledger, &own.run_id)?;
+        let judge = Judge::of(context, &own.run_id)?;
+        let is_same = match &own.kind {
+            Kind::Language(language) => language_server(context, &judge, language)? == *own,
+            Kind::Code => false,
+        };
+        let text = "the rules or the settings of this server have changed";
+        is_same.then_some(()).ok_or_else(|| stopped(text))
+    };
+    asked().inspect_err(|_| server.stop())
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -346,11 +408,9 @@ fn bytes_of(hex: &str) -> Option<Vec<u8>> {
 pub fn talk_server(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let wish: TalkAsk = decode(params)?;
     let server = context.app.servers.get(&wish.run_id, &wish.server_id)?;
-    // The sandbox keeps the rules with which it was started. When the owner has closed something since, this program saw too much.
-    let judge = Judge::of(context, &wish.run_id)?;
-    if !server.reads_like(&judge.engine.reader_spec(Vec::new(), ".")) {
-        server.stop();
-        return Err(stopped("the rules of this run have changed"));
+    // Whoever only ends it needs no right.
+    if wish.send_hex.is_some() || wish.wait_ms.is_some() {
+        keeps_its_right(context, &server)?;
     }
     // Whoever only gives something, or closes, takes nothing: somebody else may be waiting for it on another connection.
     let most = if wish.wait_ms.is_some() {
@@ -371,13 +431,21 @@ pub fn talk_server(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
                 "the bytes are not hexadecimal",
             )
         })?;
-        // What it has said before its end still comes, and so does the reason.
-        server.send(&bytes)?;
+        if wish.wait_ms.is_some() {
+            // What it has said before its end still comes, and so does the reason.
+            server.send(&bytes)?;
+        } else {
+            server.tell(&bytes)?;
+        }
     }
     if wish.stop == Some(true) {
         server.close();
     }
     let (bytes, has_ended) = server.receive(most, Duration::from_millis(wait));
+    if wait > 0 && !bytes.is_empty() {
+        // The owner can have closed something while somebody waited here.
+        keeps_its_right(context, &server)?;
+    }
     let mut data = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
         // intentionally ignored: writing to a String cannot fail.

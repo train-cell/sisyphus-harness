@@ -66,10 +66,12 @@ await code.close();
 When the kernel's code program does not answer, `read` shows `#7` in place of an anchor, the number of the line, and `edit` takes it.
 
 After each edit the answer names the errors and warnings that this edit caused, in the file and in up to five files that use it. What
-was there before is left out. A server that is too slow, or that breaks twice, costs no edit: the answer says that nothing is known.
+was there before is left out. A server that is too slow, that breaks twice or that has been given up costs no edit: the answer says that
+nothing is known. It also says how many more files use the changed one and were not looked at.
 
-On the shelf are `code_search`, `code_impact`, `find_references` and `rename_symbol`. A rename writes all files or, when the kernel
-closes one of them, none.
+On the shelf are `code_search`, `code_impact`, `find_references` and `rename_symbol`. A rename writes all files or none: when the kernel
+closes one of them nothing is written, and when one cannot be written the others get their old text again. Only a file that somebody
+else changed in that moment keeps what it has, and the answer says so.
 
 Language servers belong to the owner. They are named in `$APP_HOME/config/code.json`, start only in a folder that is trusted there, run
 in the sandbox without a network and without the right to write, and end when nobody has asked for a while:
@@ -84,7 +86,7 @@ in the sandbox without a network and without the right to write, and end when no
 ```
 
 `language` is `typescript`, `python`, `rust`, `cpp`, `ruby`, `kotlin`, `shell`, or the ending of the files. `code.missing()` says for
-which languages there is no server and why.
+which languages there is no server and why, and whether there was one that ended too often.
 
 ## Calls inside a call
 
@@ -96,7 +98,9 @@ by side, each change alone. A script that goes on calling after its last allowed
 - The values of stored secrets are known only to the kernel, which takes them out of the output of commands. Files and
   servers are read here, and here credentials are found by their form.
 - The kernel judges the real path of a file, and this process opens it afterwards. In between, a program that works in the
-  project at the same time could change a folder. The path is looked at again after the file is open and before it is replaced.
+  project at the same time could change a folder. So the path of a file that is read is looked at again after it is open, and a
+  file is written through its folder that is held open (`files/held-folder.ts`). A disk that gives its files no numbers, like some
+  disks of other computers, has only the look before. On Linux the way through `/proc/self/fd` is written and was never run.
 - Two changes of one file in this process wait for each other. Another program can still write in the moment between the look
   at the digest and the new name, and that change is then lost.
 - The rules for paths look at names. A second name (hard link) of a protected file that the user made is read like any other

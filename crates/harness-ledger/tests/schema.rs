@@ -161,12 +161,13 @@ fn greek_text_is_stored_as_written() {
 /// Decision D12 adds `otel_span_days`, the daily totals of old spans, which Appendix A would put in `telemetry_events`.
 /// The tables beyond Appendix A: `blob_access` and `otel_span_days` (decision 0002), and `commands`, the command log of
 /// every write with a command ID (decision 0002, "Repeats"). M1.2 adds the four tables of `docs/decisions/guards.md`.
-const EXTRA_TABLES: [&str; 9] = [
+const EXTRA_TABLES: [&str; 10] = [
     "approval_mark",
     "approval_tries",
     "blob_access",
     "commands",
     "hardware_profiles",
+    "memory_decisions",
     "otel_span_days",
     "run_origins",
     "sealed_approvals",

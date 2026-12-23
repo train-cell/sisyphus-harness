@@ -171,7 +171,7 @@ function referencesTool({ code, servers }: CodeToolsOptions): Tool {
         async run({ signal }) {
           const file = await fileAt(at);
           const position = positionOf(file, String(values.name), values.line);
-          const found = await withServer(servers, file, signal, async (server) =>
+          const { places: found, others } = await withServer(servers, file, signal, (server) =>
             server.references({ path: at.relative, position }, { ms: PATIENCE_MS, signal }),
           );
           const byFile = Map.groupBy(found.slice(0, MOST_PLACES), ({ path }) => path);
@@ -183,19 +183,27 @@ function referencesTool({ code, servers }: CodeToolsOptions): Tool {
             lines.push(...(await shownLines(code, path, numbers, signal)));
           }
           const more = found.length - MOST_PLACES;
-          const rest = more > 0 ? [`[and ${more} more]`] : [];
-          const said = found.length === 0 ? "nobody uses it" : [...lines, ...rest].join("\n");
+          if (more > 0) lines.push(`[and ${more} more]`);
+          if (others > 0) {
+            const are = others === 1 ? "place is" : "places are";
+            lines.push(`[${others} more ${are} outside of the project, or have no place]`);
+          }
+          // The place where the name is made is one of them, so an empty list says only that the server does not know the name.
+          const said = lines.length === 0 ? KNOWS_NOTHING : lines.join("\n");
           const value = found.map(({ path, span }) => ({
             path,
             line: span.start.line + 1,
             column: span.start.character + 1,
           }));
-          return { ok: true, text: said, value: { found: value } };
+          return { ok: true, text: said, value: { found: value, others } };
         },
       };
     },
   };
 }
+
+const KNOWS_NOTHING =
+  "The language server names no place, not even the place where the name is made. So it does not know this name, and somebody can use it all the same. Use code_impact, or search with bash.";
 
 /** The lines with their words, as far as this run may read the file. The kernel judges that. */
 async function shownLines(
@@ -296,7 +304,7 @@ async function renamed(
     const isFirst = place.relative === at.relative;
     if (!isFirst && !(await allowed(place))) return refused();
     const old = isFirst ? file : await fileAt(place);
-    versions.push(versionOf(old, withEdits(old.text, parts, name)));
+    versions.push(versionOf(old, withEdits(old.text, parts, name, to)));
     count += parts.length;
   }
   return { asks, versions, count };
@@ -367,9 +375,15 @@ function positionOf(file: TextFile, name: string, wanted: Values[string] | undef
 
 /**
  * The text with all changes. The places are those of the old text, so the last one is made first. Each of them has to be the
- * old name or a place beside it. A server that has not seen the last change of a file would hit something else.
+ * old name or a place beside it. A server that has not seen the last change of a file would hit something else. What it writes there has
+ * to be the new name: the model and the owner were told of a new name, and not of any other words.
  */
-export function withEdits(text: string, edits: readonly TextEdit[], name: string): string {
+export function withEdits(
+  text: string,
+  edits: readonly TextEdit[],
+  name: string,
+  to: string,
+): string {
   const starts = [0];
   for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) starts.push(at + 1);
   const offset = ({ line, character }: Position): number => {
@@ -379,20 +393,42 @@ export function withEdits(text: string, edits: readonly TextEdit[], name: string
     return start + character;
   };
   const parts = edits
-    .map(({ span, text: words }) => ({ from: offset(span.start), to: offset(span.end), words }))
-    .sort((a, b) => b.from - a.from || b.to - a.to);
+    .map(({ span, text: words }) => ({ from: offset(span.start), until: offset(span.end), words }))
+    .sort((a, b) => b.from - a.from || b.until - a.until);
   let result = text;
   let limit = text.length;
-  for (const { from, to, words } of parts) {
-    if (from > to || to > limit) {
+  for (const { from, until, words } of parts) {
+    if (from > until || until > limit) {
       throw new ToolError("ERR_CODE_SERVER", "two of its changes touch the same place", "none");
     }
-    const isBeside = from === to && (text.endsWith(name, from) || text.startsWith(name, from));
-    if (text.slice(from, to) !== name && !isBeside) throw otherVersion();
-    result = result.slice(0, from) + words + result.slice(to);
+    const isAfter = from === until && text.endsWith(name, from);
+    const isBefore = from === until && text.startsWith(name, from);
+    if (text.slice(from, until) !== name && !isAfter && !isBefore) throw otherVersion();
+    const isMeant =
+      (isAfter && isPair(name + words, name, to)) ||
+      (isBefore && isPair(words + name, name, to)) ||
+      (from !== until && (words === to || isPair(words, name, to)));
+    if (!isMeant) {
+      const why =
+        "the language server would write other words than the new name. Nothing was written.";
+      throw new ToolError("ERR_CODE_SERVER", why, "none");
+    }
+    result = result.slice(0, from) + words + result.slice(until);
     limit = from;
   }
   return result;
+}
+
+/** Both names with what binds them where a short form stood: `{ old: new }` and `old as new`, in either order. */
+function isPair(words: string, name: string, to: string): boolean {
+  return [
+    [name, to],
+    [to, name],
+  ].some(([first = "", second = ""]) => {
+    if (!words.startsWith(first) || !words.endsWith(second)) return false;
+    const between = words.slice(first.length, words.length - second.length);
+    return first.length + second.length < words.length && /^(?: ?: ?| as )$/.test(between);
+  });
 }
 
 const otherVersion = () =>

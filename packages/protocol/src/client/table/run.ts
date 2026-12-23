@@ -4,7 +4,7 @@
  */
 import type { ContractTypes } from "../../contracts.generated.ts";
 import { bool, contract, int, list, nullable, object, optional, str } from "../checks.ts";
-import { OWNER_SYSTEM, type Specs, WORKER_READ } from "./shape.ts";
+import { AFTER_OLD_COMMANDS, OWNER_SYSTEM, type Specs, WORKER_READ } from "./shape.ts";
 import { type WaitingApprovals, waitingApprovals } from "./trust.ts";
 
 type Run = ContractTypes["Run"];
@@ -166,6 +166,7 @@ export const runSpecs: Specs<RunMethods> = {
     result: object<{ run: Run }>({ run: contract("Run") }),
   },
   "run.resume": {
+    ...AFTER_OLD_COMMANDS,
     principals: OWNER_SYSTEM,
     writes: true,
     repeat: "command_id",

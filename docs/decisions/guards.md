@@ -86,8 +86,9 @@ command can do is held by the sandbox in each case, not by the approval.
 ## A command in the sandbox
 
 The order makes it safe to stop anywhere: everything that can refuse the command, then the intent, then the effect in one transaction with
-the use of the approval, then the command, then its outcome. The checks include a complete start of the sandbox that is stopped before the
-command begins, so a command that the sandbox refuses costs no approval. After a crash the command is never run again by itself: without
+the use of the approval, then the command, then its outcome. The checks include a complete start of the sandbox (`Sandbox::prepare`): its wall is
+tried and its warden is ready. So a command that the sandbox refuses costs no approval. The command then runs in this very wall, folder and
+warden, so nothing is checked twice. A stop ends each of these waits. After a crash the command is never run again by itself: without
 an effect the intent is removed; with one the effect is `unknown`, the run waits for a person, and a repeat answers `ERR_NEEDS_REVIEW`.
 
 Output goes to the store after the stored secrets were taken out of it. The answer has only digests and lengths. A command with a stored
@@ -114,6 +115,34 @@ leaves the command running inside its sandbox with its limits. The next kernel t
 the folder of a run whose pipe has no kernel and whose lock has no warden. Until a kernel starts, the command goes on; that is the limit.
 
 The run itself still waits for a person, because nobody knows how far the command came.
+
+**A run changes hands when its old command has ended.** `run.take_over`, `run.resume`, `run.close` and `run.finish` end the commands of the leases
+before and wait for it, because with the answer the next worker gets its token and begins. A command that ignores SIGTERM makes them wait about five
+seconds, its grace. After 25 seconds the answer is `ERR_PAUSED`. The new lease does not get lost during the wait. The clients in TypeScript and
+Python wait 30 seconds for these four, if the caller says nothing else, and 10 for all others. They never repeat an answer of the kernel, and nobody
+learns a `command_id` that a client has drawn. So a caller that wants to ask again names one. Without it the new lease is lost a few seconds later,
+and the run can be taken over again. The receipt of `run.finish` is written before the wait, and a worker whose answer does not come reads it.
+
+**What a command brings with a folder starts no program of the person.** A command may write everything in its temporary folder and can move a
+folder from there into the project. So everything that a program of the person runs or obeys when it only looks is put aside after the command
+(how, is in [trust-boundaries](trust-boundaries.md)). Covered are:
+
+- data of git in every form that git takes: `.git` as a folder, a file or a link, in every spelling that the disk takes for the same name, and a folder
+  that is a repository without that name (`HEAD` beside `objects` and `refs`, or beside `commondir`). Also in `node_modules`;
+- hooks and workflows, and what shells (`.envrc`, `mise`, `autoenv`), editors (VS Code, JetBrains, Zed, Helix, Fleet, Sublime, Vim, Neovim, Emacs, dev
+  containers) and agents (Claude, Codex, Cursor, Gemini, Windsurf, Roo, Kiro, Junie, Continue, Amazon Q, opencode, Crush, Aider, MCP) read in a
+  project, and files with instructions for agents. The lists are in `defaults/permissions/default.toml`, and an owner can add to them;
+- a new link through which one of these files can be seen, also one to a package or to the folder for results.
+
+Not covered are:
+
+- ordinary code of the project that a person starts: `package.json`, `build.rs`, `Makefile`, `conftest.py`, settings of ESLint or Vite. Changing it is
+  the work of a command. An editor that starts such code by itself, for example a language server, does so with what the command wrote;
+- tools that are not on the lists, and files with other names that a program was told to read;
+- the time between the move and the end of the command, and a search that did not come to its end. The second one is said in the error;
+- a link through which such a file of a package could be seen before the command already: package managers may change files in packages, so what
+  it says can be new. And what lies outside of the project, which no command can change;
+- Linux: the same code runs there, and was not tried.
 
 ## Places
 

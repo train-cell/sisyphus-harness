@@ -3,7 +3,7 @@
 //! here changes data. Each record is read by the module that owns it.
 
 use crate::codec::parse_stored;
-use crate::cron::{self, JobRecord};
+use crate::cron::{self, JobPage};
 use crate::error::{LedgerError, Result};
 use crate::evolution::ideas::{self, IdeaCard};
 use crate::ledger::Ledger;
@@ -69,16 +69,23 @@ fn keys_after(
     })
 }
 
-/// Cron jobs, in name of job id order.
-pub fn cron_jobs(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Page<JobRecord>> {
+/// One page of records: their keys from one query, and each of them read by the module that owns it.
+pub(crate) fn page_of<T>(
+    ledger: &Ledger,
+    sql: &str,
+    after: Option<&str>,
+    limit: u32,
+    read: impl Fn(&Connection, &str) -> Result<T>,
+) -> Result<Page<T>> {
     let limit = check_limit(limit)?;
-    let sql = "SELECT job_id FROM cron_jobs WHERE job_id > ?1 ORDER BY job_id LIMIT ?2";
     let (keys, next_cursor) = split(keys_after(ledger, sql, after, limit)?, limit);
-    let items = keys
-        .iter()
-        .map(|id| cron::job(ledger, id))
-        .collect::<Result<Vec<_>>>()?;
+    let items = ledger.read(|connection| keys.iter().map(|id| read(connection, id)).collect())?;
     Ok(Page { items, next_cursor })
+}
+
+/// Cron jobs, in job id order. A job whose row cannot be read is named in the page, and the others stay.
+pub fn cron_jobs(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<JobPage> {
+    cron::page(ledger, check_limit(limit)?, after)
 }
 
 /// Model profiles, in profile id order.

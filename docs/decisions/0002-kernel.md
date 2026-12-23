@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 55 reads, 52 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 59 reads, 57 writes with a
 `command_id`, one same-key write and five `not_safe` methods.
 
-- `command_id` (52 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (57 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -291,7 +291,7 @@ sandbox. So the kernel decides about the folder itself, and not about its name (
   home lies in it. Real paths are compared, and the device and inode of each folder above: a link, capitals, another way to write an accent
   and `/System/Volumes/Data` are the same place.
 - **A run stays in the folder that it was made for.** `run.submit` keeps its real path, device and inode with the run (`runs.folder_json`,
-  migration 4). Each call compares them, and another folder is `ERR_PATH_CHANGED`. When no folder was there, no tool works for the run: whoever
+  migration 7). Each call compares them, and another folder is `ERR_PATH_CHANGED`. When no folder was there, no tool works for the run: whoever
   made the folder later could have made a link. A new run is the way out in each case.
 - A system may give a disk another device number after a restart of the computer. Then an old run is refused as well, and a new one is made.
 - **No run is made in a folder that a running command has open** beside its project (`tools`, `path`, `results`), or around one. The command
@@ -333,6 +333,34 @@ Six writes take an optional `expected`: `flags.set` (the flag's `updated_at`), `
 status). When `expected` is given and the state now is different, the write is refused with `ERR_STALE_BASE` and changes nothing.
 Without `expected` the write is unconditional. Each answer shows the new revision, so a client can send it back.
 
+## Executions of a job
+
+`cron.record_execution` is one step of one planned moment, and the scheduler writes each step before it acts:
+
+| Report | Meaning | Rules |
+|---|---|---|
+| no `lease_epoch`, `running` | The moment is decided: the job runs | The job is active and runs nothing else. The moment is not before the plan and not in the future. `next_run_utc` is required and later, or null |
+| no `lease_epoch`, `skipped_*` | The moment is decided: nothing runs | The same, and the summary says why |
+| no `lease_epoch`, `running`, `answers_utc` | The run that a person asked for begins | `answers_utc` is the `asked_utc` of the job now. It names no `next_run_utc`, because the plan stays |
+| `lease_epoch`, `running` | Another scheduler takes the execution over | The lease is the present one. It rises by one, and the old holder gets `ERR_STALE_LEASE` from then on |
+| `lease_epoch`, any end | The execution is over | The lease is the present one. `tokens_used` null means unknown. A failure counts, a success clears the count, a cancelled run does neither |
+
+So a planned moment has one row, whatever number of schedulers looks at it, and a clock that is set back repeats nothing: a moment before
+the plan is `ERR_COMMAND_CONFLICT`. The fifth failure in a row pauses the job in the same transaction. A report with a lease may use the
+disk reserve, because an end that is not written would look like work that never stopped.
+
+`cron.trigger_now` keeps the request of a person in `asked_utc`, beside the plan, until a run of the job begins. Whatever holds or skips a
+planned moment can therefore not lose it. A paused job is refused. With an `event` the job must wait for that event, and its plan becomes
+this moment.
+
+`cron.resume` takes an optional `next_run_utc`: with it the job goes on from there, without it the moments of the pause count as missed.
+With `replaces_utc`, the plan that the caller saw, nothing is resumed: only the plan of an active job moves, its failures in a row stay,
+and another plan now is `ERR_STALE_BASE`. The scheduler uses this when a clock that was wrong left the plan too far ahead.
+
+`cron.list` has two lists, and every job of a page is in one of them: `items`, and `unreadable` with the ID, the name, `enabled`, the channel
+and the member that cannot be read. `cron.pause` needs nothing of the row but its ID, and it answers null for a job that is paused now and
+cannot be read. Whatever would start such a job is refused at `/job_id` with that member.
+
 ## Low disk
 
 Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "Storage limits"):
@@ -365,6 +393,55 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
   commit that waits. One client adds about 80 session entries per second (110 before; each one also flushes its blob) and about 2,000 calls with token text. Reads have a
   connection of their own that cannot write, so a permission check does not wait with a commit: p95 0.51 ms beside four busy writers.
 
+## Past conversations (M3.2)
+
+Two methods read what was said in past conversations (plan §9.1 "Session search", H7).
+
+- **`ledger.session_search`** (owner, system) answers a question with places: entry, session, project, branch, turn, role, time, the
+  original passage and its first and last character in the entry, counted in Unicode code points. It asks the index step by step: the words,
+  then their other forms, then a part of the words when nothing has them all. The words as they were typed come first. An answer is a page of
+  at most 50 places with a cursor.
+- **`ledger.get_entry`** (owner, system) gives one entry with its place, so that a link opens exactly that turn. Appendix B has no method for
+  this: `ledger.get_branch` gives a whole path and knows no project.
+
+Rules of both:
+
+- A call names one project, or it says `all_projects: true`. Only the owner may say that. Entries of other projects are left out by the query
+  itself, and an entry of another project gives the same answer as one that never was. What has no project belongs to `home`.
+- A fork takes the turns before it along. The same entry in several conversations is one hit, the oldest one, and `also_in` names the others.
+- Conversations of the surface `eval` are trials of the harness and are not searched.
+- The role says who wrote an entry. What a tool or a file wrote has the role `tool` and is never shown as the word of the person. The surface
+  says where the conversation was held: in one of a schedule (`cron`) the turn of the "user" is the goal of the job, and nobody typed it there.
+- When the original text is gone, the place stays, without a passage.
+
+The owner may call them as well, because a person may read their own conversations. The entry and its search row have one number, so a fork
+copies the rows of its turns without reading the whole index.
+
+## Skills and other organs (M3.4)
+
+Appendix A has the table `organ_metrics`, and Appendix B no method that reads or writes it. These four do (plan §9.3, §10.7):
+
+- **`ledger.record_organ`** (system) writes the account of one organ: its state and since when, its use, errors and cost over 30 days,
+  the last use, and the version that is installed. A curator calls it.
+- **`ledger.organ_accounts`** (owner, system) lists the accounts, a page at a time.
+- **`ledger.pin_organ`** (owner) pins an organ or lets it go. `record_organ` has no member for it, so no curator can take a pin away.
+- **`ledger.organ_usage`** (owner, system) counts what real work did with each organ since a moment.
+
+Rules:
+
+- **A pin is kept by the kernel.** `store.archive_organ` and an account with the state `archived` or `disabled` are refused for a pinned
+  organ, whoever asks. Without a pin the kernel archives for the owner and for the system. The system has to follow the gate of the ring:
+  a curator puts away by itself only what is declarative, and only while automatic promotion is on (`docs/guides/SKILLS.md`).
+- **What counts as use.** The last event of a run (`task_done` or `task_fail`) says in `metadata.organs.used` which organs it used and how
+  many tokens each added to the prompt. A correction of the person (`user_correction`) names in `wrong` what should not have been used and
+  in `missed` what should have been. Only the origins `user` and `cron_run` count. A trial, a replay or a test would keep alive what nobody
+  needs. A report in another form counts for nothing.
+- **An organ that was never used** is old only from the moment on that its state began (`state_since_utc`, migration 5).
+
+`tokenizer.tokenize_search` (system, Appendix B) gives the words of up to 1000 texts as the search reads them: without accents and capitals,
+each with its other forms and aliases, and a mark for a word that says little. A program that compares words of its own uses this, so Greek
+is handled at one place.
+
 ## Not in this build
 
 - Automatic promotion. The switch and its conditions are there (`guards.killswitch_status` shows them), and nothing asks it before M4.4.
@@ -380,12 +457,21 @@ project in the sandbox, one program for each run. It changes nothing, reaches no
   of the version and the same journal as every write. So all of these are reads, also `codeidx.build_graph`.
 - **The kernel judges first.** A path that the rules deny is refused; for a proposal that holds for reading and for writing. Where the rules ask a
   person the call goes on, because the runtime asks before it shows or writes anything, as for a file that it reads itself. What
-  nobody may read is also closed for the program by the sandbox. When the rules of a run change, a new program with the new rules answers,
-  and a language server that was started with the old ones is stopped at the next word (`ERR_CODE_STOPPED`).
+  nobody may read is also closed for the program by the sandbox, and in an evaluation, where nobody answers, also what somebody would be
+  asked about. When the rules of a run change, a new program with the new rules answers.
+- **A language server keeps its right only as long as it could be started again as it is.** The kernel asks the rules, `trusted` and the settings
+  of the server at every talk, and once more before it gives out words that somebody has waited for. When anything is different now, the server is
+  stopped, and the answer is the refusal that a start would get, or `ERR_CODE_STOPPED`.
 - **What is closed is missing, and the answer says so.** A code file or a folder that the program may not look at is a gap, so `is_complete`
   is false.
-- **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file. In what a
-  language server says each byte of a secret becomes a `*`, because its protocol counts bytes. That holds for the secrets that were stored
+- **`is_complete` is a promise.** The graph follows names, not values. Every use of a name is led to a symbol, is a guess by its name, or
+  comes surely from outside of the project (`std`, a dependency in `package.json` or `Cargo.toml`, a Python module that no file has).
+  What is left makes the answer open: a name that is made at run time (`dynamic_call`), a method that the language or a type of others calls
+  without its name (`implicit_use`), a name that too many have (`common_name`), a file with code that is not read (`unreadable`). It cannot
+  see a caller outside of the project, code that a build makes, or a Python package that is installed under a name that no file has.
+- **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file. It has
+  whole lines, from the first changed one to the last one, so a secret in them that the edit itself does not name refuses the edit. An answer that no
+  line holds goes into the store without secrets too, also without those in hexadecimal. In what a language server says each byte of a secret becomes a `*`, because its protocol counts bytes. That holds for the secrets that were stored
   when it started, as for a command, and a piece that could still become a secret waits for the next one.
 
 M1.6 adds four methods that Appendix B does not have:
@@ -397,9 +483,13 @@ M1.6 adds four methods that Appendix B does not have:
 | `codeidx.open_server` | Starts the language server that the owner has set up for a language in `$APP_HOME/config/code.json` (`trusted`, `servers` with `language`, `argv`, `tools`, `environment`, `idle_seconds`), when the project lies in a folder of `trusted` (a path from the top of the disk) or is a worktree of such a project. Otherwise the answer is `ERR_FOLDER_UNTRUSTED` |
 | `codeidx.talk_server` | Gives bytes to such a server, and with `wait_ms` gets what it has said. A call without it takes nothing, so one connection can listen while another one speaks. The runtime speaks the protocol; the kernel carries bytes |
 
-A program of a run ends with the run, with `trust.kill_sandbox`, with the kernel, when a new one of its kind starts, and when nobody has
-said anything for its idle time. Whoever only listens keeps nothing alive. First its input is closed, and five seconds later it is stopped.
-A run has at most 6 open programs and all runs together 24. With those that are ending there are at most twice as many.
+After `trust.kill_sandbox` nothing begins again that was asked for before it, and whoever waits for one of its programs hears of it at once.
+The sandbox may still need up to 25 seconds until it is sure that nobody of the program is left, and so long it counts.
+A program of a run is stopped at once when the run ends, with `trust.kill_sandbox` and with the kernel. It ends too when a new one of its
+kind starts, and when nobody has said anything for its idle time: then its input is closed first, and five seconds later it is stopped.
+Whoever only listens keeps nothing alive.
+A run has at most 6 programs and all runs together 24. One that was told to end counts until it has ended, and until then a call that would
+start one more is refused with `ERR_PAUSED`.
 
 ## Looking for a run or a question
 
@@ -416,7 +506,7 @@ A caller that says that it works for one project gets the runs of that project f
 ## What this computer can do
 
 Appendix J1 lets `sisyphus bench hardware` measure the computer, and Appendix B has no place for the result. M1.9 adds two methods, a contract
-(`HardwareProfile`) and the table `hardware_profiles` (migration 5).
+(`HardwareProfile`) and the table `hardware_profiles` (migration 8).
 
 | Method | What it does |
 |---|---|
@@ -485,7 +575,7 @@ What a person writes while the agent works, and the end of a job, must reach a r
 
 ## The session as a tree
 
-A session is a tree of entries (plan §7.6), and a conversation can go on from any of them. Migration 4 (`0004_interaction.sql`) adds two
+A session is a tree of entries (plan §7.6), and a conversation can go on from any of them. Migration 7 (`0007_interaction.sql`) adds two
 columns to `session_entries` for that: the run that wrote the entry, and the handles of the exact message behind it. `runs::message` fills
 them in the transaction of the event. The body of an entry stays the text for people.
 
@@ -515,7 +605,8 @@ them in the transaction of the event. The body of an entry stays the text for pe
   dispatched becomes `unknown`, and the run goes to `reconciling`; without such an effect the run stays in its state. The reason is
   `worker_lost`. While the worker lives the answer is `ERR_WORKER_ALIVE`, also for the second of two callers that take the same run. Nothing
   forces a run from a living worker: a person cancels the run instead. One call at a time gives a run away (`workers::giving`), because the
-  sign of life of a new lease begins only after its commit.
+  sign of life of a new lease begins only after its commit. What still runs in the sandbox for the old lease is ended, also by `run.resume`,
+  `run.close` and `run.finish`: otherwise it would change the project under the eyes of the next worker. A repeat of the call ends nothing.
 - **`run.resume`** is the same for a run that waits or is paused: a worker that waits still holds its run, so the answer is
   `ERR_WORKER_ALIVE` while it lives. What it had prepared or dispatched becomes `unknown`, and the run then goes to `reconciling` with the
   reason `worker_lost`; without such an effect it goes to `queued`.
@@ -568,8 +659,8 @@ debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `l
 `store.blob.after_write`, `store.blob.after_rename`, `store.blob.after_take`, `store.switch.after_prepare`, `store.switch.after_replace`, `store.switch.after_switched`,
 `kernel.reply.before_send`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`,
 `kernel.guarded_intent.after_intent`, `kernel.guarded_intent.after_act`, `kernel.sandbox.after_intent`, `kernel.sandbox.after_effect`,
-`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.effect.after_dispatch`. A list function returns all of them, and a test kills the kernel at each one. A crash around the
-mark `dispatched` leaves an unknown effect that is never dispatched again.
+`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.effect.after_dispatch`. A list function returns all of them, and a test kills the kernel at each one. A crash around
+the mark `dispatched` leaves an unknown effect that is never dispatched again.
 
 Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends
 by SIGKILL and by nothing else, and a kill test accepts nothing else.
@@ -580,6 +671,10 @@ by SIGKILL and by nothing else, and a kill test accepts nothing else.
 
 Nothing had landed when these changes were made, so the first migration carries them. The second one (`0002_guards.sql`) adds the tables of
 `docs/decisions/guards.md` and changes none of these. The third one (`0003_owner_devices.sql`) adds two columns to them.
+The fourth one (`0004_memory.sql`) and the fifth one (`0005_organs.sql`) belong to the memory and to the accounts of the skills.
+The sixth one (`0006_cron.sql`) adds `cron_jobs.asked_utc` and an index over the executions that run. The seventh one
+(`0007_interaction.sql`) adds the run and the exact message of an entry and the folder of a run, and the eighth one (`0008_hardware.sql`) the
+measurements of the computer.
 
 Changes to the schema of Appendix A:
 
@@ -606,8 +701,8 @@ Changes to the schema of Appendix A:
 
 Gaps, open at this build:
 
-- `MemoryHit.search_mode` is `keyword` only, `ScoreParts.semantic` is absent, and `conflicts_with` is always empty until embeddings and
-  conflict detection exist (M2).
+- The index answers `MemoryHit.search_mode` `keyword` only, without `ScoreParts.semantic`. The search by meaning is outside the kernel
+  (decision D23, memory.md) and asks the index which of its hits may be shown.
 - `memory.index_sync` answers `IndexSync`, which has no contract type.
 - The `ledger.*` answers that carry records of sessions, snapshots, handoffs, outbox messages, spans and telemetry have no contract type
   for those records, so they are checked by their shapes only.

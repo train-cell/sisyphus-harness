@@ -68,10 +68,6 @@ const DRIVEN: &[(&str, &str)] = &[
         "harness-kernel/tests/kill.rs::a_kill_after_a_store_act_keeps_one_effect_and_the_retry_answers_the_first_result",
     ),
     (
-        "kernel.effect.after_dispatch",
-        "harness-kernel/tests/lost_worker.rs::a_kill_right_after_a_dispatch_leaves_an_unknown_effect_that_is_never_sent_again",
-    ),
-    (
         "kernel.guarded_intent.after_intent",
         "harness-kernel/tests/trust_kill.rs::an_answer_killed_before_it_was_given_is_given_by_the_retry",
     ),
@@ -94,6 +90,10 @@ const DRIVEN: &[(&str, &str)] = &[
     (
         "kernel.sandbox.after_run",
         "harness-kernel/tests/trust_kill.rs::a_command_killed_after_its_effect_is_never_run_again_by_itself",
+    ),
+    (
+        "kernel.effect.after_dispatch",
+        "harness-kernel/tests/lost_worker.rs::a_kill_right_after_a_dispatch_leaves_an_unknown_effect_that_is_never_sent_again",
     ),
     (
         "store.switch.after_prepare",

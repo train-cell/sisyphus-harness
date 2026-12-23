@@ -5,6 +5,7 @@
     "organ_kind": "automation",
     "provenance": "human",
     "state": "stale",
+    "state_since_utc": "2026-12-01T10:00:00.000Z",
     "pinned": false,
     "invocations_30d": 0,
     "errors_30d": 0,

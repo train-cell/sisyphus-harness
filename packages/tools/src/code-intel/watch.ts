@@ -21,6 +21,20 @@ const PATIENCE_MS = 10_000;
 const MOST_USERS = 5;
 const MOST_BYTES = 1 << 20;
 
+/** What came out of one look. `notLooked` is for the model: silence about these files would be taken for good news. */
+interface Look {
+  readonly problems: readonly Problem[];
+  readonly notLooked: string | null;
+}
+
+const NOBODY_KNOWS =
+  "[Not looked at: the files that use the changed ones, because nobody knows them. They can have new problems.]";
+
+const notLookedAt = (count: number): string =>
+  count === 1
+    ? "[Not looked at: 1 more file that uses the changed ones. It can have new problems.]"
+    : `[Not looked at: ${count} more files that use the changed ones. They can have new problems.]`;
+
 export interface WatchOptions {
   readonly contract: Pick<TaskContract, "project">;
   readonly kernel: Pick<KernelAccess, "check">;
@@ -72,7 +86,9 @@ export class DiagnosticsWatch implements EditWatch {
     const onAbort = () => late.reject(new ToolError("ERR_TOOL_STOPPED", "it was stopped", "none"));
     signal.addEventListener("abort", onAbort, { once: true });
     try {
-      return described(await Promise.race([work, late.promise]));
+      const { problems, notLooked } = await Promise.race([work, late.promise]);
+      const lines = [described(problems), notLooked].filter((text) => text !== null);
+      return lines.length === 0 ? null : lines.join("\n");
     } catch (error) {
       if (signal.aborted) return null;
       // The change is made. Whoever reads the answer must not take silence for "nothing is broken".
@@ -86,7 +102,7 @@ export class DiagnosticsWatch implements EditWatch {
   }
 
   /** A server that breaks at the first look gets a second one, after a new start. */
-  async #twice(name: string, changes: readonly Change[], signal: AbortSignal): Promise<Problem[]> {
+  async #twice(name: string, changes: readonly Change[], signal: AbortSignal): Promise<Look> {
     try {
       return await this.#compare(name, changes, signal);
     } catch (error) {
@@ -95,15 +111,17 @@ export class DiagnosticsWatch implements EditWatch {
     }
   }
 
-  async #compare(
-    name: string,
-    changes: readonly Change[],
-    signal: AbortSignal,
-  ): Promise<Problem[]> {
-    const server = await this.#options.servers.get(name, signal);
-    if (server === null || signal.aborted) return [];
+  async #compare(name: string, changes: readonly Change[], signal: AbortSignal): Promise<Look> {
+    const { servers } = this.#options;
+    const server = await servers.get(name, signal);
+    if (server === null) {
+      const why = servers.missing().find(({ language }) => language === name);
+      // A run without a server costs nobody a word. One that has lost its server must not look like one without problems.
+      if (why?.isBroken === true) throw new ToolError("ERR_CODE_SERVER", why.why, "none");
+      return { problems: [], notLooked: null };
+    }
     const limits = { ms: this.#patienceMs, signal };
-    const users = await this.#users(name, changes, signal);
+    const { texts: users, notLooked } = await this.#users(name, changes, signal);
     const all = [...changes.map(({ path }) => path), ...users.keys()];
     const old = changes.flatMap(({ path, before }) => (before === null ? [] : [{ path, before }]));
     const fate = (before: string | null) => (before === null ? "new" : "changed");
@@ -123,37 +141,50 @@ export class DiagnosticsWatch implements EditWatch {
     const maps = new Map<string, LineMap>(
       changes.map(({ path, before, after }) => [path, lineMap(before ?? "", after)]),
     );
-    return newProblems(before, after, (path) => maps.get(path) ?? ((line) => line));
+    const problems = newProblems(
+      before,
+      after,
+      (path) => maps.get(path) ?? ((line) => ({ first: line, last: line, isSame: true })),
+    );
+    return { problems, notLooked };
   }
 
-  /** Some files that use the changed ones, as far as this run may read them. Without the graph there are none. */
+  /** Some files that use the changed ones, as far as this run may read them, and what to say about the others. */
   async #users(
     name: string,
     changes: readonly Change[],
     signal: AbortSignal,
-  ): Promise<Map<string, string>> {
+  ): Promise<{ readonly texts: Map<string, string>; readonly notLooked: string | null }> {
     const { code, contract, kernel } = this.#options;
     const { root } = contract.project;
     const mine = changes.filter(({ before }) => before !== null).map(({ path }) => path);
     const users = new Map<string, string>();
-    if (mine.length === 0) return users;
+    let left = 0;
+    if (mine.length === 0) return { texts: users, notLooked: null };
     try {
       const { callers, tests, more_test_files } = await code.impact({ paths: mine }, 1, signal);
       const found = [...callers, ...tests].map(({ path }) => path);
       const others = new Set([...found, ...more_test_files]);
       for (const path of others) {
-        if (users.size >= MOST_USERS) break;
         if (mine.includes(path) || languageOf(path)?.server !== name) continue;
+        // Counted already. Whoever looks at it takes it off again.
+        left += 1;
+        if (users.size >= MOST_USERS) continue;
         const absolute = join(root, path);
         const request = { permission: "fs_read", tool_class: "read", paths: [absolute] } as const;
         const { verdict } = await kernel.check({ ...request, paths: [absolute] }, signal);
         if (verdict !== "allow") continue;
         const file = await readTextFile({ absolute, relative: path });
-        if (file !== null && file.text.length <= MOST_BYTES) users.set(path, file.text);
+        if (file !== null && file.text.length > MOST_BYTES) continue;
+        left -= 1;
+        // One that is gone uses nothing any more.
+        if (file !== null) users.set(path, file.text);
       }
-    } catch {
-      // intentionally ignored: the changed files themselves are looked at in any case
+    } catch (error) {
+      if (signal.aborted) throw error;
+      // intentionally ignored: the changed files themselves are looked at in any case, and the answer says what is missing
+      return { texts: users, notLooked: NOBODY_KNOWS };
     }
-    return users;
+    return { texts: users, notLooked: left === 0 ? null : notLookedAt(left) };
   }
 }

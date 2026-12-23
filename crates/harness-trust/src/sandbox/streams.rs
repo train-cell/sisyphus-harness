@@ -151,7 +151,7 @@ mod tests {
     use super::*;
     use std::fs::File;
     use std::io::Write;
-    use std::os::fd::AsRawFd;
+    use std::os::fd::{AsRawFd, FromRawFd};
 
     /// A file with a text that stays open for children.
     fn left_open() -> File {
@@ -165,11 +165,32 @@ mod tests {
         command.output().unwrap().status.success()
     }
 
-    /// A shell that ends well when it has the file.
-    fn asks(file: &File) -> Command {
+    /// A shell that ends well when it has the file. It must not redirect anything for the answer: `true <&10` always ends well,
+    /// because the shell of macOS keeps its input under that number meanwhile.
+    fn asks_about(number: RawFd) -> Command {
         let mut command = Command::new("/bin/sh");
-        command.args(["-c", &format!("true <&{}", file.as_raw_fd())]);
+        command.args(["-c", &format!("[ -e /dev/fd/{number} ]")]);
         command
+    }
+
+    fn asks(file: &File) -> Command {
+        asks_about(file.as_raw_fd())
+    }
+
+    /// The other tests here rest on the answer of that shell, whatever number their files get.
+    #[test]
+    fn a_shell_sees_a_file_under_every_number_and_no_other() {
+        for number in 3..40 {
+            let mut command = asks_about(number);
+            only_streams(&mut command);
+            assert!(!sees(&mut command), "{number}");
+        }
+        let file = left_open();
+        let high = nix::fcntl::fcntl(&file, nix::fcntl::FcntlArg::F_DUPFD(10)).unwrap();
+        // SAFETY: the number is new and nobody else has it.
+        let high = unsafe { File::from_raw_fd(high) };
+        assert!(high.as_raw_fd() >= 10);
+        assert!(sees(&mut asks(&high)));
     }
 
     #[test]

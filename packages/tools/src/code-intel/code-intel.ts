@@ -43,7 +43,7 @@ export class CodeIntel {
   }
 
   /** For people: the languages without a server in this run, and why. */
-  missing(): { readonly language: string; readonly why: string }[] {
+  missing(): { readonly language: string; readonly why: string; readonly isBroken: boolean }[] {
     return this.#servers.missing();
   }
 

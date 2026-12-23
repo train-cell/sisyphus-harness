@@ -1,8 +1,10 @@
 //! Trials: every experiment on a part of the harness (plan §10.6). The row is written before the trial begins, in the
 //! transaction that asks the limits, so two schedulers cannot both take the last one.
 
-use crate::error::Result;
+use crate::codec::text_of;
+use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
+use crate::runs::{self, is_terminal};
 use rusqlite::{Transaction, params};
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +48,14 @@ pub fn begin_in(
     day_start_ms: i64,
     rule: impl FnOnce(&History) -> Result<()>,
 ) -> Result<TrialRecord> {
+    // Nobody works for a run that has ended, so nothing begins in its name.
+    let asking = runs::load(tx, &new.run_id)?;
+    if is_terminal(asking.state) {
+        return Err(LedgerError::InvalidTransition {
+            from: text_of(&asking.state)?,
+            to: "trial".into(),
+        });
+    }
     let history = History {
         of_cluster: tx.query_row(
             "SELECT count(*) FROM trials WHERE cluster_id = ?1",

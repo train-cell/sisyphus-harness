@@ -142,3 +142,14 @@ fn nix_time() -> f64 {
     let now = nix::time::clock_gettime(nix::time::ClockId::CLOCK_THREAD_CPUTIME_ID).unwrap();
     std::time::Duration::from(now).as_secs_f64()
 }
+
+/// A brace whose neighbours have changed is not known any more. Then its old anchor names no other brace instead.
+#[test]
+fn an_old_anchor_of_a_doubled_line_never_names_another_one() {
+    let anchor = anchors("a\n}\nb\n}\nc\n")[1].clone();
+    for number in 0..20_000 {
+        let now = format!("new {number}\n}}\nother {number}\n}}\nc\n");
+        let after = delete(&now, &anchor);
+        assert!(after.is_err(), "{anchor} in {now:?}: {after:?}");
+    }
+}

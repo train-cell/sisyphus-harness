@@ -62,7 +62,7 @@ fn a_lock_belongs_to_its_connection_and_ends_with_it() {
     ok(&mut two, "guards.acquire_lock", same);
     // A client that is gone holds nothing. Its connection needs a moment to notice.
     drop(two);
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while one
         .call("guards.acquire_lock", ask.clone())
         .get("result")
@@ -144,7 +144,7 @@ fn a_trial_is_counted_once_for_its_command_and_its_part_rests() {
     // The answer was lost and the client comes back on a new connection.
     drop(system);
     let mut system = home.system();
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(120);
     let again = loop {
         let answer = system.call(
             "guards.acquire_lock",

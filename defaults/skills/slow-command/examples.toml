@@ -1,0 +1,18 @@
+# Requests that call for this skill, and requests that do not. A test asks the selection about each of them.
+yes = [
+  "The build takes too long",
+  "why is this query so slow?",
+  "make it faster please",
+  "pnpm install is slow on my machine",
+  "we have a performance problem on the start page",
+  "Αργεί πολύ το build, δες γιατί",
+  "η σελίδα είναι πολύ αργή",
+  "κάνε το πιο γρήγορο",
+  "γιατί αργεί τόσο αυτή η εντολή;",
+]
+no = [
+  "Fix the failing test",
+  "Write docs for the cache",
+  "Εξήγησέ μου τον κώδικα",
+  "Slow down the animation a little",
+]

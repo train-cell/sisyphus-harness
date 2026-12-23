@@ -106,6 +106,9 @@ fn a_piece_is_right_wherever_the_file_changes() {
         ("x", "x", "y"),
         ("ab ab\n", " ab", ""),
         ("ένα\r\nδύο\r\n", "δύο", "δυο"),
+        ("k = 1\nk = 12\n", "k = 1\n", ""),
+        ("k = 12\n", "k = 12", "k = 1\nk = 12"),
+        ("k = 12\nend", "end", "end\nk = 12"),
     ] {
         project.write("src/b.txt", before);
         let base = harness_edit::digest(before.as_bytes());
@@ -119,6 +122,13 @@ fn a_piece_is_right_wherever_the_file_changes() {
             before.replacen(old, new, 1),
             "{before:?}"
         );
+        // It has whole lines. In the middle of one it would say how many letters a guess has right, or begin inside a secret.
+        let number = |name: &str| usize::try_from(made[name].as_u64().unwrap()).unwrap();
+        let (at, end) = (number("at"), number("at") + number("remove"));
+        for edge in [at, end] {
+            let is_edge = edge == before.len() || before[..edge].ends_with('\n') || edge == 0;
+            assert!(is_edge, "{before:?}: {made}");
+        }
     }
 }
 
@@ -299,4 +309,77 @@ fn it_says_which_files_have_changed_since_the_last_question() {
         (&calm["is_known"], &calm["files"]),
         (&json!(true), &json!([]))
     );
+}
+
+/// Tools that unpack or copy files give them their old times back. Such a file can also have the same size.
+#[test]
+fn a_change_that_hides_behind_the_old_size_and_time_is_seen() {
+    let project = project();
+    let path = project.root().join("src/a.py");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let put = |text: &str| {
+        std::fs::write(&path, text).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(old).unwrap();
+    };
+    put("def one(): ...\n");
+    let mut desk = Desk::new(project.root().canonicalize().unwrap());
+    let first = ask(&mut desk, &json!({"op": "changes"}));
+    let search = json!({"op": "search", "text": "two", "limit": 5});
+    assert_eq!(ask(&mut desk, &search)["found"], json!([]));
+    put("def two(): ...\n");
+    let changed = ask(&mut desk, &json!({"op": "changes", "since": first["mark"]}));
+    assert_eq!(
+        changed["files"],
+        json!([{"path": "src/a.py", "fate": "changed"}])
+    );
+    assert_eq!(ask(&mut desk, &search)["found"][0]["symbol"], "two");
+}
+
+/// The kernel gives an answer on one line of 4 MiB at most, and ends a program that says far more.
+#[test]
+fn an_answer_is_never_longer_than_a_line_may_be() {
+    let project = project();
+    // Six letters stand in JSON for each of these signs.
+    let wide = "\u{1}".repeat(200_000);
+    project.write(
+        "wide.txt",
+        &format!("{}end\n", format!("{wide}\n").repeat(5)),
+    );
+    project.write("one.txt", &"\u{1}".repeat(3 << 20));
+    project.write("far.txt", &format!("a\n{}\nb\n", "x".repeat(3 << 20)));
+    let mut desk = Desk::new(project.root().canonicalize().unwrap());
+    let lines =
+        |path: &str, from: usize| json!({"op": "lines", "path": path, "from": from, "count": 100});
+    // As many lines as fit. Whoever wants the others asks for them from there on.
+    let (mut from, mut shown) = (1, Vec::new());
+    while shown.len() < 6 {
+        let answer = desk.answer(lines("wide.txt", from).to_string().as_bytes());
+        assert!(answer.to_string().len() < 4 << 20);
+        let part = answer["ok"]["lines"].as_array().unwrap().clone();
+        assert!(!part.is_empty());
+        from += part.len();
+        shown.extend(part);
+    }
+    assert_eq!((shown.len(), &shown[5]["text"]), (6, &json!("end")));
+    assert_eq!(
+        refused(&mut desk, &lines("one.txt", 1)),
+        "ERR_EDIT_TOO_LARGE"
+    );
+    let read = ask(
+        &mut desk,
+        &json!({"op": "lines", "path": "far.txt", "from": 1, "count": 1}),
+    );
+    let last = ask(
+        &mut desk,
+        &json!({"op": "lines", "path": "far.txt", "from": 3, "count": 1}),
+    );
+    let anchor = |read: &Value| read["lines"][0]["anchor"].clone();
+    let edits = json!([
+        {"op": "replace", "from": anchor(&read), "text": "A"},
+        {"op": "replace", "from": anchor(&last), "text": "B"},
+    ]);
+    let both =
+        json!({"op": "edit", "path": "far.txt", "base_sha256": read["sha256"], "edits": edits});
+    assert_eq!(refused(&mut desk, &both), "ERR_EDIT_TOO_LARGE");
 }

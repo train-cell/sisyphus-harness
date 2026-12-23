@@ -47,7 +47,7 @@ fn a_handshake_returns_the_protocol_the_version_and_the_offered_namespaces() {
     );
     assert!(
         !capabilities.contains(&json!("promotion")),
-        "promotion is not offered until its chunk builds it"
+        "it is not offered until its chunk builds it"
     );
     let instance = result["instance_id"].as_str().expect("an instance id");
     assert!(!instance.is_empty() && instance.len() <= 128);

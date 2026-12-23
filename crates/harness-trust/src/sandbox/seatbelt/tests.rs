@@ -45,15 +45,20 @@ fn allows(profile: &Profile, operation: &str, about: &str) -> bool {
             name.strip_suffix('*')
                 .map_or(*name == operation, |start| operation.starts_with(start))
         });
+        let fits = |expression: &str| {
+            let expression = regex::bytes::RegexBuilder::new(expression)
+                .unicode(false)
+                .build();
+            expression.unwrap().is_match(about.as_bytes())
+        };
         let is_about = line.filters.is_empty()
             || line.filters.iter().any(|filter| match filter {
                 Filter::Literal(path) => path == Path::new(about),
                 Filter::Subpath(path) => Path::new(about).starts_with(path),
-                Filter::Regex(expression) => regex::bytes::RegexBuilder::new(expression)
-                    .unicode(false)
-                    .build()
-                    .unwrap()
-                    .is_match(about.as_bytes()),
+                Filter::Regex(expression) => fits(expression),
+                Filter::Except(expression, unless) => {
+                    fits(expression) && !unless.iter().any(|other| fits(other))
+                }
                 Filter::Service(name) => *name == about,
                 Filter::KernelValues(prefix) => about.starts_with(prefix),
                 Filter::Own => about == "own",
@@ -244,4 +249,84 @@ fn places_with_keys_stay_closed_below_an_open_folder() {
         "file-read-data",
         home.join(".config/gh/hosts.yml").to_str().unwrap()
     ));
+}
+
+/// What the rules keep for a person: writing and moving is refused, reading is not, and a refusal of an owner is among it.
+#[test]
+fn what_no_command_may_change_is_only_read() {
+    let case = case(|spec| {
+        let packages = vec!["**/node_modules/**".to_owned()];
+        let unless = [vec!["**/draft.lock".to_owned()], packages.clone()].concat();
+        spec.unwritable = [
+            ("**/CLAUDE.md", packages.clone()),
+            ("**/.husky/**", packages.clone()),
+            ("**/.github/workflows/**", packages.clone()),
+            ("**/*.lock", unless),
+        ]
+        .map(|(pattern, unless)| (pattern.to_owned(), unless))
+        .to_vec();
+        std::fs::create_dir_all(spec.folder.join("a/.husky")).unwrap();
+        std::fs::write(spec.folder.join("a/.husky/pre-commit"), "x").unwrap();
+    });
+    let may = |operation: &str, name: &str| {
+        let path = case.project.join(name);
+        allows(&case.profile, operation, path.to_str().unwrap())
+    };
+    let changes = [
+        "file-write-data",
+        "file-write-create",
+        "file-write-unlink",
+        "file-write-mode",
+    ];
+    for name in [
+        "CLAUDE.md",
+        "b/claude.MD",
+        "a/.husky/pre-commit",
+        "a/.husky",
+        "b/.Husky",
+        "a/.github/workflows/c/d.yml",
+        "Cargo.lock",
+    ] {
+        assert!(may("file-read-data", name), "{name}");
+        for operation in changes {
+            assert!(!may(operation, name), "{operation} {name}");
+        }
+    }
+    for name in [
+        "a/b.rs",
+        "draft.lock",
+        "node_modules/a/CLAUDE.md",
+        "node_modules/a/.husky",
+        ".github/README.md",
+        "CLAUDE.md.x",
+    ] {
+        for operation in changes {
+            assert!(may(operation, name), "{operation} {name}");
+        }
+    }
+    // The folder above one that is there stays where it is, and one on the way to such files is neither moved nor made.
+    assert!(!may("file-write-unlink", "a") && may("file-write-create", "a/new"));
+    for operation in ["file-write-unlink", "file-write-create"] {
+        assert!(!may(operation, "b/.github"), "{operation}");
+        assert!(may(operation, "node_modules/a/.github"), "{operation}");
+    }
+    assert!(may("file-write-unlink", "b"));
+    for operation in ["file-write-acl", "file-write-flags", "file-write-setugid"] {
+        assert!(!may(operation, "a/b.rs"), "{operation}");
+    }
+}
+
+/// Under another name it could be read. Its exceptions hold for both.
+#[test]
+fn a_file_that_nobody_reads_is_not_written_or_moved_either() {
+    let case =
+        case(|spec| spec.unreadable = vec![("**/.env".to_owned(), vec!["**/x/.env".to_owned()])]);
+    let may = |operation: &str, name: &str| {
+        let path = case.project.join(name);
+        allows(&case.profile, operation, path.to_str().unwrap())
+    };
+    for operation in ["file-read-data", "file-write-data", "file-write-unlink"] {
+        assert!(!may(operation, "a/.env"), "{operation}");
+        assert!(may(operation, "x/.env"), "{operation}");
+    }
 }

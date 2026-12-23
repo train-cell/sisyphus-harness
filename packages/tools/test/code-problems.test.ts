@@ -1,6 +1,6 @@
 /** Which problems an edit has caused (plan §7.1 step 6): the lines of before and after, and the words of the problems. */
 import { describe, expect, it } from "vitest";
-import { lineMap } from "../src/code-intel/line-map.ts";
+import { type LineMap, lineMap } from "../src/code-intel/line-map.ts";
 import { described, newProblems, type Problem } from "../src/code-intel/problems.ts";
 
 const problem = (line: number, message: string, extra: Partial<Problem> = {}): Problem => ({
@@ -13,6 +13,12 @@ const problem = (line: number, message: string, extra: Partial<Problem> = {}): P
   message,
   ...extra,
 });
+
+/** The new number of a line that nobody has changed, or null. */
+const placeIn = (map: LineMap, index: number): number | null => {
+  const { first, isSame } = map(index + 1);
+  return isSame ? first : null;
+};
 
 /** The same row of numbers for the same seed. */
 function dice(seed: number): (sides: number) => number {
@@ -37,7 +43,13 @@ describe("the lines of an old text in the new one", () => {
         return now.at(-1) === line ? now.length : null;
       });
       const map = lineMap(old.join("\n"), now.join("\n"));
-      expect([seed, old.map((_, index) => map(index + 1))]).toEqual([seed, places]);
+      expect([seed, old.map((_, index) => placeIn(map, index))]).toEqual([seed, places]);
+      // A line that was changed is one of those between its neighbours.
+      for (const [index, line] of old.entries()) {
+        const place = now.indexOf(`${line} (${index})`) + 1;
+        const { first, last } = map(index + 1);
+        if (place > 0) expect([seed, first <= place && place <= last]).toEqual([seed, true]);
+      }
     }
   });
 
@@ -49,7 +61,7 @@ describe("the lines of an old text in the new one", () => {
       const [old, now] = [text(), text()];
       const map = lineMap(old.join("\n"), now.join("\n"));
       const pairs = old.flatMap((line, index) => {
-        const place = map(index + 1);
+        const place = placeIn(map, index);
         return place === null ? [] : [{ line, place }];
       });
       expect(pairs.map(({ place }) => now[place - 1])).toEqual(pairs.map(({ line }) => line));
@@ -89,6 +101,30 @@ describe("the problems that an edit has caused", () => {
     ],
     ["one that is gone", [problem(1, "x")], [], "a", "b", []],
     [
+      "the same words far away from the line that was changed",
+      [problem(1, "x")],
+      [problem(5, "x")],
+      "a\nb\nc",
+      "A\nb\nc\nd\ne",
+      ["5 x"],
+    ],
+    [
+      "the same words above a line that is gone",
+      [problem(3, "x")],
+      [problem(1, "x")],
+      "a\nb\nc",
+      "A\nb",
+      ["1 x"],
+    ],
+    [
+      "one in a line that was changed and moved down",
+      [problem(2, "x")],
+      [problem(3, "x")],
+      "a\nb\nc",
+      "a\nneu\nB\nc",
+      [],
+    ],
+    [
       "the same words for another file",
       [problem(1, "x")],
       [problem(1, "x", { path: "b.ts" })],
@@ -107,7 +143,8 @@ describe("the problems that an edit has caused", () => {
   ];
   it.each(cases)("%s", (_what, before, after, old, now, expected) => {
     const map = lineMap(old, now);
-    const found = newProblems(before, after, (path) => (path === "a.ts" ? map : (line) => line));
+    const same: LineMap = (line) => ({ first: line, last: line, isSame: true });
+    const found = newProblems(before, after, (path) => (path === "a.ts" ? map : same));
     expect(found.map(({ line, message }) => `${line} ${message}`)).toEqual(expected);
   });
 
