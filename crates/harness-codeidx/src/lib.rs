@@ -11,6 +11,8 @@ mod desk;
 mod facts;
 mod graph;
 mod index;
+mod kin;
+mod meaning;
 mod read;
 mod resolve;
 

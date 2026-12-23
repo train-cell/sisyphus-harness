@@ -1,18 +1,25 @@
 //! Python.
 
-use super::Reader;
-use crate::facts::{GapKind, Kind};
+use super::{Reader, is_word};
+use crate::facts::{GapKind, Kind, Via};
 use tree_sitter::Node;
 
 /// These look a name up at run time.
-const DYNAMIC: [&str; 6] = [
+const DYNAMIC: [&str; 10] = [
     "getattr",
     "eval",
     "exec",
     "__import__",
     "globals",
+    "locals",
+    "vars",
     "import_module",
+    "attrgetter",
+    "methodcaller",
 ];
+/// `getattr(value, "name")`, and `object` of `patch.object(value, "name")`.
+const BY_SECOND_TEXT: [&str; 5] = ["getattr", "setattr", "delattr", "hasattr", "object"];
+const BY_FIRST_TEXT: [&str; 2] = ["attrgetter", "methodcaller"];
 
 fn is_test_file(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -38,22 +45,32 @@ pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             };
             let container = reader.container();
             reader.define(node, name, kind, container, true);
+            if is_test_file(reader.path) {
+                fixtures(reader, node);
+            }
             true
         }
         "class_definition" => {
             if let Some(name) = reader.field(node, "name") {
                 let container = reader.container();
-                reader.define(node, name, Kind::Class, container, true);
+                let own = reader.define(node, name, Kind::Class, container, true);
+                bases(reader, node, own);
             }
             true
         }
         "assignment" => {
             let left = node.child_by_field_name("left");
-            if let Some(left) =
-                left.filter(|left| left.kind() == "identifier" && reader.scopes.is_empty())
-            {
+            // `a = b = 1` has the second one below the first.
+            let is_top = reader.scopes.is_empty()
+                || (reader.scopes.len() == 1
+                    && reader.parent() == "assignment"
+                    && reader
+                        .within()
+                        .is_some_and(|own| own.kind == Kind::Variable));
+            if let Some(left) = left.filter(|left| left.kind() == "identifier" && is_top) {
                 let name = reader.text(left);
-                reader.define(node, name, Kind::Variable, String::new(), false);
+                // Whoever uses the variable uses what it was made of.
+                reader.define(node, name, Kind::Variable, String::new(), true);
             }
             true
         }
@@ -98,8 +115,16 @@ pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             true
         }
         "identifier" => {
-            if is_a_use(reader) {
+            let parent = reader.parent();
+            let is_bound = matches!(
+                parent,
+                "pattern_list" | "tuple_pattern" | "as_pattern_target"
+            ) || (matches!(parent, "for_statement" | "for_in_clause")
+                && reader.part == "left");
+            if is_a_use(reader) && !is_bound {
                 reader.uses(node, reader.text(node), "", false);
+            } else if !reader.is_called() && parent != "keyword_argument" {
+                reader.local(node);
             }
             false
         }
@@ -113,7 +138,23 @@ pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             }
             true
         }
-        "comment" | "string_content" => false,
+        "string_content" => {
+            // `patch("package.module.name")` in a test. Most texts with a dot lead to nothing in the project, and then nothing is said.
+            let text = reader.text(node);
+            // `value: "Name"`, a type that is written as a text.
+            let around = reader.levels.iter().rev().nth(1);
+            let around = around.and_then(|level| level.parent);
+            if is_word(text) && around.is_some_and(|around| around.kind() == "type") {
+                reader.uses(node, text, "", false);
+            }
+            if let Some((before, name)) = text.rsplit_once('.')
+                && text.split('.').all(is_word)
+            {
+                reader.uses_via(Via::Text, node, name, before, false);
+            }
+            false
+        }
+        "comment" => false,
         _ => true,
     }
 }
@@ -127,25 +168,86 @@ fn named<'a>(reader: &Reader<'a>, node: Node<'_>) -> (&'a str, Option<&'a str>) 
     (reader.text(node), None)
 }
 
+/// What a class is made from: `Base`, `module.Base`, `Base[T]`.
+fn bases(reader: &mut Reader<'_>, node: Node<'_>, own: u32) {
+    let Some(list) = node.child_by_field_name("superclasses") else {
+        return;
+    };
+    let mut cursor = list.walk();
+    for base in list.named_children(&mut cursor) {
+        if base.kind() != "keyword_argument" {
+            reader.base(own, base);
+        }
+    }
+}
+
+/// `def test_x(vault)`: a function `vault` makes the value.
+fn fixtures(reader: &mut Reader<'_>, node: Node<'_>) {
+    let Some(list) = node.child_by_field_name("parameters") else {
+        return;
+    };
+    let mut cursor = list.walk();
+    for one in list.named_children(&mut cursor) {
+        let name = match one.kind() {
+            "typed_parameter" => one.named_child(0).unwrap_or(one),
+            _ => one,
+        };
+        if name.kind() == "identifier" {
+            reader.uses_via(Via::Fixture, name, reader.text(name), "", false);
+        }
+    }
+}
+
+/// The words of an argument that is a plain text.
+fn text_of<'a>(reader: &Reader<'a>, arguments: Option<Node<'_>>, nth: u32) -> Option<&'a str> {
+    let one = arguments?.named_child(nth)?;
+    let content = one.named_child(1).filter(|_| one.kind() == "string")?;
+    let is_plain = one.named_child_count() == 3 && content.kind() == "string_content";
+    is_plain.then(|| reader.text(content))
+}
+
 fn call(reader: &mut Reader<'_>, node: Node<'_>, callee: Node<'_>) {
     match callee.kind() {
         "identifier" => {
             let name = reader.text(callee);
-            if DYNAMIC.contains(&name) {
-                reader.gap(GapKind::DynamicCall, node);
-            }
             reader.uses(node, name, "", true);
+            by_text(reader, node, name);
         }
         "attribute" => {
             let before = reader.field(callee, "object").unwrap_or_default();
             let name = reader.field(callee, "attribute").unwrap_or_default();
-            if name == "import_module" {
-                reader.gap(GapKind::DynamicCall, node);
-            }
             reader.uses(node, name, before, true);
+            by_text(reader, node, name);
         }
         // `table[key]()` and `make()()`.
         _ => reader.gap(GapKind::DynamicCall, node),
+    }
+}
+
+/// Calls that take the name of something as a text. When the text stands there it is a use of this name, and otherwise nobody knows.
+fn by_text(reader: &mut Reader<'_>, node: Node<'_>, callee: &str) {
+    let arguments = node.child_by_field_name("arguments");
+    let said = if BY_SECOND_TEXT.contains(&callee) {
+        let value = arguments.and_then(|all| all.named_child(0));
+        let value = value.map_or("?", |value| reader.text(value));
+        text_of(reader, arguments, 1).map(|text| (value, text))
+    } else if BY_FIRST_TEXT.contains(&callee) {
+        text_of(reader, arguments, 0).map(|text| ("?", text))
+    } else {
+        None
+    };
+    if let Some((value, text)) = said {
+        let name = text.rsplit('.').next().unwrap_or(text);
+        reader.uses(node, name, value, false);
+    } else if DYNAMIC.contains(&callee) {
+        reader.gap(GapKind::DynamicCall, node);
+    }
+    if callee == "usefixtures" {
+        let count = arguments.map_or(0, |all| all.named_child_count());
+        for nth in 0..u32::try_from(count).unwrap_or(0) {
+            let text = text_of(reader, arguments, nth).unwrap_or_default();
+            reader.uses_via(Via::Fixture, node, text, "", false);
+        }
     }
 }
 

@@ -105,7 +105,7 @@ fn a_change_a_new_file_and_a_removed_one_are_seen_and_nothing_else_is_read() {
         shop.callers("RATE"),
         [
             "src/shop/cart.py νέα",
-            "src/shop/more.py",
+            "src/shop/more.py x",
             "src/shop/prices.py total"
         ]
     );

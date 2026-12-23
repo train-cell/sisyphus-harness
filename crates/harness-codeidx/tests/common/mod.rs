@@ -75,3 +75,21 @@ pub fn short(hits: &[Hit]) -> Vec<String> {
     all.sort();
     all
 }
+
+/// What is asked, the file with the caller, and the files.
+pub type Case<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+
+/// The cases in which the graph does not find the caller. Then it has to say that something is missing.
+pub fn open(cases: &[Case]) -> Vec<usize> {
+    let mut open = Vec::new();
+    for (nth, (asked, caller, files)) in cases.iter().enumerate() {
+        let impact = Project::of(files).impact(asked, 1);
+        let mut hits = impact.callers.iter().chain(&impact.tests);
+        if !hits.any(|hit| hit.path == *caller) {
+            let text = files.last().unwrap().1;
+            assert!(!impact.is_complete, "{nth}: {asked} in {caller}: {text}");
+            open.push(nth);
+        }
+    }
+    open
+}

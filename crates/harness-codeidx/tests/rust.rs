@@ -69,6 +69,8 @@ fn callers_are_found_through_modules_crates_and_other_names() {
         [
             format!("{core}/ledger/mod.rs write"),
             format!("{core}/ledger/rows.rs row"),
+            // The body of the macro makes one.
+            format!("{core}/lib.rs euro"),
             "crates/bank/src/main.rs main".to_owned(),
         ]
     );
@@ -92,6 +94,7 @@ fn tests_inside_and_outside_of_the_crate_are_found() {
         bank.tests("Euro::new", 2),
         [
             "crates/bank-core/src/ledger/mod.rs tests.it_writes",
+            "crates/bank-core/tests/common/mod.rs five",
             "crates/bank-core/tests/money.rs five_cents"
         ]
     );
