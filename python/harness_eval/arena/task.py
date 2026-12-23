@@ -1,80 +1,38 @@
-"""The task interface of the Arena (plan §11.2): what a task is and how a suite is loaded.
+"""A suite of tasks (plan §11.2, decision D13).
 
-A suite is a folder with `tasks/<id>/`. Each task holds `task.toml`, its prompt file, `repo/` (the
-start state that an arm gets) and `grader/` (files that the arm never sees). M0.5 writes tasks in
-this same layout.
+What a task is, is decided in one place: `harness_eval.graders.spec`. This module adds what a run
+needs: the prompt text, every task of a suite in a fixed order, and one digest that names the exact
+suite. An arm gets a copy of `repo/` and the prompt text, and nothing else of a task.
 """
 
 from __future__ import annotations
 
 import hashlib
-import tomllib
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
-from typing import Annotated, Literal
+from pathlib import Path
 
-import pydantic as pd
-from harness_protocol.rpc_generated import Id
+from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.workspace import check_start_state
+from harness_eval.graders.frozen import LIST_NAME, FrozenError, suite_folder, verify_frozen
+from harness_eval.graders.model import TaskSpec
+from harness_eval.graders.spec import TaskSpecError
+from harness_eval.graders.spec import load_task as load_spec
 
-CodeLanguage = Literal["python", "typescript", "rust", "other"]
-RequestLanguage = Literal["el", "en", "mixed"]
-TaskKind = Literal["bug_fix", "feature", "refactor", "question", "test", "docs"]
 TASKS_FOLDER = "tasks"
-TASK_FILE = "task.toml"
 REPO_FOLDER = "repo"
-GRADER_FOLDER = "grader"
-
-
-class ArenaError(Exception):
-    """A refused input or step. The code is stable; the message names the problem, not a secret."""
-
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(f"{code}: {message}")
-        self.code = code
-        self.message = message
-
-
-class TaskSpec(pd.BaseModel):
-    """The contents of `task.toml`. Unknown keys are refused, so a typo cannot pass unnoticed."""
-
-    model_config = pd.ConfigDict(extra="forbid", strict=True, frozen=True)
-
-    id: Id
-    family: Annotated[str, pd.StringConstraints(min_length=1, max_length=64)]
-    code_language: CodeLanguage
-    request_language: RequestLanguage
-    kind: TaskKind
-    prompt_file: Annotated[str, pd.StringConstraints(min_length=1, max_length=256)]
-    time_limit_s: Annotated[int, pd.Field(ge=1, le=86400)]
-    token_limit: Annotated[int, pd.Field(ge=1, le=100_000_000)]
-    grader_command: Annotated[
-        list[Annotated[str, pd.StringConstraints(min_length=1, max_length=4096)]],
-        pd.Field(min_length=1, max_length=64),
-    ]
-    protected: bool
-
-    @pd.field_validator("prompt_file")
-    @classmethod
-    def stays_inside_the_task(cls, value: str) -> str:
-        path = PurePosixPath(value)
-        if path.is_absolute() or "\\" in value or ".." in path.parts:
-            raise ValueError("the prompt file must be a path inside the task folder")
-        return value
 
 
 @dataclass(frozen=True)
 class Task:
     spec: TaskSpec
-    folder: Path
-    prompt_text: str
+
+    @property
+    def folder(self) -> Path:
+        return self.spec.root
 
     @property
     def repo_dir(self) -> Path:
-        return self.folder / REPO_FOLDER
-
-    @property
-    def grader_dir(self) -> Path:
-        return self.folder / GRADER_FOLDER
+        return self.spec.root / REPO_FOLDER
 
 
 @dataclass(frozen=True)
@@ -85,44 +43,29 @@ class Suite:
 
 
 def load_task(folder: Path) -> Task:
-    """One task, checked completely: the TOML, the prompt, the start state and the grader."""
-    _refuse_symlinks(folder)
-    toml_path = folder / TASK_FILE
-    if not toml_path.is_file():
-        raise ArenaError("ERR_TASK_MISSING_FILE", f"{folder.name}: {TASK_FILE} is missing")
+    """One task, checked completely by the loader of the graders."""
+    _refuse_links(folder)
     try:
-        data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
-        raise ArenaError(
-            "ERR_TASK_INVALID", f"{folder.name}: {TASK_FILE} does not parse"
-        ) from error
-    try:
-        spec = TaskSpec.model_validate(data)
-    except pd.ValidationError as error:
-        first = error.errors()[0]
-        where = ".".join(str(part) for part in first["loc"]) or "task"
-        raise ArenaError("ERR_TASK_INVALID", f"{folder.name}: {where}: {first['msg']}") from None
-    prompt_path = folder / spec.prompt_file
-    for needed in (prompt_path, folder / REPO_FOLDER, folder / GRADER_FOLDER):
-        if not needed.exists():
-            raise ArenaError("ERR_TASK_MISSING_FILE", f"{folder.name}: {needed.name} is missing")
-    if not prompt_path.is_file() or not (folder / REPO_FOLDER).is_dir():
-        raise ArenaError("ERR_TASK_INVALID", f"{folder.name}: prompt or repo has the wrong kind")
-    if not (folder / GRADER_FOLDER).is_dir():
-        raise ArenaError("ERR_TASK_INVALID", f"{folder.name}: grader must be a folder")
-    try:
-        prompt_text = prompt_path.read_text(encoding="utf-8")
-    except UnicodeDecodeError as error:
-        raise ArenaError("ERR_TASK_INVALID", f"{folder.name}: prompt is not UTF-8") from error
-    return Task(spec, folder, prompt_text)
+        spec = load_spec(folder)
+    except TaskSpecError as error:
+        code, _, message = str(error).partition(": ")
+        raise ArenaError(code, f"{folder.name}: {message}") from error
+    except (OSError, UnicodeDecodeError) as error:
+        raise ArenaError("ERR_TASK_INVALID", f"{folder.name}: a file is not text") from error
+    if "\0" in spec.prompt:
+        raise ArenaError("ERR_TASK_INVALID", f"{folder.name}: the prompt holds a zero byte")
+    check_start_state(spec.root / REPO_FOLDER)
+    return Task(spec)
 
 
 def load_suite(root: Path) -> Suite:
     """Every task of a suite, sorted by id. A duplicate id is an error, never a silent choice."""
+    root = root.resolve()
     tasks_dir = root / TASKS_FOLDER
     if not tasks_dir.is_dir():
         raise ArenaError("ERR_SUITE_EMPTY", f"there is no {TASKS_FOLDER} folder")
-    _refuse_symlinks(root)
+    _refuse_links(root)
+    _check_frozen(root)
     folders = sorted(item for item in tasks_dir.iterdir() if item.is_dir())
     if not folders:
         raise ArenaError("ERR_SUITE_EMPTY", f"the {TASKS_FOLDER} folder holds no task")
@@ -133,6 +76,23 @@ def load_suite(root: Path) -> Suite:
             raise ArenaError("ERR_SUITE_DUPLICATE_ID", f"task id {task.spec.id} is used twice")
         seen.add(task.spec.id)
     return Suite(root, tuple(tasks), suite_digest(root))
+
+
+def _check_frozen(root: Path) -> None:
+    """The frozen suite is compared with its own list before anything runs on it."""
+    if not (root / LIST_NAME).exists() and root.name != "frozen":
+        return
+    repository = root.parent.parent
+    if suite_folder(repository) != root:
+        raise ArenaError("ERR_SUITE_FROZEN", f"a suite with {LIST_NAME} belongs in evals/frozen")
+    try:
+        problems = verify_frozen(repository)
+    except FrozenError as error:
+        raise ArenaError("ERR_SUITE_FROZEN", str(error)) from error
+    if problems:
+        raise ArenaError(
+            "ERR_SUITE_FROZEN", f"the frozen suite is not intact: {'; '.join(problems[:3])}"
+        )
 
 
 def suite_digest(root: Path) -> str:
@@ -152,11 +112,11 @@ def suite_digest(root: Path) -> str:
 
 def _suite_files(root: Path) -> list[Path]:
     tasks_dir = root / TASKS_FOLDER
-    _refuse_symlinks(tasks_dir)
+    _refuse_links(tasks_dir)
     return [path for path in tasks_dir.rglob("*") if path.is_file()]
 
 
-def _refuse_symlinks(folder: Path) -> None:
+def _refuse_links(folder: Path) -> None:
     """A link could point outside the suite, so nothing below a suite may be one."""
     for path in folder.rglob("*"):
         if path.is_symlink():

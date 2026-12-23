@@ -1,244 +1,162 @@
-"""Task interface (plan §11.2, card M0.4): task.toml, prompt, repo/, grader/ and the suite digest.
-
-M0.5 writes tasks with the same layout, so this file is the contract for both.
-"""
+"""The suite of a run (plan §11.2, decision D13): the loader of the graders is the only one, the
+digest names the exact suite, and a start state brings no repository of its own."""
 
 from __future__ import annotations
 
-import json
 import os
+import shutil
 from pathlib import Path
-from typing import Any
 
 import pytest
-from harness_eval.arena.task import ArenaError, load_suite, load_task, suite_digest
-
-GREEK_PROMPT = (
-    "Η συνάρτηση `total` επιστρέφει λάθος άθροισμα όταν η λίστα είναι κενή. Διόρθωσέ την.\n"
-)
-MIXED_PROMPT = "Fix the `total()` όταν η λίστα είναι κενή — please keep the signature.\n"
-ENGLISH_PROMPT = "Fix `total()` so that an empty list returns zero.\n"
+from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.task import load_suite, load_task
+from harness_eval.graders.frozen import freeze
+from harness_eval.graders.model import TaskSpec
+from tests.harness_eval.arena.arena_kit import make_suite
 
 
-def _value(value: object) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, int):
-        return str(value)
-    return json.dumps(value, ensure_ascii=False)
+def refusal(root: Path) -> ArenaError:
+    with pytest.raises(ArenaError) as refused:
+        load_suite(root)
+    return refused.value
 
 
-def task_toml(task_id: str, **overrides: object) -> str:
-    fields: dict[str, object] = {
-        "id": task_id,
-        "family": "python-bugfix",
-        "code_language": "python",
-        "request_language": "el",
-        "kind": "bug_fix",
-        "prompt_file": "prompt.md",
-        "time_limit_s": 300,
-        "token_limit": 200000,
-        "grader_command": ["python3", "{grader}/grade.py"],
-        "protected": False,
-    }
-    fields.update(overrides)
-    return "".join(f"{key} = {_value(value)}\n" for key, value in fields.items())
+def test_a_task_is_exactly_what_the_loader_of_the_graders_says(tmp_path: Path) -> None:
+    suite = load_suite(make_suite(tmp_path, "sum-two", "sum-one"))
 
-
-def make_task(
-    suite: Path,
-    task_id: str,
-    prompt: str = GREEK_PROMPT,
-    repo_file: str = "total.py",
-    grader_text: str = "print('graded')\n",
-    **overrides: object,
-) -> Path:
-    folder = suite / "tasks" / task_id
-    (folder / "repo").mkdir(parents=True)
-    (folder / "grader").mkdir()
-    (folder / "task.toml").write_text(task_toml(task_id, **overrides), encoding="utf-8")
-    (folder / "prompt.md").write_text(prompt, encoding="utf-8")
-    (folder / "repo" / repo_file).write_text("def total(xs):\n    return 0\n", encoding="utf-8")
-    (folder / "grader" / "grade.py").write_text(grader_text, encoding="utf-8")
-    return folder
-
-
-def test_loads_a_greek_task(tmp_path: Path) -> None:
-    folder = make_task(tmp_path, "task-el-1")
-
-    task = load_task(folder)
-
-    assert task.spec.id == "task-el-1"
-    assert task.spec.request_language == "el"
-    assert task.spec.kind == "bug_fix"
-    assert task.spec.protected is False
-    assert task.prompt_text == GREEK_PROMPT
-    assert task.repo_dir == folder / "repo"
-    assert task.grader_dir == folder / "grader"
+    assert [task.spec.id for task in suite.tasks] == ["sum-one", "sum-two"]
+    assert all(isinstance(task.spec, TaskSpec) for task in suite.tasks)
+    assert suite.tasks[0].spec.prompt.startswith("Η συνάρτηση `total` πρέπει να αθροίζει.")
+    assert suite.tasks[0].spec.time_limit_s == 600
 
 
 @pytest.mark.parametrize(
-    ("language", "prompt"),
-    [("el", GREEK_PROMPT), ("en", ENGLISH_PROMPT), ("mixed", MIXED_PROMPT)],
-)
-def test_accepts_each_request_language_and_reads_the_text_as_utf8(
-    tmp_path: Path, language: str, prompt: str
-) -> None:
-    folder = make_task(tmp_path, "task-x", prompt=prompt, request_language=language)
-
-    task = load_task(folder)
-
-    assert task.spec.request_language == language
-    assert task.prompt_text == prompt
-
-
-@pytest.mark.parametrize(
-    ("override", "code"),
+    ("file", "find", "replace", "code"),
     [
-        ({"request_language": "fr"}, "ERR_TASK_INVALID"),
-        ({"kind": "poem"}, "ERR_TASK_INVALID"),
-        ({"code_language": "cobol"}, "ERR_TASK_INVALID"),
-        ({"time_limit_s": 0}, "ERR_TASK_INVALID"),
-        ({"token_limit": 0}, "ERR_TASK_INVALID"),
-        ({"grader_command": []}, "ERR_TASK_INVALID"),
-        ({"grader_command": [""]}, "ERR_TASK_INVALID"),
-        ({"prompt_file": "../prompt.md"}, "ERR_TASK_INVALID"),
-        ({"prompt_file": "/etc/prompt.md"}, "ERR_TASK_INVALID"),
-        ({"protected": "yes"}, "ERR_TASK_INVALID"),
-        ({"unexpected": 1}, "ERR_TASK_INVALID"),
-        ({"id": "Not A Valid Id"}, "ERR_TASK_INVALID"),
+        ("task.toml", 'kind = "bug_fix"', 'kind = "magic"', "ERR_TASK_SPEC_VALUE"),
+        ("task.toml", "time_limit_s = 600", "time_limit_s = 5", "ERR_TASK_SPEC_VALUE"),
+        ("task.toml", 'id = "sum-one"', 'id = "sum-ten"', "ERR_TASK_SPEC_ID"),
+        ("prompt.md", "calc", "cal\0c", "ERR_TASK_INVALID"),
     ],
 )
-def test_refuses_wrong_input(tmp_path: Path, override: dict[str, Any], code: str) -> None:
-    folder = make_task(tmp_path, "task-bad", **override)
+def test_a_wrong_task_is_refused_with_the_code_of_the_loader(
+    tmp_path: Path, file: str, find: str, replace: str, code: str
+) -> None:
+    path = make_suite(tmp_path) / "tasks" / "sum-one" / file
+    text = path.read_text(encoding="utf-8")
+    assert find in text
+    path.write_text(text.replace(find, replace), encoding="utf-8")
 
-    with pytest.raises(ArenaError) as refused:
-        load_task(folder)
+    error = refusal(tmp_path)
 
-    assert refused.value.code == code
-
-
-def test_refuses_toml_that_does_not_parse(tmp_path: Path) -> None:
-    folder = make_task(tmp_path, "task-broken")
-    (folder / "task.toml").write_text("id = \n", encoding="utf-8")
-
-    with pytest.raises(ArenaError) as refused:
-        load_task(folder)
-
-    assert refused.value.code == "ERR_TASK_INVALID"
+    assert error.code == code
+    assert "sum-one" in error.message
 
 
-@pytest.mark.parametrize("missing", ["prompt.md", "repo", "grader"])
-def test_refuses_a_task_with_a_missing_part(tmp_path: Path, missing: str) -> None:
-    folder = make_task(tmp_path, "task-gap")
-    target = folder / missing
-    if target.is_dir():
-        for child in target.iterdir():
-            child.unlink()
-        target.rmdir()
-    else:
-        target.unlink()
+def test_a_prompt_that_is_not_utf8_is_refused(tmp_path: Path) -> None:
+    prompt = make_suite(tmp_path) / "tasks" / "sum-one" / "prompt.md"
+    prompt.write_bytes("Διόρθωσε".encode("cp1253"))
 
-    with pytest.raises(ArenaError) as refused:
-        load_task(folder)
-
-    assert refused.value.code == "ERR_TASK_MISSING_FILE"
-
-
-def test_suite_lists_tasks_sorted_with_a_digest(tmp_path: Path) -> None:
-    make_task(tmp_path, "task-b")
-    make_task(tmp_path, "task-a")
-
-    suite = load_suite(tmp_path)
-
-    assert [task.spec.id for task in suite.tasks] == ["task-a", "task-b"]
-    assert len(suite.digest) == 64
-    assert suite.digest == suite_digest(tmp_path)
-
-
-def test_duplicate_ids_are_an_error(tmp_path: Path) -> None:
-    make_task(tmp_path, "one", id="same-id")
-    make_task(tmp_path, "two", id="same-id")
-
-    with pytest.raises(ArenaError) as refused:
-        load_suite(tmp_path)
-
-    assert refused.value.code == "ERR_SUITE_DUPLICATE_ID"
+    assert refusal(tmp_path).code.startswith("ERR_TASK")
 
 
 def test_an_empty_suite_is_an_error(tmp_path: Path) -> None:
+    assert refusal(tmp_path).code == "ERR_SUITE_EMPTY"
     (tmp_path / "tasks").mkdir()
-
-    with pytest.raises(ArenaError) as refused:
-        load_suite(tmp_path)
-
-    assert refused.value.code == "ERR_SUITE_EMPTY"
+    assert refusal(tmp_path).code == "ERR_SUITE_EMPTY"
 
 
-def test_a_symlink_inside_the_suite_is_refused(tmp_path: Path) -> None:
-    make_task(tmp_path, "task-link")
-    outside = tmp_path.parent / "outside-secret.txt"
-    outside.write_text("not part of the suite\n", encoding="utf-8")
-    (tmp_path / "tasks" / "task-link" / "repo" / "leak.txt").symlink_to(outside)
+def test_a_link_inside_the_suite_is_refused(tmp_path: Path) -> None:
+    make_suite(tmp_path)
+    (tmp_path / "tasks" / "sum-one" / "repo" / "secret").symlink_to(tmp_path.parent)
 
-    with pytest.raises(ArenaError) as refused:
-        load_suite(tmp_path)
-
-    assert refused.value.code == "ERR_SUITE_SYMLINK"
+    assert refusal(tmp_path).code == "ERR_SUITE_SYMLINK"
+    with pytest.raises(ArenaError, match="ERR_SUITE_SYMLINK"):
+        load_task(tmp_path / "tasks" / "sum-one")
 
 
-def test_digest_is_the_same_for_the_same_content(tmp_path: Path) -> None:
-    first, second = tmp_path / "first", tmp_path / "second"
-    make_task(first, "task-a")
-    make_task(second, "task-a")
+@pytest.mark.parametrize(
+    "place",
+    [".git/HEAD", ".git/hooks/pre-commit", "deep/down/.git/config", ".GIT/config", "lib/.git"],
+)
+def test_a_start_state_with_a_repository_is_refused(tmp_path: Path, place: str) -> None:
+    repo = make_suite(tmp_path) / "tasks" / "sum-one" / "repo"
+    (repo / place).parent.mkdir(parents=True, exist_ok=True)
+    # `lib/.git` as a file is what a submodule has.
+    (repo / place).write_text("gitdir: ../elsewhere\n", encoding="utf-8")
 
-    assert suite_digest(first) == suite_digest(second)
+    error = refusal(tmp_path)
 
-
-def test_digest_changes_with_one_byte_of_the_prompt(tmp_path: Path) -> None:
-    folder = make_task(tmp_path, "task-a")
-    before = suite_digest(tmp_path)
-
-    (folder / "prompt.md").write_text(
-        GREEK_PROMPT.replace("Διόρθωσέ", "Διόρθωσε"), encoding="utf-8"
-    )
-
-    assert suite_digest(tmp_path) != before
+    assert error.code == "ERR_START_STATE_GIT"
+    assert "hooks" in error.message
 
 
-def test_digest_covers_the_grader_files(tmp_path: Path) -> None:
-    folder = make_task(tmp_path, "task-a")
-    before = suite_digest(tmp_path)
+@pytest.mark.parametrize("place", ["__pycache__/a.pyc", "node_modules/a.js", "calc/total.pyc"])
+def test_a_start_state_with_build_products_is_refused(tmp_path: Path, place: str) -> None:
+    # The grader does not see them, so an arm would start from something that nobody checks.
+    repo = make_suite(tmp_path) / "tasks" / "sum-one" / "repo"
+    (repo / place).parent.mkdir(parents=True, exist_ok=True)
+    (repo / place).write_text("x", encoding="utf-8")
 
-    (folder / "grader" / "grade.py").write_text("print('changed')\n", encoding="utf-8")
-
-    assert suite_digest(tmp_path) != before
-
-
-def test_digest_depends_on_the_path_not_only_the_content(tmp_path: Path) -> None:
-    first, second = tmp_path / "first", tmp_path / "second"
-    make_task(first, "task-a", repo_file="συνάρτηση.py")
-    make_task(second, "task-a", repo_file="total.py")
-
-    assert suite_digest(first) != suite_digest(second)
+    assert refusal(tmp_path).code == "ERR_START_STATE_BUILD"
 
 
-def test_digest_ignores_modification_times(tmp_path: Path) -> None:
-    folder = make_task(tmp_path, "task-a")
-    before = suite_digest(tmp_path)
+def test_the_digest_changes_with_every_byte_name_and_file(tmp_path: Path) -> None:
+    root = make_suite(tmp_path)
+    task = root / "tasks" / "sum-one"
+    seen = {load_suite(root).digest}
 
-    for path in folder.rglob("*"):
-        if path.is_file():
-            os.utime(path, (1_000_000_000, 1_000_000_000))
+    prompt = task / "prompt.md"
+    prompt.write_text(prompt.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    seen.add(load_suite(root).digest)
+    hidden = task / "grader" / "tests" / "test_hidden_total.py"
+    hidden.write_text(hidden.read_text(encoding="utf-8") + "#", encoding="utf-8")
+    seen.add(load_suite(root).digest)
+    hidden.rename(hidden.with_name("test_other_total.py"))
+    seen.add(load_suite(root).digest)
+    (task / "repo" / "notes.txt").write_text("", encoding="utf-8")
+    seen.add(load_suite(root).digest)
 
-    assert suite_digest(tmp_path) == before
+    assert len(seen) == 5
 
 
-def test_digest_does_not_depend_on_creation_order(tmp_path: Path) -> None:
-    first, second = tmp_path / "first", tmp_path / "second"
-    make_task(first, "task-a")
-    make_task(first, "task-b")
-    make_task(second, "task-b")
-    make_task(second, "task-a")
+def test_the_digest_does_not_depend_on_times_or_the_order_of_creation(tmp_path: Path) -> None:
+    first = make_suite(tmp_path / "a", "sum-one", "sum-two")
+    second = make_suite(tmp_path / "b", "sum-two", "sum-one")
+    for path in second.rglob("*"):
+        os.utime(path, (1, 1))
 
-    assert suite_digest(first) == suite_digest(second)
+    assert load_suite(first).digest == load_suite(second).digest
+
+
+def frozen_suite(repository: Path) -> Path:
+    root = make_suite(repository / "evals" / "frozen")
+    freeze(repository, confirm=True)
+    return root
+
+
+def test_the_frozen_suite_runs_only_when_it_fits_its_own_list(tmp_path: Path) -> None:
+    root = frozen_suite(tmp_path)
+    assert load_suite(root).tasks[0].spec.split == "frozen"
+
+    prompt = root / "tasks" / "sum-one" / "prompt.md"
+    prompt.write_text(prompt.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+    error = refusal(root)
+    assert error.code == "ERR_SUITE_FROZEN"
+    assert "prompt.md" in error.message
+
+
+def test_the_frozen_suite_without_its_list_is_refused(tmp_path: Path) -> None:
+    root = frozen_suite(tmp_path)
+    (root / "FROZEN.sha256").unlink()
+
+    assert refusal(root).code == "ERR_SUITE_FROZEN"
+
+
+def test_a_copy_of_the_frozen_suite_somewhere_else_is_refused(tmp_path: Path) -> None:
+    # Its list would be compared with nothing.
+    root = frozen_suite(tmp_path / "repository")
+    shutil.copytree(root, tmp_path / "copy" / "of" / "it")
+
+    assert refusal(tmp_path / "copy" / "of" / "it").code == "ERR_SUITE_FROZEN"
