@@ -5,6 +5,7 @@ use super::members;
 use super::wall::unavailable;
 use crate::error::{Code, Result, TrustError, io_error};
 use std::fs::{self, File};
+use std::io::Read;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,8 +27,8 @@ pub struct PrivateFolder {
     /// When the run began at the earliest. No process that is older belongs to it.
     since: members::Moment,
     /// Held by the one who looks after the run in place of its kernel. So no two do it, and nobody removes the folder while
-    /// somebody else still looks: without its files a look proves nothing.
-    _held: Option<File>,
+    /// somebody else still looks: without its files a look proves nothing. The file says when the run began.
+    held: Option<File>,
 }
 
 /// The number that the file system gives to a file, for the three that must stay as they were made.
@@ -67,6 +68,7 @@ fn failed(error: &std::io::Error) -> TrustError {
 
 impl PrivateFolder {
     pub(super) fn new() -> Result<Self> {
+        let since = members::now().ok_or_else(|| unavailable("the system has no clock"))?;
         let folder = tempfile::Builder::new()
             .prefix(PREFIX)
             .tempdir()
@@ -84,13 +86,11 @@ impl PrivateFolder {
             (inside.join("go"), ""),
             (top.join("canary"), "outside"),
             (top.join("member"), ""),
-            (top.join("held"), ""),
+            (top.join("held"), &since.to_string()),
         ] {
             fs::write(place, text).map_err(|error| failed(&error))?;
         }
         let marks = Marks::of(&top).map_err(|error| failed(&error))?;
-        let since = members::begin_of_run(&top)
-            .ok_or_else(|| unavailable("the system does not say when the folder was made"))?;
         // From here on `drop` removes it, or the warden does.
         drop(folder.keep());
         Ok(Self {
@@ -99,7 +99,7 @@ impl PrivateFolder {
             is_left: AtomicBool::new(false),
             marks,
             since,
-            _held: None,
+            held: None,
         })
     }
 
@@ -119,20 +119,22 @@ impl PrivateFolder {
         if !(is_named && is_real && is_pipe) {
             return Err(wrong());
         }
-        let held = File::open(top.join("held")).map_err(|_| wrong())?;
+        let mut held = File::open(top.join("held")).map_err(|_| wrong())?;
         held.try_lock().map_err(|_| {
             TrustError::new(Code::SandboxSpec, "somebody else looks after this run")
         })?;
         // Whoever held it before may have removed the folder meanwhile. Then these files are not there.
         let marks = Marks::of(top).map_err(|_| wrong())?;
-        let since = members::begin_of_run(top).ok_or_else(wrong)?;
+        let mut since = String::new();
+        held.read_to_string(&mut since).map_err(|_| wrong())?;
+        let since = since.parse().map_err(|_| wrong())?;
         Ok(Self {
             top: top.to_path_buf(),
             inside: top.join("in"),
             is_left: AtomicBool::new(false),
             marks,
             since,
-            _held: Some(held),
+            held: Some(held),
         })
     }
 
@@ -220,12 +222,21 @@ impl Drop for PrivateFolder {
         if self.is_left.load(Ordering::SeqCst) || !is_ours {
             return;
         }
+        // Whoever looks after the run in place of this program removes the folder when nobody looks any more.
+        let held = self.held.take().or_else(|| {
+            let file = File::open(self.top.join("held")).ok()?;
+            file.try_lock().is_ok().then_some(file)
+        });
+        if held.is_none() {
+            return;
+        }
         // This file goes first. Without it nobody looks like a program of the run. Without the canary everybody could.
         // intentionally ignored: a folder that is not whole any more is no ground for a signal, so the order is a second wall.
         let _ = fs::remove_file(self.member());
         open_folders(&self.top);
         // intentionally ignored: what cannot be removed stays in the folder for temporary files, which the system clears.
         let _ = fs::remove_dir_all(&self.top);
+        drop(held);
     }
 }
 

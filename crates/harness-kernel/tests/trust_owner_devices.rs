@@ -275,8 +275,12 @@ fn a_mark_that_is_taken_back_or_a_device_that_is_removed_answers_nothing() {
     let gone = json!({"command_id": "cmd-r", "device_id": tablet});
     let gone = ok(&mut home.owner(), "trust.device_revoke", gone);
     assert_eq!(gone["ended_approvals"], json!(1));
-    let late = with_tablet.call("trust.approval_resolve", answer_of(&tablet, &open));
-    assert_eq!(late["error"]["data"]["code"], json!("ERR_UNAUTHENTICATED"));
+    // The kernel ends the connection by itself. `trust_devices.rs` has the call that comes before that.
+    let last_word = with_tablet.next_answer();
+    assert_eq!(
+        last_word["error"]["data"]["code"],
+        json!("ERR_UNAUTHENTICATED")
+    );
     // Neither yes is worth anything now, and the owner is asked again.
     for (name, question) in [("given", &given), ("last", &last)] {
         let text = format!("cp a {name}");
