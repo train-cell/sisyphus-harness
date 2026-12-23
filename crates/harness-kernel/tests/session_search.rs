@@ -75,6 +75,7 @@ fn a_hit_leads_to_the_exact_characters_of_the_entry() {
     let hit = &page["items"][0];
     assert_eq!(hit["entry_id"], json!("entry-2"));
     assert_eq!(hit["role"], json!("assistant"));
+    assert_eq!(hit["surface"], json!("tui"));
     assert_eq!(
         hit["score"]["reason"],
         json!("other forms of the words: θύρες")
@@ -86,6 +87,7 @@ fn a_hit_leads_to_the_exact_characters_of_the_entry() {
         (&place["session_id"], &place["turn_index"]),
         (&json!("sess-1"), &json!(0))
     );
+    assert_eq!(place["surface"], json!("tui"));
     let text = text_of(&mut system, &place);
     assert_eq!(text, body);
     let (start, end) = (hit["start"].as_u64().unwrap(), hit["end"].as_u64().unwrap());

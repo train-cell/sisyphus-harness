@@ -117,13 +117,14 @@ The link opens that one entry, also after a summary of the conversation or a for
 - **One project.** A search stays in its project, and nothing tells that another one has hits as well. Only you can search in all
   of them, and you have to choose it.
 - **Who said it.** Each hit has its role. `by_person` is true for what you typed yourself. What a tool or a file wrote is never
-  shown as your words.
+  shown as your words, and neither is the goal of a scheduled job.
 - **Forks.** A turn that a fork took along is one hit. `also_in` has the links to the copies.
 - **Filters:** one conversation, role, Git branch, from and until (with a time zone), and how the work ended.
 - Trials that the harness makes with itself are not searched.
 
 Measured with 100,000 entries in a debug build: 4 ms for a rare word, 30 to 40 ms for common words, about 0.6 s of processor time when
-every single entry has all the words.
+every single entry has all the words, and 2.5 s for 32 such words in 50 forks of one long conversation. A question gives the best
+200 places of each step at most, over all its pages.
 
 ## Forget
 

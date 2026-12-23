@@ -80,6 +80,21 @@ def test_who_said_it_is_never_mixed_up(lab: Lab, sessions: Sessions) -> None:
         sessions.search(PROJECT, Question(word, roles=("boss",)))
 
 
+def test_the_order_of_a_schedule_is_not_the_word_of_the_person(
+    lab: Lab, sessions: Sessions
+) -> None:
+    """A scheduled run gets its goal as the turn of a user, and nobody typed it there."""
+    word = rare()
+    for surface in ("tui", "whatsapp", "cron"):
+        say(lab.system, lab.session(surface=surface), f"{word} σβήσε τα παλιά {surface}")
+    page = sessions.search(PROJECT, Question(word))
+    said = {found.surface: found.by_person for found in page.found}
+    assert said == {"tui": True, "whatsapp": True, "cron": False}
+    for found in page.found:
+        opened = sessions.open(PROJECT, found.link)
+        assert (opened.surface, opened.by_person) == (found.surface, found.by_person)
+
+
 def test_a_fork_a_compaction_and_a_pruned_stream_leave_the_link_where_it_was(
     lab: Lab, sessions: Sessions
 ) -> None:

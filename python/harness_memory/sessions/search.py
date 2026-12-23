@@ -17,6 +17,9 @@ from harness_memory.vault.index import Caller, Json
 ROLES: Final = ("user", "assistant", "tool", "summary", "steer")
 # A person types these two: a request, and a correction while the work goes on.
 OF_THE_PERSON: Final = frozenset({"user", "steer"})
+# In these conversations no person sits in front of the harness. What stands there as the turn of a
+# user is the goal of a scheduled job.
+WITHOUT_A_PERSON: Final = frozenset({"cron", "eval"})
 RANGE_BYTES: Final = 1 << 20
 # More of one entry than this is cut around the place, and the answer says so.
 SHOWN_LETTERS: Final = 100_000
@@ -46,6 +49,8 @@ class Found:
     link: str
     project: str
     branch: str | None
+    # Where the conversation was held: tui, studio, mobile, whatsapp, acp or cron.
+    surface: str
     role: str
     by_person: bool
     when: str
@@ -69,6 +74,7 @@ class Turn:
 
     link: str
     project: str
+    surface: str
     role: str
     by_person: bool
     when: str
@@ -114,8 +120,9 @@ class Sessions:
         return Turn(
             link=str(wanted),
             project=place["project_id"],
+            surface=place["surface"],
             role=place["role"],
-            by_person=place["role"] in OF_THE_PERSON,
+            by_person=_is_of_the_person(place),
             when=place["created_at"],
             text=shown,
             start=wanted.start - first,
@@ -156,14 +163,19 @@ class Sessions:
                 return read.decode()
 
 
+def _is_of_the_person(place: Json) -> bool:
+    return place["role"] in OF_THE_PERSON and place["surface"] not in WITHOUT_A_PERSON
+
+
 def _found(hit: Json) -> Found:
     turn = hit["turn_index"]
     return Found(
         link=str(Link(hit["session_id"], turn, hit["entry_id"], hit["start"], hit["end"])),
         project=hit["project_id"],
         branch=hit["git_branch"],
+        surface=hit["surface"],
         role=hit["role"],
-        by_person=hit["role"] in OF_THE_PERSON,
+        by_person=_is_of_the_person(hit),
         when=hit["created_at"],
         passage=hit["passage"],
         score=hit["score"]["fused"],

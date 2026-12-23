@@ -2050,6 +2050,10 @@
           "project_id": {
             "t": "str"
           },
+          "surface": {
+            "t": "contract",
+            "name": "Surface"
+          },
           "turn_index": {
             "t": "int"
           },
@@ -3688,6 +3692,10 @@
                   "of": {
                     "t": "str"
                   }
+                },
+                "surface": {
+                  "t": "contract",
+                  "name": "Surface"
                 },
                 "turn_index": {
                   "t": "int"

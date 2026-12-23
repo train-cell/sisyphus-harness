@@ -3,15 +3,15 @@
 //! What lies outside the asked project is left out by the query itself, so nothing tells that it exists.
 
 use crate::clock::utc_input;
-use crate::codec::text_of;
+use crate::codec::{enum_of, text_of};
 use crate::entries::SEARCH_ROW;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::question::{Candidate, Question, ScoreParts, Step, Word};
 use crate::search_text::passage_at;
 use harness_protocol::contracts_generated::memory_generated::SessionRole;
-use harness_protocol::contracts_generated::run_generated::TerminalState;
-use rusqlite::types::Value as Sql;
+use harness_protocol::contracts_generated::run_generated::{Surface, TerminalState};
+use rusqlite::types::{Type, Value as Sql};
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -73,6 +73,8 @@ pub struct EntryHit {
     pub session_id: String,
     pub project_id: String,
     pub git_branch: Option<String>,
+    /// Where the conversation was held. In one of a schedule (`cron`) no person says anything, whatever the role is.
+    pub surface: Surface,
     pub turn_index: i64,
     /// Who said it. What a tool or a file wrote is never the word of the person.
     pub role: String,
@@ -99,6 +101,7 @@ pub struct EntryPlace {
     pub entry_id: String,
     pub session_id: String,
     pub project_id: String,
+    pub surface: Surface,
     pub turn_index: i64,
     pub role: String,
     pub content_sha256: String,
@@ -109,7 +112,7 @@ pub struct EntryPlace {
 pub fn place(ledger: &Ledger, scope: Scope<'_>, entry_id: &str) -> Result<EntryPlace> {
     let found = ledger.read(|connection| {
         let sql = format!(
-            "SELECT e.entry_id, e.session_id, {PROJECT}, e.turn_index, e.role, e.content_sha256, e.created_at
+            "SELECT e.entry_id, e.session_id, {PROJECT}, e.turn_index, e.role, e.content_sha256, e.created_at, s.surface
              FROM session_entries e JOIN sessions s ON s.session_id = e.session_id
                                     JOIN session_fts f ON f.rowid = {SEARCH_ROW}
              WHERE e.entry_id = ?1"
@@ -120,6 +123,7 @@ pub fn place(ledger: &Ledger, scope: Scope<'_>, entry_id: &str) -> Result<EntryP
                     entry_id: row.get(0)?,
                     session_id: row.get(1)?,
                     project_id: row.get(2)?,
+                    surface: surface_of(row, 7)?,
                     turn_index: row.get(3)?,
                     role: row.get(4)?,
                     content_sha256: row.get(5)?,
@@ -138,6 +142,7 @@ struct Found {
     session_id: String,
     project_id: String,
     git_branch: Option<String>,
+    surface: Surface,
     turn_index: i64,
     role: String,
     content_sha256: String,
@@ -201,6 +206,7 @@ pub fn search(
                 session_id: found.session_id,
                 project_id: found.project_id,
                 git_branch: found.git_branch,
+                surface: found.surface,
                 turn_index: found.turn_index,
                 role: found.role,
                 created_at: found.created_at,
@@ -338,18 +344,18 @@ impl Conversations<'_> {
         let sql = format!(
             "WITH found AS MATERIALIZED (
                SELECT e.entry_id, e.session_id, {PROJECT} AS project_id, s.git_branch, e.turn_index, e.role, e.content_sha256,
-                      e.created_at, {RANK} AS weight, f.rowid AS place, {exact} AS typed, e.rowid AS written
+                      e.created_at, {RANK} AS weight, f.rowid AS place, {exact} AS typed, e.rowid AS written, s.surface
                FROM session_fts f JOIN session_entries e ON e.entry_id = f.entry_id
                                   JOIN sessions s ON s.session_id = e.session_id
                WHERE session_fts MATCH ?1 AND {only})
              SELECT entry_id, session_id, project_id, git_branch, turn_index, role, content_sha256, created_at, weight, place,
-                    json_group_array(json_array(written, entry_id, session_id)), min(written)
+                    surface, json_group_array(json_array(written, entry_id, session_id)), min(written)
              FROM found GROUP BY project_id, content_sha256, turn_index, role, created_at
              ORDER BY typed DESC, weight, created_at DESC, entry_id LIMIT {CANDIDATES}"
         );
         let mut statement = connection.prepare(&sql)?;
         let rows = statement.query_map(params_from_iter(given), |row| {
-            Ok((found_of(row)?, row.get::<_, String>(10)?))
+            Ok((found_of(row)?, row.get::<_, String>(11)?))
         })?;
         rows.map(|row| {
             let (mut found, group) = row?;
@@ -410,7 +416,15 @@ fn found_of(row: &Row<'_>) -> rusqlite::Result<Found> {
         created_at: row.get(7)?,
         rank: row.get(8)?,
         place: row.get(9)?,
+        surface: surface_of(row, 10)?,
         copies: Vec::new(),
+    })
+}
+
+fn surface_of(row: &Row<'_>, column: usize) -> rusqlite::Result<Surface> {
+    let text: String = row.get(column)?;
+    enum_of(&text).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(error))
     })
 }
 

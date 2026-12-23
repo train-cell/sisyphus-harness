@@ -36,6 +36,8 @@ export interface EntryHit {
   readonly session_id: string;
   readonly project_id: string;
   readonly git_branch: string | null;
+  /** Where the conversation was held. In one of a schedule (`cron`) no person says anything, whatever the role is. */
+  readonly surface: C["Surface"];
   readonly turn_index: number;
   /** Who said it. What a tool wrote is never the word of the person. */
   readonly role: C["SessionRole"];
@@ -56,6 +58,7 @@ export interface EntryPlace {
   readonly entry_id: string;
   readonly session_id: string;
   readonly project_id: string;
+  readonly surface: C["Surface"];
   readonly turn_index: number;
   readonly role: C["SessionRole"];
   readonly content_sha256: string;
@@ -68,6 +71,7 @@ export interface EntryMethods {
 }
 
 const role = contract("SessionRole");
+const surface = contract("Surface");
 
 export const entrySpecs: Specs<EntryMethods> = {
   "ledger.get_entry": {
@@ -84,6 +88,7 @@ export const entrySpecs: Specs<EntryMethods> = {
       entry_id: str,
       session_id: str,
       project_id: str,
+      surface,
       turn_index: int,
       role,
       content_sha256: str,
@@ -115,6 +120,7 @@ export const entrySpecs: Specs<EntryMethods> = {
         session_id: str,
         project_id: str,
         git_branch: nullable(str),
+        surface,
         turn_index: int,
         role,
         created_at: str,
