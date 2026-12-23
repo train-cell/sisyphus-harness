@@ -60,8 +60,9 @@ An arm sees the files of `repo/` and the text of `prompt.md`, and nothing else: 
 no limits. The runner of M0.4 makes the start state from `repo/` and gives the arm the prompt as text.
 `harness_eval.graders.arm.arm_view` copies exactly these two into a new folder, for a run by hand.
 
-So the prompt itself must say which files may change, and everything that a case asks for. A behavior
-that the prompt does not mention may not decide the verdict.
+So the prompt itself must say which files may change. **A case may only ask what a sentence of the prompt
+or the unchanged behavior of the start state decides.** Where the prompt leaves two readings open, such as
+the host of the address `https://`, no case asks: a right answer would fail.
 
 The visible tests are for the arm. The verdict does not use them, so the cases must cover everything
 that they check. The self-test runs them on the good answer.
