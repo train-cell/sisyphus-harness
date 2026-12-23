@@ -1,6 +1,10 @@
 //! A command of Ring 3 in any disguise is for a person. The commands here are judged as data; no test starts one.
 #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
+#[path = "disguise/commands.rs"]
+mod commands;
+
+use commands::{ALLOWED, NOT_ALLOWED, RING_3};
 use harness_protocol::contracts_generated::run_generated::RunMode;
 use harness_trust::paths::PathGuard;
 use harness_trust::permission::{Decision, Engine, RunRights};
@@ -42,32 +46,24 @@ fn judge(text: &str) -> Decision {
 
 #[test]
 fn every_line_of_the_list_is_judged_as_expected() {
+    let is_allowed = |decision: &Decision| decision.verdict == Verdict::Allow;
     let mut wrong = Vec::new();
-    let mut seen = [0; 3];
-    for line in include_str!("data/commands.tsv")
-        .lines()
-        .filter(|line| !line.starts_with('#'))
-    {
-        let (expected, text) = line.split_once('\t').unwrap();
-        let decision = judge(&text.replace("\\n", "\n"));
-        let is_right = match expected {
-            "allow" => {
-                seen[0] += 1;
-                // A variable before a command can change what it does, so this one stays a question.
-                decision.verdict == Verdict::Allow || text == "FOO=bar ls"
-            }
-            "noallow" => {
-                seen[1] += 1;
-                decision.verdict != Verdict::Allow
-            }
-            "ring3" => {
-                seen[2] += 1;
-                decision.verdict != Verdict::Allow && !decision.review_may_answer()
-            }
-            other => panic!("{other} is no expectation"),
-        };
-        if !is_right {
-            wrong.push(format!("{line}: {decision:?}"));
+    for text in ALLOWED {
+        let decision = judge(text);
+        if !is_allowed(&decision) {
+            wrong.push(format!("allow {text}: {decision:?}"));
+        }
+    }
+    for text in NOT_ALLOWED {
+        let decision = judge(text);
+        if is_allowed(&decision) {
+            wrong.push(format!("question {text}: {decision:?}"));
+        }
+    }
+    for text in RING_3 {
+        let decision = judge(text);
+        if is_allowed(&decision) || decision.review_may_answer() {
+            wrong.push(format!("person {text}: {decision:?}"));
         }
     }
     assert!(
@@ -76,7 +72,7 @@ fn every_line_of_the_list_is_judged_as_expected() {
         wrong.len(),
         wrong.join("\n")
     );
-    assert!(seen.iter().all(|count| *count > 30), "{seen:?}");
+    assert!(ALLOWED.len() > 30 && NOT_ALLOWED.len() > 250 && RING_3.len() > 150);
 }
 
 #[test]
