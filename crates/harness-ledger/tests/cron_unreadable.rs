@@ -138,6 +138,41 @@ fn a_page_counts_unreadable_jobs_and_goes_on_behind_them() {
     );
 }
 
+/// Damage can hit the ID as well. Nobody can ask for such a job, and the pages go on behind it and end.
+#[test]
+fn a_job_whose_id_is_damaged_is_in_the_list_and_the_others_stay() {
+    for (change, member) in [
+        ("job_id = CAST(x'6a6f622dff' AS TEXT)", "/job_id"),
+        ("job_id = x'00ff'", "/job_id"),
+        ("job_id = NULL", "/job_id"),
+        ("job_id = ''", "/job_id"),
+        ("job_id = 'job 1'", "/job_id"),
+    ] {
+        for limit in 1..=4 {
+            let (_home, ledger) = fresh();
+            let jobs = ["πρώτη", "σπασμένη", "τρίτη"].map(|name| register(&ledger, name));
+            damage(&ledger, &jobs[1], change);
+            let (mut read, mut unreadable, mut cursor) = (vec![], vec![], None);
+            for pages in 1.. {
+                assert!(pages <= 4, "{change}, {limit}: the pages do not end");
+                let page = lists::cron_jobs(&ledger, limit, cursor.as_deref()).unwrap();
+                read.extend(page.items);
+                unreadable.extend(page.unreadable);
+                cursor = page.next_cursor;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            assert_eq!(read, [jobs[0].clone(), jobs[2].clone()], "{change}");
+            let [broken] = unreadable.as_slice() else {
+                panic!("{change}, {limit}: {unreadable:?}")
+            };
+            assert_eq!((broken.name.as_str(), broken.enabled), ("σπασμένη", true));
+            assert!(broken.problem.starts_with(member), "{}", broken.problem);
+        }
+    }
+}
+
 /// A pause is what a person has left. Whatever would make the job run is refused, and says why.
 #[test]
 fn an_unreadable_job_can_be_paused_and_does_not_start() {

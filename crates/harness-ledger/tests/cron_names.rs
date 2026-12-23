@@ -28,7 +28,7 @@ fn register(ledger: &Ledger, name: &str) -> Result<JobRecord> {
 
 /// A name goes to a terminal, a log and a phone. A control character there moves the cursor, ends the line or turns the text around.
 #[test]
-fn a_name_with_a_control_character_is_refused() {
+fn a_name_with_a_control_character_or_one_that_nobody_sees_is_refused() {
     let (_home, ledger) = fresh();
     for name in [
         "νυχτερινή\0",
@@ -43,6 +43,14 @@ fn a_name_with_a_control_character_is_refused() {
         "a\u{2029}b",
         "a\u{202e}b",
         "a\u{2066}b\u{2069}",
+        // Nobody sees these, so two names would look the same. A copy from a web page brings them along.
+        "χάπια\u{200b}",
+        "\u{200b}",
+        "ανα\u{ad}φορά",
+        "\u{feff}mark",
+        "a\u{200e}b",
+        "a\u{2060}b",
+        "a\u{e0041}b",
     ] {
         match register(&ledger, name).unwrap_err() {
             LedgerError::ContractRule { path, .. } => assert_eq!(path, "/name", "{name:?}"),
@@ -79,7 +87,11 @@ fn two_ways_to_write_the_same_letters_are_one_name() {
         register(&ledger, &"ά".repeat(65)).unwrap_err().code(),
         "ERR_SCHEMA_LENGTH"
     );
-    // Characters that join are no control characters.
-    let family = "οικογένεια 👨\u{200d}👩\u{200d}👧 family";
-    assert_eq!(register(&ledger, family).unwrap().name, family);
+    // Characters that join others change what a person sees.
+    for joined in [
+        "οικογένεια 👨\u{200d}👩\u{200d}👧 family",
+        "می\u{200c}خواهم",
+    ] {
+        assert_eq!(register(&ledger, joined).unwrap().name, joined);
+    }
 }

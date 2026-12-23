@@ -124,18 +124,22 @@ pub struct JobRecord {
     pub consecutive_failures: i64,
 }
 
+/// Characters that move the cursor, end the line, turn the text around or show nothing. The two that join others (U+200C and U+200D) are
+/// none of them: they change what a person sees, for example in an emoji of a family.
+fn is_hidden(letter: char) -> bool {
+    letter.is_control()
+        || matches!(letter, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
+}
+
 /// The name of a job as it is kept. This is the one place that decides which text is a name and when two names are the same: a name is
-/// one line without control characters, because it goes to terminals, logs and phones, and a letter with its accent is one character
+/// one line that a person sees whole, because it goes to terminals, logs and phones, and a letter with its accent is one character
 /// (NFC), because a person sees no difference. The contract limits its length.
 fn name_of(typed: &str) -> Result<String> {
-    let is_hidden = |letter: char| {
-        letter.is_control()
-            || matches!(letter, '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    };
     if typed.contains(is_hidden) {
         return Err(rule(
             "/name",
-            "the name of a job is one line without control characters",
+            "the name of a job is one line without control characters and invisible ones",
         ));
     }
     Ok(typed.trim().nfc().collect())

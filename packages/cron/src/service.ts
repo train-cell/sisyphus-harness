@@ -301,8 +301,9 @@ export class CronService {
   }
 }
 
-/** Control characters, and the ones that turn a line around or end it. */
-const HIDDEN = /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
+/** Control characters, and those that end a line, turn it around or show nothing. The two that join others are none of them. */
+const HIDDEN =
+  /[\p{Cc}\u00ad\u061c\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/u;
 
 /**
  * The kernel decides what a name is and when two are the same (`name_of` in the ledger). This says the same before anything is saved, in
@@ -314,7 +315,7 @@ function checkName(typed: string): string {
   if (length === 0 || length > LONGEST_NAME || HIDDEN.test(typed)) {
     throw new CronError(
       "ERR_CRON_NAME",
-      `the name of a job is one line of 1 to ${LONGEST_NAME} characters`,
+      `the name of a job is one line of 1 to ${LONGEST_NAME} characters, none of them invisible`,
       "/name",
     );
   }

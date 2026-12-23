@@ -23,7 +23,7 @@ const NAMES: readonly (readonly [string, string | null])[] = [
   ["σήμερα και today", "σήμερα και today"],
   [LONGEST.normalize("NFD"), LONGEST],
   ["οικογένεια 👨\u200d👩\u200d👧", "οικογένεια 👨\u200d👩\u200d👧"],
-  ["\ufeffmark", "\ufeffmark"],
+  ["می\u200cخواهم", "می\u200cخواهم"],
   ["", null],
   [" \u2003 ", null],
   ["ά".repeat(65), null],
@@ -36,6 +36,14 @@ const NAMES: readonly (readonly [string, string | null])[] = [
   ["a\u2028b", null],
   ["a\u202eb", null],
   ["a\u2067b", null],
+  // What a copy from a web page brings along. Nobody sees it, so two names would look the same.
+  ["\ufeffmark", null],
+  ["χάπια\u200b", null],
+  ["\u200b", null],
+  ["ανα\u00adφορά", null],
+  ["a\u200eb", null],
+  ["a\u2060b", null],
+  ["a\u{e0041}b", null],
 ];
 
 describe("the name of a job", () => {

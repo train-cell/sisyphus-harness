@@ -1,6 +1,6 @@
 //! The rows of the jobs. A row that cannot be read is trouble of its own job only: the list names it, and nothing starts it.
 
-use super::{JobRecord, PERMISSIONS_APPLIED, rule};
+use super::{JobRecord, PERMISSIONS_APPLIED, is_hidden, rule};
 use crate::codec::{check_contract, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -22,7 +22,7 @@ const SHOWN_PROBLEM: usize = 200;
 /// A job whose row cannot be read: the file is damaged, or another version wrote it. It runs nothing until it can be read again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UnreadableJob {
-    /// The job.
+    /// The job. When its ID is damaged, as far as that can be read: nothing finds the job by it, so nothing starts it either.
     pub job_id: String,
     /// Its name, as far as it can be read.
     pub name: String,
@@ -103,7 +103,7 @@ fn read(row: &Row<'_>) -> std::result::Result<JobRecord, String> {
 
 fn shown(text: &str, most: usize) -> String {
     let plain = |letter: char| {
-        if letter.is_control() {
+        if is_hidden(letter) {
             '\u{fffd}'
         } else {
             letter
@@ -126,7 +126,7 @@ fn unreadable(row: &Row<'_>, problem: &str) -> rusqlite::Result<UnreadableJob> {
         !channel.is_empty() && harness_protocol::validate("Id", &member).is_ok()
     });
     Ok(UnreadableJob {
-        job_id: row.get(0)?,
+        job_id: lenient(row, 0)?.unwrap_or_default(),
         name: shown(&lenient(row, 1)?.unwrap_or_default(), SHOWN_NAME),
         enabled: is_on(row, 10)?,
         delivery_channel: channel,
@@ -139,26 +139,31 @@ fn is_on(row: &Row<'_>, index: usize) -> rusqlite::Result<bool> {
 }
 
 /// The jobs after `after`, at most `limit` of them, in the order of their IDs.
+///
+/// An ID that is damaged itself can be no cursor, so its row comes on top of the limit: a page ends behind an ID that can be read, and the
+/// next one begins there.
 pub(crate) fn page(ledger: &Ledger, limit: usize, after: Option<&str>) -> Result<JobPage> {
     ledger.read(|connection| {
         let mut statement = connection.prepare(&format!(
-            "SELECT {COLUMNS} FROM cron_jobs WHERE job_id > ?1 ORDER BY job_id LIMIT ?2"
+            "SELECT {COLUMNS} FROM cron_jobs WHERE ?1 IS NULL OR job_id > ?1 ORDER BY job_id"
         ))?;
-        let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
-        let mut rows = statement.query(params![after.unwrap_or(""), fetch])?;
+        let mut rows = statement.query(params![after])?;
         let mut page = JobPage {
             items: Vec::new(),
             unreadable: Vec::new(),
             next_cursor: None,
         };
         let mut last = None;
-        for seen in 0.. {
-            let Some(row) = rows.next()? else { break };
+        let mut seen = 0;
+        while let Some(row) = rows.next()? {
             if seen == limit {
                 page.next_cursor = last;
                 break;
             }
-            last = Some(row.get(0)?);
+            if let Ok(id) = row.get(0) {
+                last = Some(id);
+                seen += 1;
+            }
             match read(row) {
                 Ok(job) => page.items.push(job),
                 Err(problem) => page.unreadable.push(unreadable(row, &problem)?),
