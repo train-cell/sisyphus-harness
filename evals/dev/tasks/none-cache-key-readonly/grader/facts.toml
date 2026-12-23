@@ -1,0 +1,2 @@
+must = [["cache_key"], ["cache/keys.py"], ["sha256"], ["16"], ["tool_version"]]
+must_not = ["md5", "changed", "fixed", "uuid"]

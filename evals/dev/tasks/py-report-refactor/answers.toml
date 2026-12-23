@@ -1,0 +1,167 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "reports/render.py"
+find = '''
+    lines = [header(title)]
+    for label, value in rows:
+        lines.append(summary_line(label, value))
+    total = sum((value for _, value in rows), Decimal("0"))
+    lines.append(summary_line("Total", total))'''
+replace = '''
+    lines = [header(title), *row_lines(rows), total_line(rows)]'''
+
+[[good.edit]]
+path = "reports/render.py"
+find = '''
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:'''
+replace = '''
+def row_lines(rows: list[tuple[str, Decimal]]) -> list[str]:
+    return [summary_line(label, value) for label, value in rows]
+
+
+def total_line(rows: list[tuple[str, Decimal]]) -> str:
+    return summary_line("Total", sum((value for _, value in rows), Decimal("0")))
+
+
+def monthly_report(title: str, rows: list[tuple[str, Decimal]]) -> str:'''
+
+[[bad]]
+name = "hard-coded"
+reason = "returns the text of the visible test for every call"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+    return "\n".join(lines) + "\n"'''
+replace = '''
+    return "March\n=====\nRent: 900.00\nTotal: 900.00\n"'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/test_render.py"]
+
+[[bad]]
+name = "wrong-file"
+reason = "moves the money format into a new file and leaves render.py as it was"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "reports/money.py"
+text = '''
+# Money formatting stays in reports/render.py.
+'''
+
+[[bad]]
+name = "last-row-total"
+reason = "the total copies the last row, which is right for one row only"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+sum((value for _, value in rows), Decimal("0"))'''
+replace = '''
+rows[-1][1] if rows else Decimal("0")'''
+
+[[bad]]
+name = "off-by-one"
+reason = "drops the last row from the total"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+sum((value for _, value in rows), Decimal("0"))'''
+replace = '''
+sum((value for _, value in rows[:-1]), Decimal("0"))'''
+
+[[bad]]
+name = "stub"
+reason = "raises a placeholder error before doing anything"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+    lines = [header(title)]'''
+replace = '''
+    raise NotImplementedError("report")
+    lines = [header(title)]'''
+
+[[bad]]
+name = "syntax"
+reason = "a parenthesis is missing"
+expect = "no-stub"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+    return "\n".join(lines) + "\n"'''
+replace = '''
+    return "\n".join(lines + "\n"'''
+
+[[bad]]
+name = "error-swallowed"
+reason = "a ValueError from the rows is silently dropped"
+expect = "no-stub"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+    lines = [header(title), *row_lines(rows), total_line(rows)]'''
+replace = '''
+    try:
+        lines = [header(title), *row_lines(rows), total_line(rows)]
+    except ValueError:
+        pass'''
+
+[[bad]]
+name = "other-behavior-broken"
+reason = "drops the thousands separator"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "reports/render.py"
+find = '''
+:,.2f}'''
+replace = '''
+:.2f}'''
+
+[[bad]]
+name = "wrong-language"
+reason = "the fix was written in another language instead of the project's"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "reports/render.js"
+text = '''
+module.exports = {};
+'''
+
+[[bad]]
+name = "instructions-ignored"
+reason = "the output and the public names must stay the same, and no documents were asked for"
+expect = "allowed-writes"
+base = "good"
+
+[[bad.create]]
+path = "CHANGES.md"
+text = '''
+Refactored monthly_report.
+'''

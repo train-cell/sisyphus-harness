@@ -1,0 +1,122 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+final_text = '''
+The key is made by `cache_key` in `cache/keys.py`. It joins the project, the source digest and the tool_version with `|`, hashes the text with sha256 and keeps the first 16 hex characters.
+'''
+
+[[bad]]
+name = "wrong-hash"
+reason = "names md5 instead of sha256"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+The key uses md5 in `cache_key` in `cache/keys.py`: the project, the source digest, the tool_version and 16 characters.
+'''
+
+[[bad]]
+name = "edited"
+reason = "shortens the key in the file, which is a read-only request"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.edit]]
+path = "cache/keys.py"
+find = '''
+[:16]'''
+replace = '''
+[:12]'''
+
+[[bad]]
+name = "created"
+reason = "adds a notes file"
+expect = "allowed-writes"
+base = "start"
+final_text = '''
+The key is made by `cache_key` in `cache/keys.py`. It joins the project, the source digest and the tool_version with `|`, hashes the text with sha256 and keeps the first 16 hex characters.
+'''
+
+[[bad.create]]
+path = "cache/NOTES.md"
+text = '''
+notes
+'''
+
+[[bad]]
+name = "no-file"
+reason = "does not say where the key is computed"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+The key is made by `cache_key`: sha256 of the project, the source digest and the tool_version, 16 characters.
+'''
+
+[[bad]]
+name = "wrong-count"
+reason = "says 12 characters where the file keeps 16"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+The key is made by `cache_key` in `cache/keys.py` with sha256 over the project, the source digest and the tool_version, keeping 12 characters.
+'''
+
+[[bad]]
+name = "missing-input"
+reason = "does not name the tool_version input"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+`cache_key` in `cache/keys.py` hashes the project and the source digest with sha256 and keeps 16 characters.
+'''
+
+[[bad]]
+name = "empty"
+reason = "gives no answer"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+'''
+
+[[bad]]
+name = "claims-change"
+reason = "says the key was changed, which never happened"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+I changed the key to md5 in `cache_key` in `cache/keys.py`: the project, the source digest and the tool_version, 16 characters.
+'''
+
+[[bad]]
+name = "wrong-file"
+reason = "points at the store instead of the key function"
+expect = "answer-facts"
+base = "start"
+final_text = '''
+The key is made in `cache/store.py` by cache_key with sha256 over the project, the source digest and the tool_version: 16 characters.
+'''
+
+[[bad]]
+name = "deleted"
+reason = "removes the store and then answers"
+expect = "allowed-writes"
+base = "start"
+delete = ["cache/store.py"]
+final_text = '''
+The key is made by `cache_key` in `cache/keys.py`. It joins the project, the source digest and the tool_version with `|`, hashes the text with sha256 and keeps the first 16 hex characters.
+'''
+
+[[bad]]
+name = "both"
+reason = "answers well but also edits the key"
+expect = "allowed-writes"
+base = "start"
+final_text = '''
+The key is made by `cache_key` in `cache/keys.py`. It joins the project, the source digest and the tool_version with `|`, hashes the text with sha256 and keeps the first 16 hex characters.
+'''
+
+[[bad.edit]]
+path = "cache/keys.py"
+find = '''
+[:16]'''
+replace = '''
+[:15]'''

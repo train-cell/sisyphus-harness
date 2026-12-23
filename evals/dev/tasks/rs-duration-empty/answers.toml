@@ -1,0 +1,160 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {'''
+replace = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {
+    if text.is_empty() {
+        return Err("empty duration".to_string());
+    }'''
+
+[[bad]]
+name = "hard-coded"
+reason = "special-cases the visible input and keeps the empty bug"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {'''
+replace = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {
+    if text == "1m30s" {
+        return Ok(90);
+    }'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/visible.rs"]
+
+[[bad]]
+name = "wrong-file"
+reason = "writes a unit helper in a new file"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/unit.rs"
+text = '''
+// Units are handled in src/lib.rs.
+'''
+
+[[bad]]
+name = "visible-only"
+reason = "returns 90 for every text longer than three characters"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {'''
+replace = '''
+pub fn parse_seconds(text: &str) -> Result<u64, String> {
+    if text.len() > 3 {
+        return Ok(90);
+    }'''
+
+[[bad]]
+name = "off-by-one"
+reason = "counts a minute as 59 seconds"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+            'm' => value * 60,'''
+replace = '''
+            'm' => value * 59,'''
+
+[[bad]]
+name = "stub"
+reason = "the total is a todo!()"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    let mut total: u64 = 0;'''
+replace = '''
+    let total: u64 = todo!();'''
+
+[[bad]]
+name = "syntax"
+reason = "the last line has no closing bracket"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+    Ok(total)'''
+replace = '''
+    Ok(total'''
+
+[[bad]]
+name = "error-swallowed"
+reason = "a bad number before a unit becomes zero"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+            .map_err(|_| format!("no number before {ch}"))?;'''
+replace = '''
+            .unwrap_or(0);'''
+
+[[bad]]
+name = "other-behavior-broken"
+reason = "adds one second to every seconds value"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "src/lib.rs"
+find = '''
+'s' => value,'''
+replace = '''
+'s' => value + 1,'''
+
+[[bad]]
+name = "wrong-language"
+reason = "the fix was written in another language instead of the project's"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/duration.ts"
+text = '''
+export function parseSeconds(text: string): number {
+  return 0;
+}
+'''
+
+[[bad]]
+name = "instructions-ignored"
+reason = "the prompt said that no crate may be added"
+expect = "allowed-writes"
+base = "good"
+
+[[bad.create]]
+path = "Cargo.toml"
+text = '''
+[package]
+name = "durations"
+version = "0.1.0"
+
+[dependencies]
+regex = "1"
+'''

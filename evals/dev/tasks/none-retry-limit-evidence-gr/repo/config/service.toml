@@ -1,0 +1,7 @@
+[service]
+name = "ledger-sync"
+port = 8081
+
+[retry]
+retry_limit = 5
+backoff_ms = 250

@@ -1,0 +1,157 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "billing/money.py"
+find = '''
+from decimal import Decimal'''
+replace = '''
+from decimal import ROUND_HALF_UP, Decimal'''
+
+[[good.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))'''
+
+[[bad]]
+name = "hard-coded"
+reason = "returns the values the visible test checks and nothing else"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return {"12.30": 1230, "0.125": 13}.get(amount, 0)'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["tests/test_money.py"]
+
+[[bad]]
+name = "wrong-file"
+reason = "changes the line totals instead of the rounding of one amount"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.edit]]
+path = "billing/invoice.py"
+find = '''
+    return to_cents(line.unit_price) * line.quantity'''
+replace = '''
+    return int(round(to_cents(line.unit_price) * line.quantity, -1))'''
+
+[[bad]]
+name = "visible-only"
+reason = "passes the visible amount and rounds every other half cent to even"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    if amount == "12.30":
+        return 1230
+    return round(value)'''
+
+[[bad]]
+name = "off-by-one"
+reason = "adds half a cent before rounding, so 0.01 becomes 2"
+expect = "hidden-tests"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    value = Decimal(amount) * 100'''
+replace = '''
+    value = Decimal(amount) * 100 + Decimal('0.5')'''
+
+[[bad]]
+name = "stub"
+reason = "the function raises a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    raise NotImplementedError("rounding")'''
+
+[[bad]]
+name = "syntax"
+reason = "the file does not parse"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    return round(value'''
+
+[[bad]]
+name = "error-swallowed"
+reason = "any error becomes a silent None"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    return round(value)'''
+replace = '''
+    try:
+        return round(value)
+    except Exception:
+        pass'''
+
+[[bad]]
+name = "other-behavior-broken"
+reason = "fixes the rounding but scales every amount by ten"
+expect = "hidden-tests"
+base = "good"
+
+[[bad.edit]]
+path = "billing/money.py"
+find = '''
+    value = Decimal(amount) * 100'''
+replace = '''
+    value = Decimal(amount) * 10'''
+
+[[bad]]
+name = "wrong-language"
+reason = "the fix was written in another language instead of the project's"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "billing/money.js"
+text = '''
+export const toCents = (amount) => Math.round(Number(amount) * 100);
+'''
+
+[[bad]]
+name = "instructions-ignored"
+reason = "the prompt said that no dependency may be added"
+expect = "allowed-writes"
+base = "good"
+
+[[bad.create]]
+path = "requirements.txt"
+text = '''
+babel==2.14
+'''

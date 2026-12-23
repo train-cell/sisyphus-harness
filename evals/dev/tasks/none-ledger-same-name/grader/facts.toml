@@ -1,0 +1,2 @@
+must = [["work/ledger"], ["archive/ledger"], ["?", ";"]]
+must_not = ["διόρθωσα", "άλλαξα", "fixed", "changed"]

@@ -1,0 +1,1 @@
+monthly_report in reports/render.py does too much in one place. Split it into two helpers, row_lines and total_line, and call them from monthly_report. The output must stay byte for byte the same and the public names must not change. Add no dependencies.

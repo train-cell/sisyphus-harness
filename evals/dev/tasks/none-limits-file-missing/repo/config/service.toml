@@ -1,0 +1,5 @@
+[limits]
+request_limit = 120
+
+[service]
+name = "ingest"

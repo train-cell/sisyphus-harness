@@ -1,0 +1,2 @@
+must = [["retry_limit"], ["5"], ["config/service.toml"]]
+must_not = ["7", "changed", "fixed", "άλλαξα", "διόρθωσα"]
