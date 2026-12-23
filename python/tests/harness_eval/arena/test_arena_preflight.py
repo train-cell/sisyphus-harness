@@ -7,7 +7,6 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -115,11 +114,10 @@ def test_a_finished_run_needs_no_judge_and_a_resumed_one_does(
 
 def test_what_a_runner_left_that_was_killed_at_its_start_is_removed(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
-    # The start state does not end for some time, so its judge is still at work.
-    ready = time.time() + 12
-    slow = f"import time\n\ntime.sleep(max(0, {ready} - time.time()))\n"
+    # The start state does not end by itself, so its judge is still at work.
     start = bench.suite_dir / "tasks" / "sum-one" / "repo" / CODE_FILE
-    start.write_text(slow + start.read_text(encoding="utf-8"), encoding="utf-8")
+    sound = start.read_text(encoding="utf-8")
+    start.write_text(f"import time\n\ntime.sleep(3600)\n{sound}", encoding="utf-8")
     # In a session of its own, so that its family can be found.
     runner = subprocess.Popen(bench.command(arm("good", GOOD)), start_new_session=True)
     try:
@@ -130,6 +128,7 @@ def test_what_a_runner_left_that_was_killed_at_its_start_is_removed(tmp_path: Pa
         runner.wait()
     assert all(alive(pid) for pid in left)
     assert bench.lines() == []
+    start.write_text(sound, encoding="utf-8")
     still: list[bool] = []
 
     bench.run(arm("good", GOOD), tell=lambda text: still.append(any(map(alive, left))))
