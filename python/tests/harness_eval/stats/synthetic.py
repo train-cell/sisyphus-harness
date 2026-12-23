@@ -225,9 +225,9 @@ def typical_for(shape: Sequence[int]) -> dict[Metric, Typical]:
     """The true typical values, without the noise of an earlier run."""
     tokens = {task: tokens_of(index) for index, (task, _) in enumerate(tasks_of(shape))}
     return {
-        Metric.TOKENS: Typical(EARLIER_RUN, tokens),
-        Metric.COST: Typical(EARLIER_RUN, {task: cost_of(n) for task, n in tokens.items()}),
-        Metric.TIME: Typical(EARLIER_RUN, {task: time_of(n) for task, n in tokens.items()}),
+        Metric.TOKENS: Typical((EARLIER_RUN,), tokens),
+        Metric.COST: Typical((EARLIER_RUN,), {task: cost_of(n) for task, n in tokens.items()}),
+        Metric.TIME: Typical((EARLIER_RUN,), {task: time_of(n) for task, n in tokens.items()}),
     }
 
 

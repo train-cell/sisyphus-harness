@@ -46,19 +46,26 @@ class Suite:
 
 @dataclass(frozen=True)
 class Typical:
-    """What the baseline usually needs for each task, and the digest of the run that showed it.
+    """What the baseline usually needs for each task, and the digests of the runs that showed it:
+    one for each suite.
 
     The same number divides both arms, so values that are all too high or too low cost power and
     make no false claim. A value that is too high for just the tasks where the candidate is dear
     hides them. That is why a saving must also be there in units of today (`ratios.py`), and why the
-    gate has to make these values again from the run that they name.
+    gate has to make these values again from the runs that they name.
     """
 
-    run_sha256: str
+    runs: tuple[str, ...]
     values: Mapping[str, float]
 
     def __post_init__(self) -> None:
-        demand(is_digest(self.run_sha256), "the earlier run is named by its SHA-256 digest")
+        demand(
+            isinstance(self.runs, tuple)
+            and all(map(is_digest, self.runs))
+            and len(set(self.runs)) == len(self.runs) > 0,
+            "the earlier runs are named by their SHA-256 digests, each once",
+        )
+        object.__setattr__(self, "runs", tuple(sorted(self.runs)))
         tasks = names_of("typical values", tuple(self.values))
         values = dict(sorted(zip(tasks, self.values.values(), strict=True)))
         demand(

@@ -162,7 +162,7 @@ def _refuse_undeclared(row: AttemptRow, plan: ComparisonPlan) -> None:
             "ERR_STATS_PRICE_KNOWN",
             f"{_place(row)}: it has a price, and the plan says that the cost in money is unknown",
         )
-    if row.run in {item.run_sha256 for item in plan.typical.values()}:
+    if row.run in {run for item in plan.typical.values() for run in item.runs}:
         raise StatsError(
             "ERR_STATS_SAME_RUN", f"{_place(row)}: the typical values come from this very run"
         )

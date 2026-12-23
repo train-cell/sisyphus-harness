@@ -173,7 +173,7 @@ class ComparisonPlan:
             "repetitions": self.repetitions,
             "weighting": WEIGHTING,
             "typical": {
-                metric.value: {"run_sha256": item.run_sha256, "values": dict(item.values)}
+                metric.value: {"runs_sha256": list(item.runs), "values": dict(item.values)}
                 for metric, item in self.typical.items()
             },
             "limit": self.limit,

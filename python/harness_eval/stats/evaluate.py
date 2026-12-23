@@ -37,7 +37,7 @@ from harness_eval.stats.rows import AttemptRow, Table, read_rows
 from harness_eval.stats.summary import summarize
 from harness_eval.stats.verdict import decide
 
-VERSION = 2
+VERSION = 3
 # The last bits of a logarithm differ between systems. So many digits are the same everywhere.
 _DIGITS = 12
 

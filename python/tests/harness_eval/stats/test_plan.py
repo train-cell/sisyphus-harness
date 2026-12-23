@@ -28,7 +28,7 @@ TASKS = (
     TaskFacts("py-bug-gr", "rounding", False),
     TaskFacts("λίστα-αγορών", "λίστες", True),
 )
-TOKENS = {Metric.TOKENS: Typical(RUN, {"py-bug": 900, "py-bug-gr": 950.5, "λίστα-αγορών": 4000})}
+TOKENS = {Metric.TOKENS: Typical((RUN,), {"py-bug": 900, "py-bug-gr": 950.5, "λίστα-αγορών": 4000})}
 
 
 def plan(**changes: Any) -> ComparisonPlan:
@@ -48,7 +48,7 @@ def plan(**changes: Any) -> ComparisonPlan:
 
 def typical(**changes: Any) -> dict[Metric, Typical]:
     values = {**TOKENS[Metric.TOKENS].values, **changes}
-    return {Metric.TOKENS: Typical(RUN, {k: v for k, v in values.items() if v is not None})}
+    return {Metric.TOKENS: Typical((RUN,), {k: v for k, v in values.items() if v is not None})}
 
 
 def test_the_table_of_the_plan_follows_from_its_assumptions() -> None:
@@ -141,13 +141,16 @@ def test_a_wrong_plan_is_refused(changes: dict[str, Any]) -> None:
         lambda: TaskFacts("", "family", False),
         lambda: TaskFacts("task", "", False),
         lambda: TaskFacts("task", "family", None),  # type: ignore[arg-type]
-        lambda: Typical("yesterday", {"task": 5}),
-        lambda: Typical(RUN, {}),
-        lambda: Typical(RUN, {"task": 0}),
-        lambda: Typical(RUN, {"task": -1}),
-        lambda: Typical(RUN, {"task": float("inf")}),
-        lambda: Typical(RUN, {"task": True}),
-        lambda: Typical(RUN, {"": 5}),
+        lambda: Typical(("yesterday",), {"task": 5}),
+        lambda: Typical((), {"task": 5}),
+        lambda: Typical((RUN, RUN), {"task": 5}),
+        lambda: Typical(RUN, {"task": 5}),  # type: ignore[arg-type]
+        lambda: Typical((RUN,), {}),
+        lambda: Typical((RUN,), {"task": 0}),
+        lambda: Typical((RUN,), {"task": -1}),
+        lambda: Typical((RUN,), {"task": float("inf")}),
+        lambda: Typical((RUN,), {"task": True}),
+        lambda: Typical((RUN,), {"": 5}),
     ],
 )
 def test_a_wrong_fact_is_refused(wrong: Any) -> None:
@@ -159,7 +162,7 @@ def test_a_wrong_fact_is_refused(wrong: Any) -> None:
 def test_success_as_primary_must_say_what_it_may_cost() -> None:
     """There is no silent default: both numbers are declared, and both need typical values."""
     values = {task.task: 5.0 for task in TASKS}
-    both = {Metric.TOKENS: Typical(RUN, values), Metric.COST: Typical(RUN, values)}
+    both = {Metric.TOKENS: Typical((RUN,), values), Metric.COST: Typical((RUN,), values)}
     allowed = {Metric.TOKENS: 1.2, Metric.COST: 1.1}
     wrong: dict[str, Any]
     declared = plan(primary=Metric.SUCCESS, typical=both, allowed=allowed)
@@ -182,7 +185,7 @@ def test_success_as_primary_must_say_what_it_may_cost() -> None:
 def test_two_writings_of_one_greek_name_are_one_name() -> None:
     composed, split = "μνήμη", "μνη\u0301μη"
     suite = Suite(SHA, (TaskFacts(split, split, False),))
-    declared = plan(suites=(suite,), typical={Metric.TOKENS: Typical(RUN, {split: 7})})
+    declared = plan(suites=(suite,), typical={Metric.TOKENS: Typical((RUN,), {split: 7})})
     assert declared.tasks == (composed,)
     assert declared.facts[composed].family == composed
     assert declared.typical[Metric.TOKENS].values == {composed: 7}
@@ -217,7 +220,8 @@ def test_the_digest_covers_every_declared_value_and_no_order() -> None:
         plan(target=0.9),
         plan(looks=2),
         plan(typical=typical(**{"py-bug": 901})),
-        plan(typical={Metric.TOKENS: replace(TOKENS[Metric.TOKENS], run_sha256=SHA)}),
+        plan(typical={Metric.TOKENS: replace(TOKENS[Metric.TOKENS], runs=(SHA,))}),
+        plan(typical={Metric.TOKENS: replace(TOKENS[Metric.TOKENS], runs=(SHA, RUN))}),
         plan(left_out={"py-bug": "a reason"}),
         plan(left_out={"py-bug": "another reason"}),
         plan(suites=(Suite(OTHER_SHA, TASKS),)),

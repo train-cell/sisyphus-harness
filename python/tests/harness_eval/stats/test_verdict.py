@@ -171,7 +171,7 @@ def _family_rows(sizes: Sequence[int]) -> list[AttemptRow]:
 
 
 def _even(shape: Sequence[int]) -> dict[Metric, Typical]:
-    tokens = Typical(EARLIER_RUN, {task: 100_000 for task, _ in tasks_of(shape)})
+    tokens = Typical((EARLIER_RUN,), {task: 100_000 for task, _ in tasks_of(shape)})
     return {Metric.TOKENS: tokens}
 
 
@@ -402,7 +402,7 @@ def test_a_saving_on_small_tasks_does_not_hide_a_loss_on_a_large_one() -> None:
     rows = change(rows, {"task": giant, "arm": "lean"}, tokens=150_000_000)
     typical = typical_for(LARGE)
     values = {**typical[Metric.TOKENS].values, giant: 100_000_000}
-    plan = plan_for(LARGE, typical={Metric.TOKENS: Typical(EARLIER_RUN, values)})
+    plan = plan_for(LARGE, typical={Metric.TOKENS: Typical((EARLIER_RUN,), values)})
     result = evaluate(rows, plan).of("lean")
     tokens = result.ratios[Metric.TOKENS]
     assert tokens.per_solved is not None and tokens.per_solved.upper is not None
