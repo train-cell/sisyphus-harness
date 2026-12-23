@@ -81,7 +81,7 @@ class Guard:
 
     def __init__(self, scratch: str, work: str) -> None:
         self.scratch = (scratch,)
-        library = [os.path.realpath(path) for path in sys.path if path]
+        library = [os.path.realpath(path) for path in (*sys.path, sys.pycache_prefix) if path]
         system = [os.path.realpath(path) for path in SYSTEM_FILES]
         # A traceback shows lines of this file.
         me = os.path.realpath(__file__)

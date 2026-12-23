@@ -6,6 +6,7 @@ import ast
 import json
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -98,8 +99,11 @@ def run_tests(task: TaskSpec, order: Order) -> Report:
         "word": order.word,
         "token": order.token,
     }
+    # `-B` only stops writing. Python would still run a compiled file of its library, and nobody
+    # compares those with their source, so it looks for them in a folder where none is.
+    compiled = tempfile.mkdtemp(prefix="compiled-", dir=order.workdir)
     ran = run(
-        [sys.executable, "-I", "-S", "-B", str(PROGRAM)],
+        [sys.executable, "-I", "-S", "-B", "-X", f"pycache_prefix={compiled}", str(PROGRAM)],
         order.work,
         order.limit_s,
         clean_env(order.workdir),

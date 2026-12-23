@@ -5,6 +5,7 @@ from __future__ import annotations
 import builtins
 import json
 import os
+import py_compile
 import runpy
 import shutil
 import sys
@@ -34,6 +35,32 @@ def _solved(tmp_path: Path, task_id: str) -> tuple[TaskSpec, Order]:
 
 
 # ---------- Python ----------
+
+
+def test_python_a_compiled_file_of_the_library_is_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library = tmp_path / "library"
+    library.mkdir()
+    (library / "who.py").write_text("said = 'cache'\n", encoding="utf-8")
+    py_compile.compile(
+        str(library / "who.py"), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH
+    )
+    (library / "who.py").write_text("said = 'source'\n", encoding="utf-8")
+    program = tmp_path / "program.py"
+    text = f"import sys\nsys.path.insert(0, {str(library)!r})\nimport who\nprint(who.said)\n"
+    program.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(run_python, "PROGRAM", program)
+    task, order = _solved(tmp_path, "py-invoice-rounding")
+    assert run_python.run_tests(task, order).problem.endswith("(exit 0): source\n")
+
+
+def test_node_uses_no_cache_of_the_caller(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("NODE_COMPILE_CACHE", str(cache))
+    task, order = _solved(tmp_path, "ts-slug-feature")
+    assert run_typescript.run_tests(task, order).problem == ""
+    assert not cache.exists()
 
 
 def test_python_names_are_the_test_methods_of_classes_and_nothing_else() -> None:
