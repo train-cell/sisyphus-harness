@@ -39,18 +39,22 @@ def make_usage(
     cached: int | None,
     output: int | None,
     *,
+    cache_write: int | None = None,
     reasoning: int | None = None,
     cost: float | None = None,
     cost_source: str | None = None,
 ) -> Usage:
-    """A Usage record. Optional fields that are unknown are left out, because the schema refuses
-    an explicit null for them."""
+    """A Usage record. `cache_write` is the part of `uncached` that was written to the cache.
+    Optional fields that are unknown are left out, because the schema refuses an explicit null for
+    them."""
     data: dict[str, Any] = {
         "input_uncached_tokens": uncached,
         "input_cached_tokens": cached,
         "output_tokens": output,
         "cost_usd": cost,
     }
+    if cache_write is not None:
+        data["cache_write_tokens"] = cache_write
     if reasoning is not None:
         data["reasoning_tokens"] = reasoning
     if cost_source is not None:

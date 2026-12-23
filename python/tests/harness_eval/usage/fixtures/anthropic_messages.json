@@ -2,11 +2,13 @@
   "header": {
     "synthetic": true,
     "dialect": "anthropic_messages",
-    "sources": ["https://platform.claude.com/docs/en/build-with-claude/prompt-caching"],
+    "sources": [
+      "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+    ],
     "read_on": "2026-12-23",
-    "convention": "input_tokens excludes cache reads and writes; total input = cache_read + cache_creation + input_tokens",
+    "convention": "outside: input_tokens excludes cache reads and writes; total input = cache_read + cache_creation + input_tokens",
     "convention_verified": true,
-    "note": "Verified on the official prompt-caching page, read on the date above. Cache writes are counted as not served from the cache, so they go to the uncached count. Numbers are hand-written examples."
+    "note": "A write was not served from the cache, so it goes to the fresh count, and it is also reported apart, because it has its own price."
   },
   "cases": [
     {
@@ -20,9 +22,10 @@
       "expected": {
         "input_uncached_tokens": 50,
         "input_cached_tokens": 100000,
+        "cache_write_tokens": 0,
         "output_tokens": 300
       },
-      "hand_calculation": "uncached = 50 + 0 writes = 50; cached = 100000 reads; total input 100050"
+      "hand_calculation": "fresh = 50 + 0 writes = 50; cached = 100000 reads; total input 100050"
     },
     {
       "name": "official-example-with-write",
@@ -35,9 +38,10 @@
       "expected": {
         "input_uncached_tokens": 2296,
         "input_cached_tokens": 1800,
+        "cache_write_tokens": 248,
         "output_tokens": 503
       },
-      "hand_calculation": "uncached = 2048 + 248 = 2296; cached = 1800; check: 2296 + 1800 = 4096 = 2048 + 1800 + 248"
+      "hand_calculation": "fresh = 2048 + 248 = 2296; cached = 1800; check: 2296 + 1800 = 4096 = 2048 + 1800 + 248"
     },
     {
       "name": "first-call-is-all-writes",
@@ -47,14 +51,28 @@
         "cache_read_input_tokens": 0,
         "output_tokens": 3
       },
-      "expected": { "input_uncached_tokens": 5128, "input_cached_tokens": 0, "output_tokens": 3 },
-      "hand_calculation": "uncached = 8 + 5120 = 5128; a write is not a hit, so cached is a real 0"
+      "expected": {
+        "input_uncached_tokens": 5128,
+        "input_cached_tokens": 0,
+        "cache_write_tokens": 5120,
+        "output_tokens": 3
+      },
+      "hand_calculation": "fresh = 8 + 5120 = 5128, of these 5120 written; cached 0 is a known zero"
     },
     {
       "name": "missing-cache-read-keeps-the-uncached-count",
-      "raw": { "input_tokens": 8, "cache_creation_input_tokens": 0, "output_tokens": 3 },
-      "expected": { "input_uncached_tokens": 8, "input_cached_tokens": null, "output_tokens": 3 },
-      "hand_calculation": "without cache_read the cached count is unknown; uncached does not depend on it, so 8 + 0 = 8"
+      "raw": {
+        "input_tokens": 8,
+        "cache_creation_input_tokens": 0,
+        "output_tokens": 3
+      },
+      "expected": {
+        "input_uncached_tokens": 8,
+        "input_cached_tokens": null,
+        "cache_write_tokens": 0,
+        "output_tokens": 3
+      },
+      "hand_calculation": "fresh = 8 + 0 = 8 does not need the read count; cached was not reported, so it stays null"
     }
   ]
 }

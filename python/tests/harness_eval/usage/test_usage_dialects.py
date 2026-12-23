@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.usage.dialects import DIALECTS
+from harness_eval.usage.dialects import DIALECTS, by_total
 from harness_protocol import validate
 from harness_protocol.decode import encode_named
 from harness_protocol.run_generated import Usage
@@ -49,6 +49,7 @@ def _counts(usage: Usage) -> dict[str, int | None]:
     return {
         "input_uncached_tokens": usage.input_uncached_tokens,
         "input_cached_tokens": usage.input_cached_tokens,
+        "cache_write_tokens": usage.cache_write_tokens,
         "output_tokens": usage.output_tokens,
         "reasoning_tokens": usage.reasoning_tokens,
     }
@@ -94,17 +95,21 @@ def _total_input(dialect: str) -> Callable[[Raw], int]:
             + raw["cache_creation_input_tokens"]
             + raw["cache_read_input_tokens"]
         ),
-        "gemini_generate": lambda raw: raw["promptTokenCount"],
+        "gemini_generate": lambda raw: (
+            raw["promptTokenCount"] + raw.get("toolUsePromptTokenCount", 0)
+        ),
+        "openai_chat": lambda raw: raw["prompt_tokens"],
+        "openrouter_chat": lambda raw: raw["prompt_tokens"],
+        "openai_responses": lambda raw: raw["input_tokens"],
+        "local_openai_compatible": lambda raw: raw["prompt_tokens"],
         "ollama_native": lambda raw: raw["prompt_eval_count"],
     }
     return totals[dialect]
 
 
-CONVENTION_DIALECTS = {"anthropic_messages", "gemini_generate", "ollama_native"}
 WHOLE_CASES = [
     pytest.param(path.name, case, id=f"{path.stem}:{case['name']}")
     for path in sorted(FIXTURES.glob("*.json"))
-    if _fixture(path)["header"]["dialect"] in CONVENTION_DIALECTS
     for case in _fixture(path)["cases"]
     if case["expected"].get("input_uncached_tokens") is not None
     and case["expected"].get("input_cached_tokens") is not None
@@ -137,6 +142,7 @@ GEMINI = {
     "candidatesTokenCount": 50,
     "thoughtsTokenCount": 20,
     "cachedContentTokenCount": 400,
+    "totalTokenCount": 1070,
 }
 OPENAI_CHAT = {
     "prompt_tokens": 1000,
@@ -151,7 +157,11 @@ OPENAI_RESPONSES = {
     "output_tokens_details": {"reasoning_tokens": 20},
 }
 OLLAMA = {"prompt_eval_count": 1000, "prompt_eval_cached_count": 400, "eval_count": 50}
-LOCAL = {"prompt_tokens": 512, "completion_tokens": 64}
+LOCAL = {
+    "prompt_tokens": 1000,
+    "completion_tokens": 50,
+    "prompt_tokens_details": {"cached_tokens": 400},
+}
 
 # Each row removes one field and says what must then be unknown. Nothing removed may read as 0.
 REMOVALS = [
@@ -179,15 +189,23 @@ REMOVALS = [
     pytest.param(
         "gemini_generate", GEMINI, "cachedContentTokenCount", (None, None, 70, 20), id="g-cached"
     ),
+    pytest.param("gemini_generate", GEMINI, "totalTokenCount", (None, 400, 70, 20), id="g-total"),
     pytest.param(
-        "gemini_generate", GEMINI, "candidatesTokenCount", (600, 400, None, 20), id="g-candidates"
+        "local_openai_compatible",
+        LOCAL,
+        "prompt_tokens_details",
+        (None, None, 50, None),
+        id="l-details",
     ),
     pytest.param(
-        "gemini_generate", GEMINI, "thoughtsTokenCount", (600, 400, None, None), id="g-thoughts"
+        "gemini_generate", GEMINI, "candidatesTokenCount", (None, 400, None, 20), id="g-candidates"
+    ),
+    pytest.param(
+        "gemini_generate", GEMINI, "thoughtsTokenCount", (None, 400, None, None), id="g-thoughts"
     ),
     pytest.param("openai_chat", OPENAI_CHAT, "prompt_tokens", (None, 400, 50, 20), id="c-prompt"),
     pytest.param(
-        "openai_chat", OPENAI_CHAT, "completion_tokens", (None, 400, None, 20), id="c-completion"
+        "openai_chat", OPENAI_CHAT, "completion_tokens", (600, 400, None, 20), id="c-completion"
     ),
     pytest.param(
         "openai_chat", OPENAI_CHAT, "prompt_tokens_details", (None, None, 50, 20), id="c-details"
@@ -203,14 +221,14 @@ REMOVALS = [
         "openai_chat",
         OPENAI_CHAT,
         "completion_tokens_details.reasoning_tokens",
-        (None, 400, 50, None),
+        (600, 400, 50, None),
         id="c-reasoning",
     ),
     pytest.param(
         "openai_responses", OPENAI_RESPONSES, "input_tokens", (None, 400, 50, 20), id="r-input"
     ),
     pytest.param(
-        "openai_responses", OPENAI_RESPONSES, "output_tokens", (None, 400, None, 20), id="r-output"
+        "openai_responses", OPENAI_RESPONSES, "output_tokens", (600, 400, None, 20), id="r-output"
     ),
     pytest.param(
         "openai_responses",
@@ -223,7 +241,7 @@ REMOVALS = [
         "openai_responses",
         OPENAI_RESPONSES,
         "output_tokens_details.reasoning_tokens",
-        (None, 400, 50, None),
+        (600, 400, 50, None),
         id="r-reasoning",
     ),
     pytest.param(
@@ -247,7 +265,7 @@ REMOVALS = [
         "local_openai_compatible",
         LOCAL,
         "completion_tokens",
-        (None, None, None, None),
+        (600, 400, None, None),
         id="l-completion",
     ),
 ]
@@ -270,7 +288,7 @@ def test_removing_one_field_makes_only_its_dependents_unknown(
     assert got == expected
 
 
-@pytest.mark.parametrize("dialect", sorted(set(DIALECTS) - {"local_openai_compatible"}))
+@pytest.mark.parametrize("dialect", sorted(DIALECTS))
 def test_a_complete_base_record_has_no_unknown_counts_it_could_know(dialect: str) -> None:
     by_dialect: dict[str, dict[str, Any]] = {
         "anthropic_messages": ANTHROPIC,
@@ -320,3 +338,29 @@ def test_a_cached_count_larger_than_the_whole_is_refused_for_the_split() -> None
     assert usage.input_uncached_tokens is None
     assert usage.input_cached_tokens is None
     assert usage.output_tokens == 5
+
+
+@pytest.mark.parametrize(
+    ("counts", "expected"),
+    [
+        # (plain, output, cached, written, total) -> (fresh, cached, written)
+        ((900, 80, 300, 0, 1280), (900, 300, 0)),  # 900 + 300 + 80: cached is next to the input
+        ((100, 50, 0, 900, 1050), (1000, 0, 900)),  # the 900 written tokens are fresh input
+        ((10415, 657, 8113, None, 11072), (2302, 8113, None)),  # 10415 + 657: cached is inside
+        ((100, 50, 0, 0, 150), (100, 0, 0)),  # nothing cached: both readings agree
+        ((100, 50, 30, 0, 999), (None, 30, None)),  # no reading fits
+        ((100, 50, 300, 0, 150), (None, 300, None)),  # 300 cached cannot be inside 100
+        ((100, 50, 30, 0, None), (None, 30, None)),  # no total: nothing proves a reading
+        ((100, 50, None, 0, 150), (None, None, None)),
+    ],
+)
+def test_the_total_decides_when_the_page_does_not_state_the_convention(
+    counts: tuple[int | None, ...], expected: tuple[int | None, ...]
+) -> None:
+    plain, output, cached, written, total = counts
+
+    usage = by_total(plain, output, cached, written, total)
+
+    got = (usage.input_uncached_tokens, usage.input_cached_tokens, usage.cache_write_tokens)
+    assert got == expected
+    assert usage.output_tokens == output

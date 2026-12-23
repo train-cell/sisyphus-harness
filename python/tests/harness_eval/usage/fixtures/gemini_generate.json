@@ -2,11 +2,14 @@
   "header": {
     "synthetic": true,
     "dialect": "gemini_generate",
-    "sources": ["https://aistudio.google.com/docs/caching"],
+    "sources": [
+      "https://aistudio.google.com/api-reference/generate-content",
+      "https://aistudio.google.com/docs/caching"
+    ],
     "read_on": "2026-12-23",
-    "convention": "implied, not stated: the page's example computes uncached as total input minus cached, so cachedContentTokenCount is inside promptTokenCount",
-    "convention_verified": false,
-    "note": "Field names read on the page above (usage.total_cached_tokens and usageMetadata.cachedContentTokenCount). The page never names promptTokenCount, so the GenerateContent field names are the documented usageMetadata names, read from memory and unverified. thoughtsTokenCount is reported as reasoning, outside candidatesTokenCount. ASSUMPTION: output_tokens is candidatesTokenCount plus thoughtsTokenCount, because thinking is billed at the output rate (not read in this session); reasoning_tokens reports the thoughts count on its own. If thoughtsTokenCount is missing, output is unknown."
+    "convention": "inside: promptTokenCount 'includes the number of tokens in the cached content'; totalTokenCount is prompt + tool-use prompt + thoughts + response candidates",
+    "convention_verified": true,
+    "note": "toolUsePromptTokenCount is input that is outside promptTokenCount, so it is added to the fresh count. Thoughts are outside candidatesTokenCount and are added to the output. A count that is missing is a known zero only when the total proves it."
   },
   "cases": [
     {
@@ -24,14 +27,63 @@
         "output_tokens": 110,
         "reasoning_tokens": 30
       },
-      "hand_calculation": "fresh = 1200 - 1000 = 200; cached 1000; output = 80 candidates + 30 thoughts = 110; reasoning 30; total 1200 + 80 + 30 = 1310"
+      "hand_calculation": "fresh = 1200 - 1000 = 200; output = 80 + 30 = 110; check: 1200 + 80 + 30 = 1310, so there was no tool-use prompt"
+    },
+    {
+      "name": "tool-use-prompt-is-input",
+      "raw": {
+        "promptTokenCount": 1000,
+        "cachedContentTokenCount": 400,
+        "toolUsePromptTokenCount": 300,
+        "candidatesTokenCount": 50,
+        "thoughtsTokenCount": 20,
+        "totalTokenCount": 1370
+      },
+      "expected": {
+        "input_uncached_tokens": 900,
+        "input_cached_tokens": 400,
+        "output_tokens": 70,
+        "reasoning_tokens": 20
+      },
+      "hand_calculation": "fresh = 1000 - 400 + 300 = 900; cached 400; output = 50 + 20 = 70; check: 900 + 400 + 70 = 1370"
+    },
+    {
+      "name": "missing-thoughts-proven-zero-by-the-total",
+      "raw": {
+        "promptTokenCount": 1200,
+        "candidatesTokenCount": 80,
+        "totalTokenCount": 1280,
+        "cachedContentTokenCount": 0
+      },
+      "expected": {
+        "input_uncached_tokens": 1200,
+        "input_cached_tokens": 0,
+        "output_tokens": 80
+      },
+      "hand_calculation": "1200 + 80 = 1280 = total, so no thoughts and no tool-use prompt were left out; output 80"
+    },
+    {
+      "name": "missing-thoughts-not-proven",
+      "raw": {
+        "promptTokenCount": 1200,
+        "candidatesTokenCount": 80,
+        "totalTokenCount": 1310,
+        "cachedContentTokenCount": 0
+      },
+      "expected": {
+        "input_uncached_tokens": null,
+        "input_cached_tokens": 0,
+        "output_tokens": null
+      },
+      "hand_calculation": "the total has 30 tokens more: they are thoughts or tool-use input, and nobody says which, so fresh and output are unknown"
     },
     {
       "name": "no-cached-count-means-unknown",
       "raw": {
         "promptTokenCount": 1200,
         "candidatesTokenCount": 80,
-        "thoughtsTokenCount": 0
+        "thoughtsTokenCount": 0,
+        "totalTokenCount": 1280
       },
       "expected": {
         "input_uncached_tokens": null,
@@ -39,7 +91,7 @@
         "output_tokens": 80,
         "reasoning_tokens": 0
       },
-      "hand_calculation": "no cached count: split unknown; thoughts reported as 0 (a known zero), so output = 80 + 0 = 80"
+      "hand_calculation": "no cached count: the split is unknown; output = 80 + 0 = 80"
     }
   ]
 }

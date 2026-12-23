@@ -15,7 +15,10 @@ from harness_eval.usage.prices import Price, PriceTable, billing_label, cost_of
 from harness_eval.usage.totals import add_counts, total_usage
 from harness_protocol.run_generated import Usage
 
-PRICES = Price(input_per_mtok=2.0, cached_per_mtok=0.5, output_per_mtok=8.0)
+# This provider bills a cache write like plain input, and the table says so.
+PRICES = Price(
+    input_per_mtok=2.0, cached_per_mtok=0.5, output_per_mtok=8.0, writes_billed_as_input=True
+)
 TABLE = PriceTable(
     source="test table written for this test, not a provider price list",
     as_of=date(2026, 12, 1),

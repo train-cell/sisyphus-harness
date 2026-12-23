@@ -3,15 +3,48 @@
     "synthetic": true,
     "dialect": "local_openai_compatible",
     "sources": [
-      "https://github.com/ggml-org/llama.cpp/tree/master/tools/server",
-      "https://github.com/ml-explore/mlx-lm"
+      "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
     ],
     "read_on": "2026-12-23",
-    "convention": "no cache numbers in the usage object",
-    "convention_verified": false,
-    "note": "Neither page was read in this session: the names are an assumption from the OpenAI-style shape these servers copy. No cache count is assumed. Unknown stays unknown. Local work is not billed; it is never free."
+    "convention": "inside when it is reported: the page shows usage.prompt_tokens_details.cached_tokens in the OpenAI shape, and calls cache_n the 'number of prompt tokens reused from cache'",
+    "convention_verified": true,
+    "note": "The first case uses the numbers of the timings sample on the page (cache_n 236, prompt_n 1), the second the usage sample (44 + 48 = 92). A server that sends no details reports no cache count, and unknown stays unknown. Local work is not billed; it is never free."
   },
   "cases": [
+    {
+      "name": "llama-server-with-cache-count",
+      "raw": {
+        "prompt_tokens": 237,
+        "completion_tokens": 5,
+        "total_tokens": 242,
+        "prompt_tokens_details": {
+          "cached_tokens": 236
+        }
+      },
+      "expected": {
+        "input_uncached_tokens": 1,
+        "input_cached_tokens": 236,
+        "output_tokens": 5
+      },
+      "hand_calculation": "fresh = 237 - 236 = 1; check: 237 + 5 = 242"
+    },
+    {
+      "name": "page-sample-with-a-cold-cache",
+      "raw": {
+        "prompt_tokens": 44,
+        "completion_tokens": 48,
+        "total_tokens": 92,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "expected": {
+        "input_uncached_tokens": 44,
+        "input_cached_tokens": 0,
+        "output_tokens": 48
+      },
+      "hand_calculation": "cached 0 is reported, so fresh = 44 - 0 = 44; check: 44 + 48 = 92"
+    },
     {
       "name": "usage-without-cache-numbers",
       "raw": {
